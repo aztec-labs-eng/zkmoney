@@ -1,3 +1,6 @@
 {
-  "ecdsa_p256_validator-EcdsaP256Module.json": "e89f7fcac5b51cbc74deec1091b39e5cb1c92804c62c7c4cbc86ad6572fe5c21"
+  "ecdsa_p256_validator-EcdsaP256Module.json": {
+    "contractName": "EcdsaP256Module",
+    "hash": "9714cc9f768a45d31c4355f3717ff2fc7176a056441f42df14f4d795daf15bbe"
+  }
 }

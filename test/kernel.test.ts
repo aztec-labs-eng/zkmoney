@@ -16,7 +16,7 @@ import { EcdsaK256ModuleContract } from "../src/artifacts/EcdsaK256Module.js";
 import { deployAndGetKernelAccountWallet } from "../src/kernel/index.js";
 import { KernelAccountContract } from "../src/artifacts/KernelAccount.js";
 
-// DEBUG=aztec:* yarn test test/kernel.test.ts
+// yarn test test/kernel.test.ts
 
 let pxe: PXE;
 let ecdsaAuthenticatorContract: EcdsaK256ModuleContract;
@@ -161,74 +161,4 @@ describe("E2E Batcher setup", () => {
 
 		expect(tx.status).toBe(TxStatus.SUCCESS);
 	});
-
-	// it("install and transact with a custom validator: ecdsa k256 ", async () => {
-	// 	const ecdsaSigningKey = new Fr(
-	// 		Fr.random().toBigInt() % Fr.MODULUS
-	// 	).toBuffer();
-
-	// 	// instantiate Validators
-	// 	ecdsaValidator = new EcdsaValidator(
-	// 		ecdsaValidatorContract.address,
-	// 		ecdsaSigningKey
-	// 	);
-
-	// 	const installTx = await kernelAccount
-	// 		.installValidator(ecdsaValidator)
-	// 		.send()
-	// 		.wait();
-
-	// 	expect(installTx.status).toBe(TxStatus.SUCCESS);
-
-	// 	const isInstalled_Acc = await kernelAccountContract.methods
-	// 		.is_validator_installed(ecdsaValidatorContract.address)
-	// 		.simulate();
-	// 	expect(isInstalled_Acc).toBe(true);
-
-	// 	const isInstalled_Mod = await ecdsaValidatorContract.methods
-	// 		.is_installed(kernelAccount.getAddress())
-	// 		.simulate();
-	// 	expect(isInstalled_Mod).toBe(true);
-
-	// 	const signingPublicKey = new Ecdsa().computePublicKey(ecdsaSigningKey);
-	// 	const public_keys: bigint[] = await ecdsaValidatorContract.methods
-	// 		.view_public_keys(kernelAccount.getAddress())
-	// 		.simulate();
-
-	// 	console.log("public_keys: ", public_keys);
-	// 	console.log("signingPublicKey:", signingPublicKey);
-
-	// 	expect(
-	// 		compBigIntArrayAndBuffer(
-	// 			public_keys.slice(0, 32),
-	// 			signingPublicKey.subarray(0, 32)
-	// 		)
-	// 	).toBe(true);
-	// 	expect(
-	// 		compBigIntArrayAndBuffer(
-	// 			public_keys.slice(32, 64),
-	// 			signingPublicKey.subarray(32, 64)
-	// 		)
-	// 	).toBe(true);
-
-	// 	// switch validator
-	// 	kernelAccount.switchValidator(ecdsaValidator);
-
-	// 	const countBefore = await counter.methods
-	// 		.get_counter(kernelAccount.getAddress())
-	// 		.simulate();
-
-	// 	const tx = await counter
-	// 		.withWallet(kernelAccount)
-	// 		.methods.increment(kernelAccount.getAddress(), kernelAccount.getAddress())
-	// 		.send()
-	// 		.wait();
-
-	// 	expect(tx.status).toBe(TxStatus.SUCCESS);
-
-	// 	const countAfter = await counter.methods
-	// 		.get_counter(kernelAccount.getAddress())
-	// 		.simulate();
-	// 	expect(countAfter).toBe(countBefore + 1n);
-	// });
 });

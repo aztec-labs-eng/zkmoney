@@ -1,5 +1,5 @@
 [package]
-name = "ecdsa_k256_validator"
+name = "ecdsa_k256_authenticator"
 type = "contract"
 authors = ["porco"]
 compiler_version = ">=0.25.0"

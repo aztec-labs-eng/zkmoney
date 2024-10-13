@@ -67,7 +67,15 @@ export async function deployAndGetKernelAccountWallet(
 		salt
 	);
 
-	const deployedAccount = await accountManager.deploy().wait();
+	console.log("accountManager: ", accountManager.getAddress().toString());
+
+	const _deployedAccount = accountManager.deploy();
+	console.log("_deployedAccount: ", _deployedAccount);
+	const deployedAccount = await _deployedAccount.wait();
+	console.log(
+		"deployedAccount: ",
+		deployedAccount.wallet.getCompleteAddress().address.toString()
+	);
 
 	return new KernelAccountWalletWithKey(
 		pxe,
