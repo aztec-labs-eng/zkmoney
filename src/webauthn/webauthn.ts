@@ -51,12 +51,14 @@ export async function authenticateWebAuthn(
 	console.log("result: ", result);
 
 	const [signature, webauthnInputs] = await getWebAuthnInputs(
-		result?.signature,
-		result?.authenticatorData,
-		result?.clientData
+		result?.signature || "",
+		result?.authenticatorData || "",
+		result?.clientData || ""
 	);
+	console.log("signature: ", signature);
+	console.log("webauthnInputs: ", webauthnInputs);
 
-	return [signature, webauthnInputs];
+	return [utils.hexToBuffer(signature), webauthnInputs];
 }
 
 async function getWebAuthnInputs(

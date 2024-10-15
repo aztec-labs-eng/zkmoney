@@ -9,6 +9,8 @@ import {
 	RegistrationEncoded,
 } from "./types.js";
 import * as ethers from "ethers";
+// import { keccak256 } from "js-sha3";
+// import * as crypto from "crypto";
 
 export function randomChallenge() {
 	return crypto.randomUUID();
@@ -22,18 +24,52 @@ export function parseBuffer(buffer: ArrayBuffer): string {
 	return String.fromCharCode(...new Uint8Array(buffer));
 }
 
-export function isBase64url(txt: string): boolean {
-	return txt.match(/^[a-zA-Z0-9\-_]+=*$/) !== null;
-}
-
-export function toBase64url(buffer: ArrayBuffer): string {
+export function toBase64(buffer: ArrayBuffer): string {
 	const txt = btoa(parseBuffer(buffer)); // base64
 	return txt.replaceAll("+", "-").replaceAll("/", "_");
 }
 
-export function parseBase64url(txt: string): ArrayBuffer {
+// export function toBase64url(base64Challenge: string): string {
+// 	return base64Challenge
+// 		.replace(/\+/g, "-")
+// 		.replace(/\//g, "_")
+// 		.replace(/=+$/, "");
+// }
+export function toBase64url(buffer: ArrayBuffer): string {
+	let binary = "";
+	const bytes = new Uint8Array(buffer);
+	const len = bytes.byteLength;
+	for (let i = 0; i < len; i++) {
+		binary += String.fromCharCode(bytes[i]);
+	}
+	const base64 = btoa(binary);
+	const base64url = base64
+		.replace(/\+/g, "-")
+		.replace(/\//g, "_")
+		.replace(/=+$/, "");
+	return base64url;
+}
+
+export function isBase64url(txt: string): boolean {
+	return txt.match(/^[a-zA-Z0-9\-_]+=*$/) !== null;
+}
+
+export function parseBase64(txt: string): ArrayBuffer {
 	txt = txt.replaceAll("-", "+").replaceAll("_", "/"); // base64url -> base64
 	return toBuffer(atob(txt));
+}
+
+export function parseBase64url(txt: string): ArrayBuffer {
+	// No need to replace characters if the input is already base64url
+	const padding = "=".repeat((4 - (txt.length % 4)) % 4);
+	const base64 = txt.replace(/-/g, "+").replace(/_/g, "/") + padding;
+	const binaryString = atob(base64);
+	const len = binaryString.length;
+	const bytes = new Uint8Array(len);
+	for (let i = 0; i < len; i++) {
+		bytes[i] = binaryString.charCodeAt(i);
+	}
+	return bytes.buffer;
 }
 
 export async function sha256(buffer: ArrayBuffer): Promise<ArrayBuffer> {
@@ -169,7 +205,131 @@ export async function getSignature(_signature: string) {
 		bufferToHex(signatureParsed[1]).slice(2)
 	);
 
-	const signature =
-		bufferToHex(signatureParsed[0]) + bufferToHex(signatureParsed[1]).slice(2);
-	return signature;
+	// const signature =
+	// 	bufferToHex(signatureParsed[0]) + bufferToHex(signatureParsed[1]).slice(2);
+	// return signature;
+
+	return Buffer.concat([signatureParsed[0], signatureParsed[1]]);
 }
+
+// export function computeMessage(
+// 	authenticatorData: Uint8Array,
+// 	authenticatorDataFlagMask: number,
+// 	clientData: Uint8Array,
+// 	clientChallenge: string,
+// 	clientChallengeDataOffset: number
+// ): Uint8Array {
+// 	// Check if the authenticator data flag mask is set correctly
+// 	if (
+// 		(authenticatorData[32] & authenticatorDataFlagMask) !==
+// 		authenticatorDataFlagMask
+// 	) {
+// 		throw new Error("InvalidAuthenticatorData");
+// 	}
+
+// 	// Convert the client challenge string to bytes
+// 	const clientChallengeBytes = Buffer.from(clientChallenge, "utf8");
+// 	const challengeLength = clientChallengeBytes.length;
+
+// 	// Extract the challenge from clientData
+// 	const challengeExtracted = clientData.subarray(
+// 		clientChallengeDataOffset,
+// 		clientChallengeDataOffset + challengeLength
+// 	);
+
+// 	// Compare the Keccak-256 hashes
+// 	const hash1 = keccak256(clientChallengeBytes);
+// 	const hash2 = keccak256(challengeExtracted);
+
+// 	if (hash1 !== hash2) {
+// 		throw new Error("InvalidClientData");
+// 	}
+
+// 	// Prepare data for final hash
+// 	const clientDataHash = crypto
+// 		.createHash("sha256")
+// 		.update(clientData)
+// 		.digest();
+// 	const verifyData = Buffer.concat([authenticatorData, clientDataHash]);
+
+// 	// Compute and return the final SHA-256 hash
+// 	const resultHash = crypto.createHash("sha256").update(verifyData).digest();
+// 	return resultHash;
+// }
+
+// export function computeMessage(
+// 	authenticatorData: Uint8Array,
+// 	authenticatorDataFlagMask: number,
+// 	clientData: Uint8Array,
+// 	clientChallenge: string,
+// 	clientChallengeDataOffset: number
+// ): Uint8Array {
+// 	// Check if the specified flags are set in authenticatorData
+// 	if (
+// 		(authenticatorData[32] & authenticatorDataFlagMask) !==
+// 		authenticatorDataFlagMask
+// 	) {
+// 		throw new Error("InvalidAuthenticatorData");
+// 	}
+
+// 	// Convert clientChallenge string to bytes
+// 	const clientChallengeBytes = new TextEncoder().encode(clientChallenge);
+
+// 	// Extract the challenge from clientData
+// 	const challengeExtracted = new Uint8Array(clientChallengeBytes.length);
+// 	copyBytes(
+// 		clientData,
+// 		clientChallengeDataOffset,
+// 		challengeExtracted.length,
+// 		challengeExtracted,
+// 		0
+// 	);
+
+// 	// Compare the hashes of clientChallenge and the extracted challenge
+// 	const hash1Bytes = Uint8Array.from(
+// 		keccak256.arrayBuffer(clientChallengeBytes)
+// 	);
+// 	const hash2Bytes = Uint8Array.from(keccak256.arrayBuffer(challengeExtracted));
+
+// 	if (!arraysEqual(hash1Bytes, hash2Bytes)) {
+// 		throw new Error("InvalidClientData");
+// 	}
+
+// 	// Prepare data for signature verification
+// 	const verifyData = new Uint8Array(authenticatorData.length + 32);
+// 	copyBytes(authenticatorData, 0, authenticatorData.length, verifyData, 0);
+
+// 	const clientDataHash = crypto
+// 		.createHash("sha256")
+// 		.update(clientData)
+// 		.digest();
+// 	copyBytes(
+// 		new Uint8Array(clientDataHash),
+// 		0,
+// 		32,
+// 		verifyData,
+// 		authenticatorData.length
+// 	);
+
+// 	// Return the SHA-256 hash of the verifyData
+// 	const outputHash = crypto.createHash("sha256").update(verifyData).digest();
+// 	return new Uint8Array(outputHash);
+// }
+
+// function copyBytes(
+// 	from: Uint8Array,
+// 	fromOffset: number,
+// 	length: number,
+// 	to: Uint8Array,
+// 	toOffset: number
+// ) {
+// 	to.set(from.subarray(fromOffset, fromOffset + length), toOffset);
+// }
+
+// function arraysEqual(a: Uint8Array, b: Uint8Array): boolean {
+// 	if (a.length !== b.length) return false;
+// 	for (let i = 0; i < a.length; i++) {
+// 		if (a[i] !== b[i]) return false;
+// 	}
+// 	return true;
+// }

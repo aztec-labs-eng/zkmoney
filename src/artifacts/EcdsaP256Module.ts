@@ -33,7 +33,7 @@ import {
   type Wallet,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import EcdsaP256ModuleContractArtifactJson from '../../contracts/authenticators/ecdsa-p256/target/ecdsa_p256_validator-EcdsaP256Module.json' assert { type: 'json' };
+import EcdsaP256ModuleContractArtifactJson from '../../contracts/authenticators/webauthn/target/ecdsa_p256_validator-EcdsaP256Module.json' assert { type: 'json' };
 export const EcdsaP256ModuleContractArtifact = loadContractArtifact(EcdsaP256ModuleContractArtifactJson as NoirCompiledContract);
 
 

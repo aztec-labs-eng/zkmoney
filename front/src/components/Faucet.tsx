@@ -24,6 +24,7 @@ export function Faucet(props: FaucetProps) {
 		} else {
 			setErrorMessage("address not found");
 		}
+
 		setFacuetClicked(false);
 	}
 

@@ -24,19 +24,19 @@ export class EcdsaRAuthenticator implements KernelAuthWitnessProviderInterface {
 
 		// console.log("concatenatedrgs: ", concatenatedrgs);
 		// return [this.address, padDeploymentArgs(concatenatedrgs)];
-		console.log("this.address: ", this.address);
+		console.log("this.address: ", this.address.toString());
 		console.log("this.publicKey: ", this.publicKey);
 		return [this.address, padDeploymentArgs(this.publicKey)];
 	}
 
 	async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
 		console.log("createAuthWit...");
-		const [signature, webauthnInputs] = await authenticateWebAuthn(
+		const [signature, webauthnMessageHash] = await authenticateWebAuthn(
 			this.credentialId,
 			messageHash.toString()
 		);
 
-		// const witness = padWitness([this.address, ...signature.r, ...signature.s]);
+		// const witness = padWitness([this.address, ...signature]);
 		const witness = padWitness([this.address]);
 		return Promise.resolve(new AuthWitness(messageHash, witness));
 	}

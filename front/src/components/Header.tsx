@@ -3,14 +3,7 @@ import { IconSun, IconMoonFilled } from "@tabler/icons-react";
 import { imgGithub, imgGithubWhite } from "../assets";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { useCreateAccount } from "../hooks";
-// import { useMetaMaskContext, useAppContext } from '../contexts';
-// import {
-//   AztecSnap,
-//   isLocalSnap,
-//   defaultSnapOrigin,
-//   PXE_URL,
-// } from '@abstract-crypto/aztec-snap-lib';
+import { useAccount } from "../hooks";
 
 type HeaderProps = {
 	isDarkTheme: boolean;
@@ -18,11 +11,7 @@ type HeaderProps = {
 };
 export function Header(props: HeaderProps) {
 	const location = useLocation();
-	const { createAccount } = useCreateAccount();
-
-	// const { saveSnapWallet } = useAppContext();
-	// const { isFlask, snapsDetected, installedSnap, detect } =
-	// 	useMetaMaskContext();
+	const { account, createAccount, removeAccount } = useAccount();
 
 	const navigate = useNavigate();
 	const [menuId, setMenuId] = useState(0);
@@ -40,10 +29,6 @@ export function Header(props: HeaderProps) {
 			setMenuId(newMenuId);
 		}
 	}, [location, menuId]);
-
-	// const isMetaMaskReady = isLocalSnap(defaultSnapOrigin)
-	// 	? isFlask
-	// 	: snapsDetected;
 
 	const menuTextStyle = (_menuId: number) => {
 		return {
@@ -67,20 +52,6 @@ export function Header(props: HeaderProps) {
 				? "/setting"
 				: "/"
 		);
-	};
-
-	// const handleRequest = async () => {
-	// 	const aztecSnap = new AztecSnap(PXE_URL);
-	// 	const snapWallet = await aztecSnap.connect();
-	// 	if (snapWallet) {
-	// 		detect();
-	// 		saveSnapWallet(snapWallet);
-	// 	}
-	// };
-
-	const handleCreateAccount = async () => {
-		const kernelAccount = await createAccount();
-		console.log("kernelAccount: ", kernelAccount.getAddress().toString());
 	};
 
 	const BottunStyle = {
@@ -146,33 +117,15 @@ export function Header(props: HeaderProps) {
 						}}
 					/>
 				)}
-				<Button style={BottunStyle} onClick={() => handleCreateAccount()}>
-					Log-in
-				</Button>
-
-				{/* {!isMetaMaskReady ? (
-					<Button style={BottunStyle}>
-						<Anchor
-							style={{ color: props.isDarkTheme ? "black" : "white" }}
-							href="https://metamask.io/flask/"
-							target="_blank"
-						>
-							Install Flask
-						</Anchor>
-					</Button>
-				) : !installedSnap ? (
-					<Button style={BottunStyle} onClick={() => handleRequest()}>
-						Connect
+				{!account ? (
+					<Button style={BottunStyle} onClick={() => createAccount()}>
+						Log-in
 					</Button>
 				) : (
-					<Button
-						style={BottunStyle}
-						onClick={() => handleRequest()}
-						disabled={!installedSnap}
-					>
-						Reconnect
+					<Button style={BottunStyle} onClick={() => removeAccount()}>
+						Log-out
 					</Button>
-				)} */}
+				)}
 			</Group>
 		</Group>
 	);

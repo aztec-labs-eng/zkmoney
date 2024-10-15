@@ -1,21 +1,29 @@
 import { useEffect, useState } from "react";
-import { Box, Text, Group, Stack } from "@mantine/core";
-import { shortenAddress } from "../utils";
+import { Box, Text, Group, Stack, Button } from "@mantine/core";
+import { pxe, shortenAddress } from "../utils";
 // import { useBalance, useAddress, useGetL2Tokens } from "../hooks";
 // import { CopyButtonIcon, ManageToken, Faucet, TokenList } from "../components";
 import { CopyButtonIcon, Faucet } from "../components";
 // import { Token } from '@abstract-crypto/aztec-snap-lib';
 // import { useAppContext } from "../contexts";
 import { MainBoxStyle } from "../styles/styles";
+import { useAccount } from "../hooks";
+import { KernelAccountContract } from "../sdk/artifacts/KernelAccount";
+import { useDeployModules } from "../hooks/useDeployModules";
+// import { EcdsaP256ModuleContract } from "../sdk/artifacts/EcdsaP256Module";
+import { WebauthnModuleContract } from "../sdk/artifacts/WebauthnModule";
 
 type WalletProps = {
 	isDarkTheme: boolean;
 };
 
 export function Wallet(props: WalletProps) {
+	const { getEcdsaP256Module } = useDeployModules();
 	// const { snapWallet } = useAppContext();
 	// const { address } = useAddress();
-	const address = "0x11111111";
+	const { account } = useAccount();
+	console.log("account in Wallet page: ", account);
+	const [address, setAddress] = useState("");
 	// const { l2Tokens, fetchTokens, updateTokenBalances } = useGetL2Tokens();
 	const [selectedTokenId, setSelectedTokenId] = useState(0);
 	// const [token, setToken] = useState<Token | null>(null);
@@ -26,6 +34,16 @@ export function Wallet(props: WalletProps) {
 		setSelectedTokenId(tokenId);
 		setIsManageTokenOpen(open);
 	};
+
+	useEffect(() => {
+		if (account) {
+			setAddress(account.getAddress().toString());
+		}
+
+		///
+
+		///
+	}, [account]);
 
 	// console.log("snapWallet walet: ", snapWallet);
 
@@ -52,6 +70,41 @@ export function Wallet(props: WalletProps) {
 		return balance + " " + symbol;
 	};
 
+	const test = async () => {
+		if (!account) {
+			console.log("test: account is null");
+			return;
+		}
+		const authenticatorContract = await getEcdsaP256Module();
+		if (!authenticatorContract) {
+			console.log("test: authenticatorContract is null");
+			return;
+		}
+
+		const moduleContract = await WebauthnModuleContract.at(
+			authenticatorContract.address,
+			account
+		);
+
+		const pubkeyString = localStorage.getItem(`pubkey_${"test"}`) || "";
+		const pubkey = JSON.parse(pubkeyString);
+
+		console.log("pubkey: ", pubkey);
+
+		const pubkeyUint8Array: number[] = pubkey.data || [];
+
+		console.log("pubkeyUint8Array: ", pubkeyUint8Array);
+
+		const ret = await moduleContract.methods
+			.set_new_public_key(
+				pubkeyUint8Array.slice(0, 32),
+				pubkeyUint8Array.slice(32, 64)
+			)
+			.simulate();
+
+		console.log("ret: ", ret);
+	};
+
 	const textTextStyle = {
 		color: props.isDarkTheme ? "white" : "black",
 		TextAlign: "center",
@@ -66,7 +119,7 @@ export function Wallet(props: WalletProps) {
 							<Text mr={-5} style={textTextStyle} size="lg">
 								{address ? shortenAddress(address) : "No Address Found"}
 							</Text>
-							<CopyButtonIcon address={address} />
+							<CopyButtonIcon address={address || ""} />
 						</Group>
 					</Stack>
 					<Stack align="center" mt={15} gap={3}>
@@ -89,6 +142,8 @@ export function Wallet(props: WalletProps) {
 							</Stack>
 						</Group>
 					</Stack>
+
+					<Button onClick={test}>test</Button>
 					{/* {token && isManageTokenOpen ? (
 						<ManageToken
 							isDarkTheme={props.isDarkTheme}

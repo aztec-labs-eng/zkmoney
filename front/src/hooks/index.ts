@@ -2,6 +2,7 @@
 // export * from './useBalance';
 // export * from './useETHFaucet';
 export * from "./useCreateAccount";
+export * from "./useAccount";
 // export * from './useSendToken';
 // export * from './useShieldToken';
 // export * from './useRedeemToken';

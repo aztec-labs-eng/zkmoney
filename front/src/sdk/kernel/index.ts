@@ -88,3 +88,28 @@ export async function deployAndGetKernelAccountWallet(
 		accountManager.salt
 	);
 }
+
+export async function getKernelAccountWalletWithKey(
+	pxe: PXE,
+	secretKey: Fr,
+	authWitnessProvider: KernelAuthWitnessProviderInterface,
+	salt?: Salt
+): Promise<KernelAccountWalletWithKey> {
+	const accountManager: AccountManager = getKernelAccount(
+		pxe,
+		secretKey,
+		authWitnessProvider,
+		salt
+	);
+
+	return new KernelAccountWalletWithKey(
+		pxe,
+		new KernelAccountInterface(
+			authWitnessProvider,
+			accountManager.getCompleteAddress(),
+			await pxe.getNodeInfo()
+		),
+		secretKey,
+		accountManager.salt
+	);
+}
