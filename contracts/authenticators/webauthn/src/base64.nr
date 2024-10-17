@@ -3,60 +3,6 @@ use crate::utils::as_byte;
 
 global MAX_LEN = 255;
 
-// pub fn base64_encode_url_safe_no_pad(input: [u8; 43], mut result: [u8; 32]) -> [u8; 32] {
-//     let mut max_result = [0; MAX_LEN];
-//     let mut max_input = [0; MAX_LEN];
-//     for i in 0..input.len() {
-//         max_input[i] = input[i];
-//     }
-//     for i in 0..((N as u32) / 3 + 1) {
-//         let chunk = convert_chunk([max_input[i * 3], max_input[i * 3 + 1], max_input[i * 3 + 2]]);
-//         for j in 0..4 {
-//             max_result[i * 4 + j] = chunk[j];
-//         }
-//     }
-
-//     for i in 0..result.len() {
-//         result[i] = max_result[i];
-//     }
-//     result
-// }
-
-// fn convert_chunk(input: [u8; 3]) -> [u8; 4] {
-//     let mut result = [0; 4];
-//     result[0] = (input[0] >> 2);
-//     result[1] = (std::wrapping_shift_left(input[0], 6) >> 2) + (input[1] >> 4);
-//     result[2] = (std::wrapping_shift_left(input[1], 4) >> 2) + (input[2] >> 6);
-//     result[3] = std::wrapping_shift_left(input[2], 2) >> 2;
-//     for i in 0..4 {
-//         result[i] = convert_base64_number(result[i]);
-//     }
-//     result
-// }
-
-// fn convert_base64_number(n: u8) -> u8 {
-//     let mut result: u8 = 0;
-//     if n >= 0 & n <= 25 {
-//         result = n + 65;
-//     } else if n >= 26 & n <= 51 {
-//         result = n + 71;
-//     } 
-//     else if n == 52 { result = 48; }
-//     else if n == 53 { result = 49; }
-//     else if n == 54 { result = 50; }
-//     else if n == 55 { result = 51; }
-//     else if n == 56 { result = 52; }
-//     else if n == 57 { result = 53; }
-//     else if n == 58 { result = 54; }
-//     else if n == 59 { result = 55; }
-//     else if n == 60 { result = 56; }
-//     else if n == 61 { result = 57; }
-//     else if n == 62 { result = 45; }
-//     else if n == 63 { result = 95; }
-//     result
-// }
-
-
 pub fn base64_encode_url_safe_no_pad<let N: u32, let M: u32>(input: [u8; N], mut result: [u8; M]) -> [u8; M] {
     assert(base64_calculate_length(input) == M);
 

@@ -4,50 +4,6 @@
 global SIGNATURE_LEN = 64;
 global KEY_LEN = 32;
 
-// pub fn get_viewing_pubkeys(context: &mut PrivateContext, address: AztecAddress) -> (GrumpkinPoint, GrumpkinPoint) {
-//     let header = context.get_header();
-//     let npk_m_hash = header.get_npk_m_hash(context, address);
-//     let ovpk_m = header.get_ovpk_m(context, address);
-//     let ivpk_m = header.get_ivpk_m(context, address);
-//     (ovpk_m, ivpk_m)
-// }
-
-// pub fn get_viewing_pubkeys_and_npkm_hash(context: &mut PrivateContext, address: AztecAddress) -> (GrumpkinPoint, GrumpkinPoint, Field) {
-//     let header = context.get_header();
-//     let npk_m_hash = header.get_npk_m_hash(context, address);
-//     let ovpk_m = header.get_ovpk_m(context, address);
-//     let ivpk_m = header.get_ivpk_m(context, address);
-//     (ovpk_m, ivpk_m, npk_m_hash)
-// }
-
-// pub fn extract_signature_64(witness: [Field; 500], base: Field) -> pub [u8;SIGNATURE_LEN] {
-//     let mut signature: [u8;SIGNATURE_LEN] = [0;SIGNATURE_LEN];
-//     let ceil = base + SIGNATURE_LEN;
-//     let mut sig_index: u64 = 0;
-//     for i in 0..witness.len() {
-//         if i > base as u64 & i <= ceil as u64 {
-//             signature[sig_index] = witness[i] as u8;
-//             sig_index = sig_index + 1;
-//         }
-//     }
-
-//     signature
-// }
-
-// pub fn extract_signature_64(witness: [Field; 500], base: Field) -> pub [u8;SIGNATURE_LEN] {
-//     let mut signature: [u8;SIGNATURE_LEN] = [0;SIGNATURE_LEN];
-//     let ceil = base + SIGNATURE_LEN;
-//     let mut sig_index: u64 = 0;
-//     for i in 0..witness.len() {
-//         if i > base as u64 & i <= ceil as u64 {
-//             signature[sig_index] = witness[i] as u8;
-//             sig_index = sig_index + 1;
-//         }
-//     }
-
-//     signature
-// }
-
 pub fn extract_pubkeys_32(witness: [Field; 500]) -> pub ([u8;KEY_LEN], [u8;KEY_LEN]) {
     let mut x: [u8;KEY_LEN] = [0;KEY_LEN];
     let mut y: [u8;KEY_LEN] = [0;KEY_LEN];

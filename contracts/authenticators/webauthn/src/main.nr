@@ -1,12 +1,11 @@
 use dep::aztec::macros::aztec;
-// mod webauthn;
 mod utils;
 mod base64;
 
 // aztec codegen ./ -o ../../../front/src/sdk/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
- global CHALLENGE_LEN = 43;
+global CHALLENGE_LEN = 43;
 
 #[aztec]
 contract WebauthnModule {
@@ -24,7 +23,7 @@ contract WebauthnModule {
 
     use dep::parser::{extract_pubkeys_32, concat_u8_32, u8_32_to_field_array, u8_64_to_field_array, u8_134_to_field_array, u8_43_to_field_array};
     use crate::{MAX_WITNESS_LEN, CHALLENGE_LEN};
-    use crate::utils::{convert_field_to_array, concatenate_arrays}; // prefix_sha256_hash
+    use crate::utils::{convert_field_to_array, concatenate_arrays};
     use crate::base64::{base64_encode_url_safe_no_pad};
 
     // TODO: add map ( address => credential id )
@@ -146,13 +145,6 @@ contract WebauthnModule {
         }
         
         debug_log_format("client_data_json {}", u8_134_to_field_array(client_data_json));
-
-        // let mut client_data_json_field: [Field; 134] = [0; 134];
-        // for i in 0..134 {
-        //     client_data_json_field[i] = client_data_json[i] as Field;
-        // }
-       
-         // debug_log_format("client_data_json {}", client_data_json);
         
         for i in 0..43 {
             assert(challenge_base64[i] == client_data_json[36 + i]);

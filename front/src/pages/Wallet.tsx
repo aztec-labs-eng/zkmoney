@@ -100,7 +100,8 @@ export function Wallet(props: WalletProps) {
 				pubkeyUint8Array.slice(0, 32),
 				pubkeyUint8Array.slice(32, 64)
 			)
-			.simulate();
+			.send()
+			.wait();
 
 		console.log("ret: ", ret);
 	};

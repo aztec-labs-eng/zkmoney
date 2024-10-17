@@ -1,0 +1,1981 @@
+diff --git a/node_modules/@aztec/aztec.js/dest/account_manager/deploy_account_sent_tx.js b/node_modules/@aztec/aztec.js/dest/account_manager/deploy_account_sent_tx.js
+index 77e5647..72d0139 100644
+--- a/node_modules/@aztec/aztec.js/dest/account_manager/deploy_account_sent_tx.js
++++ b/node_modules/@aztec/aztec.js/dest/account_manager/deploy_account_sent_tx.js
+@@ -1,32 +1,42 @@
+-import { DefaultWaitOpts, SentTx } from '../contract/index.js';
+-import { waitForAccountSynch } from '../utils/account.js';
++import { DefaultWaitOpts, SentTx } from "../contract/index.js";
++import { waitForAccountSynch } from "../utils/account.js";
+ /**
+  * A deployment transaction for an account contract sent to the network, extending SentTx with methods to get the resulting wallet.
+  */
+ export class DeployAccountSentTx extends SentTx {
+-    constructor(pxe, txHashPromise, getWalletPromise) {
+-        super(pxe, txHashPromise);
+-        this.getWalletPromise = getWalletPromise;
+-    }
+-    /**
+-     * Awaits for the tx to be mined and returns the contract instance. Throws if tx is not mined.
+-     * @param opts - Options for configuring the waiting for the tx to be mined.
+-     * @returns The deployed contract instance.
+-     */
+-    async getWallet(opts) {
+-        const receipt = await this.wait(opts);
+-        return receipt.wallet;
+-    }
+-    /**
+-     * Awaits for the tx to be mined and returns the receipt along with a wallet instance. Throws if tx is not mined.
+-     * @param opts - Options for configuring the waiting for the tx to be mined.
+-     * @returns The transaction receipt with the wallet for the deployed account contract.
+-     */
+-    async wait(opts = DefaultWaitOpts) {
+-        const receipt = await super.wait(opts);
+-        const wallet = await this.getWalletPromise;
+-        await waitForAccountSynch(this.pxe, wallet.getCompleteAddress(), opts);
+-        return { ...receipt, wallet };
+-    }
++	constructor(pxe, txHashPromise, getWalletPromise) {
++		super(pxe, txHashPromise);
++		this.getWalletPromise = getWalletPromise;
++	}
++	/**
++	 * Awaits for the tx to be mined and returns the contract instance. Throws if tx is not mined.
++	 * @param opts - Options for configuring the waiting for the tx to be mined.
++	 * @returns The deployed contract instance.
++	 */
++	async getWallet(opts) {
++		const receipt = await this.wait(opts);
++		return receipt.wallet;
++	}
++	/**
++	 * Awaits for the tx to be mined and returns the receipt along with a wallet instance. Throws if tx is not mined.
++	 * @param opts - Options for configuring the waiting for the tx to be mined.
++	 * @returns The transaction receipt with the wallet for the deployed account contract.
++	 */
++	async wait(opts = DefaultWaitOpts) {
++		console.log("[DeployAccountSentTx] wait...");
++		const receipt = await super.wait(opts);
++		console.log(
++			"[DeployAccountSentTx] receipt txHash: ",
++			receipt.txHash.toString()
++		);
++		const wallet = await this.getWalletPromise;
++		console.log(
++			"[DeployAccountSentTx] wallet getCompleteAddress: ",
++			wallet.getCompleteAddress().toString()
++		);
++		await waitForAccountSynch(this.pxe, wallet.getCompleteAddress(), opts);
++		console.log("[DeployAccountSentTx] waitForAccountSynch completed ");
++		return { ...receipt, wallet };
++	}
+ }
+ //# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJmaWxlIjoiZGVwbG95X2FjY291bnRfc2VudF90eC5qcyIsInNvdXJjZVJvb3QiOiIiLCJzb3VyY2VzIjpbIi4uLy4uL3NyYy9hY2NvdW50X21hbmFnZXIvZGVwbG95X2FjY291bnRfc2VudF90eC50cyJdLCJuYW1lcyI6W10sIm1hcHBpbmdzIjoiQUFJQSxPQUFPLEVBQUUsZUFBZSxFQUFFLE1BQU0sRUFBaUIsTUFBTSxzQkFBc0IsQ0FBQztBQUM5RSxPQUFPLEVBQUUsbUJBQW1CLEVBQUUsTUFBTSxxQkFBcUIsQ0FBQztBQVExRDs7R0FFRztBQUNILE1BQU0sT0FBTyxtQkFBb0IsU0FBUSxNQUFNO0lBQzdDLFlBQVksR0FBUSxFQUFFLGFBQThCLEVBQVUsZ0JBQWlDO1FBQzdGLEtBQUssQ0FBQyxHQUFHLEVBQUUsYUFBYSxDQUFDLENBQUM7UUFEa0MscUJBQWdCLEdBQWhCLGdCQUFnQixDQUFpQjtJQUUvRixDQUFDO0lBRUQ7Ozs7T0FJRztJQUNJLEtBQUssQ0FBQyxTQUFTLENBQUMsSUFBZTtRQUNwQyxNQUFNLE9BQU8sR0FBRyxNQUFNLElBQUksQ0FBQyxJQUFJLENBQUMsSUFBSSxDQUFDLENBQUM7UUFDdEMsT0FBTyxPQUFPLENBQUMsTUFBTSxDQUFDO0lBQ3hCLENBQUM7SUFFRDs7OztPQUlHO0lBQ2EsS0FBSyxDQUFDLElBQUksQ0FBQyxPQUFpQixlQUFlO1FBQ3pELE1BQU0sT0FBTyxHQUFHLE1BQU0sS0FBSyxDQUFDLElBQUksQ0FBQyxJQUFJLENBQUMsQ0FBQztRQUN2QyxNQUFNLE1BQU0sR0FBRyxNQUFNLElBQUksQ0FBQyxnQkFBZ0IsQ0FBQztRQUMzQyxNQUFNLG1CQUFtQixDQUFDLElBQUksQ0FBQyxHQUFHLEVBQUUsTUFBTSxDQUFDLGtCQUFrQixFQUFFLEVBQUUsSUFBSSxDQUFDLENBQUM7UUFDdkUsT0FBTyxFQUFFLEdBQUcsT0FBTyxFQUFFLE1BQU0sRUFBRSxDQUFDO0lBQ2hDLENBQUM7Q0FDRiJ9
+diff --git a/node_modules/@aztec/aztec.js/dest/account_manager/index.js b/node_modules/@aztec/aztec.js/dest/account_manager/index.js
+index e5a57c3..45b1824 100644
+--- a/node_modules/@aztec/aztec.js/dest/account_manager/index.js
++++ b/node_modules/@aztec/aztec.js/dest/account_manager/index.js
+@@ -1,158 +1,204 @@
+-import { CompleteAddress } from '@aztec/circuit-types';
+-import { deriveKeys, getContractInstanceFromDeployParams } from '@aztec/circuits.js';
+-import { Fr } from '@aztec/foundation/fields';
+-import { DefaultWaitOpts } from '../contract/sent_tx.js';
+-import { DefaultMultiCallEntrypoint } from '../entrypoint/default_multi_call_entrypoint.js';
+-import { waitForAccountSynch } from '../utils/account.js';
+-import { AccountWalletWithSecretKey, SignerlessWallet } from '../wallet/index.js';
+-import { DeployAccountMethod } from './deploy_account_method.js';
+-import { DeployAccountSentTx } from './deploy_account_sent_tx.js';
++import { CompleteAddress } from "@aztec/circuit-types";
++import {
++	deriveKeys,
++	getContractInstanceFromDeployParams,
++} from "@aztec/circuits.js";
++import { Fr } from "@aztec/foundation/fields";
++import { DefaultWaitOpts } from "../contract/sent_tx.js";
++import { DefaultMultiCallEntrypoint } from "../entrypoint/default_multi_call_entrypoint.js";
++import { waitForAccountSynch } from "../utils/account.js";
++import {
++	AccountWalletWithSecretKey,
++	SignerlessWallet,
++} from "../wallet/index.js";
++import { DeployAccountMethod } from "./deploy_account_method.js";
++import { DeployAccountSentTx } from "./deploy_account_sent_tx.js";
+ /**
+  * Manages a user account. Provides methods for calculating the account's address, deploying the account contract,
+  * and creating and registering the user wallet in the PXE Service.
+  */
+ export class AccountManager {
+-    constructor(pxe, secretKey, accountContract, salt) {
+-        this.pxe = pxe;
+-        this.secretKey = secretKey;
+-        this.accountContract = accountContract;
+-        this.salt = salt !== undefined ? new Fr(salt) : Fr.random();
+-    }
+-    getPublicKeysHash() {
+-        if (!this.publicKeysHash) {
+-            this.publicKeysHash = deriveKeys(this.secretKey).publicKeys.hash();
+-        }
+-        return this.publicKeysHash;
+-    }
+-    /**
+-     * Returns the entrypoint for this account as defined by its account contract.
+-     * @returns An entrypoint.
+-     */
+-    async getAccount() {
+-        const nodeInfo = await this.pxe.getNodeInfo();
+-        const completeAddress = this.getCompleteAddress();
+-        return this.accountContract.getInterface(completeAddress, nodeInfo);
+-    }
+-    /**
+-     * Gets the calculated complete address associated with this account.
+-     * Does not require the account to be deployed or registered.
+-     * @returns The address, partial address, and encryption public key.
+-     */
+-    getCompleteAddress() {
+-        if (!this.completeAddress) {
+-            const instance = this.getInstance();
+-            this.completeAddress = CompleteAddress.fromSecretKeyAndInstance(this.secretKey, instance);
+-        }
+-        return this.completeAddress;
+-    }
+-    /**
+-     * Gets the address for this given account.
+-     * Does not require the account to be deployed or registered.
+-     * @returns The address.
+-     */
+-    getAddress() {
+-        return this.getCompleteAddress().address;
+-    }
+-    /**
+-     * Returns the contract instance definition associated with this account.
+-     * Does not require the account to be deployed or registered.
+-     * @returns ContractInstance instance.
+-     */
+-    getInstance() {
+-        if (!this.instance) {
+-            this.instance = getContractInstanceFromDeployParams(this.accountContract.getContractArtifact(), {
+-                constructorArgs: this.accountContract.getDeploymentArgs(),
+-                salt: this.salt,
+-                publicKeysHash: this.getPublicKeysHash(),
+-            });
+-        }
+-        return this.instance;
+-    }
+-    /**
+-     * Returns a Wallet instance associated with this account. Use it to create Contract
+-     * instances to be interacted with from this account.
+-     * @returns A Wallet instance.
+-     */
+-    async getWallet() {
+-        const entrypoint = await this.getAccount();
+-        return new AccountWalletWithSecretKey(this.pxe, entrypoint, this.secretKey, this.salt);
+-    }
+-    /**
+-     * Registers this account in the PXE Service and returns the associated wallet. Registering
+-     * the account on the PXE Service is required for managing private state associated with it.
+-     * Use the returned wallet to create Contract instances to be interacted with from this account.
+-     * @param opts - Options to wait for the account to be synched.
+-     * @returns A Wallet instance.
+-     */
+-    async register(opts = DefaultWaitOpts) {
+-        await this.pxe.registerContract({
+-            artifact: this.accountContract.getContractArtifact(),
+-            instance: this.getInstance(),
+-        });
+-        await this.pxe.registerAccount(this.secretKey, this.getCompleteAddress().partialAddress);
+-        await waitForAccountSynch(this.pxe, this.getCompleteAddress(), opts);
+-        return this.getWallet();
+-    }
+-    /**
+-     * Returns the pre-populated deployment method to deploy the account contract that backs this account.
+-     * Typically you will not need this method and can call `deploy` directly. Use this for having finer
+-     * grained control on when to create, simulate, and send the deployment tx.
+-     * @returns A DeployMethod instance that deploys this account contract.
+-     */
+-    async getDeployMethod() {
+-        if (!this.deployMethod) {
+-            if (!this.isDeployable()) {
+-                throw new Error(`Account contract ${this.accountContract.getContractArtifact().name} does not require deployment.`);
+-            }
+-            await this.pxe.registerAccount(this.secretKey, this.getCompleteAddress().partialAddress);
+-            const { l1ChainId: chainId, protocolVersion } = await this.pxe.getNodeInfo();
+-            const deployWallet = new SignerlessWallet(this.pxe, new DefaultMultiCallEntrypoint(chainId, protocolVersion));
+-            // We use a signerless wallet with the multi call entrypoint in order to make multiple calls in one go
+-            // If we used getWallet, the deployment would get routed via the account contract entrypoint
+-            // and it can't be used unless the contract is initialized
+-            const args = this.accountContract.getDeploymentArgs() ?? [];
+-            this.deployMethod = new DeployAccountMethod(this.accountContract.getAuthWitnessProvider(this.getCompleteAddress()), this.getPublicKeysHash(), deployWallet, this.accountContract.getContractArtifact(), args, 'constructor', 'entrypoint');
+-        }
+-        return this.deployMethod;
+-    }
+-    /**
+-     * Deploys the account contract that backs this account.
+-     * Does not register the associated class nor publicly deploy the instance by default.
+-     * Uses the salt provided in the constructor or a randomly generated one.
+-     * Registers the account in the PXE Service before deploying the contract.
+-     * @param opts - Fee options to be used for the deployment.
+-     * @returns A SentTx object that can be waited to get the associated Wallet.
+-     */
+-    deploy(opts) {
+-        const sentTx = this.getDeployMethod()
+-            .then(deployMethod => deployMethod.send({
+-            contractAddressSalt: this.salt,
+-            skipClassRegistration: opts?.skipClassRegistration ?? true,
+-            skipPublicDeployment: opts?.skipPublicDeployment ?? true,
+-            skipInitialization: opts?.skipInitialization ?? false,
+-            universalDeploy: true,
+-            fee: opts?.fee,
+-            estimateGas: opts?.estimateGas,
+-        }))
+-            .then(tx => tx.getTxHash());
+-        return new DeployAccountSentTx(this.pxe, sentTx, this.getWallet());
+-    }
+-    /**
+-     * Deploys the account contract that backs this account if needed and awaits the tx to be mined.
+-     * Uses the salt provided in the constructor or a randomly generated one. If no initialization
+-     * is required it skips the transaction, and only registers the account in the PXE Service.
+-     * @param opts - Options to wait for the tx to be mined.
+-     * @returns A Wallet instance.
+-     */
+-    async waitSetup(opts = DefaultWaitOpts) {
+-        await (this.isDeployable() ? this.deploy().wait(opts) : this.register());
+-        return this.getWallet();
+-    }
+-    /**
+-     * Returns whether this account contract has a constructor and needs deployment.
+-     */
+-    isDeployable() {
+-        return this.accountContract.getDeploymentArgs() !== undefined;
+-    }
++	constructor(pxe, secretKey, accountContract, salt) {
++		this.pxe = pxe;
++		this.secretKey = secretKey;
++		this.accountContract = accountContract;
++		this.salt = salt !== undefined ? new Fr(salt) : Fr.random();
++	}
++	getPublicKeysHash() {
++		if (!this.publicKeysHash) {
++			this.publicKeysHash = deriveKeys(this.secretKey).publicKeys.hash();
++		}
++		return this.publicKeysHash;
++	}
++	/**
++	 * Returns the entrypoint for this account as defined by its account contract.
++	 * @returns An entrypoint.
++	 */
++	async getAccount() {
++		const nodeInfo = await this.pxe.getNodeInfo();
++		const completeAddress = this.getCompleteAddress();
++		return this.accountContract.getInterface(completeAddress, nodeInfo);
++	}
++	/**
++	 * Gets the calculated complete address associated with this account.
++	 * Does not require the account to be deployed or registered.
++	 * @returns The address, partial address, and encryption public key.
++	 */
++	getCompleteAddress() {
++		if (!this.completeAddress) {
++			const instance = this.getInstance();
++			this.completeAddress = CompleteAddress.fromSecretKeyAndInstance(
++				this.secretKey,
++				instance
++			);
++		}
++		return this.completeAddress;
++	}
++	/**
++	 * Gets the address for this given account.
++	 * Does not require the account to be deployed or registered.
++	 * @returns The address.
++	 */
++	getAddress() {
++		return this.getCompleteAddress().address;
++	}
++	/**
++	 * Returns the contract instance definition associated with this account.
++	 * Does not require the account to be deployed or registered.
++	 * @returns ContractInstance instance.
++	 */
++	getInstance() {
++		if (!this.instance) {
++			this.instance = getContractInstanceFromDeployParams(
++				this.accountContract.getContractArtifact(),
++				{
++					constructorArgs: this.accountContract.getDeploymentArgs(),
++					salt: this.salt,
++					publicKeysHash: this.getPublicKeysHash(),
++				}
++			);
++		}
++		return this.instance;
++	}
++	/**
++	 * Returns a Wallet instance associated with this account. Use it to create Contract
++	 * instances to be interacted with from this account.
++	 * @returns A Wallet instance.
++	 */
++	async getWallet() {
++		const entrypoint = await this.getAccount();
++		return new AccountWalletWithSecretKey(
++			this.pxe,
++			entrypoint,
++			this.secretKey,
++			this.salt
++		);
++	}
++	/**
++	 * Registers this account in the PXE Service and returns the associated wallet. Registering
++	 * the account on the PXE Service is required for managing private state associated with it.
++	 * Use the returned wallet to create Contract instances to be interacted with from this account.
++	 * @param opts - Options to wait for the account to be synched.
++	 * @returns A Wallet instance.
++	 */
++	async register(opts = DefaultWaitOpts) {
++		await this.pxe.registerContract({
++			artifact: this.accountContract.getContractArtifact(),
++			instance: this.getInstance(),
++		});
++		await this.pxe.registerAccount(
++			this.secretKey,
++			this.getCompleteAddress().partialAddress
++		);
++		await waitForAccountSynch(this.pxe, this.getCompleteAddress(), opts);
++		return this.getWallet();
++	}
++	/**
++	 * Returns the pre-populated deployment method to deploy the account contract that backs this account.
++	 * Typically you will not need this method and can call `deploy` directly. Use this for having finer
++	 * grained control on when to create, simulate, and send the deployment tx.
++	 * @returns A DeployMethod instance that deploys this account contract.
++	 */
++	async getDeployMethod() {
++		console.log("[AccountManager] getDeployMethod...");
++		if (!this.deployMethod) {
++			if (!this.isDeployable()) {
++				throw new Error(
++					`Account contract ${
++						this.accountContract.getContractArtifact().name
++					} does not require deployment.`
++				);
++			}
++			console.log("[AccountManager] registering account...");
++			await this.pxe.registerAccount(
++				this.secretKey,
++				this.getCompleteAddress().partialAddress
++			);
++			console.log("[AccountManager] registering account done...");
++			const { l1ChainId: chainId, protocolVersion } =
++				await this.pxe.getNodeInfo();
++			const deployWallet = new SignerlessWallet(
++				this.pxe,
++				new DefaultMultiCallEntrypoint(chainId, protocolVersion)
++			);
++			// We use a signerless wallet with the multi call entrypoint in order to make multiple calls in one go
++			// If we used getWallet, the deployment would get routed via the account contract entrypoint
++			// and it can't be used unless the contract is initialized
++			const args = this.accountContract.getDeploymentArgs() ?? [];
++			this.deployMethod = new DeployAccountMethod(
++				this.accountContract.getAuthWitnessProvider(this.getCompleteAddress()),
++				this.getPublicKeysHash(),
++				deployWallet,
++				this.accountContract.getContractArtifact(),
++				args,
++				"constructor",
++				"entrypoint"
++			);
++		}
++		return this.deployMethod;
++	}
++	/**
++	 * Deploys the account contract that backs this account.
++	 * Does not register the associated class nor publicly deploy the instance by default.
++	 * Uses the salt provided in the constructor or a randomly generated one.
++	 * Registers the account in the PXE Service before deploying the contract.
++	 * @param opts - Fee options to be used for the deployment.
++	 * @returns A SentTx object that can be waited to get the associated Wallet.
++	 */
++	deploy(opts) {
++		console.log("[AccountManager] deploy...");
++		const sentTx = this.getDeployMethod()
++			.then((deployMethod) =>
++				deployMethod.send({
++					contractAddressSalt: this.salt,
++					skipClassRegistration: opts?.skipClassRegistration ?? true,
++					skipPublicDeployment: opts?.skipPublicDeployment ?? true,
++					skipInitialization: opts?.skipInitialization ?? false,
++					universalDeploy: true,
++					fee: opts?.fee,
++					estimateGas: opts?.estimateGas,
++				})
++			)
++			.then((tx) => tx.getTxHash());
++		console.log("[AccountManager] sentTx done: ", sentTx);
++		return new DeployAccountSentTx(this.pxe, sentTx, this.getWallet());
++	}
++	/**
++	 * Deploys the account contract that backs this account if needed and awaits the tx to be mined.
++	 * Uses the salt provided in the constructor or a randomly generated one. If no initialization
++	 * is required it skips the transaction, and only registers the account in the PXE Service.
++	 * @param opts - Options to wait for the tx to be mined.
++	 * @returns A Wallet instance.
++	 */
++	async waitSetup(opts = DefaultWaitOpts) {
++		await (this.isDeployable() ? this.deploy().wait(opts) : this.register());
++		return this.getWallet();
++	}
++	/**
++	 * Returns whether this account contract has a constructor and needs deployment.
++	 */
++	isDeployable() {
++		return this.accountContract.getDeploymentArgs() !== undefined;
++	}
+ }
+ //# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJmaWxlIjoiaW5kZXguanMiLCJzb3VyY2VSb290IjoiIiwic291cmNlcyI6WyIuLi8uLi9zcmMvYWNjb3VudF9tYW5hZ2VyL2luZGV4LnRzIl0sIm5hbWVzIjpbXSwibWFwcGluZ3MiOiJBQUFBLE9BQU8sRUFBRSxlQUFlLEVBQVksTUFBTSxzQkFBc0IsQ0FBQztBQUNqRSxPQUFPLEVBQUUsVUFBVSxFQUFFLG1DQUFtQyxFQUFFLE1BQU0sb0JBQW9CLENBQUM7QUFDckYsT0FBTyxFQUFFLEVBQUUsRUFBRSxNQUFNLDBCQUEwQixDQUFDO0FBTzlDLE9BQU8sRUFBRSxlQUFlLEVBQWlCLE1BQU0sd0JBQXdCLENBQUM7QUFDeEUsT0FBTyxFQUFFLDBCQUEwQixFQUFFLE1BQU0sZ0RBQWdELENBQUM7QUFDNUYsT0FBTyxFQUFFLG1CQUFtQixFQUFFLE1BQU0scUJBQXFCLENBQUM7QUFDMUQsT0FBTyxFQUFFLDBCQUEwQixFQUFFLGdCQUFnQixFQUFFLE1BQU0sb0JBQW9CLENBQUM7QUFDbEYsT0FBTyxFQUFFLG1CQUFtQixFQUFFLE1BQU0sNEJBQTRCLENBQUM7QUFDakUsT0FBTyxFQUFFLG1CQUFtQixFQUFFLE1BQU0sNkJBQTZCLENBQUM7QUFVbEU7OztHQUdHO0FBQ0gsTUFBTSxPQUFPLGNBQWM7SUFVekIsWUFBb0IsR0FBUSxFQUFVLFNBQWEsRUFBVSxlQUFnQyxFQUFFLElBQVc7UUFBdEYsUUFBRyxHQUFILEdBQUcsQ0FBSztRQUFVLGNBQVMsR0FBVCxTQUFTLENBQUk7UUFBVSxvQkFBZSxHQUFmLGVBQWUsQ0FBaUI7UUFDM0YsSUFBSSxDQUFDLElBQUksR0FBRyxJQUFJLEtBQUssU0FBUyxDQUFDLENBQUMsQ0FBQyxJQUFJLEVBQUUsQ0FBQyxJQUFJLENBQUMsQ0FBQyxDQUFDLENBQUMsRUFBRSxDQUFDLE1BQU0sRUFBRSxDQUFDO0lBQzlELENBQUM7SUFFUyxpQkFBaUI7UUFDekIsSUFBSSxDQUFDLElBQUksQ0FBQyxjQUFjLEVBQUUsQ0FBQztZQUN6QixJQUFJLENBQUMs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
+diff --git a/node_modules/@aztec/aztec.js/dest/contract/base_contract_interaction.js b/node_modules/@aztec/aztec.js/dest/contract/base_contract_interaction.js
+index 84536d8..300479c 100644
+--- a/node_modules/@aztec/aztec.js/dest/contract/base_contract_interaction.js
++++ b/node_modules/@aztec/aztec.js/dest/contract/base_contract_interaction.js
+@@ -1,75 +1,95 @@
+-import { GasSettings } from '@aztec/circuits.js';
+-import { createDebugLogger } from '@aztec/foundation/log';
+-import { getGasLimits } from './get_gas_limits.js';
+-import { SentTx } from './sent_tx.js';
++import { GasSettings } from "@aztec/circuits.js";
++import { createDebugLogger } from "@aztec/foundation/log";
++import { getGasLimits } from "./get_gas_limits.js";
++import { SentTx } from "./sent_tx.js";
+ /**
+  * Base class for an interaction with a contract, be it a deployment, a function call, or a batch.
+  * Implements the sequence create/simulate/send.
+  */
+ export class BaseContractInteraction {
+-    constructor(wallet) {
+-        this.wallet = wallet;
+-        this.log = createDebugLogger('aztec:js:contract_interaction');
+-    }
+-    /**
+-     * Proves a transaction execution request and returns a tx object ready to be sent.
+-     * @param options - optional arguments to be used in the creation of the transaction
+-     * @returns The resulting transaction
+-     */
+-    async prove(options = {}) {
+-        const txRequest = this.txRequest ?? (await this.create(options));
+-        this.tx = await this.wallet.proveTx(txRequest, !options.skipPublicSimulation);
+-        return this.tx;
+-    }
+-    /**
+-     * Sends a transaction to the contract function with the specified options.
+-     * This function throws an error if called on an unconstrained function.
+-     * It creates and signs the transaction if necessary, and returns a SentTx instance,
+-     * which can be used to track the transaction status, receipt, and events.
+-     * @param options - An optional object containing 'from' property representing
+-     * the AztecAddress of the sender. If not provided, the default address is used.
+-     * @returns A SentTx instance for tracking the transaction status and information.
+-     */
+-    send(options = {}) {
+-        const promise = (async () => {
+-            const tx = this.tx ?? (await this.prove(options));
+-            return this.wallet.sendTx(tx);
+-        })();
+-        return new SentTx(this.wallet, promise);
+-    }
+-    /**
+-     * Estimates gas for a given tx request and returns gas limits for it.
+-     * @param opts - Options.
+-     * @returns Gas limits.
+-     */
+-    async estimateGas(opts) {
+-        // REFACTOR: both `this.txRequest = undefined` below are horrible, we should not be caching stuff that doesn't need to be.
+-        // This also hints at a weird interface for create/request/estimate/send etc.
+-        // Ensure we don't accidentally use a version of tx request that has estimateGas set to true, leading to an infinite loop.
+-        this.txRequest = undefined;
+-        const txRequest = await this.create({ ...opts, estimateGas: false });
+-        // Ensure we don't accidentally cache a version of tx request that has estimateGas forcefully set to false.
+-        this.txRequest = undefined;
+-        const simulationResult = await this.wallet.simulateTx(txRequest, true);
+-        const { totalGas: gasLimits, teardownGas: teardownGasLimits } = getGasLimits(simulationResult, (opts?.fee?.gasSettings ?? GasSettings.default()).teardownGasLimits);
+-        return { gasLimits, teardownGasLimits };
+-    }
+-    /**
+-     * Helper method to return fee options based on the user opts, estimating tx gas if needed.
+-     * @param request - Request to execute for this interaction.
+-     * @returns Fee options for the actual transaction.
+-     */
+-    async getFeeOptionsFromEstimatedGas(request) {
+-        const fee = request.fee;
+-        if (fee) {
+-            const txRequest = await this.wallet.createTxExecutionRequest(request);
+-            const simulationResult = await this.wallet.simulateTx(txRequest, true);
+-            const { totalGas: gasLimits, teardownGas: teardownGasLimits } = getGasLimits(simulationResult, fee.gasSettings.teardownGasLimits);
+-            this.log.debug(`Estimated gas limits for tx: DA=${gasLimits.daGas} L2=${gasLimits.l2Gas} teardownDA=${teardownGasLimits.daGas} teardownL2=${teardownGasLimits.l2Gas}`);
+-            const gasSettings = GasSettings.default({ ...fee.gasSettings, gasLimits, teardownGasLimits });
+-            return { ...fee, gasSettings };
+-        }
+-        return fee;
+-    }
++	constructor(wallet) {
++		this.wallet = wallet;
++		this.log = createDebugLogger("aztec:js:contract_interaction");
++	}
++	/**
++	 * Proves a transaction execution request and returns a tx object ready to be sent.
++	 * @param options - optional arguments to be used in the creation of the transaction
++	 * @returns The resulting transaction
++	 */
++	async prove(options = {}) {
++		console.log("[BaseContractInteraction] prove...");
++		const txRequest = this.txRequest ?? (await this.create(options));
++		console.log("[BaseContractInteraction] prove txRequest done...", txRequest);
++		this.tx = await this.wallet.proveTx(
++			txRequest,
++			!options.skipPublicSimulation
++		);
++		console.log("[BaseContractInteraction] prove tx done...", this.tx);
++		return this.tx;
++	}
++	/**
++	 * Sends a transaction to the contract function with the specified options.
++	 * This function throws an error if called on an unconstrained function.
++	 * It creates and signs the transaction if necessary, and returns a SentTx instance,
++	 * which can be used to track the transaction status, receipt, and events.
++	 * @param options - An optional object containing 'from' property representing
++	 * the AztecAddress of the sender. If not provided, the default address is used.
++	 * @returns A SentTx instance for tracking the transaction status and information.
++	 */
++	send(options = {}) {
++		console.log("[BaseContractInteraction] send...");
++		const promise = (async () => {
++			const tx = this.tx ?? (await this.prove(options));
++			console.log("[BaseContractInteraction] send tx done...", tx);
++			return this.wallet.sendTx(tx);
++		})();
++		console.log("[BaseContractInteraction] send done...");
++		return new SentTx(this.wallet, promise);
++	}
++	/**
++	 * Estimates gas for a given tx request and returns gas limits for it.
++	 * @param opts - Options.
++	 * @returns Gas limits.
++	 */
++	async estimateGas(opts) {
++		// REFACTOR: both `this.txRequest = undefined` below are horrible, we should not be caching stuff that doesn't need to be.
++		// This also hints at a weird interface for create/request/estimate/send etc.
++		// Ensure we don't accidentally use a version of tx request that has estimateGas set to true, leading to an infinite loop.
++		this.txRequest = undefined;
++		const txRequest = await this.create({ ...opts, estimateGas: false });
++		// Ensure we don't accidentally cache a version of tx request that has estimateGas forcefully set to false.
++		this.txRequest = undefined;
++		const simulationResult = await this.wallet.simulateTx(txRequest, true);
++		const { totalGas: gasLimits, teardownGas: teardownGasLimits } =
++			getGasLimits(
++				simulationResult,
++				(opts?.fee?.gasSettings ?? GasSettings.default()).teardownGasLimits
++			);
++		return { gasLimits, teardownGasLimits };
++	}
++	/**
++	 * Helper method to return fee options based on the user opts, estimating tx gas if needed.
++	 * @param request - Request to execute for this interaction.
++	 * @returns Fee options for the actual transaction.
++	 */
++	async getFeeOptionsFromEstimatedGas(request) {
++		const fee = request.fee;
++		if (fee) {
++			const txRequest = await this.wallet.createTxExecutionRequest(request);
++			const simulationResult = await this.wallet.simulateTx(txRequest, true);
++			const { totalGas: gasLimits, teardownGas: teardownGasLimits } =
++				getGasLimits(simulationResult, fee.gasSettings.teardownGasLimits);
++			this.log.debug(
++				`Estimated gas limits for tx: DA=${gasLimits.daGas} L2=${gasLimits.l2Gas} teardownDA=${teardownGasLimits.daGas} teardownL2=${teardownGasLimits.l2Gas}`
++			);
++			const gasSettings = GasSettings.default({
++				...fee.gasSettings,
++				gasLimits,
++				teardownGasLimits,
++			});
++			return { ...fee, gasSettings };
++		}
++		return fee;
++	}
+ }
+ //# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJmaWxlIjoiYmFzZV9jb250cmFjdF9pbnRlcmFjdGlvbi5qcyIsInNvdXJjZVJvb3QiOiIiLCJzb3VyY2VzIjpbIi4uLy4uL3NyYy9jb250cmFjdC9iYXNlX2NvbnRyYWN0X2ludGVyYWN0aW9uLnRzIl0sIm5hbWVzIjpbXSwibWFwcGluZ3MiOiJBQUNBLE9BQU8sRUFBVyxXQUFXLEVBQUUsTUFBTSxvQkFBb0IsQ0FBQztBQUMxRCxPQUFPLEVBQUUsaUJBQWlCLEVBQUUsTUFBTSx1QkFBdUIsQ0FBQztBQUkxRCxPQUFPLEVBQUUsWUFBWSxFQUFFLE1BQU0scUJBQXFCLENBQUM7QUFDbkQsT0FBTyxFQUFFLE1BQU0sRUFBRSxNQUFNLGNBQWMsQ0FBQztBQW1CdEM7OztHQUdHO0FBQ0gsTUFBTSxPQUFnQix1QkFBdUI7SUFVM0MsWUFBc0IsTUFBYztRQUFkLFdBQU0sR0FBTixNQUFNLENBQVE7UUFGMUIsUUFBRyxHQUFHLGlCQUFpQixDQUFDLCtCQUErQixDQUFDLENBQUM7SUFFNUIsQ0FBQztJQVN4Qzs7OztPQUlHO0lBQ0ksS0FBSyxDQUFDLEtBQUssQ0FBQyxVQUE2QixFQUFFO1FBQ2hELE1BQU0sU0FBUyxHQUFHLElBQUksQ0FBQyxTQUFTLElBQUksQ0FBQyxNQUFNLElBQUksQ0FBQyxNQUFNLENBQUMsT0FBTyxDQUFDLENBQUMsQ0FBQztRQUNqRSxJQUFJLENBQUMsRUFBRSxHQUFHLE1BQU0sSUFBSSxDQUFDLE1BQU0sQ0FBQyxPQUFPLENBQUMsU0FBUyxFQUFFLENBQUMsT0FBTyxDQUFDLG9CQUFvQixDQUFDLENBQUM7UUFDOUUsT0FBTyxJQUFJLENBQUMsRUFBRSxDQUFDO0lBQ2pCLENBQUM7SUFFRDs7Ozs7Ozs7T0FRRztJQUNJLElBQUksQ0FBQyxVQUE2QixFQUFFO1FBQ3pDLE1BQU0sT0FBTyxHQUFHLENBQUMsS0FBSyxJQUFJLEVBQUU7WUFDMUIsTUFBTSxFQUFFLEdBQUcsSUFBSSxDQUFDLEVBQUUsSUFBSSxDQUFDLE1BQU0sSUFBSSxDQUFDLEtBQUssQ0FBQyxPQUFPLENBQUMsQ0FBQyxDQUFDO1lBQ2xELE9BQU8sSUFBSSxDQUFDLE1BQU0sQ0FBQyxNQUFNLENBQUMsRUFBRSxDQUFDLENBQUM7UUFDaEMsQ0FBQyxDQUFDLEVBQUUsQ0FBQztRQUVMLE9BQU8sSUFBSSxNQUFNLENBQUMsSUFBSSxDQUFDLE1BQU0sRUFBRSxPQUFPLENBQUMsQ0FBQztJQUMxQyxDQUFDO0lBRUQ7Ozs7T0FJRztJQUNJLEtBQUssQ0FBQyxXQUFXLENBQ3RCLElBQXNFO1FBRXRFLDBIQUEwSDtRQUMxSCw2RUFBNkU7UUFFN0UsMEhBQTBIO1FBQzFILElBQUksQ0FBQyxTQUFTLEdBQUcsU0FBUyxDQUFDO1FBQzNCLE1BQU0sU0FBUyxHQUFHLE1BQU0sSUFBSSxDQUFDLE1BQU0sQ0FBQyxFQUFFLEdBQUcsSUFBSSxFQUFFLFdBQVcsRUFBRSxLQUFLLEVBQUUsQ0FBQyxDQUFDO1FBQ3JFLDJHQUEyRztRQUMzRyxJQUFJLENBQUMsU0FBUyxHQUFHLFNBQVMsQ0FBQztRQUUzQixNQUFNLGdCQUFnQixHQUFHLE1BQU0sSUFBSSxDQUFDLE1BQU0sQ0FBQyxVQUFVLENBQUMsU0FBUyxFQUFFLElBQUksQ0FBQyxDQUFDO1FBQ3ZFLE1BQU0sRUFBRSxRQUFRLEVBQUUsU0FBUyxFQUFFLFdBQVcsRUFBRSxpQkFBaUIsRUFBRSxHQUFHLFlBQVksQ0FDMUUsZ0JBQWdCLEVBQ2hCLENBQUMsSUFBSSxFQUFFLEdBQUcsRUFBRSxXQUFXLElBQUksV0FBVyxDQUFDLE9BQU8sRUFBRSxDQUFDLENBQUMsaUJBQWlCLENBQ3BFLENBQUM7UUFDRixPQUFPLEVBQUUsU0FBUyxFQUFFLGlCQUFpQixFQUFFLENBQUM7SUFDMUMsQ0FBQztJQUVEOzs7O09BSUc7SUFDTyxLQUFLLENBQUMsNkJBQTZCLENBQUMsT0FBNkI7UUFDekUsTUFBTSxHQUFHLEdBQUcsT0FBTyxDQUFDLEdBQUcsQ0FBQztRQUN4QixJQUFJLEdBQUcsRUFBRSxDQUFDO1lBQ1IsTUFBTSxTQUFTLEdBQUcsTUFBTSxJQUFJLENBQUMsTUFBTSxDQUFDLHdCQUF3QixDQUFDLE9BQU8sQ0FBQyxDQUFDO1lBQ3RFLE1BQU0sZ0JBQWdCLEdBQUcsTUFBTSxJQUFJLENBQUMsTUFBTSxDQUFDLFVBQVUsQ0FBQyxTQUFTLEVBQUUsSUFBSSxDQUFDLENBQUM7WUFDdkUsTUFBTSxFQUFFLFFBQVEsRUFBRSxTQUFTLEVBQUUsV0FBVyxFQUFFLGlCQUFpQixFQUFFLEdBQUcsWUFBWSxDQUMxRSxnQkFBZ0IsRUFDaEIsR0FBRyxDQUFDLFdBQVcsQ0FBQyxpQkFBaUIsQ0FDbEMsQ0FBQztZQUNGLElBQUksQ0FBQyxHQUFHLENBQUMsS0FBSyxDQUNaLG1DQUFtQyxTQUFTLENBQUMsS0FBSyxPQUFPLFNBQVMsQ0FBQyxLQUFLLGVBQWUsaUJBQWlCLENBQUMsS0FBSyxlQUFlLGlCQUFpQixDQUFDLEtBQUssRUFBRSxDQUN2SixDQUFDO1lBQ0YsTUFBTSxXQUFXLEdBQUcsV0FBVyxDQUFDLE9BQU8sQ0FBQyxFQUFFLEdBQUcsR0FBRyxDQUFDLFdBQVcsRUFBRSxTQUFTLEVBQUUsaUJBQWlCLEVBQUUsQ0FBQyxDQUFDO1lBQzlGLE9BQU8sRUFBRSxHQUFHLEdBQUcsRUFBRSxXQUFXLEVBQUUsQ0FBQztRQUNqQyxDQUFDO1FBQ0QsT0FBTyxHQUFHLENBQUM7SUFDYixDQUFDO0NBQ0YifQ==
+diff --git a/node_modules/@aztec/aztec.js/dest/contract/deploy_method.js b/node_modules/@aztec/aztec.js/dest/contract/deploy_method.js
+index c6dcbf7..324e75e 100644
+--- a/node_modules/@aztec/aztec.js/dest/contract/deploy_method.js
++++ b/node_modules/@aztec/aztec.js/dest/contract/deploy_method.js
+@@ -1,10 +1,15 @@
+-import { AztecAddress, computePartialAddress, getContractClassFromArtifact, getContractInstanceFromDeployParams, } from '@aztec/circuits.js';
+-import { getInitializer } from '@aztec/foundation/abi';
+-import { deployInstance } from '../deployment/deploy_instance.js';
+-import { registerContractClass } from '../deployment/register_class.js';
+-import { BaseContractInteraction } from './base_contract_interaction.js';
+-import { ContractFunctionInteraction } from './contract_function_interaction.js';
+-import { DeploySentTx } from './deploy_sent_tx.js';
++import {
++	AztecAddress,
++	computePartialAddress,
++	getContractClassFromArtifact,
++	getContractInstanceFromDeployParams,
++} from "@aztec/circuits.js";
++import { getInitializer } from "@aztec/foundation/abi";
++import { deployInstance } from "../deployment/deploy_instance.js";
++import { registerContractClass } from "../deployment/register_class.js";
++import { BaseContractInteraction } from "./base_contract_interaction.js";
++import { ContractFunctionInteraction } from "./contract_function_interaction.js";
++import { DeploySentTx } from "./deploy_sent_tx.js";
+ // docs:end:deploy_options
+ // TODO(@spalladino): Add unit tests for this class!
+ /**
+@@ -12,186 +17,243 @@ import { DeploySentTx } from './deploy_sent_tx.js';
+  * and initialization of the contract. Extends the BaseContractInteraction class.
+  */
+ export class DeployMethod extends BaseContractInteraction {
+-    constructor(publicKeysHash, wallet, artifact, postDeployCtor, args = [], constructorNameOrArtifact) {
+-        super(wallet);
+-        this.publicKeysHash = publicKeysHash;
+-        this.artifact = artifact;
+-        this.postDeployCtor = postDeployCtor;
+-        this.args = args;
+-        /** The contract instance to be deployed. */
+-        this.instance = undefined;
+-        this.constructorArtifact = getInitializer(artifact, constructorNameOrArtifact);
+-    }
+-    /**
+-     * Create a contract deployment transaction, given the deployment options.
+-     * This function internally calls `request()` and `sign()` methods to prepare
+-     * the transaction for deployment. The resulting signed transaction can be
+-     * later sent using the `send()` method.
+-     *
+-     * @param options - An object containing optional deployment settings, contractAddressSalt, and from.
+-     * @returns A Promise resolving to an object containing the signed transaction data and other relevant information.
+-     */
+-    async create(options = {}) {
+-        if (!this.txRequest) {
+-            this.txRequest = await this.wallet.createTxExecutionRequest(await this.request(options));
+-        }
+-        return this.txRequest;
+-    }
+-    // REFACTOR: Having a `request` method with different semantics than the ones in the other
+-    // derived ContractInteractions is confusing. We should unify the flow of all ContractInteractions.
+-    /**
+-     * Returns an array of function calls that represent this operation. Useful as a building
+-     * block for constructing batch requests.
+-     * @param options - Deployment options.
+-     * @returns An array of function calls.
+-     * @remarks This method does not have the same return type as the `request` in the ContractInteraction object,
+-     * it returns a promise for an array instead of a function call directly.
+-     */
+-    async request(options = {}) {
+-        if (!this.functionCalls) {
+-            // TODO: Should we add the contracts to the DB here, or once the tx has been sent or mined?
+-            // Note that we need to run this registerContract here so it's available when computeFeeOptionsFromEstimatedGas
+-            // runs, since it needs the contract to have been registered in order to estimate gas for its initialization,
+-            // in case the initializer is public. This hints at the need of having "transient" contracts scoped to a
+-            // simulation, so we can run the simulation with a set of contracts, but only "commit" them to the wallet
+-            // once this tx has gone through.
+-            await this.wallet.registerContract({ artifact: this.artifact, instance: this.getInstance(options) });
+-            const deployment = await this.getDeploymentFunctionCalls(options);
+-            const bootstrap = await this.getInitializeFunctionCalls(options);
+-            if (deployment.calls.length + bootstrap.calls.length === 0) {
+-                throw new Error(`No function calls needed to deploy contract ${this.artifact.name}`);
+-            }
+-            const request = {
+-                calls: [...deployment.calls, ...bootstrap.calls],
+-                authWitnesses: [...(deployment.authWitnesses ?? []), ...(bootstrap.authWitnesses ?? [])],
+-                packedArguments: [...(deployment.packedArguments ?? []), ...(bootstrap.packedArguments ?? [])],
+-                fee: options.fee,
+-            };
+-            if (options.estimateGas) {
+-                // Why do we call this seemingly idempotent getter method here, without using its return value?
+-                // This call pushes a capsule required for contract class registration under the hood. And since
+-                // capsules are a stack, when we run the simulation for estimating gas, we consume the capsule
+-                // that was meant for the actual call. So we need to push it again here. Hopefully this design
+-                // will go away soon.
+-                await this.getDeploymentFunctionCalls(options);
+-                request.fee = await this.getFeeOptionsFromEstimatedGas(request);
+-            }
+-            this.functionCalls = request;
+-        }
+-        return this.functionCalls;
+-    }
+-    /**
+-     * Register this contract in the PXE and returns the Contract object.
+-     * @param options - Deployment options.
+-     */
+-    async register(options = {}) {
+-        const instance = this.getInstance(options);
+-        await this.wallet.registerContract({ artifact: this.artifact, instance });
+-        return this.postDeployCtor(instance.address, this.wallet);
+-    }
+-    /**
+-     * Returns calls for registration of the class and deployment of the instance, depending on the provided options.
+-     * @param options - Deployment options.
+-     * @returns A function call array with potentially requests to the class registerer and instance deployer.
+-     */
+-    async getDeploymentFunctionCalls(options = {}) {
+-        const calls = [];
+-        // Set contract instance object so it's available for populating the DeploySendTx object
+-        const instance = this.getInstance(options);
+-        // Obtain contract class from artifact and check it matches the reported one by the instance.
+-        // TODO(@spalladino): We're unnecessarily calculating the contract class multiple times here.
+-        const contractClass = getContractClassFromArtifact(this.artifact);
+-        if (!instance.contractClassId.equals(contractClass.id)) {
+-            throw new Error(`Contract class mismatch when deploying contract: got ${instance.contractClassId.toString()} from instance and ${contractClass.id.toString()} from artifact`);
+-        }
+-        // Register the contract class if it hasn't been published already.
+-        if (!options.skipClassRegistration) {
+-            if (await this.wallet.isContractClassPubliclyRegistered(contractClass.id)) {
+-                this.log.debug(`Skipping registration of already registered contract class ${contractClass.id.toString()} for ${instance.address.toString()}`);
+-            }
+-            else {
+-                this.log.info(`Creating request for registering contract class ${contractClass.id.toString()} as part of deployment for ${instance.address.toString()}`);
+-                calls.push((await registerContractClass(this.wallet, this.artifact)).request());
+-            }
+-        }
+-        // Deploy the contract via the instance deployer.
+-        if (!options.skipPublicDeployment) {
+-            calls.push(deployInstance(this.wallet, instance).request());
+-        }
+-        return {
+-            calls,
+-        };
+-    }
+-    /**
+-     * Returns the calls necessary to initialize the contract.
+-     * @param options - Deployment options.
+-     * @returns - An array of function calls.
+-     */
+-    getInitializeFunctionCalls(options) {
+-        const { address } = this.getInstance(options);
+-        const calls = [];
+-        if (this.constructorArtifact && !options.skipInitialization) {
+-            const constructorCall = new ContractFunctionInteraction(this.wallet, address, this.constructorArtifact, this.args);
+-            calls.push(constructorCall.request());
+-        }
+-        return Promise.resolve({
+-            calls,
+-        });
+-    }
+-    /**
+-     * Send the contract deployment transaction using the provided options.
+-     * This function extends the 'send' method from the ContractFunctionInteraction class,
+-     * allowing us to send a transaction specifically for contract deployment.
+-     *
+-     * @param options - An object containing various deployment options such as contractAddressSalt and from.
+-     * @returns A SentTx object that returns the receipt and the deployed contract instance.
+-     */
+-    send(options = {}) {
+-        const txHashPromise = super.send(options).getTxHash();
+-        const instance = this.getInstance(options);
+-        this.log.debug(`Sent deployment tx of ${this.artifact.name} contract with deployment address ${instance.address.toString()}`);
+-        return new DeploySentTx(this.wallet, txHashPromise, this.postDeployCtor, instance);
+-    }
+-    /**
+-     * Builds the contract instance to be deployed and returns it.
+-     *
+-     * @param options - An object containing various deployment options.
+-     * @returns An instance object.
+-     */
+-    getInstance(options = {}) {
+-        if (!this.instance) {
+-            this.instance = getContractInstanceFromDeployParams(this.artifact, {
+-                constructorArgs: this.args,
+-                salt: options.contractAddressSalt,
+-                publicKeysHash: this.publicKeysHash,
+-                constructorArtifact: this.constructorArtifact,
+-                deployer: options.universalDeploy ? AztecAddress.ZERO : this.wallet.getAddress(),
+-            });
+-        }
+-        return this.instance;
+-    }
+-    /**
+-     * Prove the request.
+-     * @param options - Deployment options.
+-     * @returns The proven tx.
+-     */
+-    prove(options) {
+-        return super.prove(options);
+-    }
+-    /**
+-     * Estimates gas cost for this deployment operation.
+-     * @param options - Options.
+-     */
+-    estimateGas(options) {
+-        return super.estimateGas(options);
+-    }
+-    /** Return this deployment address. */
+-    get address() {
+-        return this.instance?.address;
+-    }
+-    /** Returns the partial address for this deployment. */
+-    get partialAddress() {
+-        return this.instance && computePartialAddress(this.instance);
+-    }
++	constructor(
++		publicKeysHash,
++		wallet,
++		artifact,
++		postDeployCtor,
++		args = [],
++		constructorNameOrArtifact
++	) {
++		super(wallet);
++		this.publicKeysHash = publicKeysHash;
++		this.artifact = artifact;
++		this.postDeployCtor = postDeployCtor;
++		this.args = args;
++		/** The contract instance to be deployed. */
++		this.instance = undefined;
++		this.constructorArtifact = getInitializer(
++			artifact,
++			constructorNameOrArtifact
++		);
++	}
++	/**
++	 * Create a contract deployment transaction, given the deployment options.
++	 * This function internally calls `request()` and `sign()` methods to prepare
++	 * the transaction for deployment. The resulting signed transaction can be
++	 * later sent using the `send()` method.
++	 *
++	 * @param options - An object containing optional deployment settings, contractAddressSalt, and from.
++	 * @returns A Promise resolving to an object containing the signed transaction data and other relevant information.
++	 */
++	async create(options = {}) {
++		if (!this.txRequest) {
++			this.txRequest = await this.wallet.createTxExecutionRequest(
++				await this.request(options)
++			);
++		}
++		return this.txRequest;
++	}
++	// REFACTOR: Having a `request` method with different semantics than the ones in the other
++	// derived ContractInteractions is confusing. We should unify the flow of all ContractInteractions.
++	/**
++	 * Returns an array of function calls that represent this operation. Useful as a building
++	 * block for constructing batch requests.
++	 * @param options - Deployment options.
++	 * @returns An array of function calls.
++	 * @remarks This method does not have the same return type as the `request` in the ContractInteraction object,
++	 * it returns a promise for an array instead of a function call directly.
++	 */
++	async request(options = {}) {
++		if (!this.functionCalls) {
++			// TODO: Should we add the contracts to the DB here, or once the tx has been sent or mined?
++			// Note that we need to run this registerContract here so it's available when computeFeeOptionsFromEstimatedGas
++			// runs, since it needs the contract to have been registered in order to estimate gas for its initialization,
++			// in case the initializer is public. This hints at the need of having "transient" contracts scoped to a
++			// simulation, so we can run the simulation with a set of contracts, but only "commit" them to the wallet
++			// once this tx has gone through.
++			await this.wallet.registerContract({
++				artifact: this.artifact,
++				instance: this.getInstance(options),
++			});
++			const deployment = await this.getDeploymentFunctionCalls(options);
++			const bootstrap = await this.getInitializeFunctionCalls(options);
++			if (deployment.calls.length + bootstrap.calls.length === 0) {
++				throw new Error(
++					`No function calls needed to deploy contract ${this.artifact.name}`
++				);
++			}
++			const request = {
++				calls: [...deployment.calls, ...bootstrap.calls],
++				authWitnesses: [
++					...(deployment.authWitnesses ?? []),
++					...(bootstrap.authWitnesses ?? []),
++				],
++				packedArguments: [
++					...(deployment.packedArguments ?? []),
++					...(bootstrap.packedArguments ?? []),
++				],
++				fee: options.fee,
++			};
++			if (options.estimateGas) {
++				// Why do we call this seemingly idempotent getter method here, without using its return value?
++				// This call pushes a capsule required for contract class registration under the hood. And since
++				// capsules are a stack, when we run the simulation for estimating gas, we consume the capsule
++				// that was meant for the actual call. So we need to push it again here. Hopefully this design
++				// will go away soon.
++				await this.getDeploymentFunctionCalls(options);
++				request.fee = await this.getFeeOptionsFromEstimatedGas(request);
++			}
++			this.functionCalls = request;
++		}
++		return this.functionCalls;
++	}
++	/**
++	 * Register this contract in the PXE and returns the Contract object.
++	 * @param options - Deployment options.
++	 */
++	async register(options = {}) {
++		const instance = this.getInstance(options);
++		await this.wallet.registerContract({ artifact: this.artifact, instance });
++		return this.postDeployCtor(instance.address, this.wallet);
++	}
++	/**
++	 * Returns calls for registration of the class and deployment of the instance, depending on the provided options.
++	 * @param options - Deployment options.
++	 * @returns A function call array with potentially requests to the class registerer and instance deployer.
++	 */
++	async getDeploymentFunctionCalls(options = {}) {
++		const calls = [];
++		// Set contract instance object so it's available for populating the DeploySendTx object
++		const instance = this.getInstance(options);
++		// Obtain contract class from artifact and check it matches the reported one by the instance.
++		// TODO(@spalladino): We're unnecessarily calculating the contract class multiple times here.
++		const contractClass = getContractClassFromArtifact(this.artifact);
++		if (!instance.contractClassId.equals(contractClass.id)) {
++			throw new Error(
++				`Contract class mismatch when deploying contract: got ${instance.contractClassId.toString()} from instance and ${contractClass.id.toString()} from artifact`
++			);
++		}
++		// Register the contract class if it hasn't been published already.
++		if (!options.skipClassRegistration) {
++			if (
++				await this.wallet.isContractClassPubliclyRegistered(contractClass.id)
++			) {
++				this.log.debug(
++					`Skipping registration of already registered contract class ${contractClass.id.toString()} for ${instance.address.toString()}`
++				);
++			} else {
++				this.log.info(
++					`Creating request for registering contract class ${contractClass.id.toString()} as part of deployment for ${instance.address.toString()}`
++				);
++				calls.push(
++					(await registerContractClass(this.wallet, this.artifact)).request()
++				);
++			}
++		}
++		// Deploy the contract via the instance deployer.
++		if (!options.skipPublicDeployment) {
++			calls.push(deployInstance(this.wallet, instance).request());
++		}
++		return {
++			calls,
++		};
++	}
++	/**
++	 * Returns the calls necessary to initialize the contract.
++	 * @param options - Deployment options.
++	 * @returns - An array of function calls.
++	 */
++	getInitializeFunctionCalls(options) {
++		const { address } = this.getInstance(options);
++		const calls = [];
++		if (this.constructorArtifact && !options.skipInitialization) {
++			const constructorCall = new ContractFunctionInteraction(
++				this.wallet,
++				address,
++				this.constructorArtifact,
++				this.args
++			);
++			calls.push(constructorCall.request());
++		}
++		return Promise.resolve({
++			calls,
++		});
++	}
++	/**
++	 * Send the contract deployment transaction using the provided options.
++	 * This function extends the 'send' method from the ContractFunctionInteraction class,
++	 * allowing us to send a transaction specifically for contract deployment.
++	 *
++	 * @param options - An object containing various deployment options such as contractAddressSalt and from.
++	 * @returns A SentTx object that returns the receipt and the deployed contract instance.
++	 */
++	send(options = {}) {
++		console.log("[DeployMethod] send...");
++		const txHashPromise = super.send(options).getTxHash();
++		console.log("[DeployMethod] send done...", txHashPromise);
++		const instance = this.getInstance(options);
++		console.log(
++			"[DeployMethod] getInstance done...",
++			`Sent deployment tx of ${
++				this.artifact.name
++			} contract with deployment address ${instance.address.toString()}`
++		);
++
++		this.log.debug(
++			`Sent deployment tx of ${
++				this.artifact.name
++			} contract with deployment address ${instance.address.toString()}`
++		);
++		return new DeploySentTx(
++			this.wallet,
++			txHashPromise,
++			this.postDeployCtor,
++			instance
++		);
++	}
++	/**
++	 * Builds the contract instance to be deployed and returns it.
++	 *
++	 * @param options - An object containing various deployment options.
++	 * @returns An instance object.
++	 */
++	getInstance(options = {}) {
++		if (!this.instance) {
++			this.instance = getContractInstanceFromDeployParams(this.artifact, {
++				constructorArgs: this.args,
++				salt: options.contractAddressSalt,
++				publicKeysHash: this.publicKeysHash,
++				constructorArtifact: this.constructorArtifact,
++				deployer: options.universalDeploy
++					? AztecAddress.ZERO
++					: this.wallet.getAddress(),
++			});
++		}
++		return this.instance;
++	}
++	/**
++	 * Prove the request.
++	 * @param options - Deployment options.
++	 * @returns The proven tx.
++	 */
++	prove(options) {
++		return super.prove(options);
++	}
++	/**
++	 * Estimates gas cost for this deployment operation.
++	 * @param options - Options.
++	 */
++	estimateGas(options) {
++		return super.estimateGas(options);
++	}
++	/** Return this deployment address. */
++	get address() {
++		return this.instance?.address;
++	}
++	/** Returns the partial address for this deployment. */
++	get partialAddress() {
++		return this.instance && computePartialAddress(this.instance);
++	}
+ }
+ //# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJmaWxlIjoiZGVwbG95X21ldGhvZC5qcyIsInNvdXJjZVJvb3QiOiIiLCJzb3VyY2VzIjpbIi4uLy4uL3NyYy9jb250cmFjdC9kZXBsb3lfbWV0aG9kLnRzIl0sIm5hbWVzIjpbXSwibWFwcGluZ3MiOiJBQUNBLE9BQU8sRUFDTCxZQUFZLEVBQ1oscUJBQXFCLEVBQ3JCLDRCQUE0QixFQUM1QixtQ0FBbUMsR0FDcEMsTUFBTSxvQkFBb0IsQ0FBQztBQUM1QixPQUFPLEVBQWdELGNBQWMsRUFBRSxNQUFNLHVCQUF1QixDQUFDO0FBS3JHLE9BQU8sRUFBRSxjQUFjLEVBQUUsTUFBTSxrQ0FBa0MsQ0FBQztBQUNsRSxPQUFPLEVBQUUscUJBQXFCLEVBQUUsTUFBTSxpQ0FBaUMsQ0FBQztBQUV4RSxPQUFPLEVBQUUsdUJBQXVCLEVBQTBCLE1BQU0sZ0NBQWdDLENBQUM7QUFHakcsT0FBTyxFQUFFLDJCQUEyQixFQUFFLE1BQU0sb0NBQW9DLENBQUM7QUFDakYsT0FBTyxFQUFFLFlBQVksRUFBRSxNQUFNLHFCQUFxQixDQUFDO0FBbUJuRCwwQkFBMEI7QUFDMUIsb0RBQW9EO0FBRXBEOzs7R0FHRztBQUNILE1BQU0sT0FBTyxZQUF3RCxTQUFRLHVCQUF1QjtJQVVsRyxZQUNVLGNBQWtCLEVBQzFCLE1BQWMsRUFDTixRQUEwQixFQUMxQixjQUE2RSxFQUM3RSxPQUFjLEVBQUUsRUFDeEIseUJBQXFEO1FBRXJELEtBQUssQ0FBQyxNQUFNLENBQUMsQ0FBQztRQVBOLG1CQUFjLEdBQWQsY0FBYyxDQUFJO1FBRWxCLGFBQVEsR0FBUixRQUFRLENBQWtCO1FBQzFCLG1CQUFjLEdBQWQsY0FBYyxDQUErRDtRQUM3RSxTQUFJLEdBQUosSUFBSSxDQUFZO1FBZDFCLDRDQUE0QztRQUNwQyxhQUFRLEdBQWlDLFNBQVMsQ0FBQztRQWlCekQsSUFBSSxDQUFDLG1CQUFtQixHQUFHLGNBQWMsQ0FBQyxRQUFRLEVBQUUseUJBQXlCLENBQUMsQ0FBQztJQUNqRixDQUFDO0lBRUQ7Ozs7Ozs7O09BUUc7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
+diff --git a/node_modules/@aztec/aztec.js/dest/contract/sent_tx.js b/node_modules/@aztec/aztec.js/dest/contract/sent_tx.js
+index ecefe40..0ea30d2 100644
+--- a/node_modules/@aztec/aztec.js/dest/contract/sent_tx.js
++++ b/node_modules/@aztec/aztec.js/dest/contract/sent_tx.js
+@@ -1,121 +1,146 @@
+-import { TxStatus, } from '@aztec/circuit-types';
+-import { retryUntil } from '@aztec/foundation/retry';
++import { TxStatus } from "@aztec/circuit-types";
++import { retryUntil } from "@aztec/foundation/retry";
+ export const DefaultWaitOpts = {
+-    timeout: 60,
+-    provenTimeout: 600,
+-    interval: 1,
+-    waitForNotesSync: true,
+-    debug: false,
++	timeout: 60,
++	provenTimeout: 600,
++	interval: 1,
++	waitForNotesSync: true,
++	debug: false,
+ };
+ /**
+  * The SentTx class represents a sent transaction through the PXE, providing methods to fetch
+  * its hash, receipt, and mining status.
+  */
+ export class SentTx {
+-    constructor(pxe, txHashPromise) {
+-        this.pxe = pxe;
+-        this.txHashPromise = txHashPromise;
+-    }
+-    /**
+-     * Retrieves the transaction hash of the SentTx instance.
+-     * The function internally awaits for the 'txHashPromise' to resolve, and then returns the resolved transaction hash.
+-     *
+-     * @returns A promise that resolves to the transaction hash of the SentTx instance.
+-     * TODO(#7717): Don't throw here.
+-     */
+-    getTxHash() {
+-        return this.txHashPromise;
+-    }
+-    /**
+-     * Retrieve the transaction receipt associated with the current SentTx instance.
+-     * The function fetches the transaction hash using 'getTxHash' and then queries
+-     * the PXE to get the corresponding transaction receipt.
+-     *
+-     * @returns A promise that resolves to a TxReceipt object representing the fetched transaction receipt.
+-     */
+-    async getReceipt() {
+-        const txHash = await this.getTxHash();
+-        return await this.pxe.getTxReceipt(txHash);
+-    }
+-    /**
+-     * Awaits for a tx to be mined and returns the receipt. Throws if tx is not mined.
+-     * @param opts - Options for configuring the waiting for the tx to be mined.
+-     * @returns The transaction receipt.
+-     */
+-    async wait(opts) {
+-        if (opts?.debug && opts.waitForNotesSync === false) {
+-            throw new Error('Cannot set debug to true if waitForNotesSync is false');
+-        }
+-        const receipt = await this.waitForReceipt(opts);
+-        if (receipt.status !== TxStatus.SUCCESS && !opts?.dontThrowOnRevert) {
+-            throw new Error(`Transaction ${await this.getTxHash()} was ${receipt.status}. Reason: ${receipt.error ?? 'unknown'}`);
+-        }
+-        if (opts?.proven && receipt.blockNumber !== undefined) {
+-            await this.waitForProven(receipt.blockNumber, opts);
+-        }
+-        if (opts?.debug) {
+-            const txHash = await this.getTxHash();
+-            const tx = (await this.pxe.getTxEffect(txHash));
+-            const visibleIncomingNotes = await this.pxe.getIncomingNotes({ txHash });
+-            const visibleOutgoingNotes = await this.pxe.getOutgoingNotes({ txHash });
+-            receipt.debugInfo = {
+-                noteHashes: tx.noteHashes,
+-                nullifiers: tx.nullifiers,
+-                publicDataWrites: tx.publicDataWrites,
+-                l2ToL1Msgs: tx.l2ToL1Msgs,
+-                visibleIncomingNotes,
+-                visibleOutgoingNotes,
+-            };
+-        }
+-        return receipt;
+-    }
+-    /**
+-     * Gets unencrypted logs emitted by this tx.
+-     * @remarks This function will wait for the tx to be mined if it hasn't been already.
+-     * @returns The requested logs.
+-     */
+-    async getUnencryptedLogs() {
+-        await this.wait();
+-        return this.pxe.getUnencryptedLogs({ txHash: await this.getTxHash() });
+-    }
+-    /**
+-     * Get notes of accounts registered in the provided PXE/Wallet created in this tx.
+-     * @remarks This function will wait for the tx to be mined if it hasn't been already.
+-     * @returns The requested notes.
+-     */
+-    async getVisibleNotes() {
+-        await this.wait();
+-        return this.pxe.getIncomingNotes({ txHash: await this.getTxHash() });
+-    }
+-    async waitForReceipt(opts) {
+-        const txHash = await this.getTxHash();
+-        return await retryUntil(async () => {
+-            const txReceipt = await this.pxe.getTxReceipt(txHash);
+-            // If receipt is not yet available, try again
+-            if (txReceipt.status === TxStatus.PENDING) {
+-                return undefined;
+-            }
+-            // If the tx was dropped, return it
+-            if (txReceipt.status === TxStatus.DROPPED) {
+-                return txReceipt;
+-            }
+-            // If we don't care about waiting for notes to be synced, return the receipt
+-            const waitForNotesSync = opts?.waitForNotesSync ?? DefaultWaitOpts.waitForNotesSync;
+-            if (!waitForNotesSync) {
+-                return txReceipt;
+-            }
+-            // Check if all sync blocks on the PXE Service are greater or equal than the block in which the tx was mined
+-            const { blocks, notes } = await this.pxe.getSyncStatus();
+-            const targetBlock = txReceipt.blockNumber;
+-            const areNotesSynced = blocks >= targetBlock && Object.values(notes).every(block => block >= targetBlock);
+-            return areNotesSynced ? txReceipt : undefined;
+-        }, 'isMined', opts?.timeout ?? DefaultWaitOpts.timeout, opts?.interval ?? DefaultWaitOpts.interval);
+-    }
+-    async waitForProven(minedBlock, opts) {
+-        return await retryUntil(async () => {
+-            const provenBlock = await this.pxe.getProvenBlockNumber();
+-            return provenBlock >= minedBlock ? provenBlock : undefined;
+-        }, 'isProven', opts?.provenTimeout ?? DefaultWaitOpts.provenTimeout, opts?.interval ?? DefaultWaitOpts.interval);
+-    }
++	constructor(pxe, txHashPromise) {
++		this.pxe = pxe;
++		this.txHashPromise = txHashPromise;
++	}
++	/**
++	 * Retrieves the transaction hash of the SentTx instance.
++	 * The function internally awaits for the 'txHashPromise' to resolve, and then returns the resolved transaction hash.
++	 *
++	 * @returns A promise that resolves to the transaction hash of the SentTx instance.
++	 * TODO(#7717): Don't throw here.
++	 */
++	getTxHash() {
++		return this.txHashPromise;
++	}
++	/**
++	 * Retrieve the transaction receipt associated with the current SentTx instance.
++	 * The function fetches the transaction hash using 'getTxHash' and then queries
++	 * the PXE to get the corresponding transaction receipt.
++	 *
++	 * @returns A promise that resolves to a TxReceipt object representing the fetched transaction receipt.
++	 */
++	async getReceipt() {
++		const txHash = await this.getTxHash();
++		return await this.pxe.getTxReceipt(txHash);
++	}
++	/**
++	 * Awaits for a tx to be mined and returns the receipt. Throws if tx is not mined.
++	 * @param opts - Options for configuring the waiting for the tx to be mined.
++	 * @returns The transaction receipt.
++	 */
++	async wait(opts) {
++		console.log("[SentTx] wait...");
++		if (opts?.debug && opts.waitForNotesSync === false) {
++			throw new Error("Cannot set debug to true if waitForNotesSync is false");
++		}
++		const receipt = await this.waitForReceipt(opts);
++		console.log("[SentTx] receipt: ", receipt.status);
++		if (receipt.status !== TxStatus.SUCCESS && !opts?.dontThrowOnRevert) {
++			throw new Error(
++				`Transaction ${await this.getTxHash()} was ${receipt.status}. Reason: ${
++					receipt.error ?? "unknown"
++				}`
++			);
++		}
++		if (opts?.proven && receipt.blockNumber !== undefined) {
++			await this.waitForProven(receipt.blockNumber, opts);
++		}
++		if (opts?.debug) {
++			const txHash = await this.getTxHash();
++			const tx = await this.pxe.getTxEffect(txHash);
++			const visibleIncomingNotes = await this.pxe.getIncomingNotes({ txHash });
++			const visibleOutgoingNotes = await this.pxe.getOutgoingNotes({ txHash });
++			receipt.debugInfo = {
++				noteHashes: tx.noteHashes,
++				nullifiers: tx.nullifiers,
++				publicDataWrites: tx.publicDataWrites,
++				l2ToL1Msgs: tx.l2ToL1Msgs,
++				visibleIncomingNotes,
++				visibleOutgoingNotes,
++			};
++		}
++		return receipt;
++	}
++	/**
++	 * Gets unencrypted logs emitted by this tx.
++	 * @remarks This function will wait for the tx to be mined if it hasn't been already.
++	 * @returns The requested logs.
++	 */
++	async getUnencryptedLogs() {
++		await this.wait();
++		return this.pxe.getUnencryptedLogs({ txHash: await this.getTxHash() });
++	}
++	/**
++	 * Get notes of accounts registered in the provided PXE/Wallet created in this tx.
++	 * @remarks This function will wait for the tx to be mined if it hasn't been already.
++	 * @returns The requested notes.
++	 */
++	async getVisibleNotes() {
++		await this.wait();
++		return this.pxe.getIncomingNotes({ txHash: await this.getTxHash() });
++	}
++	async waitForReceipt(opts) {
++		console.log("[SentTx] waitForReceipt...");
++		const txHash = await this.getTxHash();
++		console.log("[SentTx] getTxHash: ", txHash.toString());
++		return await retryUntil(
++			async () => {
++				const txReceipt = await this.pxe.getTxReceipt(txHash);
++				console.log("[SentTx] getTxReceipt: ", txReceipt.status);
++				// If receipt is not yet available, try again
++				if (txReceipt.status === TxStatus.PENDING) {
++					return undefined;
++				}
++				// If the tx was dropped, return it
++				if (txReceipt.status === TxStatus.DROPPED) {
++					return txReceipt;
++				}
++				// If we don't care about waiting for notes to be synced, return the receipt
++				const waitForNotesSync =
++					opts?.waitForNotesSync ?? DefaultWaitOpts.waitForNotesSync;
++				if (!waitForNotesSync) {
++					return txReceipt;
++				}
++				console.log("[SentTx] before sync status");
++				// Check if all sync blocks on the PXE Service are greater or equal than the block in which the tx was mined
++				const { blocks, notes } = await this.pxe.getSyncStatus();
++				console.log("[SentTx] getSyncStatus: ", blocks, notes);
++				const targetBlock = txReceipt.blockNumber;
++				const areNotesSynced =
++					blocks >= targetBlock &&
++					Object.values(notes).every((block) => block >= targetBlock);
++				return areNotesSynced ? txReceipt : undefined;
++			},
++			"isMined",
++			opts?.timeout ?? DefaultWaitOpts.timeout,
++			opts?.interval ?? DefaultWaitOpts.interval
++		);
++	}
++	async waitForProven(minedBlock, opts) {
++		console.log("[SentTx] waitForProven...");
++		return await retryUntil(
++			async () => {
++				const provenBlock = await this.pxe.getProvenBlockNumber();
++				return provenBlock >= minedBlock ? provenBlock : undefined;
++			},
++			"isProven",
++			opts?.provenTimeout ?? DefaultWaitOpts.provenTimeout,
++			opts?.interval ?? DefaultWaitOpts.interval
++		);
++	}
+ }
+ //# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozLCJmaWxlIjoic2VudF90eC5qcyIsInNvdXJjZVJvb3QiOiIiLCJzb3VyY2VzIjpbIi4uLy4uL3NyYy9jb250cmFjdC9zZW50X3R4LnRzIl0sIm5hbWVzIjpbXSwibWFwcGluZ3MiOiJBQUFBLE9BQU8sRUFNTCxRQUFRLEdBQ1QsTUFBTSxzQkFBc0IsQ0FBQztBQUM5QixPQUFPLEVBQUUsVUFBVSxFQUFFLE1BQU0seUJBQXlCLENBQUM7QUF3QnJELE1BQU0sQ0FBQyxNQUFNLGVBQWUsR0FBYTtJQUN2QyxPQUFPLEVBQUUsRUFBRTtJQUNYLGFBQWEsRUFBRSxHQUFHO0lBQ2xCLFFBQVEsRUFBRSxDQUFDO0lBQ1gsZ0JBQWdCLEVBQUUsSUFBSTtJQUN0QixLQUFLLEVBQUUsS0FBSztDQUNiLENBQUM7QUFFRjs7O0dBR0c7QUFDSCxNQUFNLE9BQU8sTUFBTTtJQUNqQixZQUFzQixHQUFRLEVBQVksYUFBOEI7UUFBbEQsUUFBRyxHQUFILEdBQUcsQ0FBSztRQUFZLGtCQUFhLEdBQWIsYUFBYSxDQUFpQjtJQUFHLENBQUM7SUFFNUU7Ozs7OztPQU1HO0lBQ0ksU0FBUztRQUNkLE9BQU8sSUFBSSxDQUFDLGFBQWEsQ0FBQztJQUM1QixDQUFDO0lBRUQ7Ozs7OztPQU1HO0lBQ0ksS0FBSyxDQUFDLFVBQVU7UUFDckIsTUFBTSxNQUFNLEdBQUcsTUFBTSxJQUFJLENBQUMsU0FBUyxFQUFFLENBQUM7UUFDdEMsT0FBTyxNQUFNLElBQUksQ0FBQyxHQUFHLENBQUMsWUFBWSxDQUFDLE1BQU0sQ0FBQyxDQUFDO0lBQzdDLENBQUM7SUFFRDs7OztPQUlHO0lBQ0ksS0FBSyxDQUFDLElBQUksQ0FBQyxJQUFlO1FBQy9CLElBQUksSUFBSSxFQUFFLEtBQUssSUFBSSxJQUFJLENBQUMsZ0JBQWdCLEtBQUssS0FBSyxFQUFFLENBQUM7WUFDbkQsTUFBTSxJQUFJLEtBQUssQ0FBQyx1REFBdUQsQ0FBQyxDQUFDO1FBQzNFLENBQUM7UUFDRCxNQUFNLE9BQU8sR0FBRyxNQUFNLElBQUksQ0FBQyxjQUFjLENBQUMsSUFBSSxDQUFDLENBQUM7UUFDaEQsSUFBSSxPQUFPLENBQUMsTUFBTSxLQUFLLFFBQVEsQ0FBQyxPQUFPLElBQUksQ0FBQyxJQUFJLEVBQUUsaUJBQWlCLEVBQUUsQ0FBQztZQUNwRSxNQUFNLElBQUksS0FBSyxDQUNiLGVBQWUsTUFBTSxJQUFJLENBQUMsU0FBUyxFQUFFLFFBQVEsT0FBTyxDQUFDLE1BQU0sYUFBYSxPQUFPLENBQUMsS0FBSyxJQUFJLFNBQVMsRUFBRSxDQUNyRyxDQUFDO1FBQ0osQ0FBQztRQUNELElBQUksSUFBSSxFQUFFLE1BQU0sSUFBSSxPQUFPLENBQUMsV0FBVyxLQUFLLFNBQVMsRUFBRSxDQUFDO1lBQ3RELE1BQU0sSUFBSSxDQUFDLGFBQWEsQ0FBQyxPQUFPLENBQUMsV0FBVyxFQUFFLElBQUksQ0FBQyxDQUFDO1FBQ3RELENBQUM7UUFDRCxJQUFJLElBQUksRUFBRSxLQUFLLEVBQUUsQ0FBQztZQUNoQixNQUFNLE1BQU0sR0FBRyxNQUFNLElBQUksQ0FBQyxTQUFTLEVBQUUsQ0FBQztZQUN0QyxNQUFNLEVBQUUsR0FBRyxDQUFDLE1BQU0sSUFBSSxDQUFDLEdBQUcsQ0FBQyxXQUFXLENBQUMsTUFBTSxDQUFDLENBQUUsQ0FBQztZQUNqRCxNQUFNLG9CQUFvQixHQUFHLE1BQU0sSUFBSSxDQUFDLEdBQUcsQ0FBQyxnQkFBZ0IsQ0FBQyxFQUFFLE1BQU0sRUFBRSxDQUFDLENBQUM7WUFDekUsTUFBTSxvQkFBb0IsR0FBRyxNQUFNLElBQUksQ0FBQyxHQUFHLENBQUMsZ0JBQWdCLENBQUMsRUFBRSxNQUFNLEVBQUUsQ0FBQyxDQUFDO1lBQ3pFLE9BQU8sQ0FBQyxTQUFTLEdBQUc7Z0JBQ2xCLFVBQVUsRUFBRSxFQUFFLENBQUMsVUFBVTtnQkFDekIsVUFBVSxFQUFFLEVBQUUsQ0FBQyxVQUFVO2dCQUN6QixnQkFBZ0IsRUFBRSxFQUFFLENBQUMsZ0JBQWdCO2dCQUNyQyxVQUFVLEVBQUUsRUFBRSxDQUFDLFVBQVU7Z0JBQ3pCLG9CQUFvQjtnQkFDcEIsb0JBQW9CO2FBQ3JCLENBQUM7UUFDSixDQUFDO1FBQ0QsT0FBTyxPQUFPLENBQUM7SUFDakIsQ0FBQztJQUVEOzs7O09BSUc7SUFDSSxLQUFLLENBQUMsa0JBQWtCO1FBQzdCLE1BQU0sSUFBSSxDQUFDLElBQUksRUFBRSxDQUFDO1FBQ2xCLE9BQU8sSUFBSSxDQUFDLEdBQUcsQ0FBQyxrQkFBa0IsQ0FBQyxFQUFFLE1BQU0sRUFBRSxNQUFNLElBQUksQ0FBQyxTQUFTLEVBQUUsRUFBRSxDQUFDLENBQUM7SUFDekUsQ0FBQztJQUVEOzs7O09BSUc7SUFDSSxLQUFLLENBQUMsZUFBZTtRQUMxQixNQUFNLElBQUksQ0FBQyxJQUFJLEVBQUUsQ0FBQztRQUNsQixPQUFPLElBQUksQ0FBQyxHQUFHLENBQUMsZ0JBQWdCLENBQUMsRUFBRSxNQUFNLEVBQUUsTUFBTSxJQUFJLENBQUMsU0FBUyxFQUFFLEVBQUUsQ0FBQyxDQUFDO0lBQ3ZFLENBQUM7SUFFUyxLQUFLLENBQUMsY0FBYyxDQUFDLElBQWU7UUFDNUMsTUFBTSxNQUFNLEdBQUcsTUFBTSxJQUFJLENBQUMsU0FBUyxFQUFFLENBQUM7UUFDdEMsT0FBTyxNQUFNLFVBQVUsQ0FDckIsS0FBSyxJQUFJLEVBQUU7WUFDVCxNQUFNLFNBQVMsR0FBRyxNQUFNLElBQUksQ0FBQyxHQUFHLENBQUMsWUFBWSxDQUFDLE1BQU0sQ0FBQyxDQUFDO1lBQ3RELDZDQUE2QztZQUM3QyxJQUFJLFNBQVMsQ0FBQyxNQUFNLEtBQUssUUFBUSxDQUFDLE9BQU8sRUFBRSxDQUFDO2dCQUMxQyxPQUFPLFNBQVMsQ0FBQztZQUNuQixDQUFDO1lBQ0QsbUNBQW1DO1lBQ25DLElBQUksU0FBUyxDQUFDLE1BQU0sS0FBSyxRQUFRLENBQUMsT0FBTyxFQUFFLENBQUM7Z0JBQzFDLE9BQU8sU0FBUyxDQUFDO1lBQ25CLENBQUM7WUFDRCw0RUFBNEU7WUFDNUUsTUFBTSxnQkFBZ0IsR0FBRyxJQUFJLEVBQUUsZ0JBQWdCLElBQUksZUFBZSxDQUFDLGdCQUFnQixDQUFDO1lBQ3BGLElBQUksQ0FBQyxnQkFBZ0IsRUFBRSxDQUFDO2dCQUN0QixPQUFPLFNBQVMsQ0FBQztZQUNuQixDQUFDO1lBQ0QsNEdBQTRHO1lBQzVHLE1BQU0sRUFBRSxNQUFNLEVBQUUsS0FBSyxFQUFFLEdBQUcsTUFBTSxJQUFJLENBQUMsR0FBRyxDQUFDLGFBQWEsRUFBRSxDQUFDO1lBQ3pELE1BQU0sV0FBVyxHQUFHLFNBQVMsQ0FBQyxXQUFZLENBQUM7WUFDM0MsTUFBTSxjQUFjLEdBQUcsTUFBTSxJQUFJLFdBQVcsSUFBSSxNQUFNLENBQUMsTUFBTSxDQUFDLEtBQUssQ0FBQyxDQUFDLEtBQUssQ0FBQyxLQUFLLENBQUMsRUFBRSxDQUFDLEtBQUssSUFBSSxXQUFXLENBQUMsQ0FBQztZQUMxRyxPQUFPLGNBQWMsQ0FBQyxDQUFDLENBQUMsU0FBUyxDQUFDLENBQUMsQ0FBQyxTQUFTLENBQUM7UUFDaEQsQ0FBQyxFQUNELFNBQVMsRUFDVCxJQUFJLEVBQUUsT0FBTyxJQUFJLGVBQWUsQ0FBQyxPQUFPLEVBQ3hDLElBQUksRUFBRSxRQUFRLElBQUksZUFBZSxDQUFDLFFBQVEsQ0FDM0MsQ0FBQztJQUNKLENBQUM7SUFFUyxLQUFLLENBQUMsYUFBYSxDQUFDLFVBQWtCLEVBQUUsSUFBZTtRQUMvRCxPQUFPLE1BQU0sVUFBVSxDQUNyQixLQUFLLElBQUksRUFBRTtZQUNULE1BQU0sV0FBVyxHQUFHLE1BQU0sSUFBSSxDQUFDLEdBQUcsQ0FBQyxvQkFBb0IsRUFBRSxDQUFDO1lBQzFELE9BQU8sV0FBVyxJQUFJLFVBQVUsQ0FBQyxDQUFDLENBQUMsV0FBVyxDQUFDLENBQUMsQ0FBQyxTQUFTLENBQUM7UUFDN0QsQ0FBQyxFQUNELFVBQVUsRUFDVixJQUFJLEVBQUUsYUFBYSxJQUFJLGVBQWUsQ0FBQyxhQUFhLEVBQ3BELElBQUksRUFBRSxRQUFRLElBQUksZUFBZSxDQUFDLFFBQVEsQ0FDM0MsQ0FBQztJQUNKLENBQUM7Q0FDRiJ9
+diff --git a/node_modules/@aztec/aztec.js/src/account_manager/deploy_account_sent_tx.ts b/node_modules/@aztec/aztec.js/src/account_manager/deploy_account_sent_tx.ts
+index e205286..0544aff 100644
+--- a/node_modules/@aztec/aztec.js/src/account_manager/deploy_account_sent_tx.ts
++++ b/node_modules/@aztec/aztec.js/src/account_manager/deploy_account_sent_tx.ts
+@@ -1,43 +1,57 @@
+-import { type PXE, type TxHash, type TxReceipt } from '@aztec/circuit-types';
+-import { type FieldsOf } from '@aztec/foundation/types';
++import { type PXE, type TxHash, type TxReceipt } from "@aztec/circuit-types";
++import { type FieldsOf } from "@aztec/foundation/types";
+ 
+-import { type Wallet } from '../account/index.js';
+-import { DefaultWaitOpts, SentTx, type WaitOpts } from '../contract/index.js';
+-import { waitForAccountSynch } from '../utils/account.js';
++import { type Wallet } from "../account/index.js";
++import { DefaultWaitOpts, SentTx, type WaitOpts } from "../contract/index.js";
++import { waitForAccountSynch } from "../utils/account.js";
+ 
+ /** Extends a transaction receipt with a wallet instance for the newly deployed contract. */
+ export type DeployAccountTxReceipt = FieldsOf<TxReceipt> & {
+-  /** Wallet that corresponds to the newly deployed account contract. */
+-  wallet: Wallet;
++	/** Wallet that corresponds to the newly deployed account contract. */
++	wallet: Wallet;
+ };
+ 
+ /**
+  * A deployment transaction for an account contract sent to the network, extending SentTx with methods to get the resulting wallet.
+  */
+ export class DeployAccountSentTx extends SentTx {
+-  constructor(pxe: PXE, txHashPromise: Promise<TxHash>, private getWalletPromise: Promise<Wallet>) {
+-    super(pxe, txHashPromise);
+-  }
++	constructor(
++		pxe: PXE,
++		txHashPromise: Promise<TxHash>,
++		private getWalletPromise: Promise<Wallet>
++	) {
++		super(pxe, txHashPromise);
++	}
+ 
+-  /**
+-   * Awaits for the tx to be mined and returns the contract instance. Throws if tx is not mined.
+-   * @param opts - Options for configuring the waiting for the tx to be mined.
+-   * @returns The deployed contract instance.
+-   */
+-  public async getWallet(opts?: WaitOpts): Promise<Wallet> {
+-    const receipt = await this.wait(opts);
+-    return receipt.wallet;
+-  }
++	/**
++	 * Awaits for the tx to be mined and returns the contract instance. Throws if tx is not mined.
++	 * @param opts - Options for configuring the waiting for the tx to be mined.
++	 * @returns The deployed contract instance.
++	 */
++	public async getWallet(opts?: WaitOpts): Promise<Wallet> {
++		const receipt = await this.wait(opts);
++		return receipt.wallet;
++	}
+ 
+-  /**
+-   * Awaits for the tx to be mined and returns the receipt along with a wallet instance. Throws if tx is not mined.
+-   * @param opts - Options for configuring the waiting for the tx to be mined.
+-   * @returns The transaction receipt with the wallet for the deployed account contract.
+-   */
+-  public override async wait(opts: WaitOpts = DefaultWaitOpts): Promise<DeployAccountTxReceipt> {
+-    const receipt = await super.wait(opts);
+-    const wallet = await this.getWalletPromise;
+-    await waitForAccountSynch(this.pxe, wallet.getCompleteAddress(), opts);
+-    return { ...receipt, wallet };
+-  }
++	/**
++	 * Awaits for the tx to be mined and returns the receipt along with a wallet instance. Throws if tx is not mined.
++	 * @param opts - Options for configuring the waiting for the tx to be mined.
++	 * @returns The transaction receipt with the wallet for the deployed account contract.
++	 */
++	public override async wait(
++		opts: WaitOpts = DefaultWaitOpts
++	): Promise<DeployAccountTxReceipt> {
++		const receipt = await super.wait(opts);
++		console.log(
++			"[DeployAccountSentTx] receipt txHash: ",
++			receipt.txHash.toString()
++		);
++		const wallet = await this.getWalletPromise;
++		console.log(
++			"[DeployAccountSentTx] wallet getCompleteAddress: ",
++			wallet.getCompleteAddress().toString()
++		);
++		await waitForAccountSynch(this.pxe, wallet.getCompleteAddress(), opts);
++		return { ...receipt, wallet };
++	}
+ }
+diff --git a/node_modules/@aztec/aztec.js/src/contract/base_contract_interaction.ts b/node_modules/@aztec/aztec.js/src/contract/base_contract_interaction.ts
+index 2ac8232..8c56714 100644
+--- a/node_modules/@aztec/aztec.js/src/contract/base_contract_interaction.ts
++++ b/node_modules/@aztec/aztec.js/src/contract/base_contract_interaction.ts
+@@ -1,27 +1,30 @@
+-import { type Tx, type TxExecutionRequest } from '@aztec/circuit-types';
+-import { type Fr, GasSettings } from '@aztec/circuits.js';
+-import { createDebugLogger } from '@aztec/foundation/log';
++import { type Tx, type TxExecutionRequest } from "@aztec/circuit-types";
++import { type Fr, GasSettings } from "@aztec/circuits.js";
++import { createDebugLogger } from "@aztec/foundation/log";
+ 
+-import { type Wallet } from '../account/wallet.js';
+-import { type ExecutionRequestInit, type FeeOptions } from '../entrypoint/entrypoint.js';
+-import { getGasLimits } from './get_gas_limits.js';
+-import { SentTx } from './sent_tx.js';
++import { type Wallet } from "../account/wallet.js";
++import {
++	type ExecutionRequestInit,
++	type FeeOptions,
++} from "../entrypoint/entrypoint.js";
++import { getGasLimits } from "./get_gas_limits.js";
++import { SentTx } from "./sent_tx.js";
+ 
+ /**
+  * Represents options for calling a (constrained) function in a contract.
+  * Allows the user to specify the sender address and nonce for a transaction.
+  */
+ export type SendMethodOptions = {
+-  /** Wether to skip the simulation of the public part of the transaction. */
+-  skipPublicSimulation?: boolean;
+-  /** The fee options for the transaction. */
+-  fee?: FeeOptions;
+-  /** Whether to run an initial simulation of the tx with high gas limit to figure out actual gas settings (will default to true later down the road). */
+-  estimateGas?: boolean;
+-  /** Custom nonce to inject into the app payload of the transaction. Useful when trying to cancel an ongoing transaction by creating a new one with a higher fee */
+-  nonce?: Fr;
+-  /** Whether the transaction can be cancelled. If true, an extra nullifier will be emitted: H(nonce, GENERATOR_INDEX__TX_NULLIFIER) */
+-  cancellable?: boolean;
++	/** Wether to skip the simulation of the public part of the transaction. */
++	skipPublicSimulation?: boolean;
++	/** The fee options for the transaction. */
++	fee?: FeeOptions;
++	/** Whether to run an initial simulation of the tx with high gas limit to figure out actual gas settings (will default to true later down the road). */
++	estimateGas?: boolean;
++	/** Custom nonce to inject into the app payload of the transaction. Useful when trying to cancel an ongoing transaction by creating a new one with a higher fee */
++	nonce?: Fr;
++	/** Whether the transaction can be cancelled. If true, an extra nullifier will be emitted: H(nonce, GENERATOR_INDEX__TX_NULLIFIER) */
++	cancellable?: boolean;
+ };
+ 
+ /**
+@@ -29,98 +32,109 @@ export type SendMethodOptions = {
+  * Implements the sequence create/simulate/send.
+  */
+ export abstract class BaseContractInteraction {
+-  /**
+-   * The transaction execution result. Set by prove().
+-   * Made public for simple mocking.
+-   */
+-  public tx?: Tx;
+-  protected txRequest?: TxExecutionRequest;
++	/**
++	 * The transaction execution result. Set by prove().
++	 * Made public for simple mocking.
++	 */
++	public tx?: Tx;
++	protected txRequest?: TxExecutionRequest;
+ 
+-  protected log = createDebugLogger('aztec:js:contract_interaction');
++	protected log = createDebugLogger("aztec:js:contract_interaction");
+ 
+-  constructor(protected wallet: Wallet) {}
++	constructor(protected wallet: Wallet) {}
+ 
+-  /**
+-   * Create a transaction execution request ready to be simulated.
+-   * @param options - An optional object containing additional configuration for the transaction.
+-   * @returns A transaction execution request.
+-   */
+-  public abstract create(options?: SendMethodOptions): Promise<TxExecutionRequest>;
++	/**
++	 * Create a transaction execution request ready to be simulated.
++	 * @param options - An optional object containing additional configuration for the transaction.
++	 * @returns A transaction execution request.
++	 */
++	public abstract create(
++		options?: SendMethodOptions
++	): Promise<TxExecutionRequest>;
+ 
+-  /**
+-   * Proves a transaction execution request and returns a tx object ready to be sent.
+-   * @param options - optional arguments to be used in the creation of the transaction
+-   * @returns The resulting transaction
+-   */
+-  public async prove(options: SendMethodOptions = {}): Promise<Tx> {
+-    const txRequest = this.txRequest ?? (await this.create(options));
+-    this.tx = await this.wallet.proveTx(txRequest, !options.skipPublicSimulation);
+-    return this.tx;
+-  }
++	/**
++	 * Proves a transaction execution request and returns a tx object ready to be sent.
++	 * @param options - optional arguments to be used in the creation of the transaction
++	 * @returns The resulting transaction
++	 */
++	public async prove(options: SendMethodOptions = {}): Promise<Tx> {
++		const txRequest = this.txRequest ?? (await this.create(options));
++		this.tx = await this.wallet.proveTx(
++			txRequest,
++			!options.skipPublicSimulation
++		);
++		return this.tx;
++	}
+ 
+-  /**
+-   * Sends a transaction to the contract function with the specified options.
+-   * This function throws an error if called on an unconstrained function.
+-   * It creates and signs the transaction if necessary, and returns a SentTx instance,
+-   * which can be used to track the transaction status, receipt, and events.
+-   * @param options - An optional object containing 'from' property representing
+-   * the AztecAddress of the sender. If not provided, the default address is used.
+-   * @returns A SentTx instance for tracking the transaction status and information.
+-   */
+-  public send(options: SendMethodOptions = {}) {
+-    const promise = (async () => {
+-      const tx = this.tx ?? (await this.prove(options));
+-      return this.wallet.sendTx(tx);
+-    })();
++	/**
++	 * Sends a transaction to the contract function with the specified options.
++	 * This function throws an error if called on an unconstrained function.
++	 * It creates and signs the transaction if necessary, and returns a SentTx instance,
++	 * which can be used to track the transaction status, receipt, and events.
++	 * @param options - An optional object containing 'from' property representing
++	 * the AztecAddress of the sender. If not provided, the default address is used.
++	 * @returns A SentTx instance for tracking the transaction status and information.
++	 */
++	public send(options: SendMethodOptions = {}) {
++		console.log("[BaseContractInteraction] send...");
++		const promise = (async () => {
++			const tx = this.tx ?? (await this.prove(options));
++			console.log("[BaseContractInteraction] send tx done...", tx);
++			return this.wallet.sendTx(tx);
++		})();
++		console.log("[BaseContractInteraction] send done...");
+ 
+-    return new SentTx(this.wallet, promise);
+-  }
++		return new SentTx(this.wallet, promise);
++	}
+ 
+-  /**
+-   * Estimates gas for a given tx request and returns gas limits for it.
+-   * @param opts - Options.
+-   * @returns Gas limits.
+-   */
+-  public async estimateGas(
+-    opts?: Omit<SendMethodOptions, 'estimateGas' | 'skipPublicSimulation'>,
+-  ): Promise<Pick<GasSettings, 'gasLimits' | 'teardownGasLimits'>> {
+-    // REFACTOR: both `this.txRequest = undefined` below are horrible, we should not be caching stuff that doesn't need to be.
+-    // This also hints at a weird interface for create/request/estimate/send etc.
++	/**
++	 * Estimates gas for a given tx request and returns gas limits for it.
++	 * @param opts - Options.
++	 * @returns Gas limits.
++	 */
++	public async estimateGas(
++		opts?: Omit<SendMethodOptions, "estimateGas" | "skipPublicSimulation">
++	): Promise<Pick<GasSettings, "gasLimits" | "teardownGasLimits">> {
++		// REFACTOR: both `this.txRequest = undefined` below are horrible, we should not be caching stuff that doesn't need to be.
++		// This also hints at a weird interface for create/request/estimate/send etc.
+ 
+-    // Ensure we don't accidentally use a version of tx request that has estimateGas set to true, leading to an infinite loop.
+-    this.txRequest = undefined;
+-    const txRequest = await this.create({ ...opts, estimateGas: false });
+-    // Ensure we don't accidentally cache a version of tx request that has estimateGas forcefully set to false.
+-    this.txRequest = undefined;
++		// Ensure we don't accidentally use a version of tx request that has estimateGas set to true, leading to an infinite loop.
++		this.txRequest = undefined;
++		const txRequest = await this.create({ ...opts, estimateGas: false });
++		// Ensure we don't accidentally cache a version of tx request that has estimateGas forcefully set to false.
++		this.txRequest = undefined;
+ 
+-    const simulationResult = await this.wallet.simulateTx(txRequest, true);
+-    const { totalGas: gasLimits, teardownGas: teardownGasLimits } = getGasLimits(
+-      simulationResult,
+-      (opts?.fee?.gasSettings ?? GasSettings.default()).teardownGasLimits,
+-    );
+-    return { gasLimits, teardownGasLimits };
+-  }
++		const simulationResult = await this.wallet.simulateTx(txRequest, true);
++		const { totalGas: gasLimits, teardownGas: teardownGasLimits } =
++			getGasLimits(
++				simulationResult,
++				(opts?.fee?.gasSettings ?? GasSettings.default()).teardownGasLimits
++			);
++		return { gasLimits, teardownGasLimits };
++	}
+ 
+-  /**
+-   * Helper method to return fee options based on the user opts, estimating tx gas if needed.
+-   * @param request - Request to execute for this interaction.
+-   * @returns Fee options for the actual transaction.
+-   */
+-  protected async getFeeOptionsFromEstimatedGas(request: ExecutionRequestInit) {
+-    const fee = request.fee;
+-    if (fee) {
+-      const txRequest = await this.wallet.createTxExecutionRequest(request);
+-      const simulationResult = await this.wallet.simulateTx(txRequest, true);
+-      const { totalGas: gasLimits, teardownGas: teardownGasLimits } = getGasLimits(
+-        simulationResult,
+-        fee.gasSettings.teardownGasLimits,
+-      );
+-      this.log.debug(
+-        `Estimated gas limits for tx: DA=${gasLimits.daGas} L2=${gasLimits.l2Gas} teardownDA=${teardownGasLimits.daGas} teardownL2=${teardownGasLimits.l2Gas}`,
+-      );
+-      const gasSettings = GasSettings.default({ ...fee.gasSettings, gasLimits, teardownGasLimits });
+-      return { ...fee, gasSettings };
+-    }
+-    return fee;
+-  }
++	/**
++	 * Helper method to return fee options based on the user opts, estimating tx gas if needed.
++	 * @param request - Request to execute for this interaction.
++	 * @returns Fee options for the actual transaction.
++	 */
++	protected async getFeeOptionsFromEstimatedGas(request: ExecutionRequestInit) {
++		const fee = request.fee;
++		if (fee) {
++			const txRequest = await this.wallet.createTxExecutionRequest(request);
++			const simulationResult = await this.wallet.simulateTx(txRequest, true);
++			const { totalGas: gasLimits, teardownGas: teardownGasLimits } =
++				getGasLimits(simulationResult, fee.gasSettings.teardownGasLimits);
++			this.log.debug(
++				`Estimated gas limits for tx: DA=${gasLimits.daGas} L2=${gasLimits.l2Gas} teardownDA=${teardownGasLimits.daGas} teardownL2=${teardownGasLimits.l2Gas}`
++			);
++			const gasSettings = GasSettings.default({
++				...fee.gasSettings,
++				gasLimits,
++				teardownGasLimits,
++			});
++			return { ...fee, gasSettings };
++		}
++		return fee;
++	}
+ }
+diff --git a/node_modules/@aztec/aztec.js/src/contract/sent_tx.ts b/node_modules/@aztec/aztec.js/src/contract/sent_tx.ts
+index 91b0f5e..41be48d 100644
+--- a/node_modules/@aztec/aztec.js/src/contract/sent_tx.ts
++++ b/node_modules/@aztec/aztec.js/src/contract/sent_tx.ts
+@@ -1,41 +1,41 @@
+ import {
+-  type ExtendedNote,
+-  type GetUnencryptedLogsResponse,
+-  type PXE,
+-  type TxHash,
+-  type TxReceipt,
+-  TxStatus,
+-} from '@aztec/circuit-types';
+-import { retryUntil } from '@aztec/foundation/retry';
+-import { type FieldsOf } from '@aztec/foundation/types';
++	type ExtendedNote,
++	type GetUnencryptedLogsResponse,
++	type PXE,
++	type TxHash,
++	type TxReceipt,
++	TxStatus,
++} from "@aztec/circuit-types";
++import { retryUntil } from "@aztec/foundation/retry";
++import { type FieldsOf } from "@aztec/foundation/types";
+ 
+ /** Options related to waiting for a tx. */
+ export type WaitOpts = {
+-  /** The maximum time (in seconds) to wait for the transaction to be mined. Defaults to 60. */
+-  timeout?: number;
+-  /** The maximum time (in seconds) to wait for the transaction to be proven. Defaults to 600. */
+-  provenTimeout?: number;
+-  /** The time interval (in seconds) between retries to fetch the transaction receipt. Defaults to 1. */
+-  interval?: number;
+-  /** Whether to wait for the tx to be proven. */
+-  proven?: boolean;
+-  /**
+-   * Whether to wait for the PXE Service to sync all notes up to the block in which this tx was mined.
+-   * If false, then any queries that depend on state set by this transaction may return stale data. Defaults to true.
+-   **/
+-  waitForNotesSync?: boolean;
+-  /** Whether to include information useful for debugging/testing in the receipt. */
+-  debug?: boolean;
+-  /** Whether to accept a revert as a status code for the tx when waiting for it. If false, will throw if the tx reverts. */
+-  dontThrowOnRevert?: boolean;
++	/** The maximum time (in seconds) to wait for the transaction to be mined. Defaults to 60. */
++	timeout?: number;
++	/** The maximum time (in seconds) to wait for the transaction to be proven. Defaults to 600. */
++	provenTimeout?: number;
++	/** The time interval (in seconds) between retries to fetch the transaction receipt. Defaults to 1. */
++	interval?: number;
++	/** Whether to wait for the tx to be proven. */
++	proven?: boolean;
++	/**
++	 * Whether to wait for the PXE Service to sync all notes up to the block in which this tx was mined.
++	 * If false, then any queries that depend on state set by this transaction may return stale data. Defaults to true.
++	 **/
++	waitForNotesSync?: boolean;
++	/** Whether to include information useful for debugging/testing in the receipt. */
++	debug?: boolean;
++	/** Whether to accept a revert as a status code for the tx when waiting for it. If false, will throw if the tx reverts. */
++	dontThrowOnRevert?: boolean;
+ };
+ 
+ export const DefaultWaitOpts: WaitOpts = {
+-  timeout: 60,
+-  provenTimeout: 600,
+-  interval: 1,
+-  waitForNotesSync: true,
+-  debug: false,
++	timeout: 60,
++	provenTimeout: 600,
++	interval: 1,
++	waitForNotesSync: true,
++	debug: false,
+ };
+ 
+ /**
+@@ -43,125 +43,135 @@ export const DefaultWaitOpts: WaitOpts = {
+  * its hash, receipt, and mining status.
+  */
+ export class SentTx {
+-  constructor(protected pxe: PXE, protected txHashPromise: Promise<TxHash>) {}
++	constructor(protected pxe: PXE, protected txHashPromise: Promise<TxHash>) {}
+ 
+-  /**
+-   * Retrieves the transaction hash of the SentTx instance.
+-   * The function internally awaits for the 'txHashPromise' to resolve, and then returns the resolved transaction hash.
+-   *
+-   * @returns A promise that resolves to the transaction hash of the SentTx instance.
+-   * TODO(#7717): Don't throw here.
+-   */
+-  public getTxHash(): Promise<TxHash> {
+-    return this.txHashPromise;
+-  }
++	/**
++	 * Retrieves the transaction hash of the SentTx instance.
++	 * The function internally awaits for the 'txHashPromise' to resolve, and then returns the resolved transaction hash.
++	 *
++	 * @returns A promise that resolves to the transaction hash of the SentTx instance.
++	 * TODO(#7717): Don't throw here.
++	 */
++	public getTxHash(): Promise<TxHash> {
++		return this.txHashPromise;
++	}
+ 
+-  /**
+-   * Retrieve the transaction receipt associated with the current SentTx instance.
+-   * The function fetches the transaction hash using 'getTxHash' and then queries
+-   * the PXE to get the corresponding transaction receipt.
+-   *
+-   * @returns A promise that resolves to a TxReceipt object representing the fetched transaction receipt.
+-   */
+-  public async getReceipt(): Promise<TxReceipt> {
+-    const txHash = await this.getTxHash();
+-    return await this.pxe.getTxReceipt(txHash);
+-  }
++	/**
++	 * Retrieve the transaction receipt associated with the current SentTx instance.
++	 * The function fetches the transaction hash using 'getTxHash' and then queries
++	 * the PXE to get the corresponding transaction receipt.
++	 *
++	 * @returns A promise that resolves to a TxReceipt object representing the fetched transaction receipt.
++	 */
++	public async getReceipt(): Promise<TxReceipt> {
++		const txHash = await this.getTxHash();
++		return await this.pxe.getTxReceipt(txHash);
++	}
+ 
+-  /**
+-   * Awaits for a tx to be mined and returns the receipt. Throws if tx is not mined.
+-   * @param opts - Options for configuring the waiting for the tx to be mined.
+-   * @returns The transaction receipt.
+-   */
+-  public async wait(opts?: WaitOpts): Promise<FieldsOf<TxReceipt>> {
+-    if (opts?.debug && opts.waitForNotesSync === false) {
+-      throw new Error('Cannot set debug to true if waitForNotesSync is false');
+-    }
+-    const receipt = await this.waitForReceipt(opts);
+-    if (receipt.status !== TxStatus.SUCCESS && !opts?.dontThrowOnRevert) {
+-      throw new Error(
+-        `Transaction ${await this.getTxHash()} was ${receipt.status}. Reason: ${receipt.error ?? 'unknown'}`,
+-      );
+-    }
+-    if (opts?.proven && receipt.blockNumber !== undefined) {
+-      await this.waitForProven(receipt.blockNumber, opts);
+-    }
+-    if (opts?.debug) {
+-      const txHash = await this.getTxHash();
+-      const tx = (await this.pxe.getTxEffect(txHash))!;
+-      const visibleIncomingNotes = await this.pxe.getIncomingNotes({ txHash });
+-      const visibleOutgoingNotes = await this.pxe.getOutgoingNotes({ txHash });
+-      receipt.debugInfo = {
+-        noteHashes: tx.noteHashes,
+-        nullifiers: tx.nullifiers,
+-        publicDataWrites: tx.publicDataWrites,
+-        l2ToL1Msgs: tx.l2ToL1Msgs,
+-        visibleIncomingNotes,
+-        visibleOutgoingNotes,
+-      };
+-    }
+-    return receipt;
+-  }
++	/**
++	 * Awaits for a tx to be mined and returns the receipt. Throws if tx is not mined.
++	 * @param opts - Options for configuring the waiting for the tx to be mined.
++	 * @returns The transaction receipt.
++	 */
++	public async wait(opts?: WaitOpts): Promise<FieldsOf<TxReceipt>> {
++		console.log("[SentTx] wait...");
++		if (opts?.debug && opts.waitForNotesSync === false) {
++			throw new Error("Cannot set debug to true if waitForNotesSync is false");
++		}
++		const receipt = await this.waitForReceipt(opts);
++		console.log("[SentTx] receipt: ", receipt.status);
++		if (receipt.status !== TxStatus.SUCCESS && !opts?.dontThrowOnRevert) {
++			throw new Error(
++				`Transaction ${await this.getTxHash()} was ${receipt.status}. Reason: ${
++					receipt.error ?? "unknown"
++				}`
++			);
++		}
++		if (opts?.proven && receipt.blockNumber !== undefined) {
++			await this.waitForProven(receipt.blockNumber, opts);
++		}
++		if (opts?.debug) {
++			const txHash = await this.getTxHash();
++			const tx = (await this.pxe.getTxEffect(txHash))!;
++			const visibleIncomingNotes = await this.pxe.getIncomingNotes({ txHash });
++			const visibleOutgoingNotes = await this.pxe.getOutgoingNotes({ txHash });
++			receipt.debugInfo = {
++				noteHashes: tx.noteHashes,
++				nullifiers: tx.nullifiers,
++				publicDataWrites: tx.publicDataWrites,
++				l2ToL1Msgs: tx.l2ToL1Msgs,
++				visibleIncomingNotes,
++				visibleOutgoingNotes,
++			};
++		}
++		return receipt;
++	}
+ 
+-  /**
+-   * Gets unencrypted logs emitted by this tx.
+-   * @remarks This function will wait for the tx to be mined if it hasn't been already.
+-   * @returns The requested logs.
+-   */
+-  public async getUnencryptedLogs(): Promise<GetUnencryptedLogsResponse> {
+-    await this.wait();
+-    return this.pxe.getUnencryptedLogs({ txHash: await this.getTxHash() });
+-  }
++	/**
++	 * Gets unencrypted logs emitted by this tx.
++	 * @remarks This function will wait for the tx to be mined if it hasn't been already.
++	 * @returns The requested logs.
++	 */
++	public async getUnencryptedLogs(): Promise<GetUnencryptedLogsResponse> {
++		await this.wait();
++		return this.pxe.getUnencryptedLogs({ txHash: await this.getTxHash() });
++	}
+ 
+-  /**
+-   * Get notes of accounts registered in the provided PXE/Wallet created in this tx.
+-   * @remarks This function will wait for the tx to be mined if it hasn't been already.
+-   * @returns The requested notes.
+-   */
+-  public async getVisibleNotes(): Promise<ExtendedNote[]> {
+-    await this.wait();
+-    return this.pxe.getIncomingNotes({ txHash: await this.getTxHash() });
+-  }
++	/**
++	 * Get notes of accounts registered in the provided PXE/Wallet created in this tx.
++	 * @remarks This function will wait for the tx to be mined if it hasn't been already.
++	 * @returns The requested notes.
++	 */
++	public async getVisibleNotes(): Promise<ExtendedNote[]> {
++		await this.wait();
++		return this.pxe.getIncomingNotes({ txHash: await this.getTxHash() });
++	}
+ 
+-  protected async waitForReceipt(opts?: WaitOpts): Promise<TxReceipt> {
+-    const txHash = await this.getTxHash();
+-    return await retryUntil(
+-      async () => {
+-        const txReceipt = await this.pxe.getTxReceipt(txHash);
+-        // If receipt is not yet available, try again
+-        if (txReceipt.status === TxStatus.PENDING) {
+-          return undefined;
+-        }
+-        // If the tx was dropped, return it
+-        if (txReceipt.status === TxStatus.DROPPED) {
+-          return txReceipt;
+-        }
+-        // If we don't care about waiting for notes to be synced, return the receipt
+-        const waitForNotesSync = opts?.waitForNotesSync ?? DefaultWaitOpts.waitForNotesSync;
+-        if (!waitForNotesSync) {
+-          return txReceipt;
+-        }
+-        // Check if all sync blocks on the PXE Service are greater or equal than the block in which the tx was mined
+-        const { blocks, notes } = await this.pxe.getSyncStatus();
+-        const targetBlock = txReceipt.blockNumber!;
+-        const areNotesSynced = blocks >= targetBlock && Object.values(notes).every(block => block >= targetBlock);
+-        return areNotesSynced ? txReceipt : undefined;
+-      },
+-      'isMined',
+-      opts?.timeout ?? DefaultWaitOpts.timeout,
+-      opts?.interval ?? DefaultWaitOpts.interval,
+-    );
+-  }
++	protected async waitForReceipt(opts?: WaitOpts): Promise<TxReceipt> {
++		const txHash = await this.getTxHash();
++		console.log("[SentTx] getTxHash: ", txHash.toString());
++		return await retryUntil(
++			async () => {
++				const txReceipt = await this.pxe.getTxReceipt(txHash);
++				console.log("[SentTx] getTxReceipt: ", txReceipt.status);
++				// If receipt is not yet available, try again
++				if (txReceipt.status === TxStatus.PENDING) {
++					return undefined;
++				}
++				// If the tx was dropped, return it
++				if (txReceipt.status === TxStatus.DROPPED) {
++					return txReceipt;
++				}
++				// If we don't care about waiting for notes to be synced, return the receipt
++				const waitForNotesSync =
++					opts?.waitForNotesSync ?? DefaultWaitOpts.waitForNotesSync;
++				if (!waitForNotesSync) {
++					return txReceipt;
++				}
++				// Check if all sync blocks on the PXE Service are greater or equal than the block in which the tx was mined
++				const { blocks, notes } = await this.pxe.getSyncStatus();
++				console.log("[SentTx] getSyncStatus: ", blocks, notes);
++				const targetBlock = txReceipt.blockNumber!;
++				const areNotesSynced =
++					blocks >= targetBlock &&
++					Object.values(notes).every((block) => block >= targetBlock);
++				return areNotesSynced ? txReceipt : undefined;
++			},
++			"isMined",
++			opts?.timeout ?? DefaultWaitOpts.timeout,
++			opts?.interval ?? DefaultWaitOpts.interval
++		);
++	}
+ 
+-  protected async waitForProven(minedBlock: number, opts?: WaitOpts) {
+-    return await retryUntil(
+-      async () => {
+-        const provenBlock = await this.pxe.getProvenBlockNumber();
+-        return provenBlock >= minedBlock ? provenBlock : undefined;
+-      },
+-      'isProven',
+-      opts?.provenTimeout ?? DefaultWaitOpts.provenTimeout,
+-      opts?.interval ?? DefaultWaitOpts.interval,
+-    );
+-  }
++	protected async waitForProven(minedBlock: number, opts?: WaitOpts) {
++		return await retryUntil(
++			async () => {
++				const provenBlock = await this.pxe.getProvenBlockNumber();
++				return provenBlock >= minedBlock ? provenBlock : undefined;
++			},
++			"isProven",
++			opts?.provenTimeout ?? DefaultWaitOpts.provenTimeout,
++			opts?.interval ?? DefaultWaitOpts.interval
++		);
++	}
+ }

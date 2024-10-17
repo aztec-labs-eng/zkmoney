@@ -29,9 +29,7 @@ contract EcdsaK256Module {
     #[private]
     fn install(keys: [Field; MAX_WITNESS_LEN]) {
                 
-        debug_log("ecdsa install");
-        debug_log_format("keys[0] {0}", [keys[0]]);
-        debug_log_format("keys[0] {0}", [keys[1]]);
+        debug_log("ecdsa install...");
         let sender = context.msg_sender();
         let this_keys = get_public_keys(sender);
 
