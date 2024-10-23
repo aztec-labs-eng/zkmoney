@@ -1,4 +1,4 @@
-use dep::aztec::prelude::{AztecAddress, NoteHeader, NoteInterface, NullifiableNote, PrivateContext};
+use dep::aztec::prelude::{NoteHeader, NullifiableNote, PrivateContext};
 use dep::aztec::{
     note::utils::compute_note_hash_for_nullify,
     keys::getters::get_nsk_app,
@@ -13,13 +13,10 @@ use dep::aztec::{
 
 use std::hash::from_field_unsafe;
 
-global MULTISIG_NOTE_LEN: Field = 4;
-
 #[note]
 pub struct MultiSigNote {
     signer_count: u32,
     threshold: u32,
-    secret_key: Field,
     npk_m_hash: Field, // npk_m_hash to get the secret key to compute the nullifier
 }
 
@@ -27,18 +24,15 @@ impl MultiSigNote {
     pub fn new(
        signer_count: u32,
        threshold: u32,  // threshold for the multi-sig
-       secret_key: Field,
        npk_m_hash: Field, // npk_m_hash to get the secret key to compute the nullifier
     ) -> Self {
         debug_log_format("signer_count {}", [signer_count as Field]);
         debug_log_format("threshold {}", [threshold as Field]);
-        debug_log_format("secret_key {}", [secret_key]);
         debug_log_format("npk_m_hash {}", [npk_m_hash]);
 
         MultiSigNote { 
             signer_count, 
-            threshold, 
-            secret_key,
+            threshold,
             npk_m_hash, 
             header: NoteHeader::empty() 
         }
@@ -48,7 +42,6 @@ impl MultiSigNote {
         MultiSigNote {
             signer_count: 0,
             threshold: 0,
-            secret_key: 0,
             npk_m_hash: 0,
             header: NoteHeader::empty() 
         }

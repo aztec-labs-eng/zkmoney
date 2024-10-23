@@ -14,14 +14,9 @@ import {
 	type AztecAddress,
 	type CompleteAddress,
 	Fr,
+	NodeInfo,
 } from "@aztec/circuits.js";
 import { DefaultAccountEntrypoint } from "@aztec/entrypoints/account";
-import { type NodeInfo } from "@aztec/types/interfaces";
-
-/**
- * Default implementation for an account interface. Requires that the account uses the default
- * entrypoint signature, which accept an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
- */
 
 // TODO 1: replace entrypoint with one that implements 2D nonce
 // TODO 2: add get nonce method

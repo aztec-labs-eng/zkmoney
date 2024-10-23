@@ -2,7 +2,7 @@ use dep::aztec::macros::aztec;
 mod multisig_note;
 mod owner_note;
 
-// aztec codegen ./ -o ../../../src/artifacts
+// rm codegenCache.json && VERSION=0.59.0 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 global MAX_MULTISIG_OWNERS_LEN: u32 = 10;
@@ -10,17 +10,14 @@ global MAX_MULTISIG_OWNERS_LEN: u32 = 10;
 #[aztec]
 contract MultisigModule {
     use dep::aztec::{
-        prelude::{AztecAddress, FunctionSelector, NoteHeader, NoteGetterOptions, Map, PrivateContext, PrivateMutable},
-        encrypted_logs::encrypted_note_emission::encode_and_encrypt_note_with_keys,
+        prelude::{AztecAddress, FunctionSelector, Map, PrivateMutable},
+        encrypted_logs::encrypted_note_emission::encode_and_encrypt_note,
         keys::getters::get_public_keys,
         oracle::debug_log::{debug_log, debug_log_format},
-        macros::{storage::storage, functions::{private, initializer, view, noinitcheck}},
+        macros::{storage::storage, functions::{private, initializer, internal, view, noinitcheck}},
     };
-
     use dep::authwit::auth_witness::get_auth_witness;
     use dep::value_note::value_note::ValueNote;
-    use dep::std;
-    use dep::parser::{u8_32_to_field_array, u8_64_to_field_array};
     use crate::owner_note::OwnerNote;
     use crate::multisig_note::MultiSigNote;
     use crate::{MAX_WITNESS_LEN, MAX_MULTISIG_OWNERS_LEN};
@@ -44,15 +41,13 @@ contract MultisigModule {
 
         let signer_count = keys[0] as u32;
         let thresdhold = keys[1] as u32;
-        let secret_key = keys[2];
         debug_log_format("signer_count {}", [signer_count as Field]);
         debug_log_format("thresdhold {}", [thresdhold as Field]);
-        debug_log_format("secret_key {}", [secret_key]);
 
         // iterate keys to store all ower & keyss
-        let mut base_owner_index: u8 = 3;
+        let mut base_owner_index: u8 = 2;
         let mut total_weight: u32 = 0;
-        for i in 0..MAX_MULTISIG_OWNERS_LEN {
+       for i in 0..MAX_MULTISIG_OWNERS_LEN {
             debug_log_format("i {}", [i as Field]);
             if i < signer_count {
                 let owner_id = i + 1;
@@ -65,27 +60,25 @@ contract MultisigModule {
                 let owner = AztecAddress::from_field(keys[base_owner_index]);
                 debug_log_format("owner {}", [owner.to_field()]);
 
-                let mut owner_note = OwnerNote::new(owner_id, weight, this_keys.npk_m.hash());
-                storage.owners.at(sender).at(owner).initialize(&mut owner_note).emit(
-                    encode_and_encrypt_note_with_keys(
-                        &mut context, 
-                        this_keys.ovpk_m, 
-                        this_keys.ivpk_m, 
-                        sender
-                    )
+                context.call_private_function(
+                    context.this_address(),
+                    comptime {
+                    FunctionSelector::from_signature("_add_owner((Field),(Field),Field,Field)")
+                },
+                    [sender.to_field(), owner.to_field(), owner_id.to_field(), weight.to_field()],
                 );
-                // if (i == 0) {
-                //     debug_log("initialize owner");
-                //     storage.owner.initialize(&mut owner_note).emit(
-                //         encode_and_encrypt_note_with_keys(
-                //             &mut context, 
-                //             this_keys.ovpk_m, 
-                //             this_keys.ivpk_m, 
-                //             sender
-                //         )
-                //     );
-                // } 
 
+                // NOTE: the below part is moved to _add_owner method as note initialization (mb in nested mapping) 
+                // somehow causes compile error which is not displayed in command line.
+                // let mut owner_note = OwnerNote::new(owner_id, weight, this_keys.npk_m.hash());
+                // storage.owners.initialize(&mut owner_note).emit(
+                //     encode_and_encrypt_note(
+                //         &mut context, 
+                //         this_keys.ovpk_m, 
+                //         this_keys.ivpk_m, 
+                //         sender
+                //     )
+                // );
 
                 base_owner_index = base_owner_index + 2;
             }
@@ -94,9 +87,9 @@ contract MultisigModule {
         debug_log_format("total_weight {}", [total_weight as Field]);
         assert(total_weight >= thresdhold, "total weight should be greater than threshold");
 
-        let mut multisig_note = MultiSigNote::new(signer_count, thresdhold, secret_key, this_keys.npk_m.hash());
+        let mut multisig_note = MultiSigNote::new(signer_count, thresdhold, this_keys.npk_m.hash());
         storage.multisig_notes.at(sender).initialize(&mut multisig_note).emit(
-                    encode_and_encrypt_note_with_keys(
+                    encode_and_encrypt_note(
                         &mut context, 
                         this_keys.ovpk_m, 
                         this_keys.ivpk_m, 
@@ -109,6 +102,26 @@ contract MultisigModule {
     }
 
     #[private]
+    #[internal]
+    fn _add_owner(sender: AztecAddress, owner: AztecAddress, owner_id: Field, weight: Field) {
+        debug_log("[multisig] _add_owner...");
+
+        debug_log_format("owner {}", [owner.to_field()]);
+        debug_log_format("owner_id {}", [owner_id]);
+        debug_log_format("weight {}", [weight]);
+        let this_keys = get_public_keys(sender);
+        let mut owner_note = OwnerNote::new(owner_id as u32, weight as u32, this_keys.npk_m.hash());
+        storage.owners.at(sender).at(owner).initialize(&mut owner_note).emit(
+            encode_and_encrypt_note(
+                &mut context, 
+                this_keys.ovpk_m, 
+                this_keys.ivpk_m, 
+                sender
+            )
+        );
+    }
+
+    #[private]
     fn uninstall() {
         let sender = context.msg_sender();
         let this_keys = get_public_keys(sender);
@@ -118,9 +131,8 @@ contract MultisigModule {
         let mut multisig_note = storage.multisig_notes.at(sender).get_note().note;
         multisig_note.signer_count = 0;
         multisig_note.threshold = 0;
-        multisig_note.secret_key = 0;
         storage.multisig_notes.at(sender).replace(&mut multisig_note).emit(
-                    encode_and_encrypt_note_with_keys(
+                    encode_and_encrypt_note(
                         &mut context, 
                         this_keys.ovpk_m, 
                         this_keys.ivpk_m, 
@@ -142,7 +154,7 @@ contract MultisigModule {
 
         let mut approve = ValueNote::new(1, this_keys.npk_m.hash());
         storage.approved_hashes.at(account).at(hash).at(sender).initialize_or_replace(&mut approve).emit(
-            encode_and_encrypt_note_with_keys(
+            encode_and_encrypt_note(
                 &mut context, 
                 this_keys.ovpk_m, 
                 this_keys.ivpk_m, 
@@ -164,7 +176,7 @@ contract MultisigModule {
         let mut approve = storage.approved_hashes.at(account).at(hash).at(sender).get_note().note;
         approve.value = 0;
         storage.approved_hashes.at(account).at(hash).at(sender).replace(&mut approve).emit(
-            encode_and_encrypt_note_with_keys(
+            encode_and_encrypt_note(
                 &mut context, 
                 this_keys.ovpk_m, 
                 this_keys.ivpk_m, 
@@ -273,10 +285,6 @@ contract MultisigModule {
 
     unconstrained fn get_signer_count(account: AztecAddress) -> pub u32 {
         storage.multisig_notes.at(account).view_note().signer_count
-    }
-
-    unconstrained fn get_secret_key(account: AztecAddress) -> pub Field {
-        storage.multisig_notes.at(account).view_note().secret_key
     }
 
 }

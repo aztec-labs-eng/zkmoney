@@ -29,11 +29,12 @@ import {
   NoteSelector,
   Point,
   type PublicKey,
+  PublicKeys,
   type UnencryptedL2Log,
   type Wallet,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import EcdsaP256ModuleContractArtifactJson from '../../contracts/authenticators/webauthn/target/ecdsa_p256_validator-EcdsaP256Module.json' assert { type: 'json' };
+import EcdsaP256ModuleContractArtifactJson from '../../contracts/authenticators/ecdsa-p256/target/ecdsa_p256_authenticator-EcdsaP256Module.json' assert { type: 'json' };
 export const EcdsaP256ModuleContractArtifact = loadContractArtifact(EcdsaP256ModuleContractArtifactJson as NoirCompiledContract);
 
 
@@ -70,25 +71,25 @@ export class EcdsaP256ModuleContract extends ContractBase {
    * Creates a tx to deploy a new instance of this contract.
    */
   public static deploy(wallet: Wallet, ) {
-    return new DeployMethod<EcdsaP256ModuleContract>(Fr.ZERO, wallet, EcdsaP256ModuleContractArtifact, EcdsaP256ModuleContract.at, Array.from(arguments).slice(1));
+    return new DeployMethod<EcdsaP256ModuleContract>(PublicKeys.empty(), wallet, EcdsaP256ModuleContractArtifact, EcdsaP256ModuleContract.at, Array.from(arguments).slice(1));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeysHash(publicKeysHash: Fr, wallet: Wallet, ) {
-    return new DeployMethod<EcdsaP256ModuleContract>(publicKeysHash, wallet, EcdsaP256ModuleContractArtifact, EcdsaP256ModuleContract.at, Array.from(arguments).slice(2));
+  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, ) {
+    return new DeployMethod<EcdsaP256ModuleContract>(publicKeys, wallet, EcdsaP256ModuleContractArtifact, EcdsaP256ModuleContract.at, Array.from(arguments).slice(2));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
   public static deployWithOpts<M extends keyof EcdsaP256ModuleContract['methods']>(
-    opts: { publicKeysHash?: Fr; method?: M; wallet: Wallet },
+    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet },
     ...args: Parameters<EcdsaP256ModuleContract['methods'][M]>
   ) {
     return new DeployMethod<EcdsaP256ModuleContract>(
-      opts.publicKeysHash ?? Fr.ZERO,
+      opts.publicKeys ?? PublicKeys.empty(),
       opts.wallet,
       EcdsaP256ModuleContractArtifact,
       EcdsaP256ModuleContract.at,

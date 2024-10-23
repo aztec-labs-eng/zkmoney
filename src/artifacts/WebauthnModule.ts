@@ -29,11 +29,12 @@ import {
   NoteSelector,
   Point,
   type PublicKey,
+  PublicKeys,
   type UnencryptedL2Log,
   type Wallet,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import WebauthnModuleContractArtifactJson from '../../contracts/authenticators/webauthn/target/ecdsa_p256_authenticator-WebauthnModule.json' assert { type: 'json' };
+import WebauthnModuleContractArtifactJson from '../../contracts/authenticators/webauthn/target/webauthn_authenticator-WebauthnModule.json' assert { type: 'json' };
 export const WebauthnModuleContractArtifact = loadContractArtifact(WebauthnModuleContractArtifactJson as NoirCompiledContract);
 
 
@@ -70,25 +71,25 @@ export class WebauthnModuleContract extends ContractBase {
    * Creates a tx to deploy a new instance of this contract.
    */
   public static deploy(wallet: Wallet, ) {
-    return new DeployMethod<WebauthnModuleContract>(Fr.ZERO, wallet, WebauthnModuleContractArtifact, WebauthnModuleContract.at, Array.from(arguments).slice(1));
+    return new DeployMethod<WebauthnModuleContract>(PublicKeys.empty(), wallet, WebauthnModuleContractArtifact, WebauthnModuleContract.at, Array.from(arguments).slice(1));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeysHash(publicKeysHash: Fr, wallet: Wallet, ) {
-    return new DeployMethod<WebauthnModuleContract>(publicKeysHash, wallet, WebauthnModuleContractArtifact, WebauthnModuleContract.at, Array.from(arguments).slice(2));
+  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, ) {
+    return new DeployMethod<WebauthnModuleContract>(publicKeys, wallet, WebauthnModuleContractArtifact, WebauthnModuleContract.at, Array.from(arguments).slice(2));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
   public static deployWithOpts<M extends keyof WebauthnModuleContract['methods']>(
-    opts: { publicKeysHash?: Fr; method?: M; wallet: Wallet },
+    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet },
     ...args: Parameters<WebauthnModuleContract['methods'][M]>
   ) {
     return new DeployMethod<WebauthnModuleContract>(
-      opts.publicKeysHash ?? Fr.ZERO,
+      opts.publicKeys ?? PublicKeys.empty(),
       opts.wallet,
       WebauthnModuleContractArtifact,
       WebauthnModuleContract.at,

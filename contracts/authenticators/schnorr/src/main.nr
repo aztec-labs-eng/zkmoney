@@ -1,7 +1,7 @@
 use dep::aztec::macros::aztec;
 mod public_key_note;
 
-// aztec codegen ./ -o ../../../../test/artifacts
+// rm codegenCache.json && VERSION=0.59.0 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 
@@ -9,7 +9,7 @@ global MAX_WITNESS_LEN: u32 = 500;
 contract SchnorrModule {
     use dep::aztec::{
         prelude::{AztecAddress, FunctionSelector, NoteHeader, NoteGetterOptions, Map, PrivateContext, PrivateMutable},
-        encrypted_logs::encrypted_note_emission::encode_and_encrypt_note_with_keys,
+        encrypted_logs::encrypted_note_emission::encode_and_encrypt_note,
         keys::getters::get_public_keys,
         oracle::debug_log::{debug_log, debug_log_format},
         macros::{storage::storage, functions::{private, initializer, view, noinitcheck}},
@@ -39,7 +39,7 @@ contract SchnorrModule {
         // TODO: assert if already initialized
         let mut pub_key_note = PublicKeyNote::new(keys[0], keys[1], this_keys.npk_m.hash());
         storage.public_keys.at(sender).initialize(&mut pub_key_note).emit(
-            encode_and_encrypt_note_with_keys(
+            encode_and_encrypt_note(
                 &mut context, 
                 this_keys.ovpk_m, 
                 this_keys.ivpk_m, 
@@ -58,7 +58,7 @@ contract SchnorrModule {
 
         let mut empty_publickey_note = PublicKeyNote::new(0, 0, 0);
         storage.public_keys.at(sender).replace(&mut empty_publickey_note).emit(
-            encode_and_encrypt_note_with_keys(
+            encode_and_encrypt_note(
                 &mut context, 
                 this_keys.ovpk_m, 
                 this_keys.ivpk_m, 
@@ -75,7 +75,7 @@ contract SchnorrModule {
         let mut pub_key_note = PublicKeyNote::new(pub_key_x, pub_key_y,  this_keys.npk_m.hash());
         // TODO: check if storage.public_keys.at(sender) already initialized
         storage.public_keys.at(sender).replace(&mut pub_key_note).emit(
-            encode_and_encrypt_note_with_keys(
+            encode_and_encrypt_note(
                 &mut context, 
                 this_keys.ovpk_m, 
                 this_keys.ivpk_m, 

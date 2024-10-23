@@ -1,16 +1,23 @@
 {
 	"compilerOptions": {
-		"target": "ESNext",
+		"target": "es2020",
 		"module": "NodeNext",
 		"moduleResolution": "NodeNext",
-		"outDir": "./dist",
-		"rootDir": ".",
 		"strict": true,
+		"rootDir": ".",
+		"declaration": true,
+		"allowSyntheticDefaultImports": true,
 		"esModuleInterop": true,
+		"downlevelIteration": true,
+		"inlineSourceMap": true,
+		"declarationMap": true,
+		"importHelpers": true,
+		"resolveJsonModule": true,
+		"composite": true,
 		"skipLibCheck": true,
-		"forceConsistentCasingInFileNames": true,
-		"resolveJsonModule": true
+		"noImplicitOverride": true,
+		"allowArbitraryExtensions": true
 	},
-	"include": ["src", "test", "artifacts", "aztec-contracts/**/*.json"],
+	"include": ["src", "test", "aztec-contracts/**/*.json"],
 	"exclude": ["node_modules"]
 }

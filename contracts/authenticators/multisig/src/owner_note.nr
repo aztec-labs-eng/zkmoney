@@ -1,5 +1,6 @@
-use dep::aztec::prelude::{AztecAddress, NoteHeader, NoteInterface, NullifiableNote, PrivateContext};
+use dep::aztec::prelude::{NoteHeader, NullifiableNote, PrivateContext};
 use dep::aztec::{
+    encrypted_logs::encrypted_note_emission::encode_and_encrypt_note,
     note::utils::compute_note_hash_for_nullify,
     keys::getters::get_nsk_app,
     protocol_types::{
@@ -61,4 +62,3 @@ impl NullifiableNote for OwnerNote {
         )
     }
 }
-

@@ -1,6 +1,6 @@
 use dep::aztec::macros::aztec;
 
-// aztec codegen ./ -o ../../../src/artifacts
+// rm codegenCache.json && VERSION=0.59.0 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 
@@ -8,7 +8,7 @@ global MAX_WITNESS_LEN: u32 = 500;
 contract EcdsaP256Module {
     use dep::aztec::{
         prelude::{AztecAddress, FunctionSelector, NoteHeader, NoteGetterOptions, Map, PrivateContext, PrivateMutable},
-        encrypted_logs::encrypted_note_emission::encode_and_encrypt_note_with_keys,
+        encrypted_logs::encrypted_note_emission::encode_and_encrypt_note,
         keys::getters::get_public_keys,
         oracle::debug_log::{debug_log, debug_log_format},
         macros::{storage::storage, functions::{private, initializer, view, noinitcheck}},
@@ -21,8 +21,6 @@ contract EcdsaP256Module {
     use dep::parser::{extract_pubkeys_32, concat_u8_32, u8_32_to_field_array, u8_64_to_field_array};
     use crate::{MAX_WITNESS_LEN};
 
-    // TODO: add map ( address => credential id )
-    // to get 
     #[storage]
     struct Storage<Context> {
         public_keys: Map<AztecAddress, PrivateMutable<EcdsaPublicKeyNote, Context>, Context>,
@@ -46,7 +44,7 @@ contract EcdsaP256Module {
         // TODO: assert if already initialized
         let mut pub_key_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, this_keys.npk_m.hash());
         storage.public_keys.at(sender).initialize(&mut pub_key_note).emit(
-            encode_and_encrypt_note_with_keys(
+            encode_and_encrypt_note(
                 &mut context, 
                 this_keys.ovpk_m, 
                 this_keys.ivpk_m, 
@@ -65,7 +63,7 @@ contract EcdsaP256Module {
 
         let mut empty_publickey_note = EcdsaPublicKeyNote::new([0; 32], [0; 32], 0);
         storage.public_keys.at(sender).replace(&mut empty_publickey_note).emit(
-            encode_and_encrypt_note_with_keys(
+            encode_and_encrypt_note(
                 &mut context, 
                 this_keys.ovpk_m, 
                 this_keys.ivpk_m, 
@@ -82,7 +80,7 @@ contract EcdsaP256Module {
         let mut pub_key_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y,  this_keys.npk_m.hash());
         // TODO: check if storage.public_keys.at(sender) already initialized
         storage.public_keys.at(sender).replace(&mut pub_key_note).emit(
-            encode_and_encrypt_note_with_keys(
+            encode_and_encrypt_note(
                 &mut context, 
                 this_keys.ovpk_m, 
                 this_keys.ivpk_m, 

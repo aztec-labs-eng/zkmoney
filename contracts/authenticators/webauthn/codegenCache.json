@@ -1,6 +1,6 @@
 {
-  "ecdsa_p256_authenticator-WebauthnModule.json": {
+  "webauthn_authenticator-WebauthnModule.json": {
     "contractName": "WebauthnModule",
-    "hash": "97426df4146f452e5cca6336d236b6141e514d782ee5d06386b2154ad1e2a84d"
+    "hash": "2fd37ee7f0a9a0f3b4c9acb6a088c811ebab51c762a899023341fcd54098c6e5"
   }
 }

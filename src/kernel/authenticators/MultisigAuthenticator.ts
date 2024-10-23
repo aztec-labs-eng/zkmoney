@@ -60,7 +60,7 @@ export class MultisigAuthenticator
 		const args: Fr[] = [
 			new Fr(this.owners.length),
 			new Fr(this.threshold),
-			this.secretKey,
+			// this.secretKey,
 			...this.owners.flatMap((owner) => [
 				owner.address.toField(),
 				owner.weight,

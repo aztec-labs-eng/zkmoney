@@ -1,17 +1,17 @@
 use dep::aztec::macros::aztec;
 mod authenticator_note;
 
-// aztec codegen ./ -o ../../test/artifacts
+// aztec codegen ./ -o ../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 
 #[aztec]
 contract KernelAccount {
     use dep::aztec::{
-        prelude::{AztecAddress, FunctionSelector, NoteHeader, NoteGetterOptions, Map, PrivateContext, PrivateMutable, SharedMutable},
-        encrypted_logs::encrypted_note_emission::encode_and_encrypt_note_with_keys,
+        prelude::{AztecAddress, FunctionSelector, NoteHeader, NoteGetterOptions, Map, PrivateContext, PrivateMutable},
+        encrypted_logs::encrypted_note_emission::encode_and_encrypt_note,
         keys::getters::get_public_keys,
-        macros::{storage::storage, functions::{private, initializer, view, noinitcheck}},
+        macros::{storage::storage, functions::{public, private, initializer, internal, view, noinitcheck}},
         oracle::debug_log::{debug_log, debug_log_format},
     };
 
@@ -39,15 +39,16 @@ contract KernelAccount {
         let this_keys = get_public_keys(this);
 
         let mut nonce_note = ValueNote::new(0, this_keys.npk_m.hash());
-        storage.nonce.initialize(&mut nonce_note).emit(encode_and_encrypt_note_with_keys(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, this));
+        storage.nonce.initialize(&mut nonce_note).emit(encode_and_encrypt_note(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, this));
         
         let mut authenticator_note = AuthenticatorNote::new(authenticator, true, this_keys.npk_m.hash());
-        storage.authenticators.at(authenticator).initialize(&mut authenticator_note).emit(encode_and_encrypt_note_with_keys(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, this));
+        storage.authenticators.at(authenticator).initialize(&mut authenticator_note).emit(encode_and_encrypt_note(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, this));
         authenticator_note.install(&mut context, signing_pubkeys);
     }
 
     // Note: If you globally change the entrypoint signature don't forget to update default_entrypoint.ts
     #[private]
+    #[noinitcheck]
     fn entrypoint(app_payload: AppPayload, fee_payload: FeePayload, cancellable: bool) {
         // debug_log("entrypoint...");
         dep::aztec::oracle::debug_log::debug_log("entrypoint...");
@@ -101,7 +102,7 @@ contract KernelAccount {
         let this_keys = get_public_keys(this);
 
         let mut authenticator = AuthenticatorNote::new(authenticator_address, true, this_keys.npk_m.hash());
-        storage.authenticators.at(authenticator_address).initialize(&mut authenticator).emit(encode_and_encrypt_note_with_keys(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, this));
+        storage.authenticators.at(authenticator_address).initialize(&mut authenticator).emit(encode_and_encrypt_note(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, this));
         authenticator.install(&mut context, signing_pubkeys);
     }
 
@@ -113,7 +114,7 @@ contract KernelAccount {
         let mut authenticator_note = storage.authenticators.at(authenticator_address).get_note().note;
         
         let mut new_authenticator_note = AuthenticatorNote::empty();
-        storage.authenticators.at(authenticator_address).replace(&mut new_authenticator_note).emit(encode_and_encrypt_note_with_keys(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, this));
+        storage.authenticators.at(authenticator_address).replace(&mut new_authenticator_note).emit(encode_and_encrypt_note(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, this));
         authenticator_note.uninstall(&mut context);
     }
 
@@ -128,8 +129,16 @@ contract KernelAccount {
         nonce_note.value = nonce_note.value + 1; 
         assert(nonce_note.value as u64 == nonce as u64, "invalid nonce");
        
-        storage.nonce.replace(&mut nonce_note).emit(encode_and_encrypt_note_with_keys(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, this));
+        storage.nonce.replace(&mut nonce_note).emit(encode_and_encrypt_note(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, this));
     }
+
+
+    #[public]
+    #[view]
+    fn public_get_name() -> pub Field {
+       1
+    }
+
 
     unconstrained fn get_nonce() -> pub Field {
         storage.nonce.view_note().value 

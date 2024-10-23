@@ -1,6 +1,6 @@
 use dep::aztec::macros::aztec;
 
-// aztec codegen ./ -o ../../../../test/artifacts
+// rm codegenCache.json && VERSION=0.59.0 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 
@@ -8,7 +8,7 @@ global MAX_WITNESS_LEN: u32 = 500;
 contract EcdsaK256Module {
     use dep::aztec::{
         prelude::{AztecAddress, FunctionSelector, NoteHeader, NoteGetterOptions, Map, PrivateContext, PrivateMutable},
-        encrypted_logs::encrypted_note_emission::encode_and_encrypt_note_with_keys,
+        encrypted_logs::encrypted_note_emission::encode_and_encrypt_note,
         keys::getters::get_public_keys,
         oracle::debug_log::{debug_log, debug_log_format},
         macros::{storage::storage, functions::{private, initializer, view, noinitcheck}},
@@ -42,7 +42,7 @@ contract EcdsaK256Module {
         // TODO: assert if already initialized
         let mut pub_key_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, this_keys.npk_m.hash());
         storage.public_keys.at(sender).initialize(&mut pub_key_note).emit(
-            encode_and_encrypt_note_with_keys(
+            encode_and_encrypt_note(
                 &mut context, 
                 this_keys.ovpk_m, 
                 this_keys.ivpk_m, 
@@ -61,7 +61,7 @@ contract EcdsaK256Module {
 
         let mut empty_publickey_note = EcdsaPublicKeyNote::new([0; 32], [0; 32], 0);
         storage.public_keys.at(sender).replace(&mut empty_publickey_note).emit(
-            encode_and_encrypt_note_with_keys(
+            encode_and_encrypt_note(
                 &mut context, 
                 this_keys.ovpk_m, 
                 this_keys.ivpk_m, 
@@ -78,7 +78,7 @@ contract EcdsaK256Module {
         let mut pub_key_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y,  this_keys.npk_m.hash());
         // TODO: check if storage.public_keys.at(sender) already initialized
         storage.public_keys.at(sender).replace(&mut pub_key_note).emit(
-            encode_and_encrypt_note_with_keys(
+            encode_and_encrypt_note(
                 &mut context, 
                 this_keys.ovpk_m, 
                 this_keys.ivpk_m, 
@@ -115,10 +115,6 @@ contract EcdsaK256Module {
         // debug_log_format("hashed_message: {}", u8_32_to_field_array(hashed_message));
         
         std::ecdsa_secp256k1::verify_signature(public_key.x, public_key.y, signature, hashed_message)
-        // let ret = std::ecdsa_secp256k1::verify_signature(public_key.x, public_key.y, signature, hashed_message);
-        // debug_log_format("ret: {}", [ret.to_field()]);
-        // ret
-        // true
     }
 
     unconstrained fn is_installed(account: AztecAddress) -> pub bool {

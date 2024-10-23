@@ -13,22 +13,6 @@ export function padWitness(witness: Witness): Witness {
 	return witness;
 }
 
-// export function padDeploymentArgs(args: Buffer | Fr[]): Fr[] {
-// 	if (args.length < MAX_INSTALL_KEYS_LEN) {
-// 		let fieldArray: Fr[] = [];
-// 		if (Buffer.isBuffer(args)) {
-// 			fieldArray = Array.from(args).map((arg) => new Fr(arg));
-// 			console.log("len: ", fieldArray.length);
-// 		} else {
-// 			fieldArray = args;
-// 		}
-// 		fieldArray = padFrArray(fieldArray, MAX_WITNESS_LEN);
-// 		console.log("len after padded: ", fieldArray.length);
-// 		return fieldArray;
-// 	} else {
-// 		throw "len too long > MAX_INSTALL_KEYS_LEN";
-// 	}
-// }
 export function padDeploymentArgs(args: Buffer | Fr[]): Fr[] {
 	console.log("padDeploymentArgs...");
 	if (!args) {

@@ -29,6 +29,7 @@ import {
   NoteSelector,
   Point,
   type PublicKey,
+  PublicKeys,
   type UnencryptedL2Log,
   type Wallet,
   type WrappedFieldLike,
@@ -70,25 +71,25 @@ export class MultisigModuleContract extends ContractBase {
    * Creates a tx to deploy a new instance of this contract.
    */
   public static deploy(wallet: Wallet, ) {
-    return new DeployMethod<MultisigModuleContract>(Fr.ZERO, wallet, MultisigModuleContractArtifact, MultisigModuleContract.at, Array.from(arguments).slice(1));
+    return new DeployMethod<MultisigModuleContract>(PublicKeys.empty(), wallet, MultisigModuleContractArtifact, MultisigModuleContract.at, Array.from(arguments).slice(1));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeysHash(publicKeysHash: Fr, wallet: Wallet, ) {
-    return new DeployMethod<MultisigModuleContract>(publicKeysHash, wallet, MultisigModuleContractArtifact, MultisigModuleContract.at, Array.from(arguments).slice(2));
+  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, ) {
+    return new DeployMethod<MultisigModuleContract>(publicKeys, wallet, MultisigModuleContractArtifact, MultisigModuleContract.at, Array.from(arguments).slice(2));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
   public static deployWithOpts<M extends keyof MultisigModuleContract['methods']>(
-    opts: { publicKeysHash?: Fr; method?: M; wallet: Wallet },
+    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet },
     ...args: Parameters<MultisigModuleContract['methods'][M]>
   ) {
     return new DeployMethod<MultisigModuleContract>(
-      opts.publicKeysHash ?? Fr.ZERO,
+      opts.publicKeys ?? PublicKeys.empty(),
       opts.wallet,
       MultisigModuleContractArtifact,
       MultisigModuleContract.at,
@@ -160,9 +161,6 @@ ValueNote: {
 
     /** get_owner_weight(account: struct, owner: struct) */
     get_owner_weight: ((account: AztecAddressLike, owner: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
-
-    /** get_secret_key(account: struct) */
-    get_secret_key: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** get_signer_count(account: struct) */
     get_signer_count: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
