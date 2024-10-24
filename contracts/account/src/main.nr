@@ -1,17 +1,17 @@
 use dep::aztec::macros::aztec;
 mod authenticator_note;
 
-// aztec codegen ./ -o ../../src/artifacts
+// rm codegenCache.json && VERSION=0.59.0 aztec codegen ./ -o ../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 
 #[aztec]
 contract KernelAccount {
     use dep::aztec::{
-        prelude::{AztecAddress, FunctionSelector, NoteHeader, NoteGetterOptions, Map, PrivateContext, PrivateMutable},
+        prelude::{AztecAddress, Map, PrivateContext, PrivateMutable},
         encrypted_logs::encrypted_note_emission::encode_and_encrypt_note,
         keys::getters::get_public_keys,
-        macros::{storage::storage, functions::{public, private, initializer, internal, view, noinitcheck}},
+        macros::{storage::storage, functions::{private, initializer, internal, view, noinitcheck}},
         oracle::debug_log::{debug_log, debug_log_format},
     };
 
@@ -133,11 +133,11 @@ contract KernelAccount {
     }
 
 
-    #[public]
-    #[view]
-    fn public_get_name() -> pub Field {
-       1
-    }
+    // #[public]
+    // #[view]
+    // fn public_get_name() -> pub Field {
+    //    1
+    // }
 
 
     unconstrained fn get_nonce() -> pub Field {
