@@ -8,6 +8,8 @@
     "moduleNameMapper": {
         "^(\\.{1,2}/.*)\\.js$": "$1"
     },
-    "testRegex": "./test/.*\\.test\\.ts$",
-    "rootDir": "./test"
+    "extensionsToTreatAsEsm": [
+        ".ts"
+    ],
+    "testRegex": "./test/.*\\.test\\.ts$"
 }

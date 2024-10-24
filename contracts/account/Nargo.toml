@@ -2,11 +2,10 @@
 name = "kernel_account"
 type = "contract"
 authors = ["porco"]
-compiler_version = ">=0.18.0"
+compiler_version = ">=0.25.0"
 
 [dependencies]
-aztec = { path = '../../aztec-nr/aztec' }
-authwit = { path = '../../aztec-nr/authwit' }
-value_note = { path = '../../aztec-nr/value-note' }
-address_note = { path = '../../aztec-nr/address-note' }
-helper = { path = '../libs/helper' }
+aztec = { git = 'https://github.com/AztecProtocol/aztec-packages/', tag = 'aztec-packages-v0.59.0', directory = 'noir-projects/aztec-nr/aztec' }
+authwit = { git = 'https://github.com/AztecProtocol/aztec-packages/', tag = 'aztec-packages-v0.59.0', directory = 'noir-projects/aztec-nr/authwit' }
+value_note = { git = 'https://github.com/AztecProtocol/aztec-packages/', tag = 'aztec-packages-v0.59.0', directory = 'noir-projects/aztec-nr/value-note' }
+address_note = { git = 'https://github.com/AztecProtocol/aztec-packages/', tag = 'aztec-packages-v0.59.0', directory = 'noir-projects/aztec-nr/address-note' }

@@ -1,3 +1,6 @@
 {
-  "kernel_account-KernelAccount.json": "83afbb2c3e167790fc99c73db095be1d8e45669d9c668ce4682fdd3f2f5e1f47"
+  "kernel_account-KernelAccount.json": {
+    "contractName": "KernelAccount",
+    "hash": "9356ce6e8475bc2944a47d017a30d3272c579c760f6abe77679c57bd1b59494d"
+  }
 }

@@ -3,89 +3,104 @@ import {
 	Fr,
 	PXE,
 	createPXEClient,
-	initAztecJs,
 	AccountWalletWithSecretKey,
-	Schnorr,
 	TxStatus,
-	AztecAddress,
 } from "@aztec/aztec.js";
-import {
-	INITIAL_TEST_SIGNING_KEYS,
-	getDeployedTestAccountsWallets,
-} from "@aztec/accounts/testing";
+import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing";
 import { CounterContract } from "@aztec/noir-contracts.js";
 import { SANDBOX_URL, TIMEOUT } from "./constants.js";
+import { KernelAccountWalletWithKey } from "../src/kernel/KernelAccountWalletWithKey.js";
+import { deployAndGetKernelAccountWallet } from "../src/kernel/index.js";
+import { KernelAccountContract } from "../src/artifacts/KernelAccount.js";
 import {
-	KernelAuthWitnessProvider,
-	MultisigSchnorrValidator,
-} from "./kernel/authwit/index.js";
-import {
-	deployAndGetKernelAccountWallet,
-	KernelAccountWalletWithSecretKey,
-} from "./kernel/index.js";
-import {
-	KernelAccountContract,
-	MultisigSchnorrModuleContract,
-} from "./artifacts/index.js";
+	MultisigAuthenticator,
+	MultisigOwner,
+} from "../src/kernel/authenticators/MultisigAuthenticator.js";
+import { MultisigModuleContract } from "../src/artifacts/MultisigModule.js";
+
+// yarn test test/kernel_multisig.test.ts
 
 let pxe: PXE;
-let multisigValidatorContract: MultisigSchnorrModuleContract;
-let multisigValidator: MultisigSchnorrValidator;
-
-let signers: AccountWalletWithSecretKey[];
-
-let kernelAccount: KernelAccountWalletWithSecretKey;
+let multisigAuthenticatorContract: MultisigModuleContract;
+let multisigAuthenticator: MultisigAuthenticator;
+let deployer: AccountWalletWithSecretKey;
+let accounts: AccountWalletWithSecretKey[];
+let kernelAccount: KernelAccountWalletWithKey;
 let kernelAccountContract: KernelAccountContract;
 
 let counter: CounterContract;
+let encryptionKey: Fr;
+let multisigOwners: MultisigOwner[];
 
 beforeAll(async () => {
 	pxe = createPXEClient(SANDBOX_URL);
-	await initAztecJs();
+	accounts = await getDeployedTestAccountsWallets(pxe);
+	deployer = accounts[0];
+	console.log("deployer: ", deployer.getAddress());
 
-	signers = await getDeployedTestAccountsWallets(pxe);
+	// const deployTestAccs = true;
+	// if (deployTestAccs) {
+	// 	await deployInitialTestAccounts(pxe);
+	// }
 
-	// deploy Validators
-	multisigValidatorContract = (
-		await MultisigSchnorrModuleContract.deploy(signers[0]).send().wait()
+	multisigAuthenticatorContract = (
+		await MultisigModuleContract.deploy(deployer).send().wait()
 	).contract;
 
-	console.log("multisigValidatorContract: ", multisigValidatorContract.address);
-
-	multisigValidator = new MultisigSchnorrValidator(
-		multisigValidatorContract.address,
-		signers.map((signer) => signer.getAddress()),
-		INITIAL_TEST_SIGNING_KEYS,
-		2
+	console.log(
+		"multisigAuthenticatorContract: ",
+		multisigAuthenticatorContract.address.toString()
 	);
 
-	const kernelAuthWitProvider = new KernelAuthWitnessProvider(
-		multisigValidator
+	multisigOwners = [
+		{
+			wallet: deployer,
+			weight: new Fr(2),
+		},
+		{
+			wallet: accounts[1],
+			weight: new Fr(1),
+		},
+		{
+			wallet: accounts[2],
+			weight: new Fr(1),
+		},
+	];
+
+	encryptionKey = Fr.random();
+	console.log("encryptionKey: ", encryptionKey.toString());
+
+	multisigAuthenticator = new MultisigAuthenticator(
+		pxe,
+		multisigAuthenticatorContract.address,
+		multisigOwners,
+		encryptionKey,
+		3
 	);
+
 	// instantiate and deploy KernelAccount contract
 	kernelAccount = await deployAndGetKernelAccountWallet(
 		pxe,
-		Fr.random(),
-		kernelAuthWitProvider,
-		0
+		encryptionKey,
+		multisigAuthenticator
 	);
 
-	console.log("kernelAccount: ", kernelAccount.getAddress());
+	console.log("kernelAccount: ", kernelAccount.getAddress().toString());
+
+	multisigAuthenticator.initialize(kernelAccount.getAddress());
 
 	kernelAccountContract = await KernelAccountContract.at(
 		kernelAccount.getAddress(),
 		kernelAccount
 	);
-
-	const multisigNote = await multisigValidatorContract.methods
-		.get_multisig_note(kernelAccount.getAddress())
-		.simulate();
-
-	console.log("multisigNote: ", multisigNote);
+	console.log(
+		"kernelAccountContract: ",
+		kernelAccountContract.address.toString()
+	);
 
 	counter = (
 		await CounterContract.deploy(
-			signers[0],
+			deployer,
 			0,
 			kernelAccount.getAddress(),
 			kernelAccount.getAddress()
@@ -97,59 +112,92 @@ beforeAll(async () => {
 	console.log("counter: ", counter.address);
 }, TIMEOUT);
 
-describe("E2E Batcher setup", () => {
+describe("multisig setup", () => {
 	jest.setTimeout(TIMEOUT);
-	it("should successfully installed schnorr validator", async () => {
+	it("should successfully installed multisig authenticator", async () => {
 		const isInstalled_Acc = await kernelAccountContract.methods
-			.is_validator_installed(multisigValidatorContract.address)
+			.is_authenticator_installed(multisigAuthenticatorContract.address)
 			.simulate();
 		expect(isInstalled_Acc).toBe(true);
 
-		const isInstalled_Mod = await multisigValidatorContract.methods
+		const isInstalled_Mod = await multisigAuthenticatorContract.methods
 			.is_installed(kernelAccount.getAddress())
 			.simulate();
 		expect(isInstalled_Mod).toBe(true);
-		const threshold = await multisigValidatorContract.methods
+
+		const owner_id = await multisigAuthenticatorContract.methods
+			.get_owner_id(
+				kernelAccount.getAddress(),
+				multisigOwners[0].wallet.getAddress()
+			)
+			.simulate();
+		expect(owner_id).toBe(1n);
+
+		const owner_weight = await multisigAuthenticatorContract.methods
+			.get_owner_weight(
+				kernelAccount.getAddress(),
+				multisigOwners[0].wallet.getAddress()
+			)
+			.simulate();
+		expect(owner_weight).toBe(multisigOwners[0].weight.toBigInt());
+
+		const threshold = await multisigAuthenticatorContract.methods
 			.get_threshold(kernelAccount.getAddress())
 			.simulate();
+		expect(threshold).toBe(3n);
 
-		expect(threshold).toBe(2n);
-
-		const owners = (await multisigValidatorContract.methods
-			.get_owners(kernelAccount.getAddress())
-			.simulate()) as BigInt[];
-
-		console.log("owners: ", owners);
-
-		const signingKeys = multisigValidator.getValidatorSigningKey();
-		for (let i = 0; i < signers.length; i++) {
-			expect(owners[i]).toBe(signers[i].getAddress().toBigInt());
-			const signingPublicKey = new Schnorr().computePublicKey(signingKeys[i]);
-			const pubkey_key = await multisigValidatorContract.methods
-				.view_public_keys(kernelAccount.getAddress(), signers[i].getAddress())
-				.simulate();
-
-			expect(signingPublicKey.x.toBigInt()).toBe(pubkey_key[0]);
-			expect(signingPublicKey.y.toBigInt()).toBe(pubkey_key[1]);
-		}
+		const signer_count = await multisigAuthenticatorContract.methods
+			.get_signer_count(kernelAccount.getAddress())
+			.simulate();
+		expect(signer_count).toBe(3n);
 	});
 
-	it("transact with default validator", async () => {
-		const countBefore = await counter.methods
-			.get_counter(kernelAccount.getAddress())
-			.simulate();
-
-		const tx = await counter
+	it("should successfully sign a transaction", async () => {
+		let txRequest = await counter
 			.withWallet(kernelAccount)
-			.methods.increment(kernelAccount.getAddress(), kernelAccount.getAddress())
-			.send()
-			.wait();
+			.methods.increment(deployer.getAddress(), deployer.getAddress())
+			.create();
 
-		expect(tx.status).toBe(TxStatus.SUCCESS);
+		const outerHash = txRequest.authWitnesses[0].requestHash;
+		// const outerHash = await _computeOuterHash(txRequest);
+		console.log("outerHash in test: ", outerHash.toString());
 
-		const countAfter = await counter.methods
-			.get_counter(kernelAccount.getAddress())
+		txRequest.authWitnesses[0] =
+			await multisigAuthenticator.approveHashesReturnAuthWitness(
+				[deployer, accounts[1]],
+				outerHash,
+				true
+			);
+
+		const first_approved_hash = await multisigAuthenticatorContract
+			.withWallet(deployer)
+			.methods.get_approved_hash(
+				kernelAccount.getAddress(),
+				multisigOwners[0].wallet.getAddress(),
+				outerHash
+			)
 			.simulate();
-		expect(countAfter).toBe(countBefore + 1n);
+		expect(first_approved_hash).toBe(1n);
+
+		const second_approved_hash = await multisigAuthenticatorContract
+			.withWallet(accounts[1])
+			.methods.get_approved_hash(
+				kernelAccount.getAddress(),
+				accounts[1].getAddress(),
+				outerHash
+			)
+			.simulate();
+		expect(second_approved_hash).toBe(1n);
+
+		// const receipt = await sentTx.wait();
+		const receipt = await multisigAuthenticator.sendMultisigTx(txRequest);
+		console.log("receipt: ", receipt);
+		expect(receipt.status).toBe(TxStatus.SUCCESS);
+
+		// TODO: check the counter value
 	});
+
+	// TODO
+	// 1: other multisig methods, e.g. add owner, remove owner, change threshold, etc.
+	// 2: test with other kernel accounts as owners
 });
