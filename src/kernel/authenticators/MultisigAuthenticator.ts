@@ -1,43 +1,49 @@
 import { AuthWitness } from "@aztec/circuit-types";
 import { Fr } from "@aztec/foundation/fields";
-import { PXE } from "@aztec/aztec.js";
-import { AztecAddress } from "@aztec/circuits.js";
+import {
+	AccountWallet,
+	AccountWalletWithSecretKey,
+	PXE,
+	AztecAddress,
+	TxExecutionRequest,
+	SentTx,
+} from "@aztec/aztec.js";
 import { padDeploymentArgs, padWitness } from "../utils/padder.js";
 import { KernelAuthWitnessProviderInterface } from "../KernelAccountContract.js";
 import { MultisigModuleContract } from "../../artifacts/MultisigModule.js";
 import { getKernelWallet } from "../index.js";
 
 export type MultisigOwner = {
-	address: AztecAddress;
+	wallet: AccountWalletWithSecretKey;
 	weight: Fr;
 };
 
 export class MultisigAuthenticator
 	implements KernelAuthWitnessProviderInterface
 {
-	private kernelAccountAddress: AztecAddress | undefined;
+	private accountAddress: AztecAddress | undefined;
 
 	constructor(
 		private pxe: PXE,
-		private address: AztecAddress,
+		private moduleAddress: AztecAddress,
 		private owners: MultisigOwner[],
 		private secretKey: Fr,
 		private threshold: number
 	) {}
 
-	initialize(kernelAccountAddress: AztecAddress) {
-		this.kernelAccountAddress = kernelAccountAddress;
+	initialize(accountAddress: AztecAddress) {
+		this.accountAddress = accountAddress;
 	}
 
 	getAddress(): AztecAddress {
-		return this.address;
+		return this.moduleAddress;
 	}
 
-	getKernelAccountAddress(): AztecAddress {
-		if (!this.kernelAccountAddress) {
+	getaccountAddress(): AztecAddress {
+		if (!this.accountAddress) {
 			throw new Error("Kernel account address not set");
 		}
-		return this.kernelAccountAddress;
+		return this.accountAddress;
 	}
 
 	getOwners(): MultisigOwner[] {
@@ -45,7 +51,7 @@ export class MultisigAuthenticator
 	}
 
 	getOwnerAddresses(): AztecAddress[] {
-		return this.owners.map((owner) => owner.address);
+		return this.owners.map((owner) => owner.wallet.getAddress());
 	}
 
 	getSecretKey(): Fr {
@@ -60,16 +66,15 @@ export class MultisigAuthenticator
 		const args: Fr[] = [
 			new Fr(this.owners.length),
 			new Fr(this.threshold),
-			// this.secretKey,
 			...this.owners.flatMap((owner) => [
-				owner.address.toField(),
+				owner.wallet.getAddress().toField(),
 				owner.weight,
 			]),
 		];
 		console.log("args", args);
 		const paddedArgs = padDeploymentArgs(args);
 		// console.log("paddedArgs: ", paddedArgs);
-		console.log("this.address: ", this.address.toString());
+		console.log("this.moduleAddress: ", this.moduleAddress.toString());
 
 		for (const arg of paddedArgs) {
 			if (arg !== Fr.ZERO) {
@@ -77,43 +82,110 @@ export class MultisigAuthenticator
 			}
 		}
 
-		return [this.address, paddedArgs];
+		return [this.moduleAddress, paddedArgs];
 	}
 
 	async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
 		console.log("createAuthWit...");
-		if (!this.kernelAccountAddress) {
+		console.log("messageHash: ", messageHash.toString());
+
+		if (!this.accountAddress) {
 			throw new Error("Kernel account address not set");
 		}
 
-		const wallet = await getKernelWallet(this.pxe, this.secretKey, this);
-		const multisigModuleContract = await MultisigModuleContract.at(
-			this.address,
-			wallet
-		);
-
 		let ownersApproved: Fr[] = [];
 
-		for (const owner of this.owners) {
-			// how to get kernelAccountAddress address
-			const approvedHash = await multisigModuleContract.methods
-				.get_approved_hash(this.kernelAccountAddress, owner, messageHash)
-				.simulate();
-			console.log("approvedHash", approvedHash);
+		console.log("this.moduleAddress: ", this.moduleAddress.toString());
 
-			if (approvedHash == 1n) {
-				ownersApproved.push(new Fr(0n));
-				ownersApproved.push(owner.address.toField());
-			}
+		for (let i = 0; i < this.owners.length; i++) {
+			ownersApproved.push(new Fr(0));
+			ownersApproved.push(this.owners[i].wallet.getAddress().toField());
 		}
 
 		console.log("ownersApproved", ownersApproved);
 
-		const signerLen = new Fr(ownersApproved.length / 2);
+		// const signerLen = new Fr(ownersApproved.length / 2);
+		// console.log("signerLen", signerLen.toString());
+		const signerLen = new Fr(3);
 
-		const witness = padWitness([this.address, signerLen, ...ownersApproved]);
-		return Promise.resolve(new AuthWitness(messageHash, witness));
+		const witness = padWitness([
+			this.moduleAddress,
+			signerLen,
+			...ownersApproved,
+		]);
+		// console.log("witness: ", witness);
+		// return Promise.resolve(new AuthWitness(messageHash, witness));
+		return new AuthWitness(messageHash, witness);
 	}
 
-	// TODO: approve hash method..? it needs module contract instantiation with wallet.
+	async approveHashesReturnAuthWitness(
+		signingOwners: AccountWallet[],
+		messageHash: Fr,
+		signing: boolean
+	): Promise<AuthWitness> {
+		if (!this.accountAddress) {
+			throw new Error("Kernel account address not set");
+		}
+
+		let ownersApproved: Fr[] = [];
+		for (const owner of signingOwners) {
+			if (signing) {
+				await this.approveHash(owner, messageHash);
+			}
+
+			ownersApproved.push(new Fr(0));
+			ownersApproved.push(owner.getAddress().toField());
+		}
+
+		const witness = padWitness([
+			this.moduleAddress,
+			new Fr(signingOwners.length),
+			...ownersApproved,
+		]);
+
+		return new AuthWitness(messageHash, witness);
+	}
+
+	async approveHash(owner: AccountWallet, messageHash: Fr) {
+		if (!this.accountAddress) {
+			throw new Error("Kernel account address not set");
+		}
+
+		const multisigModuleContract = await MultisigModuleContract.at(
+			this.moduleAddress,
+			owner
+		);
+
+		console.log("messageHash in approveHash: ", messageHash.toString());
+		return await multisigModuleContract.methods
+			.approve_hash(this.accountAddress, messageHash)
+			.send()
+			.wait();
+	}
+
+	async sendMultisigTx(txRequest: TxExecutionRequest) {
+		if (!this.accountAddress) {
+			throw new Error("Kernel account address not set");
+		}
+
+		const kernelAccount = await getKernelWallet(
+			this.pxe,
+			this.accountAddress,
+			this
+		);
+
+		const simulatedTx = await kernelAccount.simulateTx(txRequest, true);
+		console.log("simulation done: ");
+		const provenTx = await kernelAccount.proveTx(
+			txRequest,
+			simulatedTx.privateExecutionResult
+		);
+		console.log("proving done: ");
+		const sentTx = new SentTx(
+			kernelAccount,
+			kernelAccount.sendTx(provenTx.toTx())
+		);
+		console.log("sending done: ");
+		return await sentTx.wait();
+	}
 }

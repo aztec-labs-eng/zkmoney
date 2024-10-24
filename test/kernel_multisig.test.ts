@@ -4,11 +4,9 @@ import {
 	PXE,
 	createPXEClient,
 	AccountWalletWithSecretKey,
+	TxStatus,
 } from "@aztec/aztec.js";
-import {
-	deployInitialTestAccounts,
-	getDeployedTestAccountsWallets,
-} from "@aztec/accounts/testing";
+import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing";
 import { CounterContract } from "@aztec/noir-contracts.js";
 import { SANDBOX_URL, TIMEOUT } from "./constants.js";
 import { KernelAccountWalletWithKey } from "../src/kernel/KernelAccountWalletWithKey.js";
@@ -26,6 +24,7 @@ let pxe: PXE;
 let multisigAuthenticatorContract: MultisigModuleContract;
 let multisigAuthenticator: MultisigAuthenticator;
 let deployer: AccountWalletWithSecretKey;
+let accounts: AccountWalletWithSecretKey[];
 let kernelAccount: KernelAccountWalletWithKey;
 let kernelAccountContract: KernelAccountContract;
 
@@ -35,13 +34,14 @@ let multisigOwners: MultisigOwner[];
 
 beforeAll(async () => {
 	pxe = createPXEClient(SANDBOX_URL);
-	deployer = (await getDeployedTestAccountsWallets(pxe))[0];
+	accounts = await getDeployedTestAccountsWallets(pxe);
+	deployer = accounts[0];
 	console.log("deployer: ", deployer.getAddress());
 
-	const deployTestAccs = true;
-	if (deployTestAccs) {
-		await deployInitialTestAccounts(pxe);
-	}
+	// const deployTestAccs = true;
+	// if (deployTestAccs) {
+	// 	await deployInitialTestAccounts(pxe);
+	// }
 
 	multisigAuthenticatorContract = (
 		await MultisigModuleContract.deploy(deployer).send().wait()
@@ -54,15 +54,15 @@ beforeAll(async () => {
 
 	multisigOwners = [
 		{
-			address: deployer.getAddress(),
+			wallet: deployer,
 			weight: new Fr(2),
 		},
 		{
-			address: (await getDeployedTestAccountsWallets(pxe))[1].getAddress(),
+			wallet: accounts[1],
 			weight: new Fr(1),
 		},
 		{
-			address: (await getDeployedTestAccountsWallets(pxe))[2].getAddress(),
+			wallet: accounts[2],
 			weight: new Fr(1),
 		},
 	];
@@ -126,12 +126,18 @@ describe("multisig setup", () => {
 		expect(isInstalled_Mod).toBe(true);
 
 		const owner_id = await multisigAuthenticatorContract.methods
-			.get_owner_id(kernelAccount.getAddress(), multisigOwners[0].address)
+			.get_owner_id(
+				kernelAccount.getAddress(),
+				multisigOwners[0].wallet.getAddress()
+			)
 			.simulate();
 		expect(owner_id).toBe(1n);
 
 		const owner_weight = await multisigAuthenticatorContract.methods
-			.get_owner_weight(kernelAccount.getAddress(), multisigOwners[0].address)
+			.get_owner_weight(
+				kernelAccount.getAddress(),
+				multisigOwners[0].wallet.getAddress()
+			)
 			.simulate();
 		expect(owner_weight).toBe(multisigOwners[0].weight.toBigInt());
 
@@ -145,4 +151,53 @@ describe("multisig setup", () => {
 			.simulate();
 		expect(signer_count).toBe(3n);
 	});
+
+	it("should successfully sign a transaction", async () => {
+		let txRequest = await counter
+			.withWallet(kernelAccount)
+			.methods.increment(deployer.getAddress(), deployer.getAddress())
+			.create();
+
+		const outerHash = txRequest.authWitnesses[0].requestHash;
+		// const outerHash = await _computeOuterHash(txRequest);
+		console.log("outerHash in test: ", outerHash.toString());
+
+		txRequest.authWitnesses[0] =
+			await multisigAuthenticator.approveHashesReturnAuthWitness(
+				[deployer, accounts[1]],
+				outerHash,
+				true
+			);
+
+		const first_approved_hash = await multisigAuthenticatorContract
+			.withWallet(deployer)
+			.methods.get_approved_hash(
+				kernelAccount.getAddress(),
+				multisigOwners[0].wallet.getAddress(),
+				outerHash
+			)
+			.simulate();
+		expect(first_approved_hash).toBe(1n);
+
+		const second_approved_hash = await multisigAuthenticatorContract
+			.withWallet(accounts[1])
+			.methods.get_approved_hash(
+				kernelAccount.getAddress(),
+				accounts[1].getAddress(),
+				outerHash
+			)
+			.simulate();
+		expect(second_approved_hash).toBe(1n);
+
+		// const receipt = await sentTx.wait();
+		const receipt = await multisigAuthenticator.sendMultisigTx(txRequest);
+		console.log("receipt: ", receipt);
+		expect(receipt.status).toBe(TxStatus.SUCCESS);
+
+		// TODO: check the counter value
+	});
+
+	// TODO
+	// 1: other multisig methods, e.g. add owner, remove owner, change threshold, etc.
+	// 2: test with other kernel accounts as owners
 });

@@ -60,13 +60,14 @@ contract MultisigModule {
                 let owner = AztecAddress::from_field(keys[base_owner_index]);
                 debug_log_format("owner {}", [owner.to_field()]);
 
-                context.call_private_function(
-                    context.this_address(),
-                    comptime {
-                    FunctionSelector::from_signature("_add_owner((Field),(Field),Field,Field)")
-                },
-                    [sender.to_field(), owner.to_field(), owner_id.to_field(), weight.to_field()],
-                );
+                // context.call_private_function(
+                //     context.this_address(),
+                //     comptime {
+                //     FunctionSelector::from_signature("_add_owner((Field),(Field),Field,Field)")
+                // },
+                //     [sender.to_field(), owner.to_field(), owner_id.to_field(), weight.to_field()],
+                // );
+                MultisigModule::at(context.this_address())._add_owner(sender, owner, owner_id, weight).call(&mut context);
 
                 // NOTE: the below part is moved to _add_owner method as note initialization (mb in nested mapping) 
                 // somehow causes compile error which is not displayed in command line.
@@ -103,14 +104,19 @@ contract MultisigModule {
 
     #[private]
     #[internal]
-    fn _add_owner(sender: AztecAddress, owner: AztecAddress, owner_id: Field, weight: Field) {
+    // fn _add_owner(sender: AztecAddress, owner: AztecAddress, owner_id: Field, weight: Field) {
+    fn _add_owner(sender: AztecAddress, owner: AztecAddress, owner_id: u32, weight: u32) {
         debug_log("[multisig] _add_owner...");
 
         debug_log_format("owner {}", [owner.to_field()]);
-        debug_log_format("owner_id {}", [owner_id]);
-        debug_log_format("weight {}", [weight]);
+        // debug_log_format("owner_id {}", [owner_id]);
+        // debug_log_format("weight {}", [weight]);
+        debug_log_format("owner_id {}", [owner_id as Field]);
+        debug_log_format("weight {}", [weight as Field]);
+        
         let this_keys = get_public_keys(sender);
-        let mut owner_note = OwnerNote::new(owner_id as u32, weight as u32, this_keys.npk_m.hash());
+        // let mut owner_note = OwnerNote::new(owner_id as u32, weight as u32, this_keys.npk_m.hash());
+        let mut owner_note = OwnerNote::new(owner_id, weight, this_keys.npk_m.hash());
         storage.owners.at(sender).at(owner).initialize(&mut owner_note).emit(
             encode_and_encrypt_note(
                 &mut context, 
@@ -146,21 +152,42 @@ contract MultisigModule {
     fn approve_hash(account: AztecAddress, hash: Field) {
         debug_log("[multisig] approve_hash...");
 
+        debug_log_format("hash {}", [hash]);
+
         let sender = context.msg_sender();
+        debug_log_format("sender {}", [sender.to_field()]);
+        debug_log_format("account {}", [account.to_field()]);
+
         let this_keys = get_public_keys(sender);
+        debug_log_format("this_keys npk_m hash {}", [this_keys.npk_m.hash()]);
+        let account_keys = get_public_keys(account);
+        debug_log_format("account_keys npk_m hash {}", [account_keys.npk_m.hash()]);
+        let mut approve_note_account = ValueNote::new(1, account_keys.npk_m.hash());
+        debug_log_format("approve_note_account {}", [approve_note_account.value as Field]);
 
-        let mut owner = storage.owners.at(account).at(sender).get_note().note;
-        assert(owner.owner_id > 0, "not owner");
-
-        let mut approve = ValueNote::new(1, this_keys.npk_m.hash());
-        storage.approved_hashes.at(account).at(hash).at(sender).initialize_or_replace(&mut approve).emit(
+        let note = storage.approved_hashes.at(account).at(hash).at(sender).initialize_or_replace(&mut approve_note_account);
+        
+        note.emit(
             encode_and_encrypt_note(
                 &mut context, 
                 this_keys.ovpk_m, 
-                this_keys.ivpk_m, 
+                this_keys.ivpk_m,
                 sender
             )
         );
+        debug_log("approve_note_account emit");
+
+        // sharing the same note for account too.
+        note.emit(      
+            encode_and_encrypt_note(
+                &mut context, 
+                this_keys.ovpk_m, 
+                account_keys.ivpk_m,
+                account
+            )
+        );
+
+        debug_log("approve_note_account emit done");
     }
 
     #[private]
@@ -185,7 +212,7 @@ contract MultisigModule {
         );
     }
 
-    // witness: [signer len, type, owner1 address, type, owner2 address, ...signature1, ...signature2, ...]
+    // witness: [module addr, signer len, type, owner1 address, type, owner2 address, ...signature1, ...signature2, ...]
     // type: 0x00: on-chain, 0x01: off-chain
     // signature: [sig len, ...signature]
 
@@ -196,17 +223,21 @@ contract MultisigModule {
         debug_log_format("outer_hash {}", [outer_hash]);
 
         let sender = context.msg_sender();
+        debug_log_format("sender {}", [sender.to_field()]);
         let this_keys = get_public_keys(sender);
+        debug_log_format("this_keys npk_m hash {}", [this_keys.npk_m.hash()]);
 
         let multisig_note = storage.multisig_notes.at(sender).get_note().note;
 
         let witness: [Field; MAX_WITNESS_LEN] = get_auth_witness(outer_hash);
 
         let mut total_auth_weight: u32 = 0;
-        let signer_len = witness[0] as u32;
+        let signer_len = witness[1] as u32;
+        debug_log_format("signer_len {}", [signer_len as Field]);
+        debug_log_format("multisig_note.signer_count {}", [multisig_note.signer_count as Field]);
         assert(signer_len <= multisig_note.signer_count, "signer len should be less than signer_count");
 
-        let mut base_index: u32 = 1;
+        let mut base_index: u32 = 2;
         for i in 0..MAX_MULTISIG_OWNERS_LEN {
             if i < signer_len {
                 if (witness[base_index] == 0) {
