@@ -1,4 +1,4 @@
-use dep::aztec::prelude::{AztecAddress, NoteHeader, NoteInterface, NullifiableNote, PrivateContext};
+use dep::aztec::prelude::{AztecAddress, NoteHeader, NullifiableNote, PrivateContext};
 use dep::aztec::protocol_types::abis::function_selector::FunctionSelector;
 use dep::aztec::{
     note::utils::compute_note_hash_for_nullify,
@@ -12,7 +12,6 @@ use dep::aztec::{
     oracle::debug_log::{debug_log, debug_log_format},
 };
 
-global AUTHENTICATOR_NOTE_LEN: u32 = 3;
 global INSTALL_KEYS_LEN: u32 = 500;
 
 #[note]
