@@ -13,7 +13,7 @@ export class WebauthnAuthenticator
 {
 	constructor(
 		private address: AztecAddress,
-		private credentialId: string,
+		private userId: string,
 		private publicKey: Buffer
 	) {}
 
@@ -25,14 +25,17 @@ export class WebauthnAuthenticator
 		return [this.address, padDeploymentArgs(this.publicKey)];
 	}
 
+	getUserId() {
+		return this.userId;
+	}
+	getPubkey() {
+		return this.publicKey;
+	}
+
 	async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
 		console.log("createAuthWit...");
-		// const [signature, webauthnMessageData] = await authenticateWebAuthn(
-		// 	this.credentialId,
-		// 	messageHash.toString()
-		// );
 		const signature = await authenticateWebAuthn(
-			this.credentialId,
+			this.userId, // TODO: sha256(username) to get cred id.
 			messageHash.toString()
 		);
 

@@ -1,7 +1,7 @@
 import { DefaultAccountContract } from "@aztec/accounts/defaults";
 import { type CompleteAddress } from "@aztec/circuit-types";
 import { type ContractArtifact } from "@aztec/foundation/abi";
-import { KernelAccountContractArtifact } from "../artifacts/KernelAccount.js";
+import { KernelAccountContractArtifact } from "../contracts/KernelAccount.js";
 import { Fr, AuthWitness } from "@aztec/aztec.js";
 import { AuthWitnessProvider } from "@aztec/aztec.js";
 

@@ -10,13 +10,9 @@ type KeyPairResult = {
 	id: string;
 };
 export async function getKeyPairAndID(
-	name: string
+	username: string
 ): Promise<KeyPairResult | undefined> {
-	const username = "Obsion:" + name;
 	let res: RegistrationEncoded | undefined = undefined;
-
-	// const challenge = "90ab5597-cee4-494f-aa84-1fe18b6e6e7d";
-	// console.log("challenge: ", challenge);
 
 	try {
 		res = await register(

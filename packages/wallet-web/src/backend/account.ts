@@ -3,21 +3,22 @@ import { AztecAddress } from "@aztec/circuits.js";
 import { PXE } from "@aztec/circuit-types";
 import { WebauthnAuthenticator } from "../sdk/kernel/authenticators/WebAuthnAuthenticator.js";
 import { getKernelWallet } from "../sdk/kernel/index.js";
+import { pxe } from "../utils/constants.js";
 
-enum ENC_KEY_TYPE {
+export enum ENC_KEY_TYPE {
 	manual = 0,
 	web3auth = 1,
 }
 
-enum SIGN_KEY_TYPE {
-	weaAuthn = 0,
+export enum SIGN_KEY_TYPE {
+	webAuthn = 0,
 	ecdsak256 = 1,
 	schnorr = 2,
 }
 
 type WebAuthnData = {
-	credentialId: string;
-	publicKey: string;
+	userId: string;
+	pubkey: string;
 };
 
 type EncKeyConfig = {
@@ -48,7 +49,7 @@ export class AccountStorage {
 	private mockSecretKey: Fr = Fr.ZERO;
 
 	// TODO: add web3authManager: Web3AuthManager
-	constructor(private pxe: PXE) {
+	constructor() {
 		this.loadCurrentIndex();
 		this.loadAccounts();
 	}
@@ -93,19 +94,19 @@ export class AccountStorage {
 			return null;
 		}
 
-		if (account.signKeyConfig.type !== SIGN_KEY_TYPE.weaAuthn) {
+		if (account.signKeyConfig.type !== SIGN_KEY_TYPE.webAuthn) {
 			console.error("Unsupported sign key type");
 			return null;
 		}
 
 		const webAuthnAuthenticator = new WebauthnAuthenticator(
 			AztecAddress.ZERO,
-			account.signKeyConfig.webauthnData.credentialId,
-			Buffer.from(account.signKeyConfig.webauthnData.publicKey, "hex")
+			account.signKeyConfig.webauthnData.userId,
+			Buffer.from(account.signKeyConfig.webauthnData.pubkey, "hex")
 		);
 
 		return await getKernelWallet(
-			this.pxe,
+			pxe,
 			this.mockSecretKey,
 			webAuthnAuthenticator
 		);
@@ -156,5 +157,9 @@ export class AccountStorage {
 
 	getAccounts(): AccountState[] {
 		return Array.from(this.accounts.values());
+	}
+
+	getTotalAccount(): number {
+		return this.totalAccounts;
 	}
 }

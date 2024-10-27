@@ -1,42 +1,48 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect } from "react";
 // import { getLocalStorage, setLocalStorage } from '../utils';
 
 // Custom hook to get and set the theme preference
 export const useTheme = () => {
-  // State to store the current theme
-  const [isDarkTheme, setTheme] = useState<boolean>(true);
+	// State to store the current theme
+	const [isDarkTheme, setTheme] = useState<boolean>(false);
 
-  useEffect(() => {
-    if (typeof window === 'undefined') {
-      return;
-    }
+	useEffect(() => {
+		if (typeof window === "undefined") {
+			return;
+		}
 
-    // Detects the system theme preference
-    const darkModeSystem = window.matchMedia(
-      '(prefers-color-scheme: dark)',
-    ).matches;
-    const systemPreference = darkModeSystem ? 'dark' : 'light';
+		// Detects the system theme preference
+		const darkModeSystem = window.matchMedia(
+			// "(prefers-color-scheme: dark)"
+			"(prefers-color-scheme: light)"
+		).matches;
+		// const systemPreference = darkModeSystem ? 'dark' : 'light';
+		const systemPreference = darkModeSystem ? "dark" : "light";
+		console.log("systemPreference: ", systemPreference);
 
-    // Attempts to retrieve the theme from local storage, defaults to system preference
-    const localStoragePreference = getLocalStorage('theme');
-    const initialTheme = localStoragePreference || systemPreference;
+		// Attempts to retrieve the theme from local storage, defaults to system preference
+		const localStoragePreference = getLocalStorage("theme");
+		const initialTheme = localStoragePreference || systemPreference;
+		console.log("initialTheme: ", initialTheme);
 
-    // If there's no theme in local storage, we use and save the system preference
-    if (!localStoragePreference) {
-      setLocalStorage('theme', systemPreference);
-    }
+		// If there's no theme in local storage, we use and save the system preference
+		if (!localStoragePreference) {
+			console.log("localStoragePreference: ", !localStoragePreference);
+			setLocalStorage("theme", systemPreference);
+		}
 
-    setTheme(initialTheme ? true : false);
-  }, []);
+		setTheme(initialTheme === "dark" ? true : false);
+	}, []);
 
-  // Function to toggle the theme
-  const toggleTheme = () => {
-    setTheme(!isDarkTheme); // Update state
-    setLocalStorage('theme', isDarkTheme ? 'light' : 'dark'); // Update local storage
-  };
+	// Function to toggle the theme
+	const toggleTheme = () => {
+		setTheme(!isDarkTheme); // Update state
+		// setLocalStorage('theme', isDarkTheme ? 'light' : 'dark'); // Update local storage
+		setLocalStorage("theme", isDarkTheme ? "dark" : "light"); // Update local storage
+	};
 
-  // Returns the current theme and the toggle function
-  return { isDarkTheme, toggleTheme };
+	// Returns the current theme and the toggle function
+	return { isDarkTheme, toggleTheme };
 };
 
 /**
@@ -46,14 +52,14 @@ export const useTheme = () => {
  * @returns The value stored at the key provided if the key exists.
  */
 export const getLocalStorage = (key: string) => {
-  const { localStorage: ls } = window;
+	const { localStorage: ls } = window;
 
-  if (ls !== null) {
-    const data = ls.getItem(key);
-    return data;
-  }
+	if (ls !== null) {
+		const data = ls.getItem(key);
+		return data;
+	}
 
-  throw new Error('Local storage is not available.');
+	throw new Error("Local storage is not available.");
 };
 
 /**
@@ -63,12 +69,12 @@ export const getLocalStorage = (key: string) => {
  * @param value - The value to set.
  */
 export const setLocalStorage = (key: string, value: string) => {
-  const { localStorage: ls } = window;
+	const { localStorage: ls } = window;
 
-  if (ls !== null) {
-    ls.setItem(key, value);
-    return;
-  }
+	if (ls !== null) {
+		ls.setItem(key, value);
+		return;
+	}
 
-  throw new Error('Local storage is not available.');
+	throw new Error("Local storage is not available.");
 };

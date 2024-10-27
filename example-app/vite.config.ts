@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
 import resolve from "vite-plugin-resolve";
 
-const aztecVersion = "0.56.0";
+const aztecVersion = "0.59.0";
 
 export default defineConfig({
 	plugins: [
@@ -20,20 +20,20 @@ export default defineConfig({
 			path: "node:path",
 		},
 	},
-	build: {
-		target: "esnext",
-		sourcemap: true,
-		minify: false,
-		rollupOptions: {
-			input: {
-				main: "index.html",
-				transactions: "transactions.html",
-				bridge: "bridge.html",
-				apps: "apps.html",
-				tokens: "tokens.html",
-			},
-		},
-	},
+	// build: {
+	// 	target: "esnext",
+	// 	sourcemap: true,
+	// 	minify: false,
+	// 	rollupOptions: {
+	// 		input: {
+	// 			main: "index.html",
+	// 			transactions: "transactions.html",
+	// 			bridge: "bridge.html",
+	// 			apps: "apps.html",
+	// 			tokens: "tokens.html",
+	// 		},
+	// 	},
+	// },
 	base: "/",
 	optimizeDeps: {
 		include: ["@aztec/bb.js"],
@@ -42,6 +42,7 @@ export default defineConfig({
 			sourcemap: true,
 			minify: false,
 		},
+		// exclude: ["node_modules"],
 	},
 	server: {
 		watch: {

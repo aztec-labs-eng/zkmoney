@@ -66,21 +66,26 @@ export async function deployAndGetKernelAccountWallet(
 		salt
 	);
 
-	console.log("accountManager: ", accountManager.getAddress().toString());
-
-	const _deployedAccount = accountManager.deploy();
-	console.log("_deployedAccount: ", _deployedAccount);
-	const deployedAccount = await _deployedAccount.wait();
-	console.log(
-		"deployedAccount: ",
-		deployedAccount.wallet.getCompleteAddress().address.toString()
+	const isDeployed = await pxe.isContractInitialized(
+		accountManager.getAddress()
 	);
+	console.log("isDeployed: ", isDeployed);
+
+	let accountCompAddress;
+	if (!isDeployed) {
+		console.log("deploying account...");
+		accountCompAddress = (
+			await accountManager.deploy().wait()
+		).wallet.getCompleteAddress();
+	} else {
+		accountCompAddress = accountManager.getCompleteAddress();
+	}
 
 	return new KernelAccountWalletWithKey(
 		pxe,
 		new KernelAccountInterface(
 			authWitnessProvider,
-			deployedAccount.wallet.getCompleteAddress(),
+			accountCompAddress,
 			await pxe.getNodeInfo()
 		),
 		secretKey,

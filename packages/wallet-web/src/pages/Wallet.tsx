@@ -8,10 +8,11 @@ import { CopyButtonIcon, Faucet } from "../components";
 // import { useAppContext } from "../contexts";
 import { MainBoxStyle } from "../styles/styles";
 import { useAccount } from "../hooks";
-import { KernelAccountContract } from "../sdk/artifacts/KernelAccount";
+import { KernelAccountContract } from "../sdk/contracts/KernelAccount";
 import { useDeployModules } from "../hooks/useDeployModules";
 // import { EcdsaP256ModuleContract } from "../sdk/artifacts/EcdsaP256Module";
-import { WebauthnModuleContract } from "../sdk/artifacts/WebauthnModule";
+import { WebauthnModuleContract } from "../sdk/contracts/WebauthnModule";
+import { AccountStorage } from "../backend/account";
 
 type WalletProps = {
 	isDarkTheme: boolean;
@@ -19,9 +20,7 @@ type WalletProps = {
 
 export function Wallet(props: WalletProps) {
 	const { getEcdsaP256Module } = useDeployModules();
-	// const { snapWallet } = useAppContext();
-	// const { address } = useAddress();
-	const { account } = useAccount();
+	const { account, createAccount } = useAccount();
 	console.log("account in Wallet page: ", account);
 	const [address, setAddress] = useState("");
 	// const { l2Tokens, fetchTokens, updateTokenBalances } = useGetL2Tokens();
@@ -86,12 +85,12 @@ export function Wallet(props: WalletProps) {
 			account
 		);
 
-		const pubkeyString = localStorage.getItem(`pubkey_${"test"}`) || "";
-		const pubkey = JSON.parse(pubkeyString);
-
+		const pubkey = new AccountStorage().getAccounts()[0].signKeyConfig
+			.webauthnData.pubkey;
 		console.log("pubkey: ", pubkey);
 
-		const pubkeyUint8Array: number[] = pubkey.data || [];
+		const pubkeyUint8Array: number[] =
+			Array.from(Buffer.from(pubkey, "hex")) || [];
 
 		console.log("pubkeyUint8Array: ", pubkeyUint8Array);
 
@@ -104,6 +103,11 @@ export function Wallet(props: WalletProps) {
 			.wait();
 
 		console.log("ret: ", ret);
+	};
+
+	const handleCreateAccount = async () => {
+		console.log("handleCreateAccount...");
+		createAccount();
 	};
 
 	const textTextStyle = {
@@ -123,7 +127,14 @@ export function Wallet(props: WalletProps) {
 							<CopyButtonIcon address={address || ""} />
 						</Group>
 					</Stack>
-					<Stack align="center" mt={15} gap={3}>
+					{account ? (
+						<Button onClick={test}>send test tx</Button>
+					) : (
+						<Button onClick={handleCreateAccount}>create account</Button>
+					)}
+					{/* <Button onClick={test}>get account</Button> */}
+
+					{/* <Stack align="center" mt={15} gap={3}>
 						<Group gap={50}>
 							<Stack align="center">
 								<Text mb={-15} style={{ ...textTextStyle, opacity: "50%" }}>
@@ -142,9 +153,7 @@ export function Wallet(props: WalletProps) {
 								</Text>
 							</Stack>
 						</Group>
-					</Stack>
-
-					<Button onClick={test}>test</Button>
+					</Stack> */}
 					{/* {token && isManageTokenOpen ? (
 						<ManageToken
 							isDarkTheme={props.isDarkTheme}

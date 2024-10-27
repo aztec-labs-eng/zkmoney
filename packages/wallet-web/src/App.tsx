@@ -3,10 +3,15 @@ import "@mantine/notifications/styles.css";
 import {
 	useTheme,
 	// AppContextProviderComponent,
-	// MetaMaskProvider,
 } from "./contexts";
 import { AppShell, MantineProvider } from "@mantine/core";
-import { HashRouter, Route, Routes } from "react-router-dom";
+import {
+	BrowserRouter,
+	HashRouter,
+	Outlet,
+	Route,
+	Routes,
+} from "react-router-dom";
 import { Wallet, Bridge, Swap, Setting } from "./pages";
 import { Header, Footer } from "./components";
 import { Notifications } from "@mantine/notifications";
@@ -16,10 +21,24 @@ import {
 } from "@web3auth/modal-react-hooks";
 import { web3AuthContextConfig } from "./sdk/web3auth/web3AuthProviderProps";
 import { WalletServicesProvider } from "@web3auth/wallet-services-plugin-react-hooks";
-// import Web3AuthTest from "./pages/Web3AuthTest";
+import { WalletServerState } from "./backend/state";
+
+const MainLayout = (props: {
+	isDarkTheme: boolean;
+	toggleTheme: () => void;
+}) => {
+	return (
+		<>
+			<Header isDarkTheme={props.isDarkTheme} toggleTheme={props.toggleTheme} />
+			<Outlet />
+			<Footer isDarkTheme={props.isDarkTheme} />
+		</>
+	);
+};
 
 const App = () => {
 	const { isDarkTheme, toggleTheme } = useTheme();
+	console.log("isDarkTheme: ", isDarkTheme);
 
 	return (
 		<>
@@ -37,46 +56,58 @@ const App = () => {
 						>
 							<AppShell.Main>
 								<Notifications />
-								{/* <MetaMaskProvider> */}
-								<HashRouter>
-									<Header isDarkTheme={isDarkTheme} toggleTheme={toggleTheme} />
+								<BrowserRouter>
 									<Routes>
 										<Route
-											path="/"
 											element={
-												<>
-													<Wallet isDarkTheme={isDarkTheme} />
-												</>
+												<MainLayout
+													isDarkTheme={isDarkTheme}
+													toggleTheme={toggleTheme}
+												/>
 											}
-										/>
+										>
+											<Route
+												path="/"
+												element={
+													<>
+														<Wallet isDarkTheme={isDarkTheme} />
+													</>
+												}
+											/>
+											<Route
+												path="/bridge"
+												element={
+													<>
+														<Bridge isDarkTheme={isDarkTheme} />
+													</>
+												}
+											/>
+											<Route
+												path="/swap"
+												element={
+													<>
+														<Swap isDarkTheme={isDarkTheme} />
+													</>
+												}
+											/>
+											<Route
+												path="/setting"
+												element={
+													<>
+														<Setting isDarkTheme={isDarkTheme} />
+													</>
+												}
+											/>
+										</Route>
+
 										<Route
-											path="/bridge"
-											element={
-												<>
-													<Bridge isDarkTheme={isDarkTheme} />
-												</>
-											}
+											path="/confirm"
+											element={<WalletServerState isDarkTheme={isDarkTheme} />}
 										/>
-										<Route
-											path="/swap"
-											element={
-												<>
-													<Swap isDarkTheme={isDarkTheme} />
-												</>
-											}
-										/>
-										<Route
-											path="/setting"
-											element={
-												<>
-													<Setting isDarkTheme={isDarkTheme} />
-												</>
-											}
-										/>
+
+										<Route path="*" element={<div>404 Not Found</div>} />
 									</Routes>
-									<Footer isDarkTheme={isDarkTheme} />
-								</HashRouter>
-								{/* </MetaMaskProvider> */}
+								</BrowserRouter>
 							</AppShell.Main>
 						</AppShell>
 					</WalletServicesProvider>

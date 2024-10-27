@@ -4,17 +4,22 @@ import { imgGithub, imgGithubWhite } from "../assets";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useAccount } from "../hooks";
+import { WalletServerState } from "../backend/state";
+import { createPXEClient } from "@aztec/aztec.js";
+import { PXE_URL } from "../utils";
+import { AccountStorage } from "../backend/account";
 
 type HeaderProps = {
 	isDarkTheme: boolean;
 	toggleTheme: () => void;
 };
+
 export function Header(props: HeaderProps) {
 	const location = useLocation();
-	const { account, createAccount, removeAccount } = useAccount();
-
+	// const { account, createAccount, removeAccount } = useAccount();
 	const navigate = useNavigate();
 	const [menuId, setMenuId] = useState(0);
+	console.log("location.pathname: ", location.pathname);
 
 	useEffect(() => {
 		if (menuId == 0) {
@@ -31,6 +36,7 @@ export function Header(props: HeaderProps) {
 	}, [location, menuId]);
 
 	const menuTextStyle = (_menuId: number) => {
+		console.log("isDarkTheme in header: ", props.isDarkTheme);
 		return {
 			color: props.isDarkTheme ? "white" : "black",
 			opacity: menuId == _menuId ? "100%" : "50%",
@@ -117,7 +123,7 @@ export function Header(props: HeaderProps) {
 						}}
 					/>
 				)}
-				{!account ? (
+				{/* {!account ? (
 					<Button style={BottunStyle} onClick={() => createAccount()}>
 						Log-in
 					</Button>
@@ -125,7 +131,7 @@ export function Header(props: HeaderProps) {
 					<Button style={BottunStyle} onClick={() => removeAccount()}>
 						Log-out
 					</Button>
-				)}
+				)} */}
 			</Group>
 		</Group>
 	);

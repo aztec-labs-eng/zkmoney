@@ -5,9 +5,12 @@ import {
 	getDeployedTestAccountsWallets,
 } from "@aztec/accounts/testing";
 import { deployWebauthnModule } from "../sdk/kernel/authenticators/utils";
-import { EcdsaP256ModuleContract } from "../sdk/artifacts/EcdsaP256Module";
-import { AztecAddress } from "@aztec/circuits.js";
-import { WebauthnModuleContract } from "../sdk/artifacts/WebauthnModule";
+import { EcdsaP256ModuleContract } from "../sdk/contracts/EcdsaP256Module";
+import {
+	AztecAddress,
+	INITIALIZATION_SLOT_SEPARATOR,
+} from "@aztec/circuits.js";
+import { WebauthnModuleContract } from "../sdk/contracts/WebauthnModule";
 
 export const useDeployModules = () => {
 	// const [ecdsaP256Module, setEcdsaP256Module] =
@@ -18,6 +21,14 @@ export const useDeployModules = () => {
 	useEffect(() => {
 		const deployTestAccounts = async () => {
 			// TODO: figure out a way to know if its deployed or not
+			const accs = await getDeployedTestAccountsWallets(pxe);
+			console.log("accs: ", accs);
+			const isDeployed = await pxe.isContractInitialized(accs[0].getAddress());
+			console.log("isDeployed: ", isDeployed);
+			if (!isDeployed) {
+				await deployInitialTestAccounts(pxe);
+			}
+			// pxe.isContractClassPubliclyRegistered();
 			// await deployInitialTestAccounts(pxe);
 		};
 
@@ -76,6 +87,7 @@ export const useDeployModules = () => {
 	};
 
 	const getEcdsaP256Module = async () => {
+		console.log("getEcdsaP256Module...");
 		const storedEcdsaP256Module = localStorage.getItem("webauthn_module");
 		console.log("storedEcdsaP256Module: ", storedEcdsaP256Module);
 

@@ -4,9 +4,15 @@ import {
 	deployAndGetKernelAccountWallet,
 	getKernelAccountWalletWithKey,
 } from "../sdk/kernel";
-import { getEcdsaRAuthenticatorContract } from "../sdk/kernel/authenticators/utils";
+import {
+	createEcdsaRAuthenticatorContract,
+	getEcdsaRAuthenticatorContract,
+} from "../sdk/kernel/authenticators/utils";
 import { Fr } from "@aztec/aztec.js";
 import { useDeployModules } from "./useDeployModules";
+import { SIGN_KEY_TYPE } from "../backend/account";
+import { ENC_KEY_TYPE } from "../backend/account";
+import { AccountStorage } from "../backend/account";
 
 // aztec
 // help useAccount
@@ -17,7 +23,7 @@ export const useCreateAccount = () => {
 
 	const [isInitializing, setIsInitializing] = useState(false);
 
-	const getAccountContract = async (encryptionKey: Fr, name?: string) => {
+	const getAccountContract = async (encryptionKey: Fr) => {
 		// TODO: should store credential id and pubkey locally
 		// use them instead of asking users to authenticate every time
 
@@ -38,9 +44,10 @@ export const useCreateAccount = () => {
 				throw new Error("Failed to deploy EcdsaP256Module");
 			}
 
+			const accountStorage = new AccountStorage();
 			const ecdsaRAuthenticator = await getEcdsaRAuthenticatorContract(
 				_ecdsaP256Module,
-				name ?? "test"
+				accountStorage
 			);
 
 			if (!ecdsaRAuthenticator) {
@@ -52,29 +59,12 @@ export const useCreateAccount = () => {
 				ecdsaRAuthenticator.getAddress().toString()
 			);
 
-			const nameToUse = name ?? "test";
-			const hexString = Buffer.from(nameToUse).toString("hex");
-			// const kernelAccount = await getKernelAccountWalletWithKey(
-			// 	pxe,
-			// 	encryptionKey,
-			// 	ecdsaRAuthenticator,
-			// 	Fr.fromString(hexString)
-			// );
-			const kernelAccount = await deployAndGetKernelAccountWallet(
+			const kernelAccount = await getKernelAccountWalletWithKey(
 				pxe,
 				encryptionKey,
-				ecdsaRAuthenticator
-				// Fr.fromString(hexString)
+				ecdsaRAuthenticator,
+				0
 			);
-
-			// await pxe.registerAccount(
-			// 	encryptionKey,
-			// 	kernelAccount.getCompleteAddress().partialAddress
-			// );
-			// await pxe.registerContract(
-			// 	kernelAccount.getContractInstance(kernelAccount.getAddress()),
-			// 	EcdsaRAuthenticatorContract
-			// );
 
 			return kernelAccount;
 		} catch (error) {
@@ -85,14 +75,21 @@ export const useCreateAccount = () => {
 		}
 	};
 
-	const createAccountContract = async (encryptionKey: Fr, name?: string) => {
-		if (!ecdsaP256Module) {
-			throw new Error("EcdsaP256Module not deployed");
+	const createAccountContract = async (encryptionKey: Fr) => {
+		let _ecdsaP256Module = ecdsaP256Module;
+		if (!_ecdsaP256Module) {
+			console.log("EcdsaP256Module not deployed, deploying now...");
+			_ecdsaP256Module = await getEcdsaP256Module();
 		}
 
-		const ecdsaRAuthenticator = await getEcdsaRAuthenticatorContract(
-			ecdsaP256Module,
-			name ?? "test"
+		if (!_ecdsaP256Module) {
+			throw new Error("Failed to deploy EcdsaP256Module");
+		}
+
+		const accountStorage = new AccountStorage();
+		const ecdsaRAuthenticator = await createEcdsaRAuthenticatorContract(
+			_ecdsaP256Module,
+			accountStorage
 		);
 
 		if (!ecdsaRAuthenticator) {
@@ -107,8 +104,27 @@ export const useCreateAccount = () => {
 		const kernelAccount = await deployAndGetKernelAccountWallet(
 			pxe,
 			encryptionKey,
-			ecdsaRAuthenticator
+			ecdsaRAuthenticator,
+			0
 		);
+
+		accountStorage.addAccount({
+			address: kernelAccount.getCompleteAddress().toString(),
+			encKeyConfig: {
+				type: ENC_KEY_TYPE.manual,
+				manualKey: "0",
+				web3authKey: "",
+			},
+			signKeyConfig: {
+				type: SIGN_KEY_TYPE.webAuthn,
+				webauthnData: {
+					userId: ecdsaRAuthenticator.getUserId(),
+					pubkey: ecdsaRAuthenticator.getPubkey().toString("hex"),
+				},
+				ecdsaKey: "",
+				schnorrKey: "",
+			},
+		});
 
 		return kernelAccount;
 	};

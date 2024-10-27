@@ -1,4 +1,7 @@
+import { AccountStorage } from "../account";
+
 export async function requestAccounts() {
-	// Implement your logic here
-	return "0xYourWalletAddress";
+	const account = new AccountStorage().getAccounts()[0];
+	console.log("account: ", account);
+	return account.address;
 }
