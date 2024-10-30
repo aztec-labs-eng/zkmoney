@@ -1,4 +1,3 @@
-import React from "react";
 import "react-toastify/dist/ReactToastify.css";
 import { ToastContainer } from "react-toastify";
 import * as ReactDOM from "react-dom/client";
@@ -13,9 +12,3 @@ root.render(
 		<ToastContainer />
 	</>
 );
-
-// ReactDOM.createRoot(document.getElementById("root")!).render(
-// 	<React.StrictMode>
-// 		<App />
-// 	</React.StrictMode>
-// );

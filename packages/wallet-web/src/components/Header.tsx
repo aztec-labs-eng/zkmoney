@@ -3,11 +3,6 @@ import { IconSun, IconMoonFilled } from "@tabler/icons-react";
 import { imgGithub, imgGithubWhite } from "../assets";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { useAccount } from "../hooks";
-import { WalletServerState } from "../backend/state";
-import { createPXEClient } from "@aztec/aztec.js";
-import { PXE_URL } from "../utils";
-import { AccountStorage } from "../backend/account";
 
 type HeaderProps = {
 	isDarkTheme: boolean;
@@ -74,7 +69,7 @@ export function Header(props: HeaderProps) {
 				c={props.isDarkTheme ? "white" : "black"}
 				style={{ fontFamily: "Verdana, sans-serif" }}
 			>
-				Obsidon(Demo)
+				Obsidion(Demo)
 			</Text>
 			<Group gap={30} mt={5}>
 				<Text style={menuTextStyle(0)} onClick={() => handleNavigate(0)}>
@@ -123,15 +118,6 @@ export function Header(props: HeaderProps) {
 						}}
 					/>
 				)}
-				{/* {!account ? (
-					<Button style={BottunStyle} onClick={() => createAccount()}>
-						Log-in
-					</Button>
-				) : (
-					<Button style={BottunStyle} onClick={() => removeAccount()}>
-						Log-out
-					</Button>
-				)} */}
 			</Group>
 		</Group>
 	);

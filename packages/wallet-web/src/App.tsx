@@ -12,7 +12,8 @@ import {
 	Route,
 	Routes,
 } from "react-router-dom";
-import { Wallet, Bridge, Swap, Setting } from "./pages";
+// import { Wallet, Bridge, Swap, Setting } from "./pages";
+import { Wallet } from "./pages";
 import { Header, Footer } from "./components";
 import { Notifications } from "@mantine/notifications";
 import {
@@ -78,7 +79,7 @@ const App = () => {
 												path="/bridge"
 												element={
 													<>
-														<Bridge isDarkTheme={isDarkTheme} />
+														<Wallet isDarkTheme={isDarkTheme} />
 													</>
 												}
 											/>
@@ -86,7 +87,7 @@ const App = () => {
 												path="/swap"
 												element={
 													<>
-														<Swap isDarkTheme={isDarkTheme} />
+														<Wallet isDarkTheme={isDarkTheme} />
 													</>
 												}
 											/>
@@ -94,7 +95,7 @@ const App = () => {
 												path="/setting"
 												element={
 													<>
-														<Setting isDarkTheme={isDarkTheme} />
+														<Wallet isDarkTheme={isDarkTheme} />
 													</>
 												}
 											/>

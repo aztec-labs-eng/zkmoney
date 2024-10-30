@@ -6,3 +6,6 @@ contracts/**/*/*.json.bak
 output.json
 test/test.test.ts
 note.md
+
+
+packages/aztec-contracts/no-commit

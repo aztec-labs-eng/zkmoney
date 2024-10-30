@@ -131,7 +131,7 @@ describe("E2E Batcher setup", () => {
 		expect(countAfter).toBe(countBefore + 1n);
 	});
 
-	it.skip("uninstall authenitcator", async () => {
+	it("uninstall authenitcator", async () => {
 		console.log(
 			"ecdsaAuthenticatorContract.address: ",
 			ecdsaAuthenticatorContract.address

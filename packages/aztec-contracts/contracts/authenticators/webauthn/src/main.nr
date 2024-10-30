@@ -5,7 +5,10 @@ mod base64;
 // rm codegenCache.json && VERSION=0.59.0 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
-global CHALLENGE_LEN = 43;
+global SIGNATURE_LEN:u32 = 64;
+global AUTHENTICATOR_DATA_LEN:u32 = 37;
+global MAX_CLIENT_DATA_JSON_LEN:u32 = 256;
+global CHALLENGE_LEN:u32 = 43;
 
 #[aztec]
 contract WebauthnModule {
@@ -21,9 +24,9 @@ contract WebauthnModule {
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
     use dep::std;
 
-    use dep::parser::{extract_pubkeys_32, concat_u8_32, u8_32_to_field_array, u8_64_to_field_array, u8_134_to_field_array, u8_43_to_field_array};
-    use crate::{MAX_WITNESS_LEN, CHALLENGE_LEN};
-    use crate::utils::{convert_field_to_array, concatenate_arrays};
+    use dep::parser::{extract_pubkeys_32, concat_u8_32, u8_32_to_field_array, u8_64_to_field_array, u8_134_to_field_array, u8_243_to_field_array, u8_43_to_field_array};
+    use crate::{MAX_WITNESS_LEN, SIGNATURE_LEN, AUTHENTICATOR_DATA_LEN, MAX_CLIENT_DATA_JSON_LEN, CHALLENGE_LEN};
+    use crate::utils::{concat};
     use crate::base64::{base64_encode_url_safe_no_pad};
 
     // TODO: add map ( address => credential id )
@@ -97,17 +100,14 @@ contract WebauthnModule {
     fn validate(outer_hash: Field) -> bool {
         debug_log("[WebAuthnModule] validate...");
 
-        let SIGNATURE_LEN:u32 = 64;
-        let AUTHENTICATOR_DATA_LEN:u32 = 37;
-        let CLIENT_DATA_JSON_LEN:u32 = 134;
-        // let CLIENT_DATA_JSON_MAX_LEN:u32 = 255;
-        let CHALLENGE_LEN:u32 = 43;
-
         // Load public key from storage
         let sender = context.msg_sender();
-        // debug_log_format("sender: {}", [sender.to_field()]);
+        let this_keys = get_public_keys(sender);
 
-        let public_key: EcdsaPublicKeyNote = storage.public_keys.at(sender).get_note().note;
+        let public_key_note_emission = storage.public_keys.at(sender).get_note();
+        public_key_note_emission.emit(encode_and_encrypt_note(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, sender));
+        let mut public_key: EcdsaPublicKeyNote = public_key_note_emission.note;
+
         debug_log_format("public_key.x  {}", u8_32_to_field_array(public_key.x));
         debug_log_format("public_key.y {}", u8_32_to_field_array(public_key.y));
         let outer_hash_bytes: [u8; 32] = outer_hash.to_be_bytes();
@@ -116,50 +116,74 @@ contract WebauthnModule {
         // Load auth witness
         let witness: [Field; MAX_WITNESS_LEN] = get_auth_witness(outer_hash);
         // debug_log_format("witness {}", witness);
+        debug_log_format("module address {}", [witness[0]]);
 
-        let mut signature: [u8; 64] = [0; 64];
-        let mut authenticator_data: [u8; 37] = [0; 37];
-        let mut client_data_json: [u8; 134] = [0; 134];
-
-
-        // let challenge_array: [u8; 32] = convert_field_to_array(challenge_field);
-        // debug_log_format("challenge_array {}", u8_32_to_field_array(challenge_array));
-        let challenge_base64: [u8; CHALLENGE_LEN] = base64_encode_url_safe_no_pad(outer_hash_bytes, [0; CHALLENGE_LEN]);
-        debug_log_format("challenge_base64 {}", u8_43_to_field_array(challenge_base64));
-
+        let mut signature: [u8; SIGNATURE_LEN] = [0; SIGNATURE_LEN];
+        let mut authenticator_data: [u8; AUTHENTICATOR_DATA_LEN] = [0; AUTHENTICATOR_DATA_LEN];
+        let mut client_data_json: [u8; MAX_CLIENT_DATA_JSON_LEN] = [0; MAX_CLIENT_DATA_JSON_LEN];
+        let BASE_INDEX:u32 = 1;
 
         for i in 0..SIGNATURE_LEN {
-            signature[i] = witness[i + 1] as u8;
+            signature[i] = witness[i + BASE_INDEX] as u8;
         }
         debug_log_format("signature {}", u8_64_to_field_array(signature));
 
         for i in 0..AUTHENTICATOR_DATA_LEN {
-            authenticator_data[i] = witness[i + SIGNATURE_LEN + 1] as u8;
+            authenticator_data[i] = witness[i + SIGNATURE_LEN + BASE_INDEX] as u8;
         }
         // debug_log_format("authenticator_data {}", authenticator_data);
 
-        for i in 0..CLIENT_DATA_JSON_LEN {
-            let index = i + (SIGNATURE_LEN + AUTHENTICATOR_DATA_LEN + 1);
-            client_data_json[i] = witness[index] as u8;
-            
+        let mut client_data_json_len = 0;
+        let mut ended = false;
+        for i in 0..MAX_CLIENT_DATA_JSON_LEN {
+            let index = i + (SIGNATURE_LEN + AUTHENTICATOR_DATA_LEN + BASE_INDEX);
+            let value = witness[index];
+
+            if !ended {
+                if value != 0 {
+                   client_data_json[i] = value as u8;
+                } else {
+                   client_data_json_len = i;
+                   ended = true;
+            }
+    }
+        }
+        debug_log_format("client_data_json_len {}", [client_data_json_len as Field]);
+
+        if (client_data_json_len == 0x86) { // 134
+            debug_log_format("client_data_json 134 {}", u8_134_to_field_array(client_data_json));
+        } else if (client_data_json_len == 0xf3) { // 243
+            debug_log_format("client_data_json 243 {}", u8_243_to_field_array(client_data_json));
         }
         
-        debug_log_format("client_data_json {}", u8_134_to_field_array(client_data_json));
-        
+        // verify challenge (outer hash) matches the one in the client_data_json
+        let challenge_base64: [u8; CHALLENGE_LEN] = base64_encode_url_safe_no_pad(outer_hash_bytes, [0; CHALLENGE_LEN]);
+        debug_log_format("challenge_base64 {}", u8_43_to_field_array(challenge_base64));
         for i in 0..43 {
             assert(challenge_base64[i] == client_data_json[36 + i]);
         }
 
-        let client_data_json_hash = std::hash::sha256(client_data_json);
-        debug_log_format("client_data_json_hash {}", u8_32_to_field_array(client_data_json_hash));
+        let authenticator_data_vec = BoundedVec {
+            storage: authenticator_data,
+            len: 37
+        };
 
-        let concat = concatenate_arrays(authenticator_data, client_data_json_hash);
-        // debug_log_format("concat {}", concat);
+        let client_data_json_vec = BoundedVec {
+            storage: client_data_json,
+            len: client_data_json_len
+        };
 
-        let hashed_data = std::hash::sha256(concat);
+        let client_data_json_hash: [u8; 32] = std::hash::sha256_var(client_data_json_vec.storage(), client_data_json_vec.len() as u64);
+        let concatenated: BoundedVec<u8, 37 + 32> = concat(authenticator_data_vec, client_data_json_hash);
+        let hashed_data = std::hash::sha256_var(concatenated.storage(), concatenated.len() as u64);
+
+        // let hashed_data = std::hash::sha256(concat);
         debug_log_format("hashed_data {}", u8_32_to_field_array(hashed_data));
 
-        std::ecdsa_secp256r1::verify_signature(public_key.x, public_key.y, signature, hashed_data)
+        let ret = std::ecdsa_secp256r1::verify_signature(public_key.x, public_key.y, signature, hashed_data);
+        debug_log_format("ret {}", [ret as Field]);
+        ret
+
     }
 
     unconstrained fn is_installed(account: AztecAddress) -> pub bool {

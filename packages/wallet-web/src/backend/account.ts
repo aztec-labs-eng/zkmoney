@@ -1,6 +1,5 @@
 import { Fr, AccountWallet } from "@aztec/aztec.js";
 import { AztecAddress } from "@aztec/circuits.js";
-import { PXE } from "@aztec/circuit-types";
 import { WebauthnAuthenticator } from "../sdk/kernel/authenticators/WebAuthnAuthenticator.js";
 import { getKernelWallet } from "../sdk/kernel/index.js";
 import { pxe } from "../utils/constants.js";
@@ -18,6 +17,7 @@ export enum SIGN_KEY_TYPE {
 
 type WebAuthnData = {
 	userId: string;
+	credentialId: string;
 	pubkey: string;
 };
 
@@ -102,6 +102,7 @@ export class AccountStorage {
 		const webAuthnAuthenticator = new WebauthnAuthenticator(
 			AztecAddress.ZERO,
 			account.signKeyConfig.webauthnData.userId,
+			account.signKeyConfig.webauthnData.credentialId,
 			Buffer.from(account.signKeyConfig.webauthnData.pubkey, "hex")
 		);
 

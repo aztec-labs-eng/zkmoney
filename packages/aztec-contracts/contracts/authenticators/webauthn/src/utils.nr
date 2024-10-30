@@ -31,6 +31,24 @@ pub fn concatenate_arrays(a: [u8; 37], b: [u8; 32]) -> [u8; 69] {
     result
 }
 
+pub fn concat<let N: u32, let S: u32>(a: BoundedVec<u8, N>, b: [u8; 32]) -> BoundedVec<u8, S> {
+    assert_eq(N + 32, S, "combined bounded vec length does not match return bounded vec length");
+    let mut result = [0 as u8; S];
+    let mut j = 0;
+    for i in 0..N {
+        if (i < a.len()) {
+            result[j] = a.get(i);
+            j += 1;
+        }
+    }
+    for i in 0..b.len() {
+        result[j] = b[i];
+        j += 1;
+    }
+    BoundedVec { storage: result, len: j }
+}
+
+
 // pub fn prefix_sha256_hash(prefix_length: u8, input: [u8; 255]) -> [u8; 32] {
 //     let mut result = [0; 32];
 //     assert([1, 2, 3, 114, 134, 243].any(|x| x == prefix_length), "Length is not supported");

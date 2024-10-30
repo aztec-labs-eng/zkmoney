@@ -95,9 +95,15 @@ contract EcdsaP256Module {
 
         // Load public key from storage
         let sender = context.msg_sender();
-        // debug_log_format("sender: {}", [sender.to_field()]);
-
-        let public_key: EcdsaPublicKeyNote = storage.public_keys.at(sender).get_note().note;
+        let this_keys = get_public_keys(sender);
+        let public_key: EcdsaPublicKeyNote = storage.public_keys.at(sender).get_note().emit_and_return_note(
+            encode_and_encrypt_note(
+                &mut context, 
+                this_keys.ovpk_m, 
+                this_keys.ivpk_m, 
+                sender
+            )
+        );
         // debug_log_format("public_key.x: {}", u8_32_to_field_array(public_key.x));
         // debug_log_format("public_key.y: {}", u8_32_to_field_array(public_key.y));
 

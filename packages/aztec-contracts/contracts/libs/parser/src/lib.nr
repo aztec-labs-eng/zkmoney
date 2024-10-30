@@ -63,9 +63,17 @@ pub fn u8_64_to_field_array(arr: [u8; 64]) -> [Field; 64] {
     as_field
 }
 
-pub fn u8_134_to_field_array(arr: [u8; 134]) -> [Field; 134] {
+pub fn u8_134_to_field_array(arr: [u8; 256]) -> [Field; 134] {
     let mut as_field: [Field; 134] = [0; 134];
     for i in 0..134 {
+        as_field[i] = arr[i] as Field;
+    }
+    as_field
+}
+
+pub fn u8_243_to_field_array(arr: [u8; 256]) -> [Field; 243] {
+    let mut as_field: [Field; 243] = [0; 243];
+    for i in 0..243 {
         as_field[i] = arr[i] as Field;
     }
     as_field

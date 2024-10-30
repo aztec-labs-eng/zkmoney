@@ -77,13 +77,16 @@ contract KernelAccount {
         let authenticator_address = AztecAddress::from_field(witness[0]);
 
         // Get authenticator note
-        let mut authenticator = storage.authenticators.at(authenticator_address).get_note().note;
+        let this = context.this_address();
+        let this_keys = get_public_keys(this);
+
+        let authenticator_note_emisssion = storage.authenticators.at(authenticator_address).get_note();
+        authenticator_note_emisssion.emit(encode_and_encrypt_note(context, this_keys.ovpk_m, this_keys.ivpk_m, this));
+        let mut authenticator = authenticator_note_emisssion.note;
+
         debug_log_format("authenticator.address: {}", [authenticator.address.to_field()]);
         debug_log_format("authenticator.enabled: {}", [authenticator.enabled.to_field()]);
         assert(authenticator.enabled, "authenticator not installed");
-
-        // TODO: add mode 0x02 (enable) to allow recovery
-        // this'd eliminate a waste of gas in deploying recovery authenticator beforehand.
 
         authenticator.validate(context, outer_hash)
         // true

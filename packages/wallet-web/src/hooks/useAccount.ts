@@ -1,14 +1,9 @@
 import { useEffect, useState } from "react";
 import { Fr } from "@aztec/aztec.js";
 import { useWeb3Auth } from "@web3auth/modal-react-hooks";
-import { deriveEncryptionKey } from "../sdk/utils/deriveEncryptionKey";
 import { KernelAccountWalletWithKey } from "../sdk/kernel/KernelAccountWalletWithKey";
 import { useCreateAccount } from "./useCreateAccount";
 import { AccountStorage } from "../backend/account";
-// import { getPubkeyByCredentialId } from "../sdk/webauthn/webauthn";
-
-// web3Auth
-// help Header
 
 export const useAccount = () => {
 	const { web3Auth, provider, isConnected } = useWeb3Auth();

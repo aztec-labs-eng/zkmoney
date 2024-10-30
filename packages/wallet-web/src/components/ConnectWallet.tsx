@@ -21,7 +21,7 @@ export function ConnectWallet(props: ConnectWalletProps) {
 	return (
 		<Box style={PopUpBoxStayle(props.isDarkTheme)}>
 			<Stack mt={30} gap="xl" align="center">
-				<Text size="30px">Obsidon Wallet</Text>
+				<Text size="30px">Obsidion Wallet</Text>
 				<Text size="20px">Confirm connection</Text>
 			</Stack>
 

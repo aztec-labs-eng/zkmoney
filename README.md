@@ -1,27 +1,18 @@
-# Obsidon Account Contracts
+# Obsidion Wallet
 
-## Supported Authenticator Modules
+## Packages
 
-| Authenticator   | Details                               |
-| --------------- | ------------------------------------- |
-| EcdsaK256Module | secp256k1 with ECDSA algorithm        |
-| EcdsaP256Module | secp256r1 with ECDSA algorithm        |
-| SchnorrModule   | Schnorr signature over Grumpkin curve |
-| Webauthn        | Webauthn-specific parsing & secp256r1 |
-| MultisigModule  | Mulitisg that supports any accounts   |
+- aztec-contracts: noir contracts for Obsidion Accounts.
+- wallet-sdk: A typescript library for interacting with Obsidion Wallet.
+- wallet-web: A web app for Obsidion Wallet.
 
 ## Develop
 
 sandbox version: 0.59.0
 
-fork:
+1. clone repo.
 
-```shell
-git clone git@github.com:porco-rosso-j/obsidon.git
-cd obsidon
-```
-
-run sandbox:
+2. run sandbox:
 
 ```shell
 VERSION=0.59.0 aztec-up
@@ -31,9 +22,28 @@ VERSION=0.59.0 aztec-up
 VERSION=0.59.0 aztec start --sandbox
 ```
 
+### Build Web App
+
+```shell
+cd packages/wallet-web
+yarn
+yarn dev
+```
+
+test with example app
+
+```shell
+cd example-app
+yarn
+yarn dev
+```
+
+### Test contracts
+
 install dependencies:
 
 ```shell
+cd packaeges/aztec-contracts
 yarn
 ```
 

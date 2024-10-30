@@ -3,10 +3,11 @@ import React, { useEffect, useState } from "react";
 import { AccountStorage } from "./account";
 import { WalletServer } from "./server";
 import ConnectWallet from "../components/ConnectWallet";
-import { pxe } from "../utils";
-import { getKernelAccountWalletWithKey } from "../sdk/kernel";
-import { WebauthnAuthenticator } from "../sdk/kernel/authenticators/WebAuthnAuthenticator";
 import { requestAccounts } from "./rpc/requestAccounts";
+import { createTxExecutionRequest } from "./rpc";
+import { useCreateAccount } from "../hooks";
+import { Fr } from "@aztec/aztec.js";
+import ConfirmTx from "../components/ConfirmTx";
 
 interface WalletServerStateProps {
 	isDarkTheme: boolean;
@@ -28,6 +29,7 @@ const accountStorage: AccountStorage = new AccountStorage();
 //  - send tx
 
 export function WalletServerState(props: WalletServerStateProps) {
+	const { getAccountContract } = useCreateAccount();
 	const [walletServer, setWalletServer] = useState<WalletServer | null>(null);
 	const [currentMethod, setCurrentMethod] = useState<string | null>(null);
 
@@ -63,19 +65,34 @@ export function WalletServerState(props: WalletServerStateProps) {
 		if (!walletServer || !pendingRequest) return;
 
 		console.log("handleConfirm...");
-		const address = await requestAccounts();
-		console.log("address:", address);
-
 		console.log("sending response...");
 		console.log("pendingRequest.requestId: ", pendingRequest.requestId);
 		console.log("pendingRequest.sourceWindow: ", pendingRequest.sourceWindow);
+
+		let result;
+		if (currentMethod === "aztec_requestAccounts") {
+			console.log("aztec_requestAccounts...");
+			const address = await requestAccounts();
+			console.log("address:", address);
+			result = [address];
+		} else if (currentMethod === "aztec_sendTransaction") {
+			console.log("aztec_sendTransaction not supported yet");
+		} else if (currentMethod === "aztec_createTxExecutionRequest") {
+			console.log("aztec_createTxExecutionRequest...");
+			console.log("methodParams: ", methodParams);
+			const account = await getAccountContract(Fr.ZERO);
+			console.log("account: ", account.getAddress().toString());
+
+			result = await createTxExecutionRequest(account, methodParams[0]);
+			console.log("result: ", result);
+		}
 
 		walletServer.sendResponse(
 			{
 				requestId: pendingRequest.requestId,
 				sourceWindow: pendingRequest.sourceWindow,
 			},
-			[address]
+			result
 		);
 
 		console.log("response sent");
@@ -113,14 +130,13 @@ export function WalletServerState(props: WalletServerStateProps) {
 					onReject={handleReject}
 				/>
 			)}
-
-			{currentMethod === "aztec_sendTransaction" && (
-				<div>
-					<h2>Send Transaction</h2>
-					{/* Implement your UI for handling transactions */}
-				</div>
+			{currentMethod === "aztec_createTxExecutionRequest" && (
+				<ConfirmTx
+					isDarkTheme={props.isDarkTheme}
+					onConfirm={handleConfirm}
+					onReject={handleReject}
+				/>
 			)}
-
 			{/* Add other method handlers as needed */}
 		</>
 	);

@@ -33,7 +33,7 @@ contract EcdsaK256Module {
         let sender = context.msg_sender();
         let this_keys = get_public_keys(sender);
 
-        debug_log_format("keys {}", keys);
+        // debug_log_format("keys {}", keys);
 
         let (pub_key_x, pub_key_y) = extract_pubkeys_32(keys);
         debug_log_format("pub_key_x[0] {0}", [pub_key_x[0] as Field]);
@@ -93,11 +93,11 @@ contract EcdsaK256Module {
 
         // Load public key from storage
         let sender = context.msg_sender();
+        let this_keys = get_public_keys(sender);
         // debug_log_format("sender: {}", [sender.to_field()]);
-
-        let public_key: EcdsaPublicKeyNote = storage.public_keys.at(sender).get_note().note;
-        // debug_log_format("public_key.x: {}", u8_32_to_field_array(public_key.x));
-        // debug_log_format("public_key.y: {}", u8_32_to_field_array(public_key.y));
+        let public_key_note_emission = storage.public_keys.at(sender).get_note();
+        public_key_note_emission.emit(encode_and_encrypt_note(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, sender));
+        let mut public_key:EcdsaPublicKeyNote = public_key_note_emission.note;
 
         // Load auth witness
         let witness: [Field; MAX_WITNESS_LEN] = get_auth_witness(outer_hash);

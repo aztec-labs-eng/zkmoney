@@ -5,8 +5,8 @@ import {
 	getKernelAccountWalletWithKey,
 } from "../sdk/kernel";
 import {
-	createEcdsaRAuthenticatorContract,
-	getEcdsaRAuthenticatorContract,
+	createWebAuthnAuthenticator,
+	getWebAuthnAuthenticator,
 } from "../sdk/kernel/authenticators/utils";
 import { Fr } from "@aztec/aztec.js";
 import { useDeployModules } from "./useDeployModules";
@@ -18,12 +18,13 @@ import { AccountStorage } from "../backend/account";
 // help useAccount
 
 export const useCreateAccount = () => {
-	const { ecdsaP256Module, getEcdsaP256Module } = useDeployModules();
-	console.log("ecdsaP256Module: ", ecdsaP256Module?.address.toString());
+	const { webAuthnModule, getWebAuthnModule } = useDeployModules();
+	console.log("webAuthnModule: ", webAuthnModule?.address.toString());
 
 	const [isInitializing, setIsInitializing] = useState(false);
 
 	const getAccountContract = async (encryptionKey: Fr) => {
+		console.log("getAccountContract...");
 		// TODO: should store credential id and pubkey locally
 		// use them instead of asking users to authenticate every time
 
@@ -34,35 +35,36 @@ export const useCreateAccount = () => {
 		setIsInitializing(true);
 
 		try {
-			let _ecdsaP256Module = ecdsaP256Module;
-			if (!_ecdsaP256Module) {
+			let _webAuthnModule = webAuthnModule;
+			if (!_webAuthnModule) {
 				console.log("EcdsaP256Module not deployed, deploying now...");
-				_ecdsaP256Module = await getEcdsaP256Module();
+				_webAuthnModule = await getWebAuthnModule();
 			}
 
-			if (!_ecdsaP256Module) {
+			if (!_webAuthnModule) {
 				throw new Error("Failed to deploy EcdsaP256Module");
 			}
 
 			const accountStorage = new AccountStorage();
-			const ecdsaRAuthenticator = await getEcdsaRAuthenticatorContract(
-				_ecdsaP256Module,
+			console.log("accountStorage: ", accountStorage);
+			const webAuthnAuthenticator = await getWebAuthnAuthenticator(
+				_webAuthnModule,
 				accountStorage
 			);
 
-			if (!ecdsaRAuthenticator) {
+			if (!webAuthnAuthenticator) {
 				throw new Error("Failed to create ECDSA authenticator");
 			}
 
 			console.log(
-				"ecdsaRAuthenticator: ",
-				ecdsaRAuthenticator.getAddress().toString()
+				"webAuthnAuthenticator: ",
+				webAuthnAuthenticator.getAddress().toString()
 			);
 
 			const kernelAccount = await getKernelAccountWalletWithKey(
 				pxe,
 				encryptionKey,
-				ecdsaRAuthenticator,
+				webAuthnAuthenticator,
 				0
 			);
 
@@ -76,35 +78,35 @@ export const useCreateAccount = () => {
 	};
 
 	const createAccountContract = async (encryptionKey: Fr) => {
-		let _ecdsaP256Module = ecdsaP256Module;
-		if (!_ecdsaP256Module) {
+		let _webAuthnModule = webAuthnModule;
+		if (!_webAuthnModule) {
 			console.log("EcdsaP256Module not deployed, deploying now...");
-			_ecdsaP256Module = await getEcdsaP256Module();
+			_webAuthnModule = await getWebAuthnModule();
 		}
 
-		if (!_ecdsaP256Module) {
+		if (!_webAuthnModule) {
 			throw new Error("Failed to deploy EcdsaP256Module");
 		}
 
 		const accountStorage = new AccountStorage();
-		const ecdsaRAuthenticator = await createEcdsaRAuthenticatorContract(
-			_ecdsaP256Module,
+		const webAuthnAuthenticator = await createWebAuthnAuthenticator(
+			_webAuthnModule,
 			accountStorage
 		);
 
-		if (!ecdsaRAuthenticator) {
+		if (!webAuthnAuthenticator) {
 			throw new Error("No ecdsa authenticator found");
 		}
 
 		console.log(
-			"ecdsaRAuthenticator: ",
-			ecdsaRAuthenticator.getAddress().toString()
+			"webAuthnAuthenticator: ",
+			webAuthnAuthenticator.getAddress().toString()
 		);
 
 		const kernelAccount = await deployAndGetKernelAccountWallet(
 			pxe,
 			encryptionKey,
-			ecdsaRAuthenticator,
+			webAuthnAuthenticator,
 			0
 		);
 
@@ -118,8 +120,9 @@ export const useCreateAccount = () => {
 			signKeyConfig: {
 				type: SIGN_KEY_TYPE.webAuthn,
 				webauthnData: {
-					userId: ecdsaRAuthenticator.getUserId(),
-					pubkey: ecdsaRAuthenticator.getPubkey().toString("hex"),
+					userId: webAuthnAuthenticator.getUserId(),
+					credentialId: webAuthnAuthenticator.getCredentialId(),
+					pubkey: webAuthnAuthenticator.getPubkey().toString("hex"),
 				},
 				ecdsaKey: "",
 				schnorrKey: "",

@@ -20,20 +20,20 @@ export default defineConfig({
 			path: "node:path",
 		},
 	},
-	// build: {
-	// 	target: "esnext",
-	// 	sourcemap: true,
-	// 	minify: false,
-	// 	rollupOptions: {
-	// 		input: {
-	// 			main: "index.html",
-	// 			transactions: "transactions.html",
-	// 			bridge: "bridge.html",
-	// 			apps: "apps.html",
-	// 			tokens: "tokens.html",
-	// 		},
-	// 	},
-	// },
+	build: {
+		target: "esnext",
+		sourcemap: true,
+		minify: false,
+		// rollupOptions: {
+		// 	input: {
+		// 		main: "index.html",
+		// 		transactions: "transactions.html",
+		// 		bridge: "bridge.html",
+		// 		apps: "apps.html",
+		// 		tokens: "tokens.html",
+		// 	},
+		// },
+	},
 	base: "/",
 	optimizeDeps: {
 		include: ["@aztec/bb.js"],
@@ -45,9 +45,9 @@ export default defineConfig({
 		// exclude: ["node_modules"],
 	},
 	server: {
-		watch: {
-			ignored: ["**/node_modules/**", "**/.git/**"],
-		},
+		// watch: {
+		// 	ignored: ["**/node_modules/**", "**/.git/**"],
+		// },
 		/// host: "myapp.local", // or use 'localhost' for local development
 		port: 3000, // specify the port you want to use
 	},

@@ -5,7 +5,6 @@ import {
 	getDeployedTestAccountsWallets,
 } from "@aztec/accounts/testing";
 import { deployWebauthnModule } from "../sdk/kernel/authenticators/utils";
-import { EcdsaP256ModuleContract } from "../sdk/contracts/EcdsaP256Module";
 import {
 	AztecAddress,
 	INITIALIZATION_SLOT_SEPARATOR,
@@ -13,9 +12,7 @@ import {
 import { WebauthnModuleContract } from "../sdk/contracts/WebauthnModule";
 
 export const useDeployModules = () => {
-	// const [ecdsaP256Module, setEcdsaP256Module] =
-	// 	useState<EcdsaP256ModuleContract>();
-	const [ecdsaP256Module, setEcdsaP256Module] =
+	const [webAuthnModule, setWebAuthnModule] =
 		useState<WebauthnModuleContract>();
 
 	useEffect(() => {
@@ -28,100 +25,42 @@ export const useDeployModules = () => {
 			if (!isDeployed) {
 				await deployInitialTestAccounts(pxe);
 			}
-			// pxe.isContractClassPubliclyRegistered();
-			// await deployInitialTestAccounts(pxe);
 		};
 
 		deployTestAccounts();
 	}, []);
 
-	useEffect(() => {
-		const checkStoredEcdsaP256Module = async () => {
-			// if (!ecdsaP256Module) {
-			// 	const storedEcdsaP256Module = localStorage.getItem("ecdsa_p256_module");
-			// 	console.log("storedEcdsaP256Module: ", storedEcdsaP256Module);
-
-			// 	const deployer = (await getDeployedTestAccountsWallets(pxe))[0];
-			// 	if (storedEcdsaP256Module) {
-			// 		console.log("storedEcdsaP256Module found...");
-			// 		const ecdsaP256Module = await EcdsaP256ModuleContract.at(
-			// 			AztecAddress.fromString(storedEcdsaP256Module),
-			// 			deployer
-			// 		);
-			// 		setEcdsaP256Module(ecdsaP256Module);
-			// 	} else {
-			// 		deployModules();
-			// 	}
-			// }
-			const deployer = (await getDeployedTestAccountsWallets(pxe))[0];
-			if (!ecdsaP256Module) {
-				console.log("storedEcdsaP256Module found...");
-				// const ecdsaP256Module = await EcdsaP256ModuleContract.at(
-				// 	AztecAddress.fromString(
-				// 		"0x2ade6d3be0b096e53265dbd34ea68fff355818e0f691a03c4c0fd9d39cb18832"
-				// 	),
-				// 	deployer
-				// );
-
-				// const webauthnModule = await deployWebauthnModule(deployer);
-				// setEcdsaP256Module(webauthnModule);
-			}
-		};
-
-		checkStoredEcdsaP256Module();
-		// TODO: remove it from browser storage for a new sandbox
-	}, [ecdsaP256Module]);
-
-	const deployModules = async () => {
-		console.log("deployModules...");
-		if (ecdsaP256Module) return;
-
-		const deployer = (await getDeployedTestAccountsWallets(pxe))[0];
-		console.log("deployer: ", deployer.getAddress().toString());
-		const _ecdsaP256Module = await deployWebauthnModule(deployer);
-		localStorage.setItem(
-			"ecdsa_p256_module",
-			_ecdsaP256Module.address.toString()
-		);
-		setEcdsaP256Module(_ecdsaP256Module);
-	};
-
-	const getEcdsaP256Module = async () => {
-		console.log("getEcdsaP256Module...");
-		const storedEcdsaP256Module = localStorage.getItem("webauthn_module");
-		console.log("storedEcdsaP256Module: ", storedEcdsaP256Module);
+	const getWebAuthnModule = async () => {
+		console.log("getWebAuthnModule...");
+		const storedWebAuthnModule = localStorage.getItem("webauthn_module");
+		console.log("storedWebAuthnModule: ", storedWebAuthnModule);
 
 		const deployer = (await getDeployedTestAccountsWallets(pxe))[0];
 
-		if (storedEcdsaP256Module) {
+		if (storedWebAuthnModule) {
 			try {
-				// const _ecdsaP256Module = await EcdsaP256ModuleContract.at(
-				// 	AztecAddress.fromString(storedEcdsaP256Module),
-				// 	deployer
-				// );
-				// return _ecdsaP256Module;
-				const _ecdsaP256Module = await WebauthnModuleContract.at(
-					AztecAddress.fromString(storedEcdsaP256Module),
+				const _webAuthnModule = await WebauthnModuleContract.at(
+					AztecAddress.fromString(storedWebAuthnModule),
 					deployer
 				);
-				return _ecdsaP256Module;
+				return _webAuthnModule;
 			} catch (error) {
 				console.error("Error parsing stored module address:", error);
 				// If there's an error, we'll fall through to the else block
 			}
 		} else {
 			// If no stored module or error occurred, deploy a new one
-			const _ecdsaP256Module = await deployWebauthnModule(deployer);
+			const _webAuthnModule = await deployWebauthnModule(deployer);
 			localStorage.setItem(
 				"webauthn_module",
-				_ecdsaP256Module.address.toString()
+				_webAuthnModule.address.toString()
 			);
-			return _ecdsaP256Module;
+			return _webAuthnModule;
 		}
 	};
 
 	return {
-		ecdsaP256Module,
-		getEcdsaP256Module,
+		webAuthnModule,
+		getWebAuthnModule,
 	};
 };
