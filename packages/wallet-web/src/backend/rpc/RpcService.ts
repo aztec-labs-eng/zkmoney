@@ -28,7 +28,7 @@ export class RpcService extends EventEmitter {
 			case "aztec_sendTransaction":
 				return await sendTransaction(
 					this.accountStorage,
-					requestParam as Parameters<RpcRequestMap["aztec_sendTransaction"]>[0]
+					requestParam as Parameters<RpcRequestMap["aztec_sendTransaction"]>
 				);
 			default:
 				throw new Error(`Unsupported method: ${method}`);
