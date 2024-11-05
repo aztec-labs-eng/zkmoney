@@ -1,6 +1,6 @@
 import { AztecAddress } from "@aztec/circuits.js";
-import { WebauthnModuleContract } from "../backend/contracts/WebauthnModule";
-import { getTestAccounts } from "../utils/testAccounts";
+import { WebauthnModuleContract } from "src/backend/contracts/WebauthnModule";
+import { getTestAccounts } from "src/utils/testAccounts";
 
 export const getWebAuthnModule = async (): Promise<WebauthnModuleContract> => {
 	console.log("getWebAuthnModule...");

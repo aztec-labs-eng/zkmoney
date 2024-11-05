@@ -5,9 +5,9 @@ import { TokenContract } from "@aztec/noir-contracts.js/Token";
 import { IconReload } from "@tabler/icons-react";
 import { useWeb3Auth } from "@web3auth/modal-react-hooks";
 
-import { shortenAddress, MainBoxStyle, getTestAccounts } from "../utils";
-import { CopyButtonIcon, AccountSwitch } from "../components";
-import { useAccount } from "../hooks";
+import { shortenAddress, MainBoxStyle, getTestAccounts } from "src/utils";
+import { CopyButtonIcon, AccountSwitch } from "src/components";
+import { useAccount } from "src/hooks";
 
 type WalletProps = {
 	isDarkTheme: boolean;

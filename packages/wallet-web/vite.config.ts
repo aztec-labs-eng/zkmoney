@@ -1,3 +1,4 @@
+import path from "path";
 import { defineConfig } from "vite";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
 import resolve from "vite-plugin-resolve";
@@ -20,21 +21,13 @@ export default defineConfig({
 			"fs/promises": "node:fs/promises",
 			fs: "node:fs",
 			path: "node:path",
+			src: path.resolve(__dirname, "src"),
 		},
 	},
 	build: {
 		target: "esnext",
 		sourcemap: true,
 		minify: false,
-		rollupOptions: {
-			input: {
-				main: "index.html",
-				transactions: "transactions.html",
-				bridge: "bridge.html",
-				apps: "apps.html",
-				tokens: "tokens.html",
-			},
-		},
 	},
 	base: "/",
 	optimizeDeps: {

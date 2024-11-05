@@ -8,10 +8,10 @@ import {
 	TxExecutionRequest,
 	SentTx,
 } from "@aztec/aztec.js";
-import { padDeploymentArgs, padWitness } from "../utils/padder.js";
+import { padDeploymentArgs, padWitness } from "../utils";
 import { KernelAuthWitnessProviderInterface } from "../KernelAccountContract.js";
 import { getKernelWallet } from "../index.js";
-import { MultisigModuleContract } from "../../contracts/MultisigModule.js";
+import { MultisigModuleContract } from "src/backend/contracts";
 
 export type MultisigOwner = {
 	wallet: AccountWalletWithSecretKey;

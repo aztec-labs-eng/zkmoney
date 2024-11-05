@@ -10,8 +10,8 @@ import {
 	deployAndGetKernelAccountWallet,
 	getKernelAccountWalletWithKey,
 	deriveMasterSecretKey,
-} from "../backend";
-import { pxe, getWebAuthnModule } from "../utils";
+} from "src/backend";
+import { pxe, getWebAuthnModule } from "src/utils";
 
 export const useAccount = () => {
 	const { web3Auth, provider, isConnected } = useWeb3Auth();
@@ -160,7 +160,8 @@ export const useAccount = () => {
 		console.log("recoverAccount...");
 
 		const currentIndex = accountStorage.getcurrentIndex();
-		if (!currentIndex) {
+		console.log("currentIndex in recoverAccount: ", currentIndex);
+		if (currentIndex === null) {
 			console.error("no current index found");
 			return;
 		}

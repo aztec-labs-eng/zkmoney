@@ -1,22 +1,18 @@
-import { AccountStorage } from "../../services";
-import { RequestAccountsParams } from "../types";
+import { AccountStorage } from "src/backend/services";
+import { RequestAccountsParams } from "src/backend/rpc/types";
+
+// TODO: wallet chooses address but at the same time,
 
 export async function requestAccounts(
 	accountStorage: AccountStorage,
 	params: RequestAccountsParams
 ): Promise<string[]> {
-	const accountStates = accountStorage.getAccounts();
-	console.log("accountStates in requestAccounts: ", accountStates);
+	const currentAccount = accountStorage.getCurrentAccount();
+	console.log("currentAccount in requestAccounts: ", currentAccount);
 
-	if (accountStates.length === 0) {
+	if (currentAccount?.address === undefined) {
 		throw new Error("No accounts found");
 	}
 
-	const connectedAccounts = accountStates.filter((_, index) =>
-		params.connectedIndexes.includes(index)
-	);
-
-	console.log("connectedAccounts in requestAccounts: ", connectedAccounts);
-
-	return connectedAccounts.map((acc) => acc.address.toString());
+	return [currentAccount.address.toString()];
 }

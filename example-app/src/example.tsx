@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button, Stack, Text } from "@mantine/core";
-import { AztecAddress, createPXEClient } from "@aztec/aztec.js";
+import { AztecAddress, createPXEClient, Fr } from "@aztec/aztec.js";
 import { ObsidionWalletSDK } from "@obsidion/wallet-sdk";
 import { Eip1193Account } from "@obsidion/wallet-sdk/eip1193";
 import { TokenContract } from "@aztec/noir-contracts.js/Token";

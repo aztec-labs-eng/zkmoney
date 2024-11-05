@@ -1,8 +1,8 @@
 import { useState, useEffect } from "react";
 import { Modal, Stack, Checkbox, Text } from "@mantine/core";
-import { AccountStorage } from "../../backend";
-import { shortenAddress } from "../../utils";
 import { CompleteAddress } from "@aztec/circuits.js";
+import { AccountStorage } from "src/backend";
+import { shortenAddress } from "src/utils";
 
 type AccountSwitchProps = {
 	opened: boolean;

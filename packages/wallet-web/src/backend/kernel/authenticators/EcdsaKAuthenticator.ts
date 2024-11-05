@@ -2,7 +2,7 @@ import { AuthWitness } from "@aztec/circuit-types";
 import { Ecdsa } from "@aztec/circuits.js/barretenberg";
 import { Fr } from "@aztec/foundation/fields";
 import { AztecAddress } from "@aztec/circuits.js";
-import { padDeploymentArgs, padWitness } from "../utils/padder.js";
+import { padDeploymentArgs, padWitness } from "../utils";
 import { KernelAuthWitnessProviderInterface } from "../KernelAccountContract.js";
 
 export class EcdsaKAuthenticator implements KernelAuthWitnessProviderInterface {

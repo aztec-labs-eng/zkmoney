@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
 	AccountStorage,
 	RpcQueueRequest,
@@ -6,8 +6,8 @@ import {
 	rpcResult,
 	RpcService,
 	ExtraParams,
-} from "../backend";
-import { ConnectWallet, ConfirmTx } from "../components";
+} from "src/backend";
+import { ConnectWallet, ConfirmTx } from "src/components";
 
 interface WalletPopupProps {
 	isDarkTheme: boolean;
@@ -21,22 +21,24 @@ export function WalletPopup(props: WalletPopupProps) {
 	const [currentRequest, setCurrentRequest] = useState<RpcQueueRequest | null>(
 		null
 	);
+
+	const accountStorageRef = useRef<AccountStorage>(new AccountStorage());
+	const accountStorage = accountStorageRef.current;
+
 	console.log("currentRequest", currentRequest);
 	console.log("rpcService.queue.length:", rpcService?.queue.length);
 	console.log("rpcService: ", rpcService);
 	console.log("activeComponent: ", activeComponent);
 
 	useEffect(() => {
-		const accountStorage = new AccountStorage();
 		const rpcServiceInstance = new RpcService(accountStorage);
-
 		setRpcService(rpcServiceInstance);
 
 		return () => {
 			rpcServiceInstance.destroy();
 			setRpcService(null);
 		};
-	}, []);
+	}, [accountStorage]);
 
 	useEffect(() => {
 		if (!rpcService) return;
@@ -86,6 +88,9 @@ export function WalletPopup(props: WalletPopupProps) {
 		const method: string = currentRequest.rpcRequest.method;
 		const params = currentRequest.rpcRequest.params;
 
+		console.log("method: ", method);
+		console.log("params: ", params);
+
 		// TODO: check if method is supported
 		try {
 			const methodResult = await rpcService.executeMethod(
@@ -106,9 +111,9 @@ export function WalletPopup(props: WalletPopupProps) {
 			});
 
 			// just for testing, wait 30 seconds for sendTransaction to complete
-			// if (method === "aztec_sendTransaction") {
-			await new Promise((resolve) => setTimeout(resolve, 30000));
-			//}
+			if (method === "aztec_sendTransaction") {
+				await new Promise((resolve) => setTimeout(resolve, 30000));
+			}
 
 			rpcService.postMessage(
 				{ requestId: currentRequest.requestId, data: result },
@@ -156,6 +161,7 @@ export function WalletPopup(props: WalletPopupProps) {
 				<ConnectWallet
 					isDarkTheme={props.isDarkTheme}
 					currentRequest={currentRequest}
+					accountStorage={accountStorage}
 					onConfirm={handleConfirm}
 					onReject={handleReject}
 				/>

@@ -3,9 +3,9 @@ import {
 	type P256Credential,
 } from "viem/account-abstraction";
 import { hexToBytes } from "viem";
-import { WebauthnModuleContract } from "../contracts/WebauthnModule";
+import { WebauthnModuleContract } from "src/backend/contracts/WebauthnModule";
 import { AccountStorage, SIGN_KEY_TYPE } from "./AccountStorage";
-import { WebauthnAuthenticator } from "../kernel/authenticators/WebAuthnAuthenticator";
+import { WebauthnAuthenticator } from "src/backend/kernel/authenticators/WebAuthnAuthenticator";
 
 export class WebAuthnService {
 	private webauthnAuthenticatorContract: WebauthnModuleContract;

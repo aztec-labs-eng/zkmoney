@@ -118,7 +118,4 @@ export type TokenRedeemShieldParams = {
 	value: string;
 };
 
-export type RequestAccountsParams = {
-	connectedIndexes: number[];
-	appUrl: string;
-};
+export type RequestAccountsParams = {};

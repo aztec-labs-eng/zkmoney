@@ -18,37 +18,12 @@
 		"resolveJsonModule": true,
 		"composite": true,
 		"skipLibCheck": true,
-		"jsx": "react-jsx"
-
-		// "target": "ES2020",
-		// "useDefineForClassFields": true,
-		// "lib": ["ES2020", "DOM", "DOM.Iterable"],
-		// "module": "ESNext",
-		// "skipLibCheck": true,
-		// "declaration": false,
-		// "allowSyntheticDefaultImports": true,
-		// "esModuleInterop": true,
-		// "forceConsistentCasingInFileNames": true,
-		// "allowJs": true,
-		// "useUnknownInCatchVariables": false,
-		// "sourceMap": false,
-
-		// /* Bundler mode */
-		// "moduleResolution": "bundler",
-		// "allowImportingTsExtensions": true,
-		// "resolveJsonModule": true,
-		// "isolatedModules": true,
-		// "noEmit": true,
-		// "jsx": "react-jsx",
-
-		// /* Linting */
-		// "strict": true,
-		// "noUnusedLocals": true,
-		// "noUnusedParameters": true,
-		// "noFallthroughCasesInSwitch": true
+		"jsx": "react-jsx",
+		"baseUrl": ".",
+		"paths": {
+			"src/*": ["src/*"]
+		}
 	},
-
-	// "include": ["src", "src/**/*.json", "../src", "../src/**/*.json"],
 
 	"include": ["src", "src/**/*.json"],
 	"exclude": ["node_modules", "trash"]

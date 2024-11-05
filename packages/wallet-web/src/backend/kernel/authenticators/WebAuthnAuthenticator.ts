@@ -1,16 +1,11 @@
 import { AuthWitness } from "@aztec/circuit-types";
 import { Fr } from "@aztec/foundation/fields";
 import { AztecAddress } from "@aztec/circuits.js";
-import { padDeploymentArgs, padWitness } from "../utils/padder.js";
+import { padDeploymentArgs, padWitness } from "../utils";
 import { KernelAuthWitnessProviderInterface } from "../KernelAccountContract.js";
 import * as viem from "viem";
 import * as viemAa from "viem/account-abstraction";
 import { assert } from "ts-essentials";
-
-// TODO: how to recover authenticator? using credential id to get pubkeys?
-// i guess wed need registry or smth
-const AUTHENTICATOR_DATA_MAX_LEN = 64;
-const CLIENT_DATA_JSON_MAX_LEN = 256;
 
 export class WebauthnAuthenticator
 	implements KernelAuthWitnessProviderInterface
@@ -84,14 +79,7 @@ export class WebauthnAuthenticator
 		}
 		console.log("sig len: ", lenEach);
 		lenEach = 0;
-		// result.push(new Fr(signature.authenticatorData.length));
-		// for (const value of arrayPadEnd(
-		// 	signature.authenticatorData,
-		// 	AUTHENTICATOR_DATA_MAX_LEN,
-		// 	0
-		// )) {
-		// 	result.push(new Fr(value));
-		// }
+
 		for (const value of signature.authenticatorData) {
 			result.push(new Fr(value));
 			lenEach++;
@@ -99,12 +87,6 @@ export class WebauthnAuthenticator
 		console.log("authdata len: ", lenEach);
 		lenEach = 0;
 
-		// result.push(new Fr(signature.clientDataJSON.length));
-		// for (const value of arrayPadEnd(
-		// 	signature.clientDataJSON,
-		// 	CLIENT_DATA_JSON_MAX_LEN,
-		// 	0
-		// )) {
 		for (const value of signature.clientDataJSON) {
 			result.push(new Fr(value));
 			lenEach++;

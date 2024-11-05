@@ -1,6 +1,6 @@
 import { EventEmitter } from "events"; // Import EventEmitter
+import { AccountStorage } from "src/backend";
 import { requestAccounts, sendTransaction } from "./methods";
-import { AccountStorage } from "../services";
 import { ExtraParams, RequestAccountsParams, RpcRequestMap } from "./types";
 
 export class RpcService extends EventEmitter {
@@ -21,10 +21,6 @@ export class RpcService extends EventEmitter {
 	): Promise<any> {
 		switch (method) {
 			case "aztec_requestAccounts":
-				extraParams = extraParams as RequestAccountsParams;
-				extraParams.connectedIndexes = [0];
-				extraParams.appUrl = window.location.host;
-
 				return await requestAccounts(
 					this.accountStorage,
 					extraParams as RequestAccountsParams

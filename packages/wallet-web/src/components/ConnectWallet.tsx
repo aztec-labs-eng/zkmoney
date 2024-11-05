@@ -1,23 +1,24 @@
 import { Button, Group, Text, Stack, Box, Checkbox } from "@mantine/core";
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { CompleteAddress } from "@aztec/circuits.js";
 import {
 	RpcQueueRequest,
 	AccountStorage,
 	RequestAccountsParams,
-} from "../backend";
-import { PopUpBoxStayle, shortenAddress } from "../utils";
+} from "src/backend";
+import { PopUpBoxStayle, shortenAddress } from "src/utils";
 
 type ConnectWalletProps = {
 	isDarkTheme: boolean;
 	currentRequest: RpcQueueRequest;
+	accountStorage: AccountStorage;
 	onConfirm: (extraParams: RequestAccountsParams) => void;
 	onReject: () => void;
-	// display info
 };
 
 export function ConnectWallet(props: ConnectWalletProps) {
-	const [selectedIDs, setSelectedIDs] = useState<number[] | null>(null);
+	const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+	console.log("selectedIndex in ConnectWallet: ", selectedIndex);
 	const [accounts, setAccounts] = useState<
 		| {
 				id: number;
@@ -27,25 +28,33 @@ export function ConnectWallet(props: ConnectWalletProps) {
 	>(null);
 
 	useEffect(() => {
-		const accountStorage = new AccountStorage();
-		const accountAddrs = accountStorage.getAccounts().map((acc, index) => ({
-			id: index + 1,
-			address: CompleteAddress.fromString(
-				acc.address.toString()
-			).address.toString(),
-		}));
+		const accountAddrs = props.accountStorage
+			.getAccounts()
+			.map((acc, index) => ({
+				id: index,
+				address: CompleteAddress.fromString(
+					acc.address.toString()
+				).address.toString(),
+			}));
 		setAccounts(accountAddrs);
-	}, []);
+		const index = props.accountStorage.getcurrentIndex();
+		console.log("index in AccountSwitch: ", index);
+		setSelectedIndex(index);
+	}, [props]);
 
 	const handleSelect = (id: number) => {
-		setSelectedIDs((prev) => [...(prev || []), id]);
+		setSelectedIndex(id);
 	};
 
 	const handleConfirm = () => {
 		console.log("handleConfirm...");
+		console.log("selectedIndex: ", selectedIndex);
+
+		// TODO: this doesn't make any effect on wallet side.
+		// should be reflected as soon as. no idea how yet.
+		props.accountStorage.setCurrentIndex(selectedIndex);
 		props.onConfirm({
-			connectedIndexes: selectedIDs || [],
-			appUrl: props.currentRequest.requesterId,
+			index: selectedIndex,
 		});
 	};
 
@@ -73,13 +82,19 @@ export function ConnectWallet(props: ConnectWalletProps) {
 						<Stack my={10} gap="xs" align="flex-start">
 							{/* TODO: add account name / label */}
 							{accounts.map((account) => (
-								<>
-									<Group key={account.id} align="center">
-										<Checkbox onChange={() => handleSelect(account.id)} />
-										<Text>{shortenAddress(account.address)}</Text>
+								<React.Fragment key={account.id}>
+									<Group align="center">
+										<Checkbox
+											// key={account.id}
+											label={shortenAddress(account.address)}
+											checked={account.id === selectedIndex}
+											style={{
+												opacity: account.id !== selectedIndex ? 0.8 : 1,
+											}}
+											onChange={() => handleSelect(account.id)}
+										/>
 									</Group>
-									{/* <Divider my="sm" /> */}
-								</>
+								</React.Fragment>
 							))}
 						</Stack>
 					)}

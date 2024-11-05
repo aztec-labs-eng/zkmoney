@@ -1,17 +1,18 @@
 import { Fr } from "@aztec/circuits.js";
-import { WebAuthnService } from "../../../backend/services/WebAuthnService";
-import { AccountStorage } from "../../services";
-import { pxe } from "../../../utils";
-import { WebauthnModuleContract } from "../../../backend/contracts/WebauthnModule";
 import { AztecAddress } from "@aztec/circuits.js";
-import { getKernelAccountWalletWithKey } from "../../../backend/kernel";
-import { serde } from "../serde";
-import { RpcRequestMap } from "../types";
-import { getTestAccounts } from "../../../utils/testAccounts";
+import {
+	RpcRequestMap,
+	WebAuthnService,
+	AccountStorage,
+	getKernelAccountWalletWithKey,
+	WebauthnModuleContract,
+	serde,
+} from "src/backend";
+import { pxe, getTestAccounts } from "src/utils";
 
 export async function sendTransaction(
 	accountStorage: AccountStorage,
-	requestParam: Parameters<RpcRequestMap["aztec_sendTransaction"]>[0]
+	[requestParam]: Parameters<RpcRequestMap["aztec_sendTransaction"]>
 ) {
 	console.log("sendTransaction...");
 	const { SentTx } = await import("@aztec/aztec.js");
@@ -29,11 +30,13 @@ export async function sendTransaction(
 
 	let encryptionKey = Fr.ZERO;
 
-	if (currIndex) {
+	if (currIndex !== null) {
 		encryptionKey = Fr.fromString(
 			accountStorage.getAccounts()[currIndex].encKeyConfig.web3authKey
 		);
 	}
+
+	console.log("encryptionKey: ", encryptionKey.toString());
 
 	const account = await getKernelAccountWalletWithKey(
 		pxe,
@@ -42,9 +45,13 @@ export async function sendTransaction(
 		0
 	);
 
+	console.log("requestParam: ", requestParam);
+
+	await new Promise((resolve) => setTimeout(resolve, 30000));
+
 	// TODO: show user what auth wits he signs
 	const authWitRequests = await Promise.all(
-		requestParam.authWitnesses.map((hash: string) => Fr.fromString(hash))
+		requestParam.authWitnesses.map((hash) => Fr.fromString(hash))
 	);
 
 	const calls = await Promise.all(

@@ -2,7 +2,7 @@ import { AuthWitness } from "@aztec/circuit-types";
 import { Ecdsa, Schnorr } from "@aztec/circuits.js/barretenberg";
 import { Fr, GrumpkinScalar } from "@aztec/foundation/fields";
 import { AztecAddress } from "@aztec/circuits.js";
-import { padDeploymentArgs, padWitness } from "../utils/padder.js";
+import { padDeploymentArgs, padWitness } from "../utils";
 import { KernelAuthWitnessProviderInterface } from "../KernelAccountContract.js";
 
 export class SchnorrAuthenticator

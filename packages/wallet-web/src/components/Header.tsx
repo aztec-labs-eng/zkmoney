@@ -1,8 +1,8 @@
-import { Group, Text, Button, Anchor } from "@mantine/core";
+import { Group, Text, Anchor } from "@mantine/core";
 import { IconSun, IconMoonFilled } from "@tabler/icons-react";
-import { imgGithub, imgGithubWhite } from "../assets";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
+import { imgGithub, imgGithubWhite } from "src/assets";
 
 type HeaderProps = {
 	isDarkTheme: boolean;

@@ -1,5 +1,5 @@
 import { Group, Text } from "@mantine/core";
-import { AztecDark, AztecLight } from "../assets";
+import { AztecDark, AztecLight } from "src/assets";
 
 type FooterProps = {
 	isDarkTheme: boolean;
