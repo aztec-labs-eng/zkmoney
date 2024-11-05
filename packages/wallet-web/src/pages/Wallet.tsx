@@ -1,31 +1,33 @@
 import { useEffect, useState } from "react";
 import { Box, Text, Group, Stack, Button } from "@mantine/core";
-import { pxe, shortenAddress } from "../utils";
-import { CopyButtonIcon } from "../components";
-import { MainBoxStyle } from "../styles/styles";
-import { useAccount } from "../hooks";
 import { AztecAddress } from "@aztec/circuits.js";
 import { TokenContract } from "@aztec/noir-contracts.js/Token";
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing";
 import { IconReload } from "@tabler/icons-react";
+import { useWeb3Auth } from "@web3auth/modal-react-hooks";
+
+import { shortenAddress, MainBoxStyle, getTestAccounts } from "../utils";
+import { CopyButtonIcon, AccountSwitch } from "../components";
+import { useAccount } from "../hooks";
 
 type WalletProps = {
 	isDarkTheme: boolean;
 };
 
 export function Wallet(props: WalletProps) {
-	const { account, createAccount } = useAccount();
-	console.log("account in Wallet page: ", account);
+	const { web3Auth, provider } = useWeb3Auth();
+	const { account, createAccount, switchAccount } = useAccount();
+	console.log("account in Wallet page: ", account?.getAddress().toString());
 	const [address, setAddress] = useState("");
 	const [balance, setBalance] = useState<number>(0);
 	const [loading, setLoading] = useState<boolean>(false);
+	const [modalOpen, setModalOpen] = useState<boolean>(false);
 	const TOKEN_ADDRESS =
-		"0x237efd347df63670866e46b0a1eb9d6590e454c6617d1fd0f3de88706385426a";
+		"0x1be76c4cb991a0a8d372ee2a53f8f72db8bed356436db954fa774eac8cd23881";
 
 	const getBalance = async () => {
 		if (!account) return;
 		console.log("getBalance...");
-		const accs = await getDeployedTestAccountsWallets(pxe);
+		const accs = await getTestAccounts();
 		const tokenContract = await TokenContract.at(
 			AztecAddress.fromString(TOKEN_ADDRESS),
 			accs[0]
@@ -41,20 +43,43 @@ export function Wallet(props: WalletProps) {
 		getBalance();
 	});
 
-	useEffect(() => {
+	const handleSetAddress = () => {
 		if (account) {
 			setAddress(account.getAddress().toString());
 		}
+	};
+
+	useEffect(() => {
+		handleSetAddress();
 	}, [account]);
 
 	const handleFaucet = async () => {
 		if (!account) return;
 		setLoading(true);
-		const accs = await getDeployedTestAccountsWallets(pxe);
-		const tokenContract = await TokenContract.at(
-			AztecAddress.fromString(TOKEN_ADDRESS),
-			accs[0]
-		);
+		const accs = await getTestAccounts();
+
+		let tokenContract;
+		try {
+			tokenContract = await TokenContract.at(
+				AztecAddress.fromString(TOKEN_ADDRESS),
+				accs[0]
+			);
+		} catch (e) {
+			console.log("e: ", e);
+			tokenContract = (
+				await TokenContract.deploy(
+					accs[0],
+					accs[0].getAddress(),
+					"Test",
+					"TEST",
+					18
+				)
+					.send()
+					.wait()
+			).contract;
+
+			console.log("tokenContract: ", tokenContract.address.toString());
+		}
 
 		const tx = await tokenContract.methods
 			.mint_public(account?.getAddress(), 100)
@@ -75,6 +100,18 @@ export function Wallet(props: WalletProps) {
 	const textTextStyle = {
 		color: props.isDarkTheme ? "white" : "black",
 		TextAlign: "center",
+	};
+
+	const handleWeb3AuthLogin = async () => {
+		await web3Auth?.connect();
+	};
+
+	const handleAccountChange = (index: number) => {
+		console.log("handleAccountChange...");
+		console.log("index: ", index);
+		switchAccount(index);
+		setModalOpen(false);
+		handleSetAddress();
 	};
 
 	return (
@@ -99,10 +136,28 @@ export function Wallet(props: WalletProps) {
 							<Button mt={10} onClick={handleFaucet}>
 								Faucet
 							</Button>
+							<Button onClick={handleCreateAccount}>create new account</Button>
 						</>
 					) : (
-						<Button onClick={handleCreateAccount}>create account</Button>
+						<>
+							{web3Auth && provider ? (
+								<Button onClick={handleCreateAccount}>create account</Button>
+							) : web3Auth && !provider ? (
+								<Button onClick={handleWeb3AuthLogin}>Login</Button>
+							) : null}
+						</>
 					)}
+
+					<Button mt={10} onClick={() => setModalOpen(true)}>
+						Switch Account
+					</Button>
+
+					<AccountSwitch
+						opened={modalOpen}
+						onClose={() => setModalOpen(false)}
+						onAccountChange={handleAccountChange}
+						isDarkTheme={props.isDarkTheme}
+					/>
 					{loading && <Text>Loading...</Text>}
 				</Stack>
 			</Box>

@@ -16,6 +16,8 @@ import {
 import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js";
 import { KernelAccountInterface } from "./KernelAccountInterface.js";
 export { KernelAccountContractArtifact } from "../contracts/KernelAccount.js";
+export * from "./KernelAccountWalletWithKey.js";
+export * from "./KernelAccountInterface.js";
 
 /**
  * Creates an Account that relies on an ECDSA signing key for authentication.
@@ -105,6 +107,14 @@ export async function getKernelAccountWalletWithKey(
 		authWitnessProvider,
 		salt
 	);
+
+	console.log("secretKey: ", secretKey.toString());
+	console.log(
+		"accountManager address: ",
+		accountManager.getAddress().toString()
+	);
+
+	console.log("salt: ", salt, accountManager.salt);
 
 	return new KernelAccountWalletWithKey(
 		pxe,

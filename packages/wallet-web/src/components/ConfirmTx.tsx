@@ -1,5 +1,5 @@
 import { Button, Group, Text, Stack, Box } from "@mantine/core";
-import { PopUpBoxStayle } from "../styles/styles";
+import { PopUpBoxStayle } from "../utils";
 
 type ConfirmTxProps = {
 	isDarkTheme: boolean;

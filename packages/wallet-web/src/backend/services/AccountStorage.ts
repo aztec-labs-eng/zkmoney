@@ -1,18 +1,12 @@
-import { Fr, AccountWallet } from "@aztec/aztec.js";
-import { AztecAddress } from "@aztec/circuits.js";
-import { WebauthnAuthenticator } from "../sdk/kernel/authenticators/WebAuthnAuthenticator.js";
-import { getKernelWallet } from "../sdk/kernel/index.js";
-import { pxe } from "../utils/constants.js";
-
 export enum ENC_KEY_TYPE {
-	manual = 0,
-	web3auth = 1,
+	MANUAL = 0,
+	WEB3AUTH = 1,
 }
 
 export enum SIGN_KEY_TYPE {
-	webAuthn = 0,
-	ecdsak256 = 1,
-	schnorr = 2,
+	WEB_AUTHN = 0,
+	ECDSA_K256 = 1,
+	SCHNORR = 2,
 }
 
 type WebAuthnData = {
@@ -21,10 +15,12 @@ type WebAuthnData = {
 	pubkey: string;
 };
 
+// implement expirary: https://chatgpt.com/share/6728a439-57d4-8013-b7ea-5694318b16af
 type EncKeyConfig = {
 	type: ENC_KEY_TYPE;
 	manualKey: string;
 	web3authKey: string;
+	web3authKeyCreatedAt?: number;
 };
 
 type SignKeyConfig = {
@@ -34,7 +30,7 @@ type SignKeyConfig = {
 	schnorrKey: string;
 };
 
-type AccountState = {
+export type AccountState = {
 	address: string;
 	encKeyConfig: EncKeyConfig;
 	signKeyConfig: SignKeyConfig;
@@ -44,14 +40,17 @@ export class AccountStorage {
 	private accounts: Map<number, AccountState> = new Map();
 	private totalAccounts: number = 0;
 	private currentIndex: number | null = null;
-
-	// will be obsolete once we have web3authManager.
-	private mockSecretKey: Fr = Fr.ZERO;
+	private static readonly WEB3AUTH_EXPIRY = 86400; // 1 day
 
 	// TODO: add web3authManager: Web3AuthManager
 	constructor() {
 		this.loadCurrentIndex();
 		this.loadAccounts();
+
+		if (this.currentIndex === null && this.totalAccounts > 0) {
+			this.currentIndex = this.totalAccounts - 1;
+			this.saveCurrentIndex();
+		}
 	}
 
 	private loadCurrentIndex() {
@@ -73,44 +72,40 @@ export class AccountStorage {
 			const accountsArray: [number, AccountState][] = JSON.parse(accounts);
 			this.accounts = new Map<number, AccountState>(accountsArray);
 			this.totalAccounts = this.accounts.size;
+
+			const currentTime = Math.floor(Date.now() / 1000);
+
+			// Iterate and remove expired web3authKey
+			let updated = false;
+			this.accounts.forEach((account, index) => {
+				if (
+					account.encKeyConfig.type === ENC_KEY_TYPE.WEB3AUTH &&
+					account.encKeyConfig.web3authKeyCreatedAt &&
+					currentTime - account.encKeyConfig.web3authKeyCreatedAt >
+						AccountStorage.WEB3AUTH_EXPIRY
+				) {
+					account.encKeyConfig.web3authKey = "";
+					delete account.encKeyConfig.web3authKeyCreatedAt;
+					this.accounts.set(index, account);
+					updated = true;
+					console.log(
+						`web3authKey for account ${index} has expired and was removed.`
+					);
+				}
+			});
+
+			if (updated) {
+				this.saveAccounts();
+			}
 		} else {
 			this.accounts = new Map();
 			this.totalAccounts = 0;
 		}
 	}
 
-	private saveAccounts() {
+	public saveAccounts() {
 		const accountsArray = Array.from(this.accounts.entries());
 		localStorage.setItem("accounts", JSON.stringify(accountsArray));
-	}
-
-	async getCurrentWallet(): Promise<AccountWallet | null> {
-		if (this.currentIndex === null) {
-			return null;
-		}
-
-		const account = this.accounts.get(this.currentIndex);
-		if (!account) {
-			return null;
-		}
-
-		if (account.signKeyConfig.type !== SIGN_KEY_TYPE.webAuthn) {
-			console.error("Unsupported sign key type");
-			return null;
-		}
-
-		const webAuthnAuthenticator = new WebauthnAuthenticator(
-			AztecAddress.ZERO,
-			account.signKeyConfig.webauthnData.userId,
-			account.signKeyConfig.webauthnData.credentialId,
-			Buffer.from(account.signKeyConfig.webauthnData.pubkey, "hex")
-		);
-
-		return await getKernelWallet(
-			pxe,
-			this.mockSecretKey,
-			webAuthnAuthenticator
-		);
 	}
 
 	async setCurrentIndex(index: number | null) {
@@ -128,9 +123,12 @@ export class AccountStorage {
 	}
 
 	async addAccount(accountState: AccountState) {
-		const newIndex = this.totalAccounts;
+		const newIndex = this.totalAccounts === 0 ? 0 : this.totalAccounts;
 		this.accounts.set(newIndex, accountState);
 		this.totalAccounts++;
+		if (newIndex === 0 && this.currentIndex === null) {
+			this.setCurrentIndex(newIndex);
+		}
 		this.saveAccounts();
 	}
 
@@ -160,7 +158,35 @@ export class AccountStorage {
 		return Array.from(this.accounts.values());
 	}
 
-	getTotalAccount(): number {
+	getAccount(index: number): AccountState | undefined {
+		return this.accounts.get(index);
+	}
+
+	getCurrentAccount(): AccountState | undefined {
+		if (this.currentIndex === null) {
+			return undefined;
+		}
+		return this.accounts.get(this.currentIndex);
+	}
+
+	getTotalAccountLen(): number {
 		return this.totalAccounts;
+	}
+
+	getWeb3AuthKey(index: number): string | undefined {
+		return this.accounts.get(index)?.encKeyConfig.web3authKey;
+	}
+
+	setWeb3AuthKey(index: number, key: string) {
+		const account = this.accounts.get(index);
+		if (account) {
+			account.encKeyConfig.type = ENC_KEY_TYPE.WEB3AUTH;
+			account.encKeyConfig.web3authKey = key;
+			account.encKeyConfig.web3authKeyCreatedAt = Math.floor(Date.now() / 1000);
+			this.accounts.set(index, account);
+			this.saveAccounts();
+		} else {
+			console.error("Account not found");
+		}
 	}
 }

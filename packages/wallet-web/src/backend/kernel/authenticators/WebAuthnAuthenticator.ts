@@ -3,7 +3,6 @@ import { Fr } from "@aztec/foundation/fields";
 import { AztecAddress } from "@aztec/circuits.js";
 import { padDeploymentArgs, padWitness } from "../utils/padder.js";
 import { KernelAuthWitnessProviderInterface } from "../KernelAccountContract.js";
-// import { authenticateWebAuthn } from "../../webauthn/webauthn.js";
 import * as viem from "viem";
 import * as viemAa from "viem/account-abstraction";
 import { assert } from "ts-essentials";

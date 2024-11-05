@@ -14,9 +14,9 @@ import {
 	type AztecAddress,
 	type CompleteAddress,
 	Fr,
+	NodeInfo,
 } from "@aztec/circuits.js";
 import { DefaultAccountEntrypoint } from "@aztec/entrypoints/account";
-import { type NodeInfo } from "@aztec/types/interfaces";
 
 /**
  * Default implementation for an account interface. Requires that the account uses the default

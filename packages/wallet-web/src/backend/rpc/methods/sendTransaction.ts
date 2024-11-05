@@ -1,0 +1,101 @@
+import { Fr } from "@aztec/circuits.js";
+import { WebAuthnService } from "../../../backend/services/WebAuthnService";
+import { AccountStorage } from "../../services";
+import { pxe } from "../../../utils";
+import { WebauthnModuleContract } from "../../../backend/contracts/WebauthnModule";
+import { AztecAddress } from "@aztec/circuits.js";
+import { getKernelAccountWalletWithKey } from "../../../backend/kernel";
+import { serde } from "../serde";
+import { RpcRequestMap } from "../types";
+import { getTestAccounts } from "../../../utils/testAccounts";
+
+export async function sendTransaction(
+	accountStorage: AccountStorage,
+	requestParam: Parameters<RpcRequestMap["aztec_sendTransaction"]>[0]
+) {
+	console.log("sendTransaction...");
+	const { SentTx } = await import("@aztec/aztec.js");
+
+	const webAuthnModule = await getWebAuthnModule();
+	const webAuthnService = new WebAuthnService(webAuthnModule, accountStorage);
+	const webAuthnAuthenticator =
+		await webAuthnService.getWebAuthnAuthenticator();
+	if (!webAuthnAuthenticator) {
+		throw new Error("WebAuthn authenticator not found");
+	}
+
+	const currIndex = accountStorage.getcurrentIndex();
+	console.log("currIndex: ", currIndex);
+
+	let encryptionKey = Fr.ZERO;
+
+	if (currIndex) {
+		encryptionKey = Fr.fromString(
+			accountStorage.getAccounts()[currIndex].encKeyConfig.web3authKey
+		);
+	}
+
+	const account = await getKernelAccountWalletWithKey(
+		pxe,
+		encryptionKey,
+		webAuthnAuthenticator,
+		0
+	);
+
+	// TODO: show user what auth wits he signs
+	const authWitRequests = await Promise.all(
+		requestParam.authWitnesses.map((hash: string) => Fr.fromString(hash))
+	);
+
+	const calls = await Promise.all(
+		requestParam.calls.map((x: any) => serde.FunctionCall.deserialize(x))
+	);
+
+	// approve auth witnesses
+	for (const authWitRequest of authWitRequests) {
+		await account.createAuthWit(authWitRequest);
+	}
+
+	// sign the tx
+	const txRequest = await account.createTxExecutionRequest({ calls });
+
+	const simulatedTx = await account.simulateTx(
+		txRequest,
+		true // simulatePublic
+	);
+
+	const tx = await account.proveTx(
+		txRequest,
+		simulatedTx.privateExecutionResult
+	);
+
+	const txHash = await new SentTx(
+		account,
+		account.sendTx(tx.toTx())
+	).getTxHash();
+	const txHashStr = txHash.toString();
+	console.log("txHashStr: ", txHashStr);
+	return txHashStr;
+}
+
+const getWebAuthnModule = async () => {
+	console.log("getWebAuthnModule...");
+	const storedWebAuthnModule = localStorage.getItem("webauthn_module");
+	console.log("storedWebAuthnModule: ", storedWebAuthnModule);
+
+	const deployer = (await getTestAccounts())[0];
+
+	if (storedWebAuthnModule) {
+		try {
+			const _webAuthnModule = await WebauthnModuleContract.at(
+				AztecAddress.fromString(storedWebAuthnModule),
+				deployer
+			);
+			return _webAuthnModule;
+		} catch (error) {
+			throw new Error("WebAuthn module not found");
+		}
+	} else {
+		throw new Error("WebAuthn module not found in local storage");
+	}
+};

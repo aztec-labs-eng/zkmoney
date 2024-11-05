@@ -80,7 +80,7 @@ import {
 import { L1_RPC_URL, SANDBOX_URL } from "../constants.js";
 import {
 	deployInitialTestAccounts,
-	getDeployedTestAccountsWallets,
+	getTestAccounts,
 	INITIAL_TEST_SECRET_KEYS,
 } from "@aztec/accounts/testing";
 import { bufferAsFields } from "@aztec/foundation/abi";
@@ -341,7 +341,7 @@ export class FeesTest {
 		// async ({ accountKeys, pxe, aztecNode, aztecNodeConfig }: any) => {
 
 		this.pxe = createPXEClient(SANDBOX_URL);
-		// const accounts = await getDeployedTestAccountsWallets(this.pxe);
+		// const accounts = await getTestAccounts(this.pxe);
 		// await deployInitialTestAccounts(this.pxe);
 
 		const { accountKeys } = await addAccounts(

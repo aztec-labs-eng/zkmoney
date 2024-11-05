@@ -20,6 +20,7 @@
     "@mantine/core": "^7.3.2",
     "@mantine/hooks": "^7.3.2",
     "@mantine/notifications": "^7.3.2",
+    "@obsidon/wallet-sdk": "file:../wallet-sdk",
     "@tabler/icons-react": "^2.47.0",
     "@types/lodash-es": "^4.17.12",
     "@walletconnect/client": "^1.8.0",
@@ -33,6 +34,7 @@
     "@web3auth/modal-react-hooks": "^9.2.2",
     "@web3auth/wallet-services-plugin-react-hooks": "^9.1.0",
     "asn1.js": "^5.4.1",
+    "bip32": "^5.0.0-rc.0",
     "ethers": "^6.12.2",
     "firebase": "^10.14.0",
     "lodash-es": "^4.17.21",
@@ -42,8 +44,11 @@
     "react-dom": "^18.2.0",
     "react-router-dom": "^6.22.3",
     "tabler-icons-react": "^1.56.0",
+    "tiny-secp256k1": "^2.2.3",
     "ts-essentials": "^10.0.2",
-    "viem": "^2.21.36"
+    "viem": "^2.21.36",
+    "vite-plugin-wasm": "^3.3.0",
+    "zod": "^3.23.8"
   },
   "devDependencies": {
     "@types/node": "^22.7.5",

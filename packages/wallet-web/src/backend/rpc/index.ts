@@ -1,4 +1,3 @@
-export * from "./accounts";
-export * from "./requestAccounts";
-export * from "./sendTransaction";
-export * from "./createTxExecutionRequest";
+export * from "./methods";
+export * from "./types";
+export * from "./RpcService";

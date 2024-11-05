@@ -19,14 +19,19 @@
     "@mantine/core": "^7.3.2",
     "@mantine/hooks": "^7.3.2",
     "@mantine/notifications": "^7.3.2",
-    "@obsidon/wallet-sdk": "file:../packages/wallet-sdk",
+    "@obsidion/wallet-sdk": "file:../packages/wallet-sdk",
     "@tabler/icons-react": "^2.47.0",
     "ethers": "^6.12.2",
     "firebase": "^10.14.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^6.22.3",
-    "tabler-icons-react": "^1.56.0"
+    "tabler-icons-react": "^1.56.0",
+    "toast": "^0.5.4"
+  },
+  "resolutions": {
+    "react": "^18.2.0",
+    "@types/react": "^18.2.25"
   },
   "devDependencies": {
     "@types/node": "^22.7.5",

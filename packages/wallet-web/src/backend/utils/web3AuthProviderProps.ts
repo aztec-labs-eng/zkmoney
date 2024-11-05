@@ -1,6 +1,5 @@
 import { Web3AuthContextConfig } from "@web3auth/modal-react-hooks";
 import { Web3AuthOptions } from "@web3auth/modal";
-import { EthereumPrivateKeyProvider } from "@web3auth/ethereum-provider";
 import { CHAIN_NAMESPACES, WEB3AUTH_NETWORK } from "@web3auth/base";
 import { AuthAdapter } from "@web3auth/auth-adapter";
 import { CommonPrivateKeyProvider } from "@web3auth/base-provider";
@@ -38,8 +37,6 @@ const web3AuthOptions: Web3AuthOptions = {
 	privateKeyProvider: privateKeyProvider,
 	sessionTime: 86400, // 1 day
 	// TODO: figure out best session time
-	// sessionTime: 10, // 1 day
-	// useCoreKitKey: true,
 };
 
 const authAdapter = new AuthAdapter({
@@ -80,13 +77,7 @@ const authAdapter = new AuthAdapter({
 	},
 });
 
-// const walletServicesPlugin = new WalletServicesPlugin();
-
-// const adapters = await getInjectedAdapters({options: web3AuthOptions});
-// const adapters = await getDefaultExternalAdapters({ options: web3AuthOptions });
-
 export const web3AuthContextConfig: Web3AuthContextConfig = {
 	web3AuthOptions,
 	adapters: [authAdapter],
-	// plugins: [walletServicesPlugin],
 };

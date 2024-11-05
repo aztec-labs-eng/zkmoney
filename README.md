@@ -3,7 +3,7 @@
 ## Packages
 
 - aztec-contracts: noir contracts for Obsidion Accounts.
-- wallet-sdk: A typescript library for interacting with Obsidion Wallet.
+- wallet-sdk: A typescript library for apps interacting with Obsidion Wallet.
 - wallet-web: A web app for Obsidion Wallet.
 
 ## Develop

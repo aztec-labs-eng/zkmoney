@@ -11,7 +11,6 @@ type HeaderProps = {
 
 export function Header(props: HeaderProps) {
 	const location = useLocation();
-	// const { account, createAccount, removeAccount } = useAccount();
 	const navigate = useNavigate();
 	const [menuId, setMenuId] = useState(0);
 	console.log("location.pathname: ", location.pathname);

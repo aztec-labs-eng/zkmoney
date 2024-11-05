@@ -19,5 +19,5 @@
 		"allowArbitraryExtensions": true
 	},
 	"include": ["src", "test", "aztec-contracts/**/*.json"],
-	"exclude": ["node_modules"]
+	"exclude": ["node_modules", "no-commit"]
 }

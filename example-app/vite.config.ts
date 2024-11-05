@@ -24,15 +24,6 @@ export default defineConfig({
 		target: "esnext",
 		sourcemap: true,
 		minify: false,
-		// rollupOptions: {
-		// 	input: {
-		// 		main: "index.html",
-		// 		transactions: "transactions.html",
-		// 		bridge: "bridge.html",
-		// 		apps: "apps.html",
-		// 		tokens: "tokens.html",
-		// 	},
-		// },
 	},
 	base: "/",
 	optimizeDeps: {
@@ -42,12 +33,8 @@ export default defineConfig({
 			sourcemap: true,
 			minify: false,
 		},
-		// exclude: ["node_modules"],
 	},
 	server: {
-		// watch: {
-		// 	ignored: ["**/node_modules/**", "**/.git/**"],
-		// },
 		/// host: "myapp.local", // or use 'localhost' for local development
 		port: 3000, // specify the port you want to use
 	},

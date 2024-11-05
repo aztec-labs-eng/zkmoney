@@ -1,28 +1,14 @@
 import "@mantine/core/styles.css";
 import "@mantine/notifications/styles.css";
-import {
-	useTheme,
-	// AppContextProviderComponent,
-} from "./contexts";
+import { useTheme } from "./utils";
 import { AppShell, MantineProvider } from "@mantine/core";
-import {
-	BrowserRouter,
-	HashRouter,
-	Outlet,
-	Route,
-	Routes,
-} from "react-router-dom";
-// import { Wallet, Bridge, Swap, Setting } from "./pages";
+import { BrowserRouter, Outlet, Route, Routes } from "react-router-dom";
 import { Wallet } from "./pages";
 import { Header, Footer } from "./components";
 import { Notifications } from "@mantine/notifications";
-import {
-	Web3AuthInnerContext,
-	Web3AuthProvider,
-} from "@web3auth/modal-react-hooks";
-import { web3AuthContextConfig } from "./sdk/web3auth/web3AuthProviderProps";
-import { WalletServicesProvider } from "@web3auth/wallet-services-plugin-react-hooks";
-import { WalletServerState } from "./backend/state";
+import { Web3AuthProvider } from "@web3auth/modal-react-hooks";
+import { web3AuthContextConfig } from "./backend/utils/web3AuthProviderProps";
+import { WalletPopup } from "./pages";
 
 const MainLayout = (props: {
 	isDarkTheme: boolean;
@@ -46,72 +32,70 @@ const App = () => {
 			<MantineProvider>
 				{/* <AppContextProviderComponent> */}
 				<Web3AuthProvider config={web3AuthContextConfig}>
-					<WalletServicesProvider context={Web3AuthInnerContext}>
-						<AppShell
-							style={{
-								backgroundColor: isDarkTheme ? "#251D37" : "#CEAAFD",
-								background: isDarkTheme
-									? "linear-gradient(135deg, #251D37, #340651)"
-									: "linear-gradient(135deg, #CEAAFD, #F9F5FD)",
-							}}
-						>
-							<AppShell.Main>
-								<Notifications />
-								<BrowserRouter>
-									<Routes>
+					<AppShell
+						style={{
+							backgroundColor: isDarkTheme ? "#251D37" : "#CEAAFD",
+							background: isDarkTheme
+								? "linear-gradient(135deg, #251D37, #340651)"
+								: "linear-gradient(135deg, #CEAAFD, #F9F5FD)",
+						}}
+					>
+						<AppShell.Main>
+							<Notifications />
+							<BrowserRouter>
+								<Routes>
+									<Route
+										element={
+											<MainLayout
+												isDarkTheme={isDarkTheme}
+												toggleTheme={toggleTheme}
+											/>
+										}
+									>
 										<Route
+											path="/"
 											element={
-												<MainLayout
-													isDarkTheme={isDarkTheme}
-													toggleTheme={toggleTheme}
-												/>
+												<>
+													<Wallet isDarkTheme={isDarkTheme} />
+												</>
 											}
-										>
-											<Route
-												path="/"
-												element={
-													<>
-														<Wallet isDarkTheme={isDarkTheme} />
-													</>
-												}
-											/>
-											<Route
-												path="/bridge"
-												element={
-													<>
-														<Wallet isDarkTheme={isDarkTheme} />
-													</>
-												}
-											/>
-											<Route
-												path="/swap"
-												element={
-													<>
-														<Wallet isDarkTheme={isDarkTheme} />
-													</>
-												}
-											/>
-											<Route
-												path="/setting"
-												element={
-													<>
-														<Wallet isDarkTheme={isDarkTheme} />
-													</>
-												}
-											/>
-										</Route>
-
-										<Route
-											path="/confirm"
-											element={<WalletServerState isDarkTheme={isDarkTheme} />}
 										/>
+										<Route
+											path="/bridge"
+											element={
+												<>
+													<Wallet isDarkTheme={isDarkTheme} />
+												</>
+											}
+										/>
+										<Route
+											path="/swap"
+											element={
+												<>
+													<Wallet isDarkTheme={isDarkTheme} />
+												</>
+											}
+										/>
+										<Route
+											path="/setting"
+											element={
+												<>
+													<Wallet isDarkTheme={isDarkTheme} />
+												</>
+											}
+										/>
+									</Route>
 
-										<Route path="*" element={<div>404 Not Found</div>} />
-									</Routes>
-								</BrowserRouter>
-							</AppShell.Main>
-						</AppShell>
-					</WalletServicesProvider>
+									<Route
+										path="/sign"
+										element={<WalletPopup isDarkTheme={isDarkTheme} />}
+									/>
+
+									<Route path="*" element={<div>404 Not Found</div>} />
+								</Routes>
+							</BrowserRouter>
+						</AppShell.Main>
+					</AppShell>
 				</Web3AuthProvider>
 				{/* </AppContextProviderComponent> */}
 			</MantineProvider>
