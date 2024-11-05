@@ -1,11 +1,9 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button, Stack, Text } from "@mantine/core";
-import { AztecAddress, createPXEClient, Fr } from "@aztec/aztec.js";
+import { AztecAddress, createPXEClient } from "@aztec/aztec.js";
 import { ObsidionWalletSDK } from "@obsidion/wallet-sdk";
-import { Eip1193Account } from "@obsidion/wallet-sdk/eip1193";
 import { TokenContract } from "@aztec/noir-contracts.js/Token";
 import { useAccount } from "./react";
-// import { useAccount } from "@obsidion/wallet-sdk/react";
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing";
 import { toast, ToastContent, ToastOptions } from "react-toastify";
 
@@ -53,40 +51,13 @@ export function Example() {
 		"0x1be76c4cb991a0a8d372ee2a53f8f72db8bed356436db954fa774eac8cd23881";
 	const [loading, setLoading] = useState<boolean>(false);
 
-	// console.log("account: ", account?.getAddress().toString());
-
-	// call this once 5 seconds
-	// useEffect(() => {
-	// 	const interval = setInterval(() => {
-	// 		console.log("interval");
-
-	// 		const acc = sdk.getAccount();
-	// 		console.log("acc: ", acc);
-	// 	}, 5000);
-	// 	return () => clearInterval(interval);
-	// }, []);
-
 	const handleConnect = async () => {
 		setLoading(true);
 		console.log("window.location.host: ", window.location.host);
 
 		console.log("Clicked!");
-		// const sdk = new ObsidionWalletSDK(pxe, {
-		// 	fallbackOpenPopup: fallbackOpenPopup,
-		// 	walletUrl: OBSIDON_WALLET_URL,
-		// });
 		console.log("sdk: ", sdk);
 
-		// let account;
-
-		// try {
-		// 	account = await sdk.getSelectedAccount();
-		// 	console.log("accoun w/ getSelectedAccount", account);
-		// } catch (e) {
-		// 	console.log("error: ", e);
-		// 	account = await sdk.connect();
-		// 	console.log("accoun w/ connect", account);
-		// }
 		const account = await sdk.connect();
 
 		console.log("account: ", account);
@@ -141,80 +112,6 @@ export function Example() {
 	);
 }
 
-// fallbackOpenPopup.ts
-// export type FallbackOpenPopup = (
-// 	openPopup: () => Window | null
-// ) => Promise<Window | null>;
-
-// export const fallbackOpenPopup: any = async (openPopup: any) => {
-// 	return new Promise<Window | null>((resolve) => {
-// 		// Create a modal or notification to inform the user
-// 		const modal = document.createElement("div");
-// 		modal.style.position = "fixed";
-// 		modal.style.top = "0";
-// 		modal.style.left = "0";
-// 		modal.style.width = "100%";
-// 		modal.style.height = "100%";
-// 		modal.style.backgroundColor = "rgba(0, 0, 0, 0.5)";
-// 		modal.style.display = "flex";
-// 		modal.style.justifyContent = "center";
-// 		modal.style.alignItems = "center";
-// 		modal.style.zIndex = "1000";
-
-// 		const content = document.createElement("div");
-// 		content.style.backgroundColor = "#fff";
-// 		content.style.padding = "20px";
-// 		content.style.borderRadius = "8px";
-// 		content.style.textAlign = "center";
-
-// 		const message = document.createElement("p");
-// 		message.textContent =
-// 			"Unable to open the wallet popup automatically. Please click the button below to open it.";
-
-// 		const button = document.createElement("button");
-// 		button.textContent = "Open Wallet";
-// 		button.style.padding = "10px 20px";
-// 		button.style.marginTop = "10px";
-// 		button.style.cursor = "pointer";
-
-// 		button.onclick = () => {
-// 			const popup = openPopup();
-// 			if (popup) {
-// 				resolve(popup);
-// 				document.body.removeChild(modal);
-// 			} else {
-// 				resolve(null);
-// 				alert("Failed to open the wallet popup.");
-// 				document.body.removeChild(modal);
-// 			}
-// 		};
-
-// 		content.appendChild(message);
-// 		content.appendChild(button);
-// 		modal.appendChild(content);
-// 		document.body.appendChild(modal);
-// 	});
-// };
-
-// export const fallbackOpenPopup: any = async (openPopup: any) => {
-// 	if (!toast.confirm) {
-// 		return null;
-// 	}
-// 	const result = await toast.confirm(
-// 		{
-// 			confirmText: "Please confirm the transaction",
-// 			yes: "Open Wallet",
-// 			no: "Deny",
-// 		},
-// 		{
-// 			duration: Infinity,
-// 		}
-// 	);
-// 	if (!result) {
-// 		return null;
-// 	}
-// 	return openPopup();
-// };
 interface ConfirmToastProps {
 	onConfirm: () => void;
 	onCancel: () => void;

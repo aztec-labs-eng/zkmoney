@@ -45,10 +45,6 @@ export async function sendTransaction(
 		0
 	);
 
-	console.log("requestParam: ", requestParam);
-
-	await new Promise((resolve) => setTimeout(resolve, 30000));
-
 	// TODO: show user what auth wits he signs
 	const authWitRequests = await Promise.all(
 		requestParam.authWitnesses.map((hash) => Fr.fromString(hash))

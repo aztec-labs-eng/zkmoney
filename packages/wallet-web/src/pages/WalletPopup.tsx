@@ -111,9 +111,9 @@ export function WalletPopup(props: WalletPopupProps) {
 			});
 
 			// just for testing, wait 30 seconds for sendTransaction to complete
-			if (method === "aztec_sendTransaction") {
-				await new Promise((resolve) => setTimeout(resolve, 30000));
-			}
+			// if (method === "aztec_sendTransaction") {
+			// 	await new Promise((resolve) => setTimeout(resolve, 30000));
+			// }
 
 			rpcService.postMessage(
 				{ requestId: currentRequest.requestId, data: result },

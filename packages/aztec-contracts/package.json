@@ -28,8 +28,5 @@
     "ts-node": "10.9.1",
     "typescript": "^5.0.4",
     "viem": "2.18.8"
-  },
-  "resolutions": {
-    "viem": "2.18.8"
   }
 }

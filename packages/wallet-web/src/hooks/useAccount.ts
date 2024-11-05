@@ -59,6 +59,11 @@ export const useAccount = () => {
 
 			// account exists
 			if (provider && isConnected) {
+				if (!webAuthnServiceRef.current) {
+					console.warn("WebAuthnService not initialized yet.");
+					return;
+				}
+
 				if (masterSecretKey) {
 					console.log("loading account storage...");
 					if (accountStorage.getTotalAccountLen() !== 0) {

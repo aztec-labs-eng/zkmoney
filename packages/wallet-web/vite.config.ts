@@ -31,7 +31,8 @@ export default defineConfig({
 	},
 	base: "/",
 	optimizeDeps: {
-		include: ["@aztec/bb.js", "tiny-secp256k1"],
+		// include: ["@aztec/bb.js", "tiny-secp256k1"],
+		include: ["tiny-secp256k1"],
 		esbuildOptions: {
 			target: "esnext",
 			sourcemap: true,
