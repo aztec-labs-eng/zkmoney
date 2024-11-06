@@ -1,104 +1,36 @@
-import "@mantine/core/styles.css";
-import "@mantine/notifications/styles.css";
-import { useTheme } from "./utils";
-import { AppShell, MantineProvider } from "@mantine/core";
 import { BrowserRouter, Outlet, Route, Routes } from "react-router-dom";
-import { Wallet } from "./pages";
-import { Header, Footer } from "./components";
-import { Notifications } from "@mantine/notifications";
+import { Home } from "./pages/Home";
 import { Web3AuthProvider } from "@web3auth/modal-react-hooks";
+import "./index.css";
+import { WalletPopup } from "./pages/WalletPopup";
 import { web3AuthContextConfig } from "./backend/utils/web3AuthProviderProps";
-import { WalletPopup } from "./pages";
-
-const MainLayout = (props: {
-	isDarkTheme: boolean;
-	toggleTheme: () => void;
-}) => {
-	return (
-		<>
-			<Header isDarkTheme={props.isDarkTheme} toggleTheme={props.toggleTheme} />
-			<Outlet />
-			<Footer isDarkTheme={props.isDarkTheme} />
-		</>
-	);
-};
 
 const App = () => {
-	const { isDarkTheme, toggleTheme } = useTheme();
-	console.log("isDarkTheme: ", isDarkTheme);
-
 	return (
 		<>
-			<MantineProvider>
-				{/* <AppContextProviderComponent> */}
-				<Web3AuthProvider config={web3AuthContextConfig}>
-					<AppShell
-						style={{
-							backgroundColor: isDarkTheme ? "#251D37" : "#CEAAFD",
-							background: isDarkTheme
-								? "linear-gradient(135deg, #251D37, #340651)"
-								: "linear-gradient(135deg, #CEAAFD, #F9F5FD)",
-						}}
-					>
-						<AppShell.Main>
-							<Notifications />
-							<BrowserRouter>
-								<Routes>
-									<Route
-										element={
-											<MainLayout
-												isDarkTheme={isDarkTheme}
-												toggleTheme={toggleTheme}
-											/>
-										}
-									>
-										<Route
-											path="/"
-											element={
-												<>
-													<Wallet isDarkTheme={isDarkTheme} />
-												</>
-											}
-										/>
-										<Route
-											path="/bridge"
-											element={
-												<>
-													<Wallet isDarkTheme={isDarkTheme} />
-												</>
-											}
-										/>
-										<Route
-											path="/swap"
-											element={
-												<>
-													<Wallet isDarkTheme={isDarkTheme} />
-												</>
-											}
-										/>
-										<Route
-											path="/setting"
-											element={
-												<>
-													<Wallet isDarkTheme={isDarkTheme} />
-												</>
-											}
-										/>
-									</Route>
-
-									<Route
-										path="/sign"
-										element={<WalletPopup isDarkTheme={isDarkTheme} />}
-									/>
-
-									<Route path="*" element={<div>404 Not Found</div>} />
-								</Routes>
-							</BrowserRouter>
-						</AppShell.Main>
-					</AppShell>
-				</Web3AuthProvider>
-				{/* </AppContextProviderComponent> */}
-			</MantineProvider>
+			<Web3AuthProvider config={web3AuthContextConfig}>
+				<BrowserRouter>
+					<Routes>
+						<Route
+							path="/"
+							element={
+								<>
+									<Home />
+								</>
+							}
+						/>
+						<Route
+							path="/sign"
+							element={
+								<>
+									<WalletPopup isDarkTheme={false} />
+								</>
+							}
+						/>
+						<Route path="*" element={<div>404 Not Found</div>} />
+					</Routes>
+				</BrowserRouter>
+			</Web3AuthProvider>
 		</>
 	);
 };

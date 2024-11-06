@@ -1,19 +1,6 @@
-import imgGithub from "./github-mark.png";
-import imgGithubWhite from "./github-mark-w.png";
-import ethIcon from "./eth3.png";
-import wethIcon from "./weth.png";
-import daiIcon from "./dai.png";
-import usdcIcon from "./usdc.png";
-import AztecLight from "./AztecLogoLight.svg";
-import AztecDark from "./AztecLogoDark.svg";
+import img from "./qrcode.png";
+import ethLogo from "./eth.png";
+import daiLogo from "./dai.png";
+import usdcLogo from "./usdc.png";
 
-export {
-	imgGithub,
-	imgGithubWhite,
-	ethIcon,
-	wethIcon,
-	daiIcon,
-	usdcIcon,
-	AztecLight,
-	AztecDark,
-};
+export { img, ethLogo, daiLogo, usdcLogo };
