@@ -9,6 +9,7 @@ import { useWeb3Auth } from "@web3auth/modal-react-hooks";
 import { useAccount } from "src/hooks";
 import { Balance } from "src/components/Balances";
 import { SideMenuBar } from "src/components/SideMenuBar";
+import { aztecLogoDark, aztecLogoLight } from "src/assets";
 
 // Account Information
 const account = {
@@ -149,6 +150,21 @@ export function Home() {
 
 							{activeTab === "transactions" && <Transactions />}
 						</div>
+					</div>
+					<div className="flex justify-center items-center mt-10 pb-10">
+						<p
+							className={`text-[16px] mr-[6px] opacity-50 cursor-pointer ${
+								isDarkMode ? "text-white" : "text-black"
+							}`}
+						>
+							Powered by
+						</p>
+						<img
+							src={isDarkMode ? aztecLogoLight : aztecLogoDark}
+							alt="Aztec logo"
+							width={80}
+							height={80}
+						/>
 					</div>
 				</div>
 			</div>

@@ -110,7 +110,7 @@ export function Balance({ assets, setSelectedAsset }: BalanceProps) {
 									<td className="py-3 px-4 text-right">
 										<button
 											onClick={() => setSelectedAsset(asset)}
-											className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap"
+											className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-white bg-blue-50 dark:bg-blue-900 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap"
 										>
 											Manage
 										</button>

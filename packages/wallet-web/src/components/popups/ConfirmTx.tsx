@@ -1,35 +1,35 @@
 type ConfirmTxProps = {
-	isDarkTheme: boolean;
 	onConfirm: () => void;
 	onReject: () => void;
 	// display info
 };
-export function ConfirmTx({
-	isDarkTheme,
-	onConfirm,
-	onReject,
-}: ConfirmTxProps) {
+export function ConfirmTx({ onConfirm, onReject }: ConfirmTxProps) {
 	return (
-		<div
-			className={`p-6 rounded-lg shadow-lg ${
-				isDarkTheme ? "bg-gray-800 text-white" : "bg-white text-gray-800"
-			}`}
-		>
-			<div className="flex flex-col items-center space-y-8 mb-16">
-				<h1 className="text-3xl font-bold">Obsidion Wallet</h1>
+		<div className="min-h-[540px] relative bg-gradient-to-b from-purple-100 to-purple-200 rounded-lg shadow-xl p-8">
+			<div className="flex flex-col items-center space-y-6">
+				<div className="flex items-center space-x-2">
+					<img
+						src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/2024-11-06%2013.05.42.jpg-FnAvan1o6MedvqWowXIOl1Q2JgZwrM.jpeg"
+						alt="Obsidion Logo"
+						className="md:hidden w-10 h-10"
+					/>
+					<h1 className="text-4xl font-normal text-gray-800">
+						Obsidion Wallet
+					</h1>
+				</div>
 				<h2 className="text-2xl">Confirm transaction</h2>
 			</div>
 
-			<div className="absolute bottom-0 left-0 right-0 px-12 pb-5 flex justify-between w-full">
+			<div className="absolute bottom-8 left-8 right-8 flex justify-between">
 				<button
 					onClick={onReject}
-					className="px-6 py-3 text-lg font-semibold text-white bg-red-500 rounded-lg hover:bg-red-600 transition-colors duration-300"
+					className="px-12 py-3 text-lg font-normal text-white bg-red-500 rounded-lg hover:bg-red-600 transition-colors duration-300 shadow-lg"
 				>
 					Reject
 				</button>
 				<button
 					onClick={onConfirm}
-					className="px-6 py-3 text-lg font-semibold text-white bg-blue-500 rounded-lg hover:bg-blue-600 transition-colors duration-300"
+					className="px-12 py-3 text-lg font-normal text-white bg-blue-500 rounded-lg hover:bg-blue-600 transition-colors duration-300 shadow-lg"
 				>
 					Confirm
 				</button>

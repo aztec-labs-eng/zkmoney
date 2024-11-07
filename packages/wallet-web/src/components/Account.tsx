@@ -10,6 +10,7 @@ import { KernelAccountWalletWithKey } from "src/backend";
 import { Web3Auth } from "@web3auth/modal";
 import { IProvider } from "@web3auth/base";
 import { AccountSwitch } from "./modals/AccountSwitch";
+import { shortenAddress } from "src/utils/shortenAddr";
 
 type Account = {
 	name: string;
@@ -149,8 +150,7 @@ export function Account({
 						</p>
 						<div className="flex items-center">
 							<p className="text-lg text-gray-800 dark:text-gray-200 break-all">
-								Address: {account.address.slice(0, 6)}...
-								{account.address.slice(-4)}
+								Address: {shortenAddress(account.address)}
 							</p>
 							<button
 								onClick={copyAddress}

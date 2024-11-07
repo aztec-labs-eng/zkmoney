@@ -167,11 +167,7 @@ export function WalletPopup(props: WalletPopupProps) {
 				/>
 			)}
 			{activeComponent === "ConfirmTx" && (
-				<ConfirmTx
-					isDarkTheme={props.isDarkTheme}
-					onConfirm={handleConfirm}
-					onReject={handleReject}
-				/>
+				<ConfirmTx onConfirm={handleConfirm} onReject={handleReject} />
 			)}
 		</>
 	);

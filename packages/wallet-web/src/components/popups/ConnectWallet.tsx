@@ -17,7 +17,6 @@ type ConnectWalletProps = {
 
 export function ConnectWallet(props: ConnectWalletProps) {
 	const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
-	console.log("selectedIndex in ConnectWallet: ", selectedIndex);
 	const [accounts, setAccounts] = useState<
 		| {
 				id: number;
@@ -37,58 +36,46 @@ export function ConnectWallet(props: ConnectWalletProps) {
 			}));
 		setAccounts(accountAddrs);
 		const index = props.accountStorage.getcurrentIndex();
-		console.log("index in AccountSwitch: ", index);
 		setSelectedIndex(index);
 	}, [props]);
 
-	const handleSelect = (id: number) => {
-		setSelectedIndex(id);
-	};
-
-	const handleConfirm = () => {
-		console.log("handleConfirm...");
-		console.log("selectedIndex: ", selectedIndex);
-
-		// TODO: this doesn't make any effect on wallet side.
-		// should be reflected as soon as. no idea how yet.
-		props.accountStorage.setCurrentIndex(selectedIndex);
-		props.onConfirm({
-			index: selectedIndex,
-		});
-	};
-
-	const handleReject = () => {
-		props.onReject();
-	};
 	return (
-		<div
-			className={`p-6 rounded-lg shadow-lg ${
-				// isDarkTheme ? "bg-gray-800 text-white" : "bg-white text-gray-800"
-				"bg-white text-gray-800"
-			}`}
-		>
-			<div className="flex flex-col items-center space-y-8 mb-8">
-				<h1 className="text-3xl font-bold">Obsidion Wallet</h1>
-				<h2 className="text-2xl">Select accounts and confirm connection</h2>
-				<div className="bg-white p-6 rounded-lg shadow-md w-full max-w-md">
+		<div className="min-h-[540px] relative bg-gradient-to-b from-purple-100 to-purple-200 rounded-lg shadow-xl p-8">
+			<div className="flex flex-col items-center space-y-6">
+				<div className="flex items-center space-x-2">
+					<img
+						src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/2024-11-06%2013.05.42.jpg-FnAvan1o6MedvqWowXIOl1Q2JgZwrM.jpeg"
+						alt="Obsidion Logo"
+						className="md:hidden w-10 h-10"
+					/>
+					<h1 className="text-4xl font-normal text-gray-800">
+						Obsidion Wallet
+					</h1>
+				</div>
+				<div className="flex flex-col items-center space-y-4">
+					<h2 className="text-xl font-normal text-gray-700">
+						{accounts && accounts.length > 0
+							? "Select account and confirm connection"
+							: "Confirm connection"}
+					</h2>
+
 					{accounts && accounts.length > 0 && (
-						<div className="space-y-4">
+						<div className="w-full max-w-md space-y-3 mt-4">
 							{accounts.map((account) => (
-								<div key={account.id} className="flex items-center">
+								<div
+									key={account.id}
+									className="flex items-center bg-white/50 backdrop-blur-sm rounded-lg p-4 transition-colors hover:bg-white/60"
+								>
 									<input
 										type="checkbox"
 										id={`account-${account.id}`}
 										checked={account.id === selectedIndex}
 										onChange={() => setSelectedIndex(account.id)}
-										className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+										className="w-5 h-5 rounded border-gray-300 text-blue-500 focus:ring-blue-400"
 									/>
 									<label
 										htmlFor={`account-${account.id}`}
-										className={`ml-2 text-sm font-medium ${
-											account.id === selectedIndex
-												? "text-gray-900"
-												: "text-gray-600"
-										}`}
+										className="ml-3 text-base font-medium text-gray-700"
 									>
 										{shortenAddress(account.address)}
 									</label>
@@ -99,10 +86,10 @@ export function ConnectWallet(props: ConnectWalletProps) {
 				</div>
 			</div>
 
-			<div className="absolute bottom-0 left-0 right-0 px-12 pb-5 flex justify-between w-full">
+			<div className="absolute bottom-8 left-8 right-8 flex justify-between">
 				<button
 					onClick={props.onReject}
-					className="px-6 py-3 text-lg font-semibold text-white bg-red-500 rounded-lg hover:bg-red-600 transition-colors duration-300"
+					className="px-12 py-3 text-lg font-normal text-white bg-red-500 rounded-lg hover:bg-red-600 transition-colors duration-300 shadow-lg"
 				>
 					Reject
 				</button>
@@ -111,7 +98,7 @@ export function ConnectWallet(props: ConnectWalletProps) {
 						props.accountStorage.setCurrentIndex(selectedIndex);
 						props.onConfirm({ index: selectedIndex });
 					}}
-					className="px-6 py-3 text-lg font-semibold text-white bg-blue-500 rounded-lg hover:bg-blue-600 transition-colors duration-300"
+					className="px-12 py-3 text-lg font-normal text-white bg-blue-500 rounded-lg hover:bg-blue-600 transition-colors duration-300 shadow-lg"
 				>
 					Confirm
 				</button>
