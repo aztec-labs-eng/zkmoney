@@ -1,74 +1,153 @@
-// import { AztecAddress } from "@aztec/aztec.js";
-// import { TokenContract } from "@aztec/noir-contracts.js";
-// import { useState } from "react";
-// import { useBalance } from "./useBalance";
+import { AztecAddress, Fr } from "@aztec/aztec.js";
+import { TokenContract } from "@aztec/noir-contracts.js";
+import { useState } from "react";
+import { KernelAccountWalletWithKey } from "src/backend";
 
-// export const useSendToken = () => {
-// 	const [sendTxHash, setTxHash] = useState<string | undefined>();
-// 	const { getL2Balance } = useBalance();
-// 	const [isLoading, setIsLoading] = useState(false);
-// 	const [sendLoadingId, setSendLoadingId] = useState(0);
-// 	const [error, setError] = useState<string | undefined>();
+export const useSendToken = () => {
+	const [sendTxHash, setTxHash] = useState<string | undefined>();
+	const [isLoading, setIsLoading] = useState(false);
+	const [error, setError] = useState<string | undefined>();
 
-// 	const sendToken = async (
-// 		token: string,
-// 		from: string,
-// 		to: string,
-// 		amount: number,
-// 		pub: boolean
-// 	) => {
-// 		if (!snapWallet) {
-// 			return;
-// 		}
+	const sendToken = async (
+		wallet: KernelAccountWalletWithKey,
+		token: string,
+		to: string,
+		amount: number,
+		pub: boolean
+	) => {
+		if (!wallet) {
+			return;
+		}
 
-// 		try {
-// 			setError(undefined);
-// 			setTxHash(undefined);
-// 			setIsLoading(true);
-// 			setSendLoadingId(pub ? 1 : 2);
+		try {
+			setError(undefined);
+			setTxHash(undefined);
+			setIsLoading(true);
 
-// 			const tokenContract = await TokenContract.at(
-// 				AztecAddress.fromString(token),
-// 				snapWallet
-// 			);
+			const tokenContract = await TokenContract.at(
+				AztecAddress.fromString(token),
+				wallet
+			);
 
-// 			console.log("sending: ");
-// 			let sentTx;
-// 			if (pub) {
-// 				sentTx = tokenContract.methods
-// 					.transfer_public(
-// 						AztecAddress.fromString(from),
-// 						AztecAddress.fromString(to),
-// 						BigInt(amount), // Fr.fromString() doesn't work
-// 						0
-// 					)
-// 					.send();
-// 			} else {
-// 				sentTx = tokenContract.methods
-// 					.transfer(
-// 						AztecAddress.fromString(from),
-// 						AztecAddress.fromString(to),
-// 						BigInt(amount), // Fr.fromString() doesn't work
-// 						0
-// 					)
-// 					.send();
-// 			}
+			let sentTx;
+			if (pub) {
+				sentTx = tokenContract.methods
+					.transfer_public(
+						wallet.getAddress(),
+						AztecAddress.fromString(to),
+						BigInt(amount), // Fr.fromString() doesn't work
+						0
+					)
+					.send();
+			} else {
+				sentTx = tokenContract.methods
+					.transfer(AztecAddress.fromString(to), BigInt(amount))
+					.send();
+			}
 
-// 			console.log("sentTx: ", sentTx);
+			console.log("sentTx: ", sentTx);
 
-// 			await sentTx.wait();
-// 			console.log("sent?: ");
-// 			const txHash = await sentTx.getTxHash();
-// 			console.log("txHash: ", txHash);
-// 			setTxHash(txHash.toString());
+			const tx = await sentTx.wait();
+			console.log("sent");
+			setTxHash(tx.txHash.toString());
+		} catch (err) {
+			console.log("err: ", err);
+			setError("Something went wrong");
+		} finally {
+			setIsLoading(false);
+		}
+	};
 
-// 			const balance = await getL2Balance(token, from);
-// 			console.log("balance: ", balance);
-// 		} catch (err: unknown) {
-// 			console.log("err: ", err);
-// 		}
-// 		setIsLoading(false);
-// 	};
+	const shieldToken = async (
+		wallet: KernelAccountWalletWithKey,
+		token: string,
+		to: string,
+		amount: number
+	) => {
+		if (!wallet) {
+			return;
+		}
 
-// 	return { sendTxHash, isLoading, sendLoadingId, error, sendToken };
-// };
+		try {
+			setError(undefined);
+			setTxHash(undefined);
+			setIsLoading(true);
+
+			const tokenContract = await TokenContract.at(
+				AztecAddress.fromString(token),
+				wallet
+			);
+
+			const sentTx = tokenContract.methods
+				.shield(
+					wallet.getAddress(),
+					AztecAddress.fromString(to),
+					BigInt(amount),
+					Fr.random()
+				)
+				.send();
+
+			console.log("sentTx: ", sentTx);
+
+			const tx = await sentTx.wait();
+			console.log("sent");
+			setTxHash(tx.txHash.toString());
+		} catch (err: unknown) {
+			console.log("err: ", err);
+			setError("Something went wrong");
+		} finally {
+			setIsLoading(false);
+		}
+	};
+
+	const unshieldToken = async (
+		wallet: KernelAccountWalletWithKey,
+		token: string,
+		to: string,
+		amount: number
+	) => {
+		if (!wallet) {
+			return;
+		}
+
+		try {
+			setError(undefined);
+			setTxHash(undefined);
+			setIsLoading(true);
+
+			const tokenContract = await TokenContract.at(
+				AztecAddress.fromString(token),
+				wallet
+			);
+
+			const sentTx = tokenContract.methods
+				.unshield(
+					wallet.getAddress(),
+					AztecAddress.fromString(to),
+					BigInt(amount),
+					0
+				)
+				.send();
+
+			console.log("sentTx: ", sentTx);
+
+			const tx = await sentTx.wait();
+			console.log("sent");
+			setTxHash(tx.txHash.toString());
+		} catch (err: unknown) {
+			console.log("err: ", err);
+			setError("Something went wrong");
+		} finally {
+			setIsLoading(false);
+		}
+	};
+
+	return {
+		sendTxHash,
+		isLoading,
+		error,
+		sendToken,
+		shieldToken,
+		unshieldToken,
+	};
+};

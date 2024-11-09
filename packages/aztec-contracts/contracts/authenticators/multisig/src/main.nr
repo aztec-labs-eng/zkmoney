@@ -61,19 +61,6 @@ contract MultisigModule {
                 debug_log_format("owner {}", [owner.to_field()]);
 
                 MultisigModule::at(context.this_address())._add_owner(sender, owner, owner_id, weight).call(&mut context);
-
-                // NOTE: the below part is moved to _add_owner method as note initialization (mb in nested mapping) 
-                // somehow causes compile error which is not displayed in command line.
-                // let mut owner_note = OwnerNote::new(owner_id, weight, this_keys.npk_m.hash());
-                // storage.owners.initialize(&mut owner_note).emit(
-                //     encode_and_encrypt_note(
-                //         &mut context, 
-                //         this_keys.ovpk_m, 
-                //         this_keys.ivpk_m, 
-                //         sender
-                //     )
-                // );
-
                 base_owner_index = base_owner_index + 2;
             }
         }
@@ -247,8 +234,7 @@ contract MultisigModule {
                     }
 
                 } else {
-                    // off-chain
-                    // not supported yet
+                    // off-chain: not supported yet
                     // calling into other authenticators' validate method
                     // need to be able to access notes in those authenticators.
                 }

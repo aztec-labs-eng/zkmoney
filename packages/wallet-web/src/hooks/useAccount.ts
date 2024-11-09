@@ -4,6 +4,8 @@ import { useWeb3Auth } from "@web3auth/modal-react-hooks";
 import {
 	AccountStorage,
 	WebAuthnService,
+	AccountTokenService,
+	TokenService,
 	ENC_KEY_TYPE,
 	SIGN_KEY_TYPE,
 	KernelAccountWalletWithKey,
@@ -24,11 +26,13 @@ export const useAccount = () => {
 	const [webAuthnService, setWebAuthnService] =
 		useState<WebAuthnService | null>(null);
 
+	const [tokenService, setTokenService] = useState<TokenService | null>(null);
+	const [accountTokenService, setAccountTokenService] =
+		useState<AccountTokenService | null>(null);
+
 	// Create a single instance of AccountStorage using useRef
 	const accountStorageRef = useRef<AccountStorage>(new AccountStorage());
 	const accountStorage = accountStorageRef.current;
-	// const webAuthnServiceRef = useRef<WebAuthnService | null>(null);
-	// const webAuthnService = webAuthnServiceRef.current;
 
 	console.log("isConnected: ", isConnected);
 	console.log("provider: ", provider);
@@ -41,16 +45,14 @@ export const useAccount = () => {
 	);
 
 	useEffect(() => {
-		const initializeWebAuthnService = async () => {
+		const initiWebAuthnService = async () => {
+			if (webAuthnService) return;
 			console.log("initializeWebAuthnService...");
 			try {
-				// const webAuthnModule = await getWebAuthnModule();
-				// webAuthnServiceRef.current = new WebAuthnService(
-				// 	webAuthnModule,
-				// 	accountStorage
-				// );
-				const webAuthnModule = await getWebAuthnModule();
-				const service = new WebAuthnService(webAuthnModule, accountStorage);
+				const service = new WebAuthnService(
+					await getWebAuthnModule(),
+					accountStorage
+				);
 				setWebAuthnService(service);
 				console.log("WebAuthnService initialized.");
 			} catch (error) {
@@ -58,8 +60,25 @@ export const useAccount = () => {
 			}
 		};
 
-		initializeWebAuthnService();
-	}, [accountStorage]);
+		const initializeTokenService = () => {
+			if (!kernelAccount || tokenService) return;
+			const _tokenService = new TokenService(pxe, kernelAccount);
+			setTokenService(_tokenService);
+		};
+
+		const initializeAccountTokenService = () => {
+			if (!kernelAccount || !tokenService || accountTokenService) return;
+			const _accountTokenService = new AccountTokenService(
+				accountStorage,
+				tokenService
+			);
+			setAccountTokenService(_accountTokenService);
+		};
+
+		initiWebAuthnService();
+		initializeTokenService();
+		initializeAccountTokenService();
+	}, [accountStorage, kernelAccount, tokenService, accountTokenService]);
 
 	useEffect(() => {
 		console.log("useEffect in useAccount...");
@@ -138,6 +157,7 @@ export const useAccount = () => {
 				ecdsaKey: "",
 				schnorrKey: "",
 			},
+			tokens: [],
 		});
 
 		console.log("kernelAccount: ", kernelAccount?.getAddress().toString());
@@ -261,6 +281,8 @@ export const useAccount = () => {
 
 	return {
 		kernelAccount,
+		tokenService,
+		accountTokenService,
 		createAccount,
 		removeAccount,
 		switchAccount,

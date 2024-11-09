@@ -1,3 +1,7 @@
+import { AztecAddress, CompleteAddress } from "@aztec/aztec.js";
+import { Token, TokenService } from "./TokenService";
+import { getTestAccounts } from "src/utils";
+
 export enum ENC_KEY_TYPE {
 	MANUAL = 0,
 	WEB3AUTH = 1,
@@ -34,6 +38,7 @@ export type AccountState = {
 	address: string;
 	encKeyConfig: EncKeyConfig;
 	signKeyConfig: SignKeyConfig;
+	tokens: string[];
 };
 
 export class AccountStorage {
@@ -189,4 +194,124 @@ export class AccountStorage {
 			console.error("Account not found");
 		}
 	}
+
+	getTokens(): string[] {
+		const currentAccount = this.getCurrentAccount();
+		if (!currentAccount) {
+			throw new Error("No account selected");
+		}
+		return currentAccount.tokens;
+	}
 }
+
+export class AccountTokenService {
+	constructor(
+		public accountStorage: AccountStorage,
+		private tokenService: TokenService
+	) {
+		this.accountStorage = accountStorage;
+		this.tokenService = tokenService;
+	}
+
+	addToken(tokenAddress: string) {
+		const currentAccount = this.accountStorage.getCurrentAccount();
+		if (!currentAccount) {
+			throw new Error("No account selected");
+		}
+		currentAccount.tokens.push(tokenAddress);
+		this.accountStorage.saveAccounts();
+	}
+
+	removeToken(tokenAddress: string) {
+		const currentAccount = this.accountStorage.getCurrentAccount();
+		if (!currentAccount) {
+			throw new Error("No account selected");
+		}
+		currentAccount.tokens = currentAccount.tokens.filter(
+			(token) => token !== tokenAddress
+		);
+		this.accountStorage.saveAccounts();
+	}
+
+	public getCurrentAccountTokens(): Token[] {
+		const currentAccount = this.accountStorage.getCurrentAccount();
+		if (!currentAccount) {
+			throw new Error("No account selected");
+		}
+
+		const tokens = this.tokenService.getTokens();
+		const currentAccoountTokens = tokens.filter((token) =>
+			currentAccount.tokens.includes(token.address)
+		);
+
+		return currentAccoountTokens;
+	}
+
+	async getBalances() {
+		const currentAccount = this.accountStorage.getCurrentAccount();
+		if (!currentAccount) {
+			throw new Error("No account selected");
+		}
+
+		const compAddress = CompleteAddress.fromString(currentAccount.address);
+
+		return await this.tokenService.getBalances(
+			compAddress.address,
+			currentAccount.tokens
+		);
+	}
+
+	async deployAndFaucet() {
+		const currentAccount = this.accountStorage.getCurrentAccount();
+		if (!currentAccount) {
+			throw new Error("No account selected");
+		}
+
+		const id = currentAccount.tokens.length;
+		if (id >= assets.length) {
+			throw new Error("No more tokens to deploy");
+		}
+		const testAcc = (await getTestAccounts())[0];
+
+		for (const asset of assets) {
+			const { address } = await this.tokenService.setupToken(testAcc, {
+				name: asset.name,
+				symbol: asset.symbol,
+				decimals: asset.decimals,
+				address: AztecAddress.ZERO.toString(),
+			});
+
+			await this.faucet(address.toString(), asset.amount);
+			this.addToken(address.toString());
+		}
+	}
+
+	async faucet(address: string, amount: string) {
+		const testAcc = (await getTestAccounts())[0];
+		await this.tokenService.mintTokenPublic(testAcc, address, amount);
+		await this.tokenService.sendPublicToken(testAcc, address, amount);
+		await this.tokenService.mintTokenPrivate(testAcc, address, amount);
+		await this.tokenService.sendPrivateToken(testAcc, address, amount);
+	}
+}
+
+const assets = [
+	{
+		name: "Ethereum",
+		symbol: "ETH",
+		decimals: 18,
+		amount: "3",
+	},
+	{
+		name: "Dai Stablecoin",
+		symbol: "DAI",
+		decimals: 18,
+		amount: "1000",
+	},
+	{
+		name: "USD Coin",
+		symbol: "USDC",
+		decimals: 6,
+		amount: "1000",
+	},
+];

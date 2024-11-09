@@ -1,35 +1,145 @@
-import { assets } from "./AssetDetails";
+import { useEffect, useState } from "react";
+import { AccountTokenService } from "src/backend/services";
+import { Asset } from "./AssetDetails";
+import { daiLogo, ethLogo, usdcLogo } from "src/assets";
+import { Loader2 } from "lucide-react";
 
 type BalanceProps = {
-	assets: typeof assets;
-	setSelectedAsset: (asset: (typeof assets)[0] | undefined) => void;
+	accountTokenService: AccountTokenService;
+	setSelectedAsset: (asset: Asset | undefined) => void;
+	assets: Asset[] | null;
+	setAssets: (assets: Asset[] | null) => void;
 };
 
-export function Balance({ assets, setSelectedAsset }: BalanceProps) {
-	const totalCryptoUSD = assets.reduce(
-		(acc, asset) => acc + asset.balance * asset.price,
-		0
-	);
-	const totalPublicUSD = assets.reduce(
-		(acc, asset) => acc + asset.publicBalance * asset.price,
-		0
-	);
-	const totalPrivateUSD = assets.reduce(
-		(acc, asset) => acc + asset.privateBalance * asset.price,
-		0
-	);
+type BalanceValue = {
+	totalCryptoUSD: number;
+	totalPublicUSD: number;
+	totalPrivateUSD: number;
+};
+
+const ASSET_CONSTANTS = {
+	ETH: {
+		price: 2851.77,
+		change: 1.34,
+		changeAmount: 164.64,
+		logo: ethLogo,
+	},
+	DAI: {
+		price: 1.0,
+		change: 0.02,
+		changeAmount: 0.12,
+		logo: daiLogo,
+	},
+	USDC: {
+		price: 1.0,
+		change: 0.02,
+		changeAmount: 0.12,
+		logo: usdcLogo,
+	},
+};
+
+export function Balance({
+	accountTokenService,
+	setSelectedAsset,
+	assets,
+	setAssets,
+}: BalanceProps) {
+	// assets state
+	// const [assets, setAssets] = useState<Asset[] | null>(null);
+	const [balanceValue, setBalanceValue] = useState<BalanceValue | null>(null);
+	const [isFaucetLoading, setIsFaucetLoading] = useState(false);
+	const [assetsLoading, setAssetsLoading] = useState(false);
+
+	console.log("assets: ", assets);
+
+	const getAssets = async () => {
+		if (!accountTokenService) return;
+		setAssetsLoading(true);
+
+		const tokens = accountTokenService.getCurrentAccountTokens();
+		console.log("tokens.length: ", tokens.length);
+
+		if (tokens.length == 0) {
+			console.log("No tokens found. len: ", tokens.length);
+			setAssetsLoading(false);
+			return;
+		}
+
+		const balances = await accountTokenService.getBalances();
+		console.log("balances: ", balances);
+
+		const _assets: Asset[] = [];
+		for (const token of tokens) {
+			const { price, change, changeAmount, logo } =
+				ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS];
+
+			const asset: Asset = {
+				address: token.address,
+				symbol: token.symbol,
+				name: token.name,
+
+				price,
+				change,
+				changeAmount,
+				logo,
+
+				balance:
+					Number(balances[token.address].privateBalance) +
+					Number(balances[token.address].publicBalance),
+				publicBalance: Number(balances[token.address].publicBalance),
+				privateBalance: Number(balances[token.address].privateBalance),
+			};
+			_assets.push(asset);
+		}
+
+		setAssets(_assets);
+		setAssetsLoading(false);
+	};
+
+	useEffect(() => {
+		getAssets();
+	}, [accountTokenService]);
+
+	useEffect(() => {
+		if (!assets) return;
+		const totalCryptoUSD = assets.reduce(
+			(acc, asset) => acc + asset.balance * asset.price,
+			0
+		);
+		const totalPublicUSD = assets.reduce(
+			(acc, asset) => acc + asset.publicBalance * asset.price,
+			0
+		);
+		const totalPrivateUSD = assets.reduce(
+			(acc, asset) => acc + asset.privateBalance * asset.price,
+			0
+		);
+
+		setBalanceValue({ totalCryptoUSD, totalPublicUSD, totalPrivateUSD });
+	}, [assets]);
+
+	const handleFaucet = async () => {
+		setIsFaucetLoading(true);
+		await accountTokenService.deployAndFaucet();
+		setIsFaucetLoading(false);
+		await getAssets();
+	};
 
 	return (
 		<>
 			<div>
 				<div className="mb-4">
-					<h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
-						Balance ${totalCryptoUSD.toFixed(2)}
-					</h2>
-					<p className="text-sm text-gray-600 dark:text-gray-400">
-						Public: ${totalPublicUSD.toFixed(2)} | Private: $
-						{totalPrivateUSD.toFixed(2)}
-					</p>
+					{balanceValue && (
+						<>
+							<h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
+								Balance ${balanceValue.totalCryptoUSD.toFixed(2)}
+							</h2>
+							<p className="text-sm text-gray-600 dark:text-gray-400">
+								Public: ${balanceValue.totalPublicUSD.toFixed(2)} | Private: $
+								{balanceValue.totalPrivateUSD.toFixed(2)}
+							</p>
+						</>
+					)}
 				</div>
 
 				<div className="overflow-x-auto">
@@ -57,68 +167,102 @@ export function Balance({ assets, setSelectedAsset }: BalanceProps) {
 							</tr>
 						</thead>
 						<tbody>
-							{assets.map((asset, index) => (
-								<tr
-									key={index}
-									className="border-b border-gray-200 dark:border-gray-700 last:border-0"
-								>
-									<td className="py-3 px-4">
-										<div className="flex items-center gap-2">
-											<img src={asset.logo} alt="logo" className="w-6 h-6" />
-											<div className="font-medium text-gray-800 dark:text-gray-200">
-												{asset.name}
+							{assets &&
+								assets.map((asset, index) => (
+									<tr
+										key={index}
+										className="border-b border-gray-200 dark:border-gray-700 last:border-0"
+									>
+										<td className="py-3 px-4">
+											<div className="flex items-center gap-2">
+												<img src={asset.logo} alt="logo" className="w-6 h-6" />
+												<div className="font-medium text-gray-800 dark:text-gray-200">
+													{asset.name}
+												</div>
 											</div>
-										</div>
-									</td>
-									<td className="py-3 px-4">
-										<div className="text-gray-800 dark:text-gray-200">
-											${(asset.balance * asset.price).toFixed(2)}
-										</div>
+										</td>
+										<td className="py-3 px-4">
+											<div className="text-gray-800 dark:text-gray-200">
+												${(asset.balance * asset.price).toFixed(2)}
+											</div>
 
-										<div className="text-sm text-gray-600 dark:text-gray-200">
-											{asset.balance} {asset.symbol}
-										</div>
-									</td>
-									<td className="py-3 px-4 dark:text-gray-200 hidden sm:table-cell">
-										<div className="text-gray-800 dark:text-gray-200">
-											${(asset.publicBalance * asset.price).toFixed(2)}
-										</div>
-										<div className="text-sm text-gray-600 dark:text-gray-200">
-											{asset.publicBalance} {asset.symbol}
-										</div>
-									</td>
-									<td className="py-3 px-4 dark:text-gray-200 hidden sm:table-cell">
-										<div className="text-gray-800 dark:text-gray-200">
-											${(asset.privateBalance * asset.price).toFixed(2)}
-										</div>
-										<div className="text-sm text-gray-600 dark:text-gray-200">
-											{asset.privateBalance} {asset.symbol}
-										</div>
-									</td>
-									<td className="py-3 px-4 dark:text-gray-200 hidden sm:table-cell">
-										<div className="text-gray-800 dark:text-gray-200">
-											${asset.price.toFixed(2)}
-										</div>
-										<div
-											className={`text-sm  ${
-												asset.change >= 0 ? "text-green-500" : "text-red-500"
-											}`}
-										>
-											{asset.change}%
-										</div>
-									</td>
-									<td className="py-3 px-4 text-right">
-										<button
-											onClick={() => setSelectedAsset(asset)}
-											className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-white bg-blue-50 dark:bg-blue-900 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap"
-										>
-											Manage
-										</button>
-									</td>
-								</tr>
-							))}
+											<div className="text-sm text-gray-600 dark:text-gray-200">
+												{asset.balance} {asset.symbol}
+											</div>
+										</td>
+										<td className="py-3 px-4 dark:text-gray-200 hidden sm:table-cell">
+											<div className="text-gray-800 dark:text-gray-200">
+												${(asset.publicBalance * asset.price).toFixed(2)}
+											</div>
+											<div className="text-sm text-gray-600 dark:text-gray-200">
+												{asset.publicBalance} {asset.symbol}
+											</div>
+										</td>
+										<td className="py-3 px-4 dark:text-gray-200 hidden sm:table-cell">
+											<div className="text-gray-800 dark:text-gray-200">
+												${(asset.privateBalance * asset.price).toFixed(2)}
+											</div>
+											<div className="text-sm text-gray-600 dark:text-gray-200">
+												{asset.privateBalance} {asset.symbol}
+											</div>
+										</td>
+										<td className="py-3 px-4 dark:text-gray-200 hidden sm:table-cell">
+											<div className="text-gray-800 dark:text-gray-200">
+												${asset.price.toFixed(2)}
+											</div>
+											<div
+												className={`text-sm  ${
+													asset.change >= 0 ? "text-green-500" : "text-red-500"
+												}`}
+											>
+												{asset.change}%
+											</div>
+										</td>
+										<td className="py-3 px-4 text-right">
+											<button
+												onClick={() => setSelectedAsset(asset)}
+												className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-white bg-blue-50 dark:bg-blue-900 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap"
+											>
+												Manage
+											</button>
+										</td>
+									</tr>
+								))}
 						</tbody>
 					</table>
+					{!assets && !assetsLoading && (
+						<div className="py-5 items-center text-center space-y-4">
+							{!isFaucetLoading ? (
+								<>
+									<h2 className="text-gray-800 dark:text-gray-200">
+										No assets found
+									</h2>
+									<button
+										onClick={() => handleFaucet()}
+										className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap"
+									>
+										Faucet
+									</button>
+								</>
+							) : (
+								<>
+									<h2 className="text-gray-800 dark:text-gray-200">
+										Deploying, minting, and sending tokens...
+									</h2>
+									<Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-800 dark:text-gray-200" />
+								</>
+							)}
+						</div>
+					)}
+
+					{assetsLoading && (
+						<div className="py-5 items-center text-center space-y-4">
+							<h2 className="text-gray-800 dark:text-gray-200">
+								Loading assets...
+							</h2>
+							<Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-800 dark:text-gray-200" />
+						</div>
+					)}
 				</div>
 			</div>
 		</>

@@ -6,6 +6,7 @@ import {
 	RequestAccountsParams,
 } from "src/backend";
 import { shortenAddress } from "src/utils";
+import { obsidionLogoDark3 } from "src/assets";
 
 type ConnectWalletProps = {
 	isDarkTheme: boolean;
@@ -44,9 +45,9 @@ export function ConnectWallet(props: ConnectWalletProps) {
 			<div className="flex flex-col items-center space-y-6">
 				<div className="flex items-center space-x-2">
 					<img
-						src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/2024-11-06%2013.05.42.jpg-FnAvan1o6MedvqWowXIOl1Q2JgZwrM.jpeg"
+						src={obsidionLogoDark3}
 						alt="Obsidion Logo"
-						className="md:hidden w-10 h-10"
+						className="md:hidden w-12 h-12"
 					/>
 					<h1 className="text-4xl font-normal text-gray-800">
 						Obsidion Wallet

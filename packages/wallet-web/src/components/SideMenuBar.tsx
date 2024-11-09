@@ -1,18 +1,21 @@
 import { useEffect, useState } from "react";
-import { assets } from "./AssetDetails";
+import { Asset } from "./AssetDetails";
 import { Shield, Send, ShieldPlus, ArrowDown, Settings } from "lucide-react";
 import { ArrowLeft } from "lucide-react";
+import { obsidionLogoDark, obsidionLogoLight } from "src/assets";
 
 export function SideMenuBar({
+	isDarkMode,
 	isSidebarOpen,
 	setIsSidebarOpen,
 	setSelectedAction,
 	setSelectedAsset,
 }: {
+	isDarkMode: boolean;
 	isSidebarOpen: boolean;
 	setIsSidebarOpen: (isSidebarOpen: boolean) => void;
 	setSelectedAction: (action: string) => void;
-	setSelectedAsset: (asset: (typeof assets)[0] | undefined) => void;
+	setSelectedAsset: (asset: Asset | undefined) => void;
 }) {
 	const [isMobile, setIsMobile] = useState(true);
 
@@ -52,16 +55,11 @@ export function SideMenuBar({
 				<div className="flex flex-col h-full">
 					{/* Sidebar Header */}
 					<div className="h-16 flex items-center px-4 border-b border-gray-200 dark:border-gray-700">
-						<div className="flex items-center gap-2">
-							<img
-								src="https://hebbkx1anhila5yf.public.blob.vercel-storage.com/2024-11-06%2013.05.42.jpg-FnAvan1o6MedvqWowXIOl1Q2JgZwrM.jpeg"
-								alt="Obsidion Logo"
-								className="w-6 h-6"
-							/>
-							<h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-								Obsidion
-							</h1>
-						</div>
+						<img
+							src={isDarkMode ? obsidionLogoDark : obsidionLogoLight}
+							alt="Obsidion Logo"
+							className="w-45 h-8 ml-4"
+						/>
 						{isMobile && (
 							<button
 								onClick={() => setIsSidebarOpen(false)}
