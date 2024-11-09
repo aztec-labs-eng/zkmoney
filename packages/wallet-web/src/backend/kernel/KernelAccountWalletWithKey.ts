@@ -10,6 +10,8 @@ import { Salt } from "@aztec/aztec.js/account";
  * an account to another pxe.
  */
 export class KernelAccountWalletWithKey extends AccountWallet {
+	private signingType: number;
+
 	constructor(
 		pxe: PXE,
 		account: KernelAccountInterface,
@@ -18,11 +20,16 @@ export class KernelAccountWalletWithKey extends AccountWallet {
 		public readonly salt?: Salt
 	) {
 		super(pxe, account);
+		this.signingType = account.getSigningType();
 	}
 
 	/** Returns the encryption private key associated with this account. */
 	public getSecretKey() {
 		return this.secretKey;
+	}
+
+	public getSigningType() {
+		return this.signingType;
 	}
 
 	// TODO: implement

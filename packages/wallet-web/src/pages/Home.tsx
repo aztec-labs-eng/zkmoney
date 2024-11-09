@@ -5,18 +5,13 @@ import { Bell, Sun, Moon, Menu } from "lucide-react";
 import { Asset, AssetDetails } from "../components/AssetDetails";
 import { Transactions } from "../components/Transactions";
 import { Account } from "../components/Account";
-import { useWeb3Auth } from "@web3auth/modal-react-hooks";
 import { useAccount } from "src/hooks";
 import { Balance } from "src/components/Balances";
 import { SideMenuBar } from "src/components/SideMenuBar";
 import { aztecLogoDark, aztecLogoLight, obsidionLogoDark3 } from "src/assets";
 
 export function Home() {
-	const { web3Auth, provider } = useWeb3Auth();
-	const { kernelAccount, accountTokenService, createAccount, switchAccount } =
-		useAccount();
-	const [modalOpen, setModalOpen] = useState<boolean>(false);
-
+	const accountHook = useAccount();
 	const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 	const [isDarkMode, setIsDarkMode] = useState(false);
 	const [assets, setAssets] = useState<Asset[] | null>(null);
@@ -36,26 +31,6 @@ export function Home() {
 			document.documentElement.classList.remove("dark");
 		}
 	}, [isDarkMode]);
-
-	const handleCreateAccount = async () => {
-		console.log("handleCreateAccount...");
-		createAccount();
-	};
-
-	const handleWeb3AuthLogin = async () => {
-		await web3Auth?.connect();
-	};
-
-	const handleAccountChange = (index: number) => {
-		console.log("handleAccountChange...");
-		console.log("index: ", index);
-		switchAccount(index);
-		setModalOpen(false);
-	};
-
-	const handleAccountSwitchModal = (isOpen: boolean) => {
-		setModalOpen(isOpen);
-	};
 
 	return (
 		<div className="flex min-h-screen bg-gray-50 dark:bg-gray-800">
@@ -100,20 +75,17 @@ export function Home() {
 						</button>
 					</div>
 				</header>
-				<div className="flex-1 p-4 bg-gray-100 dark:bg-gray-800">
+				<div
+					className="flex-1 p-4 bg-gray-100 dark:bg-gray-800"
+					style={{
+						background: isDarkMode
+							? "linear-gradient(135deg, #2f2f4f, #1f1f2d)"
+							: "linear-gradient(0deg, #d9c9ef, #F9F5FD)",
+					}}
+				>
 					<div className="flex flex-col h-full">
 						{/* Content */}
-						<Account
-							web3Auth={web3Auth}
-							provider={provider}
-							kernelAccount={kernelAccount}
-							accountSwitchModalOpen={modalOpen}
-							handleCreateAccount={handleCreateAccount}
-							handleWeb3AuthLogin={handleWeb3AuthLogin}
-							handleAccountChange={handleAccountChange}
-							setAccountSwitchModalOpen={handleAccountSwitchModal}
-							createAccount={createAccount}
-						/>
+						<Account accountHook={accountHook} />
 
 						{/* Balance/Transactions Section */}
 						<div className="bg-white dark:bg-gray-900 rounded-lg shadow-md overflow-hidden">
@@ -141,9 +113,9 @@ export function Home() {
 							</div>
 
 							<div className="p-6">
-								{activeTab === "balance" && accountTokenService && (
+								{activeTab === "balance" && accountHook.accountTokenService && (
 									<Balance
-										accountTokenService={accountTokenService}
+										accountTokenService={accountHook.accountTokenService}
 										setSelectedAsset={setSelectedAsset}
 										assets={assets}
 										setAssets={setAssets}
@@ -181,7 +153,11 @@ export function Home() {
 							}}
 						/>
 						<AssetDetails
-							wallet={kernelAccount ? kernelAccount : undefined}
+							wallet={
+								accountHook.kernelAccount
+									? accountHook.kernelAccount
+									: undefined
+							}
 							initialAsset={selectedAsset}
 							action={selectedAction ?? ""}
 							assets={assets ?? []}

@@ -9,6 +9,7 @@ export interface KernelAuthWitnessProviderInterface
 	extends AuthWitnessProvider {
 	createAuthWit(messageHash: Fr): Promise<AuthWitness>;
 	getDeploymentArgs(): any;
+	getSigningType(): number;
 }
 
 export class KernelAccountContract extends DefaultAccountContract {

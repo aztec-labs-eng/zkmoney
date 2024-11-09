@@ -16,6 +16,9 @@ importers:
       '@aztec/aztec.js':
         specifier: 0.59.0
         version: 0.59.0(bufferutil@4.0.8)(typescript@5.6.3)(utf-8-validate@5.0.10)(zod@3.23.8)
+      '@aztec/circuit-types':
+        specifier: 0.59.0
+        version: 0.59.0(bufferutil@4.0.8)(typescript@5.6.3)(utf-8-validate@5.0.10)(zod@3.23.8)
       '@aztec/circuits.js':
         specifier: 0.59.0
         version: 0.59.0(bufferutil@4.0.8)(typescript@5.6.3)(utf-8-validate@5.0.10)(zod@3.23.8)

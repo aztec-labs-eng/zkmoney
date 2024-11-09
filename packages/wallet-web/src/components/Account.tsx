@@ -1,16 +1,10 @@
 import { useEffect, useState } from "react";
-import {
-	CopyCheckIcon,
-	PlusCircle,
-	Loader2,
-	Trash,
-	ArrowUpDown,
-} from "lucide-react";
-import { KernelAccountWalletWithKey } from "src/backend";
-import { Web3Auth } from "@web3auth/modal";
-import { IProvider } from "@web3auth/base";
+import { CopyCheckIcon, PlusCircle, Trash, ArrowUpDown } from "lucide-react";
 import { AccountSwitch } from "./modals/AccountSwitch";
 import { shortenAddress } from "src/utils/shortenAddr";
+import { useAccount } from "src/hooks/useAccount";
+import { AccountCreate } from "./modals/AccountCreate";
+import { SIGN_KEY_TYPE } from "src/backend/services/AccountStorage";
 
 type Account = {
 	name: string;
@@ -19,32 +13,29 @@ type Account = {
 };
 
 export function Account({
-	web3Auth,
-	provider,
-	kernelAccount,
-	accountSwitchModalOpen,
-	handleCreateAccount,
-	handleWeb3AuthLogin,
-	handleAccountChange,
-	setAccountSwitchModalOpen,
-	createAccount,
+	accountHook,
 }: {
-	web3Auth: Web3Auth | null;
-	provider: IProvider | null;
-	kernelAccount: KernelAccountWalletWithKey | undefined;
-	accountSwitchModalOpen: boolean;
-	handleCreateAccount: () => Promise<void>;
-	handleWeb3AuthLogin: () => Promise<void>;
-	handleAccountChange: (index: number) => void;
-	setAccountSwitchModalOpen: (isOpen: boolean) => void;
-	createAccount: () => Promise<void>;
+	accountHook: ReturnType<typeof useAccount>;
 }) {
 	const [account, setAccount] = useState<Account | null>(null);
 	const [copySuccess, setCopySuccess] = useState(false);
-	const [isLoading, setIsLoading] = useState(false);
+	const [modalOpen, setModalOpen] = useState<boolean>(false);
+	const [accountCreateModalOpen, setAccountCreateModalOpen] =
+		useState<boolean>(false);
 
 	console.log("account: ", account?.address);
-	console.log("kernelAccount: ", kernelAccount?.getAddress().toString());
+	console.log(
+		"kernelAccount: ",
+		accountHook.kernelAccount?.getAddress().toString()
+	);
+
+	useEffect(() => {
+		console.log("accountHook: ", accountHook);
+
+		if (!accountHook.accountExists) {
+			setAccountCreateModalOpen(true);
+		}
+	}, [accountHook.accountExists]);
 
 	// Function to handle copying the address
 	const copyAddress = () => {
@@ -56,25 +47,74 @@ export function Account({
 	};
 
 	useEffect(() => {
-		if (kernelAccount) {
-			console.log("kernelAccount: ", kernelAccount);
+		if (accountHook.kernelAccount) {
+			console.log("kernelAccount: ", accountHook.kernelAccount);
+			const signingType =
+				accountHook.kernelAccount.getSigningType() == SIGN_KEY_TYPE.WEB_AUTHN
+					? "Touch ID"
+					: "MultiSig";
+
+			console.log("signingType: ", signingType);
+
 			setAccount({
-				name: "Alice",
-				address: kernelAccount.getAddress().toString(),
-				accountType: "Touch ID",
+				name: accountHook.accountStorage.getAccountName(),
+				address: accountHook.kernelAccount.getAddress().toString(),
+				accountType: signingType,
 			});
 		}
-	}, [accountSwitchModalOpen, kernelAccount]);
+	}, [modalOpen, accountHook.kernelAccount]);
 
-	const handleAddAccount = async () => {
-		console.log("add account");
-		setIsLoading(true);
-		try {
-			await createAccount();
-		} catch (error) {
-			console.error("Error creating account:", error);
-		} finally {
-			setIsLoading(false);
+	const handleAccountChange = (index: number) => {
+		console.log("handleAccountChange...");
+		console.log("index: ", index);
+		accountHook.switchAccount(index);
+		setModalOpen(false);
+	};
+
+	const handleAccountCreate = async (
+		name: string,
+		secretKeyType: string,
+		signingKeyType: number,
+		manualSecretKey?: string,
+		owners?: { address: string; weight: number }[],
+		threshold?: number
+	) => {
+		console.log("handleAccountCreate...");
+		console.log("secretKeyType: ", secretKeyType);
+		console.log("signingKeyType: ", signingKeyType);
+
+		if (
+			signingKeyType === SIGN_KEY_TYPE.MULTISIG &&
+			secretKeyType === "Import"
+		) {
+			if (!owners || owners.length === 0 || !threshold) {
+				console.warn(
+					"At least one address and threshold is required for multisig accounts."
+				);
+				return;
+			}
+			await accountHook.createMultisigAccount(name, owners, threshold);
+		} else if (signingKeyType === SIGN_KEY_TYPE.MULTISIG) {
+			if (!owners || owners.length === 0 || !threshold) {
+				console.warn(
+					"At least one address, threshold and manual secret key is required for multisig accounts."
+				);
+				return;
+			}
+			await accountHook.createMultisigAccount(
+				name,
+				owners,
+				threshold,
+				manualSecretKey
+			);
+		} else if (secretKeyType === "Import") {
+			if (!manualSecretKey) {
+				console.warn("Manual secret key is required for import.");
+				return;
+			}
+			await accountHook.createAccount(name, manualSecretKey);
+		} else {
+			await accountHook.createAccount(name);
 		}
 	};
 
@@ -89,14 +129,9 @@ export function Account({
 						<button
 							className="p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200"
 							aria-label="Add Account"
-							onClick={handleAddAccount}
-							disabled={isLoading}
+							onClick={() => setAccountCreateModalOpen(true)}
 						>
-							{isLoading ? (
-								<Loader2 className="w-5 h-5 animate-spin" />
-							) : (
-								<PlusCircle className="w-5 h-5" />
-							)}
+							<PlusCircle className="w-5 h-5" />
 						</button>
 						<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
 							Add Account
@@ -117,7 +152,7 @@ export function Account({
 						<button
 							className="p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors duration-200"
 							aria-label="Switch Account"
-							onClick={() => setAccountSwitchModalOpen(true)}
+							onClick={() => setModalOpen(true)}
 						>
 							<ArrowUpDown className="w-5 h-5" />
 						</button>
@@ -128,21 +163,6 @@ export function Account({
 				</div>
 			</div>
 			<div className="mt-3">
-				{web3Auth && !provider ? (
-					<button
-						className="bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 transition-colors duration-200"
-						onClick={handleWeb3AuthLogin}
-					>
-						Login
-					</button>
-				) : web3Auth && provider && !kernelAccount ? (
-					<button
-						className="bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-blue-600 transition-colors duration-200"
-						onClick={handleCreateAccount}
-					>
-						Create account
-					</button>
-				) : null}
 				{account && (
 					<>
 						<p className="text-lg text-gray-800 dark:text-gray-200">
@@ -171,9 +191,14 @@ export function Account({
 					</>
 				)}
 				<AccountSwitch
-					opened={accountSwitchModalOpen}
-					onClose={() => setAccountSwitchModalOpen(false)}
+					opened={modalOpen}
+					onClose={() => setModalOpen(false)}
 					onAccountChange={handleAccountChange}
+				/>
+				<AccountCreate
+					opened={accountCreateModalOpen}
+					onClose={() => setAccountCreateModalOpen(false)}
+					onAccountCreate={handleAccountCreate}
 				/>
 			</div>
 		</div>

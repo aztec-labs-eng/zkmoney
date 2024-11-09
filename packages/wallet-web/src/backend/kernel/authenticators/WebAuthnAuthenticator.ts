@@ -6,6 +6,7 @@ import { KernelAuthWitnessProviderInterface } from "../KernelAccountContract.js"
 import * as viem from "viem";
 import * as viemAa from "viem/account-abstraction";
 import { assert } from "ts-essentials";
+import { SIGN_KEY_TYPE } from "src/backend/services/AccountStorage";
 
 export class WebauthnAuthenticator
 	implements KernelAuthWitnessProviderInterface
@@ -33,6 +34,10 @@ export class WebauthnAuthenticator
 	}
 	getPubkey() {
 		return this.publicKey;
+	}
+
+	getSigningType() {
+		return SIGN_KEY_TYPE.WEB_AUTHN;
 	}
 
 	async createAuthWit(messageHash: Fr): Promise<AuthWitness> {

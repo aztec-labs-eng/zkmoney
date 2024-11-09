@@ -17,6 +17,7 @@ import {
 	NodeInfo,
 } from "@aztec/circuits.js";
 import { DefaultAccountEntrypoint } from "@aztec/entrypoints/account";
+import { KernelAuthWitnessProviderInterface } from "./KernelAccountContract";
 
 /**
  * Default implementation for an account interface. Requires that the account uses the default
@@ -31,7 +32,7 @@ export class KernelAccountInterface implements AccountInterface {
 	private version: Fr;
 
 	constructor(
-		private authWitnessProvider: AuthWitnessProvider,
+		private authWitnessProvider: KernelAuthWitnessProviderInterface,
 		private address: CompleteAddress,
 		nodeInfo: Pick<NodeInfo, "l1ChainId" | "protocolVersion">
 	) {
@@ -69,5 +70,9 @@ export class KernelAccountInterface implements AccountInterface {
 
 	getVersion(): Fr {
 		return this.version;
+	}
+
+	getSigningType() {
+		return this.authWitnessProvider.getSigningType();
 	}
 }

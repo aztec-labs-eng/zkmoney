@@ -227,6 +227,7 @@ contract MultisigModule {
                     debug_log_format("owner_weight {}", [owner.weight as Field]);
                     assert((owner.owner_id > 0) & (owner.owner_id <= multisig_note.signer_count), "not owner");
 
+                    // TODO: should emit this?
                     let approved = storage.approved_hashes.at(sender).at(outer_hash).at(owner_address).get_note().note;
                     debug_log_format("approved {}", [approved.value as Field]);
                     if approved.value == 1 {

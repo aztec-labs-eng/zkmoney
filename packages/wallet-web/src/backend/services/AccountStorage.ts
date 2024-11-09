@@ -1,4 +1,4 @@
-import { AztecAddress, CompleteAddress } from "@aztec/aztec.js";
+import { AztecAddress, CompleteAddress, Fr } from "@aztec/aztec.js";
 import { Token, TokenService } from "./TokenService";
 import { getTestAccounts } from "src/utils";
 
@@ -11,12 +11,18 @@ export enum SIGN_KEY_TYPE {
 	WEB_AUTHN = 0,
 	ECDSA_K256 = 1,
 	SCHNORR = 2,
+	MULTISIG = 3,
 }
 
 type WebAuthnData = {
 	userId: string;
 	credentialId: string;
 	pubkey: string;
+};
+
+type MultisigData = {
+	threshold: number;
+	owners: string[];
 };
 
 // implement expirary: https://chatgpt.com/share/6728a439-57d4-8013-b7ea-5694318b16af
@@ -35,10 +41,12 @@ type SignKeyConfig = {
 };
 
 export type AccountState = {
+	name: string;
 	address: string;
 	encKeyConfig: EncKeyConfig;
 	signKeyConfig: SignKeyConfig;
 	tokens: string[];
+	transactions: string[];
 };
 
 export class AccountStorage {
@@ -155,6 +163,15 @@ export class AccountStorage {
 		this.saveAccounts();
 	}
 
+	setAccountName(index: number, name: string) {
+		const account = this.accounts.get(index);
+		if (account) {
+			account.name = name;
+			this.accounts.set(index, account);
+			this.saveAccounts();
+		}
+	}
+
 	getcurrentIndex(): number | null {
 		return this.currentIndex;
 	}
@@ -195,12 +212,37 @@ export class AccountStorage {
 		}
 	}
 
+	getSecretKey(): Fr | undefined {
+		const currentAccount = this.getCurrentAccount();
+		if (!currentAccount) {
+			throw new Error("No account selected");
+		}
+		const encKeyConfig = currentAccount.encKeyConfig;
+		console.log("encKeyConfig in getSecretKey: ", encKeyConfig);
+
+		if (encKeyConfig.type === ENC_KEY_TYPE.MANUAL) {
+			return Fr.fromString(encKeyConfig.manualKey);
+		} else if (encKeyConfig.type == ENC_KEY_TYPE.WEB3AUTH) {
+			return Fr.fromString(encKeyConfig.web3authKey);
+		}
+
+		throw new Error("No secret key found");
+	}
+
 	getTokens(): string[] {
 		const currentAccount = this.getCurrentAccount();
 		if (!currentAccount) {
 			throw new Error("No account selected");
 		}
 		return currentAccount.tokens;
+	}
+
+	getAccountName(): string {
+		const currentAccount = this.getCurrentAccount();
+		if (!currentAccount) {
+			throw new Error("No account selected");
+		}
+		return currentAccount.name;
 	}
 }
 

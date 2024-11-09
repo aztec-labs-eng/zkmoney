@@ -14,9 +14,14 @@ import {
 	deriveMasterSecretKey,
 } from "src/backend";
 import { pxe, getWebAuthnModule } from "src/utils";
+import {
+	MultiSigService,
+	MultiSigStorage,
+} from "src/backend/services/MultiSigService";
+import { getMultisigModule } from "src/utils/multisigModule";
 
 export const useAccount = () => {
-	const { web3Auth, provider, isConnected } = useWeb3Auth();
+	const web3Auth = useWeb3Auth();
 	const [masterSecretKey, setMasterSecretKey] = useState<Fr | undefined>(
 		undefined
 	);
@@ -29,15 +34,15 @@ export const useAccount = () => {
 	const [tokenService, setTokenService] = useState<TokenService | null>(null);
 	const [accountTokenService, setAccountTokenService] =
 		useState<AccountTokenService | null>(null);
+	const [multisigService, setMultisigService] =
+		useState<MultiSigService | null>(null);
 
 	// Create a single instance of AccountStorage using useRef
 	const accountStorageRef = useRef<AccountStorage>(new AccountStorage());
 	const accountStorage = accountStorageRef.current;
 
-	console.log("isConnected: ", isConnected);
-	console.log("provider: ", provider);
-	console.log("web3Auth: ", web3Auth);
-	console.log("provider: ", provider);
+	const [accountExists, setAccountExists] = useState<boolean>(true);
+
 	console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString());
 	console.log(
 		"kernelAccount in useAccount: ",
@@ -60,6 +65,17 @@ export const useAccount = () => {
 			}
 		};
 
+		const initializeMultisigService = async () => {
+			if (!accountStorage) return;
+			const multisigStorage = new MultiSigStorage();
+			const _multisigService = new MultiSigService(
+				multisigStorage,
+				await getMultisigModule(),
+				accountStorage
+			);
+			setMultisigService(_multisigService);
+		};
+
 		const initializeTokenService = () => {
 			if (!kernelAccount || tokenService) return;
 			const _tokenService = new TokenService(pxe, kernelAccount);
@@ -78,6 +94,7 @@ export const useAccount = () => {
 		initiWebAuthnService();
 		initializeTokenService();
 		initializeAccountTokenService();
+		initializeMultisigService();
 	}, [accountStorage, kernelAccount, tokenService, accountTokenService]);
 
 	useEffect(() => {
@@ -85,54 +102,56 @@ export const useAccount = () => {
 
 		const initAccount = async () => {
 			if (kernelAccount) return;
-			if (!webAuthnService) return;
 
 			// kernelAccount exists
-			if (provider && isConnected) {
-				console.log("provider and isConnected true...");
+			console.log("provider and isConnected true...");
 
-				console.log("masterSecretKey: ", masterSecretKey?.toString());
+			console.log("masterSecretKey: ", masterSecretKey?.toString());
 
-				if (masterSecretKey) {
-					console.log("loading kernelAccount storage...");
-					if (accountStorage.getTotalAccountLen() !== 0) {
-						console.log("loading kernelAccount...");
-						const kernelAccount = await getAccountContract(
-							accountStorage,
-							masterSecretKey
-						);
-						console.log(
-							"kernelAccount: ",
-							kernelAccount?.getAddress().toString()
-						);
-						setAccount(kernelAccount);
-					}
-				} else {
-					recoverAccount();
+			if (masterSecretKey) {
+				console.log("loading kernelAccount storage...");
+				if (accountStorage.getTotalAccountLen() !== 0) {
+					console.log("loading kernelAccount...");
+					const kernelAccount = await getAccountContract(masterSecretKey);
+					console.log(
+						"kernelAccount: ",
+						kernelAccount?.getAddress().toString()
+					);
+					setAccount(kernelAccount);
 				}
+			} else {
+				recoverSecretKey();
 			}
 		};
 
 		initAccount();
-	}, [provider, masterSecretKey, isConnected, webAuthnService, accountStorage]);
+	}, [web3Auth, masterSecretKey, webAuthnService, accountStorage]);
 
 	//// External functions ////
 
-	// TODO: should allow for using diff web3auth cred for new accs
-	const createAccount = async () => {
+	// TODO: should allow for using dif	f web3auth cred for new accs
+	const createAccount = async (name: string, manualSecretKey?: string) => {
 		console.log("createAccount...");
 		const latestIndex = accountStorage.getTotalAccountLen();
-		const masterSecretKey = await getMasterSecretKey(latestIndex);
+		const masterSecretKey = manualSecretKey
+			? Fr.fromString(manualSecretKey)
+			: await getWeb3AuthSecretKey(latestIndex);
 
-		if (!webAuthnService) return;
+		if (!webAuthnService) {
+			console.error("webAuthnService not found");
+			return;
+		}
 
 		console.log("createAccountContract...");
 		const webAuthnAuthenticator =
 			await webAuthnService.createWebAuthnAuthenticator();
 
-		if (!webAuthnAuthenticator)
-			throw new Error("Failed to create WebAuthn authenticator");
+		if (!webAuthnAuthenticator) {
+			console.error("Failed to create WebAuthn authenticator");
+			return;
+		}
 
+		// TODO: try catch?
 		const kernelAccount = await deployAndGetKernelAccountWallet(
 			pxe,
 			masterSecretKey,
@@ -140,40 +159,116 @@ export const useAccount = () => {
 			0
 		);
 
-		accountStorage.addAccount({
-			address: kernelAccount.getCompleteAddress().toString(),
-			encKeyConfig: {
-				type: ENC_KEY_TYPE.WEB3AUTH,
-				manualKey: "",
-				web3authKey: masterSecretKey.toString(),
-			},
-			signKeyConfig: {
-				type: SIGN_KEY_TYPE.WEB_AUTHN,
-				webauthnData: {
-					userId: webAuthnAuthenticator.getUserId(),
-					credentialId: webAuthnAuthenticator.getCredentialId(),
-					pubkey: webAuthnAuthenticator.getPubkey().toString("hex"),
-				},
-				ecdsaKey: "",
-				schnorrKey: "",
-			},
-			tokens: [],
-		});
-
-		console.log("kernelAccount: ", kernelAccount?.getAddress().toString());
+		console.log(
+			"kernelAccount in createAccount: ",
+			kernelAccount?.getAddress().toString()
+		);
 
 		if (kernelAccount) {
+			accountStorage.addAccount({
+				name: name,
+				address: kernelAccount.getCompleteAddress().toString(),
+				encKeyConfig: {
+					type: manualSecretKey ? ENC_KEY_TYPE.MANUAL : ENC_KEY_TYPE.WEB3AUTH,
+					manualKey: manualSecretKey || "",
+					web3authKey: masterSecretKey.toString(),
+				},
+				signKeyConfig: {
+					type: SIGN_KEY_TYPE.WEB_AUTHN,
+					webauthnData: {
+						userId: webAuthnAuthenticator.getUserId(),
+						credentialId: webAuthnAuthenticator.getCredentialId(),
+						pubkey: webAuthnAuthenticator.getPubkey().toString("hex"),
+					},
+					ecdsaKey: "",
+					schnorrKey: "",
+				},
+				tokens: [],
+				transactions: [],
+			});
+
 			setMasterSecretKey(masterSecretKey);
 			setAccount(kernelAccount);
+			accountStorage.setCurrentIndex(latestIndex);
 		}
-
-		accountStorage.setCurrentIndex(latestIndex);
 	};
 
-	const getMasterSecretKey = async (index: number) => {
-		if (!web3Auth) throw new Error("Web3Auth not initialized");
+	const createMultisigAccount = async (
+		name: string,
+		owners: { address: string; weight: number }[],
+		threshold: number,
+		manualKey?: string
+	) => {
+		const latestIndex = accountStorage.getTotalAccountLen();
+		const masterSecretKey = manualKey
+			? Fr.fromString(manualKey)
+			: await getWeb3AuthSecretKey(latestIndex);
 
-		let _provider = provider;
+		if (!multisigService) {
+			console.error("multisigService not found");
+			return;
+		}
+
+		const multisigAuthenticator =
+			await multisigService.createMultisigAuthenticator(
+				owners,
+				threshold,
+				masterSecretKey
+			);
+
+		if (!multisigAuthenticator) {
+			console.error("Failed to create multisig authenticator");
+			return;
+		}
+
+		const kernelAccount = await deployAndGetKernelAccountWallet(
+			pxe,
+			masterSecretKey,
+			multisigAuthenticator,
+			0
+		);
+
+		console.log(
+			"kernelAccount in createMultisigAccount: ",
+			kernelAccount?.getAddress().toString()
+		);
+
+		if (kernelAccount) {
+			accountStorage.addAccount({
+				name: name,
+				address: kernelAccount.getCompleteAddress().toString(),
+				encKeyConfig: {
+					type: manualKey ? ENC_KEY_TYPE.MANUAL : ENC_KEY_TYPE.WEB3AUTH,
+					manualKey: manualKey || "",
+					web3authKey: manualKey ? "" : masterSecretKey.toString(),
+				},
+				signKeyConfig: {
+					type: SIGN_KEY_TYPE.MULTISIG,
+					webauthnData: {
+						userId: "",
+						credentialId: "",
+						pubkey: "",
+					},
+					ecdsaKey: "",
+					schnorrKey: "",
+				},
+				tokens: [],
+				transactions: [],
+			});
+
+			setMasterSecretKey(masterSecretKey);
+			setAccount(kernelAccount);
+			accountStorage.setCurrentIndex(latestIndex);
+			multisigService
+				.getMultisigStorage()
+				.registerMultisig(kernelAccount.getAddress(), threshold, owners);
+		}
+	};
+
+	const getWeb3AuthSecretKey = async (index: number) => {
+		if (!web3Auth.web3Auth) throw new Error("Web3Auth not initialized");
+
+		let _provider = web3Auth.provider;
 		if (!_provider) {
 			_provider = await web3Auth.connect();
 		}
@@ -193,9 +288,9 @@ export const useAccount = () => {
 
 	const removeAccount = async () => {
 		console.log("removeAccount...");
-		if (!web3Auth) throw new Error("Web3Auth not initialized");
+		// if (!web3Auth) throw new Error("Web3Auth not initialized");
 
-		await web3Auth.logout();
+		// await web3Auth.logout();
 		setAccount(undefined);
 
 		// TODO: REMOVE ACCOUNT FROM ACCOUNT STORAGE
@@ -207,17 +302,30 @@ export const useAccount = () => {
 		console.log("switchAccount...");
 
 		const currentIndex = accountStorage.getcurrentIndex();
+		console.log("currentIndex in switchAccount: ", currentIndex);
 
 		if (currentIndex === _index) {
 			return kernelAccount ? kernelAccount : undefined;
 		}
 
+		// this change should come first. otherwise, the secret key will be different in the following processes
 		accountStorage.setCurrentIndex(_index);
-		const newAccount = await getAccountContract(accountStorage);
+
+		const masterSecretKey = accountStorage.getSecretKey();
+		console.log(
+			"masterSecretKey in switchAccount: ",
+			masterSecretKey?.toString()
+		);
+
+		if (!masterSecretKey) return;
+
+		const newAccount = await getAccountContract(masterSecretKey);
 		console.log(
 			"newAccount in switchAccount: ",
 			newAccount?.getAddress().toString()
 		);
+		console.log("newAccount in switchAccount: ", newAccount);
+
 		setAccount(newAccount);
 	};
 
@@ -225,54 +333,52 @@ export const useAccount = () => {
 
 	// Set master secret key and update kernelAccount storage
 	// Actual recovery happens in the initAccount function in the useEffect
-	const recoverAccount = async () => {
-		console.log("recoverAccount...");
+	const recoverSecretKey = async () => {
+		console.log("recoverSecretKey...");
 
 		const currentIndex = accountStorage.getcurrentIndex();
-		console.log("currentIndex in recoverAccount: ", currentIndex);
+		console.log("currentIndex in recoverSecretKey: ", currentIndex);
 		if (currentIndex === null) {
-			console.error("no current index found");
+			console.error("[recoverSecretKey] no current index found");
+			setAccountExists(false);
 			return;
 		}
 
-		const masterSecretKey = await getMasterSecretKey(currentIndex);
-		setMasterSecretKey(masterSecretKey);
+		const account = accountStorage.getAccount(currentIndex);
+		if (!account) {
+			console.error("[recoverSecretKey] no account found");
+			return;
+		}
 
-		accountStorage.setWeb3AuthKey(currentIndex, masterSecretKey.toString());
+		if (account.encKeyConfig.type === ENC_KEY_TYPE.WEB3AUTH) {
+			if (web3Auth.provider && web3Auth.isConnected) {
+				const masterSecretKey = await getWeb3AuthSecretKey(currentIndex);
+				setMasterSecretKey(masterSecretKey);
+			}
+		} else if (account.encKeyConfig.type === ENC_KEY_TYPE.MANUAL) {
+			setMasterSecretKey(Fr.fromString(account.encKeyConfig.manualKey));
+		}
 	};
 
-	const getAccountContract = async (
-		accountStorage: AccountStorage,
-		_encryptionKey?: Fr
-	) => {
-		if (!webAuthnService) return;
-		const webAuthnAuthenticator =
-			await webAuthnService.getWebAuthnAuthenticator();
+	const getAccountContract = async (secretKey: Fr) => {
+		const currentAccount = accountStorage.getCurrentAccount();
+		if (!currentAccount) return;
 
-		if (!webAuthnAuthenticator)
-			throw new Error("Failed to get WebAuthn authenticator");
+		let authenticator;
+		if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.WEB_AUTHN) {
+			if (!webAuthnService) return;
+			authenticator = await webAuthnService.getWebAuthnAuthenticator();
+		} else if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.MULTISIG) {
+			if (!multisigService) return;
+			authenticator = await multisigService.getMultisigAuthenticator();
+		}
 
-		console.log(
-			"webAuthnAuthenticator: ",
-			webAuthnAuthenticator.getAddress().toString()
-		);
-
-		console.log(
-			"webAuthnAuthenticator data: ",
-			webAuthnAuthenticator.getCredentialId(),
-			webAuthnAuthenticator.getUserId(),
-			webAuthnAuthenticator.getPubkey().toString("hex")
-		);
-
-		const web3authkey =
-			accountStorage.getCurrentAccount()?.encKeyConfig.web3authKey;
-
-		const encryptionKey = _encryptionKey ?? Fr.fromString(web3authkey ?? "");
+		if (!authenticator) throw new Error("Invalid account type");
 
 		const kernelAccount = await getKernelAccountWalletWithKey(
 			pxe,
-			encryptionKey,
-			webAuthnAuthenticator,
+			secretKey,
+			authenticator,
 			0
 		);
 
@@ -280,10 +386,14 @@ export const useAccount = () => {
 	};
 
 	return {
+		accountExists,
+		web3Auth,
 		kernelAccount,
 		tokenService,
+		accountStorage,
 		accountTokenService,
 		createAccount,
+		createMultisigAccount,
 		removeAccount,
 		switchAccount,
 	};
