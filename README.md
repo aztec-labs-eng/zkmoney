@@ -3,8 +3,9 @@
 ## Packages
 
 - aztec-contracts: noir contracts for Obsidion Accounts.
+- example-app: an example app frontend that interacts with wallet-sdk using wallet-sdk.
 - wallet-sdk: A typescript library for apps interacting with Obsidion Wallet.
-- wallet-web: A web app for Obsidion Wallet.
+- wallet-web: Obsidion Wallet web app.
 
 ## Develop
 
@@ -22,33 +23,27 @@ VERSION=0.59.0 aztec-up
 VERSION=0.59.0 aztec start --sandbox
 ```
 
-### Build Web App
+### Build packages
 
+```shell
+pnpm i
+```
+
+#### run wallet web app
 ```shell
 cd packages/wallet-web
-yarn
-yarn dev
+pnpm dev
 ```
 
-test with example app
-
+#### run example app
 ```shell
-cd example-app
-yarn
-yarn dev
+cd packages/example-app
+pnpm dev
 ```
 
-### Test contracts
-
-install dependencies:
+#### test contracts
 
 ```shell
 cd packaeges/aztec-contracts
-yarn
-```
-
-test:
-
-```shell
-yarn test
+pnpm test
 ```
