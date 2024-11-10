@@ -42,6 +42,7 @@ export const useAccount = () => {
 	const accountStorage = accountStorageRef.current;
 
 	const [accountExists, setAccountExists] = useState<boolean>(true);
+	const [web3AuthDown, setWeb3AuthDown] = useState<boolean>(false);
 
 	console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString());
 	console.log(
@@ -363,8 +364,15 @@ export const useAccount = () => {
 				// TODO: invoke modal to say "web3auth disconnected. recconenct again"
 				// await web3Auth.connect();
 				// await web3Auth.authenticateUser();
-				await web3Auth.web3Auth?.connect();
-				console.error("provider not found in recoverSecretKey");
+
+				try {
+					await web3Auth.web3Auth?.connect();
+					setWeb3AuthDown(false);
+				} catch (error) {
+					setWeb3AuthDown(true);
+					console.error("error in recoverSecretKey: ", error);
+					console.log("web3Auth status: ", web3Auth.web3Auth?.status);
+				}
 			}
 		} else if (account.encKeyConfig.type === ENC_KEY_TYPE.MANUAL) {
 			setMasterSecretKey(Fr.fromString(account.encKeyConfig.manualKey));
@@ -408,9 +416,11 @@ export const useAccount = () => {
 		accountStorage,
 		accountTokenService,
 		multisigService,
+		web3AuthDown,
 		createAccount,
 		createMultisigAccount,
 		removeAccount,
 		switchAccount,
+		recoverSecretKey,
 	};
 };

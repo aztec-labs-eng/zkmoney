@@ -24,3 +24,18 @@ export const ethWallet = new ethers.Wallet(
 
 export const PXE_URL = "http://localhost:8080";
 export const pxe = createPXEClient(PXE_URL);
+
+export const FUNCTION_SELECTORS = (selector: string) => {
+	switch (selector) {
+		case "0x27e740b2":
+			return "PUBLIC_TRANSFER";
+		case "0x40c10f19":
+			return "PRIVATE_TRANSFER";
+		case "0x40c10f39":
+			return "SHIELD";
+		case "0x40c10119":
+			return "UNSHIELD";
+		default:
+			return selector;
+	}
+};

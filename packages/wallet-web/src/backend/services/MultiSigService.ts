@@ -89,12 +89,9 @@ export class MultiSigStorage {
 			throw new Error("Multisig account not registered.");
 		}
 
-		// const a = functionCall.toString();
-
 		// Initialize QueuedRequest
 		const request: QueuedRequest = {
 			messageHash,
-			// functionCall,
 			txExecutionRequest,
 			approvalCount: 0,
 			approvedBy: [],
@@ -444,11 +441,13 @@ export class MultiSigService {
 		return this.multisigStorage;
 	}
 
+	// TODO: stop using multisig authenticator
 	public async approveHash(
 		wallet: KernelAccountWalletWithKey,
 		multisigAddress: AztecAddress,
 		messageHash: Fr
 	) {
+		// TODO: try catch
 		const multisigModule = await getMultisigModule();
 		const approveTx = await multisigModule
 			.withWallet(wallet)
@@ -473,12 +472,7 @@ export class MultiSigService {
 		console.log("sending multisig tx...");
 		console.log("requestHash: ", requestHash.toString());
 		console.log("owners: ", owners);
-
 		console.log("txRequest: ", txExecutionRequest);
-
-		// txExecutionRequest.authWitnesses[0] = await wallet
-		// 	.getAuthenticator()
-		// 	.approveHashesReturnAuthWitness(owners, requestHash);
 
 		const multisigAuthenticator = await this.getMultisigAuthenticator();
 		if (!multisigAuthenticator) {
@@ -501,6 +495,9 @@ export class MultiSigService {
 		console.log("proving done: ");
 		const sentTx = new SentTx(wallet, wallet.sendTx(provenTx.toTx()));
 		console.log("sending done: ");
-		return await sentTx.wait();
+		const txReceipt = await sentTx.wait();
+		console.log("txReceipt: ", txReceipt);
+
+		this.getMultisigStorage().removeRequest(wallet.getAddress(), requestHash);
 	}
 }

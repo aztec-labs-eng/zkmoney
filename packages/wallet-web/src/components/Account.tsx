@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
-import { CopyCheckIcon, PlusCircle, Trash, ArrowUpDown } from "lucide-react";
+import {
+	CopyCheckIcon,
+	PlusCircle,
+	Trash,
+	ArrowUpDown,
+	Loader2,
+	RefreshCcw,
+} from "lucide-react";
 import { AccountSwitch } from "./modals/AccountSwitch";
 import { shortenAddress } from "src/utils/shortenAddr";
 import { useAccount } from "src/hooks/useAccount";
@@ -158,6 +165,17 @@ export function Account({
 						</button>
 						<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
 							Switch Account
+						</span>
+					</div>
+					<div className="group relative">
+						<button className="p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors duration-200">
+							<RefreshCcw
+								className="w-5 h-5"
+								onClick={async () => await accountHook.recoverSecretKey()}
+							/>
+						</button>
+						<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+							Refresh
 						</span>
 					</div>
 				</div>
