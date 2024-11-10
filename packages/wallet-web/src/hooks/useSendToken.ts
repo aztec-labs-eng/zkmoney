@@ -7,6 +7,20 @@ export const useSendToken = () => {
 	const [sendTxHash, setTxHash] = useState<string | undefined>();
 	const [isLoading, setIsLoading] = useState(false);
 	const [error, setError] = useState<string | undefined>();
+	console.log("error: ", error);
+
+	const validateAddress = (address: string): boolean => {
+		try {
+			AztecAddress.fromString(address);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+
+	const validateAmount = (amount: number): boolean => {
+		return Number.isInteger(amount) && amount > 0;
+	};
 
 	const sendToken = async (
 		wallet: KernelAccountWalletWithKey,
@@ -15,7 +29,13 @@ export const useSendToken = () => {
 		amount: number,
 		pub: boolean
 	) => {
-		if (!wallet) {
+		if (!validateAddress(to)) {
+			setError("Invalid recipient address.");
+			return;
+		}
+
+		if (!validateAmount(amount)) {
+			setError("Amount must be a positive integer.");
 			return;
 		}
 
@@ -64,7 +84,13 @@ export const useSendToken = () => {
 		to: string,
 		amount: number
 	) => {
-		if (!wallet) {
+		if (!validateAddress(to)) {
+			setError("Invalid recipient address.");
+			return;
+		}
+
+		if (!validateAmount(amount)) {
+			setError("Amount must be a positive integer.");
 			return;
 		}
 
@@ -106,7 +132,13 @@ export const useSendToken = () => {
 		to: string,
 		amount: number
 	) => {
-		if (!wallet) {
+		if (!validateAddress(to)) {
+			setError("Invalid recipient address.");
+			return;
+		}
+
+		if (!validateAmount(amount)) {
+			setError("Amount must be a positive integer.");
 			return;
 		}
 
@@ -146,6 +178,7 @@ export const useSendToken = () => {
 		sendTxHash,
 		isLoading,
 		error,
+		setError,
 		sendToken,
 		shieldToken,
 		unshieldToken,

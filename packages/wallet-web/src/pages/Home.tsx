@@ -5,7 +5,7 @@ import { Bell, Sun, Moon, Menu } from "lucide-react";
 import { Asset, AssetDetails } from "../components/AssetDetails";
 import { Transactions } from "../components/Transactions";
 import { Account } from "../components/Account";
-import { useAccount } from "src/hooks";
+import { useAccount, useTheme } from "src/hooks";
 import { Balance } from "src/components/Balances";
 import { SideMenuBar } from "src/components/SideMenuBar";
 import { aztecLogoDark, aztecLogoLight, obsidionLogoDark3 } from "src/assets";
@@ -13,7 +13,7 @@ import { aztecLogoDark, aztecLogoLight, obsidionLogoDark3 } from "src/assets";
 export function Home() {
 	const accountHook = useAccount();
 	const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-	const [isDarkMode, setIsDarkMode] = useState(false);
+	const { isDarkMode, toggleTheme } = useTheme();
 	const [assets, setAssets] = useState<Asset[] | null>(null);
 	const [selectedAsset, setSelectedAsset] = useState<Asset | undefined>(
 		undefined
@@ -23,14 +23,6 @@ export function Home() {
 	const [selectedAction, setSelectedAction] = useState<string | undefined>(
 		undefined
 	);
-
-	useEffect(() => {
-		if (isDarkMode) {
-			document.documentElement.classList.add("dark");
-		} else {
-			document.documentElement.classList.remove("dark");
-		}
-	}, [isDarkMode]);
 
 	return (
 		<div className="flex min-h-screen bg-gray-50 dark:bg-gray-800">
@@ -61,7 +53,7 @@ export function Home() {
 					</div>
 					<div className="flex items-center gap-4 mr-4">
 						<button
-							onClick={() => setIsDarkMode(!isDarkMode)}
+							onClick={() => toggleTheme()}
 							className="p-2 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
 						>
 							{isDarkMode ? (
@@ -79,8 +71,8 @@ export function Home() {
 					className="flex-1 p-4 bg-gray-100 dark:bg-gray-800"
 					style={{
 						background: isDarkMode
-							? "linear-gradient(135deg, #2f2f4f, #1f1f2d)"
-							: "linear-gradient(0deg, #d9c9ef, #F9F5FD)",
+							? "linear-gradient(135deg, #0c0c0c, #191919)"
+							: "linear-gradient(0deg, #F9F5FD, #F9F5FD)",
 					}}
 				>
 					<div className="flex flex-col h-full">
@@ -94,7 +86,7 @@ export function Home() {
 									onClick={() => setActiveTab("balance")}
 									className={`px-4 py-2 text-lg font-medium ${
 										activeTab === "balance"
-											? "text-blue-600 dark:text-blue-400 border-b-2 border-blue-600 dark:border-blue-400"
+											? "text-purple-600 dark:text-blue-400 border-b-2 border-purple-600 dark:border-blue-400"
 											: "text-gray-600 dark:text-gray-300 hover:text-gray-800 dark:hover:text-gray-100"
 									}`}
 								>
@@ -104,7 +96,7 @@ export function Home() {
 									onClick={() => setActiveTab("transactions")}
 									className={`px-4 py-2 text-lg font-medium ${
 										activeTab === "transactions"
-											? "text-blue-600 dark:text-blue-400 border-b-2 border-blue-600 dark:border-blue-400"
+											? "text-purple-600 dark:text-blue-400 border-b-2 border-purple-600 dark:border-blue-400"
 											: "text-gray-600 dark:text-gray-300 hover:text-gray-800 dark:hover:text-gray-100"
 									}`}
 								>

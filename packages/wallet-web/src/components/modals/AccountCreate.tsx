@@ -57,6 +57,7 @@ export function AccountCreate({
 	const [accountCreated, setAccountCreated] = useState(false);
 
 	console.log("selectedAccountType: ", selectedAccountType);
+	console.log("manualSecretKey: ", manualSecretKey);
 
 	const copyAddress = () => {
 		if (!manualSecretKey) return;
@@ -80,6 +81,8 @@ export function AccountCreate({
 	useEffect(() => {
 		if (secretKeyType === SECRET_KEY_TYPES[1]) {
 			setManualSecretKey(Fr.random().toString());
+		} else {
+			setManualSecretKey("");
 		}
 	}, [secretKeyType]);
 
@@ -101,6 +104,7 @@ export function AccountCreate({
 		if (selectedAccountType === SIGN_KEY_TYPE.MULTISIG) {
 			if (owners.some((owner) => !owner.address)) {
 				setError("All owner addresses must be provided.");
+				setIsLoading(false);
 				return;
 			}
 
@@ -109,6 +113,7 @@ export function AccountCreate({
 				setError(
 					"Threshold cannot be greater than the total weight of all owners."
 				);
+				setIsLoading(false);
 				return;
 			}
 
@@ -116,17 +121,20 @@ export function AccountCreate({
 				setError(
 					"Threshold cannot be greater than the total number of owners."
 				);
+				setIsLoading(false);
 				return;
 			}
 
 			if (threshold === 0) {
 				setError("Threshold cannot be 0.");
+				setIsLoading(false);
 				return;
 			}
 		}
 
 		if (secretKeyType === "Import" && !manualSecretKey) {
 			setError("Manual secret key must be provided when 'Import' is selected.");
+			setIsLoading(false);
 			return;
 		}
 
@@ -379,7 +387,8 @@ export function AccountCreate({
 														/>
 													</svg>
 													<div className="absolute bottom-full left-1/2 transform -translate-x-1/2 bg-black text-white text-xs rounded py-1 px-2 hidden group-hover:block whitespace-nowrap">
-														Weight refers to voting power in signing
+														Weighst refer to signing shares allocated for each
+														signer.
 													</div>
 												</div>
 											</div>

@@ -1,7 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDownIcon, ArrowUpIcon, CopyIcon, XIcon } from "lucide-react";
+import {
+	ArrowDown,
+	ArrowDownIcon,
+	ArrowUpIcon,
+	CopyIcon,
+	ShieldPlus,
+	Shield,
+	XIcon,
+	Send,
+} from "lucide-react";
 import { img } from "../assets";
 import { shortenAddress } from "src/utils";
 import { KernelAccountWalletWithKey } from "src/backend";
@@ -20,6 +29,29 @@ export type Asset = {
 	logo: string;
 };
 
+const tabs = [
+	{
+		id: "send",
+		label: "Send",
+		icon: Send,
+	},
+	{
+		id: "receive",
+		label: "Receive",
+		icon: ArrowDown,
+	},
+	{
+		id: "shield",
+		label: "Shield",
+		icon: ShieldPlus,
+	},
+	{
+		id: "unshield",
+		label: "Unshield",
+		icon: Shield,
+	},
+];
+
 export function AssetDetails({
 	wallet,
 	assets,
@@ -37,6 +69,7 @@ export function AssetDetails({
 		sendTxHash,
 		isLoading,
 		error,
+		setError,
 		sendToken,
 		shieldToken,
 		unshieldToken,
@@ -61,7 +94,15 @@ export function AssetDetails({
 	};
 
 	const handleConfirm = async () => {
-		if (!asset || !recipient || !amount || !wallet) return;
+		if (!wallet) {
+			setError("Wallet is not connected");
+			return;
+		}
+
+		if (!asset) {
+			setError("No asset selected");
+			return;
+		}
 
 		switch (selectedMethod) {
 			case "send":
@@ -87,27 +128,35 @@ export function AssetDetails({
 			case "send":
 				return (
 					<div className="space-y-4">
-						<div className="flex gap-2">
-							<button
-								onClick={() => setSendType("public")}
-								className={`flex-1 py-2 px-4 rounded-xl font-medium transition-colors ${
-									sendType === "public"
-										? "bg-blue-500 text-white"
-										: "bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600"
-								}`}
-							>
-								Public
-							</button>
-							<button
-								onClick={() => setSendType("private")}
-								className={`flex-1 py-2 px-4 rounded-xl font-medium transition-colors ${
-									sendType === "private"
-										? "bg-blue-500 text-white"
-										: "bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600"
-								}`}
-							>
-								Private
-							</button>
+						<div className="w-full max-w-md mx-auto">
+							<div className="flex p-1 space-x-1 bg-gray-100 dark:bg-gray-700 rounded-lg">
+								<button
+									onClick={() => setSendType("public")}
+									className={`
+            flex-1 px-3 py-1 text-sm font-medium rounded-md transition-colors
+            ${
+							sendType === "public"
+								? "bg-white dark:bg-gray-600 text-gray-900 dark:text-white shadow-sm"
+								: "text-gray-500 dark:text-gray-300 hover:text-gray-700 dark:hover:text-gray-100"
+						}
+          `}
+								>
+									Public
+								</button>
+								<button
+									onClick={() => setSendType("private")}
+									className={`
+            flex-1 px-3 py-1 text-sm font-medium rounded-md transition-colors
+            ${
+							sendType === "private"
+								? "bg-white dark:bg-gray-600 text-gray-900 dark:text-white shadow-sm"
+								: "text-gray-500 dark:text-gray-300 hover:text-gray-700 dark:hover:text-gray-100"
+						}
+          `}
+								>
+									Private
+								</button>
+							</div>
 						</div>
 						<input
 							type="text"
@@ -267,7 +316,7 @@ export function AssetDetails({
 						${asset.price.toFixed(2)}
 					</div>
 					<div
-						className={`text-sm ${
+						className={`text-md ${
 							asset.change >= 0
 								? "text-green-500 dark:text-green-400"
 								: "text-red-500 dark:text-red-400"
@@ -281,48 +330,29 @@ export function AssetDetails({
 						${asset.changeAmount.toFixed(2)} ({asset.change.toFixed(2)}%)
 					</div>
 				</div>
-
-				<div className="flex flex-wrap gap-2 mb-6">
-					<button
-						onClick={() => handleMethodSelect("send")}
-						className={`flex-1 py-2 px-4 rounded-xl font-medium transition-colors ${
-							selectedMethod === "send"
-								? "bg-blue-500 text-white"
-								: "bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600"
-						}`}
-					>
-						Send
-					</button>
-					<button
-						onClick={() => handleMethodSelect("shield")}
-						className={`flex-1 py-2 px-4 rounded-xl font-medium transition-colors ${
-							selectedMethod === "shield"
-								? "bg-blue-500 text-white"
-								: "bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600"
-						}`}
-					>
-						Shield
-					</button>
-					<button
-						onClick={() => handleMethodSelect("unshield")}
-						className={`flex-1 py-2 px-4 rounded-xl font-medium transition-colors ${
-							selectedMethod === "unshield"
-								? "bg-blue-500 text-white"
-								: "bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600"
-						}`}
-					>
-						Unshield
-					</button>
-					<button
-						onClick={() => handleMethodSelect("receive")}
-						className={`flex-1 py-2 px-4 rounded-xl font-medium transition-colors ${
-							selectedMethod === "receive"
-								? "bg-blue-500 text-white"
-								: "bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600"
-						}`}
-					>
-						Receive
-					</button>
+				<div className="flex justify-between w-full border-b border-gray-200">
+					{tabs.map((tab) => {
+						return (
+							<button
+								key={tab.id}
+								onClick={() => setSelectedMethod(tab.id)}
+								className={`
+              flex items-center justify-center py-2 text-md font-medium
+              transition-colors relative flex-1
+              ${
+								selectedMethod === tab.id
+									? "text-purple-600 dark:text-blue-400"
+									: "text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/50"
+							}
+            `}
+							>
+								<span>{tab.label}</span>
+								{selectedMethod === tab.id && (
+									<span className="absolute bottom-[-1px] bottom-0 left-0 right-0 w-full h-0.5 bg-purple-600 dark:bg-blue-600"></span>
+								)}
+							</button>
+						);
+					})}
 				</div>
 
 				<div className="border-t border-gray-200 dark:border-gray-700 pt-4">
@@ -332,6 +362,11 @@ export function AssetDetails({
 				<div className="mt-auto">
 					{selectedMethod && selectedMethod !== "receive" && (
 						<>
+							{error && (
+								<div className="my-2 text-sm text-center text-red-500 dark:text-red-400">
+									{error}
+								</div>
+							)}
 							<div className="flex justify-end gap-2 mb-4">
 								<button
 									onClick={() => handleMethodSelect("")}
@@ -352,8 +387,8 @@ export function AssetDetails({
                     flex-1 py-2 px-4 rounded-xl font-medium text-white transition-colors
                     ${
 											isLoading
-												? "bg-blue-300 cursor-not-allowed"
-												: "bg-blue-500 hover:bg-blue-600"
+												? "bg-purple-300 dark:bg-blue-300 cursor-not-allowed"
+												: "bg-purple-500 hover:bg-purple-600 dark:bg-blue-500 dark:hover:bg-blue-600"
 										}
                   `}
 								>
@@ -366,11 +401,6 @@ export function AssetDetails({
 									<span className="underline">
 										{shortenAddress("0x" + sendTxHash)}
 									</span>
-								</div>
-							)}
-							{error && (
-								<div className="my-2 text-sm text-center text-red-500 dark:text-red-400">
-									{error}
 								</div>
 							)}
 						</>
