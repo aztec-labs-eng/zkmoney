@@ -4,7 +4,6 @@ import { type ContractArtifact } from "@aztec/foundation/abi";
 import { KernelAccountContractArtifact } from "../contracts/KernelAccount.js";
 import { Fr, AuthWitness } from "@aztec/aztec.js";
 import { AuthWitnessProvider } from "@aztec/aztec.js";
-
 export interface KernelAuthWitnessProviderInterface
 	extends AuthWitnessProvider {
 	createAuthWit(messageHash: Fr): Promise<AuthWitness>;

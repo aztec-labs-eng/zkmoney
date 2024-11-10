@@ -372,14 +372,27 @@ export class TokenService {
 				);
 
 				const randAccount = await getInitialTestAccountsWallets(this.pxe);
+
+				console.log(
+					"[tokenService.getBalances] userAddress: ",
+					userAddress.toString()
+				);
 				const privateBalance = await tokenContract
 					.withWallet(randAccount[0])
 					.methods.balance_of_private(userAddress)
 					.simulate();
+				console.log(
+					"[tokenService.getBalances] privateBalance: ",
+					privateBalance
+				);
 				const publicBalance = await tokenContract
 					.withWallet(randAccount[0])
 					.methods.balance_of_public(userAddress)
 					.simulate();
+				console.log(
+					"[tokenService.getBalances] publicBalance: ",
+					publicBalance
+				);
 
 				balances[token.address] = { privateBalance, publicBalance };
 			} else {

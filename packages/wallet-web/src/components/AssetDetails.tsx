@@ -15,6 +15,8 @@ import { img } from "../assets";
 import { shortenAddress } from "src/utils";
 import { KernelAccountWalletWithKey } from "src/backend";
 import { useSendToken } from "src/hooks/useSendToken";
+import { useAccount } from "src/hooks/useAccount";
+import { useSendTokenMultisig } from "src/hooks/useSendTokenMultisig";
 
 export type Asset = {
 	name: string;
@@ -53,32 +55,46 @@ const tabs = [
 ];
 
 export function AssetDetails({
-	wallet,
+	// wallet,
+	accountHook,
 	assets,
 	initialAsset,
 	action,
 	onClose,
 }: {
-	wallet: KernelAccountWalletWithKey | undefined;
+	// wallet: KernelAccountWalletWithKey | undefined;
+
+	accountHook: ReturnType<typeof useAccount>;
 	assets: Asset[];
 	initialAsset: Asset | undefined;
 	action: string | undefined;
 	onClose: () => void;
 }) {
+	// const {
+	// 	sendTxHash,
+	// 	isLoading,
+	// 	error,
+	// 	setError,
+	// 	sendToken,
+	// 	shieldToken,
+	// 	unshieldToken,
+	// } = useSendToken();
 	const {
 		sendTxHash,
 		isLoading,
 		error,
+		multisigRequestHash,
 		setError,
 		sendToken,
 		shieldToken,
 		unshieldToken,
-	} = useSendToken();
+	} = useSendTokenMultisig(accountHook.multisigService ?? undefined);
 	const [asset, setAsset] = useState(initialAsset);
 	const [selectedMethod, setSelectedMethod] = useState(action ?? "");
 	const [sendType, setSendType] = useState<"public" | "private">("public");
 	const [recipient, setRecipient] = useState("");
 	const [amount, setAmount] = useState<string>("");
+	const wallet = accountHook.kernelAccount;
 
 	const handleAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
 		const value = e.target.value;
@@ -400,6 +416,14 @@ export function AssetDetails({
 									Tx Hash:{" "}
 									<span className="underline">
 										{shortenAddress("0x" + sendTxHash)}
+									</span>
+								</div>
+							)}
+							{multisigRequestHash && (
+								<div className="my-2 text-sm text-center text-gray-500 dark:text-gray-400">
+									Multisig Request Hash:{" "}
+									<span className="underline">
+										{shortenAddress("0x" + multisigRequestHash)}
 									</span>
 								</div>
 							)}

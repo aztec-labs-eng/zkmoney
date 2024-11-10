@@ -205,6 +205,7 @@ contract MultisigModule {
         let this_keys = get_public_keys(sender);
         debug_log_format("this_keys npk_m hash {}", [this_keys.npk_m.hash()]);
 
+        // here 1
         let multisig_note = storage.multisig_notes.at(sender).get_note().note;
 
         let witness: [Field; MAX_WITNESS_LEN] = get_auth_witness(outer_hash);
@@ -222,7 +223,12 @@ contract MultisigModule {
                     // on-chain
                     let owner_address = AztecAddress::from_field(witness[base_index + 1]);
                     debug_log_format("owner_address {}", [owner_address.to_field()]);
+                    // 2
                     let owner = storage.owners.at(sender).at(owner_address).get_note().note;
+                    // let owner_note_emission = storage.owners.at(sender).at(owner_address).get_note();
+                    // owner_note_emission.emit(encode_and_encrypt_note(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, sender));
+                    // let owner = owner_note_emission.note;
+
                     debug_log_format("owner_id {}", [owner.owner_id as Field]);
                     debug_log_format("owner_weight {}", [owner.weight as Field]);
                     assert((owner.owner_id > 0) & (owner.owner_id <= multisig_note.signer_count), "not owner");

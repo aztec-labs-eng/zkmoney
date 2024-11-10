@@ -5,6 +5,7 @@ import {
 	createPXEClient,
 	AccountWalletWithSecretKey,
 	TxStatus,
+	ContractFunctionInteraction,
 } from "@aztec/aztec.js";
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing";
 import { CounterContract } from "@aztec/noir-contracts.js";

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AccountTokenService } from "src/backend/services";
 import { Asset } from "./AssetDetails";
 import { daiLogo, ethLogo, usdcLogo } from "src/assets";
-import { Loader2 } from "lucide-react";
+import { GlassWater, Loader, Loader2, RefreshCcw } from "lucide-react";
 
 type BalanceProps = {
 	accountTokenService: AccountTokenService;
@@ -66,7 +66,7 @@ export function Balance({
 		}
 
 		const balances = await accountTokenService.getBalances();
-		console.log("balances: ", balances);
+		console.log("balances by accountTokenService.getBalances: ", balances);
 
 		const _assets: Asset[] = [];
 		for (const token of tokens) {
@@ -125,23 +125,73 @@ export function Balance({
 		await getAssets();
 	};
 
+	const getFaucet = async () => {
+		const tokens = accountTokenService.accountStorage.getTokens();
+		if (tokens.length == 0) return;
+		setIsFaucetLoading(true);
+
+		const amounts = ["3", "1000", "2000"];
+		for (let i = 0; i < tokens.length; i++) {
+			await accountTokenService.getFaucet(tokens[i], amounts[i]);
+		}
+		setIsFaucetLoading(false);
+		await getAssets();
+	};
+
 	return (
 		<>
 			<div>
 				<div className="mb-4">
 					{balanceValue && (
-						<>
-							<h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
-								Balance ${balanceValue.totalCryptoUSD.toFixed(2)}
-							</h2>
-							<p className="text-sm text-gray-600 dark:text-gray-400">
-								Public: ${balanceValue.totalPublicUSD.toFixed(2)} | Private: $
-								{balanceValue.totalPrivateUSD.toFixed(2)}
-							</p>
-						</>
+						<div className="flex items-center justify-between">
+							<div>
+								<h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
+									Balance ${balanceValue.totalCryptoUSD.toFixed(2)}
+								</h2>
+								<p className="text-sm text-gray-600 dark:text-gray-400">
+									Public: ${balanceValue.totalPublicUSD.toFixed(2)} | Private: $
+									{balanceValue.totalPrivateUSD.toFixed(2)}
+								</p>
+							</div>
+							<div className="flex items-center gap-2 ">
+								<div className="group relative">
+									<button
+										onClick={() => getAssets()}
+										className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap"
+									>
+										{assetsLoading ? (
+											<Loader2 className="w-4 h-4 animate-spin" />
+										) : (
+											<RefreshCcw
+												className="w-4 h-4"
+												onClick={async () => await getAssets()}
+											/>
+										)}
+									</button>
+									<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+										Refresh
+									</span>
+								</div>
+
+								<div className="group relative">
+									<button
+										onClick={() => getFaucet()}
+										className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap"
+									>
+										{isFaucetLoading ? (
+											<Loader2 className="w-4 h-4 animate-spin" />
+										) : (
+											<GlassWater className="w-4 h-4" />
+										)}
+									</button>
+									<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+										Get Faucet
+									</span>
+								</div>
+							</div>
+						</div>
 					)}
 				</div>
-
 				<div className="overflow-x-auto">
 					<table className="w-full min-w-[450px]">
 						<thead>

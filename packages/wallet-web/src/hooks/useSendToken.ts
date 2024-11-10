@@ -9,6 +9,8 @@ export const useSendToken = () => {
 	const [error, setError] = useState<string | undefined>();
 	console.log("error: ", error);
 
+	// instantiates multisigService here...? or take it from useAccount?
+
 	const validateAddress = (address: string): boolean => {
 		try {
 			AztecAddress.fromString(address);

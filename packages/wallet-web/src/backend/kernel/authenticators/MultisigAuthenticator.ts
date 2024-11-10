@@ -83,42 +83,48 @@ export class MultisigAuthenticator
 		return [this.moduleAddress, paddedArgs];
 	}
 
+	// async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
+	// 	console.log("createAuthWit...");
+	// 	console.log("messageHash: ", messageHash.toString());
+
+	// 	if (!this.accountAddress) {
+	// 		throw new Error("Kernel account address not set");
+	// 	}
+
+	// 	let ownersApproved: Fr[] = [];
+
+	// 	console.log("this.moduleAddress: ", this.moduleAddress.toString());
+
+	// 	for (let i = 0; i < this.owners.length; i++) {
+	// 		ownersApproved.push(new Fr(0));
+	// 		// ownersApproved.push(this.owners[i].wallet.getAddress().toField());
+	// 		ownersApproved.push(
+	// 			AztecAddress.fromString(this.owners[i].address).toField()
+	// 		);
+	// 	}
+
+	// 	console.log("ownersApproved", ownersApproved);
+
+	// 	// const signerLen = new Fr(ownersApproved.length / 2);
+	// 	// console.log("signerLen", signerLen.toString());
+
+	// 	// TODO: can fetch this from MultisigStorage
+	// 	const signerLen = new Fr(3);
+
+	// 	const witness = padWitness([
+	// 		this.moduleAddress,
+	// 		signerLen,
+	// 		...ownersApproved,
+	// 	]);
+	// 	// console.log("witness: ", witness);
+	// 	// return Promise.resolve(new AuthWitness(messageHash, witness));
+	// 	return new AuthWitness(messageHash, witness);
+	// }
+
 	async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
 		console.log("createAuthWit...");
 		console.log("messageHash: ", messageHash.toString());
-
-		if (!this.accountAddress) {
-			throw new Error("Kernel account address not set");
-		}
-
-		let ownersApproved: Fr[] = [];
-
-		console.log("this.moduleAddress: ", this.moduleAddress.toString());
-
-		for (let i = 0; i < this.owners.length; i++) {
-			ownersApproved.push(new Fr(0));
-			// ownersApproved.push(this.owners[i].wallet.getAddress().toField());
-			ownersApproved.push(
-				AztecAddress.fromString(this.owners[i].address).toField()
-			);
-		}
-
-		console.log("ownersApproved", ownersApproved);
-
-		// const signerLen = new Fr(ownersApproved.length / 2);
-		// console.log("signerLen", signerLen.toString());
-
-		// TODO: can fetch this from MultisigStorage
-		const signerLen = new Fr(3);
-
-		const witness = padWitness([
-			this.moduleAddress,
-			signerLen,
-			...ownersApproved,
-		]);
-		// console.log("witness: ", witness);
-		// return Promise.resolve(new AuthWitness(messageHash, witness));
-		return new AuthWitness(messageHash, witness);
+		return new AuthWitness(messageHash, [Fr.random(), Fr.random()]);
 	}
 
 	// async approveHashesReturnAuthWitness(
@@ -149,6 +155,29 @@ export class MultisigAuthenticator
 	// 	return new AuthWitness(messageHash, witness);
 	// }
 
+	async approveHashesReturnAuthWitness(
+		owners: AztecAddress[],
+		messageHash: Fr
+	): Promise<AuthWitness> {
+		if (!this.accountAddress) {
+			throw new Error("Kernel account address not set");
+		}
+
+		let ownersApproved: Fr[] = [];
+		for (const owner of owners) {
+			ownersApproved.push(new Fr(0));
+			ownersApproved.push(owner.toField());
+		}
+
+		const witness = padWitness([
+			this.moduleAddress,
+			new Fr(owners.length),
+			...ownersApproved,
+		]);
+
+		return new AuthWitness(messageHash, witness);
+	}
+
 	// async approveHash(owner: AccountWallet, messageHash: Fr) {
 	// 	if (!this.accountAddress) {
 	// 		throw new Error("Kernel account address not set");
@@ -167,6 +196,7 @@ export class MultisigAuthenticator
 	// }
 
 	async sendMultisigTx(txRequest: TxExecutionRequest) {
+		console.log("sendMultisigTx...");
 		if (!this.accountAddress) {
 			throw new Error("Kernel account address not set");
 		}

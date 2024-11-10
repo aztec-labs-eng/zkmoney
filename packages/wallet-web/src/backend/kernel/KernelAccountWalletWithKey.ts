@@ -3,6 +3,7 @@ import { type Fr } from "@aztec/circuits.js";
 import { KernelAccountInterface } from "./KernelAccountInterface.js";
 import { AccountWallet } from "@aztec/aztec.js";
 import { Salt } from "@aztec/aztec.js/account";
+import { KernelAuthWitnessProviderInterface } from "./KernelAccountContract.js";
 
 /**
  * Extends {@link AccountWallet} with the encryption private key. Not required for
@@ -11,6 +12,7 @@ import { Salt } from "@aztec/aztec.js/account";
  */
 export class KernelAccountWalletWithKey extends AccountWallet {
 	private signingType: number;
+	private authenticator: KernelAuthWitnessProviderInterface;
 
 	constructor(
 		pxe: PXE,
@@ -21,6 +23,7 @@ export class KernelAccountWalletWithKey extends AccountWallet {
 	) {
 		super(pxe, account);
 		this.signingType = account.getSigningType();
+		this.authenticator = account.getAuthenticator();
 	}
 
 	/** Returns the encryption private key associated with this account. */
@@ -30,6 +33,10 @@ export class KernelAccountWalletWithKey extends AccountWallet {
 
 	public getSigningType() {
 		return this.signingType;
+	}
+
+	public getAuthenticator() {
+		return this.authenticator;
 	}
 
 	// TODO: implement

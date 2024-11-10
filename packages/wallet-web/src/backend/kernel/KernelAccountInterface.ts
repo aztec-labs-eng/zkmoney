@@ -75,4 +75,8 @@ export class KernelAccountInterface implements AccountInterface {
 	getSigningType() {
 		return this.authWitnessProvider.getSigningType();
 	}
+
+	getAuthenticator() {
+		return this.authWitnessProvider;
+	}
 }

@@ -323,12 +323,12 @@ export class AccountTokenService {
 				address: AztecAddress.ZERO.toString(),
 			});
 
-			await this.faucet(address.toString(), asset.amount);
+			await this.getFaucet(address.toString(), asset.amount);
 			this.addToken(address.toString());
 		}
 	}
 
-	async faucet(address: string, amount: string) {
+	async getFaucet(address: string, amount: string) {
 		const testAcc = (await getTestAccounts())[0];
 		await this.tokenService.mintTokenPublic(testAcc, address, amount);
 		await this.tokenService.sendPublicToken(testAcc, address, amount);

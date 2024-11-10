@@ -1,16 +1,29 @@
-import { pxe } from "src/utils/constants";
-import { AccountStorage, MultisigModuleContract } from "..";
+import {
+	AccountStorage,
+	KernelAccountWalletWithKey,
+	MultisigModuleContract,
+} from "..";
 import {
 	MultisigAuthenticator,
 	MultisigOwner,
 } from "../kernel/authenticators/MultisigAuthenticator";
 import { AztecAddress, CompleteAddress } from "@aztec/circuits.js";
 import { Fr } from "@aztec/circuits.js";
+import { FunctionCall, TxExecutionRequest } from "@aztec/circuit-types";
+import { serdeSync } from "../rpc/serde";
+import { getMultisigModule } from "src/utils/multisigModule";
+import { SentTx } from "@aztec/aztec.js";
 
-type QueuedRequest = {
+export type QueuedRequest = {
 	messageHash: Fr;
+	txExecutionRequest: TxExecutionRequest;
 	approvalCount: number;
 	approvedBy: AztecAddress[];
+};
+
+export type QueuedRequestWithMultisigAddress = QueuedRequest & {
+	multisigAddress: string;
+	threshold: number;
 };
 
 type MultiSig = {
@@ -66,15 +79,27 @@ export class MultiSigStorage {
 	 */
 	public addRequest(
 		multisigAddress: AztecAddress,
-		request: QueuedRequest
+		messageHash: Fr,
+		// functionCall: FunctionCall
+		txExecutionRequest: TxExecutionRequest
 	): void {
 		const addressStr = multisigAddress.toString(); // Convert to string
 		const multisig = this.multisigMap.get(addressStr);
 		if (!multisig) {
 			throw new Error("Multisig account not registered.");
 		}
-		// Initialize approvedBy as an empty array
-		request.approvedBy = [];
+
+		// const a = functionCall.toString();
+
+		// Initialize QueuedRequest
+		const request: QueuedRequest = {
+			messageHash,
+			// functionCall,
+			txExecutionRequest,
+			approvalCount: 0,
+			approvedBy: [],
+		};
+
 		multisig.requests.push(request);
 		this.multisigMap.set(addressStr, multisig);
 		this.saveMultisigMap();
@@ -178,6 +203,42 @@ export class MultiSigStorage {
 		);
 	}
 
+	// Inside the MultiSigStorage class
+
+	public getPendingRequestsByOwner(
+		ownerAddress: AztecAddress
+	): QueuedRequestWithMultisigAddress[] {
+		const pendingRequests: QueuedRequestWithMultisigAddress[] = [];
+
+		for (const [multisigAddress, multisig] of this.multisigMap.entries()) {
+			// Check if the ownerAddress is part of the multisig owners
+			const isOwner = multisig.owners.some((owner) =>
+				AztecAddress.fromString(owner.address).equals(ownerAddress)
+			);
+
+			if (!isOwner) {
+				continue;
+			}
+
+			// Filter pending requests that the owner has not approved
+			const ownerPending = multisig.requests.filter(
+				(request) =>
+					request.approvalCount < multisig.threshold &&
+					!request.approvedBy.some((addr) => addr.equals(ownerAddress))
+			);
+
+			// Map each pending request to include the multisig address
+			const ownerPendingWithAddress = ownerPending.map((request) => ({
+				...request,
+				multisigAddress,
+				threshold: multisig.threshold,
+			}));
+
+			pendingRequests.push(...ownerPendingWithAddress);
+		}
+
+		return pendingRequests;
+	}
 	/**
 	 * Gets all requests for the specified multisig account.
 	 * @param multisigAddress - The address of the multisig account.
@@ -191,6 +252,21 @@ export class MultiSigStorage {
 			throw new Error("Multisig account not registered.");
 		}
 		return multisig.requests;
+	}
+
+	public getPendingRequests(
+		multisigAddress: AztecAddress
+	): QueuedRequestWithMultisigAddress[] {
+		const addressStr = multisigAddress.toString(); // Convert to string
+		const multisig = this.multisigMap.get(addressStr);
+		if (!multisig) {
+			throw new Error("Multisig account not registered.");
+		}
+		return multisig.requests.map((request) => ({
+			...request,
+			multisigAddress: multisigAddress.toString(),
+			threshold: multisig.threshold,
+		}));
 	}
 
 	public getOwners(multisigAddress: AztecAddress): MultisigOwner[] {
@@ -221,9 +297,14 @@ export class MultiSigStorage {
 				address, // Already a string
 				{
 					...multisig,
-					requests: multisig.requests.map((request) => ({
+					requests: multisig.requests.map((request: QueuedRequest) => ({
 						...request,
 						messageHash: request.messageHash.toString(),
+						// functionCall: serdeSync.FunctionCall.serialize(
+						// 	request.functionCall
+						// ),
+						txExecutionRequest: request.txExecutionRequest.toString(),
+						approvedBy: request.approvedBy.map((addr) => addr.toString()),
 					})),
 				},
 			]
@@ -247,8 +328,18 @@ export class MultiSigStorage {
 						owners: MultisigOwner[];
 						requests: {
 							messageHash: string;
+							// functionCall: {
+							// 	selector: string;
+							// 	name: string;
+							// 	type: string;
+							// 	isStatic: boolean;
+							// 	to: string;
+							// 	args: string[];
+							// 	returnTypes: string[];
+							// };
+							txExecutionRequest: string;
 							approvalCount: number;
-							approvedBy: AztecAddress[];
+							approvedBy: string[];
 						}[];
 					}
 				][] = JSON.parse(data);
@@ -259,8 +350,16 @@ export class MultiSigStorage {
 							...multisig,
 							requests: multisig.requests.map((request) => ({
 								messageHash: Fr.fromString(request.messageHash),
+								// functionCall: serdeSync.FunctionCall.deserialize(
+								// 	request.functionCall
+								// ),
+								txExecutionRequest: TxExecutionRequest.fromString(
+									request.txExecutionRequest
+								),
 								approvalCount: request.approvalCount,
-								approvedBy: request.approvedBy || [],
+								approvedBy: request.approvedBy.map((addr) =>
+									AztecAddress.fromString(addr)
+								),
 							})),
 						},
 					])
@@ -343,5 +442,65 @@ export class MultiSigService {
 
 	public getMultisigStorage(): MultiSigStorage {
 		return this.multisigStorage;
+	}
+
+	public async approveHash(
+		wallet: KernelAccountWalletWithKey,
+		multisigAddress: AztecAddress,
+		messageHash: Fr
+	) {
+		const multisigModule = await getMultisigModule();
+		const approveTx = await multisigModule
+			.withWallet(wallet)
+			.methods.approve_hash(multisigAddress, messageHash)
+			.send()
+			.wait();
+		console.log("approveTx: ", approveTx);
+
+		this.getMultisigStorage().approveRequest(
+			multisigAddress,
+			messageHash,
+			wallet.getAddress()
+		);
+	}
+
+	public async sendMultisigTx(
+		wallet: KernelAccountWalletWithKey,
+		requestHash: Fr,
+		txExecutionRequest: TxExecutionRequest,
+		owners: AztecAddress[]
+	) {
+		console.log("sending multisig tx...");
+		console.log("requestHash: ", requestHash.toString());
+		console.log("owners: ", owners);
+
+		console.log("txRequest: ", txExecutionRequest);
+
+		// txExecutionRequest.authWitnesses[0] = await wallet
+		// 	.getAuthenticator()
+		// 	.approveHashesReturnAuthWitness(owners, requestHash);
+
+		const multisigAuthenticator = await this.getMultisigAuthenticator();
+		if (!multisigAuthenticator) {
+			throw new Error("Multisig authenticator not found.");
+		}
+
+		multisigAuthenticator.initialize(wallet.getAddress());
+		txExecutionRequest.authWitnesses[0] =
+			await multisigAuthenticator.approveHashesReturnAuthWitness(
+				owners,
+				requestHash
+			);
+
+		const simulatedTx = await wallet.simulateTx(txExecutionRequest, true);
+		console.log("simulation done: ");
+		const provenTx = await wallet.proveTx(
+			txExecutionRequest,
+			simulatedTx.privateExecutionResult
+		);
+		console.log("proving done: ");
+		const sentTx = new SentTx(wallet, wallet.sendTx(provenTx.toTx()));
+		console.log("sending done: ");
+		return await sentTx.wait();
 	}
 }

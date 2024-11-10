@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Fr } from "@aztec/aztec.js";
+import { AztecAddress, CompleteAddress, Fr } from "@aztec/aztec.js";
 import { useWeb3Auth } from "@web3auth/modal-react-hooks";
 import {
 	AccountStorage,
@@ -228,6 +228,8 @@ export const useAccount = () => {
 			0
 		);
 
+		multisigAuthenticator.initialize(kernelAccount.getAddress());
+
 		console.log(
 			"kernelAccount in createMultisigAccount: ",
 			kernelAccount?.getAddress().toString()
@@ -266,12 +268,15 @@ export const useAccount = () => {
 	};
 
 	const getWeb3AuthSecretKey = async (index: number) => {
+		console.log("getWeb3AuthSecretKey...");
 		if (!web3Auth.web3Auth) throw new Error("Web3Auth not initialized");
 
 		let _provider = web3Auth.provider;
 		if (!_provider) {
 			_provider = await web3Auth.connect();
 		}
+
+		console.log("provider in getWeb3AuthSecretKey: ", _provider);
 
 		if (!_provider) throw new Error("Provider not found");
 
@@ -354,6 +359,12 @@ export const useAccount = () => {
 			if (web3Auth.provider && web3Auth.isConnected) {
 				const masterSecretKey = await getWeb3AuthSecretKey(currentIndex);
 				setMasterSecretKey(masterSecretKey);
+			} else {
+				// TODO: invoke modal to say "web3auth disconnected. recconenct again"
+				// await web3Auth.connect();
+				// await web3Auth.authenticateUser();
+				await web3Auth.web3Auth?.connect();
+				console.error("provider not found in recoverSecretKey");
 			}
 		} else if (account.encKeyConfig.type === ENC_KEY_TYPE.MANUAL) {
 			setMasterSecretKey(Fr.fromString(account.encKeyConfig.manualKey));
@@ -371,6 +382,10 @@ export const useAccount = () => {
 		} else if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.MULTISIG) {
 			if (!multisigService) return;
 			authenticator = await multisigService.getMultisigAuthenticator();
+			if (!authenticator) return;
+			authenticator.initialize(
+				CompleteAddress.fromString(currentAccount.address).address
+			);
 		}
 
 		if (!authenticator) throw new Error("Invalid account type");
@@ -392,6 +407,7 @@ export const useAccount = () => {
 		tokenService,
 		accountStorage,
 		accountTokenService,
+		multisigService,
 		createAccount,
 		createMultisigAccount,
 		removeAccount,

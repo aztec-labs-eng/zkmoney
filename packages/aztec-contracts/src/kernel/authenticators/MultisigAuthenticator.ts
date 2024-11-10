@@ -163,26 +163,26 @@ export class MultisigAuthenticator
 	}
 
 	async sendMultisigTx(txRequest: TxExecutionRequest) {
-		// if (!this.accountAddress) {
-		// 	throw new Error("Kernel account address not set");
-		// }
-		// const kernelAccount = await getKernelWallet(
-		// 	this.pxe,
-		// 	this.accountAddress,
-		// 	this
-		// );
-		// const simulatedTx = await kernelAccount.simulateTx(txRequest, true);
-		// console.log("simulation done: ");
-		// const provenTx = await kernelAccount.proveTx(
-		// 	txRequest,
-		// 	simulatedTx.privateExecutionResult
-		// );
-		// console.log("proving done: ");
-		// const sentTx = new SentTx(
-		// 	kernelAccount,
-		// 	kernelAccount.sendTx(provenTx.toTx())
-		// );
-		// console.log("sending done: ");
-		// return await sentTx.wait();
+		if (!this.accountAddress) {
+			throw new Error("Kernel account address not set");
+		}
+		const kernelAccount = await getKernelWallet(
+			this.pxe,
+			this.accountAddress,
+			this
+		);
+		const simulatedTx = await kernelAccount.simulateTx(txRequest, true);
+		console.log("simulation done: ");
+		const provenTx = await kernelAccount.proveTx(
+			txRequest,
+			simulatedTx.privateExecutionResult
+		);
+		console.log("proving done: ");
+		const sentTx = new SentTx(
+			kernelAccount,
+			kernelAccount.sendTx(provenTx.toTx())
+		);
+		console.log("sending done: ");
+		return await sentTx.wait();
 	}
 }
