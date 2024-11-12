@@ -9,7 +9,6 @@ import { useAccount, useTheme } from "src/hooks";
 import { Balance } from "src/components/Balances";
 import { SideMenuBar } from "src/components/SideMenuBar";
 import { aztecLogoDark, aztecLogoLight, obsidionLogoDark3 } from "src/assets";
-import { MultisigRequests } from "src/components/MultisigTxQueue";
 
 export function Home() {
 	const accountHook = useAccount();
@@ -103,16 +102,6 @@ export function Home() {
 								>
 									Transactions
 								</button>
-								<button
-									onClick={() => setActiveTab("multisig")}
-									className={`px-4 py-2 text-lg font-medium ${
-										activeTab === "multisig"
-											? "text-purple-600 dark:text-blue-400 border-b-2 border-purple-600 dark:border-blue-400"
-											: "text-gray-600 dark:text-gray-300 hover:text-gray-800 dark:hover:text-gray-100"
-									}`}
-								>
-									Multisig Txs
-								</button>
 							</div>
 
 							<div className="p-6">
@@ -126,9 +115,6 @@ export function Home() {
 								)}
 
 								{activeTab === "transactions" && <Transactions />}
-								{activeTab === "multisig" && (
-									<MultisigRequests accountHook={accountHook} />
-								)}
 							</div>
 						</div>
 						<div className="flex justify-center items-center mt-10 pb-10">

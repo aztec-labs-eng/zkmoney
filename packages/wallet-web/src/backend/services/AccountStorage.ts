@@ -20,11 +20,6 @@ type WebAuthnData = {
 	pubkey: string;
 };
 
-type MultisigData = {
-	threshold: number;
-	owners: string[];
-};
-
 // implement expirary: https://chatgpt.com/share/6728a439-57d4-8013-b7ea-5694318b16af
 type EncKeyConfig = {
 	type: ENC_KEY_TYPE;

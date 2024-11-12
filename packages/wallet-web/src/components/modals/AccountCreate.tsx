@@ -15,10 +15,7 @@ export const ACCOUNT_NAMES = [
 	"Mallory",
 ];
 
-const ACCOUNT_TYPES = [
-	{ id: SIGN_KEY_TYPE.WEB_AUTHN, name: "Touch ID" },
-	{ id: SIGN_KEY_TYPE.MULTISIG, name: "Multi Signature" },
-];
+const ACCOUNT_TYPES = [{ id: SIGN_KEY_TYPE.WEB_AUTHN, name: "Touch ID" }];
 const SECRET_KEY_TYPES = ["Web3Auth", "Random", "Import"];
 
 export function AccountCreate({
@@ -32,19 +29,12 @@ export function AccountCreate({
 		label: string,
 		secretKeyType: string,
 		accountType: number,
-		manualSecretKey?: string,
-		owners?: { address: string; weight: number }[],
-		threshold?: number
+		manualSecretKey?: string
 	) => Promise<void>;
 }) {
 	const [selectedAccountType, setSelectedAccountType] = useState<number | null>(
 		0
 	);
-	// const [addresses, setAddresses] = useState<string[]>([""]);
-	const [owners, setOwners] = useState<{ address: string; weight: number }[]>([
-		{ address: "", weight: 1 },
-	]);
-	const [threshold, setThreshold] = useState<number>(1);
 
 	const [step, setStep] = useState(1);
 	const [label, setLabel] = useState(ACCOUNT_NAMES[0]);
@@ -101,37 +91,6 @@ export function AccountCreate({
 			return;
 		}
 
-		if (selectedAccountType === SIGN_KEY_TYPE.MULTISIG) {
-			if (owners.some((owner) => !owner.address)) {
-				setError("All owner addresses must be provided.");
-				setIsLoading(false);
-				return;
-			}
-
-			const totalWeight = owners.reduce((sum, owner) => sum + owner.weight, 0);
-			if (threshold > totalWeight) {
-				setError(
-					"Threshold cannot be greater than the total weight of all owners."
-				);
-				setIsLoading(false);
-				return;
-			}
-
-			if (threshold > owners.length) {
-				setError(
-					"Threshold cannot be greater than the total number of owners."
-				);
-				setIsLoading(false);
-				return;
-			}
-
-			if (threshold === 0) {
-				setError("Threshold cannot be 0.");
-				setIsLoading(false);
-				return;
-			}
-		}
-
 		if (secretKeyType === "Import" && !manualSecretKey) {
 			setError("Manual secret key must be provided when 'Import' is selected.");
 			setIsLoading(false);
@@ -144,9 +103,7 @@ export function AccountCreate({
 				label,
 				secretKeyType,
 				selectedAccountType,
-				manualSecretKey,
-				owners,
-				threshold
+				manualSecretKey
 			);
 			setAccountCreated(true);
 		} catch (err) {
@@ -158,34 +115,11 @@ export function AccountCreate({
 		}
 	};
 
-	const addOwner = () => {
-		setOwners([...owners, { address: "", weight: 1 }]);
-	};
-
-	const removeOwner = (index: number) => {
-		const newOwners = owners.filter((_, i) => i !== index);
-		setOwners(newOwners);
-	};
-
-	const updateOwner = (
-		index: number,
-		field: "address" | "weight",
-		value: string | number
-	) => {
-		const newOwners = [...owners];
-		if (field === "address") {
-			newOwners[index].address = value as string;
-		} else if (field === "weight") {
-			newOwners[index].weight = value as number;
-		}
-		setOwners(newOwners);
-	};
-
 	if (!opened) return null;
 
 	return (
 		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-			<div className="w-full max-w-[600px] min-h-[300px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800">
+			<div className="w-full max-w-[600px] min-h-[250px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800">
 				<div className="mb-4 flex items-center justify-between">
 					<h2 className="text-xl font-bold text-gray-900 dark:text-white">
 						{accountCreated ? "Account Created" : "Create Account"}
@@ -221,8 +155,8 @@ export function AccountCreate({
 				) : (
 					<>
 						{step === 1 ? (
-							<>
-								<div className="space-y-4">
+							<div className="flex flex-col justify-between">
+								<div>
 									<p className="mb-2 text-gray-700 dark:text-gray-300">
 										Select an account type:
 									</p>
@@ -247,6 +181,7 @@ export function AccountCreate({
 										</label>
 									))}
 								</div>
+
 								<div className="mt-6">
 									<button
 										onClick={handleNext}
@@ -256,7 +191,7 @@ export function AccountCreate({
 										Next
 									</button>
 								</div>
-							</>
+							</div>
 						) : (
 							<>
 								<div className="space-y-4">
@@ -365,95 +300,6 @@ export function AccountCreate({
 											}
 										</p>
 									</div>
-									{selectedAccountType === SIGN_KEY_TYPE.MULTISIG && (
-										<div className="space-y-2">
-											<div className="flex items-center space-x-2">
-												<p className="text-sm font-medium text-gray-700 dark:text-gray-300">
-													Multisig Owner Addresses and Weights
-												</p>
-												<div className="relative group">
-													<svg
-														xmlns="http://www.w3.org/2000/svg"
-														className="h-4 w-4 text-gray-400"
-														fill="none"
-														viewBox="0 0 24 24"
-														stroke="currentColor"
-													>
-														<path
-															strokeLinecap="round"
-															strokeLinejoin="round"
-															strokeWidth={2}
-															d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-														/>
-													</svg>
-													<div className="absolute bottom-full left-1/2 transform -translate-x-1/2 bg-black text-white text-xs rounded py-1 px-2 hidden group-hover:block whitespace-nowrap">
-														Weighst refer to signing shares allocated for each
-														signer.
-													</div>
-												</div>
-											</div>
-											{owners.map((owner, index) => (
-												<div
-													key={index}
-													className="flex items-center space-x-2"
-												>
-													<input
-														type="text"
-														value={owner.address}
-														onChange={(e) =>
-															updateOwner(index, "address", e.target.value)
-														}
-														placeholder={`Owner ${index + 1} address`}
-														className="flex-grow rounded-md border-2 border-gray-300 p-2 text-sm focus:border-blue-300 focus:outline-none focus:ring focus:ring-blue-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-													/>
-													<input
-														type="number"
-														value={owner.weight}
-														onChange={(e) =>
-															updateOwner(
-																index,
-																"weight",
-																parseInt(e.target.value)
-															)
-														}
-														className="w-16 rounded-md border-2 border-gray-300 p-2 text-sm focus:border-blue-300 focus:outline-none focus:ring focus:ring-blue-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-													/>
-													{index >= 1 && (
-														<button
-															onClick={() => removeOwner(index)}
-															className="text-gray-300 hover:text-gray-500 focus:outline-none"
-														>
-															<Trash className="h-5 w-5" />
-														</button>
-													)}
-												</div>
-											))}
-											<button
-												onClick={addOwner}
-												className="flex items-center text-gray-500 space-x-1 rounded-md px-3 py-1 hover:bg-gray-100 focus:outline-none"
-											>
-												<PlusCircle className="h-4 w-4" />
-												<span>Add owner</span>
-											</button>
-											<div className="mt-4">
-												<label
-													htmlFor="threshold"
-													className="block text-sm font-medium text-gray-700 dark:text-gray-300"
-												>
-													Threshold
-												</label>
-												<input
-													type="number"
-													id="threshold"
-													value={threshold}
-													onChange={(e) =>
-														setThreshold(parseInt(e.target.value))
-													}
-													className="mt-1 block w-full rounded-md border-2 border-gray-300 p-2 text-sm focus:border-blue-300 focus:outline-none focus:ring focus:ring-blue-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-												/>
-											</div>
-										</div>
-									)}
 								</div>
 								{error && (
 									<div className="my-4 rounded-md bg-red-50 p-4 dark:bg-red-900">

@@ -83,39 +83,13 @@ export function Account({
 		name: string,
 		secretKeyType: string,
 		signingKeyType: number,
-		manualSecretKey?: string,
-		owners?: { address: string; weight: number }[],
-		threshold?: number
+		manualSecretKey?: string
 	) => {
 		console.log("handleAccountCreate...");
 		console.log("secretKeyType: ", secretKeyType);
 		console.log("signingKeyType: ", signingKeyType);
 
-		if (
-			signingKeyType === SIGN_KEY_TYPE.MULTISIG &&
-			secretKeyType === "Import"
-		) {
-			if (!owners || owners.length === 0 || !threshold) {
-				console.warn(
-					"At least one address and threshold is required for multisig accounts."
-				);
-				return;
-			}
-			await accountHook.createMultisigAccount(name, owners, threshold);
-		} else if (signingKeyType === SIGN_KEY_TYPE.MULTISIG) {
-			if (!owners || owners.length === 0 || !threshold) {
-				console.warn(
-					"At least one address, threshold and manual secret key is required for multisig accounts."
-				);
-				return;
-			}
-			await accountHook.createMultisigAccount(
-				name,
-				owners,
-				threshold,
-				manualSecretKey
-			);
-		} else if (secretKeyType === "Import") {
+		if (secretKeyType === "Import" || secretKeyType === "Random") {
 			if (!manualSecretKey) {
 				console.warn("Manual secret key is required for import.");
 				return;

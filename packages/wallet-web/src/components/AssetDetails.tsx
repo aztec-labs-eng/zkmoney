@@ -15,7 +15,6 @@ import { img } from "../assets";
 import { shortenAddress } from "src/utils";
 import { useSendToken } from "src/hooks/useSendToken";
 import { useAccount } from "src/hooks/useAccount";
-import { useSendTokenMultisig } from "src/hooks/useSendTokenMultisig";
 
 export type Asset = {
 	name: string;
@@ -61,25 +60,16 @@ export function AssetDetails({
 	action: string | undefined;
 	onClose: () => void;
 }) {
-	// const {
-	// 	sendTxHash,
-	// 	isLoading,
-	// 	error,
-	// 	setError,
-	// 	sendToken,
-	// 	shieldToken,
-	// 	unshieldToken,
-	// } = useSendToken();
 	const {
 		sendTxHash,
 		isLoading,
 		error,
-		multisigRequestHash,
 		setError,
 		sendToken,
 		shieldToken,
 		unshieldToken,
-	} = useSendTokenMultisig(accountHook.multisigService ?? undefined);
+	} = useSendToken();
+
 	const [asset, setAsset] = useState(initialAsset);
 	const [selectedMethod, setSelectedMethod] = useState(action ?? "");
 	const [sendType, setSendType] = useState<"public" | "private">("public");
@@ -450,14 +440,6 @@ export function AssetDetails({
 									Tx Hash:{" "}
 									<span className="underline">
 										{shortenAddress("0x" + sendTxHash)}
-									</span>
-								</div>
-							)}
-							{multisigRequestHash && (
-								<div className="my-2 text-sm text-center text-gray-500 dark:text-gray-400">
-									Multisig Request Hash:{" "}
-									<span className="underline">
-										{shortenAddress("0x" + multisigRequestHash)}
 									</span>
 								</div>
 							)}

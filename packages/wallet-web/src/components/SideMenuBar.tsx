@@ -11,7 +11,6 @@ import {
 	ChevronDown,
 	ChevronRight,
 	Coins,
-	Binoculars,
 	LayoutGrid,
 	Book,
 } from "lucide-react";

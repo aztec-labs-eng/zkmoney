@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AztecAddress, CompleteAddress, Fr } from "@aztec/aztec.js";
+import { Fr } from "@aztec/aztec.js";
 import { useWeb3Auth } from "@web3auth/modal-react-hooks";
 import {
 	AccountStorage,
@@ -14,11 +14,6 @@ import {
 	deriveMasterSecretKey,
 } from "src/backend";
 import { pxe, getWebAuthnModule } from "src/utils";
-import {
-	MultiSigService,
-	MultiSigStorage,
-} from "src/backend/services/MultiSigService";
-import { getMultisigModule } from "src/utils/multisigModule";
 
 export const useAccount = () => {
 	const web3Auth = useWeb3Auth();
@@ -34,8 +29,6 @@ export const useAccount = () => {
 	const [tokenService, setTokenService] = useState<TokenService | null>(null);
 	const [accountTokenService, setAccountTokenService] =
 		useState<AccountTokenService | null>(null);
-	const [multisigService, setMultisigService] =
-		useState<MultiSigService | null>(null);
 
 	// Create a single instance of AccountStorage using useRef
 	const accountStorageRef = useRef<AccountStorage>(new AccountStorage());
@@ -66,17 +59,6 @@ export const useAccount = () => {
 			}
 		};
 
-		const initializeMultisigService = async () => {
-			if (!accountStorage) return;
-			const multisigStorage = new MultiSigStorage();
-			const _multisigService = new MultiSigService(
-				multisigStorage,
-				await getMultisigModule(),
-				accountStorage
-			);
-			setMultisigService(_multisigService);
-		};
-
 		const initializeTokenService = () => {
 			if (!kernelAccount || tokenService) return;
 			const _tokenService = new TokenService(pxe, kernelAccount);
@@ -95,7 +77,6 @@ export const useAccount = () => {
 		initiWebAuthnService();
 		initializeTokenService();
 		initializeAccountTokenService();
-		initializeMultisigService();
 	}, [accountStorage, kernelAccount, tokenService, accountTokenService]);
 
 	useEffect(() => {
@@ -191,80 +172,6 @@ export const useAccount = () => {
 			setMasterSecretKey(masterSecretKey);
 			setAccount(kernelAccount);
 			accountStorage.setCurrentIndex(latestIndex);
-		}
-	};
-
-	const createMultisigAccount = async (
-		name: string,
-		owners: { address: string; weight: number }[],
-		threshold: number,
-		manualKey?: string
-	) => {
-		const latestIndex = accountStorage.getTotalAccountLen();
-		const masterSecretKey = manualKey
-			? Fr.fromString(manualKey)
-			: await getWeb3AuthSecretKey(latestIndex);
-
-		if (!multisigService) {
-			console.error("multisigService not found");
-			return;
-		}
-
-		const multisigAuthenticator =
-			await multisigService.createMultisigAuthenticator(
-				owners,
-				threshold,
-				masterSecretKey
-			);
-
-		if (!multisigAuthenticator) {
-			console.error("Failed to create multisig authenticator");
-			return;
-		}
-
-		const kernelAccount = await deployAndGetKernelAccountWallet(
-			pxe,
-			masterSecretKey,
-			multisigAuthenticator,
-			0
-		);
-
-		multisigAuthenticator.initialize(kernelAccount.getAddress());
-
-		console.log(
-			"kernelAccount in createMultisigAccount: ",
-			kernelAccount?.getAddress().toString()
-		);
-
-		if (kernelAccount) {
-			accountStorage.addAccount({
-				name: name,
-				address: kernelAccount.getCompleteAddress().toString(),
-				encKeyConfig: {
-					type: manualKey ? ENC_KEY_TYPE.MANUAL : ENC_KEY_TYPE.WEB3AUTH,
-					manualKey: manualKey || "",
-					web3authKey: manualKey ? "" : masterSecretKey.toString(),
-				},
-				signKeyConfig: {
-					type: SIGN_KEY_TYPE.MULTISIG,
-					webauthnData: {
-						userId: "",
-						credentialId: "",
-						pubkey: "",
-					},
-					ecdsaKey: "",
-					schnorrKey: "",
-				},
-				tokens: [],
-				transactions: [],
-			});
-
-			setMasterSecretKey(masterSecretKey);
-			setAccount(kernelAccount);
-			accountStorage.setCurrentIndex(latestIndex);
-			multisigService
-				.getMultisigStorage()
-				.registerMultisig(kernelAccount.getAddress(), threshold, owners);
 		}
 	};
 
@@ -388,12 +295,7 @@ export const useAccount = () => {
 			if (!webAuthnService) return;
 			authenticator = await webAuthnService.getWebAuthnAuthenticator();
 		} else if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.MULTISIG) {
-			if (!multisigService) return;
-			authenticator = await multisigService.getMultisigAuthenticator();
-			if (!authenticator) return;
-			authenticator.initialize(
-				CompleteAddress.fromString(currentAccount.address).address
-			);
+			// NOT SUPPORTED YET
 		}
 
 		if (!authenticator) throw new Error("Invalid account type");
@@ -415,10 +317,8 @@ export const useAccount = () => {
 		tokenService,
 		accountStorage,
 		accountTokenService,
-		multisigService,
 		web3AuthDown,
 		createAccount,
-		createMultisigAccount,
 		removeAccount,
 		switchAccount,
 		recoverSecretKey,
