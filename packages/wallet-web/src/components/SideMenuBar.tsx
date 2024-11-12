@@ -1,6 +1,20 @@
+"use client";
+
 import { useEffect, useState } from "react";
 import { Asset } from "./AssetDetails";
-import { Shield, Send, ShieldPlus, ArrowDown, Settings } from "lucide-react";
+import {
+	Shield,
+	Send,
+	ShieldPlus,
+	ArrowDown,
+	Settings,
+	ChevronDown,
+	ChevronRight,
+	Coins,
+	Binoculars,
+	LayoutGrid,
+	Book,
+} from "lucide-react";
 import { ArrowLeft } from "lucide-react";
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets";
 
@@ -18,6 +32,7 @@ export function SideMenuBar({
 	setSelectedAsset: (asset: Asset | undefined) => void;
 }) {
 	const [isMobile, setIsMobile] = useState(true);
+	const [isManageTokenOpen, setIsManageTokenOpen] = useState(false);
 
 	useEffect(() => {
 		const checkMobile = () => {
@@ -29,7 +44,7 @@ export function SideMenuBar({
 		checkMobile();
 		window.addEventListener("resize", checkMobile);
 		return () => window.removeEventListener("resize", checkMobile);
-	}, []);
+	}, [setIsSidebarOpen]);
 
 	const handleSidebarItemClick = (action: string) => {
 		setSelectedAsset(undefined);
@@ -37,6 +52,10 @@ export function SideMenuBar({
 		if (isMobile) {
 			setIsSidebarOpen(false);
 		}
+	};
+
+	const toggleManageToken = () => {
+		setIsManageTokenOpen(!isManageTokenOpen);
 	};
 
 	return (
@@ -73,12 +92,44 @@ export function SideMenuBar({
 					{/* Sidebar Navigation */}
 					<nav className="flex-1 p-4 space-y-2">
 						<button
-							onClick={() => handleSidebarItemClick("send")}
-							className="flex items-center w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+							onClick={toggleManageToken}
+							className="flex items-center justify-between w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
 						>
-							<Send className="w-5 h-5 mr-3" />
-							Send
+							<span className="flex items-center">
+								<Coins className="w-5 h-5 mr-3" />
+								Manage Token
+							</span>
+							{isManageTokenOpen ? (
+								<ChevronDown className="w-5 h-5" />
+							) : (
+								<ChevronRight className="w-5 h-5" />
+							)}
 						</button>
+						{isManageTokenOpen && (
+							<div className="ml-4 space-y-2">
+								<button
+									onClick={() => handleSidebarItemClick("send")}
+									className="flex items-center w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+								>
+									<Send className="w-5 h-5 mr-3" />
+									Send
+								</button>
+								<button
+									onClick={() => handleSidebarItemClick("shield")}
+									className="flex items-center w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+								>
+									<ShieldPlus className="w-5 h-5 mr-3" />
+									Shield
+								</button>
+								<button
+									onClick={() => handleSidebarItemClick("unshield")}
+									className="flex items-center w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+								>
+									<Shield className="w-5 h-5 mr-3" />
+									Unshield
+								</button>
+							</div>
+						)}
 						<button
 							onClick={() => handleSidebarItemClick("receive")}
 							className="flex items-center w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
@@ -87,19 +138,21 @@ export function SideMenuBar({
 							Receive
 						</button>
 						<button
-							onClick={() => handleSidebarItemClick("shield")}
+							onClick={() => handleSidebarItemClick("address-book")}
 							className="flex items-center w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
 						>
-							<ShieldPlus className="w-5 h-5 mr-3" />
-							Shield
+							<Book className="w-5 h-5 mr-3" />
+							Address Book
 						</button>
+
 						<button
-							onClick={() => handleSidebarItemClick("unshield")}
+							onClick={() => handleSidebarItemClick("apps")}
 							className="flex items-center w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
 						>
-							<Shield className="w-5 h-5 mr-3" />
-							Unshield
+							<LayoutGrid className="w-5 h-5 mr-3" />
+							Apps
 						</button>
+
 						<button
 							onClick={() => handleSidebarItemClick("settings")}
 							className="flex items-center w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"

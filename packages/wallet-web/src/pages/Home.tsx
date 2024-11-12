@@ -111,7 +111,7 @@ export function Home() {
 											: "text-gray-600 dark:text-gray-300 hover:text-gray-800 dark:hover:text-gray-100"
 									}`}
 								>
-									Multisig
+									Multisig Txs
 								</button>
 							</div>
 

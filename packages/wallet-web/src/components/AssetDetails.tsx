@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import {
-	ArrowDown,
 	ArrowDownIcon,
 	ArrowUpIcon,
 	CopyIcon,
@@ -10,10 +9,10 @@ import {
 	Shield,
 	XIcon,
 	Send,
+	CopyCheckIcon,
 } from "lucide-react";
 import { img } from "../assets";
 import { shortenAddress } from "src/utils";
-import { KernelAccountWalletWithKey } from "src/backend";
 import { useSendToken } from "src/hooks/useSendToken";
 import { useAccount } from "src/hooks/useAccount";
 import { useSendTokenMultisig } from "src/hooks/useSendTokenMultisig";
@@ -38,11 +37,6 @@ const tabs = [
 		icon: Send,
 	},
 	{
-		id: "receive",
-		label: "Receive",
-		icon: ArrowDown,
-	},
-	{
 		id: "shield",
 		label: "Shield",
 		icon: ShieldPlus,
@@ -55,15 +49,12 @@ const tabs = [
 ];
 
 export function AssetDetails({
-	// wallet,
 	accountHook,
 	assets,
 	initialAsset,
 	action,
 	onClose,
 }: {
-	// wallet: KernelAccountWalletWithKey | undefined;
-
 	accountHook: ReturnType<typeof useAccount>;
 	assets: Asset[];
 	initialAsset: Asset | undefined;
@@ -95,6 +86,15 @@ export function AssetDetails({
 	const [recipient, setRecipient] = useState("");
 	const [amount, setAmount] = useState<string>("");
 	const wallet = accountHook.kernelAccount;
+	const [copied, setCopied] = useState(false);
+
+	const copyAddress = () => {
+		if (!wallet) return;
+		navigator.clipboard.writeText(wallet.getAddress().toString()).then(() => {
+			setCopied(true);
+			setTimeout(() => setCopied(false), 2000);
+		});
+	};
 
 	const handleAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
 		const value = e.target.value;
@@ -190,29 +190,6 @@ export function AssetDetails({
 						/>
 					</div>
 				);
-			case "receive":
-				return (
-					<div className="space-y-4">
-						<div className="flex items-center justify-between p-2 bg-gray-100 dark:bg-gray-700 rounded-md">
-							<span className="text-sm text-gray-600 dark:text-gray-300">
-								{wallet && shortenAddress(wallet.getAddress().toString())}
-							</span>
-							<button
-								onClick={() =>
-									navigator.clipboard.writeText(
-										wallet ? wallet.getAddress().toString() : ""
-									)
-								}
-								className="text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300"
-							>
-								<CopyIcon className="w-5 h-5" />
-							</button>
-						</div>
-						<div className="flex justify-center">
-							<img src={img} alt="QR Code" className="w-4/5" />
-						</div>
-					</div>
-				);
 			case "shield":
 			case "unshield":
 				return (
@@ -241,7 +218,53 @@ export function AssetDetails({
 		}
 	};
 
-	if (assets.length === 0) {
+	const receiveComponent = () => {
+		return (
+			<div className="fixed inset-y-0 right-0 w-full sm:w-[400px] bg-white dark:bg-gray-900 shadow-xl transform transition-transform duration-300 ease-in-out overflow-y-auto">
+				<div className="h-full flex flex-col p-6">
+					<div className="flex justify-between items-center mb-6">
+						<h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
+							Receive Asset
+						</h2>
+						<button
+							onClick={onClose}
+							className="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+							aria-label="Close"
+						>
+							<XIcon className="w-6 h-6" />
+						</button>
+					</div>
+					<div className="space-y-6">
+						<div className="flex items-center justify-between p-2 bg-gray-100 dark:bg-gray-700 rounded-md">
+							<span className="text-sm text-gray-600 dark:text-gray-300">
+								{wallet && shortenAddress(wallet.getAddress().toString())}
+							</span>
+							<button
+								onClick={copyAddress}
+								className="ml-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+							>
+								{copied ? (
+									<CopyCheckIcon className="w-5 h-5 text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300" />
+								) : (
+									<CopyIcon className="w-5 h-5" />
+								)}
+							</button>
+						</div>
+						<div className="flex justify-center">
+							<img src={img} alt="QR Code" className="w-4/5" />
+						</div>
+					</div>
+				</div>
+			</div>
+		);
+	};
+
+	if (
+		assets.length === 0 &&
+		(selectedMethod === "send" ||
+			selectedMethod === "shield" ||
+			selectedMethod === "unshield")
+	) {
 		return (
 			<div className="fixed inset-y-0 right-0 w-full sm:w-[400px] bg-white dark:bg-gray-900 shadow-xl transform transition-transform duration-300 ease-in-out overflow-y-auto">
 				<div className="h-full flex flex-col p-6">
@@ -268,42 +291,52 @@ export function AssetDetails({
 	}
 
 	if (!asset) {
-		return (
-			<div className="fixed inset-y-0 right-0 w-full sm:w-[400px] bg-white dark:bg-gray-900 shadow-xl transform transition-transform duration-300 ease-in-out overflow-y-auto">
-				<div className="h-full flex flex-col p-6">
-					<div className="flex justify-between items-center mb-6">
-						<h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
-							Select an Asset
-						</h2>
-						<button
-							onClick={onClose}
-							className="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
-							aria-label="Close"
-						>
-							<XIcon className="w-6 h-6" />
-						</button>
-					</div>
-					<div className="space-y-4">
-						{assets.map((a) => (
+		if (
+			selectedMethod === "send" ||
+			selectedMethod === "shield" ||
+			selectedMethod === "unshield"
+		) {
+			return (
+				<div className="fixed inset-y-0 right-0 w-full sm:w-[400px] bg-white dark:bg-gray-900 shadow-xl transform transition-transform duration-300 ease-in-out overflow-y-auto">
+					<div className="h-full flex flex-col p-6">
+						<div className="flex justify-between items-center mb-6">
+							<h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
+								Select an Asset
+							</h2>
 							<button
-								key={a.symbol}
-								onClick={() => setAsset(a)}
-								className="w-full p-4 bg-gray-100 dark:bg-gray-700 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
+								onClick={onClose}
+								className="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+								aria-label="Close"
 							>
-								<div className="flex items-center justify-between">
-									<span className="text-lg font-medium text-gray-900 dark:text-gray-100">
-										{a.name}
-									</span>
-									<span className="text-gray-600 dark:text-gray-300">
-										{a.balance} {a.symbol}
-									</span>
-								</div>
+								<XIcon className="w-6 h-6" />
 							</button>
-						))}
+						</div>
+						<div className="space-y-4">
+							{assets.map((a) => (
+								<button
+									key={a.symbol}
+									onClick={() => setAsset(a)}
+									className="w-full p-4 bg-gray-100 dark:bg-gray-700 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
+								>
+									<div className="flex items-center justify-between">
+										<span className="text-lg font-medium text-gray-900 dark:text-gray-100">
+											{a.name}
+										</span>
+										<span className="text-gray-600 dark:text-gray-300">
+											{a.balance} {a.symbol}
+										</span>
+									</div>
+								</button>
+							))}
+						</div>
 					</div>
 				</div>
-			</div>
-		);
+			);
+		} else if (selectedMethod === "receive") {
+			return receiveComponent();
+		} else {
+			return null;
+		}
 	}
 
 	return (
@@ -362,6 +395,7 @@ export function AssetDetails({
 							}
             `}
 							>
+								<tab.icon className="w-4 h-4 mr-2" />
 								<span>{tab.label}</span>
 								{selectedMethod === tab.id && (
 									<span className="absolute bottom-[-1px] bottom-0 left-0 right-0 w-full h-0.5 bg-purple-600 dark:bg-blue-600"></span>

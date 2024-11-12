@@ -6,6 +6,7 @@ import {
 	ArrowUpDown,
 	Loader2,
 	RefreshCcw,
+	CopyIcon,
 } from "lucide-react";
 import { AccountSwitch } from "./modals/AccountSwitch";
 import { shortenAddress } from "src/utils/shortenAddr";
@@ -192,16 +193,15 @@ export function Account({
 							</p>
 							<button
 								onClick={copyAddress}
-								className="ml-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors duration-200"
+								className="ml-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
 								aria-label="Copy Address"
 							>
-								<CopyCheckIcon className="w-5 h-5 ml-2" />
+								{copySuccess ? (
+									<CopyCheckIcon className="w-5 h-5 ml-2 text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300" />
+								) : (
+									<CopyIcon className="w-5 h-5 ml-2" />
+								)}
 							</button>
-							{copySuccess && (
-								<span className="ml-2 text-sm text-green-500 dark:text-green-400">
-									Copied!
-								</span>
-							)}
 						</div>
 						<p className="text-lg text-gray-800 dark:text-gray-200">
 							Signing Type: {account.accountType}
