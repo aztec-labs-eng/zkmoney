@@ -15,11 +15,14 @@ import { img } from "../assets";
 import { shortenAddress } from "src/utils";
 import { useSendToken } from "src/hooks/useSendToken";
 import { useAccount } from "src/hooks/useAccount";
+import { TokenAction, TokenInTxService } from "src/backend";
+import { FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js";
 
 export type Asset = {
 	name: string;
 	symbol: string;
 	address: string;
+	decimals: number;
 	balance: number;
 	publicBalance: number;
 	privateBalance: number;
@@ -105,14 +108,20 @@ export function AssetDetails({
 			return;
 		}
 
+		if (!accountHook.accountTransactionService) {
+			setError("Account transaction service not found");
+			return;
+		}
+
 		if (!asset) {
 			setError("No asset selected");
 			return;
 		}
 
+		let result: FieldsOf<TxReceipt> | undefined;
 		switch (selectedMethod) {
 			case "send":
-				await sendToken(
+				result = await sendToken(
 					wallet,
 					asset.address,
 					recipient,
@@ -121,12 +130,44 @@ export function AssetDetails({
 				);
 				break;
 			case "shield":
-				await shieldToken(wallet, asset.address, recipient, Number(amount));
+				result = await shieldToken(
+					wallet,
+					asset.address,
+					recipient,
+					Number(amount)
+				);
 				break;
 			case "unshield":
-				await unshieldToken(wallet, asset.address, recipient, Number(amount));
+				result = await unshieldToken(
+					wallet,
+					asset.address,
+					recipient,
+					Number(amount)
+				);
 				break;
 		}
+
+		if (!result) {
+			setError("Something went wrong");
+			return;
+		}
+
+		// add token transaction to account storage
+		accountHook.accountTransactionService.addTokenTransaction(
+			selectedMethod as TokenAction,
+			{
+				address: asset.address,
+				name: asset.name,
+				symbol: asset.symbol,
+				decimals: asset.decimals,
+				logo: asset.logo,
+				amount: Number(amount),
+				price: asset.price,
+			} as TokenInTxService,
+			result.status === TxStatus.SUCCESS ? "success" : "failed",
+			result.txHash.toString(),
+			recipient
+		);
 	};
 
 	const renderMethodContent = () => {

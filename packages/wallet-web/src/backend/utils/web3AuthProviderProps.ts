@@ -41,7 +41,8 @@ const web3AuthOptions: Web3AuthOptions = {
 
 const authAdapter = new AuthAdapter({
 	loginSettings: {
-		mfaLevel: "optional",
+		// mfaLevel: "optional",
+		mfaLevel: "none",
 	},
 	adapterSettings: {
 		uxMode: "popup",

@@ -4,6 +4,12 @@ export function shortenAddress(address: string) {
 	);
 }
 
+export function shortenAddressSm(address: string) {
+	return (
+		address.substring(0, 5) + "..." + address.substring(address.length - 5)
+	);
+}
+
 export function shortenTxHash(address: string) {
 	return (
 		address.substring(0, 10) + "..." + address.substring(address.length - 10)

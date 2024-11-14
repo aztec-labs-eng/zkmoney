@@ -114,7 +114,14 @@ export function Home() {
 									/>
 								)}
 
-								{activeTab === "transactions" && <Transactions />}
+								{activeTab === "transactions" &&
+									accountHook.accountTransactionService && (
+										<Transactions
+											accountTransactionService={
+												accountHook.accountTransactionService
+											}
+										/>
+									)}
 							</div>
 						</div>
 						<div className="flex justify-center items-center mt-10 pb-10">

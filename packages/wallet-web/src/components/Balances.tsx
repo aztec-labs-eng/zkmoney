@@ -75,6 +75,7 @@ export function Balance({
 				address: token.address,
 				symbol: token.symbol,
 				name: token.name,
+				decimals: token.decimals,
 
 				price,
 				change,
@@ -146,7 +147,7 @@ export function Balance({
 								Balance{" "}
 								{balanceValue
 									? `$${balanceValue.totalCryptoUSD.toFixed(2)}`
-									: "0"}
+									: ""}
 							</h2>
 							<p className="text-sm text-gray-600 dark:text-gray-400">
 								Public: $
@@ -157,10 +158,7 @@ export function Balance({
 						</div>
 						<div className="flex items-center gap-2 ">
 							<div className="group relative">
-								<button
-									onClick={() => getAssets()}
-									className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap"
-								>
+								<button className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap">
 									{assetsLoading ? (
 										<Loader2 className="w-4 h-4 animate-spin" />
 									) : (
@@ -283,7 +281,14 @@ export function Balance({
 					</table>
 					{!assets && !assetsLoading && (
 						<div className="py-5 items-center text-center space-y-4">
-							{!isFaucetLoading ? (
+							{isFaucetLoading ? (
+								<>
+									<h2 className="text-gray-800 dark:text-gray-200">
+										Deploying, minting, and sending tokens...
+									</h2>
+									<Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-800 dark:text-gray-200" />
+								</>
+							) : (
 								<>
 									<h2 className="text-gray-800 dark:text-gray-200">
 										No assets found
@@ -294,13 +299,6 @@ export function Balance({
 									>
 										Faucet
 									</button>
-								</>
-							) : (
-								<>
-									<h2 className="text-gray-800 dark:text-gray-200">
-										Deploying, minting, and sending tokens...
-									</h2>
-									<Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-800 dark:text-gray-200" />
 								</>
 							)}
 						</div>

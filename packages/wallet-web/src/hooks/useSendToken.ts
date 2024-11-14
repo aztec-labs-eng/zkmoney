@@ -1,4 +1,4 @@
-import { AztecAddress, Fr } from "@aztec/aztec.js";
+import { AztecAddress, FieldsOf, Fr, TxReceipt } from "@aztec/aztec.js";
 import { TokenContract } from "@aztec/noir-contracts.js";
 import { useState } from "react";
 import { KernelAccountWalletWithKey } from "src/backend";
@@ -30,7 +30,7 @@ export const useSendToken = () => {
 		to: string,
 		amount: number,
 		pub: boolean
-	) => {
+	): Promise<FieldsOf<TxReceipt> | undefined> => {
 		if (!validateAddress(to)) {
 			setError("Invalid recipient address.");
 			return;
@@ -72,6 +72,7 @@ export const useSendToken = () => {
 			const tx = await sentTx.wait();
 			console.log("sent");
 			setTxHash(tx.txHash.toString());
+			return tx;
 		} catch (err) {
 			console.log("err: ", err);
 			setError("Something went wrong");
@@ -85,7 +86,7 @@ export const useSendToken = () => {
 		token: string,
 		to: string,
 		amount: number
-	) => {
+	): Promise<FieldsOf<TxReceipt> | undefined> => {
 		if (!validateAddress(to)) {
 			setError("Invalid recipient address.");
 			return;
@@ -120,6 +121,7 @@ export const useSendToken = () => {
 			const tx = await sentTx.wait();
 			console.log("sent");
 			setTxHash(tx.txHash.toString());
+			return tx;
 		} catch (err: unknown) {
 			console.log("err: ", err);
 			setError("Something went wrong");
@@ -133,7 +135,7 @@ export const useSendToken = () => {
 		token: string,
 		to: string,
 		amount: number
-	) => {
+	): Promise<FieldsOf<TxReceipt> | undefined> => {
 		if (!validateAddress(to)) {
 			setError("Invalid recipient address.");
 			return;
@@ -168,6 +170,7 @@ export const useSendToken = () => {
 			const tx = await sentTx.wait();
 			console.log("sent");
 			setTxHash(tx.txHash.toString());
+			return tx;
 		} catch (err: unknown) {
 			console.log("err: ", err);
 			setError("Something went wrong");

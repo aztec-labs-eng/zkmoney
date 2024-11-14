@@ -1,6 +1,7 @@
 import { AztecAddress, CompleteAddress, Fr } from "@aztec/aztec.js";
 import { Token, TokenService } from "./TokenService";
 import { getTestAccounts } from "src/utils";
+import { Transaction } from "./TransactionService";
 
 export enum ENC_KEY_TYPE {
 	MANUAL = 0,
@@ -41,7 +42,7 @@ export type AccountState = {
 	encKeyConfig: EncKeyConfig;
 	signKeyConfig: SignKeyConfig;
 	tokens: string[];
-	transactions: string[];
+	transactions: Transaction[];
 };
 
 export class AccountStorage {

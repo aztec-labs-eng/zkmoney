@@ -12,6 +12,7 @@ import {
 	deployAndGetKernelAccountWallet,
 	getKernelAccountWalletWithKey,
 	deriveMasterSecretKey,
+	AccountTransactionService,
 } from "src/backend";
 import { pxe, getWebAuthnModule } from "src/utils";
 
@@ -29,6 +30,8 @@ export const useAccount = () => {
 	const [tokenService, setTokenService] = useState<TokenService | null>(null);
 	const [accountTokenService, setAccountTokenService] =
 		useState<AccountTokenService | null>(null);
+	const [accountTransactionService, setAccountTransactionService] =
+		useState<AccountTransactionService | null>(null);
 
 	// Create a single instance of AccountStorage using useRef
 	const accountStorageRef = useRef<AccountStorage>(new AccountStorage());
@@ -74,9 +77,18 @@ export const useAccount = () => {
 			setAccountTokenService(_accountTokenService);
 		};
 
+		const initializeAccountTransactionService = () => {
+			if (!accountStorage) return;
+			const _accountTransactionService = new AccountTransactionService(
+				accountStorage
+			);
+			setAccountTransactionService(_accountTransactionService);
+		};
+
 		initiWebAuthnService();
 		initializeTokenService();
 		initializeAccountTokenService();
+		initializeAccountTransactionService();
 	}, [accountStorage, kernelAccount, tokenService, accountTokenService]);
 
 	useEffect(() => {
@@ -119,6 +131,16 @@ export const useAccount = () => {
 			? Fr.fromString(manualSecretKey)
 			: await getWeb3AuthSecretKey(latestIndex);
 
+		if (latestIndex === null) {
+			console.error("latestIndex not found");
+			return;
+		}
+
+		if (!masterSecretKey) {
+			console.error("masterSecretKey not found");
+			return;
+		}
+
 		if (!webAuthnService) {
 			console.error("webAuthnService not found");
 			return;
@@ -128,6 +150,10 @@ export const useAccount = () => {
 		const webAuthnAuthenticator =
 			await webAuthnService.createWebAuthnAuthenticator();
 
+		console.log(
+			"webAuthnAuthenticator in createAccount: ",
+			webAuthnAuthenticator?.getAddress().toString()
+		);
 		if (!webAuthnAuthenticator) {
 			console.error("Failed to create WebAuthn authenticator");
 			return;
@@ -138,7 +164,7 @@ export const useAccount = () => {
 			pxe,
 			masterSecretKey,
 			webAuthnAuthenticator,
-			0
+			0 // TODO: use secret key as salt?
 		);
 
 		console.log(
@@ -148,7 +174,7 @@ export const useAccount = () => {
 
 		if (kernelAccount) {
 			accountStorage.addAccount({
-				name: name,
+				name,
 				address: kernelAccount.getCompleteAddress().toString(),
 				encKeyConfig: {
 					type: manualSecretKey ? ENC_KEY_TYPE.MANUAL : ENC_KEY_TYPE.WEB3AUTH,
@@ -317,6 +343,7 @@ export const useAccount = () => {
 		tokenService,
 		accountStorage,
 		accountTokenService,
+		accountTransactionService,
 		web3AuthDown,
 		createAccount,
 		removeAccount,

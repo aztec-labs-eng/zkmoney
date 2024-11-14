@@ -39,3 +39,5 @@ export const FUNCTION_SELECTORS = (selector: string) => {
 			return selector;
 	}
 };
+
+export const EXPLORER_URL = "https://aztecscan.xyz/tx/";
