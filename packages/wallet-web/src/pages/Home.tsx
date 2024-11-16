@@ -12,6 +12,7 @@ import { Header } from "src/components/Header";
 import { DappExplorer } from "src/components/DappExplorer";
 import { useSelectedAction } from "src/hooks/usePage";
 import { useThemeContext } from "src/components/contexts/Theme";
+import { AddressBook } from "src/components/AddressBook";
 
 export function Home() {
 	const accountHook = useAccount();
@@ -53,9 +54,16 @@ export function Home() {
 				>
 					<div className="flex flex-col h-full">
 						{selectedAction === "apps" && <DappExplorer />}
+						{selectedAction === "addressbook" && (
+							<AddressBook
+								walletAddress={accountHook.kernelAccount
+									?.getAddress()
+									.toString()}
+							/>
+						)}
 						{/* Content */}
 
-						{selectedAction !== "apps" && (
+						{selectedAction !== "apps" && selectedAction !== "addressbook" && (
 							<>
 								<Account accountHook={accountHook} />
 								{/* Balance/Transactions Section */}
@@ -125,32 +133,32 @@ export function Home() {
 					</div>
 				</div>{" "}
 				<>
-					{selectedAsset ||
-						((selectedAction === "send" ||
-							selectedAction === "receive" ||
-							selectedAction === "shield" ||
-							selectedAction === "unshield") && (
-							<>
-								<div
-									className="fixed inset-0 bg-black bg-opacity-25 transition-opacity"
-									onClick={() => {
-										setSelectedAsset(undefined);
-										updateSelectedAction(undefined);
-									}}
-								/>
-								<AssetDetails
-									accountHook={accountHook}
-									initialAsset={selectedAsset}
-									selectedMethod={selectedAction ?? ""}
-									setSelectedMethod={updateSelectedAction}
-									assets={assets ?? []}
-									onClose={() => {
-										setSelectedAsset(undefined);
-										updateSelectedAction(undefined);
-									}}
-								/>
-							</>
-						))}
+					{(selectedAsset ||
+						selectedAction === "send" ||
+						selectedAction === "receive" ||
+						selectedAction === "shield" ||
+						selectedAction === "unshield") && (
+						<>
+							<div
+								className="fixed inset-0 bg-black bg-opacity-25 transition-opacity"
+								onClick={() => {
+									setSelectedAsset(undefined);
+									updateSelectedAction(undefined);
+								}}
+							/>
+							<AssetDetails
+								accountHook={accountHook}
+								initialAsset={selectedAsset}
+								selectedMethod={selectedAction ?? ""}
+								setSelectedMethod={updateSelectedAction}
+								assets={assets ?? []}
+								onClose={() => {
+									setSelectedAsset(undefined);
+									updateSelectedAction(undefined);
+								}}
+							/>
+						</>
+					)}
 				</>
 			</div>
 		</div>

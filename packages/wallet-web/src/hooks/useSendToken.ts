@@ -1,7 +1,17 @@
-import { AztecAddress, FieldsOf, Fr, TxReceipt } from "@aztec/aztec.js";
+import {
+	AztecAddress,
+	computeSecretHash,
+	FieldsOf,
+	Fr,
+	TxReceipt,
+} from "@aztec/aztec.js";
 import { TokenContract } from "@aztec/noir-contracts.js";
 import { useState } from "react";
-import { KernelAccountWalletWithKey } from "src/backend";
+import {
+	addPendingShieldNoteToPXE,
+	KernelAccountWalletWithKey,
+	redeemShieldWithTestAcc,
+} from "src/backend";
 
 export const useSendToken = () => {
 	const [sendTxHash, setTxHash] = useState<string | undefined>();
@@ -101,16 +111,32 @@ export const useSendToken = () => {
 				wallet
 			);
 
-			const sentTx = tokenContract.methods
-				.shield(wallet.getAddress(), BigInt(amount), Fr.random(), 0)
-				.send();
+			const secret = Fr.random();
+			const secretHash = computeSecretHash(secret);
+
+			const sentTx = await tokenContract.methods
+				.shield(wallet.getAddress(), BigInt(amount), secretHash, 0)
+				.send()
+				.wait();
 
 			console.log("sentTx: ", sentTx);
 
-			const tx = await sentTx.wait();
-			console.log("sent");
-			setTxHash(tx.txHash.toString());
-			return tx;
+			setTxHash(sentTx.toString());
+
+			// TODO: redeem shield as temp solution
+			// we are not sure if this step is needed in testnet.
+			// apparently, aztec is trying to eliminate redeeming shields
+			// const note = await addPendingShieldNoteToPXE(
+			// 	wallet.getAddress(),
+			// 	AztecAddress.fromString(token),
+			// 	BigInt(amount),
+			// 	secretHash,
+			// 	sentTx.txHash
+			// );
+
+			// await redeemShieldWithTestAcc(note, secret);
+
+			return sentTx;
 		} catch (err: unknown) {
 			console.log("err: ", err);
 			setError("Something went wrong");

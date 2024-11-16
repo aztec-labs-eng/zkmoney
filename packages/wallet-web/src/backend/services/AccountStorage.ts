@@ -325,7 +325,7 @@ export class AccountTokenService {
 
 		const tokens = this.tokenService.getTokens();
 
-		if (tokens.length > 0) {
+		if (tokens.length === 0) {
 			const testAcc = (await getTestAccounts())[0];
 			for (const asset of faucetAssets) {
 				const { address } = await this.tokenService.setupToken(testAcc, {

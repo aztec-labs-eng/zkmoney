@@ -2,17 +2,16 @@ import {
 	AccountWallet,
 	Fr,
 	AztecAddress,
-	ContractFunctionInteraction,
 	computeSecretHash,
 	Note,
 	ExtendedNote,
 	TxHash,
+	CheatCodes,
 } from "@aztec/aztec.js";
-import { TokenContract } from "@aztec/noir-contracts.js";
-import { PXE } from "@aztec/circuit-types";
-import { getInitialTestAccountsWallets } from "@aztec/accounts/testing";
+import { TokenContract } from "@aztec/noir-contracts.js/Token";
+import { PXE, UniqueNote } from "@aztec/circuit-types";
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js";
-import { pxe } from "src/utils/constants.js";
+import { LOCAL_ETH_URL, pxe } from "src/utils/constants.js";
 import { getTestAccounts } from "src/utils/testAccounts.js";
 
 export type Token = {
@@ -22,14 +21,9 @@ export type Token = {
 	decimals: number;
 };
 
-// public balance
-// private balance
-
 export class TokenService {
 	private currentWallet: AccountWallet | null = null;
 	private tokens: Map<string, Token> = new Map();
-	private isUpdating: boolean = false;
-	private updateTableDebounceTimer: NodeJS.Timeout | null = null;
 	private pendingShields: { [key: string]: Fr[] } = {};
 
 	constructor(
@@ -201,137 +195,6 @@ export class TokenService {
 		}
 	}
 
-	async updateTable() {
-		if (this.updateTableDebounceTimer) {
-			clearTimeout(this.updateTableDebounceTimer);
-		}
-		return null;
-
-		this.updateTableDebounceTimer = setTimeout(async () => {
-			console.log("Entering updateTable method");
-			if (this.isUpdating) {
-				console.log("Update already in progress, skipping");
-				return;
-			}
-
-			if (!this.currentWallet) {
-				console.warn("No wallet set. Please call setupTokens first.");
-				return;
-			}
-
-			// Check if we're on the Tokens page
-			// if (!document.getElementById("tokensTableBody")) {
-			// 	console.debug("Not on Tokens page, skipping table update.");
-			// 	return;
-			// }
-
-			this.isUpdating = true;
-
-			try {
-				this.ensureUniqueTokens(); // Add this line to ensure unique tokens before processing
-				console.log("Processing tokens:", this.tokens);
-				const tokenRows = await Promise.all(
-					Array.from(this.tokens.values()).map(async (token) => {
-						try {
-							console.log(`Processing token: ${token.name} (${token.symbol})`);
-							// const tokenAddress = await this.getTokenAddress(token);
-							const tokenAddress = AztecAddress.fromString(token.address);
-							console.log(`Token address: ${tokenAddress.toString()}`);
-							const tokenContract = await TokenContract.at(
-								tokenAddress,
-								this.currentWallet!
-							);
-
-							let privateBalance: bigint = BigInt(0);
-							let publicBalance: bigint = BigInt(0);
-
-							console.log(
-								"address",
-								this.currentWallet!.getAddress().toString()
-							);
-
-							const addressWallet = this.currentWallet!.getAddress();
-
-							const randAccount = await getInitialTestAccountsWallets(this.pxe);
-
-							let callPrivateBalance: ContractFunctionInteraction =
-								tokenContract
-									.withWallet(randAccount[0])
-									.methods.balance_of_private(addressWallet);
-							let callPublicBalance: ContractFunctionInteraction = tokenContract
-								.withWallet(randAccount[0])
-								.methods.balance_of_public(addressWallet);
-
-							try {
-								console.log("simulating public balance");
-								publicBalance = await callPublicBalance.simulate();
-							} catch (error) {
-								console.error(
-									`Error simulating public balance for ${token.symbol}:`,
-									error
-								);
-							}
-
-							try {
-								console.log("simulating private balance");
-								privateBalance = await callPrivateBalance.simulate();
-							} catch (error) {
-								console.error(
-									`Error simulating public balance for ${token.symbol}:`,
-									error
-								);
-							}
-
-							const privateBalanceFloat = Number(privateBalance) / 1e9;
-							const publicBalanceFloat = Number(publicBalance) / 1e9;
-
-							console.log(
-								`Balances for ${token.symbol}: Private=${privateBalanceFloat}, Public=${publicBalanceFloat}`
-							);
-							return {
-								name: token.name,
-								symbol: token.symbol,
-								balance: {
-									private: this.formatBalance(privateBalanceFloat),
-									public: this.formatBalance(publicBalanceFloat),
-								},
-							};
-						} catch (error) {
-							console.error(`Error processing token ${token.symbol}:`, error);
-							return null;
-						}
-					})
-				);
-
-				const validTokenRows = tokenRows.filter(
-					(row): row is NonNullable<typeof row> => row !== null
-				);
-				console.log("Valid token rows:", validTokenRows);
-				this.saveTokensToLocalStorage();
-			} catch (error) {
-				console.error("Error updating token table:", error);
-			} finally {
-				this.isUpdating = false;
-			}
-			console.log("Exiting updateTable method");
-		}, 300); // Adjust the delay as needed
-	}
-
-	private formatBalance(balance: number): string {
-		if (Number.isInteger(balance)) {
-			return balance.toString();
-		} else {
-			// Display up to 9 decimal places, but remove trailing zeros
-			return balance.toFixed(9).replace(/\.?0+$/, "");
-		}
-	}
-
-	// Add this new method
-	async updateBalancesForNewAccount(wallet: AccountWallet) {
-		this.currentWallet = wallet;
-		await this.updateTable();
-	}
-
 	private async registerContract(wallet: AccountWallet, address: AztecAddress) {
 		try {
 			const contractInstance = await TokenContract.at(address, wallet);
@@ -446,7 +309,6 @@ export class TokenService {
 			console.log(
 				`Created and minted ${tokenData.amount} ${tokenData.symbol} tokens`
 			);
-			await this.updateTable();
 			return address.toString();
 		} catch (error) {
 			console.error("Error creating token:", error);
@@ -489,7 +351,6 @@ export class TokenService {
 			await publicMintTx.wait();
 			// await privateMintTx.wait();
 			console.log(`Minted ${amount} tokens for contract at ${tokenAddress}`);
-			await this.updateTable();
 		} catch (error) {
 			console.error("Error minting tokens:", error);
 			throw error;
@@ -527,7 +388,6 @@ export class TokenService {
 			await privateMintTx.wait();
 
 			console.log(`Minted ${amount} tokens for contract at ${tokenAddress}`);
-			await this.updateTable();
 		} catch (error) {
 			console.error("Error minting tokens:", error);
 			throw error;
@@ -576,7 +436,6 @@ export class TokenService {
 			console.log(
 				`Sent ${amount} tokens from ${sender.getAddress()} to ${this.currentWallet?.getAddress()} for contract at ${tokenAddress}`
 			);
-			await this.updateTable();
 		} catch (error) {
 			console.error("Error sending tokens:", error);
 			throw error;
@@ -621,7 +480,6 @@ export class TokenService {
 			console.log(
 				`Sent ${amount} tokens from ${sender.getAddress()} to ${this.currentWallet?.getAddress()} for contract at ${tokenAddress}`
 			);
-			await this.updateTable();
 		} catch (error) {
 			console.error("Error sending tokens:", error);
 			throw error;
@@ -683,7 +541,6 @@ export class TokenService {
 			);
 
 			await this.updatePendingShieldsList();
-			await this.updateTable();
 
 			// await this.transactionService.saveTransaction({
 			// 	action: "shield",
@@ -828,8 +685,6 @@ export class TokenService {
 
 			await this.updatePendingShieldsList();
 
-			await this.updateTable();
-
 			// await this.transactionService.saveTransaction({
 			// 	action: "redeem",
 			// 	token: `${token.name} (${token.symbol})`,
@@ -911,7 +766,6 @@ export class TokenService {
 			);
 
 			// Update the tokens table after unshielding
-			await this.updateTable();
 
 			// await this.transactionService.saveTransaction({
 			// 	action: "unshield",
@@ -977,7 +831,6 @@ export class TokenService {
 
 		await tx.wait();
 		console.log(`Successfully sent ${amount} ${token.symbol} to ${recipient}`);
-		await this.updateTable();
 
 		// await this.transactionService.saveTransaction({
 		// 	action: "transfer",
@@ -1051,79 +904,6 @@ export class TokenService {
 		return this.pendingShields[tokenAddressString] || [];
 	}
 
-	private tokenNameSymboltoString(value: bigint) {
-		const vals: number[] = Array.from(new Fr(value).toBuffer());
-
-		let str = "";
-		for (let i = 0; i < vals.length; i++) {
-			if (vals[i] != 0) {
-				str += String.fromCharCode(Number(vals[i]));
-			}
-		}
-		return str;
-	}
-
-	async importExistingToken(address: string) {
-		// if (!this.currentWallet) {
-		// 	throw new Error("No wallet set. Please call setupTokens first.");
-		// }
-		// try {
-		// 	const addressWallet = this.currentWallet!.getAddress();
-		// 	const tokenAddress = AztecAddress.fromString(address);
-		// 	const tokenContract = await TokenContract.at(
-		// 		tokenAddress,
-		// 		this.currentWallet
-		// 	);
-		// 	const keystore = KeystoreFactory.getKeystore();
-		// 	const is2FAEnabled = await keystore.isAccount2FA(addressWallet);
-		// 	let simluatedName: bigint;
-		// 	let simluatedSymbol: bigint;
-		// 	if (is2FAEnabled) {
-		// 		//const nameSlot = this.cc!.aztec.computeSlotInMap(TokenContract.storage.name.slot, addressWallet);
-		// 		//simluatedName = (await this.cc!.aztec.loadPublic(tokenAddress, nameSlot));
-		// 		//const symbolSlot = this.cc!.aztec.computeSlotInMap(TokenContract.storage.symbol.slot, addressWallet);
-		// 		//simluatedSymbol = (await this.cc!.aztec.loadPublic(tokenAddress, symbolSlot));
-		// 		const randAccount = await getInitialTestAccountsWallets(this.pxe);
-		// 		simluatedName = (
-		// 			await tokenContract
-		// 				.withWallet(randAccount[0])
-		// 				.methods.public_get_name()
-		// 				.simulate()
-		// 		).value;
-		// 		simluatedSymbol = (
-		// 			await tokenContract
-		// 				.withWallet(randAccount[0])
-		// 				.methods.public_get_symbol()
-		// 				.simulate()
-		// 		).value;
-		// 	} else {
-		// 		simluatedName = (
-		// 			await tokenContract.methods.public_get_name().simulate()
-		// 		).value;
-		// 		simluatedSymbol = (
-		// 			await tokenContract.methods.public_get_symbol().simulate()
-		// 		).value;
-		// 	}
-		// 	let name = this.tokenNameSymboltoString(simluatedName);
-		// 	let symbol = this.tokenNameSymboltoString(simluatedSymbol);
-		// 	console.log("Importing token:", name, symbol, address);
-		// 	// Add the token to our list
-		// 	this.addToken({ name, symbol });
-		// 	this.registeredContracts.set(`${name}-${symbol}`, address);
-		// 	this.saveTokensToLocalStorage();
-		// 	console.log(
-		// 		`Imported existing token contract for ${name} (${symbol}) at address ${address}`
-		// 	);
-		// 	// Update the main token table
-		// 	await this.updateTable();
-		// 	// Update the Pending Shields UI
-		// 	await this.updatePendingShieldsList();
-		// } catch (error) {
-		// 	console.error("Error importing existing token contract:", error);
-		// 	throw error;
-		// }
-	}
-
 	async getTokenBySymbol(symbol: string) {
 		const tokens = this.getTokens();
 		return tokens.find((token) => token.symbol === symbol);
@@ -1147,5 +927,40 @@ export async function addPendingShieldNoteToPXE(
 		txHash
 	);
 
+	console.log("extended note: ", extendedNote);
+
 	await pxe.addNote(extendedNote);
+
+	const incomingNotes: UniqueNote[] = await pxe.getIncomingNotes({
+		txHash: txHash,
+	});
+	console.log("incoming notes: ", incomingNotes);
+
+	const outgoingNotes: UniqueNote[] = await pxe.getOutgoingNotes({
+		txHash: txHash,
+	});
+	console.log("outgoing notes: ", outgoingNotes);
+
+	return extendedNote;
+}
+
+export async function redeemShieldWithTestAcc(note: ExtendedNote, secret: Fr) {
+	const testAccount = (await getTestAccounts())[0];
+	const tokenContract = await TokenContract.at(
+		note.contractAddress,
+		testAccount
+	);
+
+	console.log("Redeem amount", note.note.items[0].toString());
+
+	try {
+		const redeemTx = await tokenContract.methods
+			.redeem_shield(note.owner, note.note.items[0], secret)
+			.send()
+			.wait();
+		console.log("Redeemed shield", redeemTx);
+	} catch (error) {
+		console.error("Error redeeming shield:", error);
+		throw error;
+	}
 }

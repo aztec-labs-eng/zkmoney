@@ -132,11 +132,14 @@ export function AssetDetails({
 				);
 				break;
 			case "shield":
-				result = await shieldToken(
-					wallet,
-					selectedAsset.address,
-					Number(amount)
-				);
+				setError("shield not supported due to bugs in redeem");
+				return;
+
+				// result = await shieldToken(
+				// 	wallet,
+				// 	selectedAsset.address,
+				// 	Number(amount)
+				// );
 				break;
 			case "unshield":
 				result = await unshieldToken(
