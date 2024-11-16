@@ -75,7 +75,7 @@ export function Transactions({
 				</div>
 				<div className="group relative">
 					<button
-						onClick={async () => await loadTxs()}
+						onClick={() => loadTxs()}
 						className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap"
 					>
 						{transactionsLoading ? (

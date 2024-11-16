@@ -41,6 +41,8 @@ contract KernelAccount {
         let mut authenticator_note = AuthenticatorNote::new(authenticator, true, this_keys.npk_m.hash());
         storage.authenticators.at(authenticator).initialize(&mut authenticator_note).emit(encode_and_encrypt_note(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, this));
         authenticator_note.install(&mut context, signing_pubkeys);
+
+        // TODO: initialize nonces
     }
 
     // Note: If you globally change the entrypoint signature don't forget to update default_entrypoint.ts

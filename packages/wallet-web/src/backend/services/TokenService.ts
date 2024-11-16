@@ -13,6 +13,7 @@ import { PXE } from "@aztec/circuit-types";
 import { getInitialTestAccountsWallets } from "@aztec/accounts/testing";
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js";
 import { pxe } from "src/utils/constants.js";
+import { getTestAccounts } from "src/utils/testAccounts.js";
 
 export type Token = {
 	address: string;
@@ -356,6 +357,7 @@ export class TokenService {
 	): Promise<{
 		[address: string]: { privateBalance: bigint; publicBalance: bigint };
 	}> {
+		console.log("[tokenService.getBalances]...");
 		if (!this.currentWallet) {
 			throw new Error("No wallet set. Please call setupTokens first.");
 		}
@@ -364,14 +366,16 @@ export class TokenService {
 			[address: string]: { privateBalance: bigint; publicBalance: bigint };
 		} = {};
 		for (const address of tokenAddresses) {
+			console.log("[tokenService.getBalances] address: ", address);
 			if (address && this.tokens.has(address)) {
 				const token = this.tokens.get(address)!;
+				console.log("[tokenService.getBalances] token: ", token);
 				const tokenContract = await TokenContract.at(
 					AztecAddress.fromString(token.address),
 					this.currentWallet
 				);
 
-				const randAccount = await getInitialTestAccountsWallets(this.pxe);
+				const randAccount = await getTestAccounts();
 
 				console.log(
 					"[tokenService.getBalances] userAddress: ",

@@ -54,15 +54,19 @@ export function AssetDetails({
 	accountHook,
 	assets,
 	initialAsset,
-	action,
+	selectedMethod,
+	setSelectedMethod,
 	onClose,
 }: {
 	accountHook: ReturnType<typeof useAccount>;
 	assets: Asset[];
 	initialAsset: Asset | undefined;
-	action: string | undefined;
+	selectedMethod: string | undefined;
+	setSelectedMethod: (method: string) => void;
 	onClose: () => void;
 }) {
+	const wallet = accountHook.kernelAccount;
+
 	const {
 		sendTxHash,
 		isLoading,
@@ -73,12 +77,10 @@ export function AssetDetails({
 		unshieldToken,
 	} = useSendToken();
 
-	const [asset, setAsset] = useState(initialAsset);
-	const [selectedMethod, setSelectedMethod] = useState(action ?? "");
+	const [selectedAsset, setSelectedAsset] = useState(initialAsset);
 	const [sendType, setSendType] = useState<"public" | "private">("public");
 	const [recipient, setRecipient] = useState("");
 	const [amount, setAmount] = useState<string>("");
-	const wallet = accountHook.kernelAccount;
 	const [copied, setCopied] = useState(false);
 
 	const copyAddress = () => {
@@ -113,7 +115,7 @@ export function AssetDetails({
 			return;
 		}
 
-		if (!asset) {
+		if (!selectedAsset) {
 			setError("No asset selected");
 			return;
 		}
@@ -123,7 +125,7 @@ export function AssetDetails({
 			case "send":
 				result = await sendToken(
 					wallet,
-					asset.address,
+					selectedAsset.address,
 					recipient,
 					Number(amount),
 					sendType === "public"
@@ -132,15 +134,14 @@ export function AssetDetails({
 			case "shield":
 				result = await shieldToken(
 					wallet,
-					asset.address,
-					recipient,
+					selectedAsset.address,
 					Number(amount)
 				);
 				break;
 			case "unshield":
 				result = await unshieldToken(
 					wallet,
-					asset.address,
+					selectedAsset.address,
 					recipient,
 					Number(amount)
 				);
@@ -156,18 +157,24 @@ export function AssetDetails({
 		accountHook.accountTransactionService.addTokenTransaction(
 			selectedMethod as TokenAction,
 			{
-				address: asset.address,
-				name: asset.name,
-				symbol: asset.symbol,
-				decimals: asset.decimals,
-				logo: asset.logo,
+				address: selectedAsset.address,
+				name: selectedAsset.name,
+				symbol: selectedAsset.symbol,
+				decimals: selectedAsset.decimals,
+				logo: selectedAsset.logo,
 				amount: Number(amount),
-				price: asset.price,
+				price: selectedAsset.price,
 			} as TokenInTxService,
 			result.status === TxStatus.SUCCESS ? "success" : "failed",
 			result.txHash.toString(),
 			recipient
 		);
+
+		// TODO:
+		// if recipient is one of the accounts stored in local storage
+		// should update thier "tokens" value...?
+		// or better to create a event listener for incoming txs for each acc...?
+		// or jsut brute-force actual balance for every load.
 	};
 
 	const renderMethodContent = () => {
@@ -321,7 +328,7 @@ export function AssetDetails({
 		);
 	}
 
-	if (!asset) {
+	if (!selectedAsset) {
 		if (
 			selectedMethod === "send" ||
 			selectedMethod === "shield" ||
@@ -346,7 +353,7 @@ export function AssetDetails({
 							{assets.map((a) => (
 								<button
 									key={a.symbol}
-									onClick={() => setAsset(a)}
+									onClick={() => setSelectedAsset(a)}
 									className="w-full p-4 bg-gray-100 dark:bg-gray-700 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
 								>
 									<div className="flex items-center justify-between">
@@ -376,10 +383,10 @@ export function AssetDetails({
 				<div className="flex justify-between items-center mb-6">
 					<div className="flex items-center gap-2">
 						<span className="text-xl">
-							<img src={asset.logo} alt="logo" className="w-6 h-6" />
+							<img src={selectedAsset.logo} alt="logo" className="w-6 h-6" />
 						</span>
 						<h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
-							{asset.name}
+							{selectedAsset.name}
 						</h2>
 					</div>
 					<button
@@ -393,21 +400,22 @@ export function AssetDetails({
 
 				<div className="space-y-1 mb-6">
 					<div className="text-3xl font-bold text-gray-900 dark:text-gray-100">
-						${asset.price.toFixed(2)}
+						${selectedAsset.price.toFixed(2)}
 					</div>
 					<div
 						className={`text-md ${
-							asset.change >= 0
+							selectedAsset.change >= 0
 								? "text-green-500 dark:text-green-400"
 								: "text-red-500 dark:text-red-400"
 						} flex items-center`}
 					>
-						{asset.change >= 0 ? (
+						{selectedAsset.change >= 0 ? (
 							<ArrowUpIcon className="w-4 h-4 mr-1" />
 						) : (
 							<ArrowDownIcon className="w-4 h-4 mr-1" />
 						)}
-						${asset.changeAmount.toFixed(2)} ({asset.change.toFixed(2)}%)
+						${selectedAsset.changeAmount.toFixed(2)} (
+						{selectedAsset.change.toFixed(2)}%)
 					</div>
 				</div>
 				<div className="flex justify-between w-full border-b border-gray-200">
@@ -492,7 +500,7 @@ export function AssetDetails({
 								Balance
 							</div>
 							<div className="text-sm text-gray-900 dark:text-gray-100">
-								${(asset.balance * asset.price).toFixed(2)}
+								${(selectedAsset.balance * selectedAsset.price).toFixed(2)}
 							</div>
 						</div>
 						<div className="flex justify-between items-center mt-1">
@@ -500,7 +508,8 @@ export function AssetDetails({
 								Public
 							</div>
 							<div className="text-xs text-gray-500 dark:text-gray-400">
-								${(asset.publicBalance * asset.price).toFixed(2)}
+								$
+								{(selectedAsset.publicBalance * selectedAsset.price).toFixed(2)}
 							</div>
 						</div>
 						<div className="flex justify-between items-center">
@@ -508,7 +517,10 @@ export function AssetDetails({
 								Private
 							</div>
 							<div className="text-xs text-gray-500 dark:text-gray-400">
-								${(asset.privateBalance * asset.price).toFixed(2)}
+								$
+								{(selectedAsset.privateBalance * selectedAsset.price).toFixed(
+									2
+								)}
 							</div>
 						</div>
 					</div>

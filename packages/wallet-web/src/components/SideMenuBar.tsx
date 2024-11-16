@@ -16,20 +16,20 @@ import {
 } from "lucide-react";
 import { ArrowLeft } from "lucide-react";
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets";
+import { useThemeContext } from "./contexts/Theme";
 
 export function SideMenuBar({
-	isDarkMode,
 	isSidebarOpen,
 	setIsSidebarOpen,
 	setSelectedAction,
 	setSelectedAsset,
 }: {
-	isDarkMode: boolean;
 	isSidebarOpen: boolean;
 	setIsSidebarOpen: (isSidebarOpen: boolean) => void;
-	setSelectedAction: (action: string) => void;
+	setSelectedAction: (action: string | undefined) => void;
 	setSelectedAsset: (asset: Asset | undefined) => void;
 }) {
+	const { isDarkMode } = useThemeContext();
 	const [isMobile, setIsMobile] = useState(true);
 	const [isManageTokenOpen, setIsManageTokenOpen] = useState(false);
 
@@ -56,6 +56,8 @@ export function SideMenuBar({
 	const toggleManageToken = () => {
 		setIsManageTokenOpen(!isManageTokenOpen);
 	};
+
+	console.log("isDarkMode in SideMenuBar: ", isDarkMode);
 
 	return (
 		<>

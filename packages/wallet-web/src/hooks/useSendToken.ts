@@ -84,14 +84,8 @@ export const useSendToken = () => {
 	const shieldToken = async (
 		wallet: KernelAccountWalletWithKey,
 		token: string,
-		to: string,
 		amount: number
 	): Promise<FieldsOf<TxReceipt> | undefined> => {
-		if (!validateAddress(to)) {
-			setError("Invalid recipient address.");
-			return;
-		}
-
 		if (!validateAmount(amount)) {
 			setError("Amount must be a positive integer.");
 			return;
@@ -108,12 +102,7 @@ export const useSendToken = () => {
 			);
 
 			const sentTx = tokenContract.methods
-				.shield(
-					wallet.getAddress(),
-					AztecAddress.fromString(to),
-					BigInt(amount),
-					Fr.random()
-				)
+				.shield(wallet.getAddress(), BigInt(amount), Fr.random(), 0)
 				.send();
 
 			console.log("sentTx: ", sentTx);

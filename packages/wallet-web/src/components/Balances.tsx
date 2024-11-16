@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
-import { AccountTokenService } from "src/backend/services";
+import { AccountTokenService, ASSET_CONSTANTS } from "src/backend/services";
 import { Asset } from "./AssetDetails";
-import { daiLogo, ethLogo, usdcLogo } from "src/assets";
 import { GlassWater, Loader2, RefreshCcw } from "lucide-react";
 
 type BalanceProps = {
@@ -17,27 +16,6 @@ type BalanceValue = {
 	totalPrivateUSD: number;
 };
 
-const ASSET_CONSTANTS = {
-	ETH: {
-		price: 2851.77,
-		change: 1.34,
-		changeAmount: 164.64,
-		logo: ethLogo,
-	},
-	DAI: {
-		price: 1.0,
-		change: 0.02,
-		changeAmount: 0.12,
-		logo: daiLogo,
-	},
-	USDC: {
-		price: 1.0,
-		change: 0.02,
-		changeAmount: 0.12,
-		logo: usdcLogo,
-	},
-};
-
 export function Balance({
 	accountTokenService,
 	setSelectedAsset,
@@ -50,20 +28,49 @@ export function Balance({
 
 	console.log("assets: ", assets);
 
-	const getAssets = async () => {
+	const getAssets = async (all: boolean) => {
+		console.log("getAssets...");
 		if (!accountTokenService) return;
 		setAssetsLoading(true);
 
-		const tokens = accountTokenService.getCurrentAccountTokens();
-		console.log("tokens.length: ", tokens.length);
+		let tokens = [];
+		let balances: {
+			[address: string]: { privateBalance: bigint; publicBalance: bigint };
+		} = {};
 
-		if (tokens.length == 0) {
-			console.log("No tokens found. len: ", tokens.length);
-			setAssetsLoading(false);
-			return;
+		if (all) {
+			// 1. get all balances for all tokens
+			// 2. set tokens with non-zero balances
+			tokens = accountTokenService.tokenService.getTokens();
+			balances = await accountTokenService.getBalances(
+				tokens.map((token) => token.address)
+			);
+			tokens = tokens.filter((token) => {
+				if (
+					balances[token.address].privateBalance > 0 ||
+					balances[token.address].publicBalance > 0
+				) {
+					accountTokenService.addToken(token.address);
+					return true;
+				} else {
+					accountTokenService.removeToken(token.address);
+					return false;
+				}
+			});
+		} else {
+			tokens = accountTokenService.getCurrentAccountTokens();
+
+			if (tokens.length == 0) {
+				console.log("No tokens found. len: ", tokens.length);
+				setAssetsLoading(false);
+				setAssets([]);
+				return;
+			}
+
+			balances = await accountTokenService.getBalances();
 		}
 
-		const balances = await accountTokenService.getBalances();
+		// const balances =
 		console.log("balances by accountTokenService.getBalances: ", balances);
 
 		const _assets: Asset[] = [];
@@ -96,7 +103,7 @@ export function Balance({
 	};
 
 	useEffect(() => {
-		getAssets();
+		getAssets(false);
 	}, [accountTokenService]);
 
 	useEffect(() => {
@@ -121,20 +128,7 @@ export function Balance({
 		setIsFaucetLoading(true);
 		await accountTokenService.deployAndFaucet();
 		setIsFaucetLoading(false);
-		await getAssets();
-	};
-
-	const getFaucet = async () => {
-		const tokens = accountTokenService.accountStorage.getTokens();
-		if (tokens.length == 0) return;
-		setIsFaucetLoading(true);
-
-		const amounts = ["3", "1000", "2000"];
-		for (let i = 0; i < tokens.length; i++) {
-			await accountTokenService.getFaucet(tokens[i], amounts[i]);
-		}
-		setIsFaucetLoading(false);
-		await getAssets();
+		await getAssets(false);
 	};
 
 	return (
@@ -164,7 +158,7 @@ export function Balance({
 									) : (
 										<RefreshCcw
 											className="w-4 h-4"
-											onClick={async () => await getAssets()}
+											onClick={() => getAssets(true)}
 										/>
 									)}
 								</button>
@@ -175,7 +169,7 @@ export function Balance({
 
 							<div className="group relative">
 								<button
-									onClick={() => getFaucet()}
+									onClick={() => handleFaucet()}
 									className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap"
 								>
 									{isFaucetLoading ? (
@@ -279,8 +273,10 @@ export function Balance({
 								))}
 						</tbody>
 					</table>
+
 					{!assets && !assetsLoading && (
 						<div className="py-5 items-center text-center space-y-4">
+							{/* TODO: remove this and replace with toast/notification */}
 							{isFaucetLoading ? (
 								<>
 									<h2 className="text-gray-800 dark:text-gray-200">
@@ -304,14 +300,14 @@ export function Balance({
 						</div>
 					)}
 
-					{assetsLoading && (
+					{/* {assetsLoading && (
 						<div className="py-5 items-center text-center space-y-4">
 							<h2 className="text-gray-800 dark:text-gray-200">
 								Loading assets...
 							</h2>
 							<Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-800 dark:text-gray-200" />
 						</div>
-					)}
+					)} */}
 				</div>
 			</div>
 		</>

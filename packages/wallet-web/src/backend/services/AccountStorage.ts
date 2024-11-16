@@ -2,6 +2,8 @@ import { AztecAddress, CompleteAddress, Fr } from "@aztec/aztec.js";
 import { Token, TokenService } from "./TokenService";
 import { getTestAccounts } from "src/utils";
 import { Transaction } from "./TransactionService";
+import { daiLogo, usdcLogo } from "src/assets";
+import { ethLogo } from "src/assets";
 
 export enum ENC_KEY_TYPE {
 	MANUAL = 0,
@@ -245,7 +247,7 @@ export class AccountStorage {
 export class AccountTokenService {
 	constructor(
 		public accountStorage: AccountStorage,
-		private tokenService: TokenService
+		public tokenService: TokenService
 	) {
 		this.accountStorage = accountStorage;
 		this.tokenService = tokenService;
@@ -278,6 +280,7 @@ export class AccountTokenService {
 		}
 
 		const tokens = this.tokenService.getTokens();
+		console.log("tokens in getCurrentAccountTokens: ", tokens);
 		const currentAccoountTokens = tokens.filter((token) =>
 			currentAccount.tokens.includes(token.address)
 		);
@@ -285,17 +288,27 @@ export class AccountTokenService {
 		return currentAccoountTokens;
 	}
 
-	async getBalances() {
+	async getBalances(tokens?: string[]) {
+		console.log("[accountTokenService.getBalances]...");
 		const currentAccount = this.accountStorage.getCurrentAccount();
 		if (!currentAccount) {
 			throw new Error("No account selected");
 		}
 
+		console.log(
+			"[accountTokenService.getBalances] currentAccount: ",
+			currentAccount.address.toString()
+		);
+
 		const compAddress = CompleteAddress.fromString(currentAccount.address);
+		console.log(
+			"[accountTokenService.getBalances] address: ",
+			compAddress.address.toString()
+		);
 
 		return await this.tokenService.getBalances(
 			compAddress.address,
-			currentAccount.tokens
+			tokens ? tokens : currentAccount.tokens
 		);
 	}
 
@@ -306,21 +319,29 @@ export class AccountTokenService {
 		}
 
 		const id = currentAccount.tokens.length;
-		if (id >= assets.length) {
+		if (id >= faucetAssets.length) {
 			throw new Error("No more tokens to deploy");
 		}
-		const testAcc = (await getTestAccounts())[0];
 
-		for (const asset of assets) {
-			const { address } = await this.tokenService.setupToken(testAcc, {
-				name: asset.name,
-				symbol: asset.symbol,
-				decimals: asset.decimals,
-				address: AztecAddress.ZERO.toString(),
-			});
+		const tokens = this.tokenService.getTokens();
 
-			await this.getFaucet(address.toString(), asset.amount);
-			this.addToken(address.toString());
+		if (tokens.length > 0) {
+			const testAcc = (await getTestAccounts())[0];
+			for (const asset of faucetAssets) {
+				const { address } = await this.tokenService.setupToken(testAcc, {
+					name: asset.name,
+					symbol: asset.symbol,
+					decimals: asset.decimals,
+					address: AztecAddress.ZERO.toString(),
+				});
+
+				await this.getFaucet(address.toString(), asset.amount);
+				this.addToken(address.toString());
+			}
+		} else {
+			for (let i = 0; i < tokens.length; i++) {
+				await this.getFaucet(tokens[i].address, faucetAssets[i].amount);
+			}
 		}
 	}
 
@@ -333,7 +354,7 @@ export class AccountTokenService {
 	}
 }
 
-const assets = [
+const faucetAssets = [
 	{
 		name: "Ethereum",
 		symbol: "ETH",
@@ -353,3 +374,24 @@ const assets = [
 		amount: "1000",
 	},
 ];
+
+export const ASSET_CONSTANTS = {
+	ETH: {
+		price: 2851.77,
+		change: 1.34,
+		changeAmount: 164.64,
+		logo: ethLogo,
+	},
+	DAI: {
+		price: 1.0,
+		change: 0.02,
+		changeAmount: 0.12,
+		logo: daiLogo,
+	},
+	USDC: {
+		price: 1.0,
+		change: 0.02,
+		changeAmount: 0.12,
+		logo: usdcLogo,
+	},
+};
