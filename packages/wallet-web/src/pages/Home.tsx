@@ -33,6 +33,7 @@ export function Home() {
 			{/* Sidebar */}
 			<SideMenuBar
 				isSidebarOpen={isSidebarOpen}
+				selectedAction={selectedAction}
 				setIsSidebarOpen={setIsSidebarOpen}
 				setSelectedAction={updateSelectedAction}
 				setSelectedAsset={setSelectedAsset}

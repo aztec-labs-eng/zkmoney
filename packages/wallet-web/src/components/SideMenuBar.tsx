@@ -20,11 +20,13 @@ import { useThemeContext } from "./contexts/Theme";
 
 export function SideMenuBar({
 	isSidebarOpen,
+	selectedAction,
 	setIsSidebarOpen,
 	setSelectedAction,
 	setSelectedAsset,
 }: {
 	isSidebarOpen: boolean;
+	selectedAction: string | undefined;
 	setIsSidebarOpen: (isSidebarOpen: boolean) => void;
 	setSelectedAction: (action: string | undefined) => void;
 	setSelectedAsset: (asset: Asset | undefined) => void;
@@ -58,6 +60,11 @@ export function SideMenuBar({
 	};
 
 	console.log("isDarkMode in SideMenuBar: ", isDarkMode);
+
+	const getButtonClass = (action: string) =>
+		`flex items-center w-full px-4 py-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 ${
+			selectedAction === action ? "bg-gray-100 dark:bg-gray-800" : ""
+		}`;
 
 	return (
 		<>
@@ -94,7 +101,9 @@ export function SideMenuBar({
 					<nav className="flex-1 p-4 space-y-2">
 						<button
 							onClick={toggleManageToken}
-							className="flex items-center justify-between w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+							className={`flex items-center justify-between w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 ${
+								isManageTokenOpen ? "bg-gray-200 dark:bg-gray-600" : ""
+							}`}
 						>
 							<span className="flex items-center">
 								<Coins className="w-5 h-5 mr-3" />
@@ -110,21 +119,21 @@ export function SideMenuBar({
 							<div className="ml-4 space-y-2">
 								<button
 									onClick={() => handleSidebarItemClick("send")}
-									className="flex items-center w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+									className={getButtonClass("send")}
 								>
 									<Send className="w-5 h-5 mr-3" />
 									Send
 								</button>
 								<button
 									onClick={() => handleSidebarItemClick("shield")}
-									className="flex items-center w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+									className={getButtonClass("shield")}
 								>
 									<ShieldPlus className="w-5 h-5 mr-3" />
 									Shield
 								</button>
 								<button
 									onClick={() => handleSidebarItemClick("unshield")}
-									className="flex items-center w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+									className={getButtonClass("unshield")}
 								>
 									<Shield className="w-5 h-5 mr-3" />
 									Unshield
@@ -133,14 +142,14 @@ export function SideMenuBar({
 						)}
 						<button
 							onClick={() => handleSidebarItemClick("receive")}
-							className="flex items-center w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+							className={getButtonClass("receive")}
 						>
 							<ArrowDown className="w-5 h-5 mr-3" />
 							Receive
 						</button>
 						<button
 							onClick={() => handleSidebarItemClick("addressbook")}
-							className="flex items-center w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+							className={getButtonClass("addressbook")}
 						>
 							<Book className="w-5 h-5 mr-3" />
 							Address Book
@@ -148,7 +157,7 @@ export function SideMenuBar({
 
 						<button
 							onClick={() => handleSidebarItemClick("apps")}
-							className="flex items-center w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+							className={getButtonClass("apps")}
 						>
 							<LayoutGrid className="w-5 h-5 mr-3" />
 							Apps
@@ -156,7 +165,7 @@ export function SideMenuBar({
 
 						<button
 							onClick={() => handleSidebarItemClick("settings")}
-							className="flex items-center w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700"
+							className={getButtonClass("settings")}
 						>
 							<Settings className="w-5 h-5 mr-3" />
 							Settings
