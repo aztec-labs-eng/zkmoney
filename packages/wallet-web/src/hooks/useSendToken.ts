@@ -1,4 +1,5 @@
 import {
+	AccountWallet,
 	AztecAddress,
 	computeSecretHash,
 	FieldsOf,
@@ -7,13 +8,13 @@ import {
 } from "@aztec/aztec.js";
 import { TokenContract } from "@aztec/noir-contracts.js";
 import { useState } from "react";
-import {
-	addPendingShieldNoteToPXE,
-	KernelAccountWalletWithKey,
-	redeemShieldWithTestAcc,
-} from "src/backend";
+import { TokenService } from "src/backend";
 
-export const useSendToken = () => {
+// TODO:
+// import acc token service
+// and use calls from token service
+
+export const useSendToken = (tokenService: TokenService | undefined) => {
 	const [sendTxHash, setTxHash] = useState<string | undefined>();
 	const [isLoading, setIsLoading] = useState(false);
 	const [error, setError] = useState<string | undefined>();
@@ -35,12 +36,14 @@ export const useSendToken = () => {
 	};
 
 	const sendToken = async (
-		wallet: KernelAccountWalletWithKey,
+		wallet: AccountWallet,
 		token: string,
 		to: string,
 		amount: number,
 		pub: boolean
 	): Promise<FieldsOf<TxReceipt> | undefined> => {
+		if (!tokenService) return;
+
 		if (!validateAddress(to)) {
 			setError("Invalid recipient address.");
 			return;
@@ -92,10 +95,12 @@ export const useSendToken = () => {
 	};
 
 	const shieldToken = async (
-		wallet: KernelAccountWalletWithKey,
+		wallet: AccountWallet,
 		token: string,
 		amount: number
 	): Promise<FieldsOf<TxReceipt> | undefined> => {
+		if (!tokenService) return;
+
 		if (!validateAmount(amount)) {
 			setError("Amount must be a positive integer.");
 			return;
@@ -146,11 +151,13 @@ export const useSendToken = () => {
 	};
 
 	const unshieldToken = async (
-		wallet: KernelAccountWalletWithKey,
+		wallet: AccountWallet,
 		token: string,
 		to: string,
 		amount: number
 	): Promise<FieldsOf<TxReceipt> | undefined> => {
+		if (!tokenService) return;
+
 		if (!validateAddress(to)) {
 			setError("Invalid recipient address.");
 			return;

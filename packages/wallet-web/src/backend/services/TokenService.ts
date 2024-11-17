@@ -1,18 +1,9 @@
-import {
-	AccountWallet,
-	Fr,
-	AztecAddress,
-	computeSecretHash,
-	Note,
-	ExtendedNote,
-	TxHash,
-	CheatCodes,
-} from "@aztec/aztec.js";
+import { AccountWallet, Fr, AztecAddress } from "@aztec/aztec.js";
 import { TokenContract } from "@aztec/noir-contracts.js/Token";
-import { PXE, UniqueNote } from "@aztec/circuit-types";
-import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js";
-import { LOCAL_ETH_URL, pxe } from "src/utils/constants.js";
+import { PXE } from "@aztec/circuit-types";
 import { getTestAccounts } from "src/utils/testAccounts.js";
+import { PendingShieldService } from "./PendingShieldService.js";
+import { TransactionService } from "./TransactionService.js";
 
 export type Token = {
 	address: string;
@@ -21,30 +12,23 @@ export type Token = {
 	decimals: number;
 };
 
+// TODO: add bridge service...?
+// TODO: recieve txs and token add / balance updates should be done between obsidion accounts
 export class TokenService {
 	private currentWallet: AccountWallet | null = null;
 	private tokens: Map<string, Token> = new Map();
-	private pendingShields: { [key: string]: Fr[] } = {};
+	// private pendhinShieldService: PendingShieldService;
 
 	constructor(
 		private pxe: PXE, // private uiManager: UIManager,
-		wallet: KernelAccountWalletWithKey // private accountService: AccountService, // private transactionService: TransactionService
+		wallet: AccountWallet, // private accountService: AccountService,
+		private transactionService: TransactionService
 	) {
 		this.currentWallet = wallet;
 		this.loadTokensFromLocalStorage();
 		this.ensureUniqueTokens();
 
-		this.verifyPXEConnection();
-		this.loadPendingShieldsFromLocalStorage();
-	}
-
-	private async verifyPXEConnection() {
-		try {
-			const nodeInfo = await this.pxe.getNodeInfo();
-			console.log("Connected to Aztec node:", nodeInfo);
-		} catch (error) {
-			console.error("Error connecting to Aztec node:", error);
-		}
+		//this.pendhinShieldService = new PendingShieldService(this.pxe);
 	}
 
 	private saveTokensToLocalStorage() {
@@ -83,6 +67,11 @@ export class TokenService {
 			// Update the existing token if needed
 			this.tokens.set(token.address, token);
 		}
+		this.saveTokensToLocalStorage();
+	}
+
+	public removeToken(tokenAddress: string) {
+		this.tokens.delete(tokenAddress);
 		this.saveTokensToLocalStorage();
 	}
 
@@ -244,6 +233,8 @@ export class TokenService {
 					"[tokenService.getBalances] userAddress: ",
 					userAddress.toString()
 				);
+				// TODO: this should use user acc
+				// and just call unconstrained balance_of_private
 				const privateBalance = await tokenContract
 					.withWallet(randAccount[0])
 					.methods.balance_of_private(userAddress)
@@ -270,58 +261,12 @@ export class TokenService {
 		return balances;
 	}
 
-	async createToken(tokenData: {
-		name: string;
-		symbol: string;
-		decimals: number;
-		amount: string;
-	}) {
-		if (!this.currentWallet) {
-			throw new Error("No wallet available. Please create an account first.");
-		}
-		// Check if amount is a valid number
-		const parsedAmount = Number(tokenData.amount);
-		if (isNaN(parsedAmount)) {
-			throw new Error("Invalid amount. Please provide a valid number.");
-		}
-
-		let token = {
-			name: tokenData.name,
-			symbol: tokenData.symbol,
-			address: AztecAddress.ZERO.toString(),
-			decimals: tokenData.decimals,
-		};
-
-		try {
-			const { contract, address } = await this.setupToken(
-				this.currentWallet,
-				token
-			);
-
-			token.address = address.toString();
-
-			const mintAmount = new Fr(BigInt(parsedAmount * 1e9));
-			const tx = contract.methods
-				.privately_mint_private_note(mintAmount)
-				.send();
-
-			await tx.wait();
-			console.log(
-				`Created and minted ${tokenData.amount} ${tokenData.symbol} tokens`
-			);
-			return address.toString();
-		} catch (error) {
-			console.error("Error creating token:", error);
-			throw error;
-		}
-	}
-
-	async mintTokenPublic(
-		_wallet: AccountWallet,
+	async mintToken(
+		wallet: AccountWallet,
 		tokenAddress: string,
-		amount: string
+		amount: string,
+		isPublic: boolean
 	) {
-		const wallet = _wallet ? _wallet : this.currentWallet;
 		if (!wallet) {
 			throw new Error("No wallet available. Please create an account first.");
 		}
@@ -337,19 +282,22 @@ export class TokenService {
 				AztecAddress.fromString(tokenAddress),
 				wallet
 			);
+
 			// const mintAmount = new Fr(BigInt(parsedAmount * 1e9));
 			const mintAmount = new Fr(Number(parsedAmount));
 
-			const publicMintTx = contract.methods
-				.mint_public(wallet.getAddress(), mintAmount)
-				.send();
+			let mintTx;
+			if (isPublic) {
+				mintTx = contract.methods
+					.mint_public(wallet.getAddress(), mintAmount)
+					.send();
+			} else {
+				mintTx = contract.methods
+					.privately_mint_private_note(mintAmount)
+					.send();
+			}
 
-			// const privateMintTx = contract.methods
-			// 	.mint_private(Fr.random(), mintAmount)
-			// 	.send();
-
-			await publicMintTx.wait();
-			// await privateMintTx.wait();
+			await mintTx.wait();
 			console.log(`Minted ${amount} tokens for contract at ${tokenAddress}`);
 		} catch (error) {
 			console.error("Error minting tokens:", error);
@@ -357,14 +305,18 @@ export class TokenService {
 		}
 	}
 
-	async mintTokenPrivate(
-		_wallet: AccountWallet,
+	async sendToken(
+		sender: AccountWallet,
+		recipient: AztecAddress,
 		tokenAddress: string,
-		amount: string
+		amount: string,
+		isPublic: boolean
 	) {
-		const wallet = _wallet ? _wallet : this.currentWallet;
+		const wallet = sender ? sender : this.currentWallet;
 		if (!wallet) {
-			throw new Error("No wallet available. Please create an account first.");
+			throw new Error(
+				"No sender wallet available. Please create an account first."
+			);
 		}
 
 		// Check if amount is a valid number
@@ -378,116 +330,29 @@ export class TokenService {
 				AztecAddress.fromString(tokenAddress),
 				wallet
 			);
-			// const mintAmount = new Fr(BigInt(parsedAmount * 1e9));
-			const mintAmount = new Fr(Number(parsedAmount));
-
-			const privateMintTx = contract.methods
-				.privately_mint_private_note(mintAmount)
-				.send();
-
-			await privateMintTx.wait();
-
-			console.log(`Minted ${amount} tokens for contract at ${tokenAddress}`);
-		} catch (error) {
-			console.error("Error minting tokens:", error);
-			throw error;
-		}
-	}
-
-	async sendPublicToken(
-		sender: AccountWallet,
-		tokenAddress: string,
-		amount: string
-	) {
-		if (!sender) {
-			throw new Error(
-				"No sender wallet available. Please create an account first."
-			);
-		}
-
-		if (!this.currentWallet) {
-			throw new Error("No wallet available. Please create an account first.");
-		}
-
-		// Check if amount is a valid number
-		const parsedAmount = Number(amount);
-		if (isNaN(parsedAmount)) {
-			throw new Error("Invalid amount. Please provide a valid number.");
-		}
-
-		try {
-			const contract = await TokenContract.at(
-				AztecAddress.fromString(tokenAddress),
-				sender
-			);
 			// const sendAmount = new Fr(BigInt(parsedAmount * 1e9));
 			const sendAmount = new Fr(Number(parsedAmount));
 
-			const publicSendTx = contract.methods
-				.transfer_public(
-					sender.getAddress(),
-					this.currentWallet?.getAddress(),
-					sendAmount,
-					0
-				)
-				.send();
+			// TODO: save pending tx with tx service
+			let sendTx;
+			if (isPublic) {
+				sendTx = contract.methods
+					.transfer_public(wallet.getAddress(), recipient, sendAmount, 0)
+					.send();
+			} else {
+				sendTx = contract.methods.transfer(recipient, sendAmount).send();
+			}
 
-			await publicSendTx.wait();
+			await sendTx.wait();
 			console.log(
 				`Sent ${amount} tokens from ${sender.getAddress()} to ${this.currentWallet?.getAddress()} for contract at ${tokenAddress}`
 			);
+
+			// TODO: update the tx with tx service
 		} catch (error) {
 			console.error("Error sending tokens:", error);
 			throw error;
 		}
-	}
-
-	async sendPrivateToken(
-		sender: AccountWallet,
-		tokenAddress: string,
-		amount: string
-	) {
-		if (!sender) {
-			throw new Error(
-				"No sender wallet available. Please create an account first."
-			);
-		}
-
-		if (!this.currentWallet) {
-			throw new Error("No wallet available. Please create an account first.");
-		}
-
-		// Check if amount is a valid number
-		const parsedAmount = Number(amount);
-		if (isNaN(parsedAmount)) {
-			throw new Error("Invalid amount. Please provide a valid number.");
-		}
-
-		try {
-			const contract = await TokenContract.at(
-				AztecAddress.fromString(tokenAddress),
-				sender
-			);
-			// const sendAmount = new Fr(BigInt(parsedAmount * 1e9));
-			const sendAmount = new Fr(Number(parsedAmount));
-
-			const privateSendTx = contract.methods
-				.transfer(this.currentWallet?.getAddress(), sendAmount)
-				.send();
-
-			await privateSendTx.wait();
-
-			console.log(
-				`Sent ${amount} tokens from ${sender.getAddress()} to ${this.currentWallet?.getAddress()} for contract at ${tokenAddress}`
-			);
-		} catch (error) {
-			console.error("Error sending tokens:", error);
-			throw error;
-		}
-	}
-
-	showCreateMintTokenUI() {
-		// this.uiManager.showCreateMintTokenPopup();
 	}
 
 	async shieldToken(token: Token, amount: string) {
@@ -505,351 +370,48 @@ export class TokenService {
 		const shieldAmount = new Fr(BigInt(Math.round(parseFloat(amount) * 1e9)));
 
 		try {
-			const index = await this.getNextNonce(tokenAddress);
-			const shieldSecret = await this.deriveShieldSecret(index);
-			const shieldSecretHash = computeSecretHash(shieldSecret);
-
-			const tx = await tokenContract.methods
-				.shield(
-					this.currentWallet.getAddress(),
-					shieldAmount,
-					shieldSecretHash,
-					0
-				)
-				.send({});
-
-			// await this.transactionService.saveTransaction({
-			// 	action: "shield",
-			// 	token: `${token.name} (${token.symbol})`,
-			// 	amount,
-			// 	timestamp: Date.now(),
-			// 	status: "pending",
-			// 	txHash: (await tx.getTxHash()).toString(),
-			// });
-
-			const shieldedTx = await tx.wait();
-			console.log(
-				`Shielded ${amount} ${token.symbol} tokens. Transaction hash: ${shieldedTx.txHash}`
-			);
-
-			await this.addPendingShieldNoteToPXE(
-				shieldAmount,
-				shieldSecretHash,
-				shieldedTx.txHash,
-				tokenAddress,
-				index
-			);
-
-			await this.updatePendingShieldsList();
-
-			// await this.transactionService.saveTransaction({
-			// 	action: "shield",
-			// 	token: `${token.name} (${token.symbol})`,
-			// 	amount,
-			// 	timestamp: Date.now(),
-			// 	status: "success",
-			// 	txHash: (await tx.getTxHash()).toString(),
-			// });
 		} catch (error) {
 			console.error("Error shielding tokens:", error);
 			throw error;
 		}
 	}
 
-	private async getNextNonce(tokenAddress: AztecAddress): Promise<number> {
-		const pendingShields = await this.getPendingShields(tokenAddress);
-		return pendingShields.length;
-	}
-
-	// TODO: derive secret like https://forum.aztec.network/t/management-of-secrets-for-token-redeem-shield/4923
-	private async deriveShieldSecret(index: number): Promise<Fr> {
-		// const currentWallet = await this.accountService.getCurrentWallet();
-		// const privateKey = await this.accountService.getPrivateKey(
-		// 	currentWallet!.getAddress().toString()
-		// );
-		// return computeSecretHash(new Fr(privateKey.toBigInt() + BigInt(index)));
-		return Fr.ZERO;
-	}
-
-	private async addPendingShieldNoteToPXE(
-		amount: Fr,
-		secretHash: Fr,
-		txHash: TxHash,
-		tokenAddress: AztecAddress,
-		nonce: number
-	) {
-		const note = new Note([amount, secretHash, new Fr(nonce)]);
-		const extendedNote = new ExtendedNote(
-			note,
-			this.currentWallet!.getAddress(),
-			tokenAddress,
-			TokenContract.storage.pending_shields.slot,
-			TokenContract.notes.TransparentNote.id,
-			txHash
-		);
-		await this.currentWallet!.addNote(extendedNote);
-	}
-
-	async updatePendingShieldsList() {
-		const tokens = this.getTokens();
-		const pendingShieldsData = await Promise.all(
-			tokens.map(async (token) => {
-				// const tokenAddress = await this.getTokenAddress(token);
-				const tokenAddress = AztecAddress.fromString(token.address);
-				const pendingShieldNotes = await this.getPendingShields(tokenAddress);
-				return {
-					token,
-					pendingShieldNotes: pendingShieldNotes.map((note) => ({
-						items: note.items,
-						formattedAmount: this.formatAmount(note.items[0].toBigInt()),
-					})),
-				};
-			})
-		);
-
-		const filteredPendingShieldsData = pendingShieldsData.filter(
-			(data) => data.pendingShieldNotes.length > 0
-		);
-
-		// this.uiManager.updatePendingShieldsList(filteredPendingShieldsData);
-	}
-
-	formatAmount(amount: bigint): string {
-		const amountFloat = Number(amount) / 1e9;
-		return amountFloat.toFixed(9).replace(/\.?0+$/, "");
-	}
-
-	async redeemShield(
-		// token: { name: string; symbol: string },
-		token: Token,
-		noteIndex: number
-	) {
-		if (!this.currentWallet) {
+	async unshieldToken(sender: AccountWallet, token: Token, amount: string) {
+		const wallet = sender ? sender : this.currentWallet;
+		if (!wallet) {
 			throw new Error("No wallet set. Please call setupTokens first.");
 		}
 
 		// const tokenAddress = await this.getTokenAddress(token);
 		const tokenAddress = AztecAddress.fromString(token.address);
-		const tokenContract = await TokenContract.at(
-			tokenAddress,
-			this.currentWallet
-		);
-
-		const pendingShieldNotes = await this.getPendingShields(tokenAddress);
-		const note = pendingShieldNotes[noteIndex];
-
-		if (!note) {
-			throw new Error(`No pending shield note found at index ${noteIndex}`);
-		}
-
-		const index = noteIndex;
-		const derivedSecret = await this.deriveShieldSecret(Number(index));
-		const derivedSecretHash = computeSecretHash(derivedSecret);
-
-		if (!derivedSecretHash.equals(note.items[1])) {
-			throw new Error("Derived secret does not match the note's secret hash");
-		}
-
-		const shieldAmount = note.items[0];
-
-		try {
-			console.log(
-				`Redeeming shield: ${shieldAmount.toString()} ${token.name} (${
-					token.symbol
-				})`
-			);
-
-			const redeemTx = await tokenContract.methods
-				.redeem_shield(
-					this.currentWallet.getAddress(),
-					shieldAmount,
-					derivedSecret
-				)
-				.send();
-
-			// await this.transactionService.saveTransaction({
-			// 	action: "redeem",
-			// 	token: `${token.name} (${token.symbol})`,
-			// 	amount: this.formatAmount(shieldAmount.toBigInt()),
-			// 	timestamp: Date.now(),
-			// 	status: "pending",
-			// 	txHash: (await redeemTx.getTxHash()).toString(),
-			// });
-
-			const redeemedTx = await redeemTx.wait();
-			console.log(
-				`Redeemed ${shieldAmount.toBigInt()} ${token.name} (${
-					token.symbol
-				}) tokens. Transaction hash: ${redeemedTx.txHash}`
-			);
-
-			await this.updatePendingShieldsList();
-
-			// await this.transactionService.saveTransaction({
-			// 	action: "redeem",
-			// 	token: `${token.name} (${token.symbol})`,
-			// 	amount: this.formatAmount(shieldAmount.toBigInt()),
-			// 	timestamp: Date.now(),
-			// 	status: "success",
-			// 	txHash: (await redeemTx.getTxHash()).toString(),
-			// });
-		} catch (error) {
-			console.error("Error redeeming shield:", error);
-			throw error;
-		}
-	}
-
-	async getPendingShields(tokenAddress: AztecAddress): Promise<Note[]> {
-		// const currentWallet = await this.accountService.getCurrentWallet();
-		// const currentWallet = this.wallet;
-		// if (!currentWallet) {
-		// 	throw new Error("No wallet available. Please create an account first.");
-		// }
-
-		// await this.ensureCheatCodesInitialized();
-		// if (this.cc) {
-		// 	const notes = await this.cc.aztec.loadPrivate(
-		// 		currentWallet.getAddress(),
-		// 		tokenAddress,
-		// 		TokenContract.storage.pending_shields.slot
-		// 	);
-
-		// 	return notes;
-		// } else {
-		// 	throw new Error("CheatCodes not initialized");
-		// }
-		return [];
-	}
-
-	async unshieldToken(token: Token, amount: string) {
-		if (!this.currentWallet) {
-			throw new Error("No wallet set. Please call setupTokens first.");
-		}
-
-		// const tokenAddress = await this.getTokenAddress(token);
-		const tokenAddress = AztecAddress.fromString(token.address);
-		const tokenContract = await TokenContract.at(
-			tokenAddress,
-			this.currentWallet
-		);
+		const tokenContract = await TokenContract.at(tokenAddress, wallet);
 		const unshieldAmount = new Fr(BigInt(amount) * BigInt(1e9));
 
 		try {
 			// Perform the unshield transaction
-			const tx = await tokenContract.methods
-				.unshield(
-					this.currentWallet.getAddress(),
-					this.currentWallet.getAddress(),
-					unshieldAmount,
-					0
-				)
+			const unshieldTx = tokenContract.methods
+				.unshield(wallet.getAddress(), wallet.getAddress(), unshieldAmount, 0)
 				.send({});
-
-			// await this.transactionService.saveTransaction({
-			// 	action: "unshield",
-			// 	token: `${token.name} (${token.symbol})`,
-			// 	amount,
-			// 	timestamp: Date.now(),
-			// 	status: "pending",
-			// 	txHash: (await tx.getTxHash()).toString(),
-			// });
 
 			console.log(
 				`Unshielding ${amount} ${
 					token.symbol
-				} tokens. Transaction hash: ${await tx.getTxHash()}`
+				} tokens. Transaction hash: ${await unshieldTx.getTxHash()}`
 			);
-			const receipt = await tx.wait();
+
+			// save pending tx with tx service
+
+			const receipt = await unshieldTx.wait();
 			console.log(
 				`Unshielded ${amount} ${token.symbol} tokens. Transaction receipt:`,
 				receipt
 			);
 
-			// Update the tokens table after unshielding
-
-			// await this.transactionService.saveTransaction({
-			// 	action: "unshield",
-			// 	token: `${token.name} (${token.symbol})`,
-			// 	amount,
-			// 	timestamp: Date.now(),
-			// 	status: "success",
-			// 	txHash: (await tx.getTxHash()).toString(),
-			// });
+			// update tx with tx service
 		} catch (error) {
 			console.error("Error unshielding tokens:", error);
 			throw error;
 		}
-	}
-
-	async sendToken(
-		token: Token,
-		recipient: string,
-		amount: string,
-		isPrivate: boolean
-	) {
-		if (!this.currentWallet) {
-			throw new Error("No wallet available. Please create an account first.");
-		}
-
-		// const tokenAddress = await this.getTokenAddress(token);
-		const tokenAddress = AztecAddress.fromString(token.address);
-		const tokenContract = await TokenContract.at(
-			tokenAddress,
-			this.currentWallet
-		);
-
-		const scaledAmount = BigInt(Math.round(parseFloat(amount) * 1e9));
-
-		let tx;
-		if (isPrivate) {
-			tx = await tokenContract.methods
-				.transfer(AztecAddress.fromString(recipient), scaledAmount)
-				.send();
-		} else {
-			tx = await tokenContract.methods
-				.transfer_public(
-					this.currentWallet.getAddress(),
-					AztecAddress.fromString(recipient),
-					scaledAmount,
-					0
-				)
-				.send();
-		}
-
-		const txHash = await tx.getTxHash();
-
-		// await this.transactionService.saveTransaction({
-		// 	action: "transfer",
-		// 	token: `${token.name} (${token.symbol})`,
-		// 	amount,
-		// 	from: this.currentWallet!.getAddress().toString(),
-		// 	to: recipient,
-		// 	timestamp: Date.now(),
-		// 	status: "pending",
-		// 	txHash: txHash.toString(),
-		// });
-
-		await tx.wait();
-		console.log(`Successfully sent ${amount} ${token.symbol} to ${recipient}`);
-
-		// await this.transactionService.saveTransaction({
-		// 	action: "transfer",
-		// 	token: `${token.name} (${token.symbol})`,
-		// 	amount,
-		// 	from: this.currentWallet!.getAddress().toString(),
-		// 	to: recipient,
-		// 	timestamp: Date.now(),
-		// 	status: "success",
-		// 	txHash: txHash.toString(),
-		// });
-	}
-
-	async getReceiveAddress(): Promise<string> {
-		if (!this.currentWallet) {
-			throw new Error("No wallet available. Please create an account first.");
-		}
-
-		return this.currentWallet.getAddress().toString();
 	}
 
 	resetTokens() {
@@ -860,107 +422,5 @@ export class TokenService {
 
 	public getTokens(): Token[] {
 		return Array.from(this.tokens.values());
-	}
-
-	async depositTokens(token: Token, amount: string, isPrivate: boolean) {
-		// Implement the logic for depositing tokens from Ethereum to Aztec
-		// Use the `isPrivate` parameter to determine the claiming mode (private or public)
-		// Interact with the Ethereum and Aztec bridge contracts to perform the deposit
-		// ...
-	}
-
-	async withdrawTokens(
-		token: { name: string; symbol: string },
-		amount: string,
-		isPrivate: boolean
-	) {
-		// Implement the logic for withdrawing tokens from Aztec to Ethereum
-		// Use the `isPrivate` parameter to determine the claiming mode (private or public)
-		// Interact with the Ethereum and Aztec bridge contracts to perform the withdrawal
-		// ...
-	}
-
-	async getNameSymbolByAddress(address: AztecAddress) {
-		const tokens = await this.getTokens();
-		for (const token of tokens) {
-			// const tokenAddress = await this.getTokenAddress(token);
-			const tokenAddress = AztecAddress.fromString(token.address);
-			if (tokenAddress.equals(address)) {
-				return token;
-			}
-		}
-		return undefined;
-	}
-
-	private loadPendingShieldsFromLocalStorage() {
-		const storedPendingShields = localStorage.getItem("pendingShields");
-		if (storedPendingShields) {
-			this.pendingShields = JSON.parse(storedPendingShields);
-		}
-	}
-
-	async getStoredPendingShields(tokenAddress: AztecAddress): Promise<Fr[]> {
-		const tokenAddressString = tokenAddress.toString();
-		return this.pendingShields[tokenAddressString] || [];
-	}
-
-	async getTokenBySymbol(symbol: string) {
-		const tokens = this.getTokens();
-		return tokens.find((token) => token.symbol === symbol);
-	}
-}
-
-export async function addPendingShieldNoteToPXE(
-	recipient: AztecAddress,
-	token: AztecAddress,
-	amount: bigint,
-	secretHash: Fr,
-	txHash: TxHash
-) {
-	const note = new Note([new Fr(amount), secretHash]);
-	const extendedNote = new ExtendedNote(
-		note,
-		recipient,
-		token,
-		TokenContract.storage.pending_shields.slot,
-		TokenContract.notes.TransparentNote.id,
-		txHash
-	);
-
-	console.log("extended note: ", extendedNote);
-
-	await pxe.addNote(extendedNote);
-
-	const incomingNotes: UniqueNote[] = await pxe.getIncomingNotes({
-		txHash: txHash,
-	});
-	console.log("incoming notes: ", incomingNotes);
-
-	const outgoingNotes: UniqueNote[] = await pxe.getOutgoingNotes({
-		txHash: txHash,
-	});
-	console.log("outgoing notes: ", outgoingNotes);
-
-	return extendedNote;
-}
-
-export async function redeemShieldWithTestAcc(note: ExtendedNote, secret: Fr) {
-	const testAccount = (await getTestAccounts())[0];
-	const tokenContract = await TokenContract.at(
-		note.contractAddress,
-		testAccount
-	);
-
-	console.log("Redeem amount", note.note.items[0].toString());
-
-	try {
-		const redeemTx = await tokenContract.methods
-			.redeem_shield(note.owner, note.note.items[0], secret)
-			.send()
-			.wait();
-		console.log("Redeemed shield", redeemTx);
-	} catch (error) {
-		console.error("Error redeeming shield:", error);
-		throw error;
 	}
 }

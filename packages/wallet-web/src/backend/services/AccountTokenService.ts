@@ -1,0 +1,276 @@
+import { CompleteAddress } from "@aztec/aztec.js";
+import { AztecAddress } from "@aztec/circuits.js";
+import { daiLogo, ethLogo, usdcLogo } from "src/assets";
+import { getTestAccounts } from "src/utils/testAccounts";
+import { AccountState, AccountStorage } from "./AccountStorage";
+import { Token, TokenService } from "./TokenService";
+
+const BALANCE_STORAGE_KEY = "balances_";
+
+type SerializedBalance = { privateBalance: string; publicBalance: string };
+type Balance = { privateBalance: bigint; publicBalance: bigint };
+
+export class BalanceStorage {
+	private balances: Map<string, Balance> = new Map();
+
+	constructor(private accountAddress: string) {
+		this.loadBalances();
+	}
+
+	private loadBalances() {
+		const balances = localStorage.getItem(
+			BALANCE_STORAGE_KEY + this.accountAddress
+		);
+
+		if (balances) {
+			const parsedBalances: { [key: string]: SerializedBalance } =
+				JSON.parse(balances);
+			// Convert serialized balances back to BigInt
+			this.balances = new Map<string, Balance>(
+				Object.entries(parsedBalances).map(([token, serializedBalance]) => [
+					token,
+					{
+						privateBalance: BigInt(serializedBalance.privateBalance),
+						publicBalance: BigInt(serializedBalance.publicBalance),
+					},
+				])
+			);
+		}
+	}
+
+	private saveBalances() {
+		// Convert BigInt balances to strings for serialization
+		const serializedBalances: { [key: string]: SerializedBalance } =
+			Object.fromEntries(
+				Array.from(this.balances.entries()).map(([token, balance]) => [
+					token,
+					{
+						privateBalance: balance.privateBalance.toString(),
+						publicBalance: balance.publicBalance.toString(),
+					},
+				])
+			);
+
+		localStorage.setItem(
+			BALANCE_STORAGE_KEY + this.accountAddress,
+			JSON.stringify(serializedBalances)
+		);
+	}
+
+	updateBalance(token: string, balance: Balance) {
+		this.balances.set(token, balance);
+		this.saveBalances();
+	}
+
+	removeBalance(token: string) {
+		this.balances.delete(token);
+		this.saveBalances();
+	}
+
+	getBalance(token: string): Balance | undefined {
+		return this.balances.get(token);
+	}
+}
+
+export class AccountTokenService {
+	public balanceStorage: BalanceStorage;
+	constructor(
+		public accountStorage: AccountStorage,
+		public tokenService: TokenService
+	) {
+		this.accountStorage = accountStorage;
+		this.tokenService = tokenService;
+
+		this.balanceStorage = new BalanceStorage(
+			this.accountStorage.getCurrentAccount()?.address.toString() || ""
+		);
+	}
+
+	addToken(tokenAddress: string) {
+		const currentAccount = this.accountStorage.getCurrentAccount();
+		if (!currentAccount) {
+			throw new Error("No account selected");
+		}
+		currentAccount.tokens.push(tokenAddress);
+		this.accountStorage.saveAccounts();
+	}
+
+	removeToken(tokenAddress: string) {
+		const currentAccount = this.accountStorage.getCurrentAccount();
+		if (!currentAccount) {
+			throw new Error("No account selected");
+		}
+		currentAccount.tokens = currentAccount.tokens.filter(
+			(token) => token !== tokenAddress
+		);
+
+		this.accountStorage.saveAccounts();
+	}
+
+	public getCurrentAccountTokens(): Token[] {
+		const currentAccount = this.accountStorage.getCurrentAccount();
+		if (!currentAccount) {
+			throw new Error("No account selected");
+		}
+
+		const tokens = this.tokenService.getTokens();
+		console.log("tokens in getCurrentAccountTokens: ", tokens);
+		const currentAccoountTokens = tokens.filter((token) =>
+			currentAccount.tokens.includes(token.address)
+		);
+
+		return currentAccoountTokens;
+	}
+
+	async getAccountBalances() {
+		console.log("[accountTokenService.getBalances]...");
+		const currentAccount = this.accountStorage.getCurrentAccount();
+		if (!currentAccount) {
+			throw new Error("No account selected");
+		}
+
+		console.log(
+			"[accountTokenService.getBalances] currentAccount: ",
+			currentAccount.address.toString()
+		);
+
+		const compAddress = CompleteAddress.fromString(currentAccount.address);
+		console.log(
+			"[accountTokenService.getBalances] address: ",
+			compAddress.address.toString()
+		);
+
+		const balances = await this.tokenService.getBalances(
+			compAddress.address,
+			currentAccount.tokens
+		);
+
+		for (const [token, balance] of Object.entries(balances)) {
+			this.balanceStorage.updateBalance(token, balance);
+		}
+
+		return balances;
+	}
+
+	getAccountBalancesFromLocalStorage() {
+		const currentAccount = this.accountStorage.getCurrentAccount();
+		if (!currentAccount) {
+			throw new Error("No account selected");
+		}
+		const balances: {
+			[address: string]: {
+				privateBalance: bigint;
+				publicBalance: bigint;
+			};
+		} = {};
+
+		currentAccount.tokens.forEach((token) => {
+			const balance = this.balanceStorage.getBalance(token);
+			if (balance) {
+				balances[token] = balance;
+			}
+		});
+
+		return balances;
+	}
+
+	async deployAndFaucet() {
+		const currentAccount = this.accountStorage.getCurrentAccount();
+		if (!currentAccount) {
+			throw new Error("No account selected");
+		}
+
+		const id = currentAccount.tokens.length;
+		if (id >= faucetAssets.length) {
+			throw new Error("No more tokens to deploy");
+		}
+
+		const tokens = this.tokenService.getTokens();
+
+		if (tokens.length === 0) {
+			const testAcc = (await getTestAccounts())[0];
+			for (const asset of faucetAssets) {
+				const { address } = await this.tokenService.setupToken(testAcc, {
+					name: asset.name,
+					symbol: asset.symbol,
+					decimals: asset.decimals,
+					address: AztecAddress.ZERO.toString(),
+				});
+
+				await this.getFaucet(currentAccount, address.toString(), asset.amount);
+				this.addToken(address.toString());
+			}
+		} else {
+			for (let i = 0; i < tokens.length; i++) {
+				await this.getFaucet(
+					currentAccount,
+					tokens[i].address,
+					faucetAssets[i].amount
+				);
+			}
+		}
+	}
+
+	async getFaucet(account: AccountState, address: string, amount: string) {
+		const testAcc = (await getTestAccounts())[0];
+		const currentAcc = CompleteAddress.fromString(account.address).address;
+		await this.tokenService.mintToken(testAcc, address, amount, true);
+		await this.tokenService.sendToken(
+			testAcc,
+			currentAcc,
+			address,
+			amount,
+			true
+		);
+		await this.tokenService.mintToken(testAcc, address, amount, false);
+		await this.tokenService.sendToken(
+			testAcc,
+			currentAcc,
+			address,
+			amount,
+			false
+		);
+	}
+}
+
+const faucetAssets = [
+	{
+		name: "Ethereum",
+		symbol: "ETH",
+		decimals: 18,
+		amount: "3",
+	},
+	{
+		name: "Dai Stablecoin",
+		symbol: "DAI",
+		decimals: 18,
+		amount: "1000",
+	},
+	{
+		name: "USD Coin",
+		symbol: "USDC",
+		decimals: 6,
+		amount: "1000",
+	},
+];
+
+export const ASSET_CONSTANTS = {
+	ETH: {
+		price: 2851.77,
+		change: 1.34,
+		changeAmount: 164.64,
+		logo: ethLogo,
+	},
+	DAI: {
+		price: 1.0,
+		change: 0.02,
+		changeAmount: 0.12,
+		logo: daiLogo,
+	},
+	USDC: {
+		price: 1.0,
+		change: 0.02,
+		changeAmount: 0.12,
+		logo: usdcLogo,
+	},
+};

@@ -5,62 +5,26 @@ import {
 	ArrowDownIcon,
 	ArrowUpIcon,
 	CopyIcon,
-	ShieldPlus,
-	Shield,
 	XIcon,
-	Send,
 	CopyCheckIcon,
 } from "lucide-react";
 import { img } from "../assets";
 import { shortenAddress } from "src/utils";
-import { useSendToken } from "src/hooks/useSendToken";
+import { useAsset } from "src/hooks/useAsset";
 import { useAccount } from "src/hooks/useAccount";
 import { TokenAction, TokenInTxService } from "src/backend";
 import { FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js";
-
-export type Asset = {
-	name: string;
-	symbol: string;
-	address: string;
-	decimals: number;
-	balance: number;
-	publicBalance: number;
-	privateBalance: number;
-	price: number;
-	change: number;
-	changeAmount: number;
-	logo: string;
-};
-
-const tabs = [
-	{
-		id: "send",
-		label: "Send",
-		icon: Send,
-	},
-	{
-		id: "shield",
-		label: "Shield",
-		icon: ShieldPlus,
-	},
-	{
-		id: "unshield",
-		label: "Unshield",
-		icon: Shield,
-	},
-];
+import { tabsInAssetDetails as tabs } from "src/utils/constants";
 
 export function AssetDetails({
 	accountHook,
-	assets,
-	initialAsset,
+	assetHook,
 	selectedMethod,
 	setSelectedMethod,
 	onClose,
 }: {
 	accountHook: ReturnType<typeof useAccount>;
-	assets: Asset[];
-	initialAsset: Asset | undefined;
+	assetHook: ReturnType<typeof useAsset>;
 	selectedMethod: string | undefined;
 	setSelectedMethod: (method: string) => void;
 	onClose: () => void;
@@ -68,6 +32,11 @@ export function AssetDetails({
 	const wallet = accountHook.kernelAccount;
 
 	const {
+		assets,
+		selectedAsset,
+		setSelectedAsset,
+
+		// from sendTokenHook
 		sendTxHash,
 		isLoading,
 		error,
@@ -75,9 +44,9 @@ export function AssetDetails({
 		sendToken,
 		shieldToken,
 		unshieldToken,
-	} = useSendToken();
+	} = assetHook;
 
-	const [selectedAsset, setSelectedAsset] = useState(initialAsset);
+	// const [selectedAsset, setSelectedAsset] = useState(initialAsset);
 	const [sendType, setSendType] = useState<"public" | "private">("public");
 	const [recipient, setRecipient] = useState("");
 	const [amount, setAmount] = useState<string>("");
@@ -110,7 +79,7 @@ export function AssetDetails({
 			return;
 		}
 
-		if (!accountHook.accountTransactionService) {
+		if (!accountHook.transactionService) {
 			setError("Account transaction service not found");
 			return;
 		}
@@ -157,7 +126,8 @@ export function AssetDetails({
 		}
 
 		// add token transaction to account storage
-		accountHook.accountTransactionService.addTokenTransaction(
+		// TODO: this should be done in token service
+		accountHook.transactionService.addTokenTransaction(
 			selectedMethod as TokenAction,
 			{
 				address: selectedAsset.address,
@@ -178,6 +148,10 @@ export function AssetDetails({
 		// should update thier "tokens" value...?
 		// or better to create a event listener for incoming txs for each acc...?
 		// or jsut brute-force actual balance for every load.
+	};
+
+	const isAssetDetailsMethod = (method: string): boolean => {
+		return method === "send" || method === "shield" || method === "unshield";
 	};
 
 	const renderMethodContent = () => {
@@ -267,6 +241,7 @@ export function AssetDetails({
 						<h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
 							Receive Asset
 						</h2>
+
 						<button
 							onClick={onClose}
 							className="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
@@ -275,6 +250,10 @@ export function AssetDetails({
 							<XIcon className="w-6 h-6" />
 						</button>
 					</div>
+					<p className="mt-2 mb-4 p-2 text-gray-500 dark:text-gray-400">
+						This is the address of your Obsidion Account. Deposit funds by
+						scanning the QR code or copying the address below.
+					</p>
 					<div className="space-y-6">
 						<div className="flex items-center justify-between p-2 bg-gray-100 dark:bg-gray-700 rounded-md">
 							<span className="text-sm text-gray-600 dark:text-gray-300">
@@ -301,10 +280,9 @@ export function AssetDetails({
 	};
 
 	if (
+		assets &&
 		assets.length === 0 &&
-		(selectedMethod === "send" ||
-			selectedMethod === "shield" ||
-			selectedMethod === "unshield")
+		isAssetDetailsMethod(selectedMethod ?? "")
 	) {
 		return (
 			<div className="fixed inset-y-0 right-0 w-full sm:w-[400px] bg-white dark:bg-gray-900 shadow-xl transform transition-transform duration-300 ease-in-out overflow-y-auto">
@@ -332,11 +310,7 @@ export function AssetDetails({
 	}
 
 	if (!selectedAsset) {
-		if (
-			selectedMethod === "send" ||
-			selectedMethod === "shield" ||
-			selectedMethod === "unshield"
-		) {
+		if (isAssetDetailsMethod(selectedMethod ?? "")) {
 			return (
 				<div className="fixed inset-y-0 right-0 w-full sm:w-[400px] bg-white dark:bg-gray-900 shadow-xl transform transition-transform duration-300 ease-in-out overflow-y-auto">
 					<div className="h-full flex flex-col p-6">
@@ -353,22 +327,23 @@ export function AssetDetails({
 							</button>
 						</div>
 						<div className="space-y-4">
-							{assets.map((a) => (
-								<button
-									key={a.symbol}
-									onClick={() => setSelectedAsset(a)}
-									className="w-full p-4 bg-gray-100 dark:bg-gray-700 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
-								>
-									<div className="flex items-center justify-between">
-										<span className="text-lg font-medium text-gray-900 dark:text-gray-100">
-											{a.name}
-										</span>
-										<span className="text-gray-600 dark:text-gray-300">
-											{a.balance} {a.symbol}
-										</span>
-									</div>
-								</button>
-							))}
+							{assets &&
+								assets.map((a) => (
+									<button
+										key={a.symbol}
+										onClick={() => setSelectedAsset(a)}
+										className="w-full p-4 bg-gray-100 dark:bg-gray-700 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
+									>
+										<div className="flex items-center justify-between">
+											<span className="text-lg font-medium text-gray-900 dark:text-gray-100">
+												{a.name}
+											</span>
+											<span className="text-gray-600 dark:text-gray-300">
+												{a.balance} {a.symbol}
+											</span>
+										</div>
+									</button>
+								))}
 						</div>
 					</div>
 				</div>

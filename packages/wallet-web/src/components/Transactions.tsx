@@ -9,12 +9,12 @@ import {
 	SquareArrowOutUpRight,
 } from "lucide-react";
 import { EXPLORER_URL, shortenAddressSm, shortenTxHash } from "src/utils";
-import { AccountTransactionService, Transaction } from "src/backend/services";
+import { TransactionService, Transaction } from "src/backend/services";
 
 export function Transactions({
-	accountTransactionService,
+	transactionService,
 }: {
-	accountTransactionService: AccountTransactionService;
+	transactionService: TransactionService;
 }) {
 	const [copiedHash, setCopiedHash] = useState<string | null>(null);
 	const [transactionsLoading, setTransactionsLoading] = useState(false);
@@ -22,8 +22,8 @@ export function Transactions({
 
 	const loadTxs = async () => {
 		setTransactionsLoading(true);
-		if (!accountTransactionService) return;
-		const txs = await accountTransactionService.getTransactions();
+		if (!transactionService) return;
+		const txs = await transactionService.getTransactions();
 		setTransactions(txs);
 		setTransactionsLoading(false);
 	};

@@ -1,8 +1,7 @@
 import { Moon, Sun, Bell } from "lucide-react";
 import { obsidionLogoDark3 } from "src/assets";
 import { Menu } from "lucide-react";
-import { useTheme } from "src/hooks/useTheme";
-import { useThemeContext } from "./contexts/Theme";
+import { useThemeContext } from "src/contexts/Theme";
 
 export function Header({
 	isSidebarOpen,

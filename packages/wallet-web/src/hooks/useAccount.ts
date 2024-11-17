@@ -12,7 +12,7 @@ import {
 	deployAndGetKernelAccountWallet,
 	getKernelAccountWalletWithKey,
 	deriveMasterSecretKey,
-	AccountTransactionService,
+	TransactionService,
 } from "src/backend";
 import { pxe, getWebAuthnModule } from "src/utils";
 
@@ -27,11 +27,8 @@ export const useAccount = () => {
 	const [webAuthnService, setWebAuthnService] =
 		useState<WebAuthnService | null>(null);
 
-	const [tokenService, setTokenService] = useState<TokenService | null>(null);
-	const [accountTokenService, setAccountTokenService] =
-		useState<AccountTokenService | null>(null);
-	const [accountTransactionService, setAccountTransactionService] =
-		useState<AccountTransactionService | null>(null);
+	const [transactionService, setTransactionService] =
+		useState<TransactionService | null>(null);
 
 	// Create a single instance of AccountStorage using useRef
 	const accountStorageRef = useRef<AccountStorage>(new AccountStorage());
@@ -62,34 +59,15 @@ export const useAccount = () => {
 			}
 		};
 
-		const initializeTokenService = () => {
-			if (!kernelAccount || tokenService) return;
-			const _tokenService = new TokenService(pxe, kernelAccount);
-			setTokenService(_tokenService);
-		};
-
-		const initializeAccountTokenService = () => {
-			if (!kernelAccount || !tokenService || accountTokenService) return;
-			const _accountTokenService = new AccountTokenService(
-				accountStorage,
-				tokenService
-			);
-			setAccountTokenService(_accountTokenService);
-		};
-
 		const initializeAccountTransactionService = () => {
 			if (!accountStorage) return;
-			const _accountTransactionService = new AccountTransactionService(
-				accountStorage
-			);
-			setAccountTransactionService(_accountTransactionService);
+			const _accountTransactionService = new TransactionService(accountStorage);
+			setTransactionService(_accountTransactionService);
 		};
 
 		initiWebAuthnService();
-		initializeTokenService();
-		initializeAccountTokenService();
 		initializeAccountTransactionService();
-	}, [accountStorage, kernelAccount, tokenService, accountTokenService]);
+	}, [accountStorage, kernelAccount]);
 
 	useEffect(() => {
 		console.log("useEffect in useAccount...");
@@ -340,10 +318,8 @@ export const useAccount = () => {
 		accountExists,
 		web3Auth,
 		kernelAccount,
-		tokenService,
 		accountStorage,
-		accountTokenService,
-		accountTransactionService,
+		transactionService,
 		web3AuthDown,
 		createAccount,
 		removeAccount,

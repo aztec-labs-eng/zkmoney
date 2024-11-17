@@ -4,7 +4,7 @@ import { Web3AuthProvider } from "@web3auth/modal-react-hooks";
 import "./index.css";
 import { WalletPopup } from "./pages/WalletPopup";
 import { web3AuthContextConfig } from "./backend/utils/web3AuthProviderProps";
-import { ThemeProvider } from "./components/contexts/Theme";
+import { ThemeProvider } from "src/contexts/Theme";
 
 const App = () => {
 	return (

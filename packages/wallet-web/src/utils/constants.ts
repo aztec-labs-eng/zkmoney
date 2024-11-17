@@ -1,5 +1,10 @@
+// Mostly for testing purposes
+
 import { createPXEClient } from "@aztec/aztec.js";
 import { ethers } from "ethers";
+import { Shield } from "lucide-react";
+import { ShieldPlus } from "lucide-react";
+import { Send } from "lucide-react";
 
 export const L1_LOKAL_PRIVATE_kEY =
 	"ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
@@ -41,3 +46,21 @@ export const FUNCTION_SELECTORS = (selector: string) => {
 };
 
 export const EXPLORER_URL = "https://aztecscan.xyz/tx/";
+
+export const tabsInAssetDetails = [
+	{
+		id: "send",
+		label: "Send",
+		icon: Send,
+	},
+	{
+		id: "shield",
+		label: "Shield",
+		icon: ShieldPlus,
+	},
+	{
+		id: "unshield",
+		label: "Unshield",
+		icon: Shield,
+	},
+];

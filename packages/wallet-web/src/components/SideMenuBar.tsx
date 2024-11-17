@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Asset } from "./AssetDetails";
+import { Asset } from "src/utils/types";
 import {
 	Shield,
 	Send,
@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { ArrowLeft } from "lucide-react";
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets";
-import { useThemeContext } from "./contexts/Theme";
+import { useThemeContext } from "src/contexts/Theme";
 
 export function SideMenuBar({
 	isSidebarOpen,

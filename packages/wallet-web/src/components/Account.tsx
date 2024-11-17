@@ -4,7 +4,6 @@ import {
 	PlusCircle,
 	Trash,
 	ArrowUpDown,
-	Loader2,
 	RefreshCcw,
 	CopyIcon,
 } from "lucide-react";
@@ -25,6 +24,14 @@ export function Account({
 }: {
 	accountHook: ReturnType<typeof useAccount>;
 }) {
+	const {
+		kernelAccount,
+		accountExists,
+		accountStorage,
+		switchAccount,
+		createAccount,
+		recoverSecretKey,
+	} = accountHook;
 	const [account, setAccount] = useState<Account | null>(null);
 	const [copySuccess, setCopySuccess] = useState(false);
 	const [modalOpen, setModalOpen] = useState<boolean>(false);
@@ -32,18 +39,13 @@ export function Account({
 		useState<boolean>(false);
 
 	console.log("account: ", account?.address);
-	console.log(
-		"kernelAccount: ",
-		accountHook.kernelAccount?.getAddress().toString()
-	);
+	console.log("kernelAccount: ", kernelAccount?.getAddress().toString());
 
 	useEffect(() => {
-		console.log("accountHook: ", accountHook);
-
-		if (!accountHook.accountExists) {
+		if (!accountExists) {
 			setAccountCreateModalOpen(true);
 		}
-	}, [accountHook.accountExists]);
+	}, [accountExists]);
 
 	// Function to handle copying the address
 	const copyAddress = () => {
@@ -55,27 +57,27 @@ export function Account({
 	};
 
 	useEffect(() => {
-		if (accountHook.kernelAccount) {
-			console.log("kernelAccount: ", accountHook.kernelAccount);
+		if (kernelAccount) {
+			console.log("kernelAccount: ", kernelAccount);
 			const signingType =
-				accountHook.kernelAccount.getSigningType() == SIGN_KEY_TYPE.WEB_AUTHN
+				kernelAccount.getSigningType() == SIGN_KEY_TYPE.WEB_AUTHN
 					? "Touch ID"
 					: "MultiSig";
 
 			console.log("signingType: ", signingType);
 
 			setAccount({
-				name: accountHook.accountStorage.getAccountName(),
-				address: accountHook.kernelAccount.getAddress().toString(),
+				name: accountStorage.getAccountName(),
+				address: kernelAccount.getAddress().toString(),
 				accountType: signingType,
 			});
 		}
-	}, [modalOpen, accountHook.kernelAccount]);
+	}, [modalOpen, kernelAccount]);
 
 	const handleAccountChange = (index: number) => {
 		console.log("handleAccountChange...");
 		console.log("index: ", index);
-		accountHook.switchAccount(index);
+		switchAccount(index);
 		setModalOpen(false);
 	};
 
@@ -94,9 +96,9 @@ export function Account({
 				console.warn("Manual secret key is required for import.");
 				return;
 			}
-			await accountHook.createAccount(name, manualSecretKey);
+			await createAccount(name, manualSecretKey);
 		} else {
-			await accountHook.createAccount(name);
+			await createAccount(name);
 		}
 	};
 
@@ -146,7 +148,7 @@ export function Account({
 						<button className="p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors duration-200">
 							<RefreshCcw
 								className="w-5 h-5"
-								onClick={async () => await accountHook.recoverSecretKey()}
+								onClick={async () => await recoverSecretKey()}
 							/>
 						</button>
 						<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">

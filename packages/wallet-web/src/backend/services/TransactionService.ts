@@ -31,7 +31,7 @@ export type TokenInTxService = {
 	price: number;
 };
 
-export class AccountTransactionService {
+export class TransactionService {
 	constructor(public accountStorage: AccountStorage) {
 		this.accountStorage = accountStorage;
 	}
