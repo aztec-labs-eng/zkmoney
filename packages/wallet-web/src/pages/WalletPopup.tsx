@@ -8,6 +8,7 @@ import {
 	ExtraParams,
 } from "src/backend";
 import { ConnectWallet, ConfirmTx } from "src/components";
+import { usePXE } from "src/hooks";
 
 interface WalletPopupProps {
 	isDarkTheme: boolean;
@@ -16,6 +17,7 @@ interface WalletPopupProps {
 type ActiveComponent = "ConnectWallet" | "ConfirmTx" | null;
 
 export function WalletPopup(props: WalletPopupProps) {
+	const { pxe } = usePXE();
 	const [rpcService, setRpcService] = useState<RpcService | null>(null);
 	const [activeComponent, setActiveComponent] = useState<ActiveComponent>(null);
 	const [currentRequest, setCurrentRequest] = useState<RpcQueueRequest | null>(
@@ -31,7 +33,12 @@ export function WalletPopup(props: WalletPopupProps) {
 	console.log("activeComponent: ", activeComponent);
 
 	useEffect(() => {
-		const rpcServiceInstance = new RpcService(accountStorage);
+		if (!pxe) {
+			console.error("pxe not found");
+			return;
+		}
+
+		const rpcServiceInstance = new RpcService(accountStorage, pxe);
 		setRpcService(rpcServiceInstance);
 
 		return () => {

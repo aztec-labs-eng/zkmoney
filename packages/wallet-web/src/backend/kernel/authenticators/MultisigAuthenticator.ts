@@ -1,11 +1,10 @@
-import { AuthWitness } from "@aztec/circuit-types";
+import { AuthWitness, PXE } from "@aztec/circuit-types";
 import { Fr } from "@aztec/foundation/fields";
 import { AztecAddress, TxExecutionRequest, SentTx } from "@aztec/aztec.js";
 import { padDeploymentArgs, padWitness } from "../utils";
 import { KernelAuthWitnessProviderInterface } from "../KernelAccountContract.js";
 import { getKernelWallet } from "../index.js";
 import { SIGN_KEY_TYPE } from "src/backend/services/AccountStorage";
-import { pxe } from "src/utils";
 
 export type MultisigOwner = {
 	address: string;
@@ -18,6 +17,7 @@ export class MultisigAuthenticator
 	private accountAddress: AztecAddress | undefined;
 
 	constructor(
+		private pxe: PXE,
 		private moduleAddress: AztecAddress,
 		private owners: MultisigOwner[],
 		private secretKey: Fr,
@@ -202,8 +202,7 @@ export class MultisigAuthenticator
 		}
 
 		const kernelAccount = await getKernelWallet(
-			// this.pxe,
-			pxe,
+			this.pxe,
 			this.accountAddress,
 			this
 		);

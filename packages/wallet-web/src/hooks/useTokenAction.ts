@@ -14,7 +14,7 @@ import { TokenService } from "src/backend";
 // import acc token service
 // and use calls from token service
 
-export const useSendToken = (tokenService: TokenService | undefined) => {
+export const useTokenAction = (tokenService: TokenService | undefined) => {
 	const [sendTxHash, setTxHash] = useState<string | undefined>();
 	const [isLoading, setIsLoading] = useState(false);
 	const [error, setError] = useState<string | undefined>();
@@ -59,33 +59,18 @@ export const useSendToken = (tokenService: TokenService | undefined) => {
 			setTxHash(undefined);
 			setIsLoading(true);
 
-			const tokenContract = await TokenContract.at(
-				AztecAddress.fromString(token),
+			const sentTx = await tokenService.sendToken(
+				AztecAddress.fromString(to),
+				token,
+				amount,
+				pub,
 				wallet
 			);
 
-			let sentTx;
-			if (pub) {
-				sentTx = tokenContract.methods
-					.transfer_public(
-						wallet.getAddress(),
-						AztecAddress.fromString(to),
-						BigInt(amount), // Fr.fromString() doesn't work
-						0
-					)
-					.send();
-			} else {
-				sentTx = tokenContract.methods
-					.transfer(AztecAddress.fromString(to), BigInt(amount))
-					.send();
-			}
-
 			console.log("sentTx: ", sentTx);
 
-			const tx = await sentTx.wait();
-			console.log("sent");
-			setTxHash(tx.txHash.toString());
-			return tx;
+			setTxHash(sentTx.txHash.toString());
+			return sentTx;
 		} catch (err) {
 			console.log("err: ", err);
 			setError("Something went wrong");
@@ -173,26 +158,29 @@ export const useSendToken = (tokenService: TokenService | undefined) => {
 			setTxHash(undefined);
 			setIsLoading(true);
 
-			const tokenContract = await TokenContract.at(
-				AztecAddress.fromString(token),
-				wallet
-			);
+			// const tokenContract = await TokenContract.at(
+			// 	AztecAddress.fromString(token),
+			// 	wallet
+			// );
 
-			const sentTx = tokenContract.methods
-				.unshield(
-					wallet.getAddress(),
-					AztecAddress.fromString(to),
-					BigInt(amount),
-					0
-				)
-				.send();
+			// const sentTx = tokenContract.methods
+			// 	.unshield(
+			// 		wallet.getAddress(),
+			// 		AztecAddress.fromString(to),
+			// 		BigInt(amount),
+			// 		0
+			// 	)
+			// 	.send();
 
-			console.log("sentTx: ", sentTx);
+			// console.log("sentTx: ", sentTx);
 
-			const tx = await sentTx.wait();
-			console.log("sent");
-			setTxHash(tx.txHash.toString());
-			return tx;
+			// const tx = await sentTx.wait();
+			// console.log("sent");
+			// setTxHash(tx.txHash.toString());
+
+			const sentTx = await tokenService.unshieldToken(token, amount, wallet);
+			setTxHash(sentTx.txHash.toString());
+			return sentTx;
 		} catch (err: unknown) {
 			console.log("err: ", err);
 			setError("Something went wrong");

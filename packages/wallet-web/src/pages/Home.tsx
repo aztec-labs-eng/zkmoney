@@ -10,16 +10,15 @@ import {
 	AssetDetails,
 	Main,
 } from "src/components";
-import { useAccount, useAsset } from "src/hooks";
+import { useAccount, useAsset, useAction } from "src/hooks";
 import { aztecLogoDark, aztecLogoLight } from "src/assets";
-import { useSelectedAction } from "src/hooks/usePage";
 import { useThemeContext } from "src/contexts/Theme";
 
 export function Home() {
 	const accountHook = useAccount();
 	const assetHook = useAsset(accountHook);
 	const { isDarkMode } = useThemeContext();
-	const { selectedAction, updateSelectedAction } = useSelectedAction();
+	const { selectedAction, updateSelectedAction } = useAction();
 
 	const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 

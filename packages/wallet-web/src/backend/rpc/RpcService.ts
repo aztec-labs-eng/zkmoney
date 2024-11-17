@@ -2,12 +2,13 @@ import { EventEmitter } from "events"; // Import EventEmitter
 import { AccountStorage } from "src/backend";
 import { requestAccounts, sendTransaction } from "./methods";
 import { ExtraParams, RequestAccountsParams, RpcRequestMap } from "./types";
+import { PXE } from "@aztec/circuit-types";
 
 export class RpcService extends EventEmitter {
 	// Extend EventEmitter
 	queue: RpcQueueRequest[] = [];
 
-	constructor(private accountStorage: AccountStorage) {
+	constructor(private accountStorage: AccountStorage, private pxe: PXE) {
 		super(); // Call the parent class constructor
 		console.log("Initializing RpcService...");
 		window.addEventListener("message", this.onMessage);
@@ -27,6 +28,7 @@ export class RpcService extends EventEmitter {
 				);
 			case "aztec_sendTransaction":
 				return await sendTransaction(
+					this.pxe,
 					this.accountStorage,
 					requestParam as Parameters<RpcRequestMap["aztec_sendTransaction"]>
 				);

@@ -1,3 +1,4 @@
+import { PXE } from "@aztec/circuit-types";
 import { Fr } from "@aztec/circuits.js";
 import { AztecAddress } from "@aztec/circuits.js";
 import {
@@ -8,16 +9,17 @@ import {
 	WebauthnModuleContract,
 	serde,
 } from "src/backend";
-import { pxe, getTestAccounts } from "src/utils";
+import { getTestAccounts } from "src/utils";
 
 export async function sendTransaction(
+	pxe: PXE,
 	accountStorage: AccountStorage,
 	[requestParam]: Parameters<RpcRequestMap["aztec_sendTransaction"]>
 ) {
 	console.log("sendTransaction...");
 	const { SentTx } = await import("@aztec/aztec.js");
 
-	const webAuthnModule = await getWebAuthnModule();
+	const webAuthnModule = await getWebAuthnModule(pxe);
 	const webAuthnService = new WebAuthnService(webAuthnModule, accountStorage);
 	const webAuthnAuthenticator =
 		await webAuthnService.getWebAuthnAuthenticator();
@@ -81,12 +83,12 @@ export async function sendTransaction(
 	return txHashStr;
 }
 
-const getWebAuthnModule = async () => {
+const getWebAuthnModule = async (pxe: PXE) => {
 	console.log("getWebAuthnModule...");
 	const storedWebAuthnModule = localStorage.getItem("webauthn_module");
 	console.log("storedWebAuthnModule: ", storedWebAuthnModule);
 
-	const deployer = (await getTestAccounts())[0];
+	const deployer = (await getTestAccounts(pxe))[0];
 
 	if (storedWebAuthnModule) {
 		try {

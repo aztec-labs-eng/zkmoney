@@ -4,8 +4,6 @@ import { useWeb3Auth } from "@web3auth/modal-react-hooks";
 import {
 	AccountStorage,
 	WebAuthnService,
-	AccountTokenService,
-	TokenService,
 	ENC_KEY_TYPE,
 	SIGN_KEY_TYPE,
 	KernelAccountWalletWithKey,
@@ -14,9 +12,11 @@ import {
 	deriveMasterSecretKey,
 	TransactionService,
 } from "src/backend";
-import { pxe, getWebAuthnModule } from "src/utils";
+import { getWebAuthnModule } from "src/utils";
+import { usePXE } from "./usePXE";
 
 export const useAccount = () => {
+	const { pxe } = usePXE();
 	const web3Auth = useWeb3Auth();
 	const [masterSecretKey, setMasterSecretKey] = useState<Fr | undefined>(
 		undefined
@@ -108,6 +108,11 @@ export const useAccount = () => {
 		const masterSecretKey = manualSecretKey
 			? Fr.fromString(manualSecretKey)
 			: await getWeb3AuthSecretKey(latestIndex);
+
+		if (!pxe) {
+			console.error("pxe not found");
+			return;
+		}
 
 		if (latestIndex === null) {
 			console.error("latestIndex not found");
@@ -292,7 +297,15 @@ export const useAccount = () => {
 
 	const getAccountContract = async (secretKey: Fr) => {
 		const currentAccount = accountStorage.getCurrentAccount();
-		if (!currentAccount) return;
+		if (!currentAccount) {
+			console.error("currentAccount not found");
+			return;
+		}
+
+		if (!pxe) {
+			console.error("pxe not found");
+			return;
+		}
 
 		let authenticator;
 		if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.WEB_AUTHN) {

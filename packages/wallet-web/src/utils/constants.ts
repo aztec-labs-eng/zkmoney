@@ -1,5 +1,4 @@
 // Mostly for testing purposes
-
 import { createPXEClient } from "@aztec/aztec.js";
 import { ethers } from "ethers";
 import { Shield } from "lucide-react";
@@ -27,9 +26,6 @@ export const ethWallet = new ethers.Wallet(
 	new ethers.JsonRpcProvider(LOCAL_ETH_URL)
 );
 
-export const PXE_URL = "http://localhost:8080";
-export const pxe = createPXEClient(PXE_URL);
-
 export const FUNCTION_SELECTORS = (selector: string) => {
 	switch (selector) {
 		case "0x27e740b2":
@@ -45,6 +41,8 @@ export const FUNCTION_SELECTORS = (selector: string) => {
 	}
 };
 
+export const PXE_URL = "http://localhost:8080";
+export const pxe = createPXEClient(PXE_URL);
 export const EXPLORER_URL = "https://aztecscan.xyz/tx/";
 
 export const tabsInAssetDetails = [

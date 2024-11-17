@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 
-export function useSelectedAction(initialAction?: string) {
+export function useAction(initialAction?: string) {
 	const [selectedAction, setSelectedAction] = useState<string | undefined>(
 		() => {
 			// Initialize from localStorage if available, otherwise use the initialAction

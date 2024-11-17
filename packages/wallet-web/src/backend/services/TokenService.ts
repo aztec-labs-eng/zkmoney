@@ -227,7 +227,7 @@ export class TokenService {
 					this.currentWallet
 				);
 
-				const randAccount = await getTestAccounts();
+				const randAccount = await getTestAccounts(this.pxe);
 
 				console.log(
 					"[tokenService.getBalances] userAddress: ",
@@ -306,13 +306,13 @@ export class TokenService {
 	}
 
 	async sendToken(
-		sender: AccountWallet,
 		recipient: AztecAddress,
 		tokenAddress: string,
-		amount: string,
-		isPublic: boolean
+		amount: number,
+		isPublic: boolean,
+		sender?: AccountWallet
 	) {
-		const wallet = sender ? sender : this.currentWallet;
+		const wallet = sender ?? this.currentWallet;
 		if (!wallet) {
 			throw new Error(
 				"No sender wallet available. Please create an account first."
@@ -320,7 +320,7 @@ export class TokenService {
 		}
 
 		// Check if amount is a valid number
-		const parsedAmount = Number(amount);
+		const parsedAmount = amount;
 		if (isNaN(parsedAmount)) {
 			throw new Error("Invalid amount. Please provide a valid number.");
 		}
@@ -343,10 +343,7 @@ export class TokenService {
 				sendTx = contract.methods.transfer(recipient, sendAmount).send();
 			}
 
-			await sendTx.wait();
-			console.log(
-				`Sent ${amount} tokens from ${sender.getAddress()} to ${this.currentWallet?.getAddress()} for contract at ${tokenAddress}`
-			);
+			return await sendTx.wait();
 
 			// TODO: update the tx with tx service
 		} catch (error) {
@@ -376,16 +373,19 @@ export class TokenService {
 		}
 	}
 
-	async unshieldToken(sender: AccountWallet, token: Token, amount: string) {
-		const wallet = sender ? sender : this.currentWallet;
+	async unshieldToken(token: string, amount: number, sender?: AccountWallet) {
+		const wallet = sender ?? this.currentWallet;
 		if (!wallet) {
 			throw new Error("No wallet set. Please call setupTokens first.");
 		}
 
 		// const tokenAddress = await this.getTokenAddress(token);
-		const tokenAddress = AztecAddress.fromString(token.address);
+		const tokenAddress = AztecAddress.fromString(token);
 		const tokenContract = await TokenContract.at(tokenAddress, wallet);
-		const unshieldAmount = new Fr(BigInt(amount) * BigInt(1e9));
+
+		// TODO: support decimals
+		// const unshieldAmount = new Fr(BigInt(amount) * BigInt(1e9));
+		const unshieldAmount = amount;
 
 		try {
 			// Perform the unshield transaction
@@ -393,21 +393,9 @@ export class TokenService {
 				.unshield(wallet.getAddress(), wallet.getAddress(), unshieldAmount, 0)
 				.send({});
 
-			console.log(
-				`Unshielding ${amount} ${
-					token.symbol
-				} tokens. Transaction hash: ${await unshieldTx.getTxHash()}`
-			);
-
-			// save pending tx with tx service
-
-			const receipt = await unshieldTx.wait();
-			console.log(
-				`Unshielded ${amount} ${token.symbol} tokens. Transaction receipt:`,
-				receipt
-			);
-
-			// update tx with tx service
+			// TODO: save pending tx with tx service
+			return await unshieldTx.wait();
+			// TODO: update tx with tx service
 		} catch (error) {
 			console.error("Error unshielding tokens:", error);
 			throw error;

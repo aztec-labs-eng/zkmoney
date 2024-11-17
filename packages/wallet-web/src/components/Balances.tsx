@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AccountTokenService } from "src/backend/services";
-import { GlassWater, Loader2, RefreshCcw } from "lucide-react";
+import { GlassWater, Loader2, PlusCircleIcon, RefreshCcw } from "lucide-react";
 import { useAsset } from "src/hooks/useAsset";
 
 export type TotalBalanceValues = {
@@ -16,7 +16,7 @@ export function Balance({
 	accountTokenService: AccountTokenService;
 	assetHook: ReturnType<typeof useAsset>;
 }) {
-	const { assets, loadAssets, setSelectedAsset } = assetHook;
+	const { assets, loadAssets, setSelectedAsset, tokenService } = assetHook;
 
 	const [totalBalanceValue, setTotalBalanceValue] =
 		useState<TotalBalanceValues | null>(null);
@@ -64,6 +64,13 @@ export function Balance({
 		await accountTokenService.deployAndFaucet();
 		setIsFaucetLoading(false);
 		await handleGetAssets();
+	};
+
+	const handleAddToken = () => {
+		console.log("handleAddToken...");
+		// TODO: implement add token modal
+		// TODO: add token to token service
+		// tokenService?.addToken();
 	};
 
 	return (
@@ -119,6 +126,18 @@ export function Balance({
 								</button>
 								<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
 									{isFaucetLoading ? "Getting Faucet" : "Get Faucet"}
+								</span>
+							</div>
+
+							<div className="group relative">
+								<button
+									onClick={() => handleAddToken()}
+									className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap"
+								>
+									<PlusCircleIcon className="w-4 h-4" />
+								</button>
+								<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+									Add Token{" "}
 								</span>
 							</div>
 						</div>

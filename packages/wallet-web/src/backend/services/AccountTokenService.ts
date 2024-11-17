@@ -1,4 +1,4 @@
-import { CompleteAddress } from "@aztec/aztec.js";
+import { CompleteAddress, PXE } from "@aztec/aztec.js";
 import { AztecAddress } from "@aztec/circuits.js";
 import { daiLogo, ethLogo, usdcLogo } from "src/assets";
 import { getTestAccounts } from "src/utils/testAccounts";
@@ -76,7 +76,8 @@ export class AccountTokenService {
 	public balanceStorage: BalanceStorage;
 	constructor(
 		public accountStorage: AccountStorage,
-		public tokenService: TokenService
+		public tokenService: TokenService,
+		private pxe: PXE
 	) {
 		this.accountStorage = accountStorage;
 		this.tokenService = tokenService;
@@ -152,7 +153,7 @@ export class AccountTokenService {
 		return balances;
 	}
 
-	getAccountBalancesFromLocalStorage() {
+	async getAccountBalancesFromLocalStorage() {
 		const currentAccount = this.accountStorage.getCurrentAccount();
 		if (!currentAccount) {
 			throw new Error("No account selected");
@@ -188,7 +189,7 @@ export class AccountTokenService {
 		const tokens = this.tokenService.getTokens();
 
 		if (tokens.length === 0) {
-			const testAcc = (await getTestAccounts())[0];
+			const testAcc = (await getTestAccounts(this.pxe))[0];
 			for (const asset of faucetAssets) {
 				const { address } = await this.tokenService.setupToken(testAcc, {
 					name: asset.name,
@@ -212,23 +213,23 @@ export class AccountTokenService {
 	}
 
 	async getFaucet(account: AccountState, address: string, amount: string) {
-		const testAcc = (await getTestAccounts())[0];
+		const testAcc = (await getTestAccounts(this.pxe))[0];
 		const currentAcc = CompleteAddress.fromString(account.address).address;
 		await this.tokenService.mintToken(testAcc, address, amount, true);
 		await this.tokenService.sendToken(
-			testAcc,
 			currentAcc,
 			address,
-			amount,
-			true
+			Number(amount),
+			true,
+			testAcc
 		);
 		await this.tokenService.mintToken(testAcc, address, amount, false);
 		await this.tokenService.sendToken(
-			testAcc,
 			currentAcc,
 			address,
-			amount,
-			false
+			Number(amount),
+			false,
+			testAcc
 		);
 	}
 }

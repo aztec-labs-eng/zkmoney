@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { Fr } from "@aztec/aztec.js";
 import {
 	AccountTokenService,
 	ASSET_CONSTANTS,
@@ -7,10 +6,10 @@ import {
 	TokenService,
 } from "src/backend";
 // TODO: remove and introduce pxe service.
-import { pxe } from "src/utils";
 import { useAccount } from "./useAccount";
-import { useSendToken } from "./useSendToken";
+import { useTokenAction } from "./useTokenAction";
 import { Asset } from "src/utils/types";
+import { usePXE } from "./usePXE";
 
 export const useAsset = (
 	accountHook: ReturnType<typeof useAccount> | undefined
@@ -31,7 +30,9 @@ export const useAsset = (
 		sendToken,
 		shieldToken,
 		unshieldToken,
-	} = useSendToken(tokenService!);
+	} = useTokenAction(tokenService!);
+
+	const { pxe } = usePXE();
 
 	const [assets, setAssets] = useState<Asset[] | null>(null);
 	const [selectedAsset, setSelectedAsset] = useState<Asset | undefined>(
@@ -41,7 +42,7 @@ export const useAsset = (
 
 	useEffect(() => {
 		const initializeTokenService = () => {
-			if (!kernelAccount || !transactionService || tokenService) return;
+			if (!pxe || !kernelAccount || !transactionService || tokenService) return;
 			const _tokenService = new TokenService(
 				pxe,
 				kernelAccount,
@@ -51,10 +52,12 @@ export const useAsset = (
 		};
 
 		const initializeAccountTokenService = () => {
-			if (!accountStorage || !tokenService || accountTokenService) return;
+			if (!accountStorage || !tokenService || !pxe || accountTokenService)
+				return;
 			const _accountTokenService = new AccountTokenService(
 				accountStorage,
-				tokenService
+				tokenService,
+				pxe
 			);
 			setAccountTokenService(_accountTokenService);
 		};
@@ -62,6 +65,7 @@ export const useAsset = (
 		initializeTokenService();
 		initializeAccountTokenService();
 	}, [
+		pxe,
 		accountStorage,
 		kernelAccount,
 		transactionService,
@@ -104,7 +108,8 @@ export const useAsset = (
 				return;
 			}
 		} else {
-			balances = accountTokenService.getAccountBalancesFromLocalStorage();
+			balances = await accountTokenService.getAccountBalancesFromLocalStorage();
+			console.log("balances in getAssets (local): ", balances);
 		}
 
 		const _assets: Asset[] = tokens.map((token) => {
@@ -148,8 +153,6 @@ export const useAsset = (
 
 		await getAssets(currentTokens); // from rollup
 	};
-
-	// TOOD actions...?
 
 	return {
 		// services
