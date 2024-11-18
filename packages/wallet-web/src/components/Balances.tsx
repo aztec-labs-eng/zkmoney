@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 import { AccountTokenService } from "src/backend/services";
 import { GlassWater, Loader2, PlusCircleIcon, RefreshCcw } from "lucide-react";
 import { useAsset } from "src/hooks/useAsset";
+import { AddTokenModal } from "./modals/AddToken";
+import { TokenContract } from "@aztec/noir-contracts.js";
+import { AztecAddress } from "@aztec/circuits.js";
+import { getTestAccounts } from "src/utils";
 
 export type TotalBalanceValues = {
 	totalCryptoUSD: number;
@@ -23,23 +27,27 @@ export function Balance({
 	const [isFaucetLoading, setIsFaucetLoading] = useState(false);
 	const [assetsLoading, setAssetsLoading] = useState(false);
 
-	console.log("assets: ", assets);
+	const [isAddTokenModalOpen, setIsAddTokenModalOpen] = useState(false);
+	const openModal = () => setIsAddTokenModalOpen(true);
+	const closeModal = () => setIsAddTokenModalOpen(false);
 
-	const handleGetAssets = async () => {
-		setAssetsLoading(true);
-		await loadAssets();
-		setAssetsLoading(false);
-	};
+	console.log("assets: ", assets);
 
 	const handleGetAssetSkipLocal = async () => {
 		setAssetsLoading(true);
-		await loadAssets();
+		await loadAssets(true);
 		setAssetsLoading(false);
 	};
 
 	useEffect(() => {
+		const handleGetAssets = async () => {
+			setAssetsLoading(true);
+			await loadAssets();
+			setAssetsLoading(false);
+		};
+
 		handleGetAssets();
-	}, [accountTokenService]);
+	}, []);
 
 	useEffect(() => {
 		if (!assets) return;
@@ -63,14 +71,20 @@ export function Balance({
 		setIsFaucetLoading(true);
 		await accountTokenService.deployAndFaucet();
 		setIsFaucetLoading(false);
-		await handleGetAssets();
+		await handleGetAssetSkipLocal();
 	};
 
-	const handleAddToken = () => {
+	const handleAddToken = async (
+		address: string,
+		name: string,
+		symbol: string,
+		decimals: number
+	) => {
 		console.log("handleAddToken...");
-		// TODO: implement add token modal
-		// TODO: add token to token service
-		// tokenService?.addToken();
+		// TODO: validate if its a valid token
+
+		await accountTokenService.addToken(address, name, symbol, decimals);
+		closeModal();
 	};
 
 	return (
@@ -131,7 +145,7 @@ export function Balance({
 
 							<div className="group relative">
 								<button
-									onClick={() => handleAddToken()}
+									onClick={() => openModal()}
 									className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap"
 								>
 									<PlusCircleIcon className="w-4 h-4" />
@@ -252,6 +266,11 @@ export function Balance({
 					)}
 				</div>
 			</div>
+			<AddTokenModal
+				opened={isAddTokenModalOpen}
+				onClose={closeModal}
+				onSave={handleAddToken}
+			/>
 		</>
 	);
 }

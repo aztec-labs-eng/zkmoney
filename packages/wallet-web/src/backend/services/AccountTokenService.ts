@@ -4,6 +4,7 @@ import { daiLogo, ethLogo, usdcLogo } from "src/assets";
 import { getTestAccounts } from "src/utils/testAccounts";
 import { AccountState, AccountStorage } from "./AccountStorage";
 import { Token, TokenService } from "./TokenService";
+import { TokenContract } from "@aztec/noir-contracts.js";
 
 const BALANCE_STORAGE_KEY = "balances_";
 
@@ -87,12 +88,23 @@ export class AccountTokenService {
 		);
 	}
 
-	addToken(tokenAddress: string) {
+	async addToken(
+		address: string,
+		name: string,
+		symbol: string,
+		decimals: number
+	) {
+		const isValid = await this.isValidTokenContract(address);
+		if (!isValid) {
+			throw new Error("Invalid token contract");
+		}
+
 		const currentAccount = this.accountStorage.getCurrentAccount();
 		if (!currentAccount) {
 			throw new Error("No account selected");
 		}
-		currentAccount.tokens.push(tokenAddress);
+		currentAccount.tokens.push(address);
+		this.tokenService.addToken({ address, name, symbol, decimals });
 		this.accountStorage.saveAccounts();
 	}
 
@@ -199,7 +211,12 @@ export class AccountTokenService {
 				});
 
 				await this.getFaucet(currentAccount, address.toString(), asset.amount);
-				this.addToken(address.toString());
+				this.addToken(
+					address.toString(),
+					asset.name,
+					asset.symbol,
+					asset.decimals
+				);
 			}
 		} else {
 			for (let i = 0; i < tokens.length; i++) {
@@ -231,6 +248,20 @@ export class AccountTokenService {
 			false,
 			testAcc
 		);
+	}
+
+	async isValidTokenContract(address: string) {
+		const testAcc = (await getTestAccounts(this.pxe))[0];
+
+		try {
+			const token = await TokenContract.at(
+				AztecAddress.fromString(address),
+				testAcc
+			);
+			return this.pxe.isContractPubliclyDeployed(token.address);
+		} catch (e) {
+			return false;
+		}
 	}
 }
 
@@ -273,5 +304,11 @@ export const ASSET_CONSTANTS = {
 		change: 0.02,
 		changeAmount: 0.12,
 		logo: usdcLogo,
+	},
+	ANY: {
+		price: 1.0,
+		change: 0.1,
+		changeAmount: 5,
+		logo: "",
 	},
 };

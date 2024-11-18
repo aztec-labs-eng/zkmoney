@@ -42,10 +42,10 @@ export function Account({
 	console.log("kernelAccount: ", kernelAccount?.getAddress().toString());
 
 	useEffect(() => {
-		if (!accountExists) {
+		if (accountStorage && !accountExists) {
 			setAccountCreateModalOpen(true);
 		}
-	}, [accountExists]);
+	}, [accountStorage, accountExists]);
 
 	// Function to handle copying the address
 	const copyAddress = () => {

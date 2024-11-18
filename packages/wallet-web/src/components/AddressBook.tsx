@@ -9,7 +9,6 @@ import {
 	Plus,
 	Search,
 	Trash2,
-	Save,
 	X,
 	Check,
 } from "lucide-react";

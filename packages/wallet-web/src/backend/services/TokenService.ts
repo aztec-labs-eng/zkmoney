@@ -56,7 +56,7 @@ export class TokenService {
 		}
 	}
 
-	private addToken(token: Token) {
+	public addToken(token: Token) {
 		if (!token.name) {
 			throw new Error("Token name is required");
 		}
@@ -233,24 +233,43 @@ export class TokenService {
 					"[tokenService.getBalances] userAddress: ",
 					userAddress.toString()
 				);
-				// TODO: this should use user acc
-				// and just call unconstrained balance_of_private
-				const privateBalance = await tokenContract
-					.withWallet(randAccount[0])
-					.methods.balance_of_private(userAddress)
-					.simulate();
-				console.log(
-					"[tokenService.getBalances] privateBalance: ",
-					privateBalance
-				);
-				const publicBalance = await tokenContract
-					.withWallet(randAccount[0])
-					.methods.balance_of_public(userAddress)
-					.simulate();
-				console.log(
-					"[tokenService.getBalances] publicBalance: ",
-					publicBalance
-				);
+
+				let privateBalance: bigint = 0n;
+				let publicBalance: bigint = 0n;
+
+				try {
+					privateBalance = await tokenContract
+						.withWallet(randAccount[0])
+						.methods.balance_of_private(userAddress)
+						.simulate();
+					console.log(
+						"[tokenService.getBalances] privateBalance: ",
+						privateBalance
+					);
+				} catch (error) {
+					console.error(
+						`Error fetching private balance for token ${token.address}:`,
+						error
+					);
+					privateBalance = 0n;
+				}
+
+				try {
+					publicBalance = await tokenContract
+						.withWallet(randAccount[0])
+						.methods.balance_of_public(userAddress)
+						.simulate();
+					console.log(
+						"[tokenService.getBalances] publicBalance: ",
+						publicBalance
+					);
+				} catch (error) {
+					console.error(
+						`Error fetching public balance for token ${token.address}:`,
+						error
+					);
+					publicBalance = 0n;
+				}
 
 				balances[token.address] = { privateBalance, publicBalance };
 			} else {

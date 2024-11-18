@@ -41,7 +41,7 @@ export const FUNCTION_SELECTORS = (selector: string) => {
 	}
 };
 
-export const PXE_URL = "http://localhost:8080";
+export const PXE_URL = "http://localhost:8080/";
 export const pxe = createPXEClient(PXE_URL);
 export const EXPLORER_URL = "https://aztecscan.xyz/tx/";
 

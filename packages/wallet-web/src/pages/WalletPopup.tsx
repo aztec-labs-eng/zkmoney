@@ -45,7 +45,7 @@ export function WalletPopup(props: WalletPopupProps) {
 			rpcServiceInstance.destroy();
 			setRpcService(null);
 		};
-	}, [accountStorage]);
+	}, [accountStorage, pxe]);
 
 	useEffect(() => {
 		if (!rpcService) return;
