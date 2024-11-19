@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 
-export function useAction(initialAction?: string) {
+export function useSelectedAction(initialAction?: string) {
 	const [selectedAction, setSelectedAction] = useState<string | undefined>(
 		() => {
 			// Initialize from localStorage if available, otherwise use the initialAction
@@ -27,5 +27,14 @@ export function useAction(initialAction?: string) {
 		setSelectedAction(action);
 	};
 
-	return { selectedAction, updateSelectedAction };
+	const isAssetAction = (method: string): boolean => {
+		return (
+			method === "send" ||
+			method === "shield" ||
+			method === "unshield" ||
+			method === "receive"
+		);
+	};
+
+	return { selectedAction, updateSelectedAction, isAssetAction };
 }

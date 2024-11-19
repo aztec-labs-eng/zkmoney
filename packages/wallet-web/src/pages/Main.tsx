@@ -8,30 +8,29 @@ import {
 	AddressBook,
 	Settings,
 	AssetDetails,
-	Main,
+	Home,
 } from "src/components";
-import { useAccount, useAsset, useAction } from "src/hooks";
+import {
+	useAccount,
+	useAsset,
+	useSelectedAction,
+	useSelectedPage,
+} from "src/hooks";
 import { aztecLogoDark, aztecLogoLight } from "src/assets";
 import { useThemeContext } from "src/contexts/Theme";
 
-export function Home() {
+export function Main() {
 	const accountHook = useAccount();
 	const assetHook = useAsset(accountHook);
 	const { isDarkMode } = useThemeContext();
-	const { selectedAction, updateSelectedAction } = useAction();
-
-	const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+	const { selectedPage, updateSelectedPage } = useSelectedPage("");
+	const { selectedAction, updateSelectedAction, isAssetAction } =
+		useSelectedAction();
 
 	console.log("selectedAction: ", selectedAction);
+	console.log("selectedPage: ", selectedPage);
 
-	const isAssetAction = (method: string): boolean => {
-		return (
-			method === "send" ||
-			method === "shield" ||
-			method === "unshield" ||
-			method === "receive"
-		);
-	};
+	const [isSidebarOpen, setIsSidebarOpen] = useState(true);
 
 	return (
 		<div className="flex min-h-screen bg-gray-50 dark:bg-gray-800">
@@ -42,6 +41,8 @@ export function Home() {
 				setIsSidebarOpen={setIsSidebarOpen}
 				setSelectedAction={updateSelectedAction}
 				setSelectedAsset={assetHook.setSelectedAsset}
+				selectedPage={selectedPage}
+				updateSelectedPage={updateSelectedPage}
 			/>
 			{/* Main Content */}
 			<div className="flex-1 flex flex-col">
@@ -60,24 +61,19 @@ export function Home() {
 				>
 					<div className="flex flex-col h-full">
 						{/* Content */}
-						{isAssetAction(selectedAction ?? "") ||
-						selectedAction === undefined ? (
-							<Main accountHook={accountHook} assetHook={assetHook} />
-						) : (
-							<>
-								{selectedAction === "apps" ? (
-									<DappExplorer />
-								) : selectedAction === "addressbook" ? (
-									<AddressBook
-										walletAddress={accountHook.kernelAccount
-											?.getAddress()
-											.toString()}
-									/>
-								) : selectedAction === "settings" ? (
-									<Settings />
-								) : null}
-							</>
-						)}
+						{selectedPage === "" ? (
+							<Home accountHook={accountHook} assetHook={assetHook} />
+						) : selectedPage === "apps" ? (
+							<DappExplorer />
+						) : selectedPage === "addressbook" ? (
+							<AddressBook
+								walletAddress={accountHook.kernelAccount
+									?.getAddress()
+									.toString()}
+							/>
+						) : selectedPage === "settings" ? (
+							<Settings />
+						) : null}
 
 						<div className="flex justify-center items-center mt-10 pb-10">
 							<p

@@ -3,9 +3,6 @@ import { AccountTokenService } from "src/backend/services";
 import { GlassWater, Loader2, PlusCircleIcon, RefreshCcw } from "lucide-react";
 import { useAsset } from "src/hooks/useAsset";
 import { AddTokenModal } from "./modals/AddToken";
-import { TokenContract } from "@aztec/noir-contracts.js";
-import { AztecAddress } from "@aztec/circuits.js";
-import { getTestAccounts } from "src/utils";
 
 export type TotalBalanceValues = {
 	totalCryptoUSD: number;
@@ -246,24 +243,25 @@ export function Balance({
 						</tbody>
 					</table>
 
-					{!assets && (
-						<div className="py-5 items-center text-center space-y-4">
-							{assetsLoading ? (
-								<>
-									<h2 className="text-gray-800 dark:text-gray-200">
-										Loading assets...
-									</h2>
-									<Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-800 dark:text-gray-200" />
-								</>
-							) : (
-								<>
-									<h2 className="text-gray-800 dark:text-gray-200">
-										No assets found
-									</h2>
-								</>
-							)}
-						</div>
-					)}
+					{!assets ||
+						(assets.length === 0 && (
+							<div className="py-5 mt-4 items-center text-center space-y-4">
+								{assetsLoading ? (
+									<>
+										<h2 className="text-gray-800 dark:text-gray-200">
+											Loading assets...
+										</h2>
+										<Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-800 dark:text-gray-200" />
+									</>
+								) : (
+									<>
+										<h2 className="text-gray-800 dark:text-gray-200">
+											No assets found
+										</h2>
+									</>
+								)}
+							</div>
+						))}
 				</div>
 			</div>
 			<AddTokenModal

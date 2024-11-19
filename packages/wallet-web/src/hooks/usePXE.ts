@@ -8,6 +8,8 @@ export function usePXE() {
 		// Initialize pxeURL from localStorage if available
 		return localStorage.getItem("pxeURL") || PXE_URL;
 	});
+
+	console.log("pxeURL", pxeURL);
 	const [pxe, setPXE] = useState<PXE | null>(null);
 
 	useEffect(() => {

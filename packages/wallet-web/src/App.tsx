@@ -1,5 +1,5 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom";
-import { Home } from "./pages/Home";
+import { Main } from "./pages/Main";
 import { Web3AuthProvider } from "@web3auth/modal-react-hooks";
 import "./index.css";
 import { WalletPopup } from "./pages/WalletPopup";
@@ -17,7 +17,7 @@ const App = () => {
 							element={
 								<>
 									<ThemeProvider>
-										<Home />
+										<Main />
 									</ThemeProvider>
 								</>
 							}

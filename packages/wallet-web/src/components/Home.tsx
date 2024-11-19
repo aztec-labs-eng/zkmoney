@@ -5,7 +5,7 @@ import { Balance } from "./Balances";
 import { Transactions } from "./Transactions";
 import { useAsset } from "src/hooks/useAsset";
 
-export function Main({
+export function Home({
 	accountHook,
 	assetHook,
 }: {

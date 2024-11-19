@@ -13,6 +13,7 @@ import {
 	Coins,
 	LayoutGrid,
 	Book,
+	Home,
 } from "lucide-react";
 import { ArrowLeft } from "lucide-react";
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets";
@@ -21,15 +22,19 @@ import { useThemeContext } from "src/contexts/Theme";
 export function SideMenuBar({
 	isSidebarOpen,
 	selectedAction,
+	selectedPage,
 	setIsSidebarOpen,
 	setSelectedAction,
 	setSelectedAsset,
+	updateSelectedPage,
 }: {
 	isSidebarOpen: boolean;
 	selectedAction: string | undefined;
+	selectedPage: string | undefined;
 	setIsSidebarOpen: (isSidebarOpen: boolean) => void;
 	setSelectedAction: (action: string | undefined) => void;
 	setSelectedAsset: (asset: Asset | undefined) => void;
+	updateSelectedPage: (page: string | undefined) => void;
 }) {
 	const { isDarkMode } = useThemeContext();
 	const [isMobile, setIsMobile] = useState(true);
@@ -47,12 +52,29 @@ export function SideMenuBar({
 		return () => window.removeEventListener("resize", checkMobile);
 	}, [setIsSidebarOpen]);
 
-	const handleSidebarItemClick = (action: string) => {
+	const handleSidebarItemClick = (item: string) => {
 		setSelectedAsset(undefined);
-		setSelectedAction(action);
+
+		if (isAssetAction(item)) {
+			setSelectedAction(item);
+			updateSelectedPage("");
+		} else {
+			setSelectedAction(undefined);
+			updateSelectedPage(item);
+		}
+
 		if (isMobile) {
 			setIsSidebarOpen(false);
 		}
+	};
+
+	const isAssetAction = (method: string): boolean => {
+		return (
+			method === "send" ||
+			method === "shield" ||
+			method === "unshield" ||
+			method === "receive"
+		);
 	};
 
 	const toggleManageToken = () => {
@@ -61,9 +83,11 @@ export function SideMenuBar({
 
 	console.log("isDarkMode in SideMenuBar: ", isDarkMode);
 
-	const getButtonClass = (action: string) =>
+	const getButtonClass = (item: string) =>
 		`flex items-center w-full px-4 py-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 ${
-			selectedAction === action ? "bg-gray-100 dark:bg-gray-800" : ""
+			selectedAction === item || selectedPage === item
+				? "bg-gray-100 dark:bg-gray-800"
+				: ""
 		}`;
 
 	return (
@@ -100,6 +124,13 @@ export function SideMenuBar({
 					{/* Sidebar Navigation */}
 					<nav className="flex-1 p-4 space-y-2">
 						<button
+							onClick={() => handleSidebarItemClick("")}
+							className={getButtonClass("")}
+						>
+							<Home className="w-5 h-5 mr-3" />
+							Home
+						</button>
+						<button
 							onClick={toggleManageToken}
 							className={`flex items-center justify-between w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 ${
 								isManageTokenOpen ? "bg-gray-200 dark:bg-gray-600" : ""
@@ -115,6 +146,7 @@ export function SideMenuBar({
 								<ChevronRight className="w-5 h-5" />
 							)}
 						</button>
+
 						{isManageTokenOpen && (
 							<div className="ml-4 space-y-2">
 								<button
@@ -138,15 +170,15 @@ export function SideMenuBar({
 									<Shield className="w-5 h-5 mr-3" />
 									Unshield
 								</button>
+								<button
+									onClick={() => handleSidebarItemClick("receive")}
+									className={getButtonClass("receive")}
+								>
+									<ArrowDown className="w-5 h-5 mr-3" />
+									Receive
+								</button>
 							</div>
 						)}
-						<button
-							onClick={() => handleSidebarItemClick("receive")}
-							className={getButtonClass("receive")}
-						>
-							<ArrowDown className="w-5 h-5 mr-3" />
-							Receive
-						</button>
 						<button
 							onClick={() => handleSidebarItemClick("addressbook")}
 							className={getButtonClass("addressbook")}

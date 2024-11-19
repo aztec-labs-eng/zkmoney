@@ -9,4 +9,4 @@ export * from "./DappExplorer";
 export * from "./AddressBook";
 export * from "./Settings";
 export * from "./Account";
-export * from "./Main";
+export * from "./Home";

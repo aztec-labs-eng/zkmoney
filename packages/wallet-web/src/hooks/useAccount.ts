@@ -104,7 +104,7 @@ export const useAccount = () => {
 		};
 
 		initAccount();
-	}, [web3Auth, masterSecretKey, webAuthnService, accountStorage]);
+	}, [web3Auth.isConnected, masterSecretKey, webAuthnService, accountStorage]);
 
 	//// External functions ////
 
@@ -305,8 +305,14 @@ export const useAccount = () => {
 
 		let masterSecretKey;
 		if (account.encKeyConfig.type === ENC_KEY_TYPE.WEB3AUTH) {
-			if (!web3Auth.provider || !web3Auth.isConnected) return;
+			console.log("1");
+			if (!web3Auth.isConnected) {
+				await web3Auth.connect();
+				return;
+			}
+			console.log("2");
 			masterSecretKey = await getWeb3AuthSecretKey(currentIndex);
+			console.log("3");
 		} else if (account.encKeyConfig.type === ENC_KEY_TYPE.MANUAL) {
 			masterSecretKey = Fr.fromString(account.encKeyConfig.manualKey);
 		}
