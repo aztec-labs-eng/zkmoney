@@ -288,6 +288,11 @@ export const useAccount = () => {
 	const recoverSecretKey = async () => {
 		console.log("recoverSecretKey...");
 
+		if (!accountStorage) {
+			console.error("[recoverSecretKey] accountStorage not found");
+			return;
+		}
+
 		const currentIndex = accountStorage.getcurrentIndex();
 		console.log("currentIndex in recoverSecretKey: ", currentIndex);
 		if (currentIndex === null) {

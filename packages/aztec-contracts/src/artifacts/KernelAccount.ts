@@ -71,7 +71,7 @@ export class KernelAccountContract extends ContractBase {
    * Creates a tx to deploy a new instance of this contract.
    */
   public static deploy(wallet: Wallet, authenticator: AztecAddressLike, signing_pubkeys: FieldLike[]) {
-    return new DeployMethod<KernelAccountContract>(PublicKeys.empty(), wallet, KernelAccountContractArtifact, KernelAccountContract.at, Array.from(arguments).slice(1));
+    return new DeployMethod<KernelAccountContract>(PublicKeys.default(), wallet, KernelAccountContractArtifact, KernelAccountContract.at, Array.from(arguments).slice(1));
   }
 
   /**
@@ -89,7 +89,7 @@ export class KernelAccountContract extends ContractBase {
     ...args: Parameters<KernelAccountContract['methods'][M]>
   ) {
     return new DeployMethod<KernelAccountContract>(
-      opts.publicKeys ?? PublicKeys.empty(),
+      opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       KernelAccountContractArtifact,
       KernelAccountContract.at,

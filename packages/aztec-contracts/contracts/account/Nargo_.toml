@@ -1,0 +1,11 @@
+[package]
+name = "kernel_account"
+type = "contract"
+authors = ["porco"]
+compiler_version = ">=0.25.0"
+
+[dependencies]
+aztec =  { path = '../../noir-projects/aztec-nr/aztec' }
+authwit =  { path = '../../noir-projects/aztec-nr/authwit' }
+value_note =  { path = '../../noir-projects/aztec-nr/value-note' }
+address_note =  { path = '../../noir-projects/aztec-nr/address-note' }

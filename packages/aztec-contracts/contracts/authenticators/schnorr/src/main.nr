@@ -1,7 +1,7 @@
 use dep::aztec::macros::aztec;
 mod public_key_note;
 
-// rm codegenCache.json && VERSION=0.59.0 aztec codegen ./ -o ../../../src/artifacts
+// rm codegenCache.json && VERSION=0.62.0 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 
@@ -29,20 +29,19 @@ contract SchnorrModule {
 
     #[private]
     fn install(keys: [Field; MAX_WITNESS_LEN]) {
-                
-        debug_log("schnorr install....");
+        debug_log("[SchnorrModule] install....");
         let sender = context.msg_sender();
-        let this_keys = get_public_keys(sender);
+        let ovpk_m = get_public_keys(sender).ovpk_m;
 
         debug_log_format("keys {}", keys);
 
         // TODO: assert if already initialized
-        let mut pub_key_note = PublicKeyNote::new(keys[0], keys[1], this_keys.npk_m.hash());
+        let mut pub_key_note = PublicKeyNote::new(keys[0], keys[1], sender);
         storage.public_keys.at(sender).initialize(&mut pub_key_note).emit(
             encode_and_encrypt_note(
                 &mut context, 
-                this_keys.ovpk_m, 
-                this_keys.ivpk_m, 
+                ovpk_m, 
+                sender,
                 sender
             )
         );
@@ -50,18 +49,19 @@ contract SchnorrModule {
 
         #[private]
     fn uninstall() {
+        debug_log("[SchnorrModule] uninstall...");
         let sender = context.msg_sender();
-        let this_keys = get_public_keys(sender);
+        let ovpk_m = get_public_keys(sender).ovpk_m;
 
         // make sure this reverts when not initialized
         let public_key: PublicKeyNote = storage.public_keys.at(sender).get_note().note;
 
-        let mut empty_publickey_note = PublicKeyNote::new(0, 0, 0);
+        let mut empty_publickey_note = PublicKeyNote::new(0, 0, AztecAddress::zero());
         storage.public_keys.at(sender).replace(&mut empty_publickey_note).emit(
             encode_and_encrypt_note(
                 &mut context, 
-                this_keys.ovpk_m, 
-                this_keys.ivpk_m, 
+                ovpk_m, 
+                sender,
                 sender
             )
         );
@@ -70,15 +70,15 @@ contract SchnorrModule {
     #[private]
     fn set_new_public_key(pub_key_x: Field, pub_key_y: Field) {
         let sender = context.msg_sender();
-        let this_keys = get_public_keys(sender);
+        let ovpk_m = get_public_keys(sender).ovpk_m;
 
-        let mut pub_key_note = PublicKeyNote::new(pub_key_x, pub_key_y,  this_keys.npk_m.hash());
+        let mut pub_key_note = PublicKeyNote::new(pub_key_x, pub_key_y, sender);
         // TODO: check if storage.public_keys.at(sender) already initialized
         storage.public_keys.at(sender).replace(&mut pub_key_note).emit(
             encode_and_encrypt_note(
                 &mut context, 
-                this_keys.ovpk_m, 
-                this_keys.ivpk_m, 
+                ovpk_m, 
+                sender,
                 sender
             )
         );  

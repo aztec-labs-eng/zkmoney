@@ -2,7 +2,7 @@ use dep::aztec::macros::aztec;
 mod multisig_note;
 mod owner_note;
 
-// rm codegenCache.json && VERSION=0.59.0 aztec codegen ./ -o ../../../src/artifacts
+// rm codegenCache.json && VERSION=0.62.0 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 global MAX_MULTISIG_OWNERS_LEN: u32 = 10;
@@ -36,8 +36,9 @@ contract MultisigModule {
     // e.g. [signer len, threshold, owner 1 addr, owner 1 weight, owner 2 addr, owner 2 weight, ...]
     #[private]
     fn install(keys: [Field; 500]) {
+        debug_log("[MultisigModule] install...");
         let sender = context.msg_sender();
-        let this_keys = get_public_keys(sender);
+        let ovpk_m = get_public_keys(sender).ovpk_m;
 
         let signer_count = keys[0] as u32;
         let thresdhold = keys[1] as u32;
@@ -68,12 +69,12 @@ contract MultisigModule {
         debug_log_format("total_weight {}", [total_weight as Field]);
         assert(total_weight >= thresdhold, "total weight should be greater than threshold");
 
-        let mut multisig_note = MultiSigNote::new(signer_count, thresdhold, this_keys.npk_m.hash());
+        let mut multisig_note = MultiSigNote::new(signer_count, thresdhold, sender);
         storage.multisig_notes.at(sender).initialize(&mut multisig_note).emit(
                     encode_and_encrypt_note(
                         &mut context, 
-                        this_keys.ovpk_m, 
-                        this_keys.ivpk_m, 
+                        ovpk_m,     
+                        sender,
                         sender
                     )
         );
@@ -84,7 +85,6 @@ contract MultisigModule {
 
     #[private]
     #[internal]
-    // fn _add_owner(sender: AztecAddress, owner: AztecAddress, owner_id: Field, weight: Field) {
     fn _add_owner(sender: AztecAddress, owner: AztecAddress, owner_id: u32, weight: u32) {
         debug_log("[multisig] _add_owner...");
 
@@ -92,14 +92,14 @@ contract MultisigModule {
         debug_log_format("owner_id {}", [owner_id as Field]);
         debug_log_format("weight {}", [weight as Field]);
         
-        let this_keys = get_public_keys(sender);
-        // let mut owner_note = OwnerNote::new(owner_id as u32, weight as u32, this_keys.npk_m.hash());
-        let mut owner_note = OwnerNote::new(owner_id, weight, this_keys.npk_m.hash());
+        let ovpk_m = get_public_keys(sender).ovpk_m;
+        // let mut owner_note = OwnerNote::new(owner_id, weight, this_keys.npk_m.hash());
+        let mut owner_note = OwnerNote::new(owner_id, weight, sender);
         storage.owners.at(sender).at(owner).initialize(&mut owner_note).emit(
             encode_and_encrypt_note(
                 &mut context, 
-                this_keys.ovpk_m, 
-                this_keys.ivpk_m, 
+                ovpk_m, 
+                sender,
                 sender
             )
         );
@@ -108,7 +108,7 @@ contract MultisigModule {
     #[private]
     fn uninstall() {
         let sender = context.msg_sender();
-        let this_keys = get_public_keys(sender);
+        let ovpk_m = get_public_keys(sender).ovpk_m;
 
         // TODO 1: delete all owner notes
         // TODO 2: assert if not initialized
@@ -116,11 +116,11 @@ contract MultisigModule {
         multisig_note.signer_count = 0;
         multisig_note.threshold = 0;
         storage.multisig_notes.at(sender).replace(&mut multisig_note).emit(
-                    encode_and_encrypt_note(
-                        &mut context, 
-                        this_keys.ovpk_m, 
-                        this_keys.ivpk_m, 
-                        sender
+            encode_and_encrypt_note(
+                &mut context, 
+                ovpk_m, 
+                sender,
+                sender
             )
         );
 
@@ -136,11 +136,8 @@ contract MultisigModule {
         debug_log_format("sender {}", [sender.to_field()]);
         debug_log_format("account {}", [account.to_field()]);
 
-        let this_keys = get_public_keys(sender);
-        debug_log_format("this_keys npk_m hash {}", [this_keys.npk_m.hash()]);
-        let account_keys = get_public_keys(account);
-        debug_log_format("account_keys npk_m hash {}", [account_keys.npk_m.hash()]);
-        let mut approve_note_account = ValueNote::new(1, account_keys.npk_m.hash());
+        let ovpk_m = get_public_keys(sender).ovpk_m;
+        let mut approve_note_account = ValueNote::new(1, account);
         debug_log_format("approve_note_account {}", [approve_note_account.value as Field]);
 
         let note = storage.approved_hashes.at(account).at(hash).at(sender).initialize_or_replace(&mut approve_note_account);
@@ -148,8 +145,8 @@ contract MultisigModule {
         note.emit(
             encode_and_encrypt_note(
                 &mut context, 
-                this_keys.ovpk_m, 
-                this_keys.ivpk_m,
+                ovpk_m, 
+                sender,
                 sender
             )
         );
@@ -159,8 +156,8 @@ contract MultisigModule {
         note.emit(      
             encode_and_encrypt_note(
                 &mut context, 
-                this_keys.ovpk_m, 
-                account_keys.ivpk_m,
+                ovpk_m, 
+                account,
                 account
             )
         );
@@ -173,7 +170,7 @@ contract MultisigModule {
         debug_log("[multisig] revoke_approved_hash...");
 
         let sender = context.msg_sender();
-        let this_keys = get_public_keys(sender);
+        let ovpk_m = get_public_keys(sender).ovpk_m;
 
         let mut owner = storage.owners.at(account).at(sender).get_note().note;
         assert(owner.owner_id > 0, "not owner");
@@ -183,8 +180,8 @@ contract MultisigModule {
         storage.approved_hashes.at(account).at(hash).at(sender).replace(&mut approve).emit(
             encode_and_encrypt_note(
                 &mut context, 
-                this_keys.ovpk_m, 
-                this_keys.ivpk_m, 
+                ovpk_m, 
+                sender,
                 sender
             )
         );
@@ -202,8 +199,7 @@ contract MultisigModule {
 
         let sender = context.msg_sender();
         debug_log_format("sender {}", [sender.to_field()]);
-        let this_keys = get_public_keys(sender);
-        debug_log_format("this_keys npk_m hash {}", [this_keys.npk_m.hash()]);
+        let ovpk_m = get_public_keys(sender).ovpk_m;
 
         // here 1
         let multisig_note = storage.multisig_notes.at(sender).get_note().note;

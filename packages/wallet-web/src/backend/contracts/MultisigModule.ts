@@ -65,7 +65,7 @@ export class MultisigModuleContract extends ContractBase {
 	 */
 	public static deploy(wallet: Wallet) {
 		return new DeployMethod<MultisigModuleContract>(
-			PublicKeys.empty(),
+			PublicKeys.default(),
 			wallet,
 			MultisigModuleContractArtifact,
 			MultisigModuleContract.at,
@@ -96,7 +96,7 @@ export class MultisigModuleContract extends ContractBase {
 		...args: Parameters<MultisigModuleContract["methods"][M]>
 	) {
 		return new DeployMethod<MultisigModuleContract>(
-			opts.publicKeys ?? PublicKeys.empty(),
+			opts.publicKeys ?? PublicKeys.default(),
 			opts.wallet,
 			MultisigModuleContractArtifact,
 			MultisigModuleContract.at,

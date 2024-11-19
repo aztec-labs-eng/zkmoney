@@ -71,7 +71,7 @@ export class MultisigModuleContract extends ContractBase {
    * Creates a tx to deploy a new instance of this contract.
    */
   public static deploy(wallet: Wallet, ) {
-    return new DeployMethod<MultisigModuleContract>(PublicKeys.empty(), wallet, MultisigModuleContractArtifact, MultisigModuleContract.at, Array.from(arguments).slice(1));
+    return new DeployMethod<MultisigModuleContract>(PublicKeys.default(), wallet, MultisigModuleContractArtifact, MultisigModuleContract.at, Array.from(arguments).slice(1));
   }
 
   /**
@@ -89,7 +89,7 @@ export class MultisigModuleContract extends ContractBase {
     ...args: Parameters<MultisigModuleContract['methods'][M]>
   ) {
     return new DeployMethod<MultisigModuleContract>(
-      opts.publicKeys ?? PublicKeys.empty(),
+      opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       MultisigModuleContractArtifact,
       MultisigModuleContract.at,

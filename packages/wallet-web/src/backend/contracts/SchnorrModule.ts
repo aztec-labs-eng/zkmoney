@@ -65,7 +65,7 @@ export class SchnorrModuleContract extends ContractBase {
 	 */
 	public static deploy(wallet: Wallet) {
 		return new DeployMethod<SchnorrModuleContract>(
-			PublicKeys.empty(),
+			PublicKeys.default(),
 			wallet,
 			SchnorrModuleContractArtifact,
 			SchnorrModuleContract.at,
@@ -96,7 +96,7 @@ export class SchnorrModuleContract extends ContractBase {
 		...args: Parameters<SchnorrModuleContract["methods"][M]>
 	) {
 		return new DeployMethod<SchnorrModuleContract>(
-			opts.publicKeys ?? PublicKeys.empty(),
+			opts.publicKeys ?? PublicKeys.default(),
 			opts.wallet,
 			SchnorrModuleContractArtifact,
 			SchnorrModuleContract.at,

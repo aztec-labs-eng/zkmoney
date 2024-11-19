@@ -69,7 +69,7 @@ export class KernelAccountContract extends ContractBase {
 		signing_pubkeys: FieldLike[]
 	) {
 		return new DeployMethod<KernelAccountContract>(
-			PublicKeys.empty(),
+			PublicKeys.default(),
 			wallet,
 			KernelAccountContractArtifact,
 			KernelAccountContract.at,
@@ -105,7 +105,7 @@ export class KernelAccountContract extends ContractBase {
 		...args: Parameters<KernelAccountContract["methods"][M]>
 	) {
 		return new DeployMethod<KernelAccountContract>(
-			opts.publicKeys ?? PublicKeys.empty(),
+			opts.publicKeys ?? PublicKeys.default(),
 			opts.wallet,
 			KernelAccountContractArtifact,
 			KernelAccountContract.at,

@@ -1,7 +1,7 @@
 use dep::aztec::macros::aztec;
 mod authenticator_note;
 
-// rm codegenCache.json && VERSION=0.59.0 aztec codegen ./ -o ../../src/artifacts
+// rm codegenCache.json && VERSION=0.62.0 aztec codegen ./ -o ../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 
@@ -21,7 +21,6 @@ contract KernelAccount {
     }; 
 
     use dep::value_note::value_note::ValueNote;
-    use dep::address_note::address_note::AddressNote;
     
     use crate::authenticator_note::{AuthenticatorNote, INSTALL_KEYS_LEN};
     use crate::{MAX_WITNESS_LEN};
@@ -36,10 +35,10 @@ contract KernelAccount {
     #[initializer]
     fn constructor(authenticator: AztecAddress, signing_pubkeys:[Field; INSTALL_KEYS_LEN]) {
         let this = context.this_address();
-        let this_keys = get_public_keys(this);
+        let ovpk_m = get_public_keys(this).ovpk_m;
         
-        let mut authenticator_note = AuthenticatorNote::new(authenticator, true, this_keys.npk_m.hash());
-        storage.authenticators.at(authenticator).initialize(&mut authenticator_note).emit(encode_and_encrypt_note(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, this));
+        let mut authenticator_note = AuthenticatorNote::new(authenticator, true, this);
+        storage.authenticators.at(authenticator).initialize(&mut authenticator_note).emit(encode_and_encrypt_note(&mut context, ovpk_m, this, this));
         authenticator_note.install(&mut context, signing_pubkeys);
 
         // TODO: initialize nonces
@@ -80,10 +79,10 @@ contract KernelAccount {
 
         // Get authenticator note
         let this = context.this_address();
-        let this_keys = get_public_keys(this);
+        let ovpk_m = get_public_keys(this).ovpk_m;
 
         let authenticator_note_emisssion = storage.authenticators.at(authenticator_address).get_note();
-        authenticator_note_emisssion.emit(encode_and_encrypt_note(context, this_keys.ovpk_m, this_keys.ivpk_m, this));
+        authenticator_note_emisssion.emit(encode_and_encrypt_note(context, ovpk_m, this, this));
         let mut authenticator = authenticator_note_emisssion.note;
 
         debug_log_format("authenticator.address: {}", [authenticator.address.to_field()]);
@@ -97,22 +96,22 @@ contract KernelAccount {
     #[private]
     fn install_authenticator(authenticator_address: AztecAddress, signing_pubkeys:[Field; INSTALL_KEYS_LEN]) {
         let this = context.this_address();
-        let this_keys = get_public_keys(this);
+        let ovpk_m = get_public_keys(this).ovpk_m;
 
-        let mut authenticator = AuthenticatorNote::new(authenticator_address, true, this_keys.npk_m.hash());
-        storage.authenticators.at(authenticator_address).initialize(&mut authenticator).emit(encode_and_encrypt_note(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, this));
+        let mut authenticator = AuthenticatorNote::new(authenticator_address, true, this);
+        storage.authenticators.at(authenticator_address).initialize(&mut authenticator).emit(encode_and_encrypt_note(&mut context, ovpk_m, this, this));
         authenticator.install(&mut context, signing_pubkeys);
     }
 
     #[private]
     fn uninstall_authenticator(authenticator_address: AztecAddress) {
         let this = context.this_address();
-        let this_keys = get_public_keys(this);
+        let ovpk_m = get_public_keys(this).ovpk_m;
 
         let mut authenticator_note = storage.authenticators.at(authenticator_address).get_note().note;
         
         let mut new_authenticator_note = AuthenticatorNote::empty();
-        storage.authenticators.at(authenticator_address).replace(&mut new_authenticator_note).emit(encode_and_encrypt_note(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, this));
+        storage.authenticators.at(authenticator_address).replace(&mut new_authenticator_note).emit(encode_and_encrypt_note(&mut context, ovpk_m, this, this));
         authenticator_note.uninstall(&mut context);
     }
 
@@ -121,13 +120,13 @@ contract KernelAccount {
     #[internal]
     fn _validate_and_update_nonce(nonce: Field) {
         let this = context.this_address();
-        let this_keys = get_public_keys(this);
+        let ovpk_m = get_public_keys(this).ovpk_m;
 
-        let mut value = ValueNote::new(1, this_keys.npk_m.hash());
+        let mut value = ValueNote::new(1, this);
 
         // TODO: better error handling
         // it fails if the same nonce is passed and an error message should be shown instead of `self.is_some()` error
-        storage.nonces.at(nonce).initialize(&mut value).emit(encode_and_encrypt_note(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, this));
+        storage.nonces.at(nonce).initialize(&mut value).emit(encode_and_encrypt_note(&mut context, ovpk_m, this, this));
     }
 
     unconstrained fn get_nonce(nonce: Field) -> pub Field {

@@ -71,7 +71,7 @@ export class EcdsaP256ModuleContract extends ContractBase {
    * Creates a tx to deploy a new instance of this contract.
    */
   public static deploy(wallet: Wallet, ) {
-    return new DeployMethod<EcdsaP256ModuleContract>(PublicKeys.empty(), wallet, EcdsaP256ModuleContractArtifact, EcdsaP256ModuleContract.at, Array.from(arguments).slice(1));
+    return new DeployMethod<EcdsaP256ModuleContract>(PublicKeys.default(), wallet, EcdsaP256ModuleContractArtifact, EcdsaP256ModuleContract.at, Array.from(arguments).slice(1));
   }
 
   /**
@@ -89,7 +89,7 @@ export class EcdsaP256ModuleContract extends ContractBase {
     ...args: Parameters<EcdsaP256ModuleContract['methods'][M]>
   ) {
     return new DeployMethod<EcdsaP256ModuleContract>(
-      opts.publicKeys ?? PublicKeys.empty(),
+      opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       EcdsaP256ModuleContractArtifact,
       EcdsaP256ModuleContract.at,

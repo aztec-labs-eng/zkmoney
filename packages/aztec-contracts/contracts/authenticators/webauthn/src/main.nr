@@ -2,7 +2,7 @@ use dep::aztec::macros::aztec;
 mod utils;
 mod base64;
 
-// rm codegenCache.json && VERSION=0.59.0 aztec codegen ./ -o ../../../src/artifacts
+// rm codegenCache.json && VERSION=0.62.0 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 global SIGNATURE_LEN:u32 = 64;
@@ -42,19 +42,19 @@ contract WebauthnModule {
 
         debug_log_format("keys {}", keys);
         let sender = context.msg_sender();
-        let this_keys = get_public_keys(sender);
+        let ovpk_m = get_public_keys(sender).ovpk_m;
 
         let (pub_key_x, pub_key_y) = extract_pubkeys_32(keys);
         debug_log_format("pub_key_x[0] {0}", [pub_key_x[0] as Field]);
         debug_log_format("pub_key_y[0] {0}", [pub_key_y[0] as Field]);
 
         // TODO: assert if already initialized
-        let mut pub_key_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, this_keys.npk_m.hash());
+        let mut pub_key_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
         storage.public_keys.at(sender).initialize(&mut pub_key_note).emit(
             encode_and_encrypt_note(
                 &mut context, 
-                this_keys.ovpk_m, 
-                this_keys.ivpk_m, 
+                ovpk_m, 
+                sender,
                 sender
             )
         );
@@ -63,17 +63,17 @@ contract WebauthnModule {
     #[private]
     fn uninstall() {
         let sender = context.msg_sender();
-        let this_keys = get_public_keys(sender);
+        let ovpk_m = get_public_keys(sender).ovpk_m;
 
         // make sure this reverts when not initialized
         let public_key: EcdsaPublicKeyNote = storage.public_keys.at(sender).get_note().note;
 
-        let mut empty_publickey_note = EcdsaPublicKeyNote::new([0; 32], [0; 32], 0);
+        let mut empty_publickey_note = EcdsaPublicKeyNote::new([0; 32], [0; 32], AztecAddress::zero());
         storage.public_keys.at(sender).replace(&mut empty_publickey_note).emit(
             encode_and_encrypt_note(
                 &mut context, 
-                this_keys.ovpk_m, 
-                this_keys.ivpk_m, 
+                ovpk_m, 
+                sender,
                 sender
             )
         );
@@ -82,15 +82,15 @@ contract WebauthnModule {
     #[private]
     fn set_new_public_key(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) {
         let sender = context.msg_sender();
-        let this_keys = get_public_keys(sender);
+        let ovpk_m = get_public_keys(sender).ovpk_m;
 
-        let mut pub_key_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y,  this_keys.npk_m.hash());
+        let mut pub_key_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
         // TODO: check if storage.public_keys.at(sender) already initialized
         storage.public_keys.at(sender).replace(&mut pub_key_note).emit(
             encode_and_encrypt_note(
                 &mut context, 
-                this_keys.ovpk_m, 
-                this_keys.ivpk_m, 
+                ovpk_m, 
+                sender,
                 sender
             )
         );  
@@ -102,10 +102,10 @@ contract WebauthnModule {
 
         // Load public key from storage
         let sender = context.msg_sender();
-        let this_keys = get_public_keys(sender);
+        let ovpk_m = get_public_keys(sender).ovpk_m;
 
         let public_key_note_emission = storage.public_keys.at(sender).get_note();
-        public_key_note_emission.emit(encode_and_encrypt_note(&mut context, this_keys.ovpk_m, this_keys.ivpk_m, sender));
+        public_key_note_emission.emit(encode_and_encrypt_note(&mut context, ovpk_m, sender, sender));
         let mut public_key: EcdsaPublicKeyNote = public_key_note_emission.note;
 
         debug_log_format("public_key.x  {}", u8_32_to_field_array(public_key.x));

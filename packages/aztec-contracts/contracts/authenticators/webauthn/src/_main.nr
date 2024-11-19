@@ -2,7 +2,7 @@ use dep::aztec::macros::aztec;
 mod utils;
 mod base64;
 
-// rm codegenCache.json && VERSION=0.59.0 aztec codegen ./ -o ../../../src/artifacts
+// rm codegenCache.json && VERSION=0.62.0 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 global CHALLENGE_LEN = 43;
@@ -50,7 +50,7 @@ contract WebauthnModule {
             encode_and_encrypt_note(
                 &mut context, 
                 this_keys.ovpk_m, 
-                this_keys.ivpk_m, 
+                 
                 sender
             )
         );
@@ -69,7 +69,7 @@ contract WebauthnModule {
             encode_and_encrypt_note(
                 &mut context, 
                 this_keys.ovpk_m, 
-                this_keys.ivpk_m, 
+                 
                 sender
             )
         );
@@ -86,7 +86,7 @@ contract WebauthnModule {
             encode_and_encrypt_note(
                 &mut context, 
                 this_keys.ovpk_m, 
-                this_keys.ivpk_m, 
+                 
                 sender
             )
         );  

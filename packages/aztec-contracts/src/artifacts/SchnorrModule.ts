@@ -71,7 +71,7 @@ export class SchnorrModuleContract extends ContractBase {
    * Creates a tx to deploy a new instance of this contract.
    */
   public static deploy(wallet: Wallet, ) {
-    return new DeployMethod<SchnorrModuleContract>(PublicKeys.empty(), wallet, SchnorrModuleContractArtifact, SchnorrModuleContract.at, Array.from(arguments).slice(1));
+    return new DeployMethod<SchnorrModuleContract>(PublicKeys.default(), wallet, SchnorrModuleContractArtifact, SchnorrModuleContract.at, Array.from(arguments).slice(1));
   }
 
   /**
@@ -89,7 +89,7 @@ export class SchnorrModuleContract extends ContractBase {
     ...args: Parameters<SchnorrModuleContract['methods'][M]>
   ) {
     return new DeployMethod<SchnorrModuleContract>(
-      opts.publicKeys ?? PublicKeys.empty(),
+      opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       SchnorrModuleContractArtifact,
       SchnorrModuleContract.at,

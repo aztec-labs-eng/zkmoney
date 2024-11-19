@@ -312,7 +312,7 @@ export class TokenService {
 					.send();
 			} else {
 				mintTx = contract.methods
-					.privately_mint_private_note(mintAmount)
+					.mint_to_private(wallet.getAddress(), mintAmount)
 					.send();
 			}
 
@@ -409,7 +409,12 @@ export class TokenService {
 		try {
 			// Perform the unshield transaction
 			const unshieldTx = tokenContract.methods
-				.unshield(wallet.getAddress(), wallet.getAddress(), unshieldAmount, 0)
+				.transfer_to_public(
+					wallet.getAddress(),
+					wallet.getAddress(),
+					unshieldAmount,
+					0
+				)
 				.send({});
 
 			// TODO: save pending tx with tx service
