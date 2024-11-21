@@ -194,14 +194,14 @@ export function AssetDetails({
 							placeholder="Recipient Address"
 							value={recipient}
 							onChange={(e) => setRecipient(e.target.value)}
-							className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+							className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500"
 						/>
 						<input
 							type="text"
 							placeholder="Amount"
 							value={amount}
 							onChange={handleAmountChange}
-							className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+							className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500"
 						/>
 					</div>
 				);
@@ -215,7 +215,7 @@ export function AssetDetails({
 								placeholder="Address"
 								value={recipient}
 								onChange={(e) => setRecipient(e.target.value)}
-								className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+								className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500"
 							/>
 						)}
 						<input
@@ -224,7 +224,7 @@ export function AssetDetails({
 							placeholder="Amount"
 							value={amount}
 							onChange={handleAmountChange}
-							className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
+							className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500"
 						/>
 					</div>
 				);
@@ -252,7 +252,7 @@ export function AssetDetails({
 					</div>
 					<p className="mt-2 mb-4 p-2 text-gray-500 dark:text-gray-400">
 						This is the address of your Obsidion Account. Deposit funds by
-						scanning the QR code or copying the address below.
+						copying the address below.
 					</p>
 					<div className="space-y-6">
 						<div className="flex items-center justify-between p-2 bg-gray-100 dark:bg-gray-700 rounded-md">
@@ -270,9 +270,9 @@ export function AssetDetails({
 								)}
 							</button>
 						</div>
-						<div className="flex justify-center">
+						{/* <div className="flex justify-center">
 							<img src={img} alt="QR Code" className="w-4/5" />
-						</div>
+						</div> */}
 					</div>
 				</div>
 			</div>
