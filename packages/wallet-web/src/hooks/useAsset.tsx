@@ -5,19 +5,17 @@ import {
 	Token,
 	TokenService,
 } from "src/backend";
-// TODO: remove and introduce pxe service.
-import { useAccount } from "./useAccount";
 import { useTokenAction } from "./useTokenAction";
 import { Asset } from "src/utils/types";
-import { usePXE } from "./usePXE";
+import { useAccountContext, useConfigContext } from "src/contexts";
 
 type Balances = {
 	[address: string]: { privateBalance: bigint; publicBalance: bigint };
 };
 
-export const useAsset = (
-	accountHook: ReturnType<typeof useAccount> | undefined
-) => {
+export const useAsset = () => {
+	const { pxe } = useConfigContext();
+	const accountHook = useAccountContext();
 	const kernelAccount = accountHook?.kernelAccount;
 	const accountStorage = accountHook?.accountStorage;
 	const transactionService = accountHook?.transactionService;
@@ -36,13 +34,10 @@ export const useAsset = (
 		unshieldToken,
 	} = useTokenAction(tokenService!);
 
-	const { pxe } = usePXE();
-
 	const [assets, setAssets] = useState<Asset[] | null>(null);
 	const [selectedAsset, setSelectedAsset] = useState<Asset | undefined>(
 		undefined
 	);
-	const [tokens, setTokens] = useState<Token[]>([]);
 
 	useEffect(() => {
 		const initializeTokenService = () => {
@@ -117,10 +112,11 @@ export const useAsset = (
 	};
 
 	const loadAssets = async (skipLocal: boolean = false) => {
+		console.log("loadAssets...");
 		if (!accountTokenService) return;
+		console.log("accountTokenService exists");
 
 		const currentTokens = accountTokenService.getCurrentAccountTokens();
-		setTokens(currentTokens);
 
 		if (currentTokens.length === 0) {
 			console.log("No tokens found. len: ", currentTokens.length);

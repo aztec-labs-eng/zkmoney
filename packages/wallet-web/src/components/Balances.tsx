@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AccountTokenService } from "src/backend/services";
 import {
 	GlassWater,
 	Loader2,
@@ -10,9 +9,8 @@ import {
 	ChevronLeft,
 	ChevronRight,
 } from "lucide-react";
-import { useAsset } from "src/hooks/useAsset";
 import { AddTokenModal } from "./modals/AddToken";
-// import { Asset } from "src/utils/types";
+import { useAssetContext } from "src/contexts/useAssetContext";
 
 export type TotalBalanceValues = {
 	totalCryptoUSD: number;
@@ -37,15 +35,17 @@ const ITEMS_PER_PAGE = 10;
 // 	logo: ``,
 // }));
 
-export function Balance({
-	accountTokenService,
-	assetHook,
-}: {
-	accountTokenService: AccountTokenService;
-	assetHook: ReturnType<typeof useAsset>;
-}) {
-	const { assets, loadAssets, setSelectedAsset, tokenService } = assetHook;
-	// const { loadAssets, setSelectedAsset, tokenService } = assetHook;
+// export function Balance({
+// 	accountTokenService,
+// 	assetHook,
+// }: {
+// 	accountTokenService: AccountTokenService;
+// 	assetHook: ReturnType<typeof useAsset>;
+// }) {
+export function Balance() {
+	const { assets, loadAssets, setSelectedAsset, accountTokenService } =
+		useAssetContext();
+	// const { loadAssets, setSelectedAsset, tokenService } = useAssetContext;
 	// const assets = dummyAssets;
 
 	const [totalBalanceValue, setTotalBalanceValue] =
@@ -64,6 +64,7 @@ export function Balance({
 	const closeModal = () => setIsAddTokenModalOpen(false);
 
 	const handleGetAssetSkipLocal = async () => {
+		console.log("handleGetAssetSkipLocal...");
 		setAssetsLoading(true);
 		await loadAssets(true);
 		setAssetsLoading(false);
@@ -71,13 +72,14 @@ export function Balance({
 
 	useEffect(() => {
 		const handleGetAssets = async () => {
+			console.log("handleGetAssets...");
 			setAssetsLoading(true);
 			await loadAssets();
 			setAssetsLoading(false);
 		};
 
 		handleGetAssets();
-	}, []);
+	}, [accountTokenService]);
 
 	useEffect(() => {
 		if (!assets) return;
@@ -98,6 +100,7 @@ export function Balance({
 	}, [assets]);
 
 	const handleFaucet = async () => {
+		if (!accountTokenService) return;
 		setIsFaucetLoading(true);
 		await accountTokenService.deployAndFaucet();
 		setIsFaucetLoading(false);
@@ -110,6 +113,7 @@ export function Balance({
 		symbol: string,
 		decimals: number
 	) => {
+		if (!accountTokenService) return;
 		await accountTokenService.addToken(address, name, symbol, decimals);
 		closeModal();
 	};

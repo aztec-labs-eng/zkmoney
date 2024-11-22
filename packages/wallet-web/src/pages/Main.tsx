@@ -10,22 +10,16 @@ import {
 	AssetDetails,
 	Home,
 } from "src/components";
-import {
-	useAccount,
-	useAsset,
-	useSelectedAction,
-	useSelectedPage,
-} from "src/hooks";
 import { aztecLogoDark, aztecLogoLight } from "src/assets";
 import { useThemeContext } from "src/contexts/Theme";
+import { useAssetContext } from "src/contexts/useAssetContext";
+import { useConfigContext } from "src/contexts";
 
 export function Main() {
-	const accountHook = useAccount();
-	const assetHook = useAsset(accountHook);
+	const { selectedAsset, setSelectedAsset } = useAssetContext();
 	const { isDarkMode } = useThemeContext();
-	const { selectedPage, updateSelectedPage } = useSelectedPage("");
-	const { selectedAction, updateSelectedAction, isAssetAction } =
-		useSelectedAction();
+	const { selectedAction, selectedPage, updateSelectedAction, isAssetAction } =
+		useConfigContext();
 
 	console.log("selectedAction: ", selectedAction);
 	console.log("selectedPage: ", selectedPage);
@@ -37,12 +31,8 @@ export function Main() {
 			{/* Sidebar */}
 			<SideMenuBar
 				isSidebarOpen={isSidebarOpen}
-				selectedAction={selectedAction}
 				setIsSidebarOpen={setIsSidebarOpen}
-				setSelectedAction={updateSelectedAction}
-				setSelectedAsset={assetHook.setSelectedAsset}
-				selectedPage={selectedPage}
-				updateSelectedPage={updateSelectedPage}
+				setSelectedAsset={setSelectedAsset}
 			/>
 			{/* Main Content */}
 			<div className="flex-1 flex flex-col">
@@ -62,15 +52,12 @@ export function Main() {
 					<div className="flex flex-col h-full">
 						{/* Content */}
 						{selectedPage === "" ? (
-							<Home accountHook={accountHook} assetHook={assetHook} />
+							// <Home accountHook={accountHook} assetHook={assetHook} />
+							<Home />
 						) : selectedPage === "apps" ? (
 							<DappExplorer />
 						) : selectedPage === "addressbook" ? (
-							<AddressBook
-								walletAddress={accountHook.kernelAccount
-									?.getAddress()
-									.toString()}
-							/>
+							<AddressBook />
 						) : selectedPage === "settings" ? (
 							<Settings />
 						) : null}
@@ -93,22 +80,20 @@ export function Main() {
 					</div>
 				</div>{" "}
 				<>
-					{(assetHook.selectedAsset || isAssetAction(selectedAction ?? "")) && (
+					{(selectedAsset || isAssetAction(selectedAction ?? "")) && (
 						<>
 							<div
 								className="fixed inset-0 bg-black bg-opacity-25 transition-opacity"
 								onClick={() => {
-									assetHook.setSelectedAsset(undefined);
+									setSelectedAsset(undefined);
 									updateSelectedAction(undefined);
 								}}
 							/>
 							<AssetDetails
-								accountHook={accountHook}
-								assetHook={assetHook}
 								selectedMethod={selectedAction ?? ""}
 								setSelectedMethod={updateSelectedAction}
 								onClose={() => {
-									assetHook.setSelectedAsset(undefined);
+									setSelectedAsset(undefined);
 									updateSelectedAction(undefined);
 								}}
 							/>

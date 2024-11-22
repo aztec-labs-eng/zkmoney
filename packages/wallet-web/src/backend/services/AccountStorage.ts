@@ -189,6 +189,22 @@ export class AccountStorage {
 		return this.totalAccounts;
 	}
 
+	getEncKeyTypeForCurrentAccount(): ENC_KEY_TYPE {
+		const currentAccount = this.getCurrentAccount();
+		if (!currentAccount) {
+			throw new Error("No account selected");
+		}
+		return currentAccount.encKeyConfig.type;
+	}
+
+	getSignKeyTypeForCurrentAccount(): SIGN_KEY_TYPE {
+		const currentAccount = this.getCurrentAccount();
+		if (!currentAccount) {
+			throw new Error("No account selected");
+		}
+		return currentAccount.signKeyConfig.type;
+	}
+
 	getWeb3AuthKey(index: number): string | undefined {
 		return this.accounts.get(index)?.encKeyConfig.web3authKey;
 	}

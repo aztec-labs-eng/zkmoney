@@ -1,22 +1,14 @@
 import { useState } from "react";
-import { useAccount } from "src/hooks/useAccount";
 import { Account } from "./Account";
 import { Balance } from "./Balances";
 import { Transactions } from "./Transactions";
-import { useAsset } from "src/hooks/useAsset";
 
-export function Home({
-	accountHook,
-	assetHook,
-}: {
-	accountHook: ReturnType<typeof useAccount>;
-	assetHook: ReturnType<typeof useAsset>;
-}) {
+export function Home() {
 	const [activeTab, setActiveTab] = useState("balance");
 
 	return (
 		<>
-			<Account accountHook={accountHook} />
+			<Account />
 			{/* Balance/Transactions Section */}
 			<div className="bg-white dark:bg-gray-900 rounded-lg shadow-md overflow-hidden">
 				<div className="flex border-b border-gray-200 dark:border-gray-700">
@@ -43,16 +35,9 @@ export function Home({
 				</div>
 
 				<div className="p-6">
-					{activeTab === "balance" && assetHook.accountTokenService && (
-						<Balance
-							accountTokenService={assetHook.accountTokenService}
-							assetHook={assetHook}
-						/>
-					)}
+					{activeTab === "balance" && <Balance />}
 
-					{activeTab === "transactions" && accountHook.transactionService && (
-						<Transactions transactionService={accountHook.transactionService} />
-					)}
+					{activeTab === "transactions" && <Transactions />}
 				</div>
 			</div>
 		</>

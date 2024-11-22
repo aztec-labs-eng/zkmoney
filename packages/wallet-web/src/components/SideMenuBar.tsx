@@ -18,24 +18,25 @@ import {
 import { ArrowLeft } from "lucide-react";
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets";
 import { useThemeContext } from "src/contexts/Theme";
+import { useConfigContext } from "src/contexts";
 
 export function SideMenuBar({
 	isSidebarOpen,
-	selectedAction,
-	selectedPage,
 	setIsSidebarOpen,
-	setSelectedAction,
 	setSelectedAsset,
-	updateSelectedPage,
 }: {
 	isSidebarOpen: boolean;
-	selectedAction: string | undefined;
-	selectedPage: string | undefined;
 	setIsSidebarOpen: (isSidebarOpen: boolean) => void;
-	setSelectedAction: (action: string | undefined) => void;
 	setSelectedAsset: (asset: Asset | undefined) => void;
-	updateSelectedPage: (page: string | undefined) => void;
 }) {
+	const {
+		selectedAction,
+		selectedPage,
+		updateSelectedAction,
+		updateSelectedPage,
+		isAssetAction,
+	} = useConfigContext();
+
 	const { isDarkMode } = useThemeContext();
 	const [isMobile, setIsMobile] = useState(true);
 	const [isManageTokenOpen, setIsManageTokenOpen] = useState(false);
@@ -56,25 +57,16 @@ export function SideMenuBar({
 		setSelectedAsset(undefined);
 
 		if (isAssetAction(item)) {
-			setSelectedAction(item);
+			updateSelectedAction(item);
 			updateSelectedPage("");
 		} else {
-			setSelectedAction(undefined);
+			updateSelectedAction(undefined);
 			updateSelectedPage(item);
 		}
 
 		if (isMobile) {
 			setIsSidebarOpen(false);
 		}
-	};
-
-	const isAssetAction = (method: string): boolean => {
-		return (
-			method === "send" ||
-			method === "shield" ||
-			method === "unshield" ||
-			method === "receive"
-		);
 	};
 
 	const toggleManageToken = () => {

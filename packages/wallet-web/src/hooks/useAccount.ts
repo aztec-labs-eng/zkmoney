@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Fr } from "@aztec/aztec.js";
-import { useWeb3Auth } from "@web3auth/modal-react-hooks";
+import { useWeb3AuthHook } from "./useWeb3AuthHook";
 import {
 	AccountStorage,
 	WebAuthnService,
@@ -9,15 +9,20 @@ import {
 	KernelAccountWalletWithKey,
 	deployAndGetKernelAccountWallet,
 	getKernelAccountWalletWithKey,
-	deriveMasterSecretKey,
 	TransactionService,
 } from "src/backend";
 import { deployTestAccounts, getWebAuthnModule } from "src/utils";
-import { usePXE } from "./usePXE";
+import { useConfigContext } from "src/contexts";
+
+// TODO: load asset hook from context and load assets/balances
+// every time account is created/switched/removed
+
+// TODO: rm web3uathn keys from acc contract constructor
+// which makes unnecessary to pass it every time recoverying kernel acc instance
 
 export const useAccount = () => {
-	const { pxe } = usePXE();
-	const web3Auth = useWeb3Auth();
+	const { pxe } = useConfigContext();
+
 	const [masterSecretKey, setMasterSecretKey] = useState<Fr | undefined>(
 		undefined
 	);
@@ -34,6 +39,11 @@ export const useAccount = () => {
 	const accountStorageRef = useRef<AccountStorage>(new AccountStorage());
 	const accountStorage = accountStorageRef.current;
 
+	const [encKeyType, setEncKeyType] = useState<ENC_KEY_TYPE | null>(null);
+	const { isWeb3AuthReady, getWeb3AuthSecretKey } = useWeb3AuthHook(
+		kernelAccount ? true : false,
+		encKeyType
+	);
 	const [accountExists, setAccountExists] = useState<boolean>(true);
 
 	console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString());
@@ -76,35 +86,54 @@ export const useAccount = () => {
 		initializeAccountTransactionService();
 	}, [accountStorage, kernelAccount, masterSecretKey, webAuthnService, pxe]);
 
-	useEffect(() => {
-		console.log("useEffect in useAccount...");
+	const initAccount = async () => {
+		console.log("initAccount...");
+		if (kernelAccount) return;
 
-		const initAccount = async () => {
-			if (kernelAccount) return;
+		console.log("masterSecretKey: ", masterSecretKey?.toString());
 
-			// kernelAccount exists
-			console.log("provider and isConnected true...");
-
-			console.log("masterSecretKey: ", masterSecretKey?.toString());
-
-			if (masterSecretKey) {
-				console.log("loading kernelAccount storage...");
-				if (accountStorage.getTotalAccountLen() !== 0) {
-					console.log("loading kernelAccount...");
-					const kernelAccount = await getAccountContract(masterSecretKey);
-					console.log(
-						"kernelAccount: ",
-						kernelAccount?.getAddress().toString()
-					);
-					setAccount(kernelAccount);
-				}
-			} else {
-				recoverSecretKey();
+		if (masterSecretKey) {
+			console.log("loading kernelAccount storage...");
+			if (accountStorage.getTotalAccountLen() !== 0) {
+				console.log("loading kernelAccount...");
+				const kernelAccount = await getAccountContract(masterSecretKey);
+				console.log("kernelAccount: ", kernelAccount?.getAddress().toString());
+				setAccount(kernelAccount);
 			}
-		};
+		} else {
+			recoverSecretKey();
+		}
+	};
 
-		initAccount();
-	}, [web3Auth.isConnected, masterSecretKey, webAuthnService, accountStorage]);
+	// call initAccount when accountStorage, masterSecretKey, or isWeb3AuthReady changes
+	useEffect(() => {
+		if (accountStorage) {
+			initAccount();
+		}
+	}, [accountStorage, masterSecretKey, isWeb3AuthReady]);
+
+	// keep calling initAccount when kernelAccount is undefined and accountExists is true
+	useEffect(() => {
+		if (kernelAccount === undefined && accountExists) {
+			const intervalId = setInterval(() => {
+				const checkAndInitAccount = async () => {
+					if (kernelAccount === undefined && accountExists && accountStorage) {
+						console.log("Attempting to initialize account...");
+						await initAccount();
+					}
+				};
+				checkAndInitAccount();
+			}, 5000);
+
+			return () => clearInterval(intervalId);
+		}
+	}, [
+		kernelAccount,
+		accountExists,
+		accountStorage,
+		masterSecretKey,
+		isWeb3AuthReady,
+	]);
 
 	//// External functions ////
 
@@ -113,31 +142,37 @@ export const useAccount = () => {
 		console.log("createAccount...");
 		const latestIndex = accountStorage.getTotalAccountLen();
 		console.log("latestIndex in createAccount: ", latestIndex);
-		const masterSecretKey = manualSecretKey
-			? Fr.fromString(manualSecretKey)
-			: await getWeb3AuthSecretKey(latestIndex);
-
-		console.log(
-			"masterSecretKey in createAccount: ",
-			masterSecretKey?.toString()
-		);
-		if (!pxe) {
-			console.error("pxe not found");
-			return;
-		}
-		console.log("1");
 
 		if (latestIndex === null) {
 			console.error("latestIndex not found");
 			return;
 		}
 
-		console.log("2");
+		let masterSecretKey;
+
+		if (manualSecretKey) {
+			masterSecretKey = Fr.fromString(manualSecretKey);
+		} else if (!manualSecretKey && isWeb3AuthReady) {
+			masterSecretKey = await getWeb3AuthSecretKey(latestIndex);
+		} else {
+			console.error("No master secret key found");
+			return;
+		}
+
+		console.log(
+			"masterSecretKey in createAccount: ",
+			masterSecretKey?.toString()
+		);
+
 		if (!masterSecretKey) {
 			console.error("masterSecretKey not found");
 			return;
 		}
-		console.log("3");
+
+		if (!pxe) {
+			console.error("pxe not found");
+			return;
+		}
 
 		let _webAuthnService;
 		if (!webAuthnService) {
@@ -152,13 +187,10 @@ export const useAccount = () => {
 			_webAuthnService = webAuthnService;
 		}
 
-		console.log("4");
-
 		console.log("createAccountContract...");
 		const webAuthnAuthenticator =
 			await _webAuthnService.createWebAuthnAuthenticator();
 
-		console.log("5");
 		console.log(
 			"webAuthnAuthenticator in createAccount: ",
 			webAuthnAuthenticator?.getAddress().toString()
@@ -168,8 +200,6 @@ export const useAccount = () => {
 			console.error("Failed to create WebAuthn authenticator");
 			return;
 		}
-
-		console.log("6");
 
 		// TODO: try catch?
 		const kernelAccount = await deployAndGetKernelAccountWallet(
@@ -212,30 +242,6 @@ export const useAccount = () => {
 			setAccount(kernelAccount);
 			accountStorage.setCurrentIndex(latestIndex);
 		}
-	};
-
-	const getWeb3AuthSecretKey = async (index: number) => {
-		console.log("getWeb3AuthSecretKey...");
-		if (!web3Auth.web3Auth) throw new Error("Web3Auth not initialized");
-
-		let _provider = web3Auth.provider;
-		if (!_provider) {
-			_provider = await web3Auth.connect();
-		}
-
-		console.log("provider in getWeb3AuthSecretKey: ", _provider);
-
-		if (!_provider) throw new Error("Provider not found");
-
-		const privateKey = await _provider.request({
-			method: "private_key",
-		});
-
-		console.log("entropy from web3auth: ", privateKey);
-
-		if (!privateKey) throw new Error("Failed to fetch Web3Auth PrivateKey");
-
-		return deriveMasterSecretKey(privateKey as string, index);
 	};
 
 	const removeAccount = async () => {
@@ -311,16 +317,20 @@ export const useAccount = () => {
 		let masterSecretKey;
 		if (account.encKeyConfig.type === ENC_KEY_TYPE.WEB3AUTH) {
 			console.log("1");
-			if (!web3Auth.isConnected) {
-				await web3Auth.connect();
-				return;
+			console.log("isWeb3AuthReady in recoverSecretKey: ", isWeb3AuthReady);
+			if (isWeb3AuthReady) {
+				masterSecretKey = await getWeb3AuthSecretKey(currentIndex);
+			} else {
+				setEncKeyType(ENC_KEY_TYPE.WEB3AUTH);
 			}
-			console.log("2");
-			masterSecretKey = await getWeb3AuthSecretKey(currentIndex);
 			console.log("3");
 		} else if (account.encKeyConfig.type === ENC_KEY_TYPE.MANUAL) {
 			masterSecretKey = Fr.fromString(account.encKeyConfig.manualKey);
+		} else {
+			console.error("invalid encKeyType");
+			return;
 		}
+
 		setMasterSecretKey(masterSecretKey);
 	};
 

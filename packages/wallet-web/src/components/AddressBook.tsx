@@ -16,12 +16,11 @@ import { AddressBookService, AddressEntry } from "src/backend";
 import { shortenAddress } from "src/utils";
 import { AztecAddress } from "@aztec/circuits.js";
 import { CreateEntry } from "./modals/CreateEntry";
+import { useAccountContext } from "src/contexts/useAccountContext";
 
-export function AddressBook({
-	walletAddress,
-}: {
-	walletAddress: string | undefined;
-}) {
+export function AddressBook() {
+	const { kernelAccount } = useAccountContext();
+	const walletAddress = kernelAccount?.getAddress().toString();
 	const [searchTerm, setSearchTerm] = useState("");
 	const [addresses, setAddresses] = useState<AddressEntry[]>([]);
 	const [addressBookService] = useState(() => new AddressBookService());

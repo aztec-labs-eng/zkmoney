@@ -8,28 +8,23 @@ import {
 	XIcon,
 	CopyCheckIcon,
 } from "lucide-react";
-import { img } from "../assets";
 import { shortenAddress } from "src/utils";
-import { useAsset } from "src/hooks/useAsset";
-import { useAccount } from "src/hooks/useAccount";
 import { TokenAction, TokenInTxService } from "src/backend";
 import { FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js";
 import { tabsInAssetDetails as tabs } from "src/utils/constants";
+import { useAccountContext } from "src/contexts/useAccountContext";
+import { useAssetContext } from "src/contexts/useAssetContext";
 
 export function AssetDetails({
-	accountHook,
-	assetHook,
 	selectedMethod,
 	setSelectedMethod,
 	onClose,
 }: {
-	accountHook: ReturnType<typeof useAccount>;
-	assetHook: ReturnType<typeof useAsset>;
 	selectedMethod: string | undefined;
 	setSelectedMethod: (method: string) => void;
 	onClose: () => void;
 }) {
-	const wallet = accountHook.kernelAccount;
+	const { kernelAccount, transactionService } = useAccountContext();
 
 	const {
 		assets,
@@ -44,7 +39,7 @@ export function AssetDetails({
 		sendToken,
 		shieldToken,
 		unshieldToken,
-	} = assetHook;
+	} = useAssetContext();
 
 	// const [selectedAsset, setSelectedAsset] = useState(initialAsset);
 	const [sendType, setSendType] = useState<"public" | "private">("public");
@@ -53,11 +48,13 @@ export function AssetDetails({
 	const [copied, setCopied] = useState(false);
 
 	const copyAddress = () => {
-		if (!wallet) return;
-		navigator.clipboard.writeText(wallet.getAddress().toString()).then(() => {
-			setCopied(true);
-			setTimeout(() => setCopied(false), 2000);
-		});
+		if (!kernelAccount) return;
+		navigator.clipboard
+			.writeText(kernelAccount.getAddress().toString())
+			.then(() => {
+				setCopied(true);
+				setTimeout(() => setCopied(false), 2000);
+			});
 	};
 
 	const handleAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -74,12 +71,12 @@ export function AssetDetails({
 	};
 
 	const handleConfirm = async () => {
-		if (!wallet) {
-			setError("Wallet is not connected");
+		if (!kernelAccount) {
+			setError("kernelAccount is not connected");
 			return;
 		}
 
-		if (!accountHook.transactionService) {
+		if (!transactionService) {
 			setError("Account transaction service not found");
 			return;
 		}
@@ -93,7 +90,7 @@ export function AssetDetails({
 		switch (selectedMethod) {
 			case "send":
 				result = await sendToken(
-					wallet,
+					kernelAccount,
 					selectedAsset.address,
 					recipient,
 					Number(amount),
@@ -105,14 +102,14 @@ export function AssetDetails({
 				return;
 
 				// result = await shieldToken(
-				// 	wallet,
+				// 	kernelAccount,
 				// 	selectedAsset.address,
 				// 	Number(amount)
 				// );
 				break;
 			case "unshield":
 				result = await unshieldToken(
-					wallet,
+					kernelAccount,
 					selectedAsset.address,
 					recipient,
 					Number(amount)
@@ -127,7 +124,7 @@ export function AssetDetails({
 
 		// add token transaction to account storage
 		// TODO: this should be done in token service
-		accountHook.transactionService.addTokenTransaction(
+		transactionService.addTokenTransaction(
 			selectedMethod as TokenAction,
 			{
 				address: selectedAsset.address,
@@ -257,7 +254,8 @@ export function AssetDetails({
 					<div className="space-y-6">
 						<div className="flex items-center justify-between p-2 bg-gray-100 dark:bg-gray-700 rounded-md">
 							<span className="text-sm text-gray-600 dark:text-gray-300">
-								{wallet && shortenAddress(wallet.getAddress().toString())}
+								{kernelAccount &&
+									shortenAddress(kernelAccount.getAddress().toString())}
 							</span>
 							<button
 								onClick={copyAddress}

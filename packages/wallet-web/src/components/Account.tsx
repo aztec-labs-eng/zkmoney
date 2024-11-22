@@ -9,9 +9,9 @@ import {
 } from "lucide-react";
 import { AccountSwitch } from "./modals/AccountSwitch";
 import { shortenAddress } from "src/utils/shortenAddr";
-import { useAccount } from "src/hooks/useAccount";
 import { AccountCreate } from "./modals/AccountCreate";
 import { SIGN_KEY_TYPE } from "src/backend/services/AccountStorage";
+import { useAccountContext } from "src/contexts/useAccountContext";
 
 type Account = {
 	name: string;
@@ -19,11 +19,13 @@ type Account = {
 	accountType: string;
 };
 
-export function Account({
-	accountHook,
-}: {
-	accountHook: ReturnType<typeof useAccount>;
-}) {
+// export function Account({
+// 	accountHook,
+// }: {
+// 	accountHook: ReturnType<typeof useAccount>;
+// }) {
+
+export function Account() {
 	const {
 		kernelAccount,
 		accountExists,
@@ -31,7 +33,8 @@ export function Account({
 		switchAccount,
 		createAccount,
 		recoverSecretKey,
-	} = accountHook;
+	} = useAccountContext();
+
 	const [account, setAccount] = useState<Account | null>(null);
 	const [copySuccess, setCopySuccess] = useState(false);
 	const [modalOpen, setModalOpen] = useState<boolean>(false);

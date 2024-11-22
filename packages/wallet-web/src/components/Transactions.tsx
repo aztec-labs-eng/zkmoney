@@ -11,15 +11,13 @@ import {
 	ChevronRight,
 } from "lucide-react";
 import { EXPLORER_URL, shortenAddressSm, shortenTxHash } from "src/utils";
-import { TransactionService, Transaction } from "src/backend/services";
+import { Transaction } from "src/backend/services";
+import { useAccountContext } from "src/contexts";
 
 const ITEMS_PER_PAGE = 10;
 
-export function Transactions({
-	transactionService,
-}: {
-	transactionService: TransactionService;
-}) {
+export function Transactions() {
+	const { transactionService } = useAccountContext();
 	const [copiedHash, setCopiedHash] = useState<string | null>(null);
 	const [transactionsLoading, setTransactionsLoading] = useState(false);
 	const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -42,7 +40,7 @@ export function Transactions({
 
 	useEffect(() => {
 		loadTxs();
-	}, []);
+	}, [transactionService]);
 
 	const copyTxHash = (txHash: string) => {
 		navigator.clipboard.writeText(txHash).then(() => {
