@@ -32,7 +32,7 @@ export function Settings() {
 			id: "notifications",
 			label: "Notifications",
 			icon: Bell,
-			content: "Notification preferences and settings",
+			content: "Notification preferences",
 		},
 	];
 

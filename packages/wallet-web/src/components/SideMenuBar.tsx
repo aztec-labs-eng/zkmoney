@@ -172,21 +172,19 @@ export function SideMenuBar({
 							</div>
 						)}
 						<button
-							onClick={() => handleSidebarItemClick("addressbook")}
-							className={getButtonClass("addressbook")}
-						>
-							<Book className="w-5 h-5 mr-3" />
-							Address Book
-						</button>
-
-						<button
 							onClick={() => handleSidebarItemClick("apps")}
 							className={getButtonClass("apps")}
 						>
 							<LayoutGrid className="w-5 h-5 mr-3" />
 							Apps
 						</button>
-
+						<button
+							onClick={() => handleSidebarItemClick("addressbook")}
+							className={getButtonClass("addressbook")}
+						>
+							<Book className="w-5 h-5 mr-3" />
+							Address Book
+						</button>
 						<button
 							onClick={() => handleSidebarItemClick("settings")}
 							className={getButtonClass("settings")}
