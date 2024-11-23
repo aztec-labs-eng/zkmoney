@@ -35,23 +35,21 @@ const ITEMS_PER_PAGE = 10;
 // 	logo: ``,
 // }));
 
-// export function Balance({
-// 	accountTokenService,
-// 	assetHook,
-// }: {
-// 	accountTokenService: AccountTokenService;
-// 	assetHook: ReturnType<typeof useAsset>;
-// }) {
 export function Balance() {
-	const { assets, loadAssets, setSelectedAsset, accountTokenService } =
-		useAssetContext();
+	const {
+		assets,
+		loadAssets,
+		assetsLoading,
+		setSelectedAsset,
+		accountTokenService,
+	} = useAssetContext();
 	// const { loadAssets, setSelectedAsset, tokenService } = useAssetContext;
 	// const assets = dummyAssets;
 
 	const [totalBalanceValue, setTotalBalanceValue] =
 		useState<TotalBalanceValues | null>(null);
 	const [isFaucetLoading, setIsFaucetLoading] = useState(false);
-	const [assetsLoading, setAssetsLoading] = useState(false);
+
 	const [isAddTokenModalOpen, setIsAddTokenModalOpen] = useState(false);
 	const [currentPage, setCurrentPage] = useState(1);
 
@@ -65,17 +63,13 @@ export function Balance() {
 
 	const handleGetAssetSkipLocal = async () => {
 		console.log("handleGetAssetSkipLocal...");
-		setAssetsLoading(true);
 		await loadAssets(true);
-		setAssetsLoading(false);
 	};
 
 	useEffect(() => {
 		const handleGetAssets = async () => {
 			console.log("handleGetAssets...");
-			setAssetsLoading(true);
 			await loadAssets();
-			setAssetsLoading(false);
 		};
 
 		handleGetAssets();
@@ -133,92 +127,90 @@ export function Balance() {
 	return (
 		<>
 			<div>
-				<div className="mb-4">
-					<div className="flex items-center justify-between">
-						<div>
-							<h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
-								Balance{" "}
-								{totalBalanceValue
-									? `$${totalBalanceValue.totalCryptoUSD.toFixed(2)}`
-									: ""}
-							</h2>
-							<p className="text-sm text-gray-600 dark:text-gray-400">
-								Public: $
-								{totalBalanceValue
-									? totalBalanceValue.totalPublicUSD.toFixed(2)
-									: "0"}{" "}
-								| Private: $
-								{totalBalanceValue
-									? totalBalanceValue.totalPrivateUSD.toFixed(2)
-									: "0"}
-							</p>
+				<div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
+					<div>
+						<h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
+							Balance{" "}
+							{totalBalanceValue
+								? `$${totalBalanceValue.totalCryptoUSD.toFixed(2)}`
+								: ""}
+						</h2>
+						<p className="text-sm text-gray-600 dark:text-gray-400">
+							Public: $
+							{totalBalanceValue
+								? totalBalanceValue.totalPublicUSD.toFixed(2)
+								: "0"}{" "}
+							| Private: $
+							{totalBalanceValue
+								? totalBalanceValue.totalPrivateUSD.toFixed(2)
+								: "0"}
+						</p>
+					</div>
+					<div className="flex flex-wrap items-center gap-2">
+						<div className="flex items-center space-x-2 bg-gray-100 dark:bg-gray-800 rounded-md h-7">
+							<button
+								onClick={goToPrevPage}
+								disabled={currentPage === 1}
+								className="px-1.5 h-full text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+							>
+								<ChevronLeft className="w-4 h-4" />
+							</button>
+							<span className="text-xs text-gray-700 dark:text-gray-300">
+								Page {currentPage} of {totalPages || 1}
+							</span>
+							<button
+								onClick={goToNextPage}
+								disabled={currentPage === totalPages || totalPages === 0}
+								className="px-1.5 h-full text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+							>
+								<ChevronRight className="w-4 h-4" />
+							</button>
 						</div>
-						<div className="flex items-center gap-2">
-							<div className="flex items-center space-x-2 bg-gray-100 dark:bg-gray-800 rounded-md h-7">
-								<button
-									onClick={goToPrevPage}
-									disabled={currentPage === 1}
-									className="px-1.5 h-full text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
-								>
-									<ChevronLeft className="w-4 h-4" />
-								</button>
-								<span className="text-xs text-gray-700 dark:text-gray-300">
-									Page {currentPage} of {totalPages || 1}
-								</span>
-								<button
-									onClick={goToNextPage}
-									disabled={currentPage === totalPages || totalPages === 0}
-									className="px-1.5 h-full text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
-								>
-									<ChevronRight className="w-4 h-4" />
-								</button>
-							</div>
-							<div className="group relative">
-								<button
-									onClick={() => handleGetAssetSkipLocal()}
-									className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap h-7"
-								>
-									{assetsLoading ? (
-										<Loader2 className="w-4 h-4 animate-spin" />
-									) : (
-										<RefreshCcw className="w-4 h-4" />
-									)}
-								</button>
-								<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-									{assetsLoading ? "Updating Balance" : "Refresh"}
-								</span>
-							</div>
-							<div className="group relative">
-								<button
-									onClick={() => handleFaucet()}
-									className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap h-7"
-								>
-									{isFaucetLoading ? (
-										<Loader2 className="w-4 h-4 animate-spin" />
-									) : (
-										<GlassWater className="w-4 h-4" />
-									)}
-								</button>
-								<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-									{isFaucetLoading ? "Getting Faucet" : "Get Faucet"}
-								</span>
-							</div>
-							<div className="group relative">
-								<button
-									onClick={() => openModal()}
-									className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap h-7"
-								>
-									<PlusCircleIcon className="w-4 h-4" />
-								</button>
-								<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-									Add Token{" "}
-								</span>
-							</div>
+						<div className="group relative">
+							<button
+								onClick={handleGetAssetSkipLocal}
+								className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap h-7"
+							>
+								{assetsLoading ? (
+									<Loader2 className="w-4 h-4 animate-spin" />
+								) : (
+									<RefreshCcw className="w-4 h-4" />
+								)}
+							</button>
+							<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+								{assetsLoading ? "Updating Balance" : "Refresh"}
+							</span>
+						</div>
+						<div className="group relative">
+							<button
+								onClick={handleFaucet}
+								className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap h-7"
+							>
+								{isFaucetLoading ? (
+									<Loader2 className="w-4 h-4 animate-spin" />
+								) : (
+									<GlassWater className="w-4 h-4" />
+								)}
+							</button>
+							<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+								{isFaucetLoading ? "Getting Faucet" : "Get Faucet"}
+							</span>
+						</div>
+						<div className="group relative">
+							<button
+								onClick={openModal}
+								className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap h-7"
+							>
+								<PlusCircleIcon className="w-4 h-4" />
+							</button>
+							<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+								Add Token{" "}
+							</span>
 						</div>
 					</div>
 				</div>
 
-				<table className="w-full min-w-[450px]">
+				<table className="w-full">
 					<thead>
 						<tr className="border-b border-gray-200 dark:border-gray-700">
 							<th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400">

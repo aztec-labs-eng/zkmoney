@@ -4,16 +4,8 @@ import { Fr } from "@aztec/circuits.js";
 import { CopyCheckIcon, Loader2, PlusCircle, Trash } from "lucide-react";
 import { useEffect, useState } from "react";
 import { SIGN_KEY_TYPE } from "src/backend";
+import { useAccountContext } from "src/contexts";
 import { shortenAddress } from "src/utils";
-
-export const ACCOUNT_NAMES = [
-	"Alice",
-	"Bob",
-	"Charlie",
-	"Dave",
-	"Eve",
-	"Mallory",
-];
 
 const ACCOUNT_TYPES = [{ id: SIGN_KEY_TYPE.WEB_AUTHN, name: "Touch ID" }];
 const SECRET_KEY_TYPES = ["Web3Auth", "Random", "Import"];
@@ -32,12 +24,13 @@ export function AccountCreate({
 		manualSecretKey?: string
 	) => Promise<void>;
 }) {
+	const { accountStorage } = useAccountContext();
 	const [selectedAccountType, setSelectedAccountType] = useState<number | null>(
 		0
 	);
 
 	const [step, setStep] = useState(1);
-	const [label, setLabel] = useState(ACCOUNT_NAMES[0]);
+	const [label, setLabel] = useState("Account 1");
 	const [secretKeyType, setSecretKeyType] = useState(SECRET_KEY_TYPES[0]);
 	const [manualSecretKey, setManualSecretKey] = useState("");
 
@@ -58,6 +51,15 @@ export function AccountCreate({
 	};
 
 	useEffect(() => {
+		if (!accountStorage) return;
+		const index = accountStorage.getTotalAccountLen();
+
+		if (index !== null) {
+			setLabel("Account " + (index + 1));
+		}
+	}, [accountStorage]);
+
+	useEffect(() => {
 		let timer: NodeJS.Timeout;
 		if (accountCreated) {
 			timer = setTimeout(() => {
@@ -70,6 +72,10 @@ export function AccountCreate({
 
 	useEffect(() => {
 		if (secretKeyType === SECRET_KEY_TYPES[1]) {
+			// 1. see if its already in the local storage
+			// 2.1 if yes, use it
+			// 2.2 if not, create a new one
+
 			setManualSecretKey(Fr.random().toString());
 		} else {
 			setManualSecretKey("");

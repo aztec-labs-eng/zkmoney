@@ -11,6 +11,7 @@ export enum SIGN_KEY_TYPE {
 	ECDSA_K256 = 1,
 	SCHNORR = 2,
 	MULTISIG = 3,
+	// add web3auth...?
 }
 
 type WebAuthnData = {
@@ -23,7 +24,6 @@ type WebAuthnData = {
 type EncKeyConfig = {
 	type: ENC_KEY_TYPE;
 	manualKey: string;
-	web3authKey: string;
 	web3authKeyCreatedAt?: number;
 };
 
@@ -47,7 +47,7 @@ export class AccountStorage {
 	private accounts: Map<number, AccountState> = new Map();
 	private totalAccounts: number = 0;
 	private currentIndex: number | null = null;
-	private static readonly WEB3AUTH_EXPIRY = 86400; // 1 day
+	// private static readonly WEB3AUTH_EXPIRY = 86400; // 1 day
 
 	// TODO: add web3authManager: Web3AuthManager
 	constructor() {
@@ -80,30 +80,31 @@ export class AccountStorage {
 			this.accounts = new Map<number, AccountState>(accountsArray);
 			this.totalAccounts = this.accounts.size;
 
-			const currentTime = Math.floor(Date.now() / 1000);
+			// const currentTime = Math.floor(Date.now() / 1000);
 
 			// Iterate and remove expired web3authKey
-			let updated = false;
-			this.accounts.forEach((account, index) => {
-				if (
-					account.encKeyConfig.type === ENC_KEY_TYPE.WEB3AUTH &&
-					account.encKeyConfig.web3authKeyCreatedAt &&
-					currentTime - account.encKeyConfig.web3authKeyCreatedAt >
-						AccountStorage.WEB3AUTH_EXPIRY
-				) {
-					account.encKeyConfig.web3authKey = "";
-					delete account.encKeyConfig.web3authKeyCreatedAt;
-					this.accounts.set(index, account);
-					updated = true;
-					console.log(
-						`web3authKey for account ${index} has expired and was removed.`
-					);
-				}
-			});
+			// let updated = false;
+			// this.accounts.forEach((account, index) => {
+			// 	if (
+			// 		account.encKeyConfig.type === ENC_KEY_TYPE.WEB3AUTH &&
+			// 		account.encKeyConfig.web3authKeyCreatedAt &&
+			// 		currentTime - account.encKeyConfig.web3authKeyCreatedAt >
+			// 			AccountStorage.WEB3AUTH_EXPIRY
+			// 	) {
+			// 		// account.encKeyConfig.web3authKey = "";
+			// 		delete account.encKeyConfig.web3authKeyCreatedAt;
+			// 		this.accounts.set(index, account);
+			// 		updated = true;
+			// 		console.log(
+			// 			`web3authKey for account ${index} has expired and was removed.`
+			// 		);
+			// 	}
+			// });
 
-			if (updated) {
-				this.saveAccounts();
-			}
+			// if (updated) {
+			// 	this.saveAccounts();
+			// }
+			this.saveAccounts();
 		} else {
 			this.accounts = new Map();
 			this.totalAccounts = 0;
@@ -166,6 +167,8 @@ export class AccountStorage {
 		}
 	}
 
+	// getters
+
 	getcurrentIndex(): number | null {
 		return this.currentIndex;
 	}
@@ -185,7 +188,7 @@ export class AccountStorage {
 		return this.accounts.get(this.currentIndex);
 	}
 
-	getTotalAccountLen(): number {
+	getTotalAccountLen(): number | null {
 		return this.totalAccounts;
 	}
 
@@ -205,23 +208,6 @@ export class AccountStorage {
 		return currentAccount.signKeyConfig.type;
 	}
 
-	getWeb3AuthKey(index: number): string | undefined {
-		return this.accounts.get(index)?.encKeyConfig.web3authKey;
-	}
-
-	setWeb3AuthKey(index: number, key: string) {
-		const account = this.accounts.get(index);
-		if (account) {
-			account.encKeyConfig.type = ENC_KEY_TYPE.WEB3AUTH;
-			account.encKeyConfig.web3authKey = key;
-			account.encKeyConfig.web3authKeyCreatedAt = Math.floor(Date.now() / 1000);
-			this.accounts.set(index, account);
-			this.saveAccounts();
-		} else {
-			console.error("Account not found");
-		}
-	}
-
 	getSecretKey(): Fr | undefined {
 		const currentAccount = this.getCurrentAccount();
 		if (!currentAccount) {
@@ -231,12 +217,11 @@ export class AccountStorage {
 		console.log("encKeyConfig in getSecretKey: ", encKeyConfig);
 
 		if (encKeyConfig.type === ENC_KEY_TYPE.MANUAL) {
+			if (!encKeyConfig.manualKey) throw new Error("No manual key is found");
 			return Fr.fromString(encKeyConfig.manualKey);
-		} else if (encKeyConfig.type == ENC_KEY_TYPE.WEB3AUTH) {
-			return Fr.fromString(encKeyConfig.web3authKey);
+		} else {
+			throw new Error("Web3Auth Key is not stored");
 		}
-
-		throw new Error("No secret key found");
 	}
 
 	getTokens(): string[] {

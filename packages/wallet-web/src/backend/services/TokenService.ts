@@ -371,21 +371,25 @@ export class TokenService {
 		}
 	}
 
-	async shieldToken(token: Token, amount: string) {
-		if (!this.currentWallet) {
+	async shieldToken(token: string, amount: number, sender?: AccountWallet) {
+		const wallet = sender ?? this.currentWallet;
+		if (!wallet) {
 			throw new Error("No wallet set. Please call setupTokens first.");
 		}
 
-		const tokenAddress = AztecAddress.fromString(token.address);
-		const tokenContract = await TokenContract.at(
-			tokenAddress,
-			this.currentWallet
-		);
+		const tokenAddress = AztecAddress.fromString(token);
+		const tokenContract = await TokenContract.at(tokenAddress, wallet);
 
 		// Convert the amount to a number, multiply by 1e9, then convert to BigInt
-		const shieldAmount = new Fr(BigInt(Math.round(parseFloat(amount) * 1e9)));
+		const shieldAmount = new Fr(BigInt(Math.round(amount * 1e9)));
 
 		try {
+			const shieldTx = tokenContract.methods
+				.shield(wallet.getAddress(), shieldAmount, Fr.ZERO, 0)
+				.send({});
+
+			// TODO: save pending tx with tx service
+			return await shieldTx.wait();
 		} catch (error) {
 			console.error("Error shielding tokens:", error);
 			throw error;

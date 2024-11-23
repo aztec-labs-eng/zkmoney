@@ -71,10 +71,10 @@ export function AssetDetails({
 	};
 
 	const handleConfirm = async () => {
-		if (!kernelAccount) {
-			setError("kernelAccount is not connected");
-			return;
-		}
+		// if (!kernelAccount) {
+		// 	setError("kernelAccount is not connected");
+		// 	return;
+		// }
 
 		if (!transactionService) {
 			setError("Account transaction service not found");
@@ -90,7 +90,6 @@ export function AssetDetails({
 		switch (selectedMethod) {
 			case "send":
 				result = await sendToken(
-					kernelAccount,
 					selectedAsset.address,
 					recipient,
 					Number(amount),
@@ -109,7 +108,6 @@ export function AssetDetails({
 				break;
 			case "unshield":
 				result = await unshieldToken(
-					kernelAccount,
 					selectedAsset.address,
 					recipient,
 					Number(amount)

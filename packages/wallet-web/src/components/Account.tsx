@@ -1,29 +1,24 @@
 import { useEffect, useState } from "react";
 import {
-	CopyCheckIcon,
 	PlusCircle,
 	Trash,
 	ArrowUpDown,
 	RefreshCcw,
 	CopyIcon,
+	CheckIcon,
 } from "lucide-react";
 import { AccountSwitch } from "./modals/AccountSwitch";
-import { shortenAddress } from "src/utils/shortenAddr";
+import { shortenAddressSm } from "src/utils/shortenAddr";
 import { AccountCreate } from "./modals/AccountCreate";
 import { SIGN_KEY_TYPE } from "src/backend/services/AccountStorage";
 import { useAccountContext } from "src/contexts/useAccountContext";
+import { useAssetContext } from "src/contexts";
 
 type Account = {
 	name: string;
 	address: string;
 	accountType: string;
 };
-
-// export function Account({
-// 	accountHook,
-// }: {
-// 	accountHook: ReturnType<typeof useAccount>;
-// }) {
 
 export function Account() {
 	const {
@@ -34,6 +29,7 @@ export function Account() {
 		createAccount,
 		recoverSecretKey,
 	} = useAccountContext();
+	const { loadAssets } = useAssetContext();
 
 	const [account, setAccount] = useState<Account | null>(null);
 	const [copySuccess, setCopySuccess] = useState(false);
@@ -77,11 +73,12 @@ export function Account() {
 		}
 	}, [modalOpen, kernelAccount]);
 
-	const handleAccountChange = (index: number) => {
+	const handleAccountChange = async (index: number) => {
 		console.log("handleAccountChange...");
 		console.log("index: ", index);
-		switchAccount(index);
+		await switchAccount(index);
 		setModalOpen(false);
+		await loadAssets();
 	};
 
 	const handleAccountCreate = async (
@@ -103,16 +100,54 @@ export function Account() {
 		} else {
 			await createAccount(name);
 		}
+		await loadAssets();
 	};
 
 	return (
-		<div className="bg-white dark:bg-gray-900 rounded-lg shadow-md p-6 mb-6">
-			<div className="flex justify-between items-start">
-				<h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
-					Account
-				</h2>
-				<div className="flex items-center space-x-2">
-					<div className="group relative">
+		<div className="bg-white dark:bg-gray-900 rounded-lg shadow-md px-6 py-4 mb-6">
+			<div className="flex flex-col sm:flex-row justify-between items-start">
+				<div className="flex flex-col w-full sm:w-auto mb-4 sm:mb-0">
+					<h2 className="mb-1 text-md font-medium text-gray-500 dark:text-gray-400">
+						Current Account
+					</h2>
+					<div className="flex items-center space-x-2">
+						<h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
+							{account ? account.name : ""}:{""}
+						</h2>
+						<div className="flex items-center">
+							<h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
+								{account ? shortenAddressSm(account.address) : ""}
+							</h2>
+							<button
+								onClick={copyAddress}
+								className="ml-2 p-1 rounded-md hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+								aria-label="Copy Address"
+							>
+								{copySuccess ? (
+									<CheckIcon className="w-6 h-6 text-green-500" />
+								) : (
+									<CopyIcon className="w-6 h-6 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" />
+								)}
+							</button>
+						</div>
+					</div>
+					<div className="mt-3">
+						{account && (
+							<div className="space-y-4 items-start">
+								<div>
+									<h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">
+										Signing Type
+									</h2>
+									<p className="text-sm text-gray-900 dark:text-white mt-1">
+										{account.accountType}
+									</p>
+								</div>
+							</div>
+						)}
+					</div>
+				</div>
+				<div className="flex flex-wrap sm:flex-nowrap items-center space-x-2 w-full sm:w-auto justify-start sm:justify-end mt-4 sm:mt-0">
+					<div className="group relative mb-2 sm:mb-0">
 						<button
 							className="p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200"
 							aria-label="Add Account"
@@ -124,7 +159,7 @@ export function Account() {
 							Add Account
 						</span>
 					</div>
-					<div className="group relative">
+					<div className="group relative mb-2 sm:mb-0">
 						<button
 							className="p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors duration-200"
 							aria-label="Remove Account"
@@ -135,7 +170,7 @@ export function Account() {
 							Remove Account
 						</span>
 					</div>
-					<div className="group relative">
+					<div className="group relative mb-2 sm:mb-0">
 						<button
 							className="p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors duration-200"
 							aria-label="Switch Account"
@@ -147,7 +182,7 @@ export function Account() {
 							Switch Account
 						</span>
 					</div>
-					<div className="group relative">
+					<div className="group relative mb-2 sm:mb-0">
 						<button className="p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors duration-200">
 							<RefreshCcw
 								className="w-5 h-5"
@@ -160,44 +195,16 @@ export function Account() {
 					</div>
 				</div>
 			</div>
-			<div className="mt-3">
-				{account && (
-					<>
-						<p className="text-lg text-gray-800 dark:text-gray-200">
-							Label: {account.name}
-						</p>
-						<div className="flex items-center">
-							<p className="text-lg text-gray-800 dark:text-gray-200 break-all">
-								Address: {shortenAddress(account.address)}
-							</p>
-							<button
-								onClick={copyAddress}
-								className="ml-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
-								aria-label="Copy Address"
-							>
-								{copySuccess ? (
-									<CopyCheckIcon className="w-5 h-5 ml-2 text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300" />
-								) : (
-									<CopyIcon className="w-5 h-5 ml-2" />
-								)}
-							</button>
-						</div>
-						<p className="text-lg text-gray-800 dark:text-gray-200">
-							Signing Type: {account.accountType}
-						</p>
-					</>
-				)}
-				<AccountSwitch
-					opened={modalOpen}
-					onClose={() => setModalOpen(false)}
-					onAccountChange={handleAccountChange}
-				/>
-				<AccountCreate
-					opened={accountCreateModalOpen}
-					onClose={() => setAccountCreateModalOpen(false)}
-					onAccountCreate={handleAccountCreate}
-				/>
-			</div>
+			<AccountSwitch
+				opened={modalOpen}
+				onClose={() => setModalOpen(false)}
+				onAccountChange={handleAccountChange}
+			/>
+			<AccountCreate
+				opened={accountCreateModalOpen}
+				onClose={() => setAccountCreateModalOpen(false)}
+				onAccountCreate={handleAccountCreate}
+			/>
 		</div>
 	);
 }

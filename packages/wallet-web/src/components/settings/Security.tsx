@@ -127,11 +127,7 @@ export function Security() {
 
 			{/* Modal */}
 			{isModalOpen && (
-				<RevealKey
-					opened={isModalOpen}
-					onClose={handleRevealKeyModalClose}
-					accountStorage={accountStorage}
-				/>
+				<RevealKey opened={isModalOpen} onClose={handleRevealKeyModalClose} />
 			)}
 
 			{/* Signing Key Section */}

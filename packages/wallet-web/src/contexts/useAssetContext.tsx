@@ -12,27 +12,27 @@ interface AssetContextProps {
 	selectedAsset: Asset | undefined;
 	setSelectedAsset: (asset: Asset | undefined) => void;
 	loadAssets: (skipLocal?: boolean) => Promise<void>;
+	assetsLoading: boolean;
 	sendTxHash: string | undefined;
 	isLoading: boolean;
 	error: string | undefined;
 	setError: (error: string | undefined) => void;
 	sendToken: (
-		wallet: AccountWallet,
 		token: string,
 		to: string,
 		amount: number,
 		pub: boolean
 	) => Promise<FieldsOf<TxReceipt> | undefined>;
 	shieldToken: (
-		wallet: AccountWallet,
 		token: string,
-		amount: number
+		amount: number,
+		sender?: AccountWallet
 	) => Promise<FieldsOf<TxReceipt> | undefined>;
 	unshieldToken: (
-		wallet: AccountWallet,
 		token: string,
 		to: string,
-		amount: number
+		amount: number,
+		sender?: AccountWallet
 	) => Promise<FieldsOf<TxReceipt> | undefined>;
 }
 

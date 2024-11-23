@@ -1,30 +1,29 @@
-import { Copy, CopyCheckIcon, CopyIcon } from "lucide-react";
+import { Copy } from "lucide-react";
 import { useState } from "react";
-import { AccountStorage } from "src/backend";
+import { useAccountContext } from "src/contexts";
 
 interface RevealKeyModalProps {
 	opened: boolean;
 	onClose: () => void;
-	accountStorage: AccountStorage | undefined;
 }
 export function RevealKey(
-	{ opened, onClose, accountStorage }: RevealKeyModalProps = {
+	{ opened, onClose }: RevealKeyModalProps = {
 		opened: false,
 		onClose: () => {},
-		accountStorage: undefined,
 	}
 ) {
 	if (!opened) return null;
+	const { kernelAccount } = useAccountContext();
 
 	const [showSecretKey, setShowSecretKey] = useState(false);
 	const [secretKey, setSecretKey] = useState<string | null>(null);
 	const [copySuccess, setCopySuccess] = useState(false);
 
 	const confirmRevealKey = () => {
-		if (!accountStorage) return;
-		const key = accountStorage.getSecretKey();
+		if (!kernelAccount) return;
+		const key = kernelAccount.getSecretKey().toString();
 		if (key) {
-			setSecretKey(key.toString());
+			setSecretKey(key);
 			setShowSecretKey(true);
 		}
 	};

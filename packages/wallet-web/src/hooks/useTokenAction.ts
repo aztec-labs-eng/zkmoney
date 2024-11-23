@@ -1,12 +1,9 @@
 import {
 	AccountWallet,
 	AztecAddress,
-	computeSecretHash,
 	FieldsOf,
-	Fr,
 	TxReceipt,
 } from "@aztec/aztec.js";
-import { TokenContract } from "@aztec/noir-contracts.js";
 import { useState } from "react";
 import { TokenService } from "src/backend";
 
@@ -36,7 +33,6 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
 	};
 
 	const sendToken = async (
-		wallet: AccountWallet,
 		token: string,
 		to: string,
 		amount: number,
@@ -63,8 +59,7 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
 				AztecAddress.fromString(to),
 				token,
 				amount,
-				pub,
-				wallet
+				pub
 			);
 
 			console.log("sentTx: ", sentTx);
@@ -80,7 +75,6 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
 	};
 
 	const shieldToken = async (
-		wallet: AccountWallet,
 		token: string,
 		amount: number
 	): Promise<FieldsOf<TxReceipt> | undefined> => {
@@ -96,22 +90,24 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
 			setTxHash(undefined);
 			setIsLoading(true);
 
-			const tokenContract = await TokenContract.at(
-				AztecAddress.fromString(token),
-				wallet
-			);
+			// const tokenContract = await TokenContract.at(
+			// 	AztecAddress.fromString(token),
+			// 	wallet
+			// );
 
-			const secret = Fr.random();
-			const secretHash = computeSecretHash(secret);
+			// const secret = Fr.random();
+			// const secretHash = computeSecretHash(secret);
 
-			const sentTx = await tokenContract.methods
-				.shield(wallet.getAddress(), BigInt(amount), secretHash, 0)
-				.send()
-				.wait();
+			// const sentTx = await tokenContract.methods
+			// 	.shield(wallet.getAddress(), BigInt(amount), secretHash, 0)
+			// 	.send()
+			// 	.wait();
+
+			const sentTx = await tokenService.shieldToken(token, amount);
 
 			console.log("sentTx: ", sentTx);
 
-			setTxHash(sentTx.toString());
+			setTxHash(sentTx.txHash.toString());
 
 			// TODO: redeem shield as temp solution
 			// we are not sure if this step is needed in testnet.
@@ -136,10 +132,10 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
 	};
 
 	const unshieldToken = async (
-		wallet: AccountWallet,
 		token: string,
 		to: string,
-		amount: number
+		amount: number,
+		sender?: AccountWallet
 	): Promise<FieldsOf<TxReceipt> | undefined> => {
 		if (!tokenService) return;
 
@@ -178,7 +174,7 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
 			// console.log("sent");
 			// setTxHash(tx.txHash.toString());
 
-			const sentTx = await tokenService.unshieldToken(token, amount, wallet);
+			const sentTx = await tokenService.unshieldToken(token, amount);
 			setTxHash(sentTx.txHash.toString());
 			return sentTx;
 		} catch (err: unknown) {

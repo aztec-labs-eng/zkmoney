@@ -15,10 +15,8 @@ type Balances = {
 
 export const useAsset = () => {
 	const { pxe } = useConfigContext();
-	const accountHook = useAccountContext();
-	const kernelAccount = accountHook?.kernelAccount;
-	const accountStorage = accountHook?.accountStorage;
-	const transactionService = accountHook?.transactionService;
+	const { kernelAccount, accountStorage, transactionService } =
+		useAccountContext();
 
 	const [tokenService, setTokenService] = useState<TokenService | null>(null);
 	const [accountTokenService, setAccountTokenService] =
@@ -38,6 +36,8 @@ export const useAsset = () => {
 	const [selectedAsset, setSelectedAsset] = useState<Asset | undefined>(
 		undefined
 	);
+
+	const [assetsLoading, setAssetsLoading] = useState(false);
 
 	useEffect(() => {
 		const initializeTokenService = () => {
@@ -115,12 +115,14 @@ export const useAsset = () => {
 		console.log("loadAssets...");
 		if (!accountTokenService) return;
 		console.log("accountTokenService exists");
+		setAssetsLoading(true);
 
 		const currentTokens = accountTokenService.getCurrentAccountTokens();
 
 		if (currentTokens.length === 0) {
 			console.log("No tokens found. len: ", currentTokens.length);
 			setAssets([]);
+			setAssetsLoading(false);
 			return;
 		}
 
@@ -130,6 +132,8 @@ export const useAsset = () => {
 			await getAssets(currentTokens, !skipLocal); // from local stroage
 			await getAssets(currentTokens);
 		}
+
+		setAssetsLoading(false);
 	};
 
 	return {
@@ -142,6 +146,7 @@ export const useAsset = () => {
 		selectedAsset,
 		setSelectedAsset,
 		loadAssets,
+		assetsLoading,
 
 		// from sendToken hook
 		sendTxHash,

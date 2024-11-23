@@ -222,7 +222,6 @@ export const useAccount = () => {
 				encKeyConfig: {
 					type: manualSecretKey ? ENC_KEY_TYPE.MANUAL : ENC_KEY_TYPE.WEB3AUTH,
 					manualKey: manualSecretKey || "",
-					web3authKey: masterSecretKey.toString(),
 				},
 				signKeyConfig: {
 					type: SIGN_KEY_TYPE.WEB_AUTHN,
