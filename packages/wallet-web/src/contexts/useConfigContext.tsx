@@ -24,7 +24,7 @@ export const ConfigProvider = ({ children }: { children: ReactNode }) => {
 	const { pxe, setPXEURL } = usePXE();
 	const { selectedAction, updateSelectedAction, isAssetAction } =
 		useSelectedAction();
-	const { selectedPage, updateSelectedPage } = useSelectedPage();
+	const { selectedPage, updateSelectedPage } = useSelectedPage("");
 
 	return (
 		<ConfigContext.Provider

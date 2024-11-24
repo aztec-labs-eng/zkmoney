@@ -4,9 +4,9 @@ export const useTheme = () => {
 	const [isDarkMode, setIsDarkMode] = useState(() => {
 		if (typeof window !== "undefined") {
 			const savedTheme = localStorage.getItem("theme");
-			return savedTheme === "dark";
+			return savedTheme ? savedTheme === "dark" : true; // Default to dark mode
 		}
-		return false;
+		return true; // Default to dark mode on server or if window is undefined
 	});
 
 	useEffect(() => {

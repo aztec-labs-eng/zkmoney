@@ -10,41 +10,90 @@ import {
 import { AccountSwitch } from "./modals/AccountSwitch";
 import { shortenAddressSm } from "src/utils/shortenAddr";
 import { AccountCreate } from "./modals/AccountCreate";
-import { SIGN_KEY_TYPE } from "src/backend/services/AccountStorage";
+import { ENC_KEY_TYPE, SIGN_KEY_TYPE } from "src/backend";
 import { useAccountContext } from "src/contexts/useAccountContext";
-import { useAssetContext } from "src/contexts";
+import { Password } from "./modals/Password";
+import { CompleteAddress } from "@aztec/aztec.js";
 
 type Account = {
 	name: string;
 	address: string;
-	accountType: string;
+	signingType: string;
+	secretKeyType: string;
 };
 
 export function Account() {
 	const {
 		kernelAccount,
+		passwordReady,
+		encKeyType,
 		accountExists,
 		accountStorage,
-		switchAccount,
-		createAccount,
 		recoverSecretKey,
 	} = useAccountContext();
-	const { loadAssets } = useAssetContext();
 
 	const [account, setAccount] = useState<Account | null>(null);
 	const [copySuccess, setCopySuccess] = useState(false);
-	const [modalOpen, setModalOpen] = useState<boolean>(false);
+	const [accountSwitchModalOpen, setAccountSwitchModalOpen] =
+		useState<boolean>(false);
 	const [accountCreateModalOpen, setAccountCreateModalOpen] =
 		useState<boolean>(false);
+	const [passwordModalOpen, setPasswordModalOpen] = useState<boolean>(false);
 
-	console.log("account: ", account?.address);
-	console.log("kernelAccount: ", kernelAccount?.getAddress().toString());
+	// this is ugly...
+	useEffect(() => {
+		if (
+			accountExists &&
+			encKeyType === ENC_KEY_TYPE.MANUAL &&
+			!passwordReady &&
+			!accountCreateModalOpen
+		) {
+			setPasswordModalOpen(true);
+		} else {
+			setPasswordModalOpen(false);
+		}
+	}, [passwordReady, encKeyType, accountExists, accountCreateModalOpen]);
 
 	useEffect(() => {
 		if (accountStorage && !accountExists) {
 			setAccountCreateModalOpen(true);
 		}
 	}, [accountStorage, accountExists]);
+
+	useEffect(() => {
+		if (accountStorage) {
+			if (passwordModalOpen) {
+				setAccount(null);
+				return;
+			}
+
+			const currentAccount = accountStorage.getCurrentAccount();
+			if (!currentAccount) return;
+			const signingType =
+				currentAccount.signKeyConfig.type == SIGN_KEY_TYPE.WEB_AUTHN
+					? "Touch ID"
+					: "MultiSig";
+
+			const secretKeyType =
+				currentAccount.encKeyConfig.type == ENC_KEY_TYPE.MANUAL
+					? "Manual"
+					: "Web3Auth";
+
+			console.log("signingType: ", signingType);
+
+			const address = CompleteAddress.fromString(
+				currentAccount.address
+			).address.toString();
+
+			setAccount({
+				name: currentAccount.name,
+				address,
+				signingType,
+				secretKeyType,
+			});
+		}
+		// kernelAccount just to reflect account changes
+	}, [accountStorage, kernelAccount, passwordModalOpen]);
 
 	// Function to handle copying the address
 	const copyAddress = () => {
@@ -55,96 +104,71 @@ export function Account() {
 		});
 	};
 
-	useEffect(() => {
-		if (kernelAccount) {
-			console.log("kernelAccount: ", kernelAccount);
-			const signingType =
-				kernelAccount.getSigningType() == SIGN_KEY_TYPE.WEB_AUTHN
-					? "Touch ID"
-					: "MultiSig";
-
-			console.log("signingType: ", signingType);
-
-			setAccount({
-				name: accountStorage.getAccountName(),
-				address: kernelAccount.getAddress().toString(),
-				accountType: signingType,
-			});
-		}
-	}, [modalOpen, kernelAccount]);
-
-	const handleAccountChange = async (index: number) => {
-		console.log("handleAccountChange...");
-		console.log("index: ", index);
-		await switchAccount(index);
-		setModalOpen(false);
-		await loadAssets();
+	const handleAddAccount = async () => {
+		// recoverAccount / getAccount with provided secret key w/ webauthn recovery
 	};
 
-	const handleAccountCreate = async (
-		name: string,
-		secretKeyType: string,
-		signingKeyType: number,
-		manualSecretKey?: string
-	) => {
-		console.log("handleAccountCreate...");
-		console.log("secretKeyType: ", secretKeyType);
-		console.log("signingKeyType: ", signingKeyType);
-
-		if (secretKeyType === "Import" || secretKeyType === "Random") {
-			if (!manualSecretKey) {
-				console.warn("Manual secret key is required for import.");
-				return;
-			}
-			await createAccount(name, manualSecretKey);
-		} else {
-			await createAccount(name);
-		}
-		await loadAssets();
+	const handleAccountRemove = async () => {
+		// await removeAccount();
+		// await loadAssets();
 	};
 
 	return (
 		<div className="bg-white dark:bg-gray-900 rounded-lg shadow-md px-6 py-4 mb-6">
 			<div className="flex flex-col sm:flex-row justify-between items-start">
 				<div className="flex flex-col w-full sm:w-auto mb-4 sm:mb-0">
-					<h2 className="mb-1 text-md font-medium text-gray-500 dark:text-gray-400">
-						Current Account
-					</h2>
-					<div className="flex items-center space-x-2">
-						<h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
-							{account ? account.name : ""}:{""}
-						</h2>
-						<div className="flex items-center">
-							<h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
-								{account ? shortenAddressSm(account.address) : ""}
+					{account ? (
+						<>
+							<h2 className="mb-1 text-md font-medium text-gray-500 dark:text-gray-400">
+								Current Account
 							</h2>
-							<button
-								onClick={copyAddress}
-								className="ml-2 p-1 rounded-md hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
-								aria-label="Copy Address"
-							>
-								{copySuccess ? (
-									<CheckIcon className="w-6 h-6 text-green-500" />
-								) : (
-									<CopyIcon className="w-6 h-6 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" />
-								)}
-							</button>
-						</div>
-					</div>
-					<div className="mt-3">
-						{account && (
-							<div className="space-y-4 items-start">
-								<div>
-									<h2 className="text-sm font-medium text-gray-500 dark:text-gray-400">
-										Signing Type
+							<div className="flex items-center space-x-2">
+								<h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
+									{account.name} :{""}
+								</h2>
+								<div className="flex items-center">
+									<h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
+										{shortenAddressSm(account.address)}
 									</h2>
-									<p className="text-sm text-gray-900 dark:text-white mt-1">
-										{account.accountType}
-									</p>
+									<button
+										onClick={copyAddress}
+										className="ml-2 p-1 rounded-md hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+										aria-label="Copy Address"
+									>
+										{copySuccess ? (
+											<CheckIcon className="w-6 h-6 text-green-500" />
+										) : (
+											<CopyIcon className="w-6 h-6 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" />
+										)}
+									</button>
 								</div>
 							</div>
-						)}
-					</div>
+							<div className="mt-3">
+								<div className="flex items-start space-x-4">
+									<div className="space-y-2 items-start">
+										<h2 className="text-xs font-medium text-gray-500 dark:text-gray-400">
+											SecretKey Type
+										</h2>
+										<p className="text-sm text-gray-900 dark:text-white mt-1">
+											{account.secretKeyType}
+										</p>
+									</div>
+									<div className="space-y-2 items-start">
+										<h2 className="text-xs font-medium text-gray-500 dark:text-gray-400">
+											SigningKey Type
+										</h2>
+										<p className="text-sm text-gray-900 dark:text-white mt-1">
+											{account.signingType}
+										</p>
+									</div>
+								</div>
+							</div>
+						</>
+					) : (
+						<h2 className="mb-1 text-md font-medium text-gray-500 dark:text-gray-400">
+							No Account Found
+						</h2>
+					)}
 				</div>
 				<div className="flex flex-wrap sm:flex-nowrap items-center space-x-2 w-full sm:w-auto justify-start sm:justify-end mt-4 sm:mt-0">
 					<div className="group relative mb-2 sm:mb-0">
@@ -174,7 +198,7 @@ export function Account() {
 						<button
 							className="p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors duration-200"
 							aria-label="Switch Account"
-							onClick={() => setModalOpen(true)}
+							onClick={() => setAccountSwitchModalOpen(true)}
 						>
 							<ArrowUpDown className="w-5 h-5" />
 						</button>
@@ -196,14 +220,16 @@ export function Account() {
 				</div>
 			</div>
 			<AccountSwitch
-				opened={modalOpen}
-				onClose={() => setModalOpen(false)}
-				onAccountChange={handleAccountChange}
+				opened={accountSwitchModalOpen}
+				onClose={() => setAccountSwitchModalOpen(false)}
 			/>
 			<AccountCreate
 				opened={accountCreateModalOpen}
 				onClose={() => setAccountCreateModalOpen(false)}
-				onAccountCreate={handleAccountCreate}
+			/>
+			<Password
+				opened={passwordModalOpen}
+				onClose={() => setPasswordModalOpen(false)}
 			/>
 		</div>
 	);

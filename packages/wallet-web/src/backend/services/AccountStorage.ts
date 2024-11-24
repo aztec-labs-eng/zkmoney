@@ -1,5 +1,7 @@
-import { Fr } from "@aztec/aztec.js";
+// import { Fr } from "@aztec/aztec.js";
 import { Transaction } from "./TransactionService";
+// import { deriveMasterSecretKeyFromMnemonic, deriveMnemonic } from "../utils";
+// import { KeyStorage } from "./KeyStorage";
 
 export enum ENC_KEY_TYPE {
 	MANUAL = 0,
@@ -23,8 +25,6 @@ type WebAuthnData = {
 // implement expirary: https://chatgpt.com/share/6728a439-57d4-8013-b7ea-5694318b16af
 type EncKeyConfig = {
 	type: ENC_KEY_TYPE;
-	manualKey: string;
-	web3authKeyCreatedAt?: number;
 };
 
 type SignKeyConfig = {
@@ -47,6 +47,7 @@ export class AccountStorage {
 	private accounts: Map<number, AccountState> = new Map();
 	private totalAccounts: number = 0;
 	private currentIndex: number | null = null;
+	// private keyStorage: KeyStorage; // for manual key
 	// private static readonly WEB3AUTH_EXPIRY = 86400; // 1 day
 
 	// TODO: add web3authManager: Web3AuthManager
@@ -58,6 +59,8 @@ export class AccountStorage {
 			this.currentIndex = this.totalAccounts - 1;
 			this.saveCurrentIndex();
 		}
+
+		// this.keyStorage = new KeyStorage();
 	}
 
 	private loadCurrentIndex() {
@@ -79,31 +82,6 @@ export class AccountStorage {
 			const accountsArray: [number, AccountState][] = JSON.parse(accounts);
 			this.accounts = new Map<number, AccountState>(accountsArray);
 			this.totalAccounts = this.accounts.size;
-
-			// const currentTime = Math.floor(Date.now() / 1000);
-
-			// Iterate and remove expired web3authKey
-			// let updated = false;
-			// this.accounts.forEach((account, index) => {
-			// 	if (
-			// 		account.encKeyConfig.type === ENC_KEY_TYPE.WEB3AUTH &&
-			// 		account.encKeyConfig.web3authKeyCreatedAt &&
-			// 		currentTime - account.encKeyConfig.web3authKeyCreatedAt >
-			// 			AccountStorage.WEB3AUTH_EXPIRY
-			// 	) {
-			// 		// account.encKeyConfig.web3authKey = "";
-			// 		delete account.encKeyConfig.web3authKeyCreatedAt;
-			// 		this.accounts.set(index, account);
-			// 		updated = true;
-			// 		console.log(
-			// 			`web3authKey for account ${index} has expired and was removed.`
-			// 		);
-			// 	}
-			// });
-
-			// if (updated) {
-			// 	this.saveAccounts();
-			// }
 			this.saveAccounts();
 		} else {
 			this.accounts = new Map();
@@ -188,7 +166,7 @@ export class AccountStorage {
 		return this.accounts.get(this.currentIndex);
 	}
 
-	getTotalAccountLen(): number | null {
+	getTotalAccountLen(): number {
 		return this.totalAccounts;
 	}
 
@@ -208,22 +186,6 @@ export class AccountStorage {
 		return currentAccount.signKeyConfig.type;
 	}
 
-	getSecretKey(): Fr | undefined {
-		const currentAccount = this.getCurrentAccount();
-		if (!currentAccount) {
-			throw new Error("No account selected");
-		}
-		const encKeyConfig = currentAccount.encKeyConfig;
-		console.log("encKeyConfig in getSecretKey: ", encKeyConfig);
-
-		if (encKeyConfig.type === ENC_KEY_TYPE.MANUAL) {
-			if (!encKeyConfig.manualKey) throw new Error("No manual key is found");
-			return Fr.fromString(encKeyConfig.manualKey);
-		} else {
-			throw new Error("Web3Auth Key is not stored");
-		}
-	}
-
 	getTokens(): string[] {
 		const currentAccount = this.getCurrentAccount();
 		if (!currentAccount) {
@@ -239,4 +201,60 @@ export class AccountStorage {
 		}
 		return currentAccount.name;
 	}
+
+	// async getCurrentSecretKey(password: string): Promise<Fr | undefined> {
+	// 	const currentAccount = this.getCurrentAccount();
+	// 	if (!currentAccount) {
+	// 		throw new Error("No account selected");
+	// 	}
+	// 	const encKeyConfig = currentAccount.encKeyConfig;
+	// 	console.log("encKeyConfig in getSecretKey: ", encKeyConfig);
+
+	// 	if (encKeyConfig.type !== ENC_KEY_TYPE.MANUAL)
+	// 		throw new Error("No manual key is found");
+
+	// 	if (password === "") {
+	// 		throw new Error("No password provided");
+	// 	}
+
+	// 	const mnemonic = await this.keyStorage.getMnemonic(password);
+	// 	console.log("mnemonic in getCurrentSecretKey: ", mnemonic);
+	// 	if (!mnemonic) throw new Error("No mnemonic found");
+
+	// 	const currIndex = this.getcurrentIndex();
+	// 	console.log("currIndex in getCurrentSecretKey: ", currIndex);
+	// 	if (currIndex == null) throw new Error("No account selected");
+
+	// 	const secretKey = deriveMasterSecretKeyFromMnemonic(mnemonic, currIndex);
+	// 	console.log("secretKey in getCurrentSecretKey: ", secretKey);
+	// 	return secretKey;
+	// }
+
+	// async getSecretKeyWithIndex(
+	// 	password: string,
+	// 	index: number
+	// ): Promise<Fr | undefined> {
+	// 	if (!password) {
+	// 		throw new Error("No password provided");
+	// 	}
+
+	// 	const mnemonic = await this.keyStorage.getMnemonic(password);
+	// 	if (!mnemonic) throw new Error("No mnemonic found");
+
+	// 	const secretKey = deriveMasterSecretKeyFromMnemonic(mnemonic, index);
+
+	// 	return secretKey;
+	// }
+
+	// async storeEncryptedMnemonic(password: string, mnemonic: string) {
+	// 	await this.keyStorage.encryptMnemonicAndStore(password, mnemonic);
+	// }
+
+	// async doesEncryptedMnemonicExist(): Promise<boolean> {
+	// 	return await this.keyStorage.isEncryptedDataStored();
+	// }
+
+	// async getMnemonic(password: string): Promise<string | undefined> {
+	// 	return await this.keyStorage.getMnemonic(password);
+	// }
 }

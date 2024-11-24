@@ -1,90 +1,161 @@
 "use client";
 
-import { Fr } from "@aztec/circuits.js";
-import { CopyCheckIcon, Loader2, PlusCircle, Trash } from "lucide-react";
-import { useEffect, useState } from "react";
-import { SIGN_KEY_TYPE } from "src/backend";
+import { useState, useEffect, useMemo } from "react";
+import { Loader2, Eye, EyeOff, PartyPopper } from "lucide-react";
+import { ENC_KEY_TYPE, SIGN_KEY_TYPE } from "src/backend";
 import { useAccountContext } from "src/contexts";
-import { shortenAddress } from "src/utils";
 
-const ACCOUNT_TYPES = [{ id: SIGN_KEY_TYPE.WEB_AUTHN, name: "Touch ID" }];
-const SECRET_KEY_TYPES = ["Web3Auth", "Random", "Import"];
+const SIGN_KEY_TYPES = [{ id: SIGN_KEY_TYPE.WEB_AUTHN, name: "Touch ID" }];
+const ENC_KEY_TYPES = [ENC_KEY_TYPE.WEB3AUTH, ENC_KEY_TYPE.MANUAL];
 
 export function AccountCreate({
 	opened,
 	onClose,
-	onAccountCreate,
 }: {
 	opened: boolean;
 	onClose: () => void;
-	onAccountCreate: (
-		label: string,
-		secretKeyType: string,
-		accountType: number,
-		manualSecretKey?: string
-	) => Promise<void>;
 }) {
-	const { accountStorage } = useAccountContext();
-	const [selectedAccountType, setSelectedAccountType] = useState<number | null>(
-		0
-	);
+	const {
+		// useAccount
+		accountStorage,
+		createAccount,
+		encKeyType,
+		setEncKeyType,
+		createSecretKey,
+
+		// useManualKey
+		password,
+		confirmPassword,
+		mnemonic,
+		checkMnemonicExistsForPassword,
+		checIskEncryptedMnemonicStored,
+		handlePasswordChange,
+
+		// useWebAuthn
+		createWebAuthn,
+	} = useAccountContext();
 
 	const [step, setStep] = useState(1);
-	const [label, setLabel] = useState("Account 1");
-	const [secretKeyType, setSecretKeyType] = useState(SECRET_KEY_TYPES[0]);
-	const [manualSecretKey, setManualSecretKey] = useState("");
+	const [selectedSigningKeyType, setSelectedSigningKeyType] = useState<
+		number | null
+	>(0);
 
-	const [copySuccess, setCopySuccess] = useState(false);
+	const [showPassword, setShowPassword] = useState(false);
+	const [showSeedPhrase, setShowSeedPhrase] = useState(false);
+	const [confirmationWords, setConfirmationWords] = useState<string[]>(
+		Array(12).fill("")
+	);
+
 	const [error, setError] = useState<string | null>(null);
 	const [isLoading, setIsLoading] = useState(false);
 	const [accountCreated, setAccountCreated] = useState(false);
+	const [termsAccepted, setTermsAccepted] = useState(false);
 
-	console.log("selectedAccountType: ", selectedAccountType);
-	console.log("manualSecretKey: ", manualSecretKey);
-
-	const copyAddress = () => {
-		if (!manualSecretKey) return;
-		navigator.clipboard.writeText(manualSecretKey).then(() => {
-			setCopySuccess(true);
-			setTimeout(() => setCopySuccess(false), 2000);
-		});
-	};
-
-	useEffect(() => {
-		if (!accountStorage) return;
-		const index = accountStorage.getTotalAccountLen();
-
-		if (index !== null) {
-			setLabel("Account " + (index + 1));
-		}
-	}, [accountStorage]);
+	console.log("mnemonic in AccountCreate: ", mnemonic);
 
 	useEffect(() => {
 		let timer: NodeJS.Timeout;
 		if (accountCreated) {
 			timer = setTimeout(() => {
-				onClose();
-				setAccountCreated(false);
+				handleClose();
 			}, 10000);
 		}
 		return () => clearTimeout(timer);
-	}, [accountCreated, onClose]);
+	}, [accountCreated]);
 
-	useEffect(() => {
-		if (secretKeyType === SECRET_KEY_TYPES[1]) {
-			// 1. see if its already in the local storage
-			// 2.1 if yes, use it
-			// 2.2 if not, create a new one
-
-			setManualSecretKey(Fr.random().toString());
-		} else {
-			setManualSecretKey("");
+	const validatePassword = () => {
+		if (password.length < 8) {
+			setError("Password must be at least 8 characters");
+			return false;
 		}
-	}, [secretKeyType]);
+		if (password !== confirmPassword) {
+			setError("Passwords do not match");
+			return false;
+		}
+		return true;
+	};
 
-	const handleNext = () => {
-		if (selectedAccountType !== null) {
+	const randomIndices = useMemo(() => {
+		const indices: number[] = [];
+		while (indices.length < 3) {
+			const index = Math.floor(Math.random() * 12);
+			if (!indices.includes(index)) {
+				indices.push(index);
+			}
+		}
+		return indices.sort((a, b) => a - b);
+	}, [mnemonic]);
+
+	const validateMnemonicConfirmation = () => {
+		const mnemonicArray = mnemonic.split(" ");
+		return randomIndices.every(
+			(index) =>
+				mnemonicArray[index].toLowerCase() ===
+				confirmationWords[index].toLowerCase()
+		);
+	};
+
+	const handleNext = async () => {
+		setError(null);
+
+		if (step === 1 && selectedSigningKeyType !== null) {
+			if (selectedSigningKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
+				setIsLoading(true);
+				try {
+					await createWebAuthn();
+				} catch (err) {
+					setError("Failed to create new WebAuthn Credential");
+				} finally {
+					setIsLoading(false);
+				}
+			}
 			setStep(2);
+		} else if (step === 2) {
+			if (encKeyType === ENC_KEY_TYPE.MANUAL) {
+				console.log("manual");
+				if (password) {
+					await createSecretKey(true);
+					setStep(6);
+				} else {
+					const encryptedMnemonicExists =
+						await checIskEncryptedMnemonicStored();
+					if (encryptedMnemonicExists) {
+						setStep(6);
+					} else {
+						setStep(3);
+					}
+				}
+			} else {
+				console.log("web3auth");
+				await createSecretKey(false);
+				setStep(7);
+			}
+		} else if (step === 3) {
+			if (!validatePassword()) return;
+			if (!termsAccepted) {
+				setError("Please accept the terms");
+				return;
+			}
+			await createSecretKey(true);
+			setStep(4);
+		} else if (step === 4) {
+			setStep(5);
+		} else if (step === 5) {
+			if (!validateMnemonicConfirmation()) {
+				setError("Incorrect seed phrase confirmation");
+				return;
+			}
+			handleAccountCreate();
+		} else if (step === 6) {
+			if (!password) {
+				setError("Please enter your password");
+				return;
+			}
+
+			if (!(await checkMnemonicExistsForPassword())) return;
+			handleAccountCreate();
+		} else if (step === 7) {
+			handleAccountCreate();
 		}
 	};
 
@@ -92,50 +163,41 @@ export function AccountCreate({
 		setError(null);
 		setIsLoading(true);
 
-		if (selectedAccountType === null) {
-			setError("Please select an account type.");
-			return;
+		const index = accountStorage.getTotalAccountLen();
+
+		let label = "Account 1";
+		if (index !== null) {
+			label = "Account " + (index + 1);
 		}
 
-		if (secretKeyType === "Import" && !manualSecretKey) {
-			setError("Manual secret key must be provided when 'Import' is selected.");
-			setIsLoading(false);
-			return;
-		}
-
-		console.log("onAccountCreate... ");
 		try {
-			await onAccountCreate(
-				label,
-				secretKeyType,
-				selectedAccountType,
-				manualSecretKey
-			);
+			await createAccount(label);
 			setAccountCreated(true);
 		} catch (err) {
 			setError("Failed to create account. Please try again.");
 		} finally {
-			setSelectedAccountType(null);
 			setIsLoading(false);
-			setStep(1);
 		}
+	};
+
+	const handleClose = () => {
+		setStep(1);
+		setAccountCreated(false);
+		onClose();
 	};
 
 	if (!opened) return null;
 
 	return (
-		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-			<div className="w-full max-w-[600px] min-h-[250px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800">
+		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+			<div className="w-full max-w-[600px] rounded-lg bg-gray-900 p-6 text-white shadow-xl">
 				<div className="mb-4 flex items-center justify-between">
-					<h2 className="text-xl font-bold text-gray-900 dark:text-white">
+					<h2 className="text-2xl font-bold">
 						{accountCreated ? "Account Created" : "Create Account"}
 					</h2>
 					<button
-						onClick={() => {
-							onClose();
-							setAccountCreated(false);
-						}}
-						className="focus:outline-none text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+						onClick={handleClose}
+						className="text-gray-400 hover:text-gray-200 focus:outline-none"
 					>
 						<svg
 							className="h-6 w-6"
@@ -152,196 +214,318 @@ export function AccountCreate({
 						</svg>
 					</button>
 				</div>
+
 				{accountCreated ? (
-					<div className="flex flex-col items-center justify-center h-[250px]">
-						<p className="text-lg text-green-600 dark:text-green-400">
-							Account successfully created!
+					<div className="flex flex-col items-center space-y-4 text-center">
+						<PartyPopper className="h-12 w-12 text-blue-500" />
+						<h3 className="text-xl font-bold">Wallet Creation Successful</h3>
+						<p className="text-gray-400">
+							{encKeyType === ENC_KEY_TYPE.MANUAL
+								? "You've successfully created your account. Keep your Secret Recovery Phrase safe and secret -- it's your responsibility!"
+								: "You've successfully created your account. Always make sure you use the same social account to sign in for this account."}
 						</p>
+						<button
+							onClick={handleClose}
+							className="mt-4 px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-gray-900"
+						>
+							Got it
+						</button>
 					</div>
 				) : (
 					<>
-						{step === 1 ? (
-							<div className="flex flex-col justify-between">
-								<div>
-									<p className="mb-2 text-gray-700 dark:text-gray-300">
-										Select an account type:
-									</p>
-									{ACCOUNT_TYPES.map((accountType, index) => (
-										<label
-											key={index}
-											className={`flex cursor-pointer items-center space-x-3 rounded-lg border p-3 transition-colors duration-200 ${
-												selectedAccountType === accountType.id
-													? "border-blue-500 bg-blue-50 dark:border-blue-400 dark:bg-blue-900"
-													: "border-gray-200 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-700"
-											}`}
+						<div className="mb-6 flex justify-center">
+							<div className="flex items-center">
+								{[1, 2, 3, 4, 5].map((i) => (
+									<div key={i} className="flex items-center">
+										<div
+											className={`h-8 w-8 rounded-full ${
+												step >= i ? "bg-blue-500" : "bg-gray-700"
+											} flex items-center justify-center`}
 										>
-											<input
-												type="radio"
-												checked={selectedAccountType === accountType.id}
-												onChange={() => setSelectedAccountType(accountType.id)}
-												className="form-radio h-5 w-5 text-blue-600 transition duration-150 ease-in-out dark:text-blue-400"
+											{i}
+										</div>
+										{i < 5 && (
+											<div
+												className={`w-8 h-0.5 ${
+													step > i ? "bg-blue-500" : "bg-gray-700"
+												}`}
 											/>
-											<span className="text-gray-900 dark:text-gray-100">
-												{accountType.name}
-											</span>
-										</label>
-									))}
-								</div>
+										)}
+									</div>
+								))}
+							</div>
+						</div>
 
-								<div className="mt-6">
-									<button
-										onClick={handleNext}
-										disabled={selectedAccountType === null}
-										className="focus:ring-blue-500 focus:ring-opacity-75 w-full rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white shadow-md transition-colors duration-200 hover:bg-blue-700 focus:outline-none focus:ring-2 disabled:bg-blue-300 dark:disabled:bg-blue-800"
+						{step === 1 && (
+							<div className="space-y-4">
+								<h3 className="text-xl font-bold">Select Signing Key Type</h3>
+								{SIGN_KEY_TYPES.map((accountType, index) => (
+									<label
+										key={index}
+										className={`flex cursor-pointer items-center space-x-3 rounded-lg border p-3 transition-colors duration-200 ${
+											selectedSigningKeyType === accountType.id
+												? "border-blue-500 bg-blue-500/10"
+												: "border-gray-700 hover:bg-gray-800"
+										}`}
 									>
-										Next
-									</button>
+										<input
+											type="radio"
+											checked={selectedSigningKeyType === accountType.id}
+											onChange={() => setSelectedSigningKeyType(accountType.id)}
+											className="h-5 w-5 text-blue-600"
+										/>
+										<span>{accountType.name}</span>
+									</label>
+								))}
+							</div>
+						)}
+
+						{step === 2 && (
+							<div className="space-y-4">
+								<h3 className="text-xl font-bold">Select Secret Key Type</h3>
+								{ENC_KEY_TYPES.map((type) => (
+									<label
+										key={type}
+										className={`flex cursor-pointer items-center space-x-3 rounded-lg border p-3 transition-colors duration-200 ${
+											encKeyType === type
+												? "border-blue-500 bg-blue-500/10"
+												: "border-gray-700 hover:bg-gray-800"
+										}`}
+									>
+										<input
+											type="radio"
+											checked={encKeyType === type}
+											onChange={() => setEncKeyType(type)}
+											className="h-5 w-5 text-blue-600"
+										/>
+										<span>
+											{type === ENC_KEY_TYPE.WEB3AUTH ? "Web3Auth" : "Manual"}
+										</span>
+									</label>
+								))}
+								<p className="text-sm text-gray-400">
+									{encKeyType === ENC_KEY_TYPE.WEB3AUTH
+										? "Use your social account to derive a secret key through Web3Auth. No need to manually store the key."
+										: "Manually set up your wallet with a password and seed phrase."}
+								</p>
+							</div>
+						)}
+
+						{/* TODO* if password already exists, skip this and the rest too!!!! as u already have seed. */}
+						{step === 3 && (
+							<div className="space-y-4">
+								<h3 className="text-xl font-bold">Create Password</h3>
+								<div>
+									<label
+										htmlFor="password"
+										className="block text-sm font-medium text-gray-300 mb-1"
+									>
+										New Password (8 characters min)
+									</label>
+									<div className="relative">
+										<input
+											id="password"
+											type={showPassword ? "text" : "password"}
+											value={password}
+											onChange={(e) =>
+												handlePasswordChange(e.target.value, false)
+											}
+											className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+										/>
+										<button
+											type="button"
+											onClick={() => setShowPassword(!showPassword)}
+											className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-300 focus:outline-none"
+										>
+											{showPassword ? (
+												<EyeOff className="h-4 w-4" />
+											) : (
+												<Eye className="h-4 w-4" />
+											)}
+										</button>
+									</div>
+								</div>
+								<div>
+									<label
+										htmlFor="confirmPassword"
+										className="block text-sm font-medium text-gray-300 mb-1"
+									>
+										Confirm Password
+									</label>
+									<input
+										id="confirmPassword"
+										type="password"
+										value={confirmPassword}
+										onChange={(e) => handlePasswordChange(e.target.value, true)}
+										className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+									/>
+								</div>
+								<div className="flex items-start space-x-2">
+									<input
+										type="checkbox"
+										id="terms"
+										checked={termsAccepted}
+										onChange={(e) => setTermsAccepted(e.target.checked)}
+										className="mt-1 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+									/>
+									<label htmlFor="terms" className="text-sm text-gray-300">
+										I understand that this password cannot be recovered. Learn
+										more
+									</label>
 								</div>
 							</div>
-						) : (
-							<>
-								<div className="space-y-4">
-									<div>
-										<label
-											htmlFor="label"
-											className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300"
-										>
-											Label
-										</label>
-										<input
-											type="text"
-											id="label"
-											value={label}
-											onChange={(e) => setLabel(e.target.value)}
-											className="mt-1 block w-full rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-blue-300 focus:ring focus:ring-blue-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-										/>
-									</div>
-									<div>
-										<label
-											htmlFor="secretKeyType"
-											className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300"
-										>
-											Secret Key Type
-										</label>
-										<select
-											id="secretKeyType"
-											value={secretKeyType}
-											onChange={(e) => setSecretKeyType(e.target.value)}
-											className="mt-1 block w-full rounded-md border-2 border-gray-300 bg-white p-2 pr-8 shadow-sm focus:border-blue-300 focus:outline-none focus:ring focus:ring-blue-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-										>
-											{SECRET_KEY_TYPES.map((type) => (
-												<option key={type} value={type}>
-													{type}
-												</option>
-											))}
-										</select>
-										<p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-											{secretKeyType === "Web3Auth" && (
-												<>
-													Detail: Use your social account, e.g. Google, to
-													derive secret key through{" "}
-													<a
-														href="https://web3auth.io/"
-														target="_blank"
-														rel="noopener noreferrer"
-														className="text-blue-600 hover:underline"
-													>
-														Web3Auth
-													</a>
-													. No need to manually store the key.
-												</>
-											)}
-											{secretKeyType === "Random" &&
-												"Detail: Use a randomly-generated secret key. Store the key in a secure way."}
-											{secretKeyType === "Import" &&
-												"Detail: Use a secret key you already have."}
-										</p>
+						)}
 
-										{secretKeyType === "Random" && (
-											<div className="mt-2 flex items-center">
-												<p className="text-sm text-gray-600 dark:text-gray-400">
-													Random secret key: {shortenAddress(manualSecretKey)}
+						{step === 4 && (
+							<div className="space-y-4">
+								<h3 className="text-xl font-bold">Secret Recovery Phrase</h3>
+								<p className="text-gray-400">
+									Write down this 12-word Secret Recovery Phrase and save it in
+									a place that you trust and only you can access.
+								</p>
+								<div className="space-y-2">
+									<div className="rounded-lg bg-gray-800 p-4">
+										{!showSeedPhrase ? (
+											<div className="flex flex-col items-center space-y-4 p-8">
+												<Eye className="h-8 w-8 text-gray-400" />
+												<p className="text-center text-gray-400">
+													Make sure nobody is looking
 												</p>
 												<button
-													onClick={copyAddress}
-													className="ml-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors duration-200"
-													aria-label="Copy Address"
+													onClick={() => setShowSeedPhrase(true)}
+													className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-gray-900"
 												>
-													<CopyCheckIcon className="h-4 w-4" />
+													Reveal Secret Recovery Phrase
 												</button>
-												{copySuccess && (
-													<span className="ml-2 text-sm text-green-500 dark:text-green-400">
-														Copied!
-													</span>
-												)}
+											</div>
+										) : (
+											<div className="grid grid-cols-3 gap-2">
+												{mnemonic.split(" ").map((word, index) => (
+													<div
+														key={index}
+														className="flex items-center space-x-2"
+													>
+														<span className="text-gray-400">{index + 1}.</span>
+														<span className="font-mono">{word}</span>
+													</div>
+												))}
 											</div>
 										)}
 									</div>
-									{secretKeyType === "Import" && (
-										<div>
-											<label
-												htmlFor="manualSecretKey"
-												className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300"
-											>
-												Manual Secret Key
-											</label>
-											<input
-												type="text"
-												id="manualSecretKey"
-												value={manualSecretKey}
-												onChange={(e) => setManualSecretKey(e.target.value)}
-												className="mt-1 block w-full rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-blue-300 focus:ring focus:ring-blue-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-											/>
-										</div>
-									)}
-									<div>
-										<p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
-											Signing Key Type
-										</p>
-										<p className="text-sm text-gray-600 dark:text-gray-400">
-											{
-												ACCOUNT_TYPES.find(
-													(type) => type.id === selectedAccountType
-												)?.name
-											}
-										</p>
-									</div>
 								</div>
-								{error && (
-									<div className="my-4 rounded-md bg-red-50 p-4 dark:bg-red-900">
-										<p className="text-sm text-red-700 dark:text-red-200">
-											{error}
-										</p>
-									</div>
-								)}
-								<div className="mt-6 flex space-x-4">
-									{isLoading ? (
-										// vertical
-										<div className="text-center items-center space-y-4 justify-center w-full">
-											<h2 className="text-gray-800 dark:text-gray-200">
-												Creating account...
-											</h2>
-											<Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-800 dark:text-gray-200" />
-										</div>
-									) : (
-										<>
-											<button
-												onClick={() => setStep(1)}
-												className="focus:ring-blue-500 focus:ring-opacity-75 w-1/2 rounded-lg bg-gray-300 px-4 py-2 font-semibold text-gray-700 shadow-md transition-colors duration-200 hover:bg-gray-400 focus:outline-none focus:ring-2 dark:bg-gray-600 dark:text-white dark:hover:bg-gray-500"
-											>
-												Back
-											</button>
-											<button
-												onClick={handleAccountCreate}
-												className="focus:ring-blue-500 focus:ring-opacity-75 w-1/2 rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white shadow-md transition-colors duration-200 hover:bg-blue-700 focus:outline-none focus:ring-2"
-											>
-												Create
-											</button>
-										</>
-									)}
-								</div>
-							</>
+							</div>
 						)}
+						{step === 5 && (
+							<div className="space-y-4">
+								<h3 className="text-xl font-bold">
+									Confirm Secret Recovery Phrase
+								</h3>
+								<p className="text-gray-400 text-sm">
+									Please enter the highlighted words from your secret recovery
+									phrase to confirm you've saved it correctly.
+								</p>
+								<div className="grid grid-cols-3 gap-x-4 gap-y-3">
+									{mnemonic.split(" ").map((word, index) => (
+										<div key={index} className="flex items-center space-x-2">
+											<span className="text-gray-400 text-xs min-w-[1.5rem]">
+												{index + 1}.
+											</span>
+											{randomIndices.includes(index) ? (
+												<input
+													value={confirmationWords[index]}
+													onChange={(e) => {
+														const newWords = [...confirmationWords];
+														newWords[index] = e.target.value;
+														setConfirmationWords(newWords);
+													}}
+													className="w-full h-8 px-2 py-1 text-sm bg-gray-800/50 border border-gray-700 rounded-md text-white focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-colors"
+													placeholder="Enter word"
+												/>
+											) : (
+												<span className="font-mono text-sm text-gray-300 bg-gray-800/30 px-2 py-1 rounded-md min-h-[2rem] flex items-center">
+													{word}
+												</span>
+											)}
+										</div>
+									))}
+								</div>
+							</div>
+						)}
+						{step === 6 && (
+							<div className="space-y-4">
+								<h3 className="text-xl font-bold">Enter Password</h3>
+								<div>
+									<label
+										htmlFor="password"
+										className="block text-sm font-medium text-gray-300 mb-1"
+									>
+										Password
+									</label>
+									<div className="relative">
+										<input
+											id="password"
+											type={showPassword ? "text" : "password"}
+											value={password}
+											onChange={(e) =>
+												handlePasswordChange(e.target.value, false)
+											}
+											className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+										/>
+										<button
+											type="button"
+											onClick={() => setShowPassword(!showPassword)}
+											className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-300 focus:outline-none"
+										>
+											{showPassword ? (
+												<EyeOff className="h-4 w-4" />
+											) : (
+												<Eye className="h-4 w-4" />
+											)}
+										</button>
+									</div>
+								</div>
+							</div>
+						)}
+						{step === 7 && (
+							<div className="space-y-4">
+								<h3 className="text-xl font-bold">Confirm Account Creation</h3>
+								<p className="text-gray-400">
+									Secret Key is created, proceed to create an account?
+								</p>
+							</div>
+						)}
+						{error && (
+							<div className="mt-4 rounded-md bg-red-500/10 p-4 text-red-500">
+								{error}
+							</div>
+						)}
+
+						<div className="mt-6">
+							<button
+								onClick={handleNext}
+								disabled={
+									isLoading || (step === 1 && selectedSigningKeyType === null)
+								}
+								className={`w-full px-4 py-2 rounded-md text-white font-semibold ${
+									isLoading || (step === 1 && selectedSigningKeyType === null)
+										? "bg-blue-600/50 cursor-not-allowed"
+										: "bg-blue-600 hover:bg-blue-700"
+								} focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-gray-900`}
+							>
+								{isLoading ? (
+									<div className="flex items-center justify-center">
+										<Loader2 className="mr-2 h-4 w-4 animate-spin" />
+										{step === 1
+											? "Creating Touch ID Credential..."
+											: "Creating Account..."}
+									</div>
+								) : step === 5 ? (
+									"Confirm"
+								) : (
+									"Next"
+								)}
+							</button>
+						</div>
 					</>
 				)}
 			</div>

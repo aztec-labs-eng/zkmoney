@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useWeb3Auth } from "@web3auth/modal-react-hooks";
-import { deriveMasterSecretKey, ENC_KEY_TYPE } from "src/backend";
+import { deriveMasterSecretKeyFromEntropy, ENC_KEY_TYPE } from "src/backend";
 import { useEffect } from "react";
 
 export const useWeb3AuthHook = (
 	isAccountSet: boolean,
-	encKeyType: ENC_KEY_TYPE | null
+	encKeyType: ENC_KEY_TYPE | null,
+	accountExists: boolean
 ) => {
 	const isEncKeyWeb3Auth = encKeyType === ENC_KEY_TYPE.WEB3AUTH;
 	const { web3Auth, provider, connect } = useWeb3Auth();
@@ -13,7 +14,12 @@ export const useWeb3AuthHook = (
 
 	useEffect(() => {
 		const initWeb3Auth = async () => {
-			if (isAccountSet || (!isWeb3AuthReady && !isEncKeyWeb3Auth)) return;
+			if (
+				isAccountSet ||
+				(!isWeb3AuthReady && !isEncKeyWeb3Auth) ||
+				!accountExists
+			)
+				return;
 			console.log("initWeb3Auth...");
 
 			if (web3Auth && provider) {
@@ -38,6 +44,7 @@ export const useWeb3AuthHook = (
 	}, [isEncKeyWeb3Auth, web3Auth, provider, isAccountSet]);
 
 	const getWeb3AuthSecretKey = async (index: number) => {
+		console.log("3");
 		if (!isEncKeyWeb3Auth) return;
 
 		console.log("getWeb3AuthSecretKey...");
@@ -60,7 +67,7 @@ export const useWeb3AuthHook = (
 
 		if (!privateKey) throw new Error("Failed to fetch Web3Auth PrivateKey");
 
-		return deriveMasterSecretKey(privateKey as string, index);
+		return deriveMasterSecretKeyFromEntropy(privateKey as string, index);
 	};
 
 	return {

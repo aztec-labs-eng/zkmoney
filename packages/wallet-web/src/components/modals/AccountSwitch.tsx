@@ -4,26 +4,22 @@ import { useState, useEffect } from "react";
 import { CompleteAddress } from "@aztec/circuits.js";
 import { shortenAddress } from "src/utils";
 import { X } from "lucide-react";
-import { useAccountContext } from "src/contexts";
+import { useAccountContext, useAssetContext } from "src/contexts";
 
 type AccountSwitchProps = {
 	opened: boolean;
 	onClose: () => void;
-	onAccountChange: (index: number) => void;
 };
 
+// TODO: add secret/signing key type to account
 type Account = {
 	address: string;
 	name: string;
 };
 
-export function AccountSwitch({
-	opened,
-	onClose,
-	onAccountChange,
-}: AccountSwitchProps) {
-	if (!opened) return null;
-	const { accountStorage } = useAccountContext();
+export function AccountSwitch({ opened, onClose }: AccountSwitchProps) {
+	const { accountStorage, switchAccount } = useAccountContext();
+	const { loadAssets } = useAssetContext();
 
 	const [accounts, setAccounts] = useState<Account[]>([]);
 	const [currentIndex, setCurrentIndex] = useState<number | null>(null);
@@ -43,12 +39,15 @@ export function AccountSwitch({
 		setSelectedIndex(index);
 	}, [opened, accountStorage]);
 
-	const handleConfirm = () => {
+	const handleConfirm = async () => {
 		if (selectedIndex !== null && selectedIndex !== currentIndex) {
-			onAccountChange(selectedIndex);
+			await switchAccount(selectedIndex);
+			await loadAssets();
 			onClose();
 		}
 	};
+
+	if (!opened) return null;
 
 	return (
 		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">

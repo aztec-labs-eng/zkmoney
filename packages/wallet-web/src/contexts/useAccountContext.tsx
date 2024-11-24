@@ -1,23 +1,7 @@
-import React, { createContext, ReactNode, useContext } from "react";
+import { createContext, ReactNode, useContext } from "react";
 import { useAccount } from "../hooks/useAccount";
-import {
-	AccountStorage,
-	KernelAccountWalletWithKey,
-	TransactionService,
-} from "src/backend";
 
-interface AccountContextProps {
-	accountExists: boolean;
-	kernelAccount?: KernelAccountWalletWithKey;
-	accountStorage: AccountStorage;
-	transactionService: TransactionService | null;
-	createAccount: (name: string, manualSecretKey?: string) => Promise<void>;
-	removeAccount: () => Promise<void>;
-	switchAccount: (
-		index: number
-	) => Promise<KernelAccountWalletWithKey | undefined>;
-	recoverSecretKey: () => Promise<void>;
-}
+type AccountContextProps = ReturnType<typeof useAccount>;
 
 const AccountContext = createContext<AccountContextProps | undefined>(
 	undefined
