@@ -4,10 +4,10 @@ import {
 	AccountStorage,
 	ENC_KEY_TYPE,
 	SIGN_KEY_TYPE,
-	KernelAccountWalletWithKey,
 	deployAndGetKernelAccountWallet,
-	getKernelAccountWalletWithKey,
 	TransactionService,
+	KernelAccountWalletWithKey,
+	getKernelAccountWalletWithKey,
 } from "src/backend";
 import { deployTestAccounts } from "src/utils";
 import { useConfigContext } from "src/contexts";

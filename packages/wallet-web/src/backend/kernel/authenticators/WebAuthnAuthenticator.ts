@@ -2,15 +2,13 @@ import { AuthWitness } from "@aztec/circuit-types";
 import { Fr } from "@aztec/foundation/fields";
 import { AztecAddress } from "@aztec/circuits.js";
 import { padDeploymentArgs, padWitness } from "../utils";
-import { KernelAuthWitnessProviderInterface } from "../KernelAccountContract.js";
 import * as viem from "viem";
 import * as viemAa from "viem/account-abstraction";
 import { assert } from "ts-essentials";
 import { SIGN_KEY_TYPE } from "src/backend/services/AccountStorage";
+import { KernelAuthenticatorInterface } from "./interfaces";
 
-export class WebauthnAuthenticator
-	implements KernelAuthWitnessProviderInterface
-{
+export class WebauthnAuthenticator implements KernelAuthenticatorInterface {
 	constructor(
 		private address: AztecAddress,
 		private userId: string,
@@ -20,10 +18,6 @@ export class WebauthnAuthenticator
 
 	getAddress() {
 		return this.address;
-	}
-
-	getDeploymentArgs() {
-		return [this.address, padDeploymentArgs(this.publicKey)];
 	}
 
 	getUserId() {
@@ -38,6 +32,14 @@ export class WebauthnAuthenticator
 
 	getSigningType() {
 		return SIGN_KEY_TYPE.WEB_AUTHN;
+	}
+
+	getSigningPrivateKey() {
+		return undefined;
+	}
+
+	getInitParams() {
+		return padDeploymentArgs(this.publicKey);
 	}
 
 	async createAuthWit(messageHash: Fr): Promise<AuthWitness> {

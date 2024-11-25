@@ -1,13 +1,12 @@
 import { AuthWitness } from "@aztec/circuit-types";
-import { Ecdsa, Schnorr } from "@aztec/circuits.js/barretenberg";
+import { Schnorr } from "@aztec/circuits.js/barretenberg";
 import { Fr, GrumpkinScalar } from "@aztec/foundation/fields";
 import { AztecAddress } from "@aztec/circuits.js";
 import { padDeploymentArgs, padWitness } from "../utils/padder.js";
-import { KernelAuthWitnessProviderInterface } from "../KernelAccountContract.js";
+import { KernelAuthenticatorInterface } from "./interfaces.js";
+import { SIGN_KEY_TYPE } from "src/backend/services/AccountStorage.js";
 
-export class SchnorrAuthenticator
-	implements KernelAuthWitnessProviderInterface
-{
+export class SchnorrAuthenticator implements KernelAuthenticatorInterface {
 	constructor(
 		private address: AztecAddress,
 		private signingPrivateKey: GrumpkinScalar
@@ -21,16 +20,16 @@ export class SchnorrAuthenticator
 		return this.signingPrivateKey;
 	}
 
-	getDeploymentArgs() {
+	getSigningType() {
+		return SIGN_KEY_TYPE.SCHNORR;
+	}
+
+	getInitParams() {
 		const signingPublicKey = new Schnorr().computePublicKey(
 			this.signingPrivateKey
 		);
 
-		// Start of Selection
-		return [
-			this.address,
-			padDeploymentArgs([signingPublicKey.x, signingPublicKey.y]),
-		];
+		return padDeploymentArgs([signingPublicKey.x, signingPublicKey.y]);
 	}
 
 	createAuthWit(messageHash: Fr): Promise<AuthWitness> {

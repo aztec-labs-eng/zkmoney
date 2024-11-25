@@ -3,9 +3,10 @@ import { Ecdsa } from "@aztec/circuits.js/barretenberg";
 import { Fr } from "@aztec/foundation/fields";
 import { AztecAddress } from "@aztec/circuits.js";
 import { padDeploymentArgs, padWitness } from "../utils/padder.js";
-import { KernelAuthWitnessProviderInterface } from "../KernelAccountContract.js";
+import { SIGN_KEY_TYPE } from "../index.js";
+import { KernelAuthenticatorInterface } from "./interfaces.js";
 
-export class EcdsaKAuthenticator implements KernelAuthWitnessProviderInterface {
+export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
 	constructor(
 		private address: AztecAddress,
 		private signingPrivateKey: Buffer
@@ -19,15 +20,21 @@ export class EcdsaKAuthenticator implements KernelAuthWitnessProviderInterface {
 		return this.signingPrivateKey;
 	}
 
-	getDeploymentArgs() {
+	getSigningType() {
+		return SIGN_KEY_TYPE.ECDSA_K256;
+	}
+
+	getInitParams() {
 		const signingPublicKey = new Ecdsa().computePublicKey(
 			this.signingPrivateKey
 		);
 
-		return [this.address, padDeploymentArgs(signingPublicKey)];
+		return padDeploymentArgs(signingPublicKey);
 	}
 
 	createAuthWit(messageHash: Fr): Promise<AuthWitness> {
+		console.log("[ECDSA K256] createAuthWit...");
+		console.log("messageHash: ", messageHash.toString());
 		const signature = new Ecdsa().constructSignature(
 			messageHash.toBuffer(),
 			this.signingPrivateKey

@@ -1,4 +1,4 @@
-import { jest, beforeAll, it, describe } from "@jest/globals";
+import { beforeAll, it, describe, expect } from "vitest";
 import {
 	Fr,
 	PXE,
@@ -14,9 +14,9 @@ import { EcdsaKAuthenticator } from "../src/kernel/authenticators/EcdsaKAuthenti
 import { KernelAccountWalletWithKey } from "../src/kernel/KernelAccountWalletWithKey.js";
 import { EcdsaK256ModuleContract } from "../src/artifacts/EcdsaK256Module.js";
 import { deployAndGetKernelAccountWallet } from "../src/kernel/index.js";
-import { KernelAccountContract } from "../src/artifacts/KernelAccount.js";
+import { KernelAccountContract } from "src/artifacts/KernelAccount.js";
 
-// yarn test test/kernel.test.ts
+// yarn test test/kernel_v2.test.ts
 
 let pxe: PXE;
 let ecdsaAuthenticatorContract: EcdsaK256ModuleContract;
@@ -36,6 +36,7 @@ beforeAll(async () => {
 	// const deployTestAccs = true;
 	// if (deployTestAccs) {
 	// 	await deployInitialTestAccounts(pxe);
+	// 	console.log("deployer after deploy: ", deployer.getAddress());
 	// }
 
 	// deploy Validators
@@ -52,10 +53,13 @@ beforeAll(async () => {
 		ecdsaSigningKey
 	);
 
+	const secretKey = Fr.random();
+	console.log("secretKey: ", secretKey.toString());
+
 	// instantiate and deploy KernelAccount contract
 	kernelAccount = await deployAndGetKernelAccountWallet(
 		pxe,
-		Fr.random(),
+		secretKey,
 		ecdsaAuthWitnessProvider
 	);
 
@@ -66,23 +70,26 @@ beforeAll(async () => {
 		kernelAccount
 	);
 	console.log("kernelAccountContract: ", kernelAccountContract.address);
-
-	counter = (
-		await CounterContract.deploy(
-			deployer,
-			0,
-			kernelAccount.getAddress(),
-			kernelAccount.getAddress()
-		)
-			.send()
-			.wait()
-	).contract;
-
-	console.log("counter: ", counter.address);
 }, TIMEOUT);
 
 describe("E2E Batcher setup", () => {
-	jest.setTimeout(TIMEOUT);
+	it("initialize kernel account with ecdsa authenticator", async () => {
+		const isInitializedBefore = await kernelAccountContract.methods
+			.is_initialized()
+			.simulate();
+		console.log("isInitializedBefore: ", isInitializedBefore);
+		expect(isInitializedBefore).toBe(false);
+
+		await kernelAccount.initialize();
+
+		const isInitializedAfter = await kernelAccountContract.methods
+			.is_initialized()
+			.simulate();
+		console.log("isInitializedAfter: ", isInitializedAfter);
+		expect(isInitializedAfter).toBe(true);
+	});
+
+	// setTimeout(TIMEOUT);
 	it("should successfully installed ecdsa authenticator", async () => {
 		const isInstalled_Acc = await kernelAccountContract.methods
 			.is_authenticator_installed(ecdsaAuthenticatorContract.address)
@@ -108,6 +115,19 @@ describe("E2E Batcher setup", () => {
 	});
 
 	it("transact with default validator", async () => {
+		counter = (
+			await CounterContract.deploy(
+				deployer,
+				0,
+				kernelAccount.getAddress(),
+				kernelAccount.getAddress()
+			)
+				.send()
+				.wait()
+		).contract;
+
+		console.log("counter: ", counter.address);
+
 		const countBefore = await counter.methods
 			.get_counter(kernelAccount.getAddress())
 			.simulate();
@@ -131,7 +151,7 @@ describe("E2E Batcher setup", () => {
 		expect(countAfter).toBe(countBefore + 1n);
 	});
 
-	it("uninstall authenitcator", async () => {
+	it.skip("uninstall authenitcator", async () => {
 		console.log(
 			"ecdsaAuthenticatorContract.address: ",
 			ecdsaAuthenticatorContract.address

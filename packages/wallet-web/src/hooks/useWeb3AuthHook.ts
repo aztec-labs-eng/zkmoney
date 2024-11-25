@@ -48,8 +48,8 @@ export const useWeb3AuthHook = (
 		if (!isEncKeyWeb3Auth) return;
 
 		console.log("getWeb3AuthSecretKey...");
-		// console.log("web3Auth in getWeb3AuthSecretKey: ", web3Auth);
-		// console.log("provider in getWeb3AuthSecretKey: ", provider);
+		console.log("web3Auth in getWeb3AuthSecretKey: ", web3Auth);
+		console.log("provider in getWeb3AuthSecretKey: ", provider);
 
 		if (!web3Auth) throw new Error("Web3Auth not initialized");
 

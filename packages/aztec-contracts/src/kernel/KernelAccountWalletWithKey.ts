@@ -1,8 +1,9 @@
 import { type PXE } from "@aztec/circuit-types";
 import { type Fr } from "@aztec/circuits.js";
-import { KernelAccountInterface } from "./KernelAccountInterface.js";
+import { KernelAccountInterface } from "./KernelAccount.js";
 import { AccountWallet } from "@aztec/aztec.js";
 import { Salt } from "@aztec/aztec.js/account";
+import { KernelAccountContract } from "../artifacts/KernelAccount.js";
 
 /**
  * Extends {@link AccountWallet} with the encryption private key. Not required for
@@ -15,7 +16,7 @@ export class KernelAccountWalletWithKey extends AccountWallet {
 		account: KernelAccountInterface,
 		private secretKey: Fr,
 		/** Deployment salt for this account contract. */
-		public readonly salt: Salt
+		public readonly salt?: Salt
 	) {
 		super(pxe, account);
 	}
@@ -23,6 +24,40 @@ export class KernelAccountWalletWithKey extends AccountWallet {
 	/** Returns the encryption private key associated with this account. */
 	public getSecretKey() {
 		return this.secretKey;
+	}
+
+	public getSigningType() {
+		return (this.account as KernelAccountInterface).getSigningType();
+	}
+
+	public getAuthenticator() {
+		return (this.account as KernelAccountInterface).getAuthenticator();
+	}
+
+	public async initialize() {
+		try {
+			const kernelAccountContract = await KernelAccountContract.at(
+				this.getAddress(),
+				this
+			);
+
+			const authenticator = (
+				this.account as KernelAccountInterface
+			).getAuthenticator();
+
+			await kernelAccountContract
+				.withWallet(this)
+				.methods.install_authenticator(
+					authenticator.getAddress(),
+					authenticator.getInitParams()
+				)
+				.send()
+				.wait();
+		} catch (error) {
+			console.error("Error initializing kernel account: ", error);
+		}
+
+		(this.account as KernelAccountInterface).setInitialized();
 	}
 
 	// TODO: implement

@@ -1,3 +1,3 @@
 import { EcdsaKAuthenticator } from "./EcdsaKAuthenticator.js";
-import { EcdsaRAuthenticator } from "./EcdsaRAuthenticator.js";
-export { EcdsaKAuthenticator, EcdsaRAuthenticator };
+import { SchnorrAuthenticator } from "./SchnorrAuthenticator.js";
+export { EcdsaKAuthenticator, SchnorrAuthenticator };

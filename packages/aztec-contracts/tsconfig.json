@@ -1,8 +1,8 @@
 {
 	"compilerOptions": {
-		"target": "es2020",
-		"module": "NodeNext",
-		"moduleResolution": "NodeNext",
+		"module": "ESNext",
+		"target": "ES2023",
+		"moduleResolution": "bundler",
 		"strict": true,
 		"rootDir": ".",
 		"declaration": true,
@@ -16,8 +16,9 @@
 		"composite": true,
 		"skipLibCheck": true,
 		"noImplicitOverride": true,
-		"allowArbitraryExtensions": true
+		"allowArbitraryExtensions": true,
+		"baseUrl": "." // Added for path mappings
 	},
 	"include": ["src", "test", "aztec-contracts/**/*.json"],
-	"exclude": ["node_modules", "no-commit"]
+	"exclude": ["node_modules", "no-commit", "trash"]
 }
