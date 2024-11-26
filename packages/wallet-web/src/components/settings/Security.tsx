@@ -20,11 +20,15 @@ export function Security() {
 	useEffect(() => {
 		if (!accountStorage) return;
 
-		const encKeyType = accountStorage.getEncKeyTypeForCurrentAccount();
-		setEncKeyType(encKeyType === 0 ? "Manual" : "Web3Auth");
+		try {
+			const encKeyType = accountStorage.getEncKeyTypeForCurrentAccount();
+			const signKeyType = accountStorage.getSignKeyTypeForCurrentAccount();
 
-		const signKeyType = accountStorage.getSignKeyTypeForCurrentAccount();
-		setSignKeyType(signKeyType === 0 ? "TouchID" : "Multisig");
+			setEncKeyType(encKeyType === 0 ? "Manual" : "Web3Auth");
+			setSignKeyType(signKeyType === 0 ? "TouchID" : "Multisig");
+		} catch (error) {
+			console.error("Error fetching key types: ", error);
+		}
 	}, [accountStorage]);
 
 	const handleRevealKey = () => {
