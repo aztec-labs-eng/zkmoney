@@ -7,38 +7,38 @@ import { KernelAuthenticatorInterface } from "./interfaces.js";
 import { SIGN_KEY_TYPE } from "src/backend/services/AccountStorage.js";
 
 export class SchnorrAuthenticator implements KernelAuthenticatorInterface {
-	constructor(
-		private address: AztecAddress,
-		private signingPrivateKey: GrumpkinScalar
-	) {}
+  constructor(
+    private address: AztecAddress,
+    private signingPrivateKey: GrumpkinScalar
+  ) {}
 
-	getAddress(): AztecAddress {
-		return this.address;
-	}
+  getAddress(): AztecAddress {
+    return this.address;
+  }
 
-	getSigningPrivateKey(): GrumpkinScalar {
-		return this.signingPrivateKey;
-	}
+  getSigningPrivateKey(): GrumpkinScalar {
+    return this.signingPrivateKey;
+  }
 
-	getSigningType() {
-		return SIGN_KEY_TYPE.SCHNORR;
-	}
+  getSigningType() {
+    return SIGN_KEY_TYPE.SCHNORR;
+  }
 
-	getInitParams() {
-		const signingPublicKey = new Schnorr().computePublicKey(
-			this.signingPrivateKey
-		);
+  getInitParams() {
+    const signingPublicKey = new Schnorr().computePublicKey(
+      this.signingPrivateKey
+    );
 
-		return padDeploymentArgs([signingPublicKey.x, signingPublicKey.y]);
-	}
+    return padDeploymentArgs([signingPublicKey.x, signingPublicKey.y]);
+  }
 
-	createAuthWit(messageHash: Fr): Promise<AuthWitness> {
-		const signature = new Schnorr().constructSignature(
-			messageHash.toBuffer(),
-			this.signingPrivateKey
-		);
+  createAuthWit(messageHash: Fr): Promise<AuthWitness> {
+    const signature = new Schnorr().constructSignature(
+      messageHash.toBuffer(),
+      this.signingPrivateKey
+    );
 
-		const witness = padWitness([this.address, ...signature.e, ...signature.s]);
-		return Promise.resolve(new AuthWitness(messageHash, witness));
-	}
+    const witness = padWitness([this.address, ...signature.e, ...signature.s]);
+    return Promise.resolve(new AuthWitness(messageHash, witness));
+  }
 }

@@ -1,6 +1,6 @@
 import {
-	createWebAuthnCredential,
-	type P256Credential,
+  createWebAuthnCredential,
+  type P256Credential,
 } from "viem/account-abstraction";
 import { hexToBytes } from "viem";
 import { WebauthnModuleContract } from "src/backend/contracts/WebauthnModule";
@@ -8,107 +8,107 @@ import { AccountStorage, SIGN_KEY_TYPE } from "./AccountStorage";
 import { WebauthnAuthenticator } from "src/backend/kernel/authenticators/WebAuthnAuthenticator";
 
 export class WebAuthnService {
-	private webauthnAuthenticatorContract: WebauthnModuleContract;
-	private accountStorage: AccountStorage;
+  private webauthnAuthenticatorContract: WebauthnModuleContract;
+  private accountStorage: AccountStorage;
 
-	constructor(
-		webauthnAuthenticatorContract: WebauthnModuleContract,
-		accountStorage: AccountStorage
-	) {
-		this.webauthnAuthenticatorContract = webauthnAuthenticatorContract;
-		this.accountStorage = accountStorage;
-	}
+  constructor(
+    webauthnAuthenticatorContract: WebauthnModuleContract,
+    accountStorage: AccountStorage
+  ) {
+    this.webauthnAuthenticatorContract = webauthnAuthenticatorContract;
+    this.accountStorage = accountStorage;
+  }
 
-	public async getWebAuthnAuthenticator(): Promise<
-		WebauthnAuthenticator | undefined
-	> {
-		console.log("getWebAuthnAuthenticator...: ");
+  public async getWebAuthnAuthenticator(): Promise<
+    WebauthnAuthenticator | undefined
+  > {
+    console.log("getWebAuthnAuthenticator...: ");
 
-		const webauthnCredential =
-			this.accountStorage.getCurrentAccount()?.signKeyConfig.webauthnData;
+    const webauthnCredential =
+      this.accountStorage.getCurrentAccount()?.signKeyConfig.webauthnData;
 
-		console.log("webauthnCredential: ", webauthnCredential?.userId);
+    console.log("webauthnCredential: ", webauthnCredential?.userId);
 
-		if (!webauthnCredential) {
-			throw new Error("No webauthn data found for current account");
-		}
+    if (!webauthnCredential) {
+      throw new Error("No webauthn data found for current account");
+    }
 
-		return new WebauthnAuthenticator(
-			this.webauthnAuthenticatorContract.address,
-			webauthnCredential.userId,
-			webauthnCredential.credentialId,
-			Buffer.from(webauthnCredential.pubkey, "hex")
-		);
-	}
+    return new WebauthnAuthenticator(
+      this.webauthnAuthenticatorContract.address,
+      webauthnCredential.userId,
+      webauthnCredential.credentialId,
+      Buffer.from(webauthnCredential.pubkey, "hex")
+    );
+  }
 
-	public async createWebAuthnAuthenticator(): Promise<
-		WebauthnAuthenticator | undefined
-	> {
-		const accountsLen = this.accountStorage.getTotalAccountLen();
-		console.log("accountsLen: ", accountsLen);
+  public async createWebAuthnAuthenticator(): Promise<
+    WebauthnAuthenticator | undefined
+  > {
+    const accountsLen = this.accountStorage.getTotalAccountLen();
+    console.log("accountsLen: ", accountsLen);
 
-		let webauthnCredential;
-		if (accountsLen === 0) {
-			// Create new WebAuthn account
-			webauthnCredential = await this.createNewWebauthnCredential(0);
-		} else {
-			const webauthnAccountsLen = this.accountStorage
-				.getAccounts()
-				.filter(
-					(acc) => acc.signKeyConfig.type === SIGN_KEY_TYPE.WEB_AUTHN
-				).length;
+    let webauthnCredential;
+    if (accountsLen === 0) {
+      // Create new WebAuthn account
+      webauthnCredential = await this.createNewWebauthnCredential(0);
+    } else {
+      const webauthnAccountsLen = this.accountStorage
+        .getAccounts()
+        .filter(
+          (acc) => acc.signKeyConfig.type === SIGN_KEY_TYPE.WEB_AUTHN
+        ).length;
 
-			if (webauthnAccountsLen === 0) {
-				// Create new WebAuthn account
-				webauthnCredential = await this.createNewWebauthnCredential(0);
-			} else {
-				// Create a new account in addition to existing WebAuthn account
-				webauthnCredential = await this.createNewWebauthnCredential(
-					webauthnAccountsLen
-				);
-			}
-		}
+      if (webauthnAccountsLen === 0) {
+        // Create new WebAuthn account
+        webauthnCredential = await this.createNewWebauthnCredential(0);
+      } else {
+        // Create a new account in addition to existing WebAuthn account
+        webauthnCredential = await this.createNewWebauthnCredential(
+          webauthnAccountsLen
+        );
+      }
+    }
 
-		if (webauthnCredential.userId !== "") {
-			return new WebauthnAuthenticator(
-				this.webauthnAuthenticatorContract.address,
-				webauthnCredential.userId,
-				webauthnCredential.credentialId,
-				webauthnCredential.pubkey
-			);
-		}
-	}
+    if (webauthnCredential.userId !== "") {
+      return new WebauthnAuthenticator(
+        this.webauthnAuthenticatorContract.address,
+        webauthnCredential.userId,
+        webauthnCredential.credentialId,
+        webauthnCredential.pubkey
+      );
+    }
+  }
 
-	private async createNewWebauthnCredential(
-		index: number
-	): Promise<{ userId: string; credentialId: string; pubkey: Buffer }> {
-		const username =
-			"Obsidion Wallet:" +
-			"Testnet:" +
-			this.getFormattedDate() +
-			":" +
-			index.toString(); // 0x1 = network id.
+  private async createNewWebauthnCredential(
+    index: number
+  ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }> {
+    const username =
+      "Obsidion Wallet:" +
+      "Testnet:" +
+      this.getFormattedDate() +
+      ":" +
+      index.toString(); // 0x1 = network id.
 
-		const credential: P256Credential = await createWebAuthnCredential({
-			name: username,
-		});
+    const credential: P256Credential = await createWebAuthnCredential({
+      name: username,
+    });
 
-		return {
-			userId: username,
-			credentialId: credential.id,
-			pubkey: Buffer.from(hexToBytes(credential.publicKey)),
-		};
-	}
+    return {
+      userId: username,
+      credentialId: credential.id,
+      pubkey: Buffer.from(hexToBytes(credential.publicKey)),
+    };
+  }
 
-	private getFormattedDate(): string {
-		const date = new Date();
+  private getFormattedDate(): string {
+    const date = new Date();
 
-		const year = date.getFullYear();
-		const month = (date.getMonth() + 1).toString().padStart(2, "0"); // Months are 0-based
-		const day = date.getDate().toString().padStart(2, "0");
+    const year = date.getFullYear();
+    const month = (date.getMonth() + 1).toString().padStart(2, "0"); // Months are 0-based
+    const day = date.getDate().toString().padStart(2, "0");
 
-		return `${year}/${month}/${day}`;
-	}
+    return `${year}/${month}/${day}`;
+  }
 }
 
 // NOTE: WebauthnCredentialRecoverer not used yet

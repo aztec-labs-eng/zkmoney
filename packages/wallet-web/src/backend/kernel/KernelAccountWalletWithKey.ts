@@ -11,58 +11,58 @@ import { KernelAccountContract } from "../contracts/KernelAccount.js";
  * an account to another pxe.
  */
 export class KernelAccountWalletWithKey extends AccountWallet {
-	constructor(
-		pxe: PXE,
-		account: KernelAccountInterface,
-		private secretKey: Fr,
-		/** Deployment salt for this account contract. */
-		public readonly salt?: Salt
-	) {
-		super(pxe, account);
-	}
+  constructor(
+    pxe: PXE,
+    account: KernelAccountInterface,
+    private secretKey: Fr,
+    /** Deployment salt for this account contract. */
+    public readonly salt?: Salt
+  ) {
+    super(pxe, account);
+  }
 
-	/** Returns the encryption private key associated with this account. */
-	public getSecretKey() {
-		return this.secretKey;
-	}
+  /** Returns the encryption private key associated with this account. */
+  public getSecretKey() {
+    return this.secretKey;
+  }
 
-	public getSigningType() {
-		return (this.account as KernelAccountInterface).getSigningType();
-	}
+  public getSigningType() {
+    return (this.account as KernelAccountInterface).getSigningType();
+  }
 
-	public getAuthenticator() {
-		return (this.account as KernelAccountInterface).getAuthenticator();
-	}
+  public getAuthenticator() {
+    return (this.account as KernelAccountInterface).getAuthenticator();
+  }
 
-	public async initialize() {
-		try {
-			const kernelAccountContract = await KernelAccountContract.at(
-				this.getAddress(),
-				this
-			);
+  public async initialize() {
+    try {
+      const kernelAccountContract = await KernelAccountContract.at(
+        this.getAddress(),
+        this
+      );
 
-			const authenticator = (
-				this.account as KernelAccountInterface
-			).getAuthenticator();
+      const authenticator = (
+        this.account as KernelAccountInterface
+      ).getAuthenticator();
 
-			await kernelAccountContract
-				.withWallet(this)
-				.methods.install_authenticator(
-					authenticator.getAddress(),
-					authenticator.getInitParams()
-				)
-				.send()
-				.wait();
-		} catch (error) {
-			console.error("Error initializing kernel account: ", error);
-		}
+      await kernelAccountContract
+        .withWallet(this)
+        .methods.install_authenticator(
+          authenticator.getAddress(),
+          authenticator.getInitParams()
+        )
+        .send()
+        .wait();
+    } catch (error) {
+      console.error("Error initializing kernel account: ", error);
+    }
 
-		(this.account as KernelAccountInterface).setInitialized();
-	}
+    (this.account as KernelAccountInterface).setInitialized();
+  }
 
-	// TODO: implement
-	// public async getNonce(): Promise<Fr>
-	// install authenticator
-	// uninstall authenticator
-	// switch authenticator
+  // TODO: implement
+  // public async getNonce(): Promise<Fr>
+  // install authenticator
+  // uninstall authenticator
+  // switch authenticator
 }

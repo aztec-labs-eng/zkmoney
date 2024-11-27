@@ -7,40 +7,40 @@ import { KernelAuthenticatorInterface } from "./interfaces.js";
 import { SIGN_KEY_TYPE } from "src/backend/services/index.js";
 
 export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
-	constructor(
-		private address: AztecAddress,
-		private signingPrivateKey: Buffer
-	) {}
+  constructor(
+    private address: AztecAddress,
+    private signingPrivateKey: Buffer
+  ) {}
 
-	getAddress(): AztecAddress {
-		return this.address;
-	}
+  getAddress(): AztecAddress {
+    return this.address;
+  }
 
-	getSigningPrivateKey(): Buffer {
-		return this.signingPrivateKey;
-	}
+  getSigningPrivateKey(): Buffer {
+    return this.signingPrivateKey;
+  }
 
-	getSigningType() {
-		return SIGN_KEY_TYPE.ECDSA_K256;
-	}
+  getSigningType() {
+    return SIGN_KEY_TYPE.ECDSA_K256;
+  }
 
-	getInitParams() {
-		const signingPublicKey = new Ecdsa().computePublicKey(
-			this.signingPrivateKey
-		);
+  getInitParams() {
+    const signingPublicKey = new Ecdsa().computePublicKey(
+      this.signingPrivateKey
+    );
 
-		return padDeploymentArgs(signingPublicKey);
-	}
+    return padDeploymentArgs(signingPublicKey);
+  }
 
-	createAuthWit(messageHash: Fr): Promise<AuthWitness> {
-		console.log("[ECDSA K256] createAuthWit...");
-		console.log("messageHash: ", messageHash.toString());
-		const signature = new Ecdsa().constructSignature(
-			messageHash.toBuffer(),
-			this.signingPrivateKey
-		);
+  createAuthWit(messageHash: Fr): Promise<AuthWitness> {
+    console.log("[ECDSA K256] createAuthWit...");
+    console.log("messageHash: ", messageHash.toString());
+    const signature = new Ecdsa().constructSignature(
+      messageHash.toBuffer(),
+      this.signingPrivateKey
+    );
 
-		const witness = padWitness([this.address, ...signature.r, ...signature.s]);
-		return Promise.resolve(new AuthWitness(messageHash, witness));
-	}
+    const witness = padWitness([this.address, ...signature.r, ...signature.s]);
+    return Promise.resolve(new AuthWitness(messageHash, witness));
+  }
 }

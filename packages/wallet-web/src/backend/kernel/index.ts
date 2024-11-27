@@ -26,18 +26,18 @@ export * from "./KernelAccount.js";
  * @param salt - Deployment salt.
  */
 export async function getKernelAccount(
-	pxe: PXE,
-	secretKey: Fr,
-	authenticator: KernelAuthenticatorInterface,
-	salt?: Salt
+  pxe: PXE,
+  secretKey: Fr,
+  authenticator: KernelAuthenticatorInterface,
+  salt?: Salt
 ): Promise<AccountManager> {
-	const nodeInfo = await pxe.getNodeInfo();
-	const kernelAccountContract = new KernelAccountContract(authenticator, [
-		secretKey,
-		new Fr(nodeInfo.l1ChainId),
-		new Fr(nodeInfo.protocolVersion),
-	]);
-	return new AccountManager(pxe, secretKey, kernelAccountContract, salt);
+  const nodeInfo = await pxe.getNodeInfo();
+  const kernelAccountContract = new KernelAccountContract(authenticator, [
+    secretKey,
+    new Fr(nodeInfo.l1ChainId),
+    new Fr(nodeInfo.protocolVersion),
+  ]);
+  return new AccountManager(pxe, secretKey, kernelAccountContract, salt);
 }
 
 /**
@@ -50,104 +50,104 @@ export async function getKernelAccount(
 
 // TODO: this should somehow take KernelAccount...?
 export async function getKernelWallet(
-	pxe: PXE,
-	address: AztecAddress,
-	authenticator: KernelAuthenticatorInterface
+  pxe: PXE,
+  address: AztecAddress,
+  authenticator: KernelAuthenticatorInterface
 ): Promise<AccountWallet> {
-	const nodeInfo = await pxe.getNodeInfo();
-	return getWallet(
-		pxe,
-		address,
-		new KernelAccountContract(authenticator, [
-			new Fr(nodeInfo.l1ChainId),
-			new Fr(nodeInfo.protocolVersion),
-		])
-	);
+  const nodeInfo = await pxe.getNodeInfo();
+  return getWallet(
+    pxe,
+    address,
+    new KernelAccountContract(authenticator, [
+      new Fr(nodeInfo.l1ChainId),
+      new Fr(nodeInfo.protocolVersion),
+    ])
+  );
 }
 
 export async function deployAndGetKernelAccountWallet(
-	pxe: PXE,
-	secretKey: Fr,
-	authWitnessProvider: KernelAuthenticatorInterface,
-	salt?: Salt
+  pxe: PXE,
+  secretKey: Fr,
+  authWitnessProvider: KernelAuthenticatorInterface,
+  salt?: Salt
 ): Promise<KernelAccountWalletWithKey> {
-	const accountManager = await getKernelAccount(
-		pxe,
-		secretKey,
-		authWitnessProvider,
-		salt
-	);
+  const accountManager = await getKernelAccount(
+    pxe,
+    secretKey,
+    authWitnessProvider,
+    salt
+  );
 
-	console.log("accountManager: ", accountManager.getAddress().toString());
+  console.log("accountManager: ", accountManager.getAddress().toString());
 
-	const _deployedAccount = accountManager.deploy();
-	console.log("_deployedAccount: ", _deployedAccount);
-	const deployedAccount = await _deployedAccount.wait();
-	console.log(
-		"deployedAccount: ",
-		deployedAccount.wallet.getCompleteAddress().address.toString()
-	);
+  const _deployedAccount = accountManager.deploy();
+  console.log("_deployedAccount: ", _deployedAccount);
+  const deployedAccount = await _deployedAccount.wait();
+  console.log(
+    "deployedAccount: ",
+    deployedAccount.wallet.getCompleteAddress().address.toString()
+  );
 
-	// return new KernelAccountWalletWithKey(
-	// 	pxe,
-	// 	new KernelAccount(
-	// 		authWitnessProvider,
-	// 		deployedAccount.wallet.getCompleteAddress(),
-	// 		await pxe.getNodeInfo(),
-	// 		secretKey,
-	// 		false
-	// 	),
-	// 	secretKey,
-	// 	accountManager.salt
-	// );
+  // return new KernelAccountWalletWithKey(
+  // 	pxe,
+  // 	new KernelAccount(
+  // 		authWitnessProvider,
+  // 		deployedAccount.wallet.getCompleteAddress(),
+  // 		await pxe.getNodeInfo(),
+  // 		secretKey,
+  // 		false
+  // 	),
+  // 	secretKey,
+  // 	accountManager.salt
+  // );
 
-	const kernelAccount = new KernelAccountWalletWithKey(
-		pxe,
-		new KernelAccount(
-			authWitnessProvider,
-			deployedAccount.wallet.getCompleteAddress(),
-			await pxe.getNodeInfo(),
-			secretKey,
-			false
-		),
-		secretKey,
-		accountManager.salt
-	);
+  const kernelAccount = new KernelAccountWalletWithKey(
+    pxe,
+    new KernelAccount(
+      authWitnessProvider,
+      deployedAccount.wallet.getCompleteAddress(),
+      await pxe.getNodeInfo(),
+      secretKey,
+      false
+    ),
+    secretKey,
+    accountManager.salt
+  );
 
-	await kernelAccount.initialize();
-	return kernelAccount;
+  await kernelAccount.initialize();
+  return kernelAccount;
 }
 
 export async function getKernelAccountWalletWithKey(
-	pxe: PXE,
-	secretKey: Fr,
-	authWitnessProvider: KernelAuthenticatorInterface,
-	salt?: Salt
+  pxe: PXE,
+  secretKey: Fr,
+  authWitnessProvider: KernelAuthenticatorInterface,
+  salt?: Salt
 ): Promise<KernelAccountWalletWithKey> {
-	const accountManager: AccountManager = await getKernelAccount(
-		pxe,
-		secretKey,
-		authWitnessProvider,
-		salt
-	);
+  const accountManager: AccountManager = await getKernelAccount(
+    pxe,
+    secretKey,
+    authWitnessProvider,
+    salt
+  );
 
-	console.log("secretKey: ", secretKey.toString());
-	console.log(
-		"accountManager address: ",
-		accountManager.getAddress().toString()
-	);
+  console.log("secretKey: ", secretKey.toString());
+  console.log(
+    "accountManager address: ",
+    accountManager.getAddress().toString()
+  );
 
-	console.log("salt: ", salt, accountManager.salt);
+  console.log("salt: ", salt, accountManager.salt);
 
-	return new KernelAccountWalletWithKey(
-		pxe,
-		new KernelAccount(
-			authWitnessProvider,
-			accountManager.getCompleteAddress(),
-			await pxe.getNodeInfo(),
-			secretKey
-		),
-		secretKey,
-		accountManager.salt
-	);
+  return new KernelAccountWalletWithKey(
+    pxe,
+    new KernelAccount(
+      authWitnessProvider,
+      accountManager.getCompleteAddress(),
+      await pxe.getNodeInfo(),
+      secretKey
+    ),
+    secretKey,
+    accountManager.salt
+  );
 }

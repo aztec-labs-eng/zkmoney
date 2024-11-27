@@ -8,29 +8,29 @@ import { pedersenHash } from "@aztec/foundation/crypto";
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js";
 
 export interface KernelAuthWitnessProviderInterface
-	extends AuthWitnessProvider {
-	createAuthWit(messageHash: Fr): Promise<AuthWitness>;
-	getSigningType(): number;
-	getInitParams(): Fr[];
-	getAddress(): AztecAddress;
-	setInitialized(): void;
+  extends AuthWitnessProvider {
+  createAuthWit(messageHash: Fr): Promise<AuthWitness>;
+  getSigningType(): number;
+  getInitParams(): Fr[];
+  getAddress(): AztecAddress;
+  setInitialized(): void;
 }
 
 export class KernelAccountContract extends DefaultAccountContract {
-	constructor(
-		private authWitnessProvider: KernelAuthenticatorInterface,
-		private initSecret: Fr[]
-	) {
-		super(KernelAccountContractArtifact as ContractArtifact);
-	}
+  constructor(
+    private authWitnessProvider: KernelAuthenticatorInterface,
+    private initSecret: Fr[]
+  ) {
+    super(KernelAccountContractArtifact as ContractArtifact);
+  }
 
-	getDeploymentArgs() {
-		return [pedersenHash(this.initSecret)];
-	}
+  getDeploymentArgs() {
+    return [pedersenHash(this.initSecret)];
+  }
 
-	getAuthWitnessProvider(
-		address: CompleteAddress
-	): KernelAuthenticatorInterface {
-		return this.authWitnessProvider;
-	}
+  getAuthWitnessProvider(
+    address: CompleteAddress
+  ): KernelAuthenticatorInterface {
+    return this.authWitnessProvider;
+  }
 }

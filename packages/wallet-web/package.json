@@ -38,6 +38,7 @@
     "autoprefixer": "^10.4.20",
     "bip32": "^5.0.0-rc.0",
     "bip39": "^3.1.0",
+    "classnames": "^2.5.1",
     "ethereum-cryptography": "^3.0.0",
     "ethers": "^6.12.2",
     "firebase": "^10.14.0",
