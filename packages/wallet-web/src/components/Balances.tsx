@@ -254,7 +254,7 @@ export function Balance() {
             </div>
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 2xl:grid-cols-4 gap-4 mt-8">
+        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 mt-8">
           {currentAssets.map((asset, index) => (
             <div
               key={index}
