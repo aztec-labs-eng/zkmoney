@@ -91,6 +91,10 @@ export class WebAuthnService {
 
     const credential: P256Credential = await createWebAuthnCredential({
       name: username,
+      authenticatorSelection: {
+        authenticatorAttachment: "platform",
+        userVerification: "required",
+      },
     });
 
     return {

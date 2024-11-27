@@ -18,7 +18,7 @@ import {
 import { ArrowLeft } from "lucide-react";
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets";
 import { useThemeContext } from "src/contexts/Theme";
-import { useConfigContext } from "src/contexts";
+import { Action, useConfigContext } from "src/contexts";
 import cn from "classnames";
 
 export function SideMenuBar({
@@ -58,7 +58,7 @@ export function SideMenuBar({
     setSelectedAsset(undefined);
 
     if (isAssetAction(item)) {
-      updateSelectedAction(item);
+      updateSelectedAction(item as Action);
       updateSelectedPage("");
     } else {
       updateSelectedAction(undefined);

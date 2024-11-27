@@ -8,11 +8,13 @@ import {
 } from "react";
 import { usePXE, useSelectedAction, useSelectedPage } from "src/hooks";
 
+export type Action = "send" | "shield" | "unshield" | "receive";
+
 interface ConfigContextProps {
   pxe: PXE | null;
   setPXEURL: Dispatch<SetStateAction<string>>;
-  selectedAction: string | undefined;
-  updateSelectedAction: (action: string | undefined) => void;
+  selectedAction: Action | undefined;
+  updateSelectedAction: (action: Action | undefined) => void;
   isAssetAction: (method: string) => boolean;
   selectedPage: string | undefined;
   updateSelectedPage: (page: string | undefined) => void;

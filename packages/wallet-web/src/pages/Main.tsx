@@ -13,7 +13,7 @@ import {
 import { aztecLogoDark, aztecLogoLight } from "src/assets";
 import { useThemeContext } from "src/contexts/Theme";
 import { useAssetContext } from "src/contexts/useAssetContext";
-import { useConfigContext } from "src/contexts";
+import { Action, useConfigContext } from "src/contexts";
 import cn from "classnames";
 
 export function Main() {
@@ -93,7 +93,9 @@ export function Main() {
               />
               <AssetDetails
                 selectedMethod={selectedAction ?? ""}
-                setSelectedMethod={updateSelectedAction}
+                setSelectedMethod={(method) =>
+                  updateSelectedAction(method as Action)
+                }
                 onClose={() => {
                   setSelectedAsset(undefined);
                   updateSelectedAction(undefined);

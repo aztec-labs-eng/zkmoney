@@ -12,10 +12,14 @@ import {
   GlobeIcon,
   ShieldClose,
   Shield,
+  Send,
+  ShieldOff,
 } from "lucide-react";
 import { AddTokenModal } from "./modals/AddToken";
 import { useAssetContext } from "src/contexts/useAssetContext";
 import numeral from "numeral";
+import { Asset } from "src/utils/types";
+import { useConfigContext } from "src/contexts";
 
 export type TotalBalanceValues = {
   totalCryptoUSD: number;
@@ -48,6 +52,8 @@ export function Balance() {
     setSelectedAsset,
     accountTokenService,
   } = useAssetContext();
+  const { selectedAction, updateSelectedAction, isAssetAction } =
+    useConfigContext();
   // const { loadAssets, setSelectedAsset, tokenService } = useAssetContext;
   // const assets = dummyAssets;
 
@@ -138,59 +144,30 @@ export function Balance() {
     ).toFixed(2);
   };
 
+  const getAssetPrivateBalancePercentage = (asset: Asset) => {
+    return (
+      ((asset.privateBalance * asset.price) /
+        (asset.balance * asset.price || 1)) *
+      100
+    ).toFixed(2);
+  };
+
   return (
     <>
       <div>
-        <div className="flex items-center gap-2 mb-2">
-          <p className="text-sm font-semibold text-gray-600 dark:text-gray-400">
-            Total
-          </p>
-          <p className="text-xl text-purple-600 font-semibold dark:text-gray-400">
-            {numeral(totalBalanceValue?.totalCryptoUSD || 0).format("$0,0.00")}
-          </p>
-        </div>
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
-          {/*<div>
-            <h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
-              Balance{" "}
-              {totalBalanceValue
-                ? `$${totalBalanceValue.totalCryptoUSD.toFixed(2)}`
-                : ""}
-            </h2>
-            <p className="text-sm text-gray-600 dark:text-gray-400">
-              Public: $
-              {totalBalanceValue
-                ? totalBalanceValue.totalPublicUSD.toFixed(2)
-                : "0"}{" "}
-              | Private: $
-              {totalBalanceValue
-                ? totalBalanceValue.totalPrivateUSD.toFixed(2)
-                : "0"}
+        <div className="flex justify-between items-center mb-1">
+          <div className="flex items-center gap-2 mb-2">
+            <p className="text-sm font-semibold text-gray-600 dark:text-gray-400">
+              Total
             </p>
-          </div>*/}
-          <div className="bg-[#F9F5FD] w-full h-10 rounded-lg flex">
-            <div
-              style={{ width: `${getPrivateBalancePercentage()}%` }}
-              className="bg-purple-600 h-full rounded-lg flex items-center justify-end px-4 py-4 gap-2 font-semibold"
-            >
-              <p className="text-white">
-                {numeral(totalBalanceValue?.totalPrivateUSD || 0).format(
-                  "$0,0.00"
-                )}
-              </p>
-              <Shield className="w-4 h-4 text-white" />
-            </div>
-            <div className="h-full rounded-lg flex items-center justify-start px-3 py-4 gap-2 font-semibold">
-              <GlobeIcon className="w-4 h-4 text-purple-600" />
-              <p className="text-purple-600">
-                {numeral(totalBalanceValue?.totalPublicUSD || 0).format(
-                  "$0,0.00"
-                )}
-              </p>
-            </div>
+            <p className="text-xl text-purple-600 font-semibold dark:text-gray-400">
+              {numeral(totalBalanceValue?.totalCryptoUSD || 0).format(
+                "$0,0.00"
+              )}
+            </p>
           </div>
           <div className="flex items-center gap-2">
-            <div className="flex items-center space-x-2 bg-gray-100 dark:bg-gray-800 rounded-md h-7">
+            {/*<div className="flex items-center space-x-2 bg-gray-100 dark:bg-gray-800 rounded-md h-7">
               <button
                 onClick={goToPrevPage}
                 disabled={currentPage === 1}
@@ -208,11 +185,11 @@ export function Balance() {
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
-            </div>
+            </div>*/}
             <div className="group relative">
               <button
                 onClick={handleGetAssetSkipLocal}
-                className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap h-7"
+                className="p-1.5 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
               >
                 {assetsLoading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -227,7 +204,7 @@ export function Balance() {
             <div className="group relative">
               <button
                 onClick={handleFaucet}
-                className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap h-7"
+                className="p-1.5 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
               >
                 {isFaucetLoading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -244,104 +221,148 @@ export function Balance() {
             <div className="group relative">
               <button
                 onClick={openModal}
-                className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap h-7"
+                className="p-1.5 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
               >
                 <PlusCircleIcon className="w-4 h-4" />
               </button>
               <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                Add Token{" "}
+                Add Token
               </span>
             </div>
           </div>
         </div>
-
-        <table className="w-full">
-          <thead>
-            <tr className="border-b border-gray-200 dark:border-gray-700">
-              <th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400">
-                Assets
-              </th>
-              <th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400">
-                Total Balance
-              </th>
-              <th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400 hidden sm:table-cell">
-                Public Balance
-              </th>
-              <th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400 hidden sm:table-cell">
-                Private Balance
-              </th>
-              <th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400 hidden sm:table-cell">
-                Price
-              </th>
-              <th className="text-right py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400">
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {currentAssets.map((asset, index) => (
-              <tr
-                key={index}
-                className="border-b border-gray-200 dark:border-gray-700 last:border-0"
-              >
-                <td className="py-3 px-4">
-                  <div className="flex items-center gap-2">
-                    {asset.logo !== "" && (
-                      <img src={asset.logo} alt="logo" className="w-6 h-6" />
-                    )}
-                    <div className="font-medium text-gray-800 dark:text-gray-200">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
+          <div className="bg-[#F9F5FD] w-full h-10 rounded-lg flex">
+            <div
+              style={{ width: `${getPrivateBalancePercentage()}%` }}
+              className="bg-purple-500 h-full rounded-lg flex items-center justify-end px-4 py-4 gap-2 font-semibold shadow-md"
+            >
+              <p className="text-white">
+                {numeral(totalBalanceValue?.totalPrivateUSD || 0).format(
+                  "$0,0.00"
+                )}
+              </p>
+              <Shield className="w-4 h-4 text-white" />
+            </div>
+            <div className="h-full rounded-lg flex items-center justify-start px-3 py-4 gap-2 font-semibold">
+              <GlobeIcon className="w-4 h-4 text-purple-600" />
+              <p className="text-purple-600">
+                {numeral(totalBalanceValue?.totalPublicUSD || 0).format(
+                  "$0,0.00"
+                )}
+              </p>
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 2xl:grid-cols-4 gap-4 mt-8">
+          {currentAssets.map((asset, index) => (
+            <div
+              key={index}
+              className="bg-white dark:bg-gray-800 rounded-lg p-4 mb-4 shadow-sm border border-gray-200 dark:border-gray-700 w-full"
+            >
+              <div className="flex flex-col gap-4">
+                {/* Asset Header */}
+                <div className="flex items-center gap-2">
+                  {asset.logo !== "" && (
+                    <img src={asset.logo} alt="logo" className="w-8 h-8" />
+                  )}
+                  <div>
+                    <p className="font-medium text-gray-800 dark:text-gray-200">
                       {asset.name}
+                    </p>
+                    <p className="text-xs text-gray-600 dark:text-gray-400">
+                      {numeral(asset.price).format("$0,0.00")}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Balance Section */}
+                <div className="flex flex-col gap-3">
+                  <div className="flex gap-2 justify-between">
+                    <div className="flex flex-col">
+                      <p className="text-sm text-purple-600 font-semibold dark:text-gray-400">
+                        {numeral(asset.balance * asset.price).format("$0,0.00")}
+                      </p>
+                      <p className="text-[10px] text-gray-600 dark:text-gray-400">
+                        {numeral(asset.balance).format("0,0")} {asset.symbol}
+                      </p>
+                    </div>
+
+                    {/* Actions */}
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        onClick={() => {
+                          updateSelectedAction("send");
+                          setSelectedAsset(asset);
+                        }}
+                        className="p-1.5 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+                        title="Send"
+                      >
+                        <Send className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => {
+                          updateSelectedAction("shield");
+                          setSelectedAsset(asset);
+                        }}
+                        className="p-1.5 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+                        title="Shield"
+                      >
+                        <Shield className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => {
+                          updateSelectedAction("unshield");
+                          setSelectedAsset(asset);
+                        }}
+                        className="p-1.5 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+                        title="Unshield"
+                      >
+                        <ShieldOff className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
-                </td>
-                <td className="py-3 px-4">
-                  <div className="text-gray-800 dark:text-gray-200">
-                    ${(asset.balance * asset.price).toFixed(2)}
+
+                  <div className="bg-[#F9F5FD] w-full rounded-lg flex">
+                    <div
+                      style={{
+                        width: `${getAssetPrivateBalancePercentage(asset)}%`,
+                      }}
+                      className="bg-purple-500 h-full rounded-lg flex items-center justify-between px-3 py-2 gap-1 font-semibold shadow-md"
+                    >
+                      <div className="flex flex-col">
+                        <p className="text-white text-sm">
+                          {numeral(asset.privateBalance * asset.price).format(
+                            "$0,0.00"
+                          )}
+                        </p>
+                        <p className="text-[10px] text-white/50">
+                          {numeral(asset.privateBalance).format("0,0")}{" "}
+                          {asset.symbol}
+                        </p>
+                      </div>
+                      <Shield className="w-3 h-3 text-white" />
+                    </div>
+                    <div className="h-full flex-1 rounded-lg flex items-center justify-between px-3 py-2 gap-1 font-semibold">
+                      <GlobeIcon className="w-3 h-3 text-purple-600" />
+                      <div className="flex flex-col">
+                        <p className="text-purple-600 text-sm">
+                          {numeral(asset.publicBalance * asset.price).format(
+                            "$0,0.00"
+                          )}
+                        </p>
+                        <p className="text-[10px] text-purple-600/50">
+                          {numeral(asset.publicBalance).format("0,0")}{" "}
+                          {asset.symbol}
+                        </p>
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-sm text-gray-600 dark:text-gray-200">
-                    {asset.balance} {asset.symbol}
-                  </div>
-                </td>
-                <td className="py-3 px-4 dark:text-gray-200 hidden sm:table-cell">
-                  <div className="text-gray-800 dark:text-gray-200">
-                    ${(asset.publicBalance * asset.price).toFixed(2)}
-                  </div>
-                  <div className="text-sm text-gray-600 dark:text-gray-200">
-                    {asset.publicBalance} {asset.symbol}
-                  </div>
-                </td>
-                <td className="py-3 px-4 dark:text-gray-200 hidden sm:table-cell">
-                  <div className="text-gray-800 dark:text-gray-200">
-                    ${(asset.privateBalance * asset.price).toFixed(2)}
-                  </div>
-                  <div className="text-sm text-gray-600 dark:text-gray-200">
-                    {asset.privateBalance} {asset.symbol}
-                  </div>
-                </td>
-                <td className="py-3 px-4 dark:text-gray-200 hidden sm:table-cell">
-                  <div className="text-gray-800 dark:text-gray-200">
-                    ${asset.price.toFixed(2)}
-                  </div>
-                  <div
-                    className={`text-sm  ${
-                      asset.change >= 0 ? "text-green-500" : "text-red-500"
-                    }`}
-                  >
-                    {asset.change}%
-                  </div>
-                </td>
-                <td className="py-3 px-4 text-right">
-                  <button
-                    onClick={() => setSelectedAsset(asset)}
-                    className="px-3 py-1 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap"
-                  >
-                    Manage
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
         {!assets ||
           (assets.length === 0 && (
             <div className="py-5 mt-4 items-center text-center space-y-4">

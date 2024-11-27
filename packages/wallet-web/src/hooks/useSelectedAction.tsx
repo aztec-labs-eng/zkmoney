@@ -1,16 +1,17 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { Action } from "src/contexts";
 
-export function useSelectedAction(initialAction?: string) {
-  const [selectedAction, setSelectedAction] = useState<string | undefined>(
+export function useSelectedAction(initialAction?: Action) {
+  const [selectedAction, setSelectedAction] = useState<Action | undefined>(
     () => {
       // Initialize from localStorage if available, otherwise use the initialAction
       if (typeof window !== "undefined") {
         const storedAction = localStorage.getItem("selectedAction");
-        return storedAction !== null ? storedAction : initialAction;
+        return storedAction !== null ? (storedAction as Action) : initialAction;
       }
-      return initialAction;
+      return initialAction as Action | undefined;
     }
   );
 
@@ -23,7 +24,7 @@ export function useSelectedAction(initialAction?: string) {
     }
   }, [selectedAction]);
 
-  const updateSelectedAction = (action: string | undefined) => {
+  const updateSelectedAction = (action: Action | undefined) => {
     setSelectedAction(action);
   };
 
