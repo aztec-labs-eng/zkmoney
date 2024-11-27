@@ -14,6 +14,7 @@ import { aztecLogoDark, aztecLogoLight } from "src/assets";
 import { useThemeContext } from "src/contexts/Theme";
 import { useAssetContext } from "src/contexts/useAssetContext";
 import { useConfigContext } from "src/contexts";
+import cn from "classnames";
 
 export function Main() {
   const { selectedAsset, setSelectedAsset } = useAssetContext();
@@ -42,12 +43,12 @@ export function Main() {
           setIsSidebarOpen={setIsSidebarOpen}
         />
         <div
-          className="flex-1 p-4 bg-gray-100 dark:bg-gray-800"
-          style={{
-            background: isDarkMode
-              ? "linear-gradient(135deg, #0c0c0c, #191919)"
-              : "#F9F5FD",
-          }}
+          className={cn(
+            "flex-1 p-4",
+            isDarkMode
+              ? "bg-gradient-to-tr from-[#0c0c0c] to-[#191919]"
+              : "bg-[#F9F5FD]"
+          )}
         >
           <div className="flex flex-col h-full">
             {/* Content */}
@@ -64,9 +65,10 @@ export function Main() {
 
             <div className="flex justify-center items-center mt-10 pb-10">
               <p
-                className={`text-[16px] mr-[6px] opacity-50 cursor-pointer ${
+                className={cn(
+                  "text-[16px] mr-[6px] opacity-50 cursor-pointer",
                   isDarkMode ? "text-white" : "text-black"
-                }`}
+                )}
               >
                 Powered by
               </p>

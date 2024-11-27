@@ -13,6 +13,7 @@ import {
 import { EXPLORER_URL, shortenAddressSm, shortenTxHash } from "src/utils";
 import { Transaction } from "src/backend/services";
 import { useAccountContext } from "src/contexts";
+import cn from "classnames";
 
 const ITEMS_PER_PAGE = 10;
 
@@ -195,13 +196,14 @@ export function Transactions() {
               )}
               <div className="flex flex-col justify-between items-end h-full space-y-2">
                 <div
-                  className={`text-sm ${
-                    tx.status === "success"
-                      ? "text-green-600 dark:text-green-400"
-                      : tx.status === "failed"
-                      ? "text-red-600 dark:text-red-400"
-                      : "text-yellow-600 dark:text-yellow-400"
-                  }`}
+                  className={cn(
+                    "text-sm",
+                    {
+                      success: "text-green-600 dark:text-green-400",
+                      failed: "text-red-600 dark:text-red-400",
+                      pending: "text-yellow-600 dark:text-yellow-400",
+                    }[tx.status] || "text-yellow-600 dark:text-yellow-400"
+                  )}
                 >
                   {capitalize(tx.status)}
                 </div>

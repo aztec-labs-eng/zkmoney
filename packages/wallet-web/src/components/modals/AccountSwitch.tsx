@@ -5,6 +5,7 @@ import { CompleteAddress } from "@aztec/circuits.js";
 import { shortenAddress } from "src/utils";
 import { X } from "lucide-react";
 import { useAccountContext, useAssetContext } from "src/contexts";
+import cn from "classnames";
 
 type AccountSwitchProps = {
   opened: boolean;
@@ -74,11 +75,12 @@ export function AccountSwitch({ opened, onClose }: AccountSwitchProps) {
             {accounts.map((accounts, index) => (
               <label
                 key={accounts.address}
-                className={`flex cursor-pointer items-center space-x-3 rounded-md border-2 border-transparent p-3 ${
+                className={cn(
+                  "flex cursor-pointer items-center space-x-3 rounded-md border-2 border-transparent p-3",
                   index === selectedIndex
                     ? "border-purple-300 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/50"
                     : "hover:bg-gray-50 dark:hover:bg-gray-700/50"
-                }`}
+                )}
               >
                 <input
                   type="radio"

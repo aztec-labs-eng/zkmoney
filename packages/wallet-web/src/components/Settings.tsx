@@ -5,6 +5,7 @@ import { Shield, Bell, Network, Cog } from "lucide-react";
 import { Services } from "./settings/Services";
 import { Security } from "./settings/Security";
 import { General } from "./settings/General";
+import cn from "classnames";
 
 export function Settings() {
   const [selectedMethod, setSelectedMethod] = useState("general");
@@ -48,15 +49,12 @@ export function Settings() {
               <button
                 key={tab.id}
                 onClick={() => setSelectedMethod(tab.id)}
-                className={`
-                  flex items-center justify-center py-2 text-md font-medium
-                  transition-colors relative flex-1
-                  ${
-                    selectedMethod === tab.id
-                      ? "text-purple-600 dark:text-blue-400"
-                      : "text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/50"
-                  }
-                `}
+                className={cn(
+                  "flex items-center justify-center py-2 text-md font-medium transition-colors relative flex-1",
+                  selectedMethod === tab.id
+                    ? "text-purple-600 dark:text-blue-400"
+                    : "text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/50"
+                )}
               >
                 <tab.icon className="w-4 h-4 mr-2" />
                 <span>{tab.label}</span>
@@ -71,9 +69,10 @@ export function Settings() {
           {tabs.map((tab) => (
             <div
               key={tab.id}
-              className={`${
+              className={cn(
+                "text-gray-600 dark:text-gray-300",
                 selectedMethod === tab.id ? "block" : "hidden"
-              } text-gray-600 dark:text-gray-300`}
+              )}
             >
               {tab.content}
             </div>

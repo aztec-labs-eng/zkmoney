@@ -3,6 +3,8 @@
 import { ArrowLeft, Search } from "lucide-react";
 import { useCallback, useState } from "react";
 import { shieldSwapLogo, mach34Logo } from "../assets";
+import cn from "classnames";
+
 const categories = [
   "All categories",
   "Community",
@@ -111,11 +113,12 @@ export function DappExplorer() {
                   <button
                     key={category}
                     onClick={() => setSelectedCategory(category)}
-                    className={`w-full text-left px-4 py-2 rounded-md transition-colors ${
+                    className={cn(
+                      "w-full text-left px-4 py-2 rounded-md transition-colors",
                       selectedCategory === category
                         ? "bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white font-medium"
                         : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
-                    }`}
+                    )}
                   >
                     {category}
                   </button>

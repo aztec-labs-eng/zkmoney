@@ -19,6 +19,7 @@ import { ArrowLeft } from "lucide-react";
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets";
 import { useThemeContext } from "src/contexts/Theme";
 import { useConfigContext } from "src/contexts";
+import cn from "classnames";
 
 export function SideMenuBar({
   isSidebarOpen,
@@ -91,9 +92,10 @@ export function SideMenuBar({
         />
       )}
       <aside
-        className={`${
+        className={cn(
+          "fixed md:static inset-y-0 left-0 z-30 w-64 bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700 transition-transform duration-300",
           isSidebarOpen ? "translate-x-0" : "-translate-x-full"
-        } fixed md:static inset-y-0 left-0 z-30 w-64 bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700 transition-transform duration-300`}
+        )}
       >
         <div className="flex flex-col h-full">
           {/* Sidebar Header */}
@@ -124,9 +126,10 @@ export function SideMenuBar({
             </button>
             <button
               onClick={toggleManageToken}
-              className={`flex items-center justify-between w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 ${
+              className={cn(
+                "flex items-center justify-between w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700",
                 isManageTokenOpen ? "bg-gray-200 dark:bg-gray-600" : ""
-              }`}
+              )}
             >
               <span className="flex items-center">
                 <Coins className="w-5 h-5 mr-3" />

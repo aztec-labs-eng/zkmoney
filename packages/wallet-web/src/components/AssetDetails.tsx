@@ -14,6 +14,7 @@ import { FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js";
 import { tabsInAssetDetails as tabs } from "src/utils/constants";
 import { useAccountContext } from "src/contexts/useAccountContext";
 import { useAssetContext } from "src/contexts/useAssetContext";
+import cn from "classnames";
 
 export function AssetDetails({
   selectedMethod,
@@ -158,14 +159,12 @@ export function AssetDetails({
               <div className="flex p-1 space-x-1 bg-gray-100 dark:bg-gray-700 rounded-lg">
                 <button
                   onClick={() => setSendType("public")}
-                  className={`
-            flex-1 px-3 py-1 text-sm font-medium rounded-md transition-colors
-            ${
-              sendType === "public"
-                ? "bg-white dark:bg-gray-600 text-gray-900 dark:text-white shadow-sm"
-                : "text-gray-500 dark:text-gray-300 hover:text-gray-700 dark:hover:text-gray-100"
-            }
-          `}
+                  className={cn(
+                    "flex-1 px-3 py-1 text-sm font-medium rounded-md transition-colors",
+                    sendType === "public"
+                      ? "bg-white dark:bg-gray-600 text-gray-900 dark:text-white shadow-sm"
+                      : "text-gray-500 dark:text-gray-300 hover:text-gray-700 dark:hover:text-gray-100"
+                  )}
                 >
                   Public
                 </button>
@@ -377,11 +376,12 @@ export function AssetDetails({
             ${selectedAsset.price.toFixed(2)}
           </div>
           <div
-            className={`text-md ${
+            className={cn(
+              "text-md flex items-center",
               selectedAsset.change >= 0
                 ? "text-green-500 dark:text-green-400"
                 : "text-red-500 dark:text-red-400"
-            } flex items-center`}
+            )}
           >
             {selectedAsset.change >= 0 ? (
               <ArrowUpIcon className="w-4 h-4 mr-1" />
@@ -398,15 +398,12 @@ export function AssetDetails({
               <button
                 key={tab.id}
                 onClick={() => setSelectedMethod(tab.id)}
-                className={`
-              flex items-center justify-center py-2 text-md font-medium
-              transition-colors relative flex-1
-              ${
-                selectedMethod === tab.id
-                  ? "text-purple-600 dark:text-blue-400"
-                  : "text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/50"
-              }
-            `}
+                className={cn(
+                  "flex items-center justify-center py-2 text-md font-medium transition-colors relative flex-1",
+                  selectedMethod === tab.id
+                    ? "text-purple-600 dark:text-blue-400"
+                    : "text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/50"
+                )}
               >
                 <tab.icon className="w-4 h-4 mr-2" />
                 <span>{tab.label}</span>

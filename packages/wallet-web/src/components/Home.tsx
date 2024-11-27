@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Account } from "./Account";
 import { Balance } from "./Balances";
 import { Transactions } from "./Transactions";
+import cn from "classnames";
 
 export function Home() {
   const [activeTab, setActiveTab] = useState("balance");
@@ -14,21 +15,23 @@ export function Home() {
         <div className="flex border-b border-gray-200 dark:border-gray-700">
           <button
             onClick={() => setActiveTab("balance")}
-            className={`px-4 py-2 text-lg font-medium ${
+            className={cn(
+              "px-4 py-2 text-lg font-medium",
               activeTab === "balance"
                 ? "text-purple-600 dark:text-blue-400 border-b-2 border-purple-600 dark:border-blue-400"
                 : "text-gray-600 dark:text-gray-300 hover:text-gray-800 dark:hover:text-gray-100"
-            }`}
+            )}
           >
             Balance
           </button>
           <button
             onClick={() => setActiveTab("transactions")}
-            className={`px-4 py-2 text-lg font-medium ${
+            className={cn(
+              "px-4 py-2 text-lg font-medium",
               activeTab === "transactions"
                 ? "text-purple-600 dark:text-blue-400 border-b-2 border-purple-600 dark:border-blue-400"
                 : "text-gray-600 dark:text-gray-300 hover:text-gray-800 dark:hover:text-gray-100"
-            }`}
+            )}
           >
             Transactions
           </button>

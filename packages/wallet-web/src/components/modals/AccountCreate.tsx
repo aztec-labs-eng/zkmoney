@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { Loader2, Eye, EyeOff, PartyPopper } from "lucide-react";
 import { ENC_KEY_TYPE, SIGN_KEY_TYPE } from "src/backend";
 import { useAccountContext } from "src/contexts";
+import cn from "classnames";
 
 const SIGN_KEY_TYPES = [{ id: SIGN_KEY_TYPE.WEB_AUTHN, name: "Touch ID" }];
 const ENC_KEY_TYPES = [ENC_KEY_TYPE.WEB3AUTH, ENC_KEY_TYPE.MANUAL];
@@ -238,17 +239,19 @@ export function AccountCreate({
                 {[1, 2, 3, 4, 5].map((i) => (
                   <div key={i} className="flex items-center">
                     <div
-                      className={`h-8 w-8 rounded-full ${
+                      className={cn(
+                        "h-8 w-8 rounded-full",
                         step >= i ? "bg-blue-500" : "bg-gray-700"
-                      } flex items-center justify-center`}
+                      )}
                     >
                       {i}
                     </div>
                     {i < 5 && (
                       <div
-                        className={`w-8 h-0.5 ${
+                        className={cn(
+                          "w-8 h-0.5",
                           step > i ? "bg-blue-500" : "bg-gray-700"
-                        }`}
+                        )}
                       />
                     )}
                   </div>
@@ -262,11 +265,12 @@ export function AccountCreate({
                 {SIGN_KEY_TYPES.map((accountType, index) => (
                   <label
                     key={index}
-                    className={`flex cursor-pointer items-center space-x-3 rounded-lg border p-3 transition-colors duration-200 ${
+                    className={cn(
+                      "flex cursor-pointer items-center space-x-3 rounded-lg border p-3 transition-colors duration-200",
                       selectedSigningKeyType === accountType.id
                         ? "border-blue-500 bg-blue-500/10"
                         : "border-gray-700 hover:bg-gray-800"
-                    }`}
+                    )}
                   >
                     <input
                       type="radio"
@@ -286,11 +290,12 @@ export function AccountCreate({
                 {ENC_KEY_TYPES.map((type) => (
                   <label
                     key={type}
-                    className={`flex cursor-pointer items-center space-x-3 rounded-lg border p-3 transition-colors duration-200 ${
+                    className={cn(
+                      "flex cursor-pointer items-center space-x-3 rounded-lg border p-3 transition-colors duration-200",
                       encKeyType === type
                         ? "border-blue-500 bg-blue-500/10"
                         : "border-gray-700 hover:bg-gray-800"
-                    }`}
+                    )}
                   >
                     <input
                       type="radio"
@@ -506,11 +511,13 @@ export function AccountCreate({
                 disabled={
                   isLoading || (step === 1 && selectedSigningKeyType === null)
                 }
-                className={`w-full px-4 py-2 rounded-md text-white font-semibold ${
+                className={cn(
+                  "w-full px-4 py-2 rounded-md text-white font-semibold",
                   isLoading || (step === 1 && selectedSigningKeyType === null)
                     ? "bg-blue-600/50 cursor-not-allowed"
-                    : "bg-blue-600 hover:bg-blue-700"
-                } focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-gray-900`}
+                    : "bg-blue-600 hover:bg-blue-700",
+                  "focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-gray-900"
+                )}
               >
                 {isLoading ? (
                   <div className="flex items-center justify-center">
