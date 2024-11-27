@@ -244,16 +244,15 @@ export function AssetDetails({
               <XIcon className="w-6 h-6" />
             </button>
           </div>
-          <p className="mt-2 mb-4 p-2 text-gray-500 dark:text-gray-400">
+          <p className="mt-2 mb-4 text-gray-500 dark:text-gray-400">
             This is the address of your Obsidion Account. Deposit funds by
             copying the address below.
           </p>
           <div className="space-y-6">
-            <div className="flex items-center justify-between p-2 bg-gray-100 dark:bg-gray-700 rounded-md">
-              <span className="text-sm text-gray-600 dark:text-gray-300">
-                {kernelAccount &&
-                  shortenAddress(kernelAccount.getAddress().toString())}
-              </span>
+            <div className="flex items-center justify-between p-3 bg-gray-100 dark:bg-gray-700 rounded-md">
+              <p className="text-sm text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-all">
+                {kernelAccount && kernelAccount.getAddress().toString()}
+              </p>
               <button
                 onClick={copyAddress}
                 className="ml-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"

@@ -42,8 +42,8 @@ export function AccountSwitch({ opened, onClose }: AccountSwitchProps) {
 
   const handleConfirm = async () => {
     if (selectedIndex !== null && selectedIndex !== currentIndex) {
-      await switchAccount(selectedIndex);
-      await loadAssets();
+      switchAccount(selectedIndex);
+      loadAssets();
       onClose();
     }
   };

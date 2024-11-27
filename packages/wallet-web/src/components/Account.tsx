@@ -124,9 +124,9 @@ export function Account() {
               </h2>
               <div className="flex items-center space-x-2">
                 <h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
-                  {account.name} :{""}
+                  {account.name}
                 </h2>
-                <div className="flex items-center">
+                {/*<div className="flex items-center">
                   <h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
                     {shortenAddressSm(account.address)}
                   </h2>
@@ -141,23 +141,23 @@ export function Account() {
                       <CopyIcon className="w-6 h-6 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" />
                     )}
                   </button>
-                </div>
+                </div>*/}
               </div>
               <div className="mt-3">
                 <div className="flex items-start space-x-4">
-                  <div className="space-y-2 items-start">
+                  <div className="space-y-1 items-start">
                     <h2 className="text-xs font-medium text-gray-500 dark:text-gray-400">
-                      SecretKey Type
+                      Account Type
                     </h2>
-                    <p className="text-sm text-gray-900 dark:text-white mt-1">
+                    <p className="text-sm text-gray-900 dark:text-white mt-1 font-semibold">
                       {account.secretKeyType}
                     </p>
                   </div>
-                  <div className="space-y-2 items-start">
+                  <div className="space-y-1 items-start">
                     <h2 className="text-xs font-medium text-gray-500 dark:text-gray-400">
-                      SigningKey Type
+                      Auth Type
                     </h2>
-                    <p className="text-sm text-gray-900 dark:text-white mt-1">
+                    <p className="text-sm text-gray-900 dark:text-white mt-1 font-semibold">
                       {account.signingType}
                     </p>
                   </div>

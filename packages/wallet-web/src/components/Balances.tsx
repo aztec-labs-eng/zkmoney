@@ -8,9 +8,14 @@ import {
   RefreshCcw,
   ChevronLeft,
   ChevronRight,
+  LockIcon,
+  GlobeIcon,
+  ShieldClose,
+  Shield,
 } from "lucide-react";
 import { AddTokenModal } from "./modals/AddToken";
 import { useAssetContext } from "src/contexts/useAssetContext";
+import numeral from "numeral";
 
 export type TotalBalanceValues = {
   totalCryptoUSD: number;
@@ -124,11 +129,28 @@ export function Balance() {
     }
   };
 
+  const getPrivateBalancePercentage = () => {
+    return (
+      ((totalBalanceValue?.totalPrivateUSD || 0) /
+        ((totalBalanceValue?.totalPrivateUSD || 0) +
+          (totalBalanceValue?.totalPublicUSD || 0))) *
+      100
+    ).toFixed(2);
+  };
+
   return (
     <>
       <div>
+        <div className="flex items-center gap-2 mb-2">
+          <p className="text-sm font-semibold text-gray-600 dark:text-gray-400">
+            Total
+          </p>
+          <p className="text-xl text-purple-600 font-semibold dark:text-gray-400">
+            {numeral(totalBalanceValue?.totalCryptoUSD || 0).format("$0,0.00")}
+          </p>
+        </div>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
-          <div>
+          {/*<div>
             <h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
               Balance{" "}
               {totalBalanceValue
@@ -145,8 +167,29 @@ export function Balance() {
                 ? totalBalanceValue.totalPrivateUSD.toFixed(2)
                 : "0"}
             </p>
+          </div>*/}
+          <div className="bg-[#F9F5FD] w-full h-10 rounded-lg flex">
+            <div
+              style={{ width: `${getPrivateBalancePercentage()}%` }}
+              className="bg-purple-600 h-full rounded-lg flex items-center justify-end px-4 py-4 gap-2 font-semibold"
+            >
+              <p className="text-white">
+                {numeral(totalBalanceValue?.totalPrivateUSD || 0).format(
+                  "$0,0.00"
+                )}
+              </p>
+              <Shield className="w-4 h-4 text-white" />
+            </div>
+            <div className="h-full rounded-lg flex items-center justify-start px-3 py-4 gap-2 font-semibold">
+              <GlobeIcon className="w-4 h-4 text-purple-600" />
+              <p className="text-purple-600">
+                {numeral(totalBalanceValue?.totalPublicUSD || 0).format(
+                  "$0,0.00"
+                )}
+              </p>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             <div className="flex items-center space-x-2 bg-gray-100 dark:bg-gray-800 rounded-md h-7">
               <button
                 onClick={goToPrevPage}
@@ -155,9 +198,9 @@ export function Balance() {
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <span className="text-xs text-gray-700 dark:text-gray-300">
+              <p className="text-xs text-gray-700 dark:text-gray-300 whitespace-nowrap">
                 Page {currentPage} of {totalPages || 1}
-              </span>
+              </p>
               <button
                 onClick={goToNextPage}
                 disabled={currentPage === totalPages || totalPages === 0}
@@ -193,7 +236,9 @@ export function Balance() {
                 )}
               </button>
               <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                {isFaucetLoading ? "Getting Faucet" : "Get Faucet"}
+                {isFaucetLoading
+                  ? "Getting Faucet Tokens"
+                  : "Claim Faucet Tokens"}
               </span>
             </div>
             <div className="group relative">
