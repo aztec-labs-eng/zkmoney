@@ -240,7 +240,7 @@ export function AccountCreate({
                   <div key={i} className="flex items-center">
                     <div
                       className={cn(
-                        "h-8 w-8 rounded-full",
+                        "h-8 w-8 rounded-full flex items-center justify-center",
                         step >= i ? "bg-blue-500" : "bg-gray-700"
                       )}
                     >
