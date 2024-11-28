@@ -1,11 +1,20 @@
+import { secp256r1 } from "@noble/curves/p256";
 import {
 	createWebAuthnCredential,
 	type P256Credential,
 } from "viem/account-abstraction";
-import { hexToBytes } from "viem";
+import {
+	bytesToHex,
+	concatBytes,
+	hexToBytes,
+	sha256,
+	stringToBytes,
+} from "viem";
+import { intersection, range } from "lodash-es";
 import { WebauthnModuleContract } from "src/backend/contracts/WebauthnModule";
 import { AccountStorage, SIGN_KEY_TYPE } from "./AccountStorage";
 import { WebauthnAuthenticator } from "src/backend/kernel/authenticators/WebAuthnAuthenticator";
+import { serializePublicKey, sign, type SignReturnType } from "webauthn-p256";
 
 export class WebAuthnService {
 	private webauthnAuthenticatorContract: WebauthnModuleContract;
@@ -41,11 +50,22 @@ export class WebAuthnService {
 		);
 	}
 
-	public async createWebAuthnAuthenticator(): Promise<
-		WebauthnAuthenticator | undefined
-	> {
+	public async createWebAuthnAuthenticator(
+		recovery?: boolean
+	): Promise<WebauthnAuthenticator | undefined> {
 		const accountsLen = this.accountStorage.getTotalAccountLen();
 		console.log("accountsLen: ", accountsLen);
+
+		if (recovery) {
+			const credential = await this.recoverCredential();
+			console.log("recovered credential: ", credential);
+			return new WebauthnAuthenticator(
+				this.webauthnAuthenticatorContract.address,
+				"username",
+				credential.id,
+				Buffer.from(hexToBytes(credential.publicKey))
+			);
+		}
 
 		let webauthnCredential;
 		if (accountsLen === 0) {
@@ -91,7 +111,15 @@ export class WebAuthnService {
 
 		const credential: P256Credential = await createWebAuthnCredential({
 			name: username,
+			authenticatorSelection: {
+				authenticatorAttachment: "platform",
+				userVerification: "required",
+				requireResidentKey: true,
+			},
 		});
+
+		console.log("webauthn pubkey: ", credential.publicKey);
+		console.log("webauthn id: ", credential.id);
 
 		return {
 			userId: username,
@@ -108,6 +136,61 @@ export class WebAuthnService {
 		const day = date.getDate().toString().padStart(2, "0");
 
 		return `${year}/${month}/${day}`;
+	}
+
+	async recoverCredential() {
+		const firstPair = await this.guessPublicKeys();
+		const credentialId = firstPair.signature.raw.id;
+		const secondPair = await this.guessPublicKeys(credentialId);
+		const inter = intersection(firstPair.publicKeys, secondPair.publicKeys);
+
+		if (inter.length !== 1) {
+			throw new Error("Failed to recover public key: length ${inter.length}");
+		}
+
+		const publicKey = inter[0];
+		return {
+			publicKey,
+			id: credentialId,
+		};
+	}
+
+	async guessPublicKeys(credentialId?: string) {
+		const random = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+		console.log("random: ", random);
+		const signature: SignReturnType = await sign({
+			hash: random,
+			credentialId,
+			// credentialId: "cVKLX_3ygOifcSCUY_WeW4kqpiI",
+		});
+		console.log("signature: ", signature);
+		return {
+			signature,
+			publicKeys: await this.recoverSecp256r1PublicKeys(signature),
+		};
+	}
+
+	async recoverSecp256r1PublicKeys(
+		signature: Pick<SignReturnType, "signature" | "webauthn">
+	) {
+		const clientDataJSONHash = hexToBytes(
+			sha256(stringToBytes(signature.webauthn.clientDataJSON))
+		);
+		const messageHash = hexToBytes(
+			sha256(
+				concatBytes([
+					hexToBytes(signature.webauthn.authenticatorData),
+					clientDataJSONHash,
+				])
+			)
+		);
+		const sig = secp256r1.Signature.fromCompact(
+			hexToBytes(signature.signature)
+		);
+		return range(2).map((i) => {
+			const publicKey = sig.addRecoveryBit(i).recoverPublicKey(messageHash);
+			return serializePublicKey(publicKey);
+		});
 	}
 }
 

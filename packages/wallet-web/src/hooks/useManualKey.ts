@@ -99,13 +99,16 @@ export const useManualKey = (
 		}
 	};
 
-	const storeMnemonic = async () => {
+	const storeMnemonic = async (_mnemonic?: string) => {
 		if (!keyStorage) return;
 		if (!password) return;
-		if (!mnemonic) return;
 		if (!isEncKeyTypeManual) return;
 
-		await keyStorage.encryptMnemonicAndStore(password, mnemonic);
+		if (!_mnemonic) {
+			_mnemonic = mnemonic;
+		}
+
+		await keyStorage.encryptMnemonicAndStore(password, _mnemonic);
 	};
 
 	const checkMnemonicExistsForPassword = async () => {
@@ -120,7 +123,10 @@ export const useManualKey = (
 	};
 
 	const checIskEncryptedMnemonicStored = async () => {
+		console.log("checIskEncryptedMnemonicStored...");
+		console.log("keyStorage: ", keyStorage);
 		if (!keyStorage) return false;
+		console.log("keyStorage is not null");
 		return await keyStorage.isEncryptedDataStored();
 	};
 

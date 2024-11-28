@@ -39,6 +39,8 @@ export function Account() {
 	const [accountCreateModalOpen, setAccountCreateModalOpen] =
 		useState<boolean>(false);
 	const [passwordModalOpen, setPasswordModalOpen] = useState<boolean>(false);
+	const [accountRecoverModalOpen, setAccountRecoverModalOpen] =
+		useState<boolean>(false);
 
 	// this is ugly...
 	useEffect(() => {
@@ -71,7 +73,7 @@ export function Account() {
 			if (!currentAccount) return;
 			const signingType =
 				currentAccount.signKeyConfig.type == SIGN_KEY_TYPE.WEB_AUTHN
-					? "Touch ID"
+					? "Passkey"
 					: "MultiSig";
 
 			const secretKeyType =
@@ -111,6 +113,11 @@ export function Account() {
 	const handleAccountRemove = async () => {
 		// await removeAccount();
 		// await loadAssets();
+	};
+
+	const handleSwitchToRecover = () => {
+		setAccountCreateModalOpen(false);
+		setAccountRecoverModalOpen(true);
 	};
 
 	return (

@@ -39,10 +39,13 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
 	}, [accountStorage, webAuthnService, pxe]);
 
 	const createWebAuthn = async () => {
+		console.log("createWebAuthn...");
 		if (!pxe) {
 			console.error("pxe not found");
 			return;
 		}
+
+		console.log("1");
 
 		let _webAuthnService;
 		if (!webAuthnService) {
@@ -57,15 +60,62 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
 			_webAuthnService = webAuthnService;
 		}
 
+		console.log("2");
+
 		console.log("createAccountContract...");
 		const webAuthnAuthenticator =
 			await _webAuthnService.createWebAuthnAuthenticator();
 
+		console.log("3");
 		console.log(
 			"webAuthnAuthenticator in createAccount: ",
 			webAuthnAuthenticator?.getAddress().toString()
 		);
 
+		if (!webAuthnAuthenticator) {
+			console.error("Failed to create WebAuthn authenticator");
+			return;
+		}
+
+		console.log("4");
+
+		setWebAuthnAuthenticator(webAuthnAuthenticator);
+	};
+
+	// TODO: fetch cred id from encrypted server
+	// 1. hashed address is key
+	// 2. fetch cred id at index 0
+	// 3. decrypt it with secret key
+	// 4. recover webauthn credential with the cred id.
+	// *only works if the credential was created through cloud-based kye storage, e.g. icloud keychain.
+	const recoverWebAuthn = async () => {
+		console.log("recoverWebAuthn...");
+		if (!pxe) {
+			console.error("pxe not found");
+			return;
+		}
+
+		console.log("1");
+
+		let _webAuthnService;
+		if (!webAuthnService) {
+			const webAuthnModule = await getWebAuthnModule(pxe, false);
+			if (!webAuthnModule) {
+				console.error("webAuthnModule not found");
+				return;
+			}
+			_webAuthnService = new WebAuthnService(webAuthnModule, accountStorage);
+			setWebAuthnService(_webAuthnService);
+		} else {
+			_webAuthnService = webAuthnService;
+		}
+
+		const webAuthnAuthenticator =
+			await _webAuthnService.createWebAuthnAuthenticator(true);
+		console.log(
+			"webAuthnAuthenticator in recoverWebAuthn: ",
+			webAuthnAuthenticator?.getAddress().toString()
+		);
 		if (!webAuthnAuthenticator) {
 			console.error("Failed to create WebAuthn authenticator");
 			return;
@@ -83,6 +133,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
 		webAuthnService,
 		webAuthnAuthenticator,
 		createWebAuthn,
+		recoverWebAuthn,
 		getWebAuthnAuthenticator,
 	};
 };

@@ -147,6 +147,7 @@ export class KeyStorage {
 	// create method that checks encrypted data is already stored or not
 	public async isEncryptedDataStored(): Promise<boolean | undefined> {
 		const storedData = localStorage.getItem(KeyStorage.STORAGE_KEY);
+		console.log("storedData: ", storedData);
 		return storedData !== null;
 	}
 

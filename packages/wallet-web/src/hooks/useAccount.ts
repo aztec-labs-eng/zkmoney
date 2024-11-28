@@ -8,6 +8,7 @@ import {
 	TransactionService,
 	KernelAccountWalletWithKey,
 	getKernelAccountWalletWithKey,
+	deriveMasterSecretKeyFromMnemonic,
 } from "src/backend";
 import { deployTestAccounts } from "src/utils";
 import { useConfigContext } from "src/contexts";
@@ -26,6 +27,10 @@ export const useAccount = () => {
 	const [masterSecretKey, setMasterSecretKey] = useState<Fr | undefined>(
 		undefined
 	);
+	const [pendingMasterSecretKey, setPendingMasterSecretKey] = useState<
+		Fr | undefined
+	>(undefined);
+
 	const [kernelAccount, setKernelAccount] = useState<
 		KernelAccountWalletWithKey | undefined
 	>();
@@ -38,8 +43,12 @@ export const useAccount = () => {
 
 	// hooks
 	const { pxe } = useConfigContext();
-	const { webAuthnService, webAuthnAuthenticator, createWebAuthn } =
-		useWebAuthn(accountStorage);
+	const {
+		webAuthnService,
+		webAuthnAuthenticator,
+		createWebAuthn,
+		recoverWebAuthn,
+	} = useWebAuthn(accountStorage);
 	const { isWeb3AuthReady, getWeb3AuthSecretKey } = useWeb3AuthHook(
 		kernelAccount ? true : false,
 		encKeyType,
@@ -222,23 +231,23 @@ export const useAccount = () => {
 	const createSecretKey = async (isManualSecretKey: boolean) => {
 		const latestIndex = accountStorage.getTotalAccountLen();
 		console.log("latestIndex in createSecretKey: ", latestIndex);
-		let masterSecretKey;
+		let pendingMasterSecretKey;
 		console.log("isManualSecretKey: ", isManualSecretKey);
 
 		if (isManualSecretKey) {
 			console.log("1");
-			masterSecretKey = await createManualSecretKey(latestIndex);
+			pendingMasterSecretKey = await createManualSecretKey(latestIndex);
 		} else {
 			console.log("2");
-			masterSecretKey = await getWeb3AuthSecretKey(latestIndex);
+			pendingMasterSecretKey = await getWeb3AuthSecretKey(latestIndex);
 		}
 
 		console.log(
-			"masterSecretKey in createSecretKey: ",
-			masterSecretKey?.toString()
+			"pendingMasterSecretKey in createSecretKey: ",
+			pendingMasterSecretKey?.toString()
 		);
 
-		setMasterSecretKey(masterSecretKey);
+		setPendingMasterSecretKey(pendingMasterSecretKey);
 	};
 
 	// TODO: should allow for using dif	f web3auth cred for new accs
@@ -252,8 +261,8 @@ export const useAccount = () => {
 			return;
 		}
 
-		if (!masterSecretKey) {
-			console.error("masterSecretKey not found");
+		if (!pendingMasterSecretKey) {
+			console.error("pendingMasterSecretKey not found");
 			return;
 		}
 
@@ -266,7 +275,7 @@ export const useAccount = () => {
 		try {
 			const kernelAccount = await deployAndGetKernelAccountWallet(
 				pxe,
-				masterSecretKey,
+				pendingMasterSecretKey,
 				webAuthnAuthenticator,
 				0 // TODO: use secret key as salt?
 			);
@@ -276,6 +285,8 @@ export const useAccount = () => {
 				"kernelAccount in createAccount: ",
 				kernelAccount?.getAddress().toString()
 			);
+
+			console.log("encKeyType in createAccount: ", encKeyType);
 
 			if (kernelAccount) {
 				accountStorage.addAccount({
@@ -298,9 +309,102 @@ export const useAccount = () => {
 					transactions: [],
 				});
 
+				setMasterSecretKey(pendingMasterSecretKey);
 				setKernelAccount(kernelAccount);
 				accountStorage.setCurrentIndex(latestIndex);
 				storeMnemonic();
+			}
+		} catch (error) {
+			console.error("Failed to create account: ", error);
+		}
+	};
+
+	// TODO: should allow for using dif	f web3auth cred for new accs
+	const importAccount = async (name: string, confirmationWords?: string[]) => {
+		console.log("importAccount...");
+		const latestIndex = accountStorage.getTotalAccountLen();
+		console.log("latestIndex in importAccount: ", latestIndex);
+
+		if (!pxe) {
+			console.error("pxe not found");
+			return;
+		}
+
+		let secretMasterKey;
+		if (encKeyType === ENC_KEY_TYPE.MANUAL) {
+			console.log("confirmationWords in importAccount: ", confirmationWords);
+			if (confirmationWords && confirmationWords.length === 12) {
+				secretMasterKey = deriveMasterSecretKeyFromMnemonic(
+					confirmationWords.join(" "),
+					0
+				);
+				console.log(
+					"secretMasterKey in importAccount: ",
+					secretMasterKey?.toString()
+				);
+			} else {
+				console.error("confirmationWords not found");
+				return;
+			}
+		} else {
+			if (!pendingMasterSecretKey) {
+				console.error("pendingMasterSecretKey not found");
+				return;
+			}
+
+			secretMasterKey = pendingMasterSecretKey;
+		}
+
+		if (!webAuthnAuthenticator) {
+			console.error("Failed to create WebAuthn authenticator");
+			return;
+		}
+
+		// TODO: try catch?
+		try {
+			const kernelAccount = await getKernelAccountWalletWithKey(
+				pxe,
+				secretMasterKey,
+				webAuthnAuthenticator,
+				0 // TODO: use secret key as salt?
+			);
+
+			console.log("7");
+			console.log(
+				"kernelAccount in importAccount: ",
+				kernelAccount?.getAddress().toString()
+			);
+
+			console.log("encKeyType in importAccount: ", encKeyType);
+
+			if (kernelAccount) {
+				accountStorage.addAccount({
+					name,
+					address: kernelAccount.getCompleteAddress().toString(),
+					encKeyConfig: {
+						type: encKeyType,
+					},
+					signKeyConfig: {
+						type: SIGN_KEY_TYPE.WEB_AUTHN,
+						webauthnData: {
+							userId: webAuthnAuthenticator.getUserId(),
+							credentialId: webAuthnAuthenticator.getCredentialId(),
+							pubkey: webAuthnAuthenticator.getPubkey().toString("hex"),
+						},
+						ecdsaKey: "",
+						schnorrKey: "",
+					},
+					tokens: [],
+					transactions: [],
+				});
+
+				setMasterSecretKey(secretMasterKey);
+				setKernelAccount(kernelAccount);
+				accountStorage.setCurrentIndex(latestIndex);
+
+				if (confirmationWords && encKeyType === ENC_KEY_TYPE.MANUAL) {
+					storeMnemonic(confirmationWords.join(""));
+				}
 			}
 		} catch (error) {
 			console.error("Failed to create account: ", error);
@@ -389,6 +493,7 @@ export const useAccount = () => {
 		accountStorage,
 		transactionService,
 		createAccount,
+		importAccount,
 		removeAccount,
 		switchAccount,
 		recoverSecretKey,
@@ -405,5 +510,6 @@ export const useAccount = () => {
 
 		// useWebAuthn
 		createWebAuthn,
+		recoverWebAuthn,
 	};
 };

@@ -1,5 +1,10 @@
 import { Fr } from "@aztec/circuits.js";
-import { mnemonicToSeedSync, entropyToMnemonic } from "bip39";
+import {
+	mnemonicToSeedSync,
+	entropyToMnemonic,
+	wordlists,
+	validateMnemonic,
+} from "bip39";
 import { BIP32Factory } from "bip32";
 import * as tinySecp256k1 from "tiny-secp256k1";
 // TODO: figure out what coin type to use.
@@ -11,6 +16,14 @@ export function deriveMasterSecretKeyFromEntropy(
 ): Fr {
 	const mnemonic = deriveMnemonic(entropy);
 	return deriveMasterSecretKeyFromMnemonic(mnemonic, index);
+}
+
+export async function createSecretKeyFromMnemonic(
+	mnemonic: string,
+	index: number
+): Promise<Fr | undefined> {
+	const secretKey = deriveMasterSecretKeyFromMnemonic(mnemonic, index);
+	return secretKey;
 }
 
 export function deriveMasterSecretKeyFromMnemonic(
@@ -75,10 +88,45 @@ export async function createMnemonic(): Promise<string> {
 	return deriveMnemonic(rand.toString());
 }
 
-export async function createSecretKeyFromMnemonic(
-	mnemonic: string,
-	index: number
-): Promise<Fr | undefined> {
-	const secretKey = deriveMasterSecretKeyFromMnemonic(mnemonic, index);
-	return secretKey;
+// export function validateSeedPhrase(seedPhrase: string): {
+// 	isValid: boolean;
+// 	error?: string;
+// } {
+export function validateSeedPhrase(seedPhrase: string[]): boolean {
+	// Trim and normalize the input
+	const trimmedSeed = seedPhrase.join(" ").trim().toLowerCase();
+
+	// Split the seed phrase into words
+	const words = trimmedSeed.split(/\s+/);
+	console.log("words: ", words);
+	console.log("words.length: ", words.length);
+
+	// Check if the seed phrase has exactly 12 words
+	if (words.length !== 12) {
+		// return {
+		// 	isValid: false,
+		// 	error: "Seed phrase must contain exactly 12 words.",
+		// };
+		console.log("Seed phrase must contain exactly 12 words.");
+		return false;
+	}
+
+	// Check if all words are in the BIP-39 word list
+	const wordList = wordlists.english;
+	for (const word of words) {
+		if (!wordList.includes(word)) {
+			// return { isValid: false, error: `Invalid word detected: "${word}".` };
+			console.log(`Invalid word detected: "${word}".`);
+			return false;
+		}
+	}
+
+	// Validate the checksum by attempting to convert to entropy
+	const isValidChecksum = validateMnemonic(trimmedSeed);
+	if (!isValidChecksum) {
+		console.log("Invalid seed phrase checksum.");
+		return false;
+	}
+
+	return true;
 }
