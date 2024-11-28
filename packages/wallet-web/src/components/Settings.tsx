@@ -38,11 +38,11 @@ export function Settings() {
   ];
 
   return (
-    <div className="p-6 min-h-screen bg-white dark:bg-gray-900">
+    <div className="p-6">
       <h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-200 mb-6">
         Settings
       </h1>
-      <div className="w-full">
+      <div className="w-full bg-white dark:bg-gray-900 rounded-lg">
         <div className="border-b border-gray-200 dark:border-gray-700">
           <div className="flex">
             {tabs.map((tab) => (

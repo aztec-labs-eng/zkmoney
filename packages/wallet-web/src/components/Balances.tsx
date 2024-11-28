@@ -154,18 +154,9 @@ export function Balance() {
 
   return (
     <>
-      <div>
-        <div className="flex justify-between items-center mb-1">
-          <div className="flex items-center gap-2 mb-2">
-            <p className="text-sm font-semibold text-gray-600 dark:text-gray-400">
-              Total
-            </p>
-            <p className="text-xl text-purple-600 font-semibold dark:text-gray-400">
-              {numeral(totalBalanceValue?.totalCryptoUSD || 0).format(
-                "$0,0.00"
-              )}
-            </p>
-          </div>
+      <div className="px-6 py-4">
+        <div className="flex gap-4 items-center mb-1">
+          <p className="text-xl font-semibold text-gray-800">Assets</p>
           <div className="flex items-center gap-2">
             {/*<div className="flex items-center space-x-2 bg-gray-100 dark:bg-gray-800 rounded-md h-7">
               <button
@@ -189,7 +180,7 @@ export function Balance() {
             <div className="group relative">
               <button
                 onClick={handleGetAssetSkipLocal}
-                className="p-1.5 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+                className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
               >
                 {assetsLoading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -204,7 +195,7 @@ export function Balance() {
             <div className="group relative">
               <button
                 onClick={handleFaucet}
-                className="p-1.5 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+                className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
               >
                 {isFaucetLoading ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -221,36 +212,13 @@ export function Balance() {
             <div className="group relative">
               <button
                 onClick={openModal}
-                className="p-1.5 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+                className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
               >
                 <PlusCircleIcon className="w-4 h-4" />
               </button>
               <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
                 Add Token
               </span>
-            </div>
-          </div>
-        </div>
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
-          <div className="bg-[#F9F5FD] w-full h-10 rounded-lg flex">
-            <div
-              style={{ width: `${getPrivateBalancePercentage()}%` }}
-              className="bg-purple-500 h-full rounded-lg flex items-center justify-end px-4 py-4 gap-2 font-semibold shadow-md"
-            >
-              <p className="text-white">
-                {numeral(totalBalanceValue?.totalPrivateUSD || 0).format(
-                  "$0,0.00"
-                )}
-              </p>
-              <Shield className="w-4 h-4 text-white" />
-            </div>
-            <div className="h-full rounded-lg flex items-center justify-start px-3 py-4 gap-2 font-semibold">
-              <GlobeIcon className="w-4 h-4 text-purple-600" />
-              <p className="text-purple-600">
-                {numeral(totalBalanceValue?.totalPublicUSD || 0).format(
-                  "$0,0.00"
-                )}
-              </p>
             </div>
           </div>
         </div>
@@ -270,7 +238,7 @@ export function Balance() {
                     <p className="font-medium text-gray-800 dark:text-gray-200">
                       {asset.name}
                     </p>
-                    <p className="text-xs text-gray-600 dark:text-gray-400">
+                    <p className="text-xs text-gray-400">
                       {numeral(asset.price).format("$0,0.00")}
                     </p>
                   </div>
@@ -280,10 +248,10 @@ export function Balance() {
                 <div className="flex flex-col gap-3">
                   <div className="flex gap-2 justify-between">
                     <div className="flex flex-col">
-                      <p className="text-sm text-purple-600 font-semibold dark:text-gray-400">
+                      <p className="text-sm text-primary/80 font-semibold dark:text-gray-400">
                         {numeral(asset.balance * asset.price).format("$0,0.00")}
                       </p>
-                      <p className="text-[10px] text-gray-600 dark:text-gray-400">
+                      <p className="text-[10px] text-gray-400">
                         {numeral(asset.balance).format("0,0")} {asset.symbol}
                       </p>
                     </div>
@@ -295,7 +263,7 @@ export function Balance() {
                           updateSelectedAction("send");
                           setSelectedAsset(asset);
                         }}
-                        className="p-1.5 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+                        className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
                         title="Send"
                       >
                         <Send className="w-4 h-4" />
@@ -305,7 +273,7 @@ export function Balance() {
                           updateSelectedAction("shield");
                           setSelectedAsset(asset);
                         }}
-                        className="p-1.5 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+                        className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
                         title="Shield"
                       >
                         <Shield className="w-4 h-4" />
@@ -315,7 +283,7 @@ export function Balance() {
                           updateSelectedAction("unshield");
                           setSelectedAsset(asset);
                         }}
-                        className="p-1.5 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+                        className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
                         title="Unshield"
                       >
                         <ShieldOff className="w-4 h-4" />
@@ -328,7 +296,7 @@ export function Balance() {
                       style={{
                         width: `${getAssetPrivateBalancePercentage(asset)}%`,
                       }}
-                      className="bg-purple-500 h-full rounded-lg flex items-center justify-between px-3 py-2 gap-1 font-semibold shadow-md"
+                      className="bg-primary/80 h-full rounded-lg flex items-center justify-between px-3 py-2 gap-1 font-semibold shadow-md"
                     >
                       <div className="flex flex-col">
                         <p className="text-white text-sm">
@@ -344,14 +312,14 @@ export function Balance() {
                       <Shield className="w-3 h-3 text-white" />
                     </div>
                     <div className="h-full flex-1 rounded-lg flex items-center justify-between px-3 py-2 gap-1 font-semibold">
-                      <GlobeIcon className="w-3 h-3 text-purple-600" />
+                      <GlobeIcon className="w-3 h-3 text-primary/80" />
                       <div className="flex flex-col">
-                        <p className="text-purple-600 text-sm">
+                        <p className="text-primary/80 text-sm">
                           {numeral(asset.publicBalance * asset.price).format(
                             "$0,0.00"
                           )}
                         </p>
-                        <p className="text-[10px] text-purple-600/50">
+                        <p className="text-[10px] text-primary/50">
                           {numeral(asset.publicBalance).format("0,0")}{" "}
                           {asset.symbol}
                         </p>

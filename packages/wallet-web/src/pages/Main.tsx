@@ -8,6 +8,7 @@ import {
   AddressBook,
   Settings,
   AssetDetails,
+  Transactions,
   Home,
 } from "src/components";
 import { aztecLogoDark, aztecLogoLight } from "src/assets";
@@ -44,24 +45,19 @@ export function Main() {
         />
         <div
           className={cn(
-            "flex-1 p-4",
+            "flex-1",
             isDarkMode
               ? "bg-gradient-to-tr from-[#0c0c0c] to-[#191919]"
-              : "bg-[#F9F5FD]"
+              : "bg-primary/5"
           )}
         >
           <div className="flex flex-col h-full">
             {/* Content */}
-            {selectedPage === "" ? (
-              // <Home accountHook={accountHook} assetHook={assetHook} />
-              <Home />
-            ) : selectedPage === "apps" ? (
-              <DappExplorer />
-            ) : selectedPage === "addressbook" ? (
-              <AddressBook />
-            ) : selectedPage === "settings" ? (
-              <Settings />
-            ) : null}
+            {!selectedPage && <Home />}
+            {selectedPage === "transactions" && <Transactions />}
+            {selectedPage === "apps" && <DappExplorer />}
+            {selectedPage === "addressbook" && <AddressBook />}
+            {selectedPage === "settings" && <Settings />}
 
             <div className="flex justify-center items-center mt-10 pb-10">
               <p

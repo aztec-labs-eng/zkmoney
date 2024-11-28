@@ -152,7 +152,7 @@ export function AddressBook() {
   };
 
   return (
-    <div className="p-6 min-h-screen bg-white dark:bg-gray-900">
+    <div className="p-6">
       <h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-200 mb-6">
         Address book
       </h1>
@@ -163,7 +163,7 @@ export function AddressBook() {
           <input
             type="text"
             placeholder="Search"
-            className="w-full pl-10 pr-4 py-2 bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 text-gray-800 dark:text-gray-200"
+            className="w-full pl-10 pr-4 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 text-gray-800 dark:text-gray-200"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
@@ -205,9 +205,9 @@ export function AddressBook() {
       </div>
 
       <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
-        <table className="w-full">
+        <table className="w-full bg-white/50 dark:bg-gray-900">
           <thead>
-            <tr className="bg-gray-50 dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
+            <tr className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
               <th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400 w-32">
                 Name
               </th>

@@ -74,10 +74,10 @@ export function DappExplorer() {
   return (
     <>
       {embeddedUrl ? (
-        <div className="relative w-full h-screen">
+        <div className="relative w-full p-4">
           <button
             onClick={handleBack}
-            className="left-2 flex items-center gap-2 -mt-3 mb-2 px-2 py-1 bg-gray-100 rounded-lg bg-transparent hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+            className="flex items-center gap-2 mb-2 px-2 py-1 bg-gray-100 rounded-lg bg-transparent hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
             aria-label="Back to explorer"
           >
             <ArrowLeft className="w-4 h-4 text-gray-600 dark:text-gray-400" />
@@ -92,7 +92,7 @@ export function DappExplorer() {
           )}
           <iframe
             src={embeddedUrl}
-            className="w-full h-full border-0"
+            className="w-full h-[calc(100vh-200px)] border-0"
             title="Embedded DApp"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
             loading="lazy"
@@ -100,7 +100,7 @@ export function DappExplorer() {
           />
         </div>
       ) : (
-        <div className="min-h-screen bg-gray-50 dark:bg-gray-900 p-6">
+        <div className="p-6">
           <div className="max-w-7xl mx-auto">
             <h1 className="text-4xl font-bold text-gray-900 dark:text-gray-100 mb-8">
               Browse all protocols
@@ -116,7 +116,7 @@ export function DappExplorer() {
                     className={cn(
                       "w-full text-left px-4 py-2 rounded-md transition-colors",
                       selectedCategory === category
-                        ? "bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white font-medium"
+                        ? "bg-primary/80 dark:bg-blue-900 text-white font-medium"
                         : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
                     )}
                   >

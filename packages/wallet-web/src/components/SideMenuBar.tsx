@@ -2,24 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { Asset } from "src/utils/types";
-import {
-  Shield,
-  Send,
-  ShieldPlus,
-  ArrowDown,
-  Settings,
-  ChevronDown,
-  ChevronRight,
-  Coins,
-  LayoutGrid,
-  Book,
-  Home,
-} from "lucide-react";
+import { Settings, LayoutGrid, Book, Home, History } from "lucide-react";
 import { ArrowLeft } from "lucide-react";
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets";
 import { useThemeContext } from "src/contexts/Theme";
 import { Action, useConfigContext } from "src/contexts";
 import cn from "classnames";
+import { useIsMobile } from "src/hooks/useIsMobile";
 
 export function SideMenuBar({
   isSidebarOpen,
@@ -39,20 +28,11 @@ export function SideMenuBar({
   } = useConfigContext();
 
   const { isDarkMode } = useThemeContext();
-  const [isMobile, setIsMobile] = useState(true);
-  const [isManageTokenOpen, setIsManageTokenOpen] = useState(false);
+  const { isMobile } = useIsMobile();
 
   useEffect(() => {
-    const checkMobile = () => {
-      const isMobileView = window.innerWidth < 768;
-      setIsMobile(isMobileView);
-      setIsSidebarOpen(!isMobileView);
-    };
-
-    checkMobile();
-    window.addEventListener("resize", checkMobile);
-    return () => window.removeEventListener("resize", checkMobile);
-  }, [setIsSidebarOpen]);
+    setIsSidebarOpen(!isMobile);
+  }, [isMobile]);
 
   const handleSidebarItemClick = (item: string) => {
     setSelectedAsset(undefined);
@@ -68,10 +48,6 @@ export function SideMenuBar({
     if (isMobile) {
       setIsSidebarOpen(false);
     }
-  };
-
-  const toggleManageToken = () => {
-    setIsManageTokenOpen(!isManageTokenOpen);
   };
 
   console.log("isDarkMode in SideMenuBar: ", isDarkMode);
@@ -125,55 +101,12 @@ export function SideMenuBar({
               Home
             </button>
             <button
-              onClick={toggleManageToken}
-              className={cn(
-                "flex items-center justify-between w-full px-4 py-2 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700",
-                isManageTokenOpen ? "bg-gray-200 dark:bg-gray-600" : ""
-              )}
+              onClick={() => handleSidebarItemClick("transactions")}
+              className={getButtonClass("transactions")}
             >
-              <span className="flex items-center">
-                <Coins className="w-5 h-5 mr-3" />
-                Manage Assets
-              </span>
-              {isManageTokenOpen ? (
-                <ChevronDown className="w-5 h-5" />
-              ) : (
-                <ChevronRight className="w-5 h-5" />
-              )}
+              <History className="w-5 h-5 mr-3" />
+              Transactions
             </button>
-
-            {isManageTokenOpen && (
-              <div className="ml-4 space-y-2">
-                <button
-                  onClick={() => handleSidebarItemClick("send")}
-                  className={getButtonClass("send")}
-                >
-                  <Send className="w-5 h-5 mr-3" />
-                  Send
-                </button>
-                <button
-                  onClick={() => handleSidebarItemClick("shield")}
-                  className={getButtonClass("shield")}
-                >
-                  <ShieldPlus className="w-5 h-5 mr-3" />
-                  Shield
-                </button>
-                <button
-                  onClick={() => handleSidebarItemClick("unshield")}
-                  className={getButtonClass("unshield")}
-                >
-                  <Shield className="w-5 h-5 mr-3" />
-                  Unshield
-                </button>
-                <button
-                  onClick={() => handleSidebarItemClick("receive")}
-                  className={getButtonClass("receive")}
-                >
-                  <ArrowDown className="w-5 h-5 mr-3" />
-                  Receive
-                </button>
-              </div>
-            )}
             <button
               onClick={() => handleSidebarItemClick("apps")}
               className={getButtonClass("apps")}
