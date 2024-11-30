@@ -5,6 +5,7 @@ import { Coins, Eye, Key, Shield, ShieldCheck } from "lucide-react";
 import { useWeb3Auth } from "@web3auth/modal-react-hooks";
 import { useAccountContext } from "src/contexts";
 import { RevealKey } from "../modals/RevealKey";
+import { ENC_KEY_TYPE, SIGN_KEY_TYPE } from "src/backend";
 
 export function Security() {
 	const { accountStorage } = useAccountContext();
@@ -17,15 +18,27 @@ export function Security() {
 	const [errorId, setErrorId] = useState<string | null>(null);
 	const [isModalOpen, setIsModalOpen] = useState(false);
 
+	// todo: add use effect that deletes error message after 5 seconds
+	useEffect(() => {
+		if (error) {
+			setTimeout(() => setError(null), 5000);
+		}
+	}, [error]);
+
 	useEffect(() => {
 		if (!accountStorage) return;
 
 		try {
-			const encKeyType = accountStorage.getEncKeyTypeForCurrentAccount();
+			// const encKeyType = accountStorage.getEncKeyTypeForCurrentAccount();
+			const encKeyConfig = accountStorage.getEncKeyConfig();
 			const signKeyType = accountStorage.getSignKeyTypeForCurrentAccount();
 
-			setEncKeyType(encKeyType === 0 ? "Manual" : "Web3Auth");
-			setSignKeyType(signKeyType === 0 ? "TouchID" : "Multisig");
+			setEncKeyType(
+				encKeyConfig?.type === ENC_KEY_TYPE.MANUAL ? "Manual" : "Web3Auth"
+			);
+			setSignKeyType(
+				signKeyType === SIGN_KEY_TYPE.WEB_AUTHN ? "Passkey" : "Multisig"
+			);
 		} catch (error) {
 			console.error("Error fetching key types: ", error);
 		}
@@ -51,7 +64,7 @@ export function Security() {
 
 	const handleChangeKey = () => {
 		console.log("change key");
-		setError("Only TouchID is supported currently");
+		setError("Only Passkey is supported currently");
 		setErrorId("change-key");
 	};
 
@@ -123,7 +136,7 @@ export function Security() {
 							)}
 						</div>
 						{error && errorId === "enable-mfa" && (
-							<p className="text-red-500">{error}</p>
+							<p className="text-sm text-red-500">{error}</p>
 						)}
 					</div>
 				</div>
@@ -167,7 +180,7 @@ export function Security() {
 							Change Key
 						</button>
 						{error && errorId === "change-key" && (
-							<p className="text-red-500">{error}</p>
+							<p className="text-sm text-red-500">{error}</p>
 						)}
 					</div>
 				</div>
@@ -205,7 +218,7 @@ export function Security() {
 							Setup Recovery
 						</button>
 						{error && errorId === "setup-recovery" && (
-							<p className="text-red-500">{error}</p>
+							<p className="text-sm text-red-500">{error}</p>
 						)}
 					</div>
 				</div>
@@ -240,7 +253,7 @@ export function Security() {
 						Enable Spend Limit
 					</button>
 					{error && errorId === "enable-spend-limit" && (
-						<p className="text-red-500">{error}</p>
+						<p className="text-sm text-red-500">{error}</p>
 					)}
 				</div>
 			</div>

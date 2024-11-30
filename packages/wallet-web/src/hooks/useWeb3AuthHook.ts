@@ -5,7 +5,7 @@ import { useEffect } from "react";
 
 export const useWeb3AuthHook = (
 	isAccountSet: boolean,
-	encKeyType: ENC_KEY_TYPE | null,
+	encKeyType: ENC_KEY_TYPE | undefined,
 	accountExists: boolean
 ) => {
 	const isEncKeyWeb3Auth = encKeyType === ENC_KEY_TYPE.WEB3AUTH;

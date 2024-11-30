@@ -1,18 +1,16 @@
-// import { Fr } from "@aztec/aztec.js";
+import { EncryptedSeedData } from "./KeyStorage";
 import { Transaction } from "./TransactionService";
-// import { deriveMasterSecretKeyFromMnemonic, deriveMnemonic } from "../utils";
-// import { KeyStorage } from "./KeyStorage";
 
 export enum ENC_KEY_TYPE {
-	MANUAL = 0,
-	WEB3AUTH = 1,
+	MANUAL = 1,
+	WEB3AUTH = 2,
 }
 
 export enum SIGN_KEY_TYPE {
-	WEB_AUTHN = 0,
-	ECDSA_K256 = 1,
-	SCHNORR = 2,
-	MULTISIG = 3,
+	WEB_AUTHN = 1,
+	ECDSA_K256 = 2,
+	SCHNORR = 3,
+	MULTISIG = 4,
 	// add web3auth...?
 }
 
@@ -20,11 +18,6 @@ type WebAuthnData = {
 	userId: string;
 	credentialId: string;
 	pubkey: string;
-};
-
-// implement expirary: https://chatgpt.com/share/6728a439-57d4-8013-b7ea-5694318b16af
-type EncKeyConfig = {
-	type: ENC_KEY_TYPE;
 };
 
 type SignKeyConfig = {
@@ -37,47 +30,58 @@ type SignKeyConfig = {
 export type AccountState = {
 	name: string;
 	address: string;
-	encKeyConfig: EncKeyConfig;
 	signKeyConfig: SignKeyConfig;
 	tokens: string[];
 	transactions: Transaction[];
 };
 
+export type EncKeyConfig = {
+	type: ENC_KEY_TYPE;
+	encryptedSeedData?: EncryptedSeedData;
+};
+
+const STORAGE_KEY_PREFIX = "obsidion_wallet_";
+
+const storageKey = {
+	accounts: `${STORAGE_KEY_PREFIX}accounts`,
+	currentIndex: `${STORAGE_KEY_PREFIX}current_index`,
+	encKeyConfig: `${STORAGE_KEY_PREFIX}enc_key_config`,
+	isImportedWallet: `${STORAGE_KEY_PREFIX}is_imported_wallet`,
+};
+
 export class AccountStorage {
+	private encKeyConfig: EncKeyConfig | undefined = undefined;
 	private accounts: Map<number, AccountState> = new Map();
 	private totalAccounts: number = 0;
-	private currentIndex: number | null = null;
-	// private keyStorage: KeyStorage; // for manual key
-	// private static readonly WEB3AUTH_EXPIRY = 86400; // 1 day
+	private currentIndex: number | undefined = undefined;
+	private isImportedWallet: boolean = false;
 
-	// TODO: add web3authManager: Web3AuthManager
 	constructor() {
+		this.loadEncKeyConfig();
 		this.loadCurrentIndex();
 		this.loadAccounts();
+		this.loadIsImportedWallet();
 
-		if (this.currentIndex === null && this.totalAccounts > 0) {
+		if (this.currentIndex === undefined && this.totalAccounts > 0) {
 			this.currentIndex = this.totalAccounts - 1;
 			this.saveCurrentIndex();
 		}
+	}
 
-		// this.keyStorage = new KeyStorage();
+	private loadEncKeyConfig() {
+		const storedEncKeyConfig = localStorage.getItem(storageKey.encKeyConfig);
+		this.encKeyConfig = storedEncKeyConfig
+			? JSON.parse(storedEncKeyConfig)
+			: undefined;
 	}
 
 	private loadCurrentIndex() {
-		const storedIndex = localStorage.getItem("currentIndex");
-		this.currentIndex = storedIndex ? parseInt(storedIndex, 10) : null;
-	}
-
-	private saveCurrentIndex() {
-		if (this.currentIndex !== null) {
-			localStorage.setItem("currentIndex", this.currentIndex.toString());
-		} else {
-			localStorage.removeItem("currentIndex");
-		}
+		const storedIndex = localStorage.getItem(storageKey.currentIndex);
+		this.currentIndex = storedIndex ? parseInt(storedIndex, 10) : undefined;
 	}
 
 	private loadAccounts() {
-		const accounts = localStorage.getItem("accounts");
+		const accounts = localStorage.getItem(storageKey.accounts);
 		if (accounts) {
 			const accountsArray: [number, AccountState][] = JSON.parse(accounts);
 			this.accounts = new Map<number, AccountState>(accountsArray);
@@ -89,14 +93,59 @@ export class AccountStorage {
 		}
 	}
 
-	public saveAccounts() {
-		const accountsArray = Array.from(this.accounts.entries());
-		localStorage.setItem("accounts", JSON.stringify(accountsArray));
+	private loadIsImportedWallet() {
+		const storedIsImportedWallet = localStorage.getItem(
+			storageKey.isImportedWallet
+		);
+		this.isImportedWallet = storedIsImportedWallet === "true";
 	}
 
-	async setCurrentIndex(index: number | null) {
-		if (index === null) {
-			this.currentIndex = null;
+	private saveEncKeyConfig() {
+		if (this.encKeyConfig) {
+			localStorage.setItem(
+				storageKey.encKeyConfig,
+				JSON.stringify(this.encKeyConfig)
+			);
+		}
+	}
+
+	private saveCurrentIndex() {
+		if (this.currentIndex !== undefined) {
+			localStorage.setItem(
+				storageKey.currentIndex,
+				this.currentIndex.toString()
+			);
+		} else {
+			localStorage.removeItem(storageKey.currentIndex);
+		}
+	}
+
+	public saveAccounts() {
+		const accountsArray = Array.from(this.accounts.entries());
+		localStorage.setItem(storageKey.accounts, JSON.stringify(accountsArray));
+	}
+
+	private saveIsImportedWallet() {
+		localStorage.setItem(
+			storageKey.isImportedWallet,
+			this.isImportedWallet.toString()
+		);
+	}
+
+	setEncKeyConfig(encKeyConfig: EncKeyConfig) {
+		console.log("setEncKeyConfig...");
+		console.log("encKeyConfig: ", encKeyConfig);
+		if (encKeyConfig.type === undefined) {
+			this.encKeyConfig = undefined;
+		} else {
+			this.encKeyConfig = encKeyConfig;
+		}
+		this.saveEncKeyConfig();
+	}
+
+	setCurrentIndex(index: number | undefined) {
+		if (index === undefined) {
+			this.currentIndex = undefined;
 			this.saveCurrentIndex();
 		} else {
 			if (index >= 0 && index < this.totalAccounts) {
@@ -108,17 +157,22 @@ export class AccountStorage {
 		}
 	}
 
-	async addAccount(accountState: AccountState) {
+	addAccount(accountState: AccountState) {
 		const newIndex = this.totalAccounts === 0 ? 0 : this.totalAccounts;
 		this.accounts.set(newIndex, accountState);
 		this.totalAccounts++;
-		if (newIndex === 0 && this.currentIndex === null) {
+		if (newIndex === 0 && this.currentIndex === undefined) {
 			this.setCurrentIndex(newIndex);
 		}
 		this.saveAccounts();
 	}
 
-	async removeAccount(index: number) {
+	setIsImportedWallet(isImportedWallet: boolean) {
+		this.isImportedWallet = isImportedWallet;
+		this.saveIsImportedWallet();
+	}
+
+	removeAccount(index: number) {
 		if (!this.accounts.has(index)) {
 			console.error("Account index does not exist");
 			return;
@@ -127,9 +181,9 @@ export class AccountStorage {
 		this.totalAccounts--;
 
 		if (this.currentIndex === index) {
-			this.currentIndex = this.totalAccounts > 0 ? 0 : null;
+			this.currentIndex = this.totalAccounts > 0 ? 0 : undefined;
 			this.saveCurrentIndex();
-		} else if (this.currentIndex !== null && this.currentIndex > index) {
+		} else if (this.currentIndex !== undefined && this.currentIndex > index) {
 			this.currentIndex--;
 			this.saveCurrentIndex();
 		}
@@ -146,8 +200,17 @@ export class AccountStorage {
 	}
 
 	// getters
+	getEncKeyConfig(): EncKeyConfig | undefined {
+		return this.encKeyConfig;
+	}
 
-	getcurrentIndex(): number | null {
+	getCurrentIndex(): number | undefined {
+		if (this.currentIndex === undefined) {
+			// directly fetch from local storage in case currentIndex is not set yet.
+			const storedIndex = localStorage.getItem(storageKey.currentIndex);
+			return storedIndex ? parseInt(storedIndex, 10) : undefined;
+		}
+
 		return this.currentIndex;
 	}
 
@@ -159,8 +222,12 @@ export class AccountStorage {
 		return this.accounts.get(index);
 	}
 
+	getIsImportedWallet(): boolean {
+		return this.isImportedWallet;
+	}
+
 	getCurrentAccount(): AccountState | undefined {
-		if (this.currentIndex === null) {
+		if (this.currentIndex === undefined) {
 			return undefined;
 		}
 		return this.accounts.get(this.currentIndex);
@@ -168,14 +235,6 @@ export class AccountStorage {
 
 	getTotalAccountLen(): number {
 		return this.totalAccounts;
-	}
-
-	getEncKeyTypeForCurrentAccount(): ENC_KEY_TYPE {
-		const currentAccount = this.getCurrentAccount();
-		if (!currentAccount) {
-			throw new Error("No account selected");
-		}
-		return currentAccount.encKeyConfig.type;
 	}
 
 	getSignKeyTypeForCurrentAccount(): SIGN_KEY_TYPE {
@@ -201,60 +260,4 @@ export class AccountStorage {
 		}
 		return currentAccount.name;
 	}
-
-	// async getCurrentSecretKey(password: string): Promise<Fr | undefined> {
-	// 	const currentAccount = this.getCurrentAccount();
-	// 	if (!currentAccount) {
-	// 		throw new Error("No account selected");
-	// 	}
-	// 	const encKeyConfig = currentAccount.encKeyConfig;
-	// 	console.log("encKeyConfig in getSecretKey: ", encKeyConfig);
-
-	// 	if (encKeyConfig.type !== ENC_KEY_TYPE.MANUAL)
-	// 		throw new Error("No manual key is found");
-
-	// 	if (password === "") {
-	// 		throw new Error("No password provided");
-	// 	}
-
-	// 	const mnemonic = await this.keyStorage.getMnemonic(password);
-	// 	console.log("mnemonic in getCurrentSecretKey: ", mnemonic);
-	// 	if (!mnemonic) throw new Error("No mnemonic found");
-
-	// 	const currIndex = this.getcurrentIndex();
-	// 	console.log("currIndex in getCurrentSecretKey: ", currIndex);
-	// 	if (currIndex == null) throw new Error("No account selected");
-
-	// 	const secretKey = deriveMasterSecretKeyFromMnemonic(mnemonic, currIndex);
-	// 	console.log("secretKey in getCurrentSecretKey: ", secretKey);
-	// 	return secretKey;
-	// }
-
-	// async getSecretKeyWithIndex(
-	// 	password: string,
-	// 	index: number
-	// ): Promise<Fr | undefined> {
-	// 	if (!password) {
-	// 		throw new Error("No password provided");
-	// 	}
-
-	// 	const mnemonic = await this.keyStorage.getMnemonic(password);
-	// 	if (!mnemonic) throw new Error("No mnemonic found");
-
-	// 	const secretKey = deriveMasterSecretKeyFromMnemonic(mnemonic, index);
-
-	// 	return secretKey;
-	// }
-
-	// async storeEncryptedMnemonic(password: string, mnemonic: string) {
-	// 	await this.keyStorage.encryptMnemonicAndStore(password, mnemonic);
-	// }
-
-	// async doesEncryptedMnemonicExist(): Promise<boolean> {
-	// 	return await this.keyStorage.isEncryptedDataStored();
-	// }
-
-	// async getMnemonic(password: string): Promise<string | undefined> {
-	// 	return await this.keyStorage.getMnemonic(password);
-	// }
 }

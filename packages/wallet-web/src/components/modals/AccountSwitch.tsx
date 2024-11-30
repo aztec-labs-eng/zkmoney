@@ -22,8 +22,12 @@ export function AccountSwitch({ opened, onClose }: AccountSwitchProps) {
 	const { loadAssets } = useAssetContext();
 
 	const [accounts, setAccounts] = useState<Account[]>([]);
-	const [currentIndex, setCurrentIndex] = useState<number | null>(null);
-	const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+	const [currentIndex, setCurrentIndex] = useState<number | undefined>(
+		undefined
+	);
+	const [selectedIndex, setSelectedIndex] = useState<number | undefined>(
+		undefined
+	);
 
 	useEffect(() => {
 		if (!accountStorage) return;
@@ -34,13 +38,13 @@ export function AccountSwitch({ opened, onClose }: AccountSwitchProps) {
 			name: acc.name,
 		}));
 		setAccounts(accounts);
-		const index = accountStorage.getcurrentIndex();
+		const index = accountStorage.getCurrentIndex();
 		setCurrentIndex(index);
 		setSelectedIndex(index);
 	}, [opened, accountStorage]);
 
 	const handleConfirm = async () => {
-		if (selectedIndex !== null && selectedIndex !== currentIndex) {
+		if (selectedIndex !== undefined && selectedIndex !== currentIndex) {
 			await switchAccount(selectedIndex);
 			await loadAssets();
 			onClose();

@@ -88,10 +88,6 @@ export async function createMnemonic(): Promise<string> {
 	return deriveMnemonic(rand.toString());
 }
 
-// export function validateSeedPhrase(seedPhrase: string): {
-// 	isValid: boolean;
-// 	error?: string;
-// } {
 export function validateSeedPhrase(seedPhrase: string[]): boolean {
 	// Trim and normalize the input
 	const trimmedSeed = seedPhrase.join(" ").trim().toLowerCase();
@@ -103,10 +99,6 @@ export function validateSeedPhrase(seedPhrase: string[]): boolean {
 
 	// Check if the seed phrase has exactly 12 words
 	if (words.length !== 12) {
-		// return {
-		// 	isValid: false,
-		// 	error: "Seed phrase must contain exactly 12 words.",
-		// };
 		console.log("Seed phrase must contain exactly 12 words.");
 		return false;
 	}
@@ -115,7 +107,6 @@ export function validateSeedPhrase(seedPhrase: string[]): boolean {
 	const wordList = wordlists.english;
 	for (const word of words) {
 		if (!wordList.includes(word)) {
-			// return { isValid: false, error: `Invalid word detected: "${word}".` };
 			console.log(`Invalid word detected: "${word}".`);
 			return false;
 		}

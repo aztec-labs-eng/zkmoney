@@ -9,7 +9,7 @@ import { KeyStorage } from "src/backend/services/KeyStorage";
 
 export const useManualKey = (
 	accountStorage: AccountStorage,
-	encKeyType: ENC_KEY_TYPE | null
+	encKeyType: ENC_KEY_TYPE | undefined
 ) => {
 	const isEncKeyTypeManual = encKeyType === ENC_KEY_TYPE.MANUAL;
 	const [password, setPassword] = useState<string>("");
@@ -18,6 +18,12 @@ export const useManualKey = (
 	const [mnemonic, setMnemonic] = useState<string>("");
 
 	const [keyStorage, setKeyStorage] = useState<KeyStorage | null>(null);
+
+	const resetPasswordsAndMnemonic = () => {
+		//setPassword("");
+		setConfirmPassword("");
+		setMnemonic("");
+	};
 
 	useEffect(() => {
 		const initKeyStorage = async () => {
@@ -100,13 +106,18 @@ export const useManualKey = (
 	};
 
 	const storeMnemonic = async (_mnemonic?: string) => {
+		console.log("storeMnemonic...");
 		if (!keyStorage) return;
 		if (!password) return;
 		if (!isEncKeyTypeManual) return;
 
+		console.log("mnemonic in storeMnemonic: ", mnemonic);
+
 		if (!_mnemonic) {
 			_mnemonic = mnemonic;
 		}
+
+		console.log("_mnemonic in storeMnemonic: ", _mnemonic);
 
 		await keyStorage.encryptMnemonicAndStore(password, _mnemonic);
 	};
@@ -141,5 +152,6 @@ export const useManualKey = (
 		checkMnemonicExistsForPassword,
 		checIskEncryptedMnemonicStored,
 		storeMnemonic,
+		resetPasswordsAndMnemonic,
 	};
 };

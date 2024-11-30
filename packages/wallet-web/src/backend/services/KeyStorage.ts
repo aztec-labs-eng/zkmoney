@@ -8,8 +8,13 @@ import {
 	ENC_KEY_TYPE,
 } from "..";
 
+export type EncryptedSeedData = {
+	salt: string;
+	iv: string;
+	ciphertext: string;
+};
+
 export class KeyStorage {
-	private static readonly STORAGE_KEY = "OBSIDION_MNEONIC";
 	private static readonly ITERATIONS = 131072;
 	private static readonly KEY_LENGTH = 32; // 256 bits for AES-256
 	private static readonly SALT_LENGTH = 16; // 128-bit salt
@@ -119,16 +124,21 @@ export class KeyStorage {
 
 	//// External functions ////
 
-	// Method to remove key data from local storage
 	public removeKeyData(): void {
-		localStorage.removeItem(KeyStorage.STORAGE_KEY);
+		const encKeyConfig = this.accountStorage.getEncKeyConfig();
+		if (encKeyConfig) {
+			this.accountStorage.setEncKeyConfig({
+				...encKeyConfig,
+				encryptedSeedData: undefined,
+			});
+		}
 	}
 
-	// Method to add and store encrypted key data
 	public async encryptMnemonicAndStore(
 		password: string,
 		mnemonic: string
 	): Promise<void> {
+		console.log("encryptMnemonicAndStore...");
 		if (await this.isEncryptedDataStored()) return;
 
 		const salt = this.generateSalt();
@@ -136,34 +146,47 @@ export class KeyStorage {
 
 		const { ciphertext, iv } = await this.encryptData(mnemonic, key);
 
-		const storageObject = {
+		const storageObject: EncryptedSeedData = {
 			salt: toHex(salt),
 			iv,
 			ciphertext,
 		};
-		localStorage.setItem(KeyStorage.STORAGE_KEY, JSON.stringify(storageObject));
+
+		console.log("storageObject in encryptMnemonicAndStore: ", storageObject);
+
+		const encKeyConfig = this.accountStorage.getEncKeyConfig();
+		console.log("encKeyConfig in encryptMnemonicAndStore:", encKeyConfig);
+		if (encKeyConfig && encKeyConfig.type === ENC_KEY_TYPE.MANUAL) {
+			console.log("calling setEncKeyConfig...");
+			this.accountStorage.setEncKeyConfig({
+				...encKeyConfig,
+				encryptedSeedData: storageObject,
+			});
+		}
 	}
 
-	// create method that checks encrypted data is already stored or not
-	public async isEncryptedDataStored(): Promise<boolean | undefined> {
-		const storedData = localStorage.getItem(KeyStorage.STORAGE_KEY);
-		console.log("storedData: ", storedData);
-		return storedData !== null;
+	public async isEncryptedDataStored(): Promise<boolean> {
+		const encKeyConfig = this.accountStorage.getEncKeyConfig();
+		return encKeyConfig?.encryptedSeedData !== undefined;
 	}
 
 	// Method to retrieve and decrypt key data from local storage
 	public async getMnemonic(password: string): Promise<string | undefined> {
 		try {
-			const storedData = JSON.parse(
-				localStorage.getItem(KeyStorage.STORAGE_KEY) || "{}"
-			);
-			if (!storedData.salt || !storedData.iv || !storedData.ciphertext) {
-				throw new Error("Incomplete encrypted data.");
+			const encKeyConfig = this.accountStorage.getEncKeyConfig();
+			console.log("encKeyConfig in getMnemonic: ", encKeyConfig);
+			if (!encKeyConfig?.encryptedSeedData) {
+				throw new Error("No encrypted seed data found.");
 			}
 
-			const retrievedSalt = hexToBytes(storedData.salt);
-			const retrievedIV = storedData.iv;
-			const retrievedCiphertext = storedData.ciphertext;
+			const { salt, iv, ciphertext } = encKeyConfig.encryptedSeedData;
+			console.log("salt in getMnemonic: ", salt);
+			console.log("iv in getMnemonic: ", iv);
+			console.log("ciphertext in getMnemonic: ", ciphertext);
+
+			const retrievedSalt = hexToBytes(salt);
+			const retrievedIV = iv;
+			const retrievedCiphertext = ciphertext;
 
 			// Re-derive the key using the same password and salt
 			const derivedKey = await this.deriveKeyFromPassword(
@@ -193,11 +216,12 @@ export class KeyStorage {
 		if (!currentAccount) {
 			throw new Error("No account selected");
 		}
-		const encKeyConfig = currentAccount.encKeyConfig;
-		console.log("encKeyConfig in getSecretKey: ", encKeyConfig);
 
-		if (encKeyConfig.type !== ENC_KEY_TYPE.MANUAL)
+		const encKeyConfig = this.accountStorage.getEncKeyConfig();
+		console.log("encKeyConfig in getCurrentSecretKey: ", encKeyConfig);
+		if (!encKeyConfig || encKeyConfig.type !== ENC_KEY_TYPE.MANUAL) {
 			throw new Error("No manual key is found");
+		}
 
 		if (password === "") {
 			throw new Error("No password provided");
@@ -207,7 +231,7 @@ export class KeyStorage {
 		console.log("mnemonic in getCurrentSecretKey: ", mnemonic);
 		if (!mnemonic) throw new Error("No mnemonic found");
 
-		const currIndex = this.accountStorage.getcurrentIndex();
+		const currIndex = this.accountStorage.getCurrentIndex();
 		console.log("currIndex in getCurrentSecretKey: ", currIndex);
 		if (currIndex == null) throw new Error("No account selected");
 

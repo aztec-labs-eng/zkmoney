@@ -8,11 +8,14 @@ import {
 	TransactionService,
 	KernelAccountWalletWithKey,
 	getKernelAccountWalletWithKey,
+	WebauthnAuthenticator,
 	deriveMasterSecretKeyFromMnemonic,
 } from "src/backend";
 import { deployTestAccounts } from "src/utils";
 import { useConfigContext } from "src/contexts";
 import { useWeb3AuthHook, useWebAuthn, useManualKey } from "./index";
+
+const SALT = 45;
 
 // TODO: rm web3uathn keys from acc contract constructor
 // which makes unnecessary to pass it every time recoverying kernel acc instance
@@ -20,8 +23,8 @@ import { useWeb3AuthHook, useWebAuthn, useManualKey } from "./index";
 export const useAccount = () => {
 	// states
 	const [accountExists, setAccountExists] = useState<boolean>(true);
-	const [encKeyType, setEncKeyType] = useState<ENC_KEY_TYPE>(
-		ENC_KEY_TYPE.WEB3AUTH
+	const [encKeyType, setEncKeyType] = useState<ENC_KEY_TYPE | undefined>(
+		undefined
 	);
 	console.log("encKeyType in useAccount: ", encKeyType);
 	const [masterSecretKey, setMasterSecretKey] = useState<Fr | undefined>(
@@ -65,6 +68,7 @@ export const useAccount = () => {
 		checkMnemonicExistsForPassword,
 		checIskEncryptedMnemonicStored,
 		storeMnemonic,
+		resetPasswordsAndMnemonic,
 	} = useManualKey(accountStorage, encKeyType);
 
 	console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString());
@@ -90,7 +94,7 @@ export const useAccount = () => {
 
 	// call updateKernelAccount when accountStorage, masterSecretKey, or isWeb3AuthReady changes
 	useEffect(() => {
-		if (accountStorage) {
+		if (accountStorage && encKeyType) {
 			updateKernelAccount();
 		}
 	}, [
@@ -155,10 +159,16 @@ export const useAccount = () => {
 			return;
 		}
 
-		const accountEncKeyType = account.encKeyConfig.type;
-		console.log("accountEncKeyType in getSecretKey: ", accountEncKeyType);
+		const encKeyConfig = accountStorage.getEncKeyConfig();
+		console.log("encKeyConfig in getSecretKey: ", encKeyConfig);
+
+		if (encKeyConfig === undefined) {
+			console.error("accountEncKeyType not found");
+			return;
+		}
+		console.log("encKeyConfig.type in getSecretKey: ", encKeyConfig.type);
 		let masterSecretKey;
-		if (accountEncKeyType === ENC_KEY_TYPE.MANUAL) {
+		if (encKeyConfig.type === ENC_KEY_TYPE.MANUAL) {
 			console.log("1");
 			setEncKeyType(ENC_KEY_TYPE.MANUAL);
 			console.log("passwordReady: ", passwordReady);
@@ -167,7 +177,7 @@ export const useAccount = () => {
 				// masterSecretKey = await accountStorage.getSecretKey(password);
 				masterSecretKey = await getManualSecretKey();
 			}
-		} else if (accountEncKeyType === ENC_KEY_TYPE.WEB3AUTH) {
+		} else if (encKeyConfig.type === ENC_KEY_TYPE.WEB3AUTH) {
 			setEncKeyType(ENC_KEY_TYPE.WEB3AUTH);
 			console.log("isWeb3AuthReady: ", isWeb3AuthReady);
 			// if (isWeb3AuthReady) {
@@ -216,7 +226,7 @@ export const useAccount = () => {
 				pxe,
 				secretKey,
 				authenticator,
-				0
+				SALT
 			);
 
 			return kernelAccount;
@@ -256,66 +266,55 @@ export const useAccount = () => {
 		const latestIndex = accountStorage.getTotalAccountLen();
 		console.log("latestIndex in createAccount: ", latestIndex);
 
+		if (encKeyType === undefined) {
+			console.error("encKeyType not found");
+			throw new Error("encKeyType not found");
+		}
+
 		if (!pxe) {
 			console.error("pxe not found");
-			return;
+			throw new Error("pxe not found");
 		}
 
 		if (!pendingMasterSecretKey) {
 			console.error("pendingMasterSecretKey not found");
-			return;
+			throw new Error("pendingMasterSecretKey not found");
 		}
 
 		if (!webAuthnAuthenticator) {
 			console.error("Failed to create WebAuthn authenticator");
-			return;
+			throw new Error("Failed to create WebAuthn authenticator");
 		}
 
 		// TODO: try catch?
-		try {
-			const kernelAccount = await deployAndGetKernelAccountWallet(
-				pxe,
-				pendingMasterSecretKey,
+		// try {
+		const kernelAccount = await deployAndGetKernelAccountWallet(
+			pxe,
+			pendingMasterSecretKey,
+			webAuthnAuthenticator,
+			SALT // TODO: use secret key as salt?
+		);
+
+		console.log("7");
+		console.log(
+			"kernelAccount in createAccount: ",
+			kernelAccount?.getAddress().toString()
+		);
+
+		console.log("encKeyType in createAccount: ", encKeyType);
+
+		if (kernelAccount) {
+			addAccountToStorage(
+				kernelAccount,
+				latestIndex,
+				name,
+				SIGN_KEY_TYPE.WEB_AUTHN,
+				encKeyType,
 				webAuthnAuthenticator,
-				0 // TODO: use secret key as salt?
+				pendingMasterSecretKey
 			);
 
-			console.log("7");
-			console.log(
-				"kernelAccount in createAccount: ",
-				kernelAccount?.getAddress().toString()
-			);
-
-			console.log("encKeyType in createAccount: ", encKeyType);
-
-			if (kernelAccount) {
-				accountStorage.addAccount({
-					name,
-					address: kernelAccount.getCompleteAddress().toString(),
-					encKeyConfig: {
-						type: encKeyType,
-					},
-					signKeyConfig: {
-						type: SIGN_KEY_TYPE.WEB_AUTHN,
-						webauthnData: {
-							userId: webAuthnAuthenticator.getUserId(),
-							credentialId: webAuthnAuthenticator.getCredentialId(),
-							pubkey: webAuthnAuthenticator.getPubkey().toString("hex"),
-						},
-						ecdsaKey: "",
-						schnorrKey: "",
-					},
-					tokens: [],
-					transactions: [],
-				});
-
-				setMasterSecretKey(pendingMasterSecretKey);
-				setKernelAccount(kernelAccount);
-				accountStorage.setCurrentIndex(latestIndex);
-				storeMnemonic();
-			}
-		} catch (error) {
-			console.error("Failed to create account: ", error);
+			return kernelAccount.getAddress().toString();
 		}
 	};
 
@@ -327,7 +326,7 @@ export const useAccount = () => {
 
 		if (!pxe) {
 			console.error("pxe not found");
-			return;
+			throw new Error("pxe not found");
 		}
 
 		let secretMasterKey;
@@ -344,70 +343,54 @@ export const useAccount = () => {
 				);
 			} else {
 				console.error("confirmationWords not found");
-				return;
+				throw new Error("confirmationWords not found");
 			}
-		} else {
+		} else if (encKeyType === ENC_KEY_TYPE.WEB3AUTH) {
 			if (!pendingMasterSecretKey) {
 				console.error("pendingMasterSecretKey not found");
-				return;
+				throw new Error("pendingMasterSecretKey not found");
 			}
 
 			secretMasterKey = pendingMasterSecretKey;
+		} else {
+			console.error("invalid encKeyType");
+			throw new Error("invalid encKeyType");
 		}
 
 		if (!webAuthnAuthenticator) {
 			console.error("Failed to create WebAuthn authenticator");
-			return;
+			throw new Error("Failed to create WebAuthn authenticator");
 		}
 
 		// TODO: try catch?
-		try {
-			const kernelAccount = await getKernelAccountWalletWithKey(
-				pxe,
-				secretMasterKey,
+		const kernelAccount = await getKernelAccountWalletWithKey(
+			pxe,
+			secretMasterKey,
+			webAuthnAuthenticator,
+			SALT // TODO: use secret key as salt?
+		);
+
+		console.log("7");
+		console.log(
+			"kernelAccount in importAccount: ",
+			kernelAccount?.getAddress().toString()
+		);
+
+		console.log("encKeyType in importAccount: ", encKeyType);
+
+		if (kernelAccount) {
+			addAccountToStorage(
+				kernelAccount,
+				latestIndex,
+				name,
+				SIGN_KEY_TYPE.WEB_AUTHN,
+				encKeyType,
 				webAuthnAuthenticator,
-				0 // TODO: use secret key as salt?
+				secretMasterKey,
+				confirmationWords
 			);
 
-			console.log("7");
-			console.log(
-				"kernelAccount in importAccount: ",
-				kernelAccount?.getAddress().toString()
-			);
-
-			console.log("encKeyType in importAccount: ", encKeyType);
-
-			if (kernelAccount) {
-				accountStorage.addAccount({
-					name,
-					address: kernelAccount.getCompleteAddress().toString(),
-					encKeyConfig: {
-						type: encKeyType,
-					},
-					signKeyConfig: {
-						type: SIGN_KEY_TYPE.WEB_AUTHN,
-						webauthnData: {
-							userId: webAuthnAuthenticator.getUserId(),
-							credentialId: webAuthnAuthenticator.getCredentialId(),
-							pubkey: webAuthnAuthenticator.getPubkey().toString("hex"),
-						},
-						ecdsaKey: "",
-						schnorrKey: "",
-					},
-					tokens: [],
-					transactions: [],
-				});
-
-				setMasterSecretKey(secretMasterKey);
-				setKernelAccount(kernelAccount);
-				accountStorage.setCurrentIndex(latestIndex);
-
-				if (confirmationWords && encKeyType === ENC_KEY_TYPE.MANUAL) {
-					storeMnemonic(confirmationWords.join(""));
-				}
-			}
-		} catch (error) {
-			console.error("Failed to create account: ", error);
+			return kernelAccount.getAddress().toString();
 		}
 	};
 
@@ -427,7 +410,7 @@ export const useAccount = () => {
 		console.log("switchAccount...");
 		console.log("_index in switchAccount: ", _index);
 
-		const currentIndex = accountStorage.getcurrentIndex();
+		const currentIndex = accountStorage.getCurrentIndex();
 		console.log("currentIndex in switchAccount: ", currentIndex);
 
 		if (currentIndex === _index) {
@@ -471,9 +454,9 @@ export const useAccount = () => {
 			return;
 		}
 
-		const currentIndex = accountStorage.getcurrentIndex();
+		const currentIndex = accountStorage.getCurrentIndex();
 		console.log("currentIndex in recoverSecretKey: ", currentIndex);
-		if (currentIndex === null) {
+		if (currentIndex === undefined) {
 			console.error("[recoverSecretKey] no current index found");
 			setAccountExists(false);
 			return;
@@ -482,6 +465,62 @@ export const useAccount = () => {
 		const masterSecretKey = await getSecretKey(currentIndex);
 
 		setMasterSecretKey(masterSecretKey);
+	};
+
+	const addAccountToStorage = async (
+		kernelAccount: KernelAccountWalletWithKey,
+		latestIndex: number,
+		name: string,
+		signingType: SIGN_KEY_TYPE,
+		encKeyType: ENC_KEY_TYPE,
+		webAuthnAuthenticator: WebauthnAuthenticator,
+		secretKey: Fr,
+		confirmationWords?: string[]
+	) => {
+		console.log("addAccountToStorage...");
+		accountStorage.addAccount({
+			name,
+			address: kernelAccount.getCompleteAddress().toString(),
+			signKeyConfig: {
+				type: signingType,
+				webauthnData: {
+					userId: webAuthnAuthenticator.getUserId(),
+					credentialId: webAuthnAuthenticator.getCredentialId(),
+					pubkey: webAuthnAuthenticator.getPubkey().toString("hex"),
+				},
+				ecdsaKey: "",
+				schnorrKey: "",
+			},
+			tokens: [],
+			transactions: [],
+		});
+
+		setMasterSecretKey(secretKey);
+		setKernelAccount(kernelAccount);
+		accountStorage.setCurrentIndex(latestIndex);
+
+		if (latestIndex === 0) {
+			accountStorage.setEncKeyConfig({
+				type: encKeyType,
+			});
+
+			accountStorage.setIsImportedWallet(true);
+
+			if (encKeyType === ENC_KEY_TYPE.MANUAL) {
+				console.log("encKeyType in addAccountToStorage: ", encKeyType);
+				console.log(
+					"confirmationWords in addAccountToStorage: ",
+					confirmationWords
+				);
+				if (confirmationWords) {
+					console.log("yes");
+					await storeMnemonic(confirmationWords.join(""));
+				} else {
+					console.log("no");
+					await storeMnemonic();
+				}
+			}
+		}
 	};
 
 	return {
@@ -507,7 +546,7 @@ export const useAccount = () => {
 		handlePasswordChange,
 		checkMnemonicExistsForPassword,
 		checIskEncryptedMnemonicStored,
-
+		resetPasswordsAndMnemonic,
 		// useWebAuthn
 		createWebAuthn,
 		recoverWebAuthn,

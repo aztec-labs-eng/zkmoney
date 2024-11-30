@@ -39,8 +39,6 @@ export function Account() {
 	const [accountCreateModalOpen, setAccountCreateModalOpen] =
 		useState<boolean>(false);
 	const [passwordModalOpen, setPasswordModalOpen] = useState<boolean>(false);
-	const [accountRecoverModalOpen, setAccountRecoverModalOpen] =
-		useState<boolean>(false);
 
 	// this is ugly...
 	useEffect(() => {
@@ -63,37 +61,37 @@ export function Account() {
 	}, [accountStorage, accountExists]);
 
 	useEffect(() => {
-		if (accountStorage) {
-			if (passwordModalOpen) {
-				setAccount(null);
-				return;
-			}
-
-			const currentAccount = accountStorage.getCurrentAccount();
-			if (!currentAccount) return;
-			const signingType =
-				currentAccount.signKeyConfig.type == SIGN_KEY_TYPE.WEB_AUTHN
-					? "Passkey"
-					: "MultiSig";
-
-			const secretKeyType =
-				currentAccount.encKeyConfig.type == ENC_KEY_TYPE.MANUAL
-					? "Manual"
-					: "Web3Auth";
-
-			console.log("signingType: ", signingType);
-
-			const address = CompleteAddress.fromString(
-				currentAccount.address
-			).address.toString();
-
-			setAccount({
-				name: currentAccount.name,
-				address,
-				signingType,
-				secretKeyType,
-			});
+		if (!accountStorage) return;
+		if (passwordModalOpen) {
+			setAccount(null);
+			return;
 		}
+
+		const currentAccount = accountStorage.getCurrentAccount();
+		if (!currentAccount) return;
+		const signingType =
+			currentAccount.signKeyConfig.type == SIGN_KEY_TYPE.WEB_AUTHN
+				? "Passkey"
+				: "MultiSig";
+
+		const secretKeyType =
+			accountStorage.getEncKeyConfig()?.type == ENC_KEY_TYPE.MANUAL
+				? "Manual"
+				: "Web3Auth";
+
+		console.log("signingType: ", signingType);
+
+		const address = CompleteAddress.fromString(
+			currentAccount.address
+		).address.toString();
+
+		setAccount({
+			name: currentAccount.name,
+			address,
+			signingType,
+			secretKeyType,
+		});
+
 		// kernelAccount just to reflect account changes
 	}, [accountStorage, kernelAccount, passwordModalOpen]);
 
@@ -115,10 +113,6 @@ export function Account() {
 		// await loadAssets();
 	};
 
-	const handleSwitchToRecover = () => {
-		setAccountCreateModalOpen(false);
-		setAccountRecoverModalOpen(true);
-	};
 
 	return (
 		<div className="bg-white dark:bg-gray-900 rounded-lg shadow-md px-6 py-4 mb-6">

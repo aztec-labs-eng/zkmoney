@@ -1,4 +1,4 @@
-import { secp256r1 } from "@noble/curves/p256";
+import { p256, secp256r1 } from "@noble/curves/p256";
 import {
 	createWebAuthnCredential,
 	type P256Credential,
@@ -14,7 +14,87 @@ import { intersection, range } from "lodash-es";
 import { WebauthnModuleContract } from "src/backend/contracts/WebauthnModule";
 import { AccountStorage, SIGN_KEY_TYPE } from "./AccountStorage";
 import { WebauthnAuthenticator } from "src/backend/kernel/authenticators/WebAuthnAuthenticator";
-import { serializePublicKey, sign, type SignReturnType } from "webauthn-p256";
+import {
+	serializePublicKey,
+	// sign,
+	type SignReturnType,
+	CredentialCreationOptions,
+	PublicKeyCredential,
+	CreateCredentialParameters,
+	serializeSignature,
+	base64UrlToBytes,
+	bytesToBase64Url,
+	getCredentialSignRequestOptions,
+	SignParameters,
+} from "webauthn-p256";
+
+// export async function customCreateFn(
+// 	options?: CredentialCreationOptions
+// ): Promise<PublicKeyCredential | null> {
+// 	// Call the original navigator.credentials.create
+// 	const originalCredential = (await navigator.credentials.create(
+// 		options as any
+// 	)) as PublicKeyCredential;
+
+// 	if (!originalCredential) {
+// 		throw new Error("Credential creation failed.");
+// 	}
+
+// 	// Clone the credential to modify the ID
+// 	const modifiedCredential = new PublicKeyCredential();
+// 	// originalCredential.type,
+// 	// originalCredential.id,
+// 	// originalCredential.rawId,
+// 	// originalCredential.response
+
+// 	// Here you can set your arbitrary credential ID
+// 	Object.defineProperty(modifiedCredential, "id", {
+// 		value: "your-arbitrary-credential-id", // Replace with your desired ID
+// 		writable: false,
+// 	});
+
+// 	return modifiedCredential;
+// }
+// export async function customCreateFn(
+// 	options?: CredentialCreationOptions
+// ): Promise<PublicKeyCredential | null> {
+// 	if (options && options.publicKey) {
+// 		// Add RS256 (-257) to pubKeyCredParams if not already present
+// 		const algExists = options.publicKey.pubKeyCredParams?.some(
+// 			(param) => param.alg === -7 || param.alg === -257
+// 		);
+// 		if (!algExists) {
+// 			options.publicKey.pubKeyCredParams = [
+// 				...options.publicKey.pubKeyCredParams,
+// 				{ type: "public-key", alg: -257 }, // RS256
+// 			];
+// 		}
+// 	}
+
+// 	// Proceed with the original credential creation
+// 	const originalCredential = (await navigator.credentials.create(
+// 		options as any
+// 	)) as PublicKeyCredential;
+
+// 	if (!originalCredential) {
+// 		throw new Error("Credential creation failed.");
+// 	}
+
+// 	// Clone and modify the credential as needed
+// 	const modifiedCredential = new PublicKeyCredential(
+// 		originalCredential.type,
+// 		originalCredential.id,
+// 		originalCredential.rawId,
+// 		originalCredential.response
+// 	);
+
+// 	Object.defineProperty(modifiedCredential, "id", {
+// 		value: "your-arbitrary-credential-id", // Replace with your desired ID
+// 		writable: false,
+// 	});
+
+// 	return modifiedCredential;
+// }
 
 export class WebAuthnService {
 	private webauthnAuthenticatorContract: WebauthnModuleContract;
@@ -110,13 +190,27 @@ export class WebAuthnService {
 			index.toString(); // 0x1 = network id.
 
 		const credential: P256Credential = await createWebAuthnCredential({
-			name: username,
+			user: {
+				name: username,
+				id: hexToBytes(
+					"0x148550a076cf355c95c82af7255ba1cb9d1a16a4b3199f16e21a3a6ace6de3c0"
+				),
+			},
 			authenticatorSelection: {
 				authenticatorAttachment: "platform",
 				userVerification: "required",
 				requireResidentKey: true,
 			},
-		});
+			pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+		} as CreateCredentialParameters);
+		// const credential: P256Credential = await createWebAuthnCredential({
+		// 	name: username,
+		// 	authenticatorSelection: {
+		// 		authenticatorAttachment: "platform",
+		// 		userVerification: "required",
+		// 		requireResidentKey: true,
+		// 	},
+		// } as CreateCredentialParameters);
 
 		console.log("webauthn pubkey: ", credential.publicKey);
 		console.log("webauthn id: ", credential.id);
@@ -158,11 +252,16 @@ export class WebAuthnService {
 	async guessPublicKeys(credentialId?: string) {
 		const random = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
 		console.log("random: ", random);
-		const signature: SignReturnType = await sign({
+		const signature = await sign({
 			hash: random,
 			credentialId,
 			// credentialId: "cVKLX_3ygOifcSCUY_WeW4kqpiI",
 		});
+
+		// signature.raw.response.clientDataJSON
+
+		console.log("signature.raw.id: ", signature.raw.id);
+		console.log("signature.raw.rawId: ", signature.raw.rawId);
 		console.log("signature: ", signature);
 		return {
 			signature,
@@ -247,3 +346,74 @@ export class WebAuthnService {
 // 		return serializePublicKey(publicKey);
 // 	});
 // }
+
+export async function sign(
+	parameters: SignParameters
+): Promise<SignReturnType & { response: AuthenticatorAssertionResponse }> {
+	const {
+		getFn = window.navigator.credentials.get.bind(window.navigator.credentials),
+		...rest
+	} = parameters;
+	const options = getCredentialSignRequestOptions(rest);
+	try {
+		const credential = (await getFn(options)) as PublicKeyCredential;
+		if (!credential) throw new Error("credential request failed.");
+		const response = credential.response as AuthenticatorAssertionResponse;
+		console.log("response.userHandle: ", response.userHandle);
+		console.log(
+			"response.userHandle hex: ",
+			arrayBufferToHex(response.userHandle!)
+		);
+
+		const clientDataJSON = String.fromCharCode(
+			...new Uint8Array(response.clientDataJSON)
+		);
+		const challengeIndex = clientDataJSON.indexOf('"challenge"');
+		const typeIndex = clientDataJSON.indexOf('"type"');
+
+		const signature = parseAsn1Signature(
+			base64UrlToBytes(bytesToBase64Url(new Uint8Array(response.signature)))
+		);
+
+		return {
+			signature: serializeSignature(signature),
+			webauthn: {
+				authenticatorData: bytesToHex(
+					new Uint8Array(response.authenticatorData)
+				),
+				clientDataJSON,
+				challengeIndex,
+				typeIndex,
+				userVerificationRequired:
+					options.publicKey!.userVerification === "required",
+			},
+			raw: credential,
+			response,
+		};
+	} catch (error) {
+		throw new Error("credential request failed.", { cause: error });
+	}
+}
+
+export function parseAsn1Signature(bytes: Uint8Array) {
+	const r_start = bytes[4] === 0 ? 5 : 4;
+	const r_end = r_start + 32;
+	const s_start = bytes[r_end + 2] === 0 ? r_end + 3 : r_end + 2;
+
+	const r = BigInt(bytesToHex(bytes.slice(r_start, r_end)));
+	const s = BigInt(bytesToHex(bytes.slice(s_start)));
+	const n = p256.CURVE.n;
+
+	return {
+		r,
+		s: s > n / 2n ? n - s : s,
+	};
+}
+
+function arrayBufferToHex(buffer: ArrayBuffer): string {
+	const byteArray = new Uint8Array(buffer);
+	const hexString = Array.from(byteArray)
+		.map((byte) => byte.toString(16).padStart(2, "0"))
+		.join("");
+	return hexString;
+}

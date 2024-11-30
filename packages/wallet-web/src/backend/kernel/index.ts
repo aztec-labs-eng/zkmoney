@@ -17,6 +17,7 @@ import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js";
 export { KernelAccountContractArtifact };
 export * from "./KernelAccountWalletWithKey.js";
 export * from "./KernelAccount.js";
+export * from "./authenticators";
 
 /**
  * Creates an Account that relies on an ECDSA signing key for authentication.
