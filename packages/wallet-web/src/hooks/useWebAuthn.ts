@@ -5,6 +5,7 @@ import { useState } from "react";
 import { WebauthnAuthenticator } from "src/backend/kernel/authenticators/WebAuthnAuthenticator";
 import { WebAuthnService } from "src/backend/services/WebAuthnService";
 import { AccountStorage } from "src/backend/services/AccountStorage";
+import { Fr } from "@aztec/foundation/fields";
 
 export const useWebAuthn = (accountStorage: AccountStorage) => {
 	const { pxe } = useConfigContext();
@@ -38,7 +39,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
 		initiWebAuthnService();
 	}, [accountStorage, webAuthnService, pxe]);
 
-	const createWebAuthn = async () => {
+	const createWebAuthn = async (secretKey: string, first2Bytes: string) => {
 		console.log("createWebAuthn...");
 		if (!pxe) {
 			console.error("pxe not found");
@@ -64,7 +65,10 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
 
 		console.log("createAccountContract...");
 		const webAuthnAuthenticator =
-			await _webAuthnService.createWebAuthnAuthenticator();
+			await _webAuthnService.createWebAuthnAuthenticator(
+				secretKey,
+				first2Bytes
+			);
 
 		console.log("3");
 		console.log(
@@ -88,7 +92,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
 	// 3. decrypt it with secret key
 	// 4. recover webauthn credential with the cred id.
 	// *only works if the credential was created through cloud-based kye storage, e.g. icloud keychain.
-	const recoverWebAuthn = async () => {
+	const recoverWebAuthn = async (): Promise<Fr | undefined> => {
 		console.log("recoverWebAuthn...");
 		if (!pxe) {
 			console.error("pxe not found");
@@ -110,8 +114,16 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
 			_webAuthnService = webAuthnService;
 		}
 
-		const webAuthnAuthenticator =
-			await _webAuthnService.createWebAuthnAuthenticator(true);
+		const recoverWebAuthnAuthenticatorResult =
+			await _webAuthnService.recoverWebAuthnAuthenticator();
+		if (!recoverWebAuthnAuthenticatorResult) {
+			console.error("Failed to recover WebAuthn authenticator");
+			return;
+		}
+
+		const { webAuthnAuthenticator, userHandle } =
+			recoverWebAuthnAuthenticatorResult;
+
 		console.log(
 			"webAuthnAuthenticator in recoverWebAuthn: ",
 			webAuthnAuthenticator?.getAddress().toString()
@@ -122,6 +134,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
 		}
 
 		setWebAuthnAuthenticator(webAuthnAuthenticator);
+		return Fr.fromString(userHandle);
 	};
 
 	async function getWebAuthnAuthenticator() {

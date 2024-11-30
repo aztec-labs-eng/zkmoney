@@ -11,7 +11,6 @@ import { KernelAuthenticatorInterface } from "./interfaces";
 export class WebauthnAuthenticator implements KernelAuthenticatorInterface {
 	constructor(
 		private address: AztecAddress,
-		private userId: string,
 		private credentialId: string,
 		private publicKey: Buffer
 	) {}
@@ -20,9 +19,6 @@ export class WebauthnAuthenticator implements KernelAuthenticatorInterface {
 		return this.address;
 	}
 
-	getUserId() {
-		return this.userId;
-	}
 	getCredentialId() {
 		return this.credentialId;
 	}

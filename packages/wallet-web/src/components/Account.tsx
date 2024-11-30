@@ -10,23 +10,19 @@ import {
 import { AccountSwitch } from "./modals/AccountSwitch";
 import { shortenAddressSm } from "src/utils/shortenAddr";
 import { AccountCreate } from "./modals/AccountCreate";
-import { ENC_KEY_TYPE, SIGN_KEY_TYPE } from "src/backend";
+import { SIGN_KEY_TYPE } from "src/backend";
 import { useAccountContext } from "src/contexts/useAccountContext";
-import { Password } from "./modals/Password";
 import { CompleteAddress } from "@aztec/aztec.js";
 
 type Account = {
 	name: string;
 	address: string;
 	signingType: string;
-	secretKeyType: string;
 };
 
 export function Account() {
 	const {
 		kernelAccount,
-		passwordReady,
-		encKeyType,
 		accountExists,
 		accountStorage,
 		recoverSecretKey,
@@ -38,21 +34,6 @@ export function Account() {
 		useState<boolean>(false);
 	const [accountCreateModalOpen, setAccountCreateModalOpen] =
 		useState<boolean>(false);
-	const [passwordModalOpen, setPasswordModalOpen] = useState<boolean>(false);
-
-	// this is ugly...
-	useEffect(() => {
-		if (
-			accountExists &&
-			encKeyType === ENC_KEY_TYPE.MANUAL &&
-			!passwordReady &&
-			!accountCreateModalOpen
-		) {
-			setPasswordModalOpen(true);
-		} else {
-			setPasswordModalOpen(false);
-		}
-	}, [passwordReady, encKeyType, accountExists, accountCreateModalOpen]);
 
 	useEffect(() => {
 		if (accountStorage && !accountExists) {
@@ -62,10 +43,6 @@ export function Account() {
 
 	useEffect(() => {
 		if (!accountStorage) return;
-		if (passwordModalOpen) {
-			setAccount(null);
-			return;
-		}
 
 		const currentAccount = accountStorage.getCurrentAccount();
 		if (!currentAccount) return;
@@ -73,13 +50,6 @@ export function Account() {
 			currentAccount.signKeyConfig.type == SIGN_KEY_TYPE.WEB_AUTHN
 				? "Passkey"
 				: "MultiSig";
-
-		const secretKeyType =
-			accountStorage.getEncKeyConfig()?.type == ENC_KEY_TYPE.MANUAL
-				? "Manual"
-				: "Web3Auth";
-
-		console.log("signingType: ", signingType);
 
 		const address = CompleteAddress.fromString(
 			currentAccount.address
@@ -89,11 +59,10 @@ export function Account() {
 			name: currentAccount.name,
 			address,
 			signingType,
-			secretKeyType,
 		});
 
 		// kernelAccount just to reflect account changes
-	}, [accountStorage, kernelAccount, passwordModalOpen]);
+	}, [accountStorage, kernelAccount]);
 
 	// Function to handle copying the address
 	const copyAddress = () => {
@@ -112,7 +81,6 @@ export function Account() {
 		// await removeAccount();
 		// await loadAssets();
 	};
-
 
 	return (
 		<div className="bg-white dark:bg-gray-900 rounded-lg shadow-md px-6 py-4 mb-6">
@@ -147,12 +115,12 @@ export function Account() {
 							<div className="mt-3">
 								<div className="flex items-start space-x-4">
 									<div className="space-y-2 items-start">
-										<h2 className="text-xs font-medium text-gray-500 dark:text-gray-400">
+										{/* <h2 className="text-xs font-medium text-gray-500 dark:text-gray-400">
 											SecretKey Type
 										</h2>
 										<p className="text-sm text-gray-900 dark:text-white mt-1">
 											{account.secretKeyType}
-										</p>
+										</p> */}
 									</div>
 									<div className="space-y-2 items-start">
 										<h2 className="text-xs font-medium text-gray-500 dark:text-gray-400">
@@ -227,10 +195,6 @@ export function Account() {
 			<AccountCreate
 				opened={accountCreateModalOpen}
 				onClose={() => setAccountCreateModalOpen(false)}
-			/>
-			<Password
-				opened={passwordModalOpen}
-				onClose={() => setPasswordModalOpen(false)}
 			/>
 		</div>
 	);

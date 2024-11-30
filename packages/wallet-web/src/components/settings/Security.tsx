@@ -1,17 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Coins, Eye, Key, Shield, ShieldCheck } from "lucide-react";
-import { useWeb3Auth } from "@web3auth/modal-react-hooks";
+import { Coins, Eye, Key, ShieldCheck } from "lucide-react";
 import { useAccountContext } from "src/contexts";
 import { RevealKey } from "../modals/RevealKey";
-import { ENC_KEY_TYPE, SIGN_KEY_TYPE } from "src/backend";
+import { SIGN_KEY_TYPE } from "src/backend";
 
 export function Security() {
 	const { accountStorage } = useAccountContext();
-	const { isMFAEnabled, enableMFA } = useWeb3Auth();
 
-	const [encKeyType, setEncKeyType] = useState<string | null>(null);
 	const [signKeyType, setSignKeyType] = useState<string | null>(null);
 
 	const [error, setError] = useState<string | null>(null);
@@ -29,13 +26,8 @@ export function Security() {
 		if (!accountStorage) return;
 
 		try {
-			// const encKeyType = accountStorage.getEncKeyTypeForCurrentAccount();
-			const encKeyConfig = accountStorage.getEncKeyConfig();
 			const signKeyType = accountStorage.getSignKeyTypeForCurrentAccount();
 
-			setEncKeyType(
-				encKeyConfig?.type === ENC_KEY_TYPE.MANUAL ? "Manual" : "Web3Auth"
-			);
 			setSignKeyType(
 				signKeyType === SIGN_KEY_TYPE.WEB_AUTHN ? "Passkey" : "Multisig"
 			);
@@ -50,16 +42,6 @@ export function Security() {
 
 	const handleRevealKeyModalClose = () => {
 		setIsModalOpen(false);
-	};
-
-	const handleEnableMFA = async () => {
-		if (isMFAEnabled) {
-			setError("MFA is already enabled");
-			setErrorId("enable-mfa");
-		} else {
-			console.log("enable MFA...");
-			await enableMFA();
-		}
 	};
 
 	const handleChangeKey = () => {
@@ -104,37 +86,20 @@ export function Security() {
 						</p>
 					</div>
 
-					<div className="flex flex-col items-start lg:items-end space-y-8 w-full lg:w-auto">
-						<div className="flex flex-col items-start lg:items-end space-y-2">
-							<span className="text-sm text-gray-500 dark:text-gray-400">
-								Key Type: {encKeyType}
-							</span>
-							{encKeyType === "Web3Auth" && (
-								<span className="text-sm text-gray-500 dark:text-gray-400">
-									Web3Auth MFA: {isMFAEnabled ? "Enabled" : "Not Enabled"}
-								</span>
-							)}
-						</div>
-						<div className="flex gap-3 flex-nowrap">
-							<button
-								onClick={handleRevealKey}
-								className="px-3 py-1 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap inline-flex items-center"
-							>
-								<>
-									<Eye className="w-4 h-4 mr-2" />
-									Reveal Key
-								</>
-							</button>
-							{encKeyType === "Web3Auth" && !isMFAEnabled && (
-								<button
-									onClick={handleEnableMFA}
-									className="px-3 py-1 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap inline-flex items-center"
-								>
-									<Shield className="w-4 h-4 mr-2" />
-									Enable MFA
-								</button>
-							)}
-						</div>
+					<div className="flex flex-col lg:mt-4 items-start lg:items-end space-y-8 w-full lg:w-auto">
+						<span className="text-sm text-gray-500 dark:text-gray-400">
+							Key Type: Random
+						</span>
+						<button
+							onClick={handleRevealKey}
+							className="px-3 py-1 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap inline-flex items-center"
+						>
+							<>
+								<Eye className="w-4 h-4 mr-2" />
+								Reveal Key
+							</>
+						</button>
+
 						{error && errorId === "enable-mfa" && (
 							<p className="text-sm text-red-500">{error}</p>
 						)}
@@ -168,7 +133,7 @@ export function Security() {
 						</p>
 					</div>
 
-					<div className="flex flex-col items-start lg:items-end space-y-8 w-full lg:w-auto">
+					<div className="flex flex-col lg:mt-4 items-start lg:items-end space-y-8 w-full lg:w-auto">
 						<span className="text-sm text-gray-500 dark:text-gray-400">
 							Key Type: {signKeyType}
 						</span>
@@ -206,7 +171,7 @@ export function Security() {
 						</p>
 					</div>
 
-					<div className="flex flex-col items-start lg:items-end space-y-8 w-full lg:w-auto">
+					<div className="flex flex-col lg:mt-4 items-start lg:items-end space-y-8 w-full lg:w-auto">
 						<span className="text-sm text-gray-500 dark:text-gray-400">
 							Status: Not Configured
 						</span>
@@ -241,7 +206,7 @@ export function Security() {
 					</p>
 				</div>
 
-				<div className="flex flex-col items-start lg:items-end space-y-8 w-full lg:w-auto">
+				<div className="flex flex-col lg:mt-4 items-start lg:items-end space-y-8 w-full lg:w-auto">
 					<span className="text-sm text-gray-500 dark:text-gray-400">
 						Status: Not Configured
 					</span>

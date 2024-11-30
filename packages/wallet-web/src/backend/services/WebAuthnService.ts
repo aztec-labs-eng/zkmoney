@@ -12,13 +12,11 @@ import {
 } from "viem";
 import { intersection, range } from "lodash-es";
 import { WebauthnModuleContract } from "src/backend/contracts/WebauthnModule";
-import { AccountStorage, SIGN_KEY_TYPE } from "./AccountStorage";
+import { AccountStorage } from "./AccountStorage";
 import { WebauthnAuthenticator } from "src/backend/kernel/authenticators/WebAuthnAuthenticator";
 import {
 	serializePublicKey,
-	// sign,
 	type SignReturnType,
-	CredentialCreationOptions,
 	PublicKeyCredential,
 	CreateCredentialParameters,
 	serializeSignature,
@@ -27,74 +25,6 @@ import {
 	getCredentialSignRequestOptions,
 	SignParameters,
 } from "webauthn-p256";
-
-// export async function customCreateFn(
-// 	options?: CredentialCreationOptions
-// ): Promise<PublicKeyCredential | null> {
-// 	// Call the original navigator.credentials.create
-// 	const originalCredential = (await navigator.credentials.create(
-// 		options as any
-// 	)) as PublicKeyCredential;
-
-// 	if (!originalCredential) {
-// 		throw new Error("Credential creation failed.");
-// 	}
-
-// 	// Clone the credential to modify the ID
-// 	const modifiedCredential = new PublicKeyCredential();
-// 	// originalCredential.type,
-// 	// originalCredential.id,
-// 	// originalCredential.rawId,
-// 	// originalCredential.response
-
-// 	// Here you can set your arbitrary credential ID
-// 	Object.defineProperty(modifiedCredential, "id", {
-// 		value: "your-arbitrary-credential-id", // Replace with your desired ID
-// 		writable: false,
-// 	});
-
-// 	return modifiedCredential;
-// }
-// export async function customCreateFn(
-// 	options?: CredentialCreationOptions
-// ): Promise<PublicKeyCredential | null> {
-// 	if (options && options.publicKey) {
-// 		// Add RS256 (-257) to pubKeyCredParams if not already present
-// 		const algExists = options.publicKey.pubKeyCredParams?.some(
-// 			(param) => param.alg === -7 || param.alg === -257
-// 		);
-// 		if (!algExists) {
-// 			options.publicKey.pubKeyCredParams = [
-// 				...options.publicKey.pubKeyCredParams,
-// 				{ type: "public-key", alg: -257 }, // RS256
-// 			];
-// 		}
-// 	}
-
-// 	// Proceed with the original credential creation
-// 	const originalCredential = (await navigator.credentials.create(
-// 		options as any
-// 	)) as PublicKeyCredential;
-
-// 	if (!originalCredential) {
-// 		throw new Error("Credential creation failed.");
-// 	}
-
-// 	// Clone and modify the credential as needed
-// 	const modifiedCredential = new PublicKeyCredential(
-// 		originalCredential.type,
-// 		originalCredential.id,
-// 		originalCredential.rawId,
-// 		originalCredential.response
-// 	);
-
-// 	Object.defineProperty(modifiedCredential, "id", {
-// 		value: "your-arbitrary-credential-id", // Replace with your desired ID
-// 		writable: false,
-// 	});
-
-// 	return modifiedCredential;
-// }
 
 export class WebAuthnService {
 	private webauthnAuthenticatorContract: WebauthnModuleContract;
@@ -116,63 +46,48 @@ export class WebAuthnService {
 		const webauthnCredential =
 			this.accountStorage.getCurrentAccount()?.signKeyConfig.webauthnData;
 
-		console.log("webauthnCredential: ", webauthnCredential?.userId);
-
 		if (!webauthnCredential) {
 			throw new Error("No webauthn data found for current account");
 		}
 
 		return new WebauthnAuthenticator(
 			this.webauthnAuthenticatorContract.address,
-			webauthnCredential.userId,
+			// webauthnCredential.userId,
 			webauthnCredential.credentialId,
 			Buffer.from(webauthnCredential.pubkey, "hex")
 		);
 	}
 
-	public async createWebAuthnAuthenticator(
-		recovery?: boolean
-	): Promise<WebauthnAuthenticator | undefined> {
-		const accountsLen = this.accountStorage.getTotalAccountLen();
-		console.log("accountsLen: ", accountsLen);
-
-		if (recovery) {
-			const credential = await this.recoverCredential();
-			console.log("recovered credential: ", credential);
-			return new WebauthnAuthenticator(
+	public async recoverWebAuthnAuthenticator(): Promise<
+		| { webAuthnAuthenticator: WebauthnAuthenticator; userHandle: string }
+		| undefined
+	> {
+		// might fetch cred id from EBS and pass it to sign instead.
+		const credential = await this.recoverCredential();
+		console.log("recovered credential: ", credential);
+		return {
+			webAuthnAuthenticator: new WebauthnAuthenticator(
 				this.webauthnAuthenticatorContract.address,
-				"username",
 				credential.id,
 				Buffer.from(hexToBytes(credential.publicKey))
-			);
-		}
+			),
+			userHandle: credential.userHandle,
+		};
+	}
 
-		let webauthnCredential;
-		if (accountsLen === 0) {
-			// Create new WebAuthn account
-			webauthnCredential = await this.createNewWebauthnCredential(0);
-		} else {
-			const webauthnAccountsLen = this.accountStorage
-				.getAccounts()
-				.filter(
-					(acc) => acc.signKeyConfig.type === SIGN_KEY_TYPE.WEB_AUTHN
-				).length;
-
-			if (webauthnAccountsLen === 0) {
-				// Create new WebAuthn account
-				webauthnCredential = await this.createNewWebauthnCredential(0);
-			} else {
-				// Create a new account in addition to existing WebAuthn account
-				webauthnCredential = await this.createNewWebauthnCredential(
-					webauthnAccountsLen
-				);
-			}
-		}
+	public async createWebAuthnAuthenticator(
+		secretKey: string,
+		addressFirst2Bytes: string
+	): Promise<WebauthnAuthenticator | undefined> {
+		// Create new WebAuthn account
+		const webauthnCredential = await this.createNewWebauthnCredential(
+			secretKey,
+			addressFirst2Bytes
+		);
 
 		if (webauthnCredential.userId !== "") {
 			return new WebauthnAuthenticator(
 				this.webauthnAuthenticatorContract.address,
-				webauthnCredential.userId,
 				webauthnCredential.credentialId,
 				webauthnCredential.pubkey
 			);
@@ -180,21 +95,20 @@ export class WebAuthnService {
 	}
 
 	private async createNewWebauthnCredential(
-		index: number
+		secretKey: string,
+		addressFirst2Bytes: string
 	): Promise<{ userId: string; credentialId: string; pubkey: Buffer }> {
 		const username =
 			"Obsidion Wallet:" +
 			"Testnet:" +
-			this.getFormattedDate() +
+			getFormattedDate() +
 			":" +
-			index.toString(); // 0x1 = network id.
+			addressFirst2Bytes;
 
 		const credential: P256Credential = await createWebAuthnCredential({
 			user: {
 				name: username,
-				id: hexToBytes(
-					"0x148550a076cf355c95c82af7255ba1cb9d1a16a4b3199f16e21a3a6ace6de3c0"
-				),
+				id: hexToBytes(secretKey as `0x${string}`),
 			},
 			authenticatorSelection: {
 				authenticatorAttachment: "platform",
@@ -203,14 +117,6 @@ export class WebAuthnService {
 			},
 			pubKeyCredParams: [{ type: "public-key", alg: -7 }],
 		} as CreateCredentialParameters);
-		// const credential: P256Credential = await createWebAuthnCredential({
-		// 	name: username,
-		// 	authenticatorSelection: {
-		// 		authenticatorAttachment: "platform",
-		// 		userVerification: "required",
-		// 		requireResidentKey: true,
-		// 	},
-		// } as CreateCredentialParameters);
 
 		console.log("webauthn pubkey: ", credential.publicKey);
 		console.log("webauthn id: ", credential.id);
@@ -220,16 +126,6 @@ export class WebAuthnService {
 			credentialId: credential.id,
 			pubkey: Buffer.from(hexToBytes(credential.publicKey)),
 		};
-	}
-
-	private getFormattedDate(): string {
-		const date = new Date();
-
-		const year = date.getFullYear();
-		const month = (date.getMonth() + 1).toString().padStart(2, "0"); // Months are 0-based
-		const day = date.getDate().toString().padStart(2, "0");
-
-		return `${year}/${month}/${day}`;
 	}
 
 	async recoverCredential() {
@@ -246,6 +142,7 @@ export class WebAuthnService {
 		return {
 			publicKey,
 			id: credentialId,
+			userHandle: firstPair.userHandle,
 		};
 	}
 
@@ -258,14 +155,10 @@ export class WebAuthnService {
 			// credentialId: "cVKLX_3ygOifcSCUY_WeW4kqpiI",
 		});
 
-		// signature.raw.response.clientDataJSON
-
-		console.log("signature.raw.id: ", signature.raw.id);
-		console.log("signature.raw.rawId: ", signature.raw.rawId);
-		console.log("signature: ", signature);
 		return {
 			signature,
 			publicKeys: await this.recoverSecp256r1PublicKeys(signature),
+			userHandle: signature.userHandle,
 		};
 	}
 
@@ -292,64 +185,9 @@ export class WebAuthnService {
 		});
 	}
 }
-
-// NOTE: WebauthnCredentialRecoverer not used yet
-
-// export class WebauthnCredentialRecoverer {
-// 	async recoverCredential() {
-// 		const firstPair = await this.#guessPublicKeys();
-// 		const credentialId = firstPair.signature.raw.id;
-// 		const secondPair = await this.#guessPublicKeys(credentialId);
-// 		const inter = intersection(firstPair.publicKeys, secondPair.publicKeys);
-// 		assert(
-// 			inter.length === 1 && inter[0] != null,
-// 			`failed to recover public key: length ${inter.length}`
-// 		);
-// 		const publicKey = inter[0];
-// 		return {
-// 			publicKey,
-// 			id: credentialId,
-// 		};
-// 	}
-
-// 	async #guessPublicKeys(credentialId?: string) {
-// 		const random = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
-// 		const signature = await sign({ hash: random, credentialId });
-// 		return {
-// 			signature,
-// 			publicKeys: recoverSecp256r1PublicKeys(signature),
-// 		};
-// 	}
-// }
-
-// /**
-//  * Recovers 2 public keys. One of them is the actual public key that that corresponds to a private key that was used to sign the message.
-//  * Basically, a brute force.
-//  */
-// function recoverSecp256r1PublicKeys(
-// 	signature: Pick<SignReturnType, "signature" | "webauthn">
-// ) {
-// 	const clientDataJSONHash = hexToBytes(
-// 		sha256(stringToBytes(signature.webauthn.clientDataJSON))
-// 	);
-// 	const messageHash = hexToBytes(
-// 		sha256(
-// 			concatBytes([
-// 				hexToBytes(signature.webauthn.authenticatorData),
-// 				clientDataJSONHash,
-// 			])
-// 		)
-// 	);
-// 	const sig = secp256r1.Signature.fromCompact(hexToBytes(signature.signature));
-// 	return range(2).map((i) => {
-// 		const publicKey = sig.addRecoveryBit(i).recoverPublicKey(messageHash);
-// 		return serializePublicKey(publicKey);
-// 	});
-// }
-
 export async function sign(
 	parameters: SignParameters
-): Promise<SignReturnType & { response: AuthenticatorAssertionResponse }> {
+): Promise<SignReturnType & { userHandle: string }> {
 	const {
 		getFn = window.navigator.credentials.get.bind(window.navigator.credentials),
 		...rest
@@ -388,7 +226,7 @@ export async function sign(
 					options.publicKey!.userVerification === "required",
 			},
 			raw: credential,
-			response,
+			userHandle: "0x" + arrayBufferToHex(response.userHandle!),
 		};
 	} catch (error) {
 		throw new Error("credential request failed.", { cause: error });
@@ -416,4 +254,14 @@ function arrayBufferToHex(buffer: ArrayBuffer): string {
 		.map((byte) => byte.toString(16).padStart(2, "0"))
 		.join("");
 	return hexString;
+}
+
+function getFormattedDate(): string {
+	const date = new Date();
+
+	const year = date.getFullYear();
+	const month = (date.getMonth() + 1).toString().padStart(2, "0"); // Months are 0-based
+	const day = date.getDate().toString().padStart(2, "0");
+
+	return `${year}/${month}/${day}`;
 }

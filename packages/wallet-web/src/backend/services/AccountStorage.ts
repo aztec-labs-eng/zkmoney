@@ -1,21 +1,13 @@
-import { EncryptedSeedData } from "./KeyStorage";
 import { Transaction } from "./TransactionService";
-
-export enum ENC_KEY_TYPE {
-	MANUAL = 1,
-	WEB3AUTH = 2,
-}
 
 export enum SIGN_KEY_TYPE {
 	WEB_AUTHN = 1,
 	ECDSA_K256 = 2,
 	SCHNORR = 3,
 	MULTISIG = 4,
-	// add web3auth...?
 }
 
 type WebAuthnData = {
-	userId: string;
 	credentialId: string;
 	pubkey: string;
 };
@@ -30,14 +22,10 @@ type SignKeyConfig = {
 export type AccountState = {
 	name: string;
 	address: string;
+	secretKey: string; // TODO: should be removed or encrypted in prod.
 	signKeyConfig: SignKeyConfig;
 	tokens: string[];
 	transactions: Transaction[];
-};
-
-export type EncKeyConfig = {
-	type: ENC_KEY_TYPE;
-	encryptedSeedData?: EncryptedSeedData;
 };
 
 const STORAGE_KEY_PREFIX = "obsidion_wallet_";
@@ -50,29 +38,18 @@ const storageKey = {
 };
 
 export class AccountStorage {
-	private encKeyConfig: EncKeyConfig | undefined = undefined;
 	private accounts: Map<number, AccountState> = new Map();
 	private totalAccounts: number = 0;
 	private currentIndex: number | undefined = undefined;
-	private isImportedWallet: boolean = false;
 
 	constructor() {
-		this.loadEncKeyConfig();
 		this.loadCurrentIndex();
 		this.loadAccounts();
-		this.loadIsImportedWallet();
 
 		if (this.currentIndex === undefined && this.totalAccounts > 0) {
 			this.currentIndex = this.totalAccounts - 1;
 			this.saveCurrentIndex();
 		}
-	}
-
-	private loadEncKeyConfig() {
-		const storedEncKeyConfig = localStorage.getItem(storageKey.encKeyConfig);
-		this.encKeyConfig = storedEncKeyConfig
-			? JSON.parse(storedEncKeyConfig)
-			: undefined;
 	}
 
 	private loadCurrentIndex() {
@@ -93,22 +70,6 @@ export class AccountStorage {
 		}
 	}
 
-	private loadIsImportedWallet() {
-		const storedIsImportedWallet = localStorage.getItem(
-			storageKey.isImportedWallet
-		);
-		this.isImportedWallet = storedIsImportedWallet === "true";
-	}
-
-	private saveEncKeyConfig() {
-		if (this.encKeyConfig) {
-			localStorage.setItem(
-				storageKey.encKeyConfig,
-				JSON.stringify(this.encKeyConfig)
-			);
-		}
-	}
-
 	private saveCurrentIndex() {
 		if (this.currentIndex !== undefined) {
 			localStorage.setItem(
@@ -123,24 +84,6 @@ export class AccountStorage {
 	public saveAccounts() {
 		const accountsArray = Array.from(this.accounts.entries());
 		localStorage.setItem(storageKey.accounts, JSON.stringify(accountsArray));
-	}
-
-	private saveIsImportedWallet() {
-		localStorage.setItem(
-			storageKey.isImportedWallet,
-			this.isImportedWallet.toString()
-		);
-	}
-
-	setEncKeyConfig(encKeyConfig: EncKeyConfig) {
-		console.log("setEncKeyConfig...");
-		console.log("encKeyConfig: ", encKeyConfig);
-		if (encKeyConfig.type === undefined) {
-			this.encKeyConfig = undefined;
-		} else {
-			this.encKeyConfig = encKeyConfig;
-		}
-		this.saveEncKeyConfig();
 	}
 
 	setCurrentIndex(index: number | undefined) {
@@ -165,11 +108,6 @@ export class AccountStorage {
 			this.setCurrentIndex(newIndex);
 		}
 		this.saveAccounts();
-	}
-
-	setIsImportedWallet(isImportedWallet: boolean) {
-		this.isImportedWallet = isImportedWallet;
-		this.saveIsImportedWallet();
 	}
 
 	removeAccount(index: number) {
@@ -200,10 +138,6 @@ export class AccountStorage {
 	}
 
 	// getters
-	getEncKeyConfig(): EncKeyConfig | undefined {
-		return this.encKeyConfig;
-	}
-
 	getCurrentIndex(): number | undefined {
 		if (this.currentIndex === undefined) {
 			// directly fetch from local storage in case currentIndex is not set yet.
@@ -222,10 +156,6 @@ export class AccountStorage {
 		return this.accounts.get(index);
 	}
 
-	getIsImportedWallet(): boolean {
-		return this.isImportedWallet;
-	}
-
 	getCurrentAccount(): AccountState | undefined {
 		if (this.currentIndex === undefined) {
 			return undefined;
@@ -235,6 +165,14 @@ export class AccountStorage {
 
 	getTotalAccountLen(): number {
 		return this.totalAccounts;
+	}
+
+	getSecretKeyForCurrentAccount(): string {
+		const currentAccount = this.getCurrentAccount();
+		if (!currentAccount) {
+			throw new Error("No account selected");
+		}
+		return currentAccount.secretKey;
 	}
 
 	getSignKeyTypeForCurrentAccount(): SIGN_KEY_TYPE {
