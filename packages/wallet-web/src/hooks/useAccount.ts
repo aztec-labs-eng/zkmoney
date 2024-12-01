@@ -177,6 +177,10 @@ export const useAccount = () => {
 		if (isImport) {
 			// TODO: with EBS, pass index and get credential id to recover.
 			secretKey = await recoverWebAuthn();
+			// TODO: here, we can check if the pubkey recovered in recoverWebAuthn is
+			// the same as the one stored in the account contract and throw an error if not
+			// by calling view method in webauthn module contract with the secret key.
+			// so that user don't import the wrong account.
 		} else {
 			secretKey = Fr.random();
 			if (!pxe) {

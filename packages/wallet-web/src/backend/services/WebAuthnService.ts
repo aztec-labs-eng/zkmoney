@@ -107,15 +107,55 @@ export class WebAuthnService {
 
 		const credential: P256Credential = await createWebAuthnCredential({
 			user: {
-				name: username,
+				name: username, // ≒ display name if displayName field is not specified
 				id: hexToBytes(secretKey as `0x${string}`),
 			},
 			authenticatorSelection: {
+				// With authenticatorAttachment set to "platform",
+				// Users will not see options for Browser-Profile Storage,
+				// Hardware security keys like YubiKey, SoloKey, or Titan.
+				// Cloud-based passkey managers like 1Password or Dashlane
+
+				// *Brave is an execption as you still see "browser profile"
+				// but it's actually storing credential in platform-level storgae.
 				authenticatorAttachment: "platform",
+
+				// To never allow even this app to get credential w/o authnetication, e.g. touch id.
 				userVerification: "required",
+
+				// To force passkey credential to be discoverable in selector popup.
+				residentKey: "required",
 				requireResidentKey: true,
 			},
-			pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+
+			// To Make sure passkeys created on this domain are only used on this domain
+			// TODO: change to the actual domain in prod
+			rp: {
+				name: "Obsidion Wallet",
+				id: "localhost",
+			},
+			// this helps verify that the authenticator being used is a genuine platform-level authenticator
+			attestation: "direct",
+			pubKeyCredParams: [
+				{ type: "public-key", alg: -257 },
+				{ type: "public-key", alg: -7 },
+			],
+			extensions: {
+				// TODO 1: RPF extension
+				// WebAuthn uses the same structure for registration
+				// as authentication.
+				// While it looks like we are asking the authenticator
+				// to evaluate a PRF over the salt, this is more
+				// of a not equals null, not empty check that sets
+				// the authenticator up for future PRF use.
+				// prf: {
+				// 	eval: {
+				// 		first: new Uint8Array([]),
+				// 	},
+				// },
+				// TODO2: Large blob
+				// e.g. https://github.com/Sednaoui/eth-berlin-2024/blob/main/src/logic/passkeys.ts
+			},
 		} as CreateCredentialParameters);
 
 		console.log("webauthn pubkey: ", credential.publicKey);
