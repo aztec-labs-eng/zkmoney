@@ -250,7 +250,7 @@ export function Balance() {
                 <div className="flex flex-col gap-3">
                   <div className="flex gap-2 justify-between">
                     <div className="flex flex-col">
-                      <p className="text-sm text-primary/80 font-semibold dark:text-gray-400">
+                      <p className="text-sm text-primary/80 font-semibold dark:text-white">
                         {numeral(asset.balance * asset.price).format("$0,0.00")}
                       </p>
                       <p className="text-[10px] text-gray-400">
@@ -294,11 +294,13 @@ export function Balance() {
                   </div>
 
                   <div className="bg-[#F9F5FD] dark:bg-gray-700 w-full rounded-lg flex">
-                    <div
-                      style={{
-                        width: `${getAssetPrivateBalancePercentage(asset)}%`,
+                    {asset.privateBalance > 0 && (
+                      <div
+                        style={{
+                          width: `${getAssetPrivateBalancePercentage(asset)}%`,
+                        minWidth: 'fit-content',
                       }}
-                      className="bg-primary/80 dark:bg-blue-900 h-full rounded-lg flex items-center justify-between px-3 py-2 gap-1 font-semibold shadow-md"
+                      className="bg-primary/80 dark:bg-blue-900 h-full rounded-lg flex items-center justify-between px-3 py-2 gap-2 font-semibold shadow-md"
                     >
                       <div className="flex flex-col">
                         <p className="text-white text-sm">
@@ -311,10 +313,15 @@ export function Balance() {
                           {asset.symbol}
                         </p>
                       </div>
-                      <Shield className="w-3 h-3 text-white" />
-                    </div>
-                    <div className="h-full flex-1 rounded-lg flex items-center justify-between px-3 py-2 gap-1 font-semibold">
-                      <GlobeIcon className="w-3 h-3 text-primary/80 dark:text-white" />
+                      <Shield className="w-3 h-3 text-white flex-shrink-0" />
+                      </div>
+                    )}
+                    {asset.publicBalance > 0 && (
+                      <div
+                        className="h-full flex-1 rounded-lg flex items-center justify-between px-3 py-2 gap-2 font-semibold"
+                        style={{ minWidth: "fit-content" }}
+                    >
+                      <GlobeIcon className="w-3 h-3 text-primary/80 dark:text-white flex-shrink-0" />
                       <div className="flex flex-col">
                         <p className="text-primary/80 dark:text-white text-sm">
                           {numeral(asset.publicBalance * asset.price).format(
@@ -326,7 +333,8 @@ export function Balance() {
                           {asset.symbol}
                         </p>
                       </div>
-                    </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

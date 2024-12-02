@@ -269,6 +269,7 @@ export function Account() {
               className="flex flex-col gap-2"
               style={{
                 width: isMobile ? "auto" : `${getPrivateBalancePercentage()}%`,
+                minWidth: "fit-content",
               }}
             >
               <div className="bg-white hidden sm:block h-1 rounded-lg font-semibold" />
@@ -279,7 +280,7 @@ export function Account() {
                     "$0,0.00"
                   )}
                 </p>
-                <p className="text-white/50 hidden sm:block text-sm">
+                <p className="text-white/50 hidden sm:block text-sm mr-2">
                   - Private Balance
                 </p>
               </div>
@@ -288,6 +289,7 @@ export function Account() {
               className="flex flex-col gap-2"
               style={{
                 width: isMobile ? "auto" : `${getPublicBalancePercentage()}%`,
+                minWidth: "fit-content",
               }}
             >
               <div className="bg-white/50 hidden sm:block h-1 rounded-lg font-semibold" />
