@@ -179,7 +179,7 @@ export function Account() {
   };
 
   return (
-    <div className="bg-primary/80 shadow-md px-4 py-4 mb-6">
+    <div className="bg-primary/80 dark:bg-blue-900 shadow-md px-4 py-4 mb-6">
       <div className="flex flex-col sm:flex-row justify-between items-center">
         <div className="flex flex-col gap-2 w-full mx-4">
           <div className="flex flex-col w-full sm:w-auto">

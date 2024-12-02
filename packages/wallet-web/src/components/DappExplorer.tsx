@@ -100,9 +100,9 @@ export function DappExplorer() {
           />
         </div>
       ) : (
-        <div className="p-6">
-          <div className="max-w-7xl mx-auto">
-            <h1 className="text-4xl font-bold text-gray-900 dark:text-gray-100 mb-8">
+        <div className="p-6 w-full">
+          <div className="w-full">
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-8">
               Browse all protocols
             </h1>
 
