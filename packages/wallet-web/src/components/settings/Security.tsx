@@ -84,7 +84,7 @@ export function Security() {
                 href="https://docs.aztec.network/aztec/concepts/accounts/keys"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-purple-600 hover:text-purple-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
+                className="text-purple-600 hover:text-purple-700 dark:text-dark-link dark:hover:text-dark-link-hover transition-colors"
               >
                 Learn more.
               </a>
@@ -105,7 +105,7 @@ export function Security() {
             <div className="flex gap-3 flex-nowrap">
               <button
                 onClick={handleRevealKey}
-                className="px-3 py-1 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap inline-flex items-center"
+                className="px-3 py-1 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-dark-btn dark:hover:bg-dark-btn-hover rounded-md hover:bg-purple-100 transition-colors whitespace-nowrap inline-flex items-center"
               >
                 <>
                   <Eye className="w-4 h-4 mr-2" />
@@ -115,7 +115,7 @@ export function Security() {
               {encKeyType === "Web3Auth" && !isMFAEnabled && (
                 <button
                   onClick={handleEnableMFA}
-                  className="px-3 py-1 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap inline-flex items-center"
+                  className="px-3 py-1 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-dark-btn dark:hover:bg-dark-btn-hover rounded-md hover:bg-purple-100 transition-colors whitespace-nowrap inline-flex items-center"
                 >
                   <Shield className="w-4 h-4 mr-2" />
                   Enable MFA
@@ -148,7 +148,7 @@ export function Security() {
                 href="https://docs.aztec.network/aztec/concepts/accounts/keys#signing-keys"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-purple-600 hover:text-purple-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
+                className="text-purple-600 hover:text-purple-700 dark:text-dark-link dark:hover:text-dark-link-hover transition-colors"
               >
                 Learn more.
               </a>
@@ -161,7 +161,7 @@ export function Security() {
             </span>
             <button
               onClick={handleChangeKey}
-              className="px-3 py-1 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap inline-flex items-center"
+              className="px-3 py-1 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-dark-btn dark:hover:bg-dark-btn-hover rounded-md hover:bg-purple-100 transition-colors whitespace-nowrap inline-flex items-center"
             >
               <Key className="w-4 h-4 mr-2" />
               Change Key
@@ -186,7 +186,7 @@ export function Security() {
               require a transaction.{" "}
               <a
                 // href=""
-                className="text-purple-600 hover:text-purple-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
+                className="text-purple-600 hover:text-purple-700 dark:text-dark-link dark:hover:text-dark-link-hover transition-colors"
               >
                 Learn more.
               </a>
@@ -199,7 +199,7 @@ export function Security() {
             </span>
             <button
               onClick={handleSetupRecovery}
-              className="px-3 py-1 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap inline-flex items-center"
+              className="px-3 py-1 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-dark-btn dark:hover:bg-dark-btn-hover rounded-md hover:bg-purple-100 transition-colors whitespace-nowrap inline-flex items-center"
             >
               <ShieldCheck className="w-4 h-4 mr-2" />
               Setup Recovery
@@ -221,7 +221,7 @@ export function Security() {
             Define a spend limit for assets held in your account.{" "}
             <a
               // href=""
-              className="text-purple-600 hover:text-purple-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
+              className="text-purple-600 hover:text-purple-700 dark:text-dark-link dark:hover:text-dark-link-hover transition-colors"
             >
               Learn more.
             </a>
@@ -234,7 +234,7 @@ export function Security() {
           </span>
           <button
             onClick={handleEnableSpendLimit}
-            className="px-3 py-1 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap inline-flex items-center"
+            className="px-3 py-1 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-dark-btn dark:hover:bg-dark-btn-hover rounded-md hover:bg-purple-100 transition-colors whitespace-nowrap inline-flex items-center"
           >
             <Coins className="w-4 h-4 mr-2" />
             Enable Spend Limit

@@ -71,7 +71,7 @@ export function Services() {
             />
             <div className="flex items-center space-x-2">
               <button
-                className="flex items-center font-medium gap-2 px-4 py-2 bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
+                className="flex items-center font-medium gap-2 px-4 py-2 bg-purple-50 dark:bg-dark-btn dark:hover:bg-dark-btn-hover text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 cursor-pointer transition-colors whitespace-nowrap"
                 onClick={handleSave}
               >
                 <Save className="w-4 h-4 text-right" />
