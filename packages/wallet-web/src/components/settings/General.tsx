@@ -50,10 +50,10 @@ export function General() {
         <div className="px-4 flex justify-between items-start mb-2">
           <div className="flex flex-col mb-4">
             <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-200">
-              Theme
+              Dark Mode
             </h3>
             <p className="text-sm text-gray-500 dark:text-gray-400">
-              Choose your preferred theme.
+              Toggle dark mode.
             </p>
           </div>
 
@@ -64,7 +64,7 @@ export function General() {
               aria-label={`Switch to ${isDarkMode ? "light" : "dark"} mode`}
             >
               {isDarkMode ? (
-                <ToggleRight className="w-10 h-10 text-blue-500" />
+                <ToggleRight className="w-10 h-10 text-dark-checkbox hover:text-dark-checkbox-hover" />
               ) : (
                 <ToggleLeft className="w-10 h-10 text-gray-400" />
               )}

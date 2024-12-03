@@ -46,14 +46,8 @@ export function Account() {
 	useEffect(() => {
 		console.log("accountExists in Account.tsx", accountExists);
 		console.log("account in Account.tsx", account);
-		if (accountStorage && !accountExists && !account) {
-			// patch-work: wait a few seconds before opening the modal
-			// to make sure accountStorage & accountExists is loaded
-			setTimeout(() => {
-				setAccountCreateModalOpen(true);
-			}, 3000);
-		} else {
-			setAccountCreateModalOpen(false);
+		if (accountExists === false && accountStorage && !account) {
+			setAccountCreateModalOpen(true);
 		}
 	}, [accountStorage, accountExists, account]);
 
@@ -125,7 +119,7 @@ export function Account() {
 	console.log("account in Account.tsx", account);
 
 	return (
-		<div className="bg-primary/80 shadow-md px-4 py-4 mb-6">
+		<div className="bg-primary/80 dark:bg-blue-900 shadow-md px-4 py-4 mb-6">
 			<div className="flex flex-col sm:flex-row justify-between items-center">
 				<div className="flex flex-col gap-2 w-full mx-4">
 					<div className="flex flex-col w-full sm:w-auto">
@@ -205,7 +199,7 @@ export function Account() {
 								</div>
 							</div>
 						) : (
-							<h2 className="mb-1 text-md font-medium text-gray-500 dark:text-gray-400">
+							<h2 className="mb-1 text-md font-medium text-white/50">
 								No Account Found
 							</h2>
 						)}
@@ -215,6 +209,7 @@ export function Account() {
 							className="flex flex-col gap-2"
 							style={{
 								width: isMobile ? "auto" : `${getPrivateBalancePercentage()}%`,
+								minWidth: "fit-content",
 							}}
 						>
 							<div className="bg-white hidden sm:block h-1 rounded-lg font-semibold" />
@@ -225,7 +220,7 @@ export function Account() {
 										"$0,0.00"
 									)}
 								</p>
-								<p className="text-white/50 hidden sm:block text-sm">
+								<p className="text-white/50 hidden sm:block text-sm mr-2">
 									- Private Balance
 								</p>
 							</div>
@@ -234,6 +229,7 @@ export function Account() {
 							className="flex flex-col gap-2"
 							style={{
 								width: isMobile ? "auto" : `${getPublicBalancePercentage()}%`,
+								minWidth: "fit-content",
 							}}
 						>
 							<div className="bg-white/50 hidden sm:block h-1 rounded-lg font-semibold" />

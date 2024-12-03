@@ -1,14 +1,9 @@
 "use client";
-
 import { useState, useEffect, useRef } from "react";
 import { Loader2, PartyPopper } from "lucide-react";
-import { SIGN_KEY_TYPE } from "src/backend";
 import { useAccountContext } from "src/contexts";
-import cn from "classnames";
 import { shortenAddressSm } from "src/utils";
 import { obsidionLogoDark3 } from "src/assets";
-
-const SIGN_KEY_TYPES = [{ id: SIGN_KEY_TYPE.WEB_AUTHN, name: "Passkey" }];
 
 // TODO: add option "use existing passkey" in account create flow...?
 // then ppl can use their yubikey or face id or something for a new obsidion account.
@@ -20,13 +15,8 @@ export function AccountCreate({
 	opened: boolean;
 	onClose: () => void;
 }) {
-	const { accountStorage, createAccount, createSecretKey } =
-		useAccountContext();
-
+	const { createAccount, createSecretKey } = useAccountContext();
 	const [step, setStep] = useState(1);
-	const [selectedSigningKeyType, setSelectedSigningKeyType] =
-		useState<SIGN_KEY_TYPE>(SIGN_KEY_TYPE.WEB_AUTHN);
-
 	const [error, setError] = useState<string | null>(null);
 	const [isLoading, setIsLoading] = useState(false);
 	const [accountCreated, setAccountCreated] = useState(false);
@@ -54,42 +44,29 @@ export function AccountCreate({
 
 	console.log("step in AccountCreate: ", step);
 	const handleNext = async () => {
+		if (isLoading) return;
 		console.log("handleNext...");
 		setError(null);
 
 		if (step === 1) {
 			console.log("step 1");
-			setStep(2);
-		} else if (step === 2) {
-			console.log("selectedSigningKeyType: ", selectedSigningKeyType);
-			// Previously Step 1
-			if (selectedSigningKeyType !== null) {
-				if (selectedSigningKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
-					setIsLoading(true);
-					try {
-						await createSecretKey(IsImportAccount);
-						setStep(3);
-					} catch (err) {
-						setError("Failed to create new Passkey");
-					} finally {
-						setIsLoading(false);
-					}
-				}
-			} else {
-				setError("Please select a account type");
+			try {
+				setIsLoading(true);
+				await createSecretKey(IsImportAccount);
+				setStep(2);
+			} catch (err) {
+				setError(
+					IsImportAccount
+						? "Failed to recover Passkey"
+						: "Failed to create new Passkey"
+				);
+			} finally {
+				setIsLoading(false);
 			}
-		} else if (step === 3) {
+		} else if (step === 2) {
 			await handleAccountCreate();
 		}
 	};
-
-	// brainstorming around name
-	// its possible to ask users to input a name for their account
-	// and use it as name for webauthn too.
-	// which makes it easier to find the correct cred id in import flow.
-	// but webauthn doesnt support changing name after creation.
-
-	// add first 4 bytes of address to webauthn name???
 
 	const handleAccountCreate = async () => {
 		setError(null);
@@ -113,7 +90,6 @@ export function AccountCreate({
 		setStep(1);
 		setError(null);
 		setAccountCreated(false);
-		// setTotalAccZero(false);
 		setAccountAddress(null);
 		onClose();
 		console.log("handleClose done...");
@@ -233,36 +209,6 @@ export function AccountCreate({
 							{step === 2 && (
 								<div className="space-y-4">
 									<h3 className="text-xl font-bold text-gray-800 dark:text-gray-200">
-										Select Signing Key Type
-									</h3>
-									{SIGN_KEY_TYPES.map((accountType, index) => (
-										<label
-											key={index}
-											className={`flex cursor-pointer items-center space-x-3 rounded-lg border p-3 transition-colors duration-200 ${
-												selectedSigningKeyType === accountType.id
-													? "border-purple-500 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/50"
-													: "border-gray-300 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800"
-											}`}
-										>
-											<input
-												type="radio"
-												checked={selectedSigningKeyType === accountType.id}
-												onChange={() =>
-													setSelectedSigningKeyType(accountType.id)
-												}
-												className="h-5 w-5 accent-purple-600 dark:accent-blue-600 focus:ring-purple-500 dark:focus:ring-blue-600"
-											/>
-											<span className="text-gray-700 dark:text-gray-300">
-												{accountType.name}
-											</span>
-										</label>
-									))}
-								</div>
-							)}
-
-							{step === 3 && (
-								<div className="space-y-4">
-									<h3 className="text-xl font-bold text-gray-800 dark:text-gray-200">
 										Confirm Account {IsImportAccount ? "Import" : "Creation"}
 									</h3>
 									<p className="text-gray-600 dark:text-gray-400">
@@ -284,6 +230,7 @@ export function AccountCreate({
 							<button
 								ref={buttonRef}
 								onClick={handleNext}
+								disabled={isLoading}
 								className={`
 									w-full px-4 py-2 rounded-md font-medium transition-all duration-200 ease-in-out
 									focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-600 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-gray-900
@@ -297,19 +244,23 @@ export function AccountCreate({
 								{isLoading ? (
 									<div className="flex items-center justify-center">
 										<Loader2 className="mr-2 h-4 w-4 animate-spin" />
-										{step === 2
+										{step === 1
 											? IsImportAccount
 												? "Recovering Passkey..."
 												: "Creating Passkey..."
-											: "Creating Account..."}
+											: step === 2
+											? IsImportAccount
+												? "Importing Account..."
+												: "Creating Account..."
+											: ""}
 									</div>
-								) : step === 3 ? (
+								) : step === 2 ? (
 									"Confirm"
 								) : (
 									"Next"
 								)}
 							</button>
-							{step === 3 && isLoading && (
+							{step === 2 && isLoading && (
 								<p className="text-sm text-gray-600 dark:text-gray-400 mt-4">
 									Do not reload the page while creating account.
 								</p>

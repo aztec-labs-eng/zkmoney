@@ -52,14 +52,14 @@ export function Settings() {
                 className={cn(
                   "flex items-center justify-center py-2 text-md font-medium transition-colors relative flex-1",
                   selectedMethod === tab.id
-                    ? "text-purple-600 dark:text-blue-400"
+                    ? "text-active-tab  dark:text-dark-active-tab"
                     : "text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/50"
                 )}
               >
                 <tab.icon className="w-4 h-4 mr-2" />
                 <span>{tab.label}</span>
                 {selectedMethod === tab.id && (
-                  <span className="absolute bottom-[-1px] bottom-0 left-0 right-0 w-full h-0.5 bg-purple-600 dark:bg-blue-600"></span>
+                  <span className="absolute bottom-[-1px] bottom-0 left-0 right-0 w-full h-0.5 bg-purple-600 dark:bg-dark-active-tab-strip"></span>
                 )}
               </button>
             ))}

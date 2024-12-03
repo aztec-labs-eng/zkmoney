@@ -15,14 +15,16 @@ import { useWebAuthn } from "./index";
 
 // TODO: should be a constant and more secure salt
 // currently, it's just to derive unique acc addresses even with the same secret key in testing.
-const SALT = 420;
+const SALT = 421;
 
 // TODO: rm web3uathn keys from acc contract constructor
 // which makes unnecessary to pass it every time recoverying kernel acc instance
 
 export const useAccount = () => {
 	// states
-	const [accountExists, setAccountExists] = useState<boolean>(true);
+	const [accountExists, setAccountExists] = useState<boolean | undefined>(
+		undefined
+	);
 	const [masterSecretKey, setMasterSecretKey] = useState<Fr | undefined>(
 		undefined
 	);
@@ -39,6 +41,7 @@ export const useAccount = () => {
 	const accountStorage = accountStorageRef.current;
 	const [transactionService, setTransactionService] =
 		useState<TransactionService | null>(null);
+	const [isLoading, setIsLoading] = useState<boolean>(true);
 
 	// hooks
 	const { pxe } = useConfigContext();
@@ -72,7 +75,10 @@ export const useAccount = () => {
 
 	useEffect(() => {
 		if (accountStorage) {
-			updateKernelAccount();
+			// updateKernelAccount();
+			updateKernelAccount().then(() => {
+				setIsLoading(false); // Update loading state after account is processed
+			});
 		}
 	}, [accountStorage, masterSecretKey, webAuthnService]);
 
@@ -119,7 +125,7 @@ export const useAccount = () => {
 				setAccountExists(false);
 			} else {
 				setAccountExists(true);
-				recoverSecretKey();
+				await recoverSecretKey();
 			}
 		}
 	};
@@ -357,12 +363,11 @@ export const useAccount = () => {
 			}
 		}
 
-		if (!masterSecretKey) {
-			console.log("masterSecretKey not found");
-			return;
+		if (masterSecretKey) {
+			setMasterSecretKey(masterSecretKey);
 		}
 
-		setMasterSecretKey(masterSecretKey);
+		setIsLoading(false);
 	};
 
 	return {

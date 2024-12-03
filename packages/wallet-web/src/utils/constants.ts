@@ -1,7 +1,7 @@
 // Mostly for testing purposes
 import { createPXEClient } from "@aztec/aztec.js";
 import { ethers } from "ethers";
-import { Shield } from "lucide-react";
+import { Shield, ShieldOff } from "lucide-react";
 import { ShieldPlus } from "lucide-react";
 import { Send } from "lucide-react";
 
@@ -54,11 +54,11 @@ export const tabsInAssetDetails = [
   {
     id: "shield",
     label: "Shield",
-    icon: ShieldPlus,
+    icon: Shield,
   },
   {
     id: "unshield",
     label: "Unshield",
-    icon: Shield,
+    icon: ShieldOff,
   },
 ];
