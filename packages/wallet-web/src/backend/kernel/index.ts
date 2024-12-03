@@ -7,16 +7,18 @@
 import { AccountManager, type Salt } from "@aztec/aztec.js/account";
 import { type AccountWallet, getWallet } from "@aztec/aztec.js/wallet";
 import { type PXE } from "@aztec/circuit-types";
-import { Fr, type AztecAddress } from "@aztec/circuits.js";
+import { Fr, AztecAddress } from "@aztec/circuits.js";
 
 import { KernelAccountContract } from "./KernelAccountContract.js";
 import { KernelAccountContractArtifact } from "../contracts/KernelAccount.js";
 import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js";
 import { KernelAccount } from "./KernelAccount.js";
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js";
+import { WebauthnAuthenticator } from "./authenticators/WebAuthnAuthenticator.js";
 export { KernelAccountContractArtifact };
 export * from "./KernelAccountWalletWithKey.js";
 export * from "./KernelAccount.js";
+export * from "./authenticators";
 
 /**
  * Creates an Account that relies on an ECDSA signing key for authentication.
@@ -150,4 +152,30 @@ export async function getKernelAccountWalletWithKey(
     secretKey,
     accountManager.salt
   );
+}
+
+export async function computeAztecAddress(
+	pxe: PXE,
+	secretKey: Fr,
+	salt?: Salt
+) {
+	const dummyAuthenticator = new WebauthnAuthenticator(
+		AztecAddress.ZERO,
+		"credentialId",
+		Buffer.from("")
+	);
+
+	const accountManager: AccountManager = await getKernelAccount(
+		pxe,
+		secretKey,
+		dummyAuthenticator,
+		salt
+	);
+
+	console.log(
+		"accountManager address in computeAztecAddress: ",
+		accountManager.getAddress().toString()
+	);
+
+	return accountManager.getAddress();
 }

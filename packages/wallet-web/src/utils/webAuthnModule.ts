@@ -3,11 +3,6 @@ import { AztecAddress } from "@aztec/circuits.js";
 import { WebauthnModuleContract } from "src/backend/contracts/WebauthnModule";
 import { getTestAccounts } from "src/utils/testAccounts";
 
-// export const getWebAuthnModuleAddressFromLocalStorage = () => {
-// 	const storedWebAuthnModule = localStorage.getItem("webauthn_module");
-// 	return storedWebAuthnModule ? storedWebAuthnModule : undefined;
-// };
-
 export const getWebAuthnModule = async (
   pxe: PXE,
   sync?: boolean
