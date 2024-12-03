@@ -82,6 +82,13 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
 			return;
 		}
 
+		if (isStoreSecretKeyToLocalStorage()) {
+			storeSecretKeyToLocalStorage(
+				webAuthnAuthenticator.getCredentialId(),
+				secretKey
+			);
+		}
+
 		setSecretKeyMapping({
 			...secretKeyMapping,
 			[webAuthnAuthenticator.getCredentialId()]: secretKey,
@@ -147,14 +154,21 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
 			if (secretKeyMapping[credentialId]) {
 				secretKey = secretKeyMapping[credentialId];
 			} else {
-				const { userHandle } = await _webAuthnService.guessPublicKeys(
-					credentialId
-				);
-				secretKey = userHandle;
+				const secretKeyFromLocalStorage = isStoreSecretKeyToLocalStorage()
+					? getSecretKeyFromLocalStorage(credentialId)
+					: null;
+
+				secretKey =
+					secretKeyFromLocalStorage ||
+					(await _webAuthnService.guessPublicKeys(credentialId)).userHandle;
 			}
 		} else {
 			console.error("if isImport false, credential id must be provided");
 			return;
+		}
+
+		if (isStoreSecretKeyToLocalStorage()) {
+			storeSecretKeyToLocalStorage(credentialId, secretKey);
 		}
 
 		setSecretKeyMapping({
@@ -178,3 +192,18 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
 		getWebAuthnAuthenticator,
 	};
 };
+
+//// For testing purposes ////
+// avoid invoking webAuthn at every update.
+
+function isStoreSecretKeyToLocalStorage() {
+	return import.meta.env.VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE === "true";
+}
+
+function storeSecretKeyToLocalStorage(credentialId: string, secretKey: string) {
+	localStorage.setItem(credentialId, secretKey);
+}
+
+function getSecretKeyFromLocalStorage(credentialId: string) {
+	return localStorage.getItem(credentialId);
+}

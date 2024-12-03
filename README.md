@@ -9,18 +9,18 @@
 
 ## Develop
 
-sandbox version: 0.59.0
+sandbox version: 0.62.0
 
 1. clone repo.
 
 2. run sandbox:
 
 ```shell
-VERSION=0.59.0 aztec-up
+VERSION=0.62.0 aztec-up
 ```
 
 ```shell
-VERSION=0.59.0 aztec start --sandbox
+VERSION=0.62.0 aztec start --sandbox
 ```
 
 ### Build packages
@@ -30,12 +30,20 @@ pnpm i
 ```
 
 #### run wallet web app
+
+```shell
+cp .env.example .env
+```
+
+It's recommended to set `VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE` to `true` in the `.env` file to avoid invoking webAuthn at every update in codebase.
+
 ```shell
 cd packages/wallet-web
 pnpm dev
 ```
 
 #### run example app
+
 ```shell
 cd packages/example-app
 pnpm dev

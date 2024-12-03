@@ -6,3 +6,4 @@ contracts/**/*/*.json.bak
 output.json
 test/test.test.ts
 note.md
+.env
