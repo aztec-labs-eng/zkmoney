@@ -4,7 +4,6 @@ import { AztecAddress } from "@aztec/circuits.js";
 import { padDeploymentArgs, padWitness } from "../utils";
 import * as viem from "viem";
 import * as viemAa from "viem/account-abstraction";
-import { assert } from "ts-essentials";
 import { SIGN_KEY_TYPE } from "src/backend/services/AccountStorage";
 import { KernelAuthenticatorInterface } from "./interfaces";
 
@@ -104,15 +103,15 @@ export class WebauthnAuthenticator implements KernelAuthenticatorInterface {
 	}
 }
 
-export function arrayPadEnd<T>(
-	array: T[],
-	targetLength: number,
-	padValue: T
-): T[] {
-	assert(array.length <= targetLength, "arrayPadEnd: array too long");
-	const newArray = array.slice();
-	while (newArray.length < targetLength) {
-		newArray.push(padValue);
-	}
-	return newArray;
-}
+// export function arrayPadEnd<T>(
+// 	array: T[],
+// 	targetLength: number,
+// 	padValue: T
+// ): T[] {
+// 	assert(array.length <= targetLength, "arrayPadEnd: array too long");
+// 	const newArray = array.slice();
+// 	while (newArray.length < targetLength) {
+// 		newArray.push(padValue);
+// 	}
+// 	return newArray;
+// }

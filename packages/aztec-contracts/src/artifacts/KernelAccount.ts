@@ -120,18 +120,18 @@ nonces: {
     }
     
 
-  public static get notes(): ContractNotes<'AddressNote' | 'AuthenticatorNote' | 'ValueNote'> {
+  public static get notes(): ContractNotes<'AddressNote' | 'ValueNote' | 'AuthenticatorNote'> {
     return {
       AddressNote: {
           id: new NoteSelector(2232136525),
         },
-AuthenticatorNote: {
-          id: new NoteSelector(877655895),
-        },
 ValueNote: {
           id: new NoteSelector(1038582377),
+        },
+AuthenticatorNote: {
+          id: new NoteSelector(877655895),
         }
-    } as ContractNotes<'AddressNote' | 'AuthenticatorNote' | 'ValueNote'>;
+    } as ContractNotes<'AddressNote' | 'ValueNote' | 'AuthenticatorNote'>;
   }
   
 
@@ -158,6 +158,9 @@ ValueNote: {
 
     /** is_initialized() */
     is_initialized: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** sync_notes() */
+    sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** uninstall_authenticator(authenticator_address: struct) */
     uninstall_authenticator: ((authenticator_address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

@@ -4,7 +4,7 @@ import { type ContractArtifact } from "@aztec/foundation/abi";
 import { KernelAccountContractArtifact } from "../artifacts/KernelAccount.js";
 import { Fr, AuthWitness, AztecAddress } from "@aztec/aztec.js";
 import { AuthWitnessProvider } from "@aztec/aztec.js";
-import { pedersenHash } from "@aztec/foundation/crypto";
+import { poseidon2Hash } from "@aztec/foundation/crypto";
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js";
 
 export interface KernelAuthWitnessProviderInterface
@@ -25,7 +25,7 @@ export class KernelAccountContract extends DefaultAccountContract {
 	}
 
 	getDeploymentArgs() {
-		return [pedersenHash(this.initSecret)];
+		return [poseidon2Hash(this.initSecret)];
 	}
 
 	getAuthWitnessProvider(

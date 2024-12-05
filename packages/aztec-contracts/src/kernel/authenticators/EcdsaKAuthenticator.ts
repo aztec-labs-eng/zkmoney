@@ -3,8 +3,8 @@ import { Ecdsa } from "@aztec/circuits.js/barretenberg";
 import { Fr } from "@aztec/foundation/fields";
 import { AztecAddress } from "@aztec/circuits.js";
 import { padDeploymentArgs, padWitness } from "../utils/padder.js";
-import { SIGN_KEY_TYPE } from "../index.js";
 import { KernelAuthenticatorInterface } from "./interfaces.js";
+import { IS_INIT_FLAG, SIGN_KEY_TYPE } from "../utils/constants.js";
 
 export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
 	constructor(
@@ -40,7 +40,12 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
 			this.signingPrivateKey
 		);
 
-		const witness = padWitness([this.address, ...signature.r, ...signature.s]);
+		const witness = padWitness([
+			new Fr(IS_INIT_FLAG.NOT_INIT),
+			this.address.toField(),
+			...signature.r,
+			...signature.s,
+		]);
 		return Promise.resolve(new AuthWitness(messageHash, witness));
 	}
 }

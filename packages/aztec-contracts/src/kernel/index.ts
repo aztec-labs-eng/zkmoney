@@ -78,15 +78,13 @@ export async function deployAndGetKernelAccountWallet(
 
 	console.log("accountManager: ", accountManager.getAddress().toString());
 
-	const _deployedAccount = accountManager.deploy();
-	console.log("_deployedAccount: ", _deployedAccount);
-	const deployedAccount = await _deployedAccount.wait();
+	const deployedAccount = await accountManager.deploy().wait();
 	console.log(
 		"deployedAccount: ",
 		deployedAccount.wallet.getCompleteAddress().address.toString()
 	);
 
-	return new KernelAccountWalletWithKey(
+	const kernelAccount = new KernelAccountWalletWithKey(
 		pxe,
 		new KernelAccount(
 			authWitnessProvider,
@@ -98,17 +96,41 @@ export async function deployAndGetKernelAccountWallet(
 		secretKey,
 		accountManager.salt
 	);
+
+	await kernelAccount.initialize();
+	return kernelAccount;
 }
 
-export enum ENC_KEY_TYPE {
-	MANUAL = 0,
-	WEB3AUTH = 1,
-}
+export async function getKernelAccountWalletWithKey(
+	pxe: PXE,
+	secretKey: Fr,
+	authWitnessProvider: KernelAuthenticatorInterface,
+	salt?: Salt
+): Promise<KernelAccountWalletWithKey> {
+	const accountManager: AccountManager = await getKernelAccount(
+		pxe,
+		secretKey,
+		authWitnessProvider,
+		salt
+	);
 
-export enum SIGN_KEY_TYPE {
-	WEB_AUTHN = 0,
-	ECDSA_K256 = 1,
-	SCHNORR = 2,
-	MULTISIG = 3,
-	// add web3auth...?
+	console.log("secretKey: ", secretKey.toString());
+	console.log(
+		"accountManager address: ",
+		accountManager.getAddress().toString()
+	);
+
+	console.log("salt: ", salt, accountManager.salt);
+
+	return new KernelAccountWalletWithKey(
+		pxe,
+		new KernelAccount(
+			authWitnessProvider,
+			accountManager.getCompleteAddress(),
+			await pxe.getNodeInfo(),
+			secretKey
+		),
+		secretKey,
+		accountManager.salt
+	);
 }

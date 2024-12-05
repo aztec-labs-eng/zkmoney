@@ -1,18 +1,18 @@
 // use dep::aztec::prelude::{AztecAddress, PrivateContext};
 // use dep::aztec::protocol_types::grumpkin_point::GrumpkinPoint;
 
-global SIGNATURE_LEN = 64;
-global KEY_LEN = 32;
+global SIGNATURE_LEN: u32 = 64;
+global KEY_LEN: u32 = 32;
 
-pub fn extract_pubkeys_32(witness: [Field; 500]) -> pub ([u8;KEY_LEN], [u8;KEY_LEN]) {
-    let mut x: [u8;KEY_LEN] = [0;KEY_LEN];
-    let mut y: [u8;KEY_LEN] = [0;KEY_LEN];
+pub fn extract_pubkeys_32(witness: [Field; 500]) -> pub ([u8; KEY_LEN], [u8; KEY_LEN]) {
+    let mut x: [u8; KEY_LEN] = [0; KEY_LEN];
+    let mut y: [u8; KEY_LEN] = [0; KEY_LEN];
 
     for i in 0..witness.len() {
         if i < 32 {
             x[i] = witness[i] as u8;
             y[i] = witness[i + 32] as u8;
-        }   
+        }
     }
 
     (x, y)
@@ -87,9 +87,6 @@ pub fn u8_43_to_field_array(arr: [u8; 43]) -> [Field; 43] {
     as_field
 }
 
-
-
-
 // #[test]
 // fn test_extract_signature_64() {
 //     // mode 0
@@ -102,7 +99,7 @@ pub fn u8_43_to_field_array(arr: [u8; 43]) -> [Field; 43] {
 
 //     assert(signature[0] == 188, "index 0 should be 188");
 //     assert(signature[63] == 163, "index 63 should be 163");
-    
+
 //     // for i in 0..64 {
 //     //     dep::std::println(signature[i]);
 //     // }
@@ -128,7 +125,7 @@ pub fn u8_43_to_field_array(arr: [u8; 43]) -> [Field; 43] {
 //     assert(pub_key_x[31] == 72, "last index for x 63 should be 72");
 //     assert(pub_key_y[0] == 180, "first indext for y should be 180");
 //     assert(pub_key_y[31] == 163, "last index 63 for y should be 163");
-    
+
 //     // for i in 0..64 {
 //     //     dep::std::println(signature[i]);
 //     // }

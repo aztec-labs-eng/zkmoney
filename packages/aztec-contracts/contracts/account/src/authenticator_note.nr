@@ -1,94 +1,70 @@
+use dep::aztec::{
+    keys::getters::{get_nsk_app, get_public_keys},
+    macros::notes::note,
+    note::utils::compute_note_hash_for_nullify,
+    oracle::debug_log::{debug_log, debug_log_format},
+    protocol_types::{
+        constants::GENERATOR_INDEX__NOTE_NULLIFIER,
+        hash::poseidon2_hash_with_separator,
+        traits::{Deserialize, Serialize},
+    },
+};
 use dep::aztec::prelude::{AztecAddress, NoteHeader, NullifiableNote, PrivateContext};
 use dep::aztec::protocol_types::abis::function_selector::FunctionSelector;
-use dep::aztec::{
-    note::utils::compute_note_hash_for_nullify,
-    keys::getters::{get_nsk_app, get_public_keys},
-    protocol_types::{
-        constants::GENERATOR_INDEX__NOTE_NULLIFIER, 
-        hash::poseidon2_hash_with_separator,
-    },
-    macros::notes::note,
-    oracle::debug_log::{debug_log, debug_log_format},
-};
 
 global INSTALL_KEYS_LEN: u32 = 500;
 
 #[note]
+#[derive(Serialize, Deserialize)]
 struct AuthenticatorNote {
     address: AztecAddress, // necessary? mb yes if note doesn't tie map key which is az addr
     enabled: bool,
-    owner: AztecAddress // owner to get the secret key to compute the nullifier
+    owner: AztecAddress, // owner to get the secret key to compute the nullifier
 }
 
 impl AuthenticatorNote {
-    pub fn new(
-       address: AztecAddress,
-       enabled: bool,
-       owner: AztecAddress, 
-    ) -> Self {
-        AuthenticatorNote { 
-            address, 
-            enabled, 
-            owner,
-            header: NoteHeader::empty()
-        }
+    pub fn new(address: AztecAddress, enabled: bool, owner: AztecAddress) -> Self {
+        AuthenticatorNote { address, enabled, owner, header: NoteHeader::empty() }
     }
 
     pub fn empty() -> Self {
-        AuthenticatorNote { 
-            address: AztecAddress::zero(), 
-            enabled: false, 
+        AuthenticatorNote {
+            address: AztecAddress::zero(),
+            enabled: false,
             owner: AztecAddress::zero(),
-            header: NoteHeader::empty()
+            header: NoteHeader::empty(),
         }
     }
 
-    pub fn validate(
-        self: Self,
-        context: &mut PrivateContext,
-        outer_hash: Field
-    ) -> bool {
-         debug_log("[AuthenticatorNote] validate...");
+    pub fn validate(self: Self, context: &mut PrivateContext, outer_hash: Field) -> bool {
+        debug_log("[AuthenticatorNote] validate...");
 
         let mut ret = false;
         // debug_log_format("authenticator: {}", [self.address.to_field()]);
         // debug_log_format("outer_hash: {}", [outer_hash]);
         if self.address != AztecAddress::zero() {
             // debug_log("self.address != AztecAddress::zero()");
-            let call = comptime {
-               FunctionSelector::from_signature("validate(Field)")
-            };
+            let call = comptime { FunctionSelector::from_signature("validate(Field)") };
 
-            ret = context.call_private_function(
-               self.address,
-               call,
-               [outer_hash],
-            ).unpack_into();
-        } 
+            ret = context.call_private_function(self.address, call, [outer_hash]).unpack_into();
+        }
 
         // debug_log_format("ret: {}", [ret.to_field()]);
 
-        ret 
+        ret
     }
 
     // install
-    pub fn install(
-        self: Self,
-        context: &mut PrivateContext,
-        keys: [Field; INSTALL_KEYS_LEN]
-    ) {
+    pub fn install(self: Self, context: &mut PrivateContext, keys: [Field; INSTALL_KEYS_LEN]) {
         context.call_private_function(
             self.address,
             FunctionSelector::from_signature("install([Field;500])"),
-            keys
+            keys,
         );
     }
 
     // uninstall
-    pub fn uninstall(
-        self: Self,
-        context: &mut PrivateContext
-    ) {
+    pub fn uninstall(self: Self, context: &mut PrivateContext) {
         context.call_private_function(
             self.address,
             FunctionSelector::from_signature("uninstall()"),

@@ -3,6 +3,7 @@ import { Fr } from "@aztec/circuits.js";
 import { KernelAuthWitnessProviderInterface } from "./KernelAccountContract.js";
 import { padWitness } from "./utils/padder.js";
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js";
+import { IS_INIT_FLAG } from "./utils/constants.js";
 
 export class KernelAuthWitnessProvider
 	implements KernelAuthWitnessProviderInterface
@@ -38,9 +39,14 @@ export class KernelAuthWitnessProvider
 			return this.authenticator.createAuthWit(messageHash);
 		} else {
 			console.log(
-				"[GenericAuthWitnessProvider] createAuthWit... (not initialized)"
+				"[GenericAuthWitnessProvider] createAuthWit... (initializing)"
 			);
-			const witness = [this.secretKey, this.chainId, this.version];
+			const witness = [
+				new Fr(IS_INIT_FLAG.INIT),
+				this.secretKey,
+				this.chainId,
+				this.version,
+			];
 
 			return Promise.resolve(new AuthWitness(messageHash, padWitness(witness)));
 		}

@@ -34,6 +34,7 @@ import {
   type WrappedFieldLike,
 } from "@aztec/aztec.js";
 import EcdsaK256ModuleContractArtifactJson from "./artifacts/ecdsa_k256_authenticator-EcdsaK256Module.json" assert { type: "json" };
+
 export const EcdsaK256ModuleContractArtifact = loadContractArtifact(
   EcdsaK256ModuleContractArtifactJson as NoirCompiledContract
 );
@@ -154,6 +155,10 @@ export class EcdsaK256ModuleContract extends ContractBase {
       pub_key_x: (bigint | number)[],
       pub_key_y: (bigint | number)[]
     ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">;
+
+    /** sync_notes() */
+    sync_notes: (() => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">;
 
     /** uninstall() */

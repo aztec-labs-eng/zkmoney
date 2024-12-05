@@ -1,9 +1,9 @@
 node_modules
-yarn-error.log
 .DS_Store
 trash
 contracts/**/*/*.json.bak
 output.json
 test/test.test.ts
 note.md
-.env
+/target/
+**/target/

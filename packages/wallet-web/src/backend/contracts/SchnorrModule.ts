@@ -156,6 +156,10 @@ export class SchnorrModuleContract extends ContractBase {
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">;
 
+    /** sync_notes() */
+    sync_notes: (() => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">;
+
     /** uninstall() */
     uninstall: (() => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">;

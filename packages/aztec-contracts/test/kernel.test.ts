@@ -7,16 +7,19 @@ import {
 	TxStatus,
 } from "@aztec/aztec.js";
 import { Ecdsa } from "@aztec/circuits.js/barretenberg";
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing";
+import { getInitialTestAccountsWallets } from "@aztec/accounts/testing";
 import { CounterContract } from "@aztec/noir-contracts.js";
 import { SANDBOX_URL, TIMEOUT } from "./constants.js";
 import { EcdsaKAuthenticator } from "../src/kernel/authenticators/EcdsaKAuthenticator.js";
 import { KernelAccountWalletWithKey } from "../src/kernel/KernelAccountWalletWithKey.js";
 import { EcdsaK256ModuleContract } from "../src/artifacts/EcdsaK256Module.js";
-import { deployAndGetKernelAccountWallet } from "../src/kernel/index.js";
-import { KernelAccountContract } from "src/artifacts/KernelAccount.js";
+import {
+	deployAndGetKernelAccountWallet,
+	getKernelAccountWalletWithKey,
+} from "../src/kernel/index.js";
+import { KernelAccountContract } from "../src/artifacts/KernelAccount.js";
 
-// yarn test test/kernel_v2.test.ts
+// pnpm test test/kernel.test.ts
 
 let pxe: PXE;
 let ecdsaAuthenticatorContract: EcdsaK256ModuleContract;
@@ -27,17 +30,14 @@ let kernelAccountContract: KernelAccountContract;
 
 let counter: CounterContract;
 let ecdsaSigningKey: Buffer;
+let secretKey: Fr;
+
+const SALT = 1;
 
 beforeAll(async () => {
 	pxe = createPXEClient(SANDBOX_URL);
-	deployer = (await getDeployedTestAccountsWallets(pxe))[0];
-	console.log("deployer: ", deployer.getAddress());
-
-	// const deployTestAccs = true;
-	// if (deployTestAccs) {
-	// 	await deployInitialTestAccounts(pxe);
-	// 	console.log("deployer after deploy: ", deployer.getAddress());
-	// }
+	deployer = (await getInitialTestAccountsWallets(pxe))[0];
+	console.log("deployer address: ", deployer.getAddress());
 
 	// deploy Validators
 	ecdsaAuthenticatorContract = (
@@ -53,14 +53,15 @@ beforeAll(async () => {
 		ecdsaSigningKey
 	);
 
-	const secretKey = Fr.random();
+	secretKey = Fr.random();
 	console.log("secretKey: ", secretKey.toString());
 
 	// instantiate and deploy KernelAccount contract
 	kernelAccount = await deployAndGetKernelAccountWallet(
 		pxe,
 		secretKey,
-		ecdsaAuthWitnessProvider
+		ecdsaAuthWitnessProvider,
+		SALT
 	);
 
 	console.log("kernelAccount: ", kernelAccount.getAddress());
@@ -73,24 +74,14 @@ beforeAll(async () => {
 }, TIMEOUT);
 
 describe("E2E Batcher setup", () => {
-	it("initialize kernel account with ecdsa authenticator", async () => {
-		const isInitializedBefore = await kernelAccountContract.methods
-			.is_initialized()
-			.simulate();
-		console.log("isInitializedBefore: ", isInitializedBefore);
-		expect(isInitializedBefore).toBe(false);
-
-		await kernelAccount.initialize();
-
-		const isInitializedAfter = await kernelAccountContract.methods
-			.is_initialized()
-			.simulate();
-		console.log("isInitializedAfter: ", isInitializedAfter);
-		expect(isInitializedAfter).toBe(true);
-	});
-
 	// setTimeout(TIMEOUT);
 	it("should successfully installed ecdsa authenticator", async () => {
+		const isInitialized = await kernelAccountContract.methods
+			.is_initialized()
+			.simulate();
+		console.log("isInitialized: ", isInitialized);
+		expect(isInitialized).toBe(true);
+
 		const isInstalled_Acc = await kernelAccountContract.methods
 			.is_authenticator_installed(ecdsaAuthenticatorContract.address)
 			.simulate();
@@ -151,22 +142,11 @@ describe("E2E Batcher setup", () => {
 		expect(countAfter).toBe(countBefore + 1n);
 	});
 
-	it.skip("uninstall authenitcator", async () => {
-		console.log(
-			"ecdsaAuthenticatorContract.address: ",
-			ecdsaAuthenticatorContract.address
-		);
-		const tx = await kernelAccountContract
-			.withWallet(kernelAccount)
-			.methods.uninstall_authenticator(ecdsaAuthenticatorContract.address)
-			.send()
-			.wait({ debug: true });
-
-		expect(tx.status).toBe(TxStatus.SUCCESS);
-	});
-
-	it.skip("set new pub key", async () => {
-		const signingPublicKey = new Ecdsa().computePublicKey(ecdsaSigningKey);
+	it("key rotation: set new pub key", async () => {
+		const newSigningKey = new Fr(
+			Fr.random().toBigInt() % Fr.MODULUS
+		).toBuffer();
+		const signingPublicKey = new Ecdsa().computePublicKey(newSigningKey);
 
 		const pub_x: number[] = Array.from(signingPublicKey.slice(0, 32));
 		const pub_y: number[] = Array.from(signingPublicKey.slice(32, 64));
@@ -176,6 +156,46 @@ describe("E2E Batcher setup", () => {
 		const tx = await ecdsaAuthenticatorContract
 			.withWallet(kernelAccount)
 			.methods.set_new_public_key(pub_x, pub_y)
+			.send()
+			.wait();
+
+		expect(tx.status).toBe(TxStatus.SUCCESS);
+
+		console.log(
+			"noteHashes: ",
+			tx.debugInfo?.noteHashes.map((noteHash) => noteHash.toString())
+		);
+
+		console.log(
+			"nullifiers: ",
+			tx.debugInfo?.nullifiers.map((nullifier) => nullifier.toString())
+		);
+
+		ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
+			ecdsaAuthenticatorContract.address,
+			newSigningKey
+		);
+
+		kernelAccount = await getKernelAccountWalletWithKey(
+			pxe,
+			secretKey,
+			ecdsaAuthWitnessProvider,
+			SALT
+		);
+	});
+
+	// Assertion failed: Failed to get a note 'self.is_some()'
+	// if we skip the above `set_new_public_key`, this doesn't fail.
+	// this fails because there are two notes at the same storage slot...?
+	// maybe in the validation of the following, it fetches the old note.
+	it.skip("uninstall authenitcator", async () => {
+		console.log(
+			"ecdsaAuthenticatorContract.address: ",
+			ecdsaAuthenticatorContract.address
+		);
+		const tx = await kernelAccountContract
+			.withWallet(kernelAccount)
+			.methods.uninstall_authenticator(ecdsaAuthenticatorContract.address)
 			.send()
 			.wait();
 

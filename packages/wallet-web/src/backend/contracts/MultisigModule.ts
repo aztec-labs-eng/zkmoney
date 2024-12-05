@@ -129,19 +129,19 @@ export class MultisigModuleContract extends ContractBase {
   }
 
   public static get notes(): ContractNotes<
-    "MultiSigNote" | "OwnerNote" | "ValueNote"
+    "ValueNote" | "MultiSigNote" | "OwnerNote"
   > {
     return {
+      ValueNote: {
+        id: new NoteSelector(1038582377),
+      },
       MultiSigNote: {
         id: new NoteSelector(2429784657),
       },
       OwnerNote: {
         id: new NoteSelector(293048821),
       },
-      ValueNote: {
-        id: new NoteSelector(1038582377),
-      },
-    } as ContractNotes<"MultiSigNote" | "OwnerNote" | "ValueNote">;
+    } as ContractNotes<"ValueNote" | "MultiSigNote" | "OwnerNote">;
   }
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
@@ -224,6 +224,10 @@ export class MultisigModuleContract extends ContractBase {
       account: AztecAddressLike,
       hash: FieldLike
     ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">;
+
+    /** sync_notes() */
+    sync_notes: (() => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">;
 
     /** uninstall() */

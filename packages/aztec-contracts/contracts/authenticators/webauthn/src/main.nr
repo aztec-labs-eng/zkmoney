@@ -2,7 +2,8 @@ use dep::aztec::macros::aztec;
 mod utils;
 mod base64;
 
-// rm codegenCache.json && VERSION=0.62.0 aztec codegen ./ -o ../../../src/artifacts
+// VERSION=0.65.2 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.65.2 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 global SIGNATURE_LEN:u32 = 64;
@@ -29,8 +30,6 @@ contract WebauthnModule {
     use crate::utils::{concat};
     use crate::base64::{base64_encode_url_safe_no_pad};
 
-    // TODO: add map ( address => credential id )
-    // to get 
     #[storage]
     struct Storage<Context> {
         public_keys: Map<AztecAddress, PrivateMutable<EcdsaPublicKeyNote, Context>, Context>,
@@ -38,15 +37,13 @@ contract WebauthnModule {
 
     #[private]
     fn install(keys: [Field; MAX_WITNESS_LEN]) {        
-        debug_log("webauthn module install...");
+        debug_log("[WebAuthnModule] install...");
 
         debug_log_format("keys {}", keys);
         let sender = context.msg_sender();
         let ovpk_m = get_public_keys(sender).ovpk_m;
 
         let (pub_key_x, pub_key_y) = extract_pubkeys_32(keys);
-        debug_log_format("pub_key_x[0] {0}", [pub_key_x[0] as Field]);
-        debug_log_format("pub_key_y[0] {0}", [pub_key_y[0] as Field]);
 
         // TODO: assert if already initialized
         let mut pub_key_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
@@ -62,6 +59,7 @@ contract WebauthnModule {
 
     #[private]
     fn uninstall() {
+        debug_log("[WebAuthnModule] uninstall...");
         let sender = context.msg_sender();
         let ovpk_m = get_public_keys(sender).ovpk_m;
 
@@ -116,27 +114,27 @@ contract WebauthnModule {
         // Load auth witness
         let witness: [Field; MAX_WITNESS_LEN] = get_auth_witness(outer_hash);
         // debug_log_format("witness {}", witness);
-        debug_log_format("module address {}", [witness[0]]);
+        debug_log_format("module address {}", [witness[1]]);
 
         let mut signature: [u8; SIGNATURE_LEN] = [0; SIGNATURE_LEN];
         let mut authenticator_data: [u8; AUTHENTICATOR_DATA_LEN] = [0; AUTHENTICATOR_DATA_LEN];
         let mut client_data_json: [u8; MAX_CLIENT_DATA_JSON_LEN] = [0; MAX_CLIENT_DATA_JSON_LEN];
-        let BASE_INDEX:u32 = 1;
+        let base_index:u32 = 2;
 
         for i in 0..SIGNATURE_LEN {
-            signature[i] = witness[i + BASE_INDEX] as u8;
+            signature[i] = witness[i + base_index] as u8;
         }
         debug_log_format("signature {}", u8_64_to_field_array(signature));
 
         for i in 0..AUTHENTICATOR_DATA_LEN {
-            authenticator_data[i] = witness[i + SIGNATURE_LEN + BASE_INDEX] as u8;
+            authenticator_data[i] = witness[i + SIGNATURE_LEN + base_index] as u8;
         }
         // debug_log_format("authenticator_data {}", authenticator_data);
 
         let mut client_data_json_len = 0;
         let mut ended = false;
         for i in 0..MAX_CLIENT_DATA_JSON_LEN {
-            let index = i + (SIGNATURE_LEN + AUTHENTICATOR_DATA_LEN + BASE_INDEX);
+            let index = i + (SIGNATURE_LEN + AUTHENTICATOR_DATA_LEN + base_index);
             let value = witness[index];
 
             if !ended {
@@ -145,9 +143,10 @@ contract WebauthnModule {
                 } else {
                    client_data_json_len = i;
                    ended = true;
+                }
             }
-    }
         }
+        
         debug_log_format("client_data_json_len {}", [client_data_json_len as Field]);
 
         if (client_data_json_len == 0x86) { // 134
