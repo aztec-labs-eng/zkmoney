@@ -9,7 +9,6 @@ import {
 	getKernelAccountWalletWithKey,
 	computeAztecAddress,
 } from "src/backend";
-import { deployTestAccounts } from "src/utils";
 import { useConfigContext } from "src/contexts";
 import { useWebAuthn } from "./index";
 
@@ -57,11 +56,6 @@ export const useAccount = () => {
 		"kernelAccount in useAccount: ",
 		kernelAccount?.getAddress().toString()
 	);
-
-	useEffect(() => {
-		if (!pxe) return;
-		deployTestAccounts(pxe);
-	}, [pxe]);
 
 	useEffect(() => {
 		const initializeAccountTransactionService = () => {

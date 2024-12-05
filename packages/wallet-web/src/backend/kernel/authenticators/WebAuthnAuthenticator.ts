@@ -1,7 +1,7 @@
 import { AuthWitness } from "@aztec/circuit-types";
 import { Fr } from "@aztec/foundation/fields";
 import { AztecAddress } from "@aztec/circuits.js";
-import { padDeploymentArgs, padWitness } from "../utils";
+import { IS_INIT_FLAG, padDeploymentArgs, padWitness } from "../utils";
 import * as viem from "viem";
 import * as viemAa from "viem/account-abstraction";
 import { SIGN_KEY_TYPE } from "src/backend/services/AccountStorage";
@@ -97,7 +97,11 @@ export class WebauthnAuthenticator implements KernelAuthenticatorInterface {
 		// result.push(new Fr(signature.challengeIndex));
 
 		console.log("signature in createAuthWit: ", result);
-		const witness = padWitness([this.address.toField(), ...result]);
+		const witness = padWitness([
+			new Fr(IS_INIT_FLAG.NOT_INIT),
+			this.address.toField(),
+			...result,
+		]);
 		console.log("padded witness in createAuthWit: ", witness);
 		return Promise.resolve(new AuthWitness(messageHash, witness));
 	}
