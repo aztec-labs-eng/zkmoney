@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
 import { Loader2, PartyPopper } from "lucide-react";
-import { useAccountContext } from "src/contexts";
+import { useAccountContext, useAssetContext } from "src/contexts";
 import { shortenAddressSm } from "src/utils";
 import { obsidionLogoDark3 } from "src/assets";
 
@@ -16,6 +16,7 @@ export function AccountCreate({
 	onClose: () => void;
 }) {
 	const { createAccount, createSecretKey } = useAccountContext();
+	const { loadAssets } = useAssetContext();
 	const [step, setStep] = useState(1);
 	const [error, setError] = useState<string | null>(null);
 	const [isLoading, setIsLoading] = useState(false);
@@ -42,7 +43,7 @@ export function AccountCreate({
 		return () => clearTimeout(timer);
 	}, [accountCreated]);
 
-	console.log("step in AccountCreate: ", step);
+	// console.log("step in AccountCreate: ", step);
 	const handleNext = async () => {
 		if (isLoading) return;
 		console.log("handleNext...");
@@ -75,6 +76,7 @@ export function AccountCreate({
 		let accountAddress: string | undefined;
 		try {
 			accountAddress = await createAccount(IsImportAccount);
+			await loadAssets();
 			setAccountCreated(true);
 			if (!accountAddress) return;
 			setAccountAddress(accountAddress);

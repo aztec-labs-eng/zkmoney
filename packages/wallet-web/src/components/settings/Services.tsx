@@ -7,7 +7,7 @@ import { createPXEClient } from "@aztec/aztec.js";
 
 // TODO: add encrypted blob service config ( url )
 export function Services() {
-	const { setPXEURL } = usePXE();
+	const { pxeURL, setPXEURL } = usePXE();
 	const [url, setUrl] = useState("");
 	const [isSaved, setIsSaved] = useState(false);
 	const [errorMessage, setErrorMessage] = useState("");
@@ -61,28 +61,34 @@ export function Services() {
 							</span>
 						</div>
 					</label>
-					<div className="flex items-center gap-4">
-						<input
-							type="text"
-							value={url}
-							onChange={(e) => setUrl(e.target.value)}
-							className="w-96 p-3 bg-transparent border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 text-gray-800 dark:text-gray-200"
-							placeholder="Enter PXE URL"
-						/>
-						<div className="flex items-center space-x-2">
-							<button
-								className="flex items-center font-medium gap-2 px-4 py-2 bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
-								onClick={handleSave}
-							>
-								<Save className="w-4 h-4 text-right" />
-								Save
-							</button>
-							{isSaved && (
-								<div className="flex items-center justify-center w-8 h-8 bg-transparent">
-									<Check className="w-5 h-5 text-green-500" />
-								</div>
-							)}
+					<div className="flex flex-col items-start gap-2">
+						<div className="flex items-center gap-4">
+							<input
+								type="text"
+								value={url}
+								onChange={(e) => setUrl(e.target.value)}
+								className="w-96 p-3 bg-transparent border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 text-gray-800 dark:text-gray-200"
+								placeholder="Enter PXE URL"
+							/>
+
+							<div className="flex items-center space-x-2">
+								<button
+									className="flex items-center font-medium gap-2 px-4 py-2 bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
+									onClick={handleSave}
+								>
+									<Save className="w-4 h-4 text-right" />
+									Save
+								</button>
+								{isSaved && (
+									<div className="flex items-center justify-center w-8 h-8 bg-transparent">
+										<Check className="w-5 h-5 text-green-500" />
+									</div>
+								)}
+							</div>
 						</div>
+						<p className="text-sm text-gray-600 dark:text-gray-400">
+							Current URL: {pxeURL}
+						</p>
 					</div>
 					{errorMessage && (
 						<p className="mt-2 text-red-500 text-sm">{errorMessage}</p>

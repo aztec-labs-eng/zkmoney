@@ -11,15 +11,19 @@ import {
 import { AccountSwitch } from "./modals/AccountSwitch";
 import { AccountCreate } from "./modals/AccountCreate";
 import { CompleteAddress } from "@aztec/aztec.js";
-import { shortenAddressSm } from "src/utils";
 import {
 	useAccountContext,
 	useAssetContext,
 	useConfigContext,
 } from "src/contexts";
-import { TotalBalanceValues } from "./Balances";
 import numeral from "numeral";
 import { useIsMobile } from "src/hooks/useIsMobile";
+
+type TotalBalanceValues = {
+	totalCryptoUSD: number;
+	totalPublicUSD: number;
+	totalPrivateUSD: number;
+};
 
 type Account = {
 	name: string;
@@ -34,6 +38,8 @@ export function Account() {
 	const [totalBalanceValue, setTotalBalanceValue] =
 		useState<TotalBalanceValues | null>(null);
 
+	console.log("totalBalanceValue in Account.tsx: ", totalBalanceValue);
+
 	const { updateSelectedAction } = useConfigContext();
 
 	const [account, setAccount] = useState<Account | null>(null);
@@ -43,20 +49,21 @@ export function Account() {
 		useState<boolean>(false);
 	const { isMobile } = useIsMobile();
 
+	const [privateBalancePercentage, setPrivateBalancePercentage] =
+		useState<string>("0");
+	const [publicBalancePercentage, setPublicBalancePercentage] =
+		useState<string>("0");
+
 	useEffect(() => {
-		console.log("accountExists in Account.tsx", accountExists);
-		console.log("account in Account.tsx", account);
 		if (accountExists === false && accountStorage && !account) {
 			setAccountCreateModalOpen(true);
 		}
 	}, [accountStorage, accountExists, account]);
 
 	useEffect(() => {
-		console.log("accountStorage in Account.tsx", accountStorage);
 		if (!accountStorage) return;
 
 		const currentAccount = accountStorage.getCurrentAccount();
-		console.log("currentAccount in Account.tsx", currentAccount);
 		if (!currentAccount) return;
 
 		const address = CompleteAddress.fromString(
@@ -96,27 +103,31 @@ export function Account() {
 		setTotalBalanceValue({ totalCryptoUSD, totalPublicUSD, totalPrivateUSD });
 	}, [assets]);
 
-	const getPrivateBalancePercentage = () => {
-		if (!totalBalanceValue) return "50";
-		return (
-			((totalBalanceValue?.totalPrivateUSD || 0) /
-				((totalBalanceValue?.totalPrivateUSD || 0) +
-					(totalBalanceValue?.totalPublicUSD || 0))) *
-			100
-		).toFixed(2);
-	};
+	useEffect(() => {
+		if (!totalBalanceValue) return;
 
-	const getPublicBalancePercentage = () => {
-		if (!totalBalanceValue) return "50";
-		return (
-			((totalBalanceValue?.totalPublicUSD || 0) /
-				((totalBalanceValue?.totalPrivateUSD || 0) +
-					(totalBalanceValue?.totalPublicUSD || 0))) *
-			100
-		).toFixed(2);
-	};
+		if (totalBalanceValue.totalCryptoUSD === 0) {
+			setPrivateBalancePercentage("50");
+			setPublicBalancePercentage("50");
+		} else {
+			const privateBalancePercentage = (
+				((totalBalanceValue?.totalPrivateUSD || 0) /
+					((totalBalanceValue?.totalPrivateUSD || 0) +
+						(totalBalanceValue?.totalPublicUSD || 0))) *
+				100
+			).toFixed(2);
 
-	console.log("account in Account.tsx", account);
+			const publicBalancePercentage = (
+				((totalBalanceValue?.totalPublicUSD || 0) /
+					((totalBalanceValue?.totalPrivateUSD || 0) +
+						(totalBalanceValue?.totalPublicUSD || 0))) *
+				100
+			).toFixed(2);
+
+			setPrivateBalancePercentage(privateBalancePercentage);
+			setPublicBalancePercentage(publicBalancePercentage);
+		}
+	}, [totalBalanceValue]);
 
 	return (
 		<div className="bg-primary/80 dark:bg-blue-900 shadow-md px-4 py-4 mb-6">
@@ -208,7 +219,7 @@ export function Account() {
 						<div
 							className="flex flex-col gap-2"
 							style={{
-								width: isMobile ? "auto" : `${getPrivateBalancePercentage()}%`,
+								width: isMobile ? "auto" : `${privateBalancePercentage}%`,
 								minWidth: "fit-content",
 							}}
 						>
@@ -228,7 +239,7 @@ export function Account() {
 						<div
 							className="flex flex-col gap-2"
 							style={{
-								width: isMobile ? "auto" : `${getPublicBalancePercentage()}%`,
+								width: isMobile ? "auto" : `${publicBalancePercentage}%`,
 								minWidth: "fit-content",
 							}}
 						>

@@ -1,8 +1,8 @@
 import {
-  AccountWallet,
-  AztecAddress,
-  FieldsOf,
-  TxReceipt,
+	AccountWallet,
+	AztecAddress,
+	FieldsOf,
+	TxReceipt,
 } from "@aztec/aztec.js";
 import { useState } from "react";
 import { TokenService } from "src/backend";
@@ -12,186 +12,147 @@ import { TokenService } from "src/backend";
 // and use calls from token service
 
 export const useTokenAction = (tokenService: TokenService | undefined) => {
-  const [sendTxHash, setTxHash] = useState<string | undefined>();
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | undefined>();
-  console.log("error: ", error);
+	const [sendTxHash, setSendTxHash] = useState<string | undefined>();
+	const [isLoading, setIsLoading] = useState(false);
+	const [error, setError] = useState<string | undefined>();
+	console.log("error: ", error);
 
-  // instantiates multisigService here...? or take it from useAccount?
+	const validateAddress = (address: string): boolean => {
+		try {
+			AztecAddress.fromString(address);
+			return true;
+		} catch {
+			return false;
+		}
+	};
 
-  const validateAddress = (address: string): boolean => {
-    try {
-      AztecAddress.fromString(address);
-      return true;
-    } catch {
-      return false;
-    }
-  };
+	const validateAmount = (amount: string): boolean => {
+		return !Number.isNaN(Number(amount)) && Number(amount) > 0;
+	};
 
-  const validateAmount = (amount: number): boolean => {
-    return Number.isInteger(amount) && amount > 0;
-  };
+	const sendToken = async (
+		token: string,
+		to: string,
+		amount: string,
+		pub: boolean
+	): Promise<FieldsOf<TxReceipt> | undefined> => {
+		if (!tokenService) return;
 
-  const sendToken = async (
-    token: string,
-    to: string,
-    amount: number,
-    pub: boolean
-  ): Promise<FieldsOf<TxReceipt> | undefined> => {
-    if (!tokenService) return;
+		if (!validateAddress(to)) {
+			setError("Invalid recipient address.");
+			return;
+		}
 
-    if (!validateAddress(to)) {
-      setError("Invalid recipient address.");
-      return;
-    }
+		if (!validateAmount(amount)) {
+			setError("Invalid amount.");
+			return;
+		}
 
-    if (!validateAmount(amount)) {
-      setError("Amount must be a positive integer.");
-      return;
-    }
+		try {
+			setError(undefined);
+			setSendTxHash(undefined);
+			setIsLoading(true);
 
-    try {
-      setError(undefined);
-      setTxHash(undefined);
-      setIsLoading(true);
+			const sentTx = await tokenService.sendToken(
+				AztecAddress.fromString(token),
+				AztecAddress.fromString(to),
+				amount,
+				pub
+			);
 
-      const sentTx = await tokenService.sendToken(
-        AztecAddress.fromString(to),
-        token,
-        amount,
-        pub
-      );
+			console.log("sentTx: ", sentTx);
 
-      console.log("sentTx: ", sentTx);
+			setSendTxHash(sentTx.txHash.toString());
+			return sentTx;
+		} catch (err) {
+			console.log("err: ", err);
+			setError("Something went wrong");
+		} finally {
+			setIsLoading(false);
+		}
+	};
 
-      setTxHash(sentTx.txHash.toString());
-      return sentTx;
-    } catch (err) {
-      console.log("err: ", err);
-      setError("Something went wrong");
-    } finally {
-      setIsLoading(false);
-    }
-  };
+	const shieldToken = async (
+		token: string,
+		to: string,
+		amount: string
+	): Promise<FieldsOf<TxReceipt> | undefined> => {
+		if (!tokenService) return;
 
-  const shieldToken = async (
-    token: string,
-    amount: number
-  ): Promise<FieldsOf<TxReceipt> | undefined> => {
-    if (!tokenService) return;
+		if (!validateAmount(amount)) {
+			setError("Amount must be a positive integer.");
+			return;
+		}
 
-    if (!validateAmount(amount)) {
-      setError("Amount must be a positive integer.");
-      return;
-    }
+		try {
+			setError(undefined);
+			setSendTxHash(undefined);
+			setIsLoading(true);
 
-    try {
-      setError(undefined);
-      setTxHash(undefined);
-      setIsLoading(true);
+			const sentTx = await tokenService.shieldToken(
+				AztecAddress.fromString(token),
+				AztecAddress.fromString(to),
+				amount
+			);
+			console.log("sentTx: ", sentTx);
 
-      // const tokenContract = await TokenContract.at(
-      // 	AztecAddress.fromString(token),
-      // 	wallet
-      // );
+			setSendTxHash(sentTx.txHash.toString());
+			return sentTx;
+		} catch (err: unknown) {
+			console.log("err: ", err);
+			setError("Something went wrong");
+		} finally {
+			setIsLoading(false);
+		}
+	};
 
-      // const secret = Fr.random();
-      // const secretHash = computeSecretHash(secret);
+	const unshieldToken = async (
+		token: string,
+		to: string,
+		amount: string,
+		sender?: AccountWallet
+	): Promise<FieldsOf<TxReceipt> | undefined> => {
+		if (!tokenService) return;
 
-      // const sentTx = await tokenContract.methods
-      // 	.shield(wallet.getAddress(), BigInt(amount), secretHash, 0)
-      // 	.send()
-      // 	.wait();
+		if (!validateAddress(to)) {
+			setError("Invalid recipient address.");
+			return;
+		}
 
-      const sentTx = await tokenService.shieldToken(token, amount);
+		if (!validateAmount(amount)) {
+			setError("Amount must be a positive integer.");
+			return;
+		}
 
-      console.log("sentTx: ", sentTx);
+		try {
+			setError(undefined);
+			setSendTxHash(undefined);
+			setIsLoading(true);
 
-      setTxHash(sentTx.txHash.toString());
+			const sentTx = await tokenService.unshieldToken(
+				AztecAddress.fromString(token),
+				AztecAddress.fromString(to),
+				amount,
+				sender
+			);
+			setSendTxHash(sentTx.txHash.toString());
+			return sentTx;
+		} catch (err: unknown) {
+			console.log("err: ", err);
+			setError("Something went wrong");
+		} finally {
+			setIsLoading(false);
+		}
+	};
 
-      // TODO: redeem shield as temp solution
-      // we are not sure if this step is needed in testnet.
-      // apparently, aztec is trying to eliminate redeeming shields
-      // const note = await addPendingShieldNoteToPXE(
-      // 	wallet.getAddress(),
-      // 	AztecAddress.fromString(token),
-      // 	BigInt(amount),
-      // 	secretHash,
-      // 	sentTx.txHash
-      // );
-
-      // await redeemShieldWithTestAcc(note, secret);
-
-      return sentTx;
-    } catch (err: unknown) {
-      console.log("err: ", err);
-      setError("Something went wrong");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const unshieldToken = async (
-    token: string,
-    to: string,
-    amount: number,
-    sender?: AccountWallet
-  ): Promise<FieldsOf<TxReceipt> | undefined> => {
-    if (!tokenService) return;
-
-    if (!validateAddress(to)) {
-      setError("Invalid recipient address.");
-      return;
-    }
-
-    if (!validateAmount(amount)) {
-      setError("Amount must be a positive integer.");
-      return;
-    }
-
-    try {
-      setError(undefined);
-      setTxHash(undefined);
-      setIsLoading(true);
-
-      // const tokenContract = await TokenContract.at(
-      // 	AztecAddress.fromString(token),
-      // 	wallet
-      // );
-
-      // const sentTx = tokenContract.methods
-      // 	.unshield(
-      // 		wallet.getAddress(),
-      // 		AztecAddress.fromString(to),
-      // 		BigInt(amount),
-      // 		0
-      // 	)
-      // 	.send();
-
-      // console.log("sentTx: ", sentTx);
-
-      // const tx = await sentTx.wait();
-      // console.log("sent");
-      // setTxHash(tx.txHash.toString());
-
-      const sentTx = await tokenService.unshieldToken(token, amount);
-      setTxHash(sentTx.txHash.toString());
-      return sentTx;
-    } catch (err: unknown) {
-      console.log("err: ", err);
-      setError("Something went wrong");
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  return {
-    sendTxHash,
-    isLoading,
-    error,
-    setError,
-    sendToken,
-    shieldToken,
-    unshieldToken,
-  };
+	return {
+		sendTxHash,
+		isLoading,
+		error,
+		setError,
+		setSendTxHash,
+		sendToken,
+		shieldToken,
+		unshieldToken,
+	};
 };

@@ -6,5 +6,4 @@ export * from "./usePXE";
 export * from "./useSelectedAction";
 export * from "./useSelectedPage";
 export * from "./useWebAuthn";
-// export * from "./useManualKey";
-// export * from "./useWeb3AuthHook";
+export * from "./useCopyText";

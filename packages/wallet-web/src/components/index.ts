@@ -10,3 +10,4 @@ export * from "./AddressBook";
 export * from "./Settings";
 export * from "./Account";
 export * from "./Home";
+export * from "./CopyIconButton";

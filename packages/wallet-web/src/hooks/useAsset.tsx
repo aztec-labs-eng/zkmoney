@@ -6,12 +6,8 @@ import {
 	TokenService,
 } from "src/backend";
 import { useTokenAction } from "./useTokenAction";
-import { Asset } from "src/utils/types";
+import { Asset, Balances } from "src/utils/types";
 import { useAccountContext, useConfigContext } from "src/contexts";
-
-type Balances = {
-	[address: string]: { privateBalance: bigint; publicBalance: bigint };
-};
 
 export const useAsset = () => {
 	const { pxe } = useConfigContext();
@@ -22,15 +18,7 @@ export const useAsset = () => {
 	const [accountTokenService, setAccountTokenService] =
 		useState<AccountTokenService | null>(null);
 
-	const {
-		sendTxHash,
-		isLoading,
-		error,
-		setError,
-		sendToken,
-		shieldToken,
-		unshieldToken,
-	} = useTokenAction(tokenService!);
+	const useTokenActionHook = useTokenAction(tokenService!);
 
 	const [assets, setAssets] = useState<Asset[] | null>(null);
 	const [selectedAsset, setSelectedAsset] = useState<Asset | undefined>(
@@ -93,22 +81,27 @@ export const useAsset = () => {
 				ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS];
 
 			const tokenBalances = balances[token.address] ?? {
-				privateBalance: 0n,
-				publicBalance: 0n,
+				privateBalance: 0,
+				publicBalance: 0,
 			};
 			return {
 				...constAssetParams,
 				...token,
-
-				balance:
-					Number(tokenBalances.privateBalance) +
-					Number(tokenBalances.publicBalance),
-				publicBalance: Number(tokenBalances.publicBalance),
-				privateBalance: Number(tokenBalances.privateBalance),
+				balance: tokenBalances.privateBalance + tokenBalances.publicBalance,
+				publicBalance: tokenBalances.publicBalance,
+				privateBalance: tokenBalances.privateBalance,
 			};
 		});
 
 		setAssets(updatedAssets);
+
+		const _selectedAsset = updatedAssets.find(
+			(asset) => asset.address === selectedAsset?.address
+		);
+
+		if (_selectedAsset) {
+			setSelectedAsset(_selectedAsset);
+		}
 	};
 
 	const loadAssets = async (skipLocal: boolean = false) => {
@@ -149,13 +142,6 @@ export const useAsset = () => {
 		loadAssets,
 		assetsLoading,
 
-		// from sendToken hook
-		sendTxHash,
-		isLoading,
-		error,
-		setError,
-		sendToken,
-		shieldToken,
-		unshieldToken,
+		useTokenActionHook,
 	};
 };

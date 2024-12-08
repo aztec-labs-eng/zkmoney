@@ -10,18 +10,13 @@ import {
 	Shield,
 	Send,
 	ShieldOff,
+	MinusCircleIcon,
 } from "lucide-react";
 import { AddTokenModal } from "./modals/AddToken";
 import { useAssetContext } from "src/contexts/useAssetContext";
 import numeral from "numeral";
 import { Asset } from "src/utils/types";
 import { useConfigContext } from "src/contexts";
-
-export type TotalBalanceValues = {
-	totalCryptoUSD: number;
-	totalPublicUSD: number;
-	totalPrivateUSD: number;
-};
 
 const ITEMS_PER_PAGE = 10;
 
@@ -53,14 +48,11 @@ export function Balance() {
 	// const { loadAssets, setSelectedAsset, tokenService } = useAssetContext;
 	// const assets = dummyAssets;
 
-	const [totalBalanceValue, setTotalBalanceValue] =
-		useState<TotalBalanceValues | null>(null);
 	const [isFaucetLoading, setIsFaucetLoading] = useState(false);
 
 	const [isAddTokenModalOpen, setIsAddTokenModalOpen] = useState(false);
 	const [currentPage, setCurrentPage] = useState(1);
 
-	const totalPages = Math.ceil((assets?.length || 0) / ITEMS_PER_PAGE);
 	const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
 	const endIndex = startIndex + ITEMS_PER_PAGE;
 	const currentAssets = assets?.slice(startIndex, endIndex) || [];
@@ -82,24 +74,6 @@ export function Balance() {
 		handleGetAssets();
 	}, [accountTokenService]);
 
-	useEffect(() => {
-		if (!assets) return;
-		const totalCryptoUSD = assets.reduce(
-			(acc, asset) => acc + asset.balance * asset.price,
-			0
-		);
-		const totalPublicUSD = assets.reduce(
-			(acc, asset) => acc + asset.publicBalance * asset.price,
-			0
-		);
-		const totalPrivateUSD = assets.reduce(
-			(acc, asset) => acc + asset.privateBalance * asset.price,
-			0
-		);
-
-		setTotalBalanceValue({ totalCryptoUSD, totalPublicUSD, totalPrivateUSD });
-	}, [assets]);
-
 	const handleFaucet = async () => {
 		console.log("handleFaucet...");
 		if (!accountTokenService) return;
@@ -119,28 +93,8 @@ export function Balance() {
 	) => {
 		if (!accountTokenService) return;
 		await accountTokenService.addToken(address, name, symbol, decimals);
+		loadAssets(true);
 		closeModal();
-	};
-
-	const goToNextPage = () => {
-		if (currentPage < totalPages) {
-			setCurrentPage(currentPage + 1);
-		}
-	};
-
-	const goToPrevPage = () => {
-		if (currentPage > 1) {
-			setCurrentPage(currentPage - 1);
-		}
-	};
-
-	const getPrivateBalancePercentage = () => {
-		return (
-			((totalBalanceValue?.totalPrivateUSD || 0) /
-				((totalBalanceValue?.totalPrivateUSD || 0) +
-					(totalBalanceValue?.totalPublicUSD || 0))) *
-			100
-		).toFixed(2);
 	};
 
 	const getAssetPrivateBalancePercentage = (asset: Asset) => {
@@ -202,6 +156,17 @@ export function Balance() {
 								Add Token
 							</span>
 						</div>
+						<div className="group relative">
+							<button
+								// onClick={openModal}
+								className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+							>
+								<MinusCircleIcon className="w-4 h-4" />
+							</button>
+							<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+								Remove Token
+							</span>
+						</div>
 					</div>
 				</div>
 				<div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 mt-8">
@@ -234,42 +199,56 @@ export function Balance() {
 												{numeral(asset.balance * asset.price).format("$0,0.00")}
 											</p>
 											<p className="text-[10px] text-gray-400">
-												{numeral(asset.balance).format("0,0")} {asset.symbol}
+												{numeral(asset.balance).format("0,0.[00]")}{" "}
+												{asset.symbol}
 											</p>
 										</div>
 
 										{/* Actions */}
 										<div className="flex items-center justify-end gap-2">
-											<button
-												onClick={() => {
-													updateSelectedAction("send");
-													setSelectedAsset(asset);
-												}}
-												className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
-												title="Send"
-											>
-												<Send className="w-4 h-4" />
-											</button>
-											<button
-												onClick={() => {
-													updateSelectedAction("shield");
-													setSelectedAsset(asset);
-												}}
-												className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
-												title="Shield"
-											>
-												<Shield className="w-4 h-4" />
-											</button>
-											<button
-												onClick={() => {
-													updateSelectedAction("unshield");
-													setSelectedAsset(asset);
-												}}
-												className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
-												title="Unshield"
-											>
-												<ShieldOff className="w-4 h-4" />
-											</button>
+											<div className="group relative">
+												<button
+													onClick={() => {
+														updateSelectedAction("send");
+														setSelectedAsset(asset);
+													}}
+													className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+													// title="Send"
+												>
+													<Send className="w-4 h-4" />
+												</button>
+												<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+													Send
+												</span>
+											</div>
+											<div className="group relative">
+												<button
+													onClick={() => {
+														updateSelectedAction("shield");
+														setSelectedAsset(asset);
+													}}
+													className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+												>
+													<Shield className="w-4 h-4" />
+												</button>
+												<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+													Shield
+												</span>
+											</div>
+											<div className="group relative">
+												<button
+													onClick={() => {
+														updateSelectedAction("unshield");
+														setSelectedAsset(asset);
+													}}
+													className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+												>
+													<ShieldOff className="w-4 h-4" />
+												</button>
+												<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+													Unshield
+												</span>
+											</div>
 										</div>
 									</div>
 
@@ -289,7 +268,7 @@ export function Balance() {
 														)}
 													</p>
 													<p className="text-[10px] text-white/50">
-														{numeral(asset.privateBalance).format("0,0")}{" "}
+														{numeral(asset.privateBalance).format("0,0.[00]")}{" "}
 														{asset.symbol}
 													</p>
 												</div>

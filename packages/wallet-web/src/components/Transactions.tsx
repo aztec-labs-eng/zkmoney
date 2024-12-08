@@ -2,8 +2,6 @@
 
 import { useEffect, useState } from "react";
 import {
-	CopyCheckIcon,
-	CopyIcon,
 	RefreshCcw,
 	Loader2,
 	SquareArrowOutUpRight,
@@ -14,12 +12,12 @@ import { EXPLORER_URL, shortenAddressSm, shortenTxHash } from "src/utils";
 import { Transaction } from "src/backend/services";
 import { useAccountContext } from "src/contexts";
 import cn from "classnames";
+import { CopyIconButton } from "./CopyIconButton";
 
 const ITEMS_PER_PAGE = 10;
 
 export function Transactions() {
 	const { transactionService } = useAccountContext();
-	const [copiedHash, setCopiedHash] = useState<string | null>(null);
 	const [transactionsLoading, setTransactionsLoading] = useState(false);
 	const [transactions, setTransactions] = useState<Transaction[]>([]);
 	const [currentPage, setCurrentPage] = useState(1);
@@ -42,13 +40,6 @@ export function Transactions() {
 	useEffect(() => {
 		loadTxs();
 	}, [transactionService]);
-
-	const copyTxHash = (txHash: string) => {
-		navigator.clipboard.writeText(txHash).then(() => {
-			setCopiedHash(txHash);
-			setTimeout(() => setCopiedHash(null), 2000);
-		});
-	};
 
 	const formatDate = (timestamp: number) => {
 		const date = new Date(timestamp);
@@ -151,24 +142,7 @@ export function Transactions() {
 										<span>
 											Tx Hash: {tx.txHash && shortenTxHash(tx.txHash)}
 										</span>
-										<div className="relative">
-											<button
-												onClick={() => tx.txHash && copyTxHash(tx.txHash)}
-												className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
-												aria-label="Copy TxHash"
-											>
-												{copiedHash && copiedHash === tx.txHash ? (
-													<>
-														<span className="absolute -top-8 left-1/2 transform -translate-x-1/2 bg-gray-800 dark:bg-gray-200 text-white dark:text-gray-800 text-xs py-1 px-2 rounded">
-															Copied!
-														</span>
-														<CopyCheckIcon className="w-4 h-4 mt-1 ml-1 text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300" />
-													</>
-												) : (
-													<CopyIcon className="w-4 h-4 mt-1 ml-1" />
-												)}
-											</button>
-										</div>
+										<CopyIconButton text={tx.txHash ?? ""} size={4} />
 										<a
 											href={`${EXPLORER_URL}${tx.txHash}`}
 											target="_blank"
