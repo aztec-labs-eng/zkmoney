@@ -10,6 +10,8 @@ import { useAccountContext } from "src/contexts/useAccountContext";
 import { useAssetContext } from "src/contexts/useAssetContext";
 import { CopyIconButton } from "./CopyIconButton";
 import cn from "classnames";
+import { AutocompleteInput } from "./AutocompleteInput";
+import { AddressInput } from "./AddressInput";
 
 export function AssetDetails({
 	selectedMethod,
@@ -36,7 +38,7 @@ export function AssetDetails({
 	} = useTokenActionHook;
 
 	const [sendType, setSendType] = useState<"public" | "private">("private");
-	const [recipient, setRecipient] = useState("");
+	const [recipient, setRecipient] = useState<{label: string, value: string}>({label: "", value: ""});
 	const [amount, setAmount] = useState<string>("");
 
 	const handleAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -53,6 +55,7 @@ export function AssetDetails({
 	};
 
 	const handleConfirm = async () => {
+		console.log(recipient);
 		if (!transactionService) {
 			setError("Account transaction service not found");
 			return;
@@ -68,17 +71,17 @@ export function AssetDetails({
 			case "send":
 				result = await sendToken(
 					selectedAsset.address,
-					recipient,
+					recipient.value,
 					amount,
 					sendType === "public"
 				);
 				break;
 			case "shield":
 				setError("shield not supported due to bugs in redeem");
-				result = await shieldToken(selectedAsset.address, recipient, amount);
+				result = await shieldToken(selectedAsset.address, recipient.value, amount);
 				break;
 			case "unshield":
-				result = await unshieldToken(selectedAsset.address, recipient, amount);
+				result = await unshieldToken(selectedAsset.address, recipient.value, amount);
 				break;
 		}
 
@@ -101,7 +104,7 @@ export function AssetDetails({
 			} as TokenInTxService,
 			result.status === TxStatus.SUCCESS ? "success" : "failed",
 			result.txHash.toString(),
-			recipient
+			recipient.value
 		);
 
 		// TODO:
@@ -111,12 +114,12 @@ export function AssetDetails({
 		// or jsut brute-force actual balance for every load.
 
 		loadAssets(true);
-		setRecipient("");
+		setRecipient({label: "", value: ""});
 		setAmount("");
 	};
 
 	const handleReset = () => {
-		setRecipient("");
+		setRecipient({label: "", value: ""});
 		setAmount("");
 		setError(undefined);
 		setSendTxHash(undefined);
@@ -162,13 +165,11 @@ export function AssetDetails({
 								</button>
 							</div>
 						</div>
-						<input
-							type="text"
-							placeholder="Recipient Address"
+						<AddressInput
 							value={recipient}
-							onChange={(e) => setRecipient(e.target.value)}
+							onChange={setRecipient}
 							disabled={isLoading}
-							className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500"
+							placeholder="Recipient"
 						/>
 						<input
 							type="text"
@@ -184,13 +185,11 @@ export function AssetDetails({
 			case "unshield":
 				return (
 					<div className="space-y-4">
-						<input
-							type="text"
-							placeholder="Address"
+						<AddressInput	
 							value={recipient}
-							onChange={(e) => setRecipient(e.target.value)}
+							onChange={setRecipient}
 							disabled={isLoading}
-							className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500"
+							placeholder="To"
 						/>
 						<input
 							type="text"
