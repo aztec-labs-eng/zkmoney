@@ -3,6 +3,8 @@
 import { ArrowLeft, Search } from "lucide-react";
 import { useCallback, useState } from "react";
 import { shieldSwapLogo, mach34Logo } from "../assets";
+import cn from "classnames";
+
 const categories = [
 	"All categories",
 	"Community",
@@ -20,10 +22,10 @@ const protocols = [
 		description:
 			"Decentralized exchange that allows you to trade assets privately.",
 		logo: shieldSwapLogo,
-		url: "https://app.shieldswap.org/",
+		url: "https://app.shieldswap.org?wallet=http://localhost:5173/",
 	},
 	{
-		name: "Z-Inverse",
+		name: "Z-Imburse",
 		category: "DeFi",
 		description: "Private Self-Authorizing Reimbursements with ZKEmail.nr.",
 		logo: mach34Logo,
@@ -70,12 +72,12 @@ export function DappExplorer() {
 	);
 
 	return (
-		<div className="min-h-screen bg-gray-50 dark:bg-gray-900 p-6">
+		<>
 			{embeddedUrl ? (
-				<div className="relative w-full h-screen">
+				<div className="relative w-full p-4">
 					<button
 						onClick={handleBack}
-						className="left-2 flex items-center gap-2 -mt-3 mb-2 px-2 py-1 bg-gray-100 dark:bg-gray-800 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+						className="flex items-center gap-2 mb-2 px-2 py-1 bg-gray-100 rounded-lg bg-transparent hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
 						aria-label="Back to explorer"
 					>
 						<ArrowLeft className="w-4 h-4 text-gray-600 dark:text-gray-400" />
@@ -90,7 +92,7 @@ export function DappExplorer() {
 					)}
 					<iframe
 						src={embeddedUrl}
-						className="w-full h-full border-0"
+						className="w-full h-[calc(100vh-200px)] border-0"
 						title="Embedded DApp"
 						sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
 						loading="lazy"
@@ -98,85 +100,88 @@ export function DappExplorer() {
 					/>
 				</div>
 			) : (
-				<div className="max-w-7xl mx-auto">
-					<h1 className="text-4xl font-bold text-gray-900 dark:text-gray-100 mb-8">
-						Browse all protocols
-					</h1>
+				<div className="p-6 w-full">
+					<div className="w-full">
+						<h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-100 mb-6">
+							Browse all protocols
+						</h1>
 
-					<div className="flex flex-col md:flex-row gap-8">
-						{/* Categories Sidebar */}
-						<div className="w-full md:w-64 space-y-2">
-							{categories.map((category) => (
-								<button
-									key={category}
-									onClick={() => setSelectedCategory(category)}
-									className={`w-full text-left px-4 py-2 rounded-md transition-colors ${
-										selectedCategory === category
-											? "bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white font-medium"
-											: "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
-									}`}
-								>
-									{category}
-								</button>
-							))}
-						</div>
-
-						{/* Main Content */}
-						<div className="flex-1">
-							{/* Search Bar */}
-							<div className="relative mb-6">
-								<Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-								<input
-									type="text"
-									placeholder="Search"
-									value={searchQuery}
-									onChange={(e) => setSearchQuery(e.target.value)}
-									className="w-full pl-10 pr-4 py-2 rounded-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500"
-								/>
+						<div className="flex flex-col md:flex-row gap-8">
+							{/* Categories Sidebar */}
+							<div className="w-full md:w-64 space-y-2">
+								{categories.map((category) => (
+									<button
+										key={category}
+										onClick={() => setSelectedCategory(category)}
+										className={cn(
+											"w-full text-left px-4 py-2 rounded-md transition-colors",
+											selectedCategory === category
+												? "bg-primary/80 dark:bg-blue-900 text-white font-medium"
+												: "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
+										)}
+									>
+										{category}
+									</button>
+								))}
 							</div>
 
-							{/* Protocol Cards */}
-							<div className="space-y-4">
-								{filteredProtocols.map((protocol) => (
-									<div
-										key={protocol.name}
-										className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-sm hover:shadow-md transition-shadow"
-									>
-										<div className="flex items-start justify-between">
-											<div className="flex gap-4">
-												<img
-													src={protocol.logo}
-													alt={`${protocol.name} logo`}
-													className="w-12 h-12 rounded-lg object-cover flex-shrink-0"
-												/>
-												<div>
-													<div className="flex items-center gap-2 mb-1">
-														<h3 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
-															{protocol.name}
-														</h3>
-														<span className="px-2 py-1 text-sm rounded-md bg-purple-50 dark:bg-blue-900/50 text-purple-600 dark:text-blue-400">
-															{protocol.category}
-														</span>
+							{/* Main Content */}
+							<div className="flex-1">
+								{/* Search Bar */}
+								<div className="relative mb-6">
+									<Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+									<input
+										type="text"
+										placeholder="Search"
+										value={searchQuery}
+										onChange={(e) => setSearchQuery(e.target.value)}
+										className="w-full pl-10 pr-4 py-2 rounded-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500"
+									/>
+								</div>
+
+								{/* Protocol Cards */}
+								<div className="space-y-4">
+									{filteredProtocols.map((protocol) => (
+										<div
+											key={protocol.name}
+											className="bg-white dark:bg-gray-800 rounded-lg p-6 shadow-sm hover:shadow-md transition-shadow"
+										>
+											<div className="flex items-start justify-between">
+												<div className="flex gap-4">
+													<img
+														src={protocol.logo}
+														alt={`${protocol.name} logo`}
+														className="w-12 h-12 rounded-lg object-cover flex-shrink-0"
+													/>
+													<div>
+														<div className="flex items-center gap-2 mb-1">
+															<h3 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
+																{protocol.name}
+															</h3>
+															<span className="px-2 py-1 text-sm rounded-md bg-purple-50 dark:bg-blue-900/50 text-purple-600 dark:text-blue-400">
+																{protocol.category}
+															</span>
+														</div>
+														<p className="px-2 text-gray-600 dark:text-gray-400 text-sm">
+															{protocol.description}
+														</p>
 													</div>
-													<p className="px-2 text-gray-600 dark:text-gray-400 text-sm">
-														{protocol.description}
-													</p>
 												</div>
+												<button
+													onClick={() => handleVisit(protocol.url)}
+													className="px-4 py-2 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap"
+												>
+													Open
+												</button>
 											</div>
-											<button
-												onClick={() => handleVisit(protocol.url)}
-												className="px-4 py-2 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap"
-											>
-												Open
-											</button>
 										</div>
-									</div>
-								))}
+									))}
+								</div>
 							</div>
 						</div>
 					</div>
 				</div>
 			)}
-		</div>
+		</>
 	);
 }

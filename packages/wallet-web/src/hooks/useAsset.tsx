@@ -5,44 +5,27 @@ import {
 	Token,
 	TokenService,
 } from "src/backend";
-// TODO: remove and introduce pxe service.
-import { useAccount } from "./useAccount";
 import { useTokenAction } from "./useTokenAction";
-import { Asset } from "src/utils/types";
-import { usePXE } from "./usePXE";
+import { Asset, Balances } from "src/utils/types";
+import { useAccountContext, useConfigContext } from "src/contexts";
 
-type Balances = {
-	[address: string]: { privateBalance: bigint; publicBalance: bigint };
-};
-
-export const useAsset = (
-	accountHook: ReturnType<typeof useAccount> | undefined
-) => {
-	const kernelAccount = accountHook?.kernelAccount;
-	const accountStorage = accountHook?.accountStorage;
-	const transactionService = accountHook?.transactionService;
+export const useAsset = () => {
+	const { pxe } = useConfigContext();
+	const { kernelAccount, accountStorage, transactionService } =
+		useAccountContext();
 
 	const [tokenService, setTokenService] = useState<TokenService | null>(null);
 	const [accountTokenService, setAccountTokenService] =
 		useState<AccountTokenService | null>(null);
 
-	const {
-		sendTxHash,
-		isLoading,
-		error,
-		setError,
-		sendToken,
-		shieldToken,
-		unshieldToken,
-	} = useTokenAction(tokenService!);
-
-	const { pxe } = usePXE();
+	const useTokenActionHook = useTokenAction(tokenService!);
 
 	const [assets, setAssets] = useState<Asset[] | null>(null);
 	const [selectedAsset, setSelectedAsset] = useState<Asset | undefined>(
 		undefined
 	);
-	const [tokens, setTokens] = useState<Token[]>([]);
+
+	const [assetsLoading, setAssetsLoading] = useState(false);
 
 	useEffect(() => {
 		const initializeTokenService = () => {
@@ -98,33 +81,42 @@ export const useAsset = (
 				ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS];
 
 			const tokenBalances = balances[token.address] ?? {
-				privateBalance: 0n,
-				publicBalance: 0n,
+				privateBalance: 0,
+				publicBalance: 0,
 			};
 			return {
 				...constAssetParams,
 				...token,
-
-				balance:
-					Number(tokenBalances.privateBalance) +
-					Number(tokenBalances.publicBalance),
-				publicBalance: Number(tokenBalances.publicBalance),
-				privateBalance: Number(tokenBalances.privateBalance),
+				balance: tokenBalances.privateBalance + tokenBalances.publicBalance,
+				publicBalance: tokenBalances.publicBalance,
+				privateBalance: tokenBalances.privateBalance,
 			};
 		});
 
 		setAssets(updatedAssets);
+
+		const _selectedAsset = updatedAssets.find(
+			(asset) => asset.address === selectedAsset?.address
+		);
+
+		if (_selectedAsset) {
+			setSelectedAsset(_selectedAsset);
+		}
 	};
 
 	const loadAssets = async (skipLocal: boolean = false) => {
+		console.log("loadAssets...");
 		if (!accountTokenService) return;
+		console.log("accountTokenService exists");
+		setAssetsLoading(true);
 
 		const currentTokens = accountTokenService.getCurrentAccountTokens();
-		setTokens(currentTokens);
+		console.log("currentTokens in loadAssets: ", currentTokens);
 
 		if (currentTokens.length === 0) {
 			console.log("No tokens found. len: ", currentTokens.length);
 			setAssets([]);
+			setAssetsLoading(false);
 			return;
 		}
 
@@ -134,6 +126,8 @@ export const useAsset = (
 			await getAssets(currentTokens, !skipLocal); // from local stroage
 			await getAssets(currentTokens);
 		}
+
+		setAssetsLoading(false);
 	};
 
 	return {
@@ -146,14 +140,8 @@ export const useAsset = (
 		selectedAsset,
 		setSelectedAsset,
 		loadAssets,
+		assetsLoading,
 
-		// from sendToken hook
-		sendTxHash,
-		isLoading,
-		error,
-		setError,
-		sendToken,
-		shieldToken,
-		unshieldToken,
+		useTokenActionHook,
 	};
 };

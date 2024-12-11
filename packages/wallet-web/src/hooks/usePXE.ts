@@ -26,5 +26,5 @@ export function usePXE() {
 		}
 	}, [pxeURL]);
 
-	return { pxe, setPXEURL };
+	return { pxe, pxeURL, setPXEURL };
 }

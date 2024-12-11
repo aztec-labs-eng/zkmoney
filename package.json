@@ -6,7 +6,7 @@
         "packages/*"
     ],
     "scripts": {
-        "build": "yarn workspaces foreach run build"
+        "new_version": "aztec update --contract ./packages/aztec-contracts/contracts/account && ./.github/scripts/update_contract.sh $(grep -oP 'tag\\s*=\\s*\"\\K[^\"]+' \"./packages/aztec-contracts/contracts/account/src/Nargo.toml\" | head -1)"
     },
     "dependencies": {},
     "engines": {

@@ -6,10 +6,11 @@ import { AccountState, AccountStorage } from "./AccountStorage";
 import { Token, TokenService } from "./TokenService";
 import { TokenContract } from "@aztec/noir-contracts.js";
 
-const BALANCE_STORAGE_KEY = "balances_";
+const BALANCE_STORAGE_KEY = "obsidion_balances_";
 
 type SerializedBalance = { privateBalance: string; publicBalance: string };
-type Balance = { privateBalance: bigint; publicBalance: bigint };
+// type Balance = { privateBalance: bigint; publicBalance: bigint };
+type Balance = { privateBalance: number; publicBalance: number };
 
 export class BalanceStorage {
 	private balances: Map<string, Balance> = new Map();
@@ -31,8 +32,8 @@ export class BalanceStorage {
 				Object.entries(parsedBalances).map(([token, serializedBalance]) => [
 					token,
 					{
-						privateBalance: BigInt(serializedBalance.privateBalance),
-						publicBalance: BigInt(serializedBalance.publicBalance),
+						privateBalance: Number(serializedBalance.privateBalance),
+						publicBalance: Number(serializedBalance.publicBalance),
 					},
 				])
 			);
@@ -121,6 +122,7 @@ export class AccountTokenService {
 	}
 
 	public getCurrentAccountTokens(): Token[] {
+		console.log("getCurrentAccountTokens...");
 		const currentAccount = this.accountStorage.getCurrentAccount();
 		if (!currentAccount) {
 			throw new Error("No account selected");
@@ -130,6 +132,10 @@ export class AccountTokenService {
 		console.log("tokens in getCurrentAccountTokens: ", tokens);
 		const currentAccoountTokens = tokens.filter((token) =>
 			currentAccount.tokens.includes(token.address)
+		);
+		console.log(
+			"currentAccoountTokens in getCurrentAccountTokens: ",
+			currentAccoountTokens
 		);
 
 		return currentAccoountTokens;
@@ -166,14 +172,21 @@ export class AccountTokenService {
 	}
 
 	async getAccountBalancesFromLocalStorage() {
+		console.log("[accountTokenService.getBalancesFromLocalStorage]...");
 		const currentAccount = this.accountStorage.getCurrentAccount();
 		if (!currentAccount) {
 			throw new Error("No account selected");
 		}
+		// const balances: {
+		// 	[address: string]: {
+		// 		privateBalance: bigint;
+		// 		publicBalance: bigint;
+		// 	};
+		// } = {};
 		const balances: {
 			[address: string]: {
-				privateBalance: bigint;
-				publicBalance: bigint;
+				privateBalance: number;
+				publicBalance: number;
 			};
 		} = {};
 
@@ -184,10 +197,16 @@ export class AccountTokenService {
 			}
 		});
 
+		console.log(
+			"[accountTokenService.getBalancesFromLocalStorage] balances: ",
+			balances
+		);
+
 		return balances;
 	}
 
 	async deployAndFaucet() {
+		console.log("deployAndFaucet...");
 		const currentAccount = this.accountStorage.getCurrentAccount();
 		if (!currentAccount) {
 			throw new Error("No account selected");
@@ -199,6 +218,7 @@ export class AccountTokenService {
 		}
 
 		const tokens = this.tokenService.getTokens();
+		console.log("tokens in deployAndFaucet: ", tokens);
 
 		if (tokens.length === 0) {
 			const testAcc = (await getTestAccounts(this.pxe))[0];
@@ -210,6 +230,7 @@ export class AccountTokenService {
 					address: AztecAddress.ZERO.toString(),
 				});
 
+				console.log("token address in deployAndFaucet: ", address.toString());
 				await this.getFaucet(currentAccount, address.toString(), asset.amount);
 				this.addToken(
 					address.toString(),
@@ -234,17 +255,17 @@ export class AccountTokenService {
 		const currentAcc = CompleteAddress.fromString(account.address).address;
 		await this.tokenService.mintToken(testAcc, address, amount, true);
 		await this.tokenService.sendToken(
+			AztecAddress.fromString(address),
 			currentAcc,
-			address,
-			Number(amount),
+			amount,
 			true,
 			testAcc
 		);
 		await this.tokenService.mintToken(testAcc, address, amount, false);
 		await this.tokenService.sendToken(
+			AztecAddress.fromString(address),
 			currentAcc,
-			address,
-			Number(amount),
+			amount,
 			false,
 			testAcc
 		);

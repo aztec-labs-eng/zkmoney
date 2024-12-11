@@ -1,12 +1,9 @@
 import {
 	AccountWallet,
 	AztecAddress,
-	computeSecretHash,
 	FieldsOf,
-	Fr,
 	TxReceipt,
 } from "@aztec/aztec.js";
-import { TokenContract } from "@aztec/noir-contracts.js";
 import { useState } from "react";
 import { TokenService } from "src/backend";
 
@@ -15,12 +12,10 @@ import { TokenService } from "src/backend";
 // and use calls from token service
 
 export const useTokenAction = (tokenService: TokenService | undefined) => {
-	const [sendTxHash, setTxHash] = useState<string | undefined>();
+	const [sendTxHash, setSendTxHash] = useState<string | undefined>();
 	const [isLoading, setIsLoading] = useState(false);
 	const [error, setError] = useState<string | undefined>();
 	console.log("error: ", error);
-
-	// instantiates multisigService here...? or take it from useAccount?
 
 	const validateAddress = (address: string): boolean => {
 		try {
@@ -31,15 +26,14 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
 		}
 	};
 
-	const validateAmount = (amount: number): boolean => {
-		return Number.isInteger(amount) && amount > 0;
+	const validateAmount = (amount: string): boolean => {
+		return !Number.isNaN(Number(amount)) && Number(amount) > 0;
 	};
 
 	const sendToken = async (
-		wallet: AccountWallet,
 		token: string,
 		to: string,
-		amount: number,
+		amount: string,
 		pub: boolean
 	): Promise<FieldsOf<TxReceipt> | undefined> => {
 		if (!tokenService) return;
@@ -50,26 +44,25 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
 		}
 
 		if (!validateAmount(amount)) {
-			setError("Amount must be a positive integer.");
+			setError("Invalid amount.");
 			return;
 		}
 
 		try {
 			setError(undefined);
-			setTxHash(undefined);
+			setSendTxHash(undefined);
 			setIsLoading(true);
 
 			const sentTx = await tokenService.sendToken(
+				AztecAddress.fromString(token),
 				AztecAddress.fromString(to),
-				token,
 				amount,
-				pub,
-				wallet
+				pub
 			);
 
 			console.log("sentTx: ", sentTx);
 
-			setTxHash(sentTx.txHash.toString());
+			setSendTxHash(sentTx.txHash.toString());
 			return sentTx;
 		} catch (err) {
 			console.log("err: ", err);
@@ -80,9 +73,9 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
 	};
 
 	const shieldToken = async (
-		wallet: AccountWallet,
 		token: string,
-		amount: number
+		to: string,
+		amount: string
 	): Promise<FieldsOf<TxReceipt> | undefined> => {
 		if (!tokenService) return;
 
@@ -93,39 +86,17 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
 
 		try {
 			setError(undefined);
-			setTxHash(undefined);
+			setSendTxHash(undefined);
 			setIsLoading(true);
 
-			const tokenContract = await TokenContract.at(
+			const sentTx = await tokenService.shieldToken(
 				AztecAddress.fromString(token),
-				wallet
+				AztecAddress.fromString(to),
+				amount
 			);
-
-			const secret = Fr.random();
-			const secretHash = computeSecretHash(secret);
-
-			const sentTx = await tokenContract.methods
-				.shield(wallet.getAddress(), BigInt(amount), secretHash, 0)
-				.send()
-				.wait();
-
 			console.log("sentTx: ", sentTx);
 
-			setTxHash(sentTx.toString());
-
-			// TODO: redeem shield as temp solution
-			// we are not sure if this step is needed in testnet.
-			// apparently, aztec is trying to eliminate redeeming shields
-			// const note = await addPendingShieldNoteToPXE(
-			// 	wallet.getAddress(),
-			// 	AztecAddress.fromString(token),
-			// 	BigInt(amount),
-			// 	secretHash,
-			// 	sentTx.txHash
-			// );
-
-			// await redeemShieldWithTestAcc(note, secret);
-
+			setSendTxHash(sentTx.txHash.toString());
 			return sentTx;
 		} catch (err: unknown) {
 			console.log("err: ", err);
@@ -136,10 +107,10 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
 	};
 
 	const unshieldToken = async (
-		wallet: AccountWallet,
 		token: string,
 		to: string,
-		amount: number
+		amount: string,
+		sender?: AccountWallet
 	): Promise<FieldsOf<TxReceipt> | undefined> => {
 		if (!tokenService) return;
 
@@ -155,31 +126,16 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
 
 		try {
 			setError(undefined);
-			setTxHash(undefined);
+			setSendTxHash(undefined);
 			setIsLoading(true);
 
-			// const tokenContract = await TokenContract.at(
-			// 	AztecAddress.fromString(token),
-			// 	wallet
-			// );
-
-			// const sentTx = tokenContract.methods
-			// 	.unshield(
-			// 		wallet.getAddress(),
-			// 		AztecAddress.fromString(to),
-			// 		BigInt(amount),
-			// 		0
-			// 	)
-			// 	.send();
-
-			// console.log("sentTx: ", sentTx);
-
-			// const tx = await sentTx.wait();
-			// console.log("sent");
-			// setTxHash(tx.txHash.toString());
-
-			const sentTx = await tokenService.unshieldToken(token, amount, wallet);
-			setTxHash(sentTx.txHash.toString());
+			const sentTx = await tokenService.unshieldToken(
+				AztecAddress.fromString(token),
+				AztecAddress.fromString(to),
+				amount,
+				sender
+			);
+			setSendTxHash(sentTx.txHash.toString());
 			return sentTx;
 		} catch (err: unknown) {
 			console.log("err: ", err);
@@ -194,6 +150,7 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
 		isLoading,
 		error,
 		setError,
+		setSendTxHash,
 		sendToken,
 		shieldToken,
 		unshieldToken,

@@ -1,84 +1,71 @@
 "use client";
+import { useState, useEffect, useRef } from "react";
+import { Loader2, PartyPopper } from "lucide-react";
+import { useAccountContext, useAssetContext } from "src/contexts";
+import { shortenAddressSm } from "src/utils";
+import { obsidionLogoDark3 } from "src/assets";
 
-import { Fr } from "@aztec/circuits.js";
-import { CopyCheckIcon, Loader2, PlusCircle, Trash } from "lucide-react";
-import { useEffect, useState } from "react";
-import { SIGN_KEY_TYPE } from "src/backend";
-import { shortenAddress } from "src/utils";
-
-export const ACCOUNT_NAMES = [
-	"Alice",
-	"Bob",
-	"Charlie",
-	"Dave",
-	"Eve",
-	"Mallory",
-];
-
-const ACCOUNT_TYPES = [{ id: SIGN_KEY_TYPE.WEB_AUTHN, name: "Touch ID" }];
-const SECRET_KEY_TYPES = ["Web3Auth", "Random", "Import"];
+// TODO: add option "use existing passkey" in account create flow...?
+// then ppl can use their yubikey or face id or something for a new obsidion account.
 
 export function AccountCreate({
 	opened,
 	onClose,
-	onAccountCreate,
 }: {
 	opened: boolean;
 	onClose: () => void;
-	onAccountCreate: (
-		label: string,
-		secretKeyType: string,
-		accountType: number,
-		manualSecretKey?: string
-	) => Promise<void>;
 }) {
-	const [selectedAccountType, setSelectedAccountType] = useState<number | null>(
-		0
-	);
-
+	const { createAccount, createSecretKey } = useAccountContext();
+	const { loadAssets } = useAssetContext();
 	const [step, setStep] = useState(1);
-	const [label, setLabel] = useState(ACCOUNT_NAMES[0]);
-	const [secretKeyType, setSecretKeyType] = useState(SECRET_KEY_TYPES[0]);
-	const [manualSecretKey, setManualSecretKey] = useState("");
-
-	const [copySuccess, setCopySuccess] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [isLoading, setIsLoading] = useState(false);
 	const [accountCreated, setAccountCreated] = useState(false);
+	const [accountAddress, setAccountAddress] = useState<string | null>(null);
+	const [IsImportAccount, setIsImportAccount] = useState(false);
 
-	console.log("selectedAccountType: ", selectedAccountType);
-	console.log("manualSecretKey: ", manualSecretKey);
+	const buttonRef = useRef<HTMLButtonElement>(null);
 
-	const copyAddress = () => {
-		if (!manualSecretKey) return;
-		navigator.clipboard.writeText(manualSecretKey).then(() => {
-			setCopySuccess(true);
-			setTimeout(() => setCopySuccess(false), 2000);
-		});
-	};
+	useEffect(() => {
+		// Remove focus from the button when step changes
+		if (buttonRef.current) {
+			buttonRef.current.blur();
+		}
+	}, [step]);
 
 	useEffect(() => {
 		let timer: NodeJS.Timeout;
 		if (accountCreated) {
 			timer = setTimeout(() => {
-				onClose();
-				setAccountCreated(false);
+				handleClose();
 			}, 10000);
 		}
 		return () => clearTimeout(timer);
-	}, [accountCreated, onClose]);
+	}, [accountCreated]);
 
-	useEffect(() => {
-		if (secretKeyType === SECRET_KEY_TYPES[1]) {
-			setManualSecretKey(Fr.random().toString());
-		} else {
-			setManualSecretKey("");
-		}
-	}, [secretKeyType]);
+	// console.log("step in AccountCreate: ", step);
+	const handleNext = async () => {
+		if (isLoading) return;
+		console.log("handleNext...");
+		setError(null);
 
-	const handleNext = () => {
-		if (selectedAccountType !== null) {
-			setStep(2);
+		if (step === 1) {
+			console.log("step 1");
+			try {
+				setIsLoading(true);
+				await createSecretKey(IsImportAccount);
+				setStep(2);
+			} catch (err) {
+				setError(
+					IsImportAccount
+						? "Failed to recover Passkey"
+						: "Failed to create new Passkey"
+				);
+			} finally {
+				setIsLoading(false);
+			}
+		} else if (step === 2) {
+			await handleAccountCreate();
 		}
 	};
 
@@ -86,50 +73,58 @@ export function AccountCreate({
 		setError(null);
 		setIsLoading(true);
 
-		if (selectedAccountType === null) {
-			setError("Please select an account type.");
-			return;
-		}
-
-		if (secretKeyType === "Import" && !manualSecretKey) {
-			setError("Manual secret key must be provided when 'Import' is selected.");
-			setIsLoading(false);
-			return;
-		}
-
-		console.log("onAccountCreate... ");
+		let accountAddress: string | undefined;
 		try {
-			await onAccountCreate(
-				label,
-				secretKeyType,
-				selectedAccountType,
-				manualSecretKey
-			);
+			accountAddress = await createAccount(IsImportAccount);
+			await loadAssets();
 			setAccountCreated(true);
+			if (!accountAddress) return;
+			setAccountAddress(accountAddress);
 		} catch (err) {
 			setError("Failed to create account. Please try again.");
 		} finally {
-			setSelectedAccountType(null);
 			setIsLoading(false);
-			setStep(1);
 		}
+	};
+
+	const handleClose = () => {
+		console.log("handleClose...");
+		setStep(1);
+		setError(null);
+		setAccountCreated(false);
+		setAccountAddress(null);
+		onClose();
+		console.log("handleClose done...");
+	};
+
+	const handleSwitchCreateImport = () => {
+		setIsImportAccount(!IsImportAccount);
+		setError(null);
+	};
+
+	const handleBack = () => {
+		setError(null);
+		setStep(step - 1);
 	};
 
 	if (!opened) return null;
 
 	return (
-		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-			<div className="w-full max-w-[600px] min-h-[250px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800">
-				<div className="mb-4 flex items-center justify-between">
-					<h2 className="text-xl font-bold text-gray-900 dark:text-white">
-						{accountCreated ? "Account Created" : "Create Account"}
+		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+			<div className="w-full max-w-[600px] rounded-lg bg-white dark:bg-gray-900 p-6 text-gray-900 dark:text-white shadow-xl">
+				<div className="mb-6 flex items-center justify-between">
+					<h2 className="text-2xl font-bold text-gray-800 dark:text-gray-200">
+						{IsImportAccount
+							? accountCreated
+								? "Account Imported"
+								: "Import Account"
+							: accountCreated
+							? "Account Created"
+							: "Create Account"}
 					</h2>
 					<button
-						onClick={() => {
-							onClose();
-							setAccountCreated(false);
-						}}
-						className="focus:outline-none text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+						onClick={handleClose}
+						className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 focus:outline-none focus:ring-2 focus:ring-gray-400 dark:focus:ring-gray-500 rounded-full p-1"
 					>
 						<svg
 							className="h-6 w-6"
@@ -146,196 +141,160 @@ export function AccountCreate({
 						</svg>
 					</button>
 				</div>
+
 				{accountCreated ? (
-					<div className="flex flex-col items-center justify-center h-[250px]">
-						<p className="text-lg text-green-600 dark:text-green-400">
-							Account successfully created!
+					<div className="flex flex-col items-center space-y-4 text-center">
+						<PartyPopper className="h-12 w-12 text-purple-500 dark:text-blue-500" />
+						<h3 className="text-xl font-bold text-gray-800 dark:text-gray-200">
+							{IsImportAccount
+								? "Wallet Import Successful"
+								: "Wallet Creation Successful"}
+						</h3>
+						<p className="text-gray-600 dark:text-gray-400">
+							{IsImportAccount
+								? "You've successfully imported your account!"
+								: "You've successfully created your account!"}
 						</p>
+						<p className="text-gray-600 dark:text-gray-400">
+							{accountAddress
+								? "Aztec Address: " + shortenAddressSm(accountAddress)
+								: ""}
+						</p>
+						<button
+							onClick={handleClose}
+							className="mt-8 px-4 py-2 text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-gray-900 transition-colors"
+						>
+							Got it
+						</button>
 					</div>
 				) : (
 					<>
-						{step === 1 ? (
-							<div className="flex flex-col justify-between">
+						<div className="space-y-6">
+							{step === 1 && (
 								<div>
-									<p className="mb-2 text-gray-700 dark:text-gray-300">
-										Select an account type:
-									</p>
-									{ACCOUNT_TYPES.map((accountType, index) => (
-										<label
-											key={index}
-											className={`flex cursor-pointer items-center space-x-3 rounded-lg border p-3 transition-colors duration-200 ${
-												selectedAccountType === accountType.id
-													? "border-blue-500 bg-blue-50 dark:border-blue-400 dark:bg-blue-900"
-													: "border-gray-200 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-700"
-											}`}
-										>
-											<input
-												type="radio"
-												checked={selectedAccountType === accountType.id}
-												onChange={() => setSelectedAccountType(accountType.id)}
-												className="form-radio h-5 w-5 text-blue-600 transition duration-150 ease-in-out dark:text-blue-400"
-											/>
-											<span className="text-gray-900 dark:text-gray-100">
-												{accountType.name}
-											</span>
-										</label>
-									))}
-								</div>
-
-								<div className="mt-6">
-									<button
-										onClick={handleNext}
-										disabled={selectedAccountType === null}
-										className="focus:ring-blue-500 focus:ring-opacity-75 w-full rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white shadow-md transition-colors duration-200 hover:bg-blue-700 focus:outline-none focus:ring-2 disabled:bg-blue-300 dark:disabled:bg-blue-800"
-									>
-										Next
-									</button>
-								</div>
-							</div>
-						) : (
-							<>
-								<div className="space-y-4">
-									<div>
-										<label
-											htmlFor="label"
-											className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300"
-										>
-											Label
-										</label>
-										<input
-											type="text"
-											id="label"
-											value={label}
-											onChange={(e) => setLabel(e.target.value)}
-											className="mt-1 block w-full rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-blue-300 focus:ring focus:ring-blue-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-										/>
-									</div>
-									<div>
-										<label
-											htmlFor="secretKeyType"
-											className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300"
-										>
-											Secret Key Type
-										</label>
-										<select
-											id="secretKeyType"
-											value={secretKeyType}
-											onChange={(e) => setSecretKeyType(e.target.value)}
-											className="mt-1 block w-full rounded-md border-2 border-gray-300 bg-white p-2 pr-8 shadow-sm focus:border-blue-300 focus:outline-none focus:ring focus:ring-blue-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-										>
-											{SECRET_KEY_TYPES.map((type) => (
-												<option key={type} value={type}>
-													{type}
-												</option>
-											))}
-										</select>
-										<p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-											{secretKeyType === "Web3Auth" && (
-												<>
-													Detail: Use your social account, e.g. Google, to
-													derive secret key through{" "}
-													<a
-														href="https://web3auth.io/"
-														target="_blank"
-														rel="noopener noreferrer"
-														className="text-blue-600 hover:underline"
-													>
-														Web3Auth
-													</a>
-													. No need to manually store the key.
-												</>
-											)}
-											{secretKeyType === "Random" &&
-												"Detail: Use a randomly-generated secret key. Store the key in a secure way."}
-											{secretKeyType === "Import" &&
-												"Detail: Use a secret key you already have."}
+									{IsImportAccount ? (
+										<p className="p-4 mb-4 text-sm text-center dark:text-white">
+											Recover your passkey credentials to import an Obsidion
+											account. <br />
+											Note that, currently, you can't import Aztec accounts
+											created by other wallets.
 										</p>
-
-										{secretKeyType === "Random" && (
-											<div className="mt-2 flex items-center">
-												<p className="text-sm text-gray-600 dark:text-gray-400">
-													Random secret key: {shortenAddress(manualSecretKey)}
-												</p>
-												<button
-													onClick={copyAddress}
-													className="ml-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors duration-200"
-													aria-label="Copy Address"
-												>
-													<CopyCheckIcon className="h-4 w-4" />
-												</button>
-												{copySuccess && (
-													<span className="ml-2 text-sm text-green-500 dark:text-green-400">
-														Copied!
-													</span>
-												)}
-											</div>
-										)}
-									</div>
-									{secretKeyType === "Import" && (
-										<div>
-											<label
-												htmlFor="manualSecretKey"
-												className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300"
-											>
-												Manual Secret Key
-											</label>
-											<input
-												type="text"
-												id="manualSecretKey"
-												value={manualSecretKey}
-												onChange={(e) => setManualSecretKey(e.target.value)}
-												className="mt-1 block w-full rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-blue-300 focus:ring focus:ring-blue-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-											/>
-										</div>
-									)}
-									<div>
-										<p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
-											Signing Key Type
-										</p>
-										<p className="text-sm text-gray-600 dark:text-gray-400">
-											{
-												ACCOUNT_TYPES.find(
-													(type) => type.id === selectedAccountType
-												)?.name
-											}
-										</p>
-									</div>
-								</div>
-								{error && (
-									<div className="my-4 rounded-md bg-red-50 p-4 dark:bg-red-900">
-										<p className="text-sm text-red-700 dark:text-red-200">
-											{error}
-										</p>
-									</div>
-								)}
-								<div className="mt-6 flex space-x-4">
-									{isLoading ? (
-										// vertical
-										<div className="text-center items-center space-y-4 justify-center w-full">
-											<h2 className="text-gray-800 dark:text-gray-200">
-												Creating account...
-											</h2>
-											<Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-800 dark:text-gray-200" />
-										</div>
 									) : (
-										<>
-											<button
-												onClick={() => setStep(1)}
-												className="focus:ring-blue-500 focus:ring-opacity-75 w-1/2 rounded-lg bg-gray-300 px-4 py-2 font-semibold text-gray-700 shadow-md transition-colors duration-200 hover:bg-gray-400 focus:outline-none focus:ring-2 dark:bg-gray-600 dark:text-white dark:hover:bg-gray-500"
-											>
-												Back
-											</button>
-											<button
-												onClick={handleAccountCreate}
-												className="focus:ring-blue-500 focus:ring-opacity-75 w-1/2 rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white shadow-md transition-colors duration-200 hover:bg-blue-700 focus:outline-none focus:ring-2"
-											>
-												Create
-											</button>
-										</>
+										<div className="flex flex-col space-y-4 items-center justify-center">
+											<img
+												src={obsidionLogoDark3}
+												alt="Obsidion Logo"
+												className="w-10 h-10"
+											/>
+											<p className="p-4 mb-4 text-sm text-center dark:text-white">
+												<strong className="text-lg block mb-1 text-gray-800 dark:text-gray-200">
+													Welcome to Obsidion Wallet!
+												</strong>
+												<br />
+												Create a passkey credential and deploy a new Aztec
+												account. <br />
+												{/* TODO: should take user to a better doc page */}
+												<a
+													href="https://docs.aztec.network/aztec/concepts/accounts/keys"
+													target="_blank"
+													rel="noopener noreferrer"
+													className="underline text-purple-600 hover:text-purple-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
+												>
+													Learn more about keys in Aztec.
+												</a>
+											</p>
+										</div>
 									)}
 								</div>
-							</>
-						)}
+							)}
+
+							{step === 2 && (
+								<div className="space-y-4">
+									<h3 className="text-xl font-bold text-gray-800 dark:text-gray-200">
+										Confirm Account {IsImportAccount ? "Import" : "Creation"}
+									</h3>
+									<p className="text-gray-600 dark:text-gray-400">
+										{IsImportAccount
+											? "Your passkey credential is recovered. Complete the import process?"
+											: "Your passkey credential is created. Proceed to create an account?"}
+									</p>
+								</div>
+							)}
+
+							{error && (
+								<div className="mt-4 rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200">
+									{error}
+								</div>
+							)}
+						</div>
+
+						<div className="flex flex-col items-center justify-center mt-6">
+							<button
+								ref={buttonRef}
+								onClick={handleNext}
+								disabled={isLoading}
+								className={`
+									w-full px-4 py-2 rounded-md font-medium transition-all duration-200 ease-in-out
+									focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-600 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-gray-900
+									${
+										isLoading
+											? "bg-purple-100 dark:bg-blue-600/30 text-purple-400 dark:text-blue-300 cursor-not-allowed"
+											: "text-purple-600 bg-purple-50 hover:bg-purple-100 dark:text-white dark:bg-blue-600 dark:hover:bg-blue-700"
+									}
+								`}
+							>
+								{isLoading ? (
+									<div className="flex items-center justify-center">
+										<Loader2 className="mr-2 h-4 w-4 animate-spin" />
+										{step === 1
+											? IsImportAccount
+												? "Recovering Passkey..."
+												: "Creating Passkey..."
+											: step === 2
+											? IsImportAccount
+												? "Importing Account..."
+												: "Creating Account..."
+											: ""}
+									</div>
+								) : step === 2 ? (
+									"Confirm"
+								) : (
+									"Next"
+								)}
+							</button>
+							{step === 2 && isLoading && (
+								<p className="text-sm text-gray-600 dark:text-gray-400 mt-4">
+									Do not reload the page while creating account.
+								</p>
+							)}
+							{step === 1 && (
+								<>
+									{IsImportAccount ? (
+										<p
+											onClick={handleSwitchCreateImport}
+											className="underline text-sm text-purple-600 dark:text-blue-400 mt-4 cursor-pointer hover:text-purple-800 dark:hover:text-blue-300"
+										>
+											Create new account?
+										</p>
+									) : (
+										<p
+											onClick={handleSwitchCreateImport}
+											className="underline text-sm text-purple-600 dark:text-blue-400 mt-4 cursor-pointer hover:text-purple-800 dark:hover:text-blue-300"
+										>
+											Already have an account?{" "}
+										</p>
+									)}
+								</>
+							)}
+							{step !== 1 && !isLoading && (
+								<p
+									onClick={handleBack}
+									className="underline text-sm text-purple-600 dark:text-blue-400 mt-4 cursor-pointer hover:text-purple-800 dark:hover:text-blue-300"
+								>
+									Back
+								</p>
+							)}
+						</div>
 					</>
 				)}
 			</div>

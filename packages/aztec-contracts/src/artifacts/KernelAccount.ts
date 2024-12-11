@@ -70,14 +70,14 @@ export class KernelAccountContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, authenticator: AztecAddressLike, signing_pubkeys: FieldLike[]) {
-    return new DeployMethod<KernelAccountContract>(PublicKeys.empty(), wallet, KernelAccountContractArtifact, KernelAccountContract.at, Array.from(arguments).slice(1));
+  public static deploy(wallet: Wallet, init_secret_hash: FieldLike) {
+    return new DeployMethod<KernelAccountContract>(PublicKeys.default(), wallet, KernelAccountContractArtifact, KernelAccountContract.at, Array.from(arguments).slice(1));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, authenticator: AztecAddressLike, signing_pubkeys: FieldLike[]) {
+  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, init_secret_hash: FieldLike) {
     return new DeployMethod<KernelAccountContract>(publicKeys, wallet, KernelAccountContractArtifact, KernelAccountContract.at, Array.from(arguments).slice(2));
   }
 
@@ -89,7 +89,7 @@ export class KernelAccountContract extends ContractBase {
     ...args: Parameters<KernelAccountContract['methods'][M]>
   ) {
     return new DeployMethod<KernelAccountContract>(
-      opts.publicKeys ?? PublicKeys.empty(),
+      opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       KernelAccountContractArtifact,
       KernelAccountContract.at,
@@ -120,18 +120,18 @@ nonces: {
     }
     
 
-  public static get notes(): ContractNotes<'AddressNote' | 'AuthenticatorNote' | 'ValueNote'> {
+  public static get notes(): ContractNotes<'AddressNote' | 'ValueNote' | 'AuthenticatorNote'> {
     return {
       AddressNote: {
           id: new NoteSelector(2232136525),
         },
-AuthenticatorNote: {
-          id: new NoteSelector(877655895),
-        },
 ValueNote: {
           id: new NoteSelector(1038582377),
+        },
+AuthenticatorNote: {
+          id: new NoteSelector(877655895),
         }
-    } as ContractNotes<'AddressNote' | 'AuthenticatorNote' | 'ValueNote'>;
+    } as ContractNotes<'AddressNote' | 'ValueNote' | 'AuthenticatorNote'>;
   }
   
 
@@ -141,20 +141,26 @@ ValueNote: {
     /** compute_note_hash_and_optionally_a_nullifier(contract_address: struct, nonce: field, storage_slot: field, note_type_id: field, compute_nullifier: boolean, serialized_note: array) */
     compute_note_hash_and_optionally_a_nullifier: ((contract_address: AztecAddressLike, nonce: FieldLike, storage_slot: FieldLike, note_type_id: FieldLike, compute_nullifier: boolean, serialized_note: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** constructor(authenticator: struct, signing_pubkeys: array) */
-    constructor: ((authenticator: AztecAddressLike, signing_pubkeys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** constructor(init_secret_hash: field) */
+    constructor: ((init_secret_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** entrypoint(app_payload: struct, fee_payload: struct, cancellable: boolean) */
     entrypoint: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike }, fee_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike, is_fee_payer: boolean }, cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** get_nonce(nonce: field) */
-    get_nonce: ((nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** get_nonce(nonce_key: field) */
+    get_nonce: ((nonce_key: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** install_authenticator(authenticator_address: struct, signing_pubkeys: array) */
     install_authenticator: ((authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** is_authenticator_installed(authenticator: struct) */
     is_authenticator_installed: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** is_initialized() */
+    is_initialized: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** sync_notes() */
+    sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** uninstall_authenticator(authenticator_address: struct) */
     uninstall_authenticator: ((authenticator_address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

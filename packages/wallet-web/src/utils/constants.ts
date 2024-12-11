@@ -1,8 +1,6 @@
 // Mostly for testing purposes
 import { createPXEClient } from "@aztec/aztec.js";
-import { ethers } from "ethers";
-import { Shield } from "lucide-react";
-import { ShieldPlus } from "lucide-react";
+import { Shield, ShieldOff } from "lucide-react";
 import { Send } from "lucide-react";
 
 export const L1_LOKAL_PRIVATE_kEY =
@@ -20,11 +18,6 @@ export const USDC_ADDRESS = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
 
 // https://etherscan.io/address/0x748de14197922c4ae258c7939c7739f3ff1db573
 export const impersonatedL1Addr = "0x748dE14197922c4Ae258c7939C7739f3ff1db573";
-
-export const ethWallet = new ethers.Wallet(
-	L1_LOKAL_PRIVATE_kEY,
-	new ethers.JsonRpcProvider(LOCAL_ETH_URL)
-);
 
 export const FUNCTION_SELECTORS = (selector: string) => {
 	switch (selector) {
@@ -54,11 +47,11 @@ export const tabsInAssetDetails = [
 	{
 		id: "shield",
 		label: "Shield",
-		icon: ShieldPlus,
+		icon: Shield,
 	},
 	{
 		id: "unshield",
 		label: "Unshield",
-		icon: Shield,
+		icon: ShieldOff,
 	},
 ];

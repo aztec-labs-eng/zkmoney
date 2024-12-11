@@ -7,17 +7,18 @@
 import { AccountManager, type Salt } from "@aztec/aztec.js/account";
 import { type AccountWallet, getWallet } from "@aztec/aztec.js/wallet";
 import { type PXE } from "@aztec/circuit-types";
-import { type AztecAddress, type Fr } from "@aztec/circuits.js";
+import { Fr, AztecAddress } from "@aztec/circuits.js";
 
-import {
-	KernelAccountContract,
-	KernelAuthWitnessProviderInterface,
-} from "./KernelAccountContract.js";
+import { KernelAccountContract } from "./KernelAccountContract.js";
+import { KernelAccountContractArtifact } from "../contracts/KernelAccount.js";
 import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js";
-import { KernelAccountInterface } from "./KernelAccountInterface.js";
-export { KernelAccountContractArtifact } from "../contracts/KernelAccount.js";
+import { KernelAccount } from "./KernelAccount.js";
+import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js";
+import { WebauthnAuthenticator } from "./authenticators/WebAuthnAuthenticator.js";
+export { KernelAccountContractArtifact };
 export * from "./KernelAccountWalletWithKey.js";
-export * from "./KernelAccountInterface.js";
+export * from "./KernelAccount.js";
+export * from "./authenticators";
 
 /**
  * Creates an Account that relies on an ECDSA signing key for authentication.
@@ -26,18 +27,19 @@ export * from "./KernelAccountInterface.js";
  * @param signingPrivateKey - Secp256k1 key used for signing transactions.
  * @param salt - Deployment salt.
  */
-export function getKernelAccount(
+export async function getKernelAccount(
 	pxe: PXE,
 	secretKey: Fr,
-	authenticator: KernelAuthWitnessProviderInterface,
+	authenticator: KernelAuthenticatorInterface,
 	salt?: Salt
-): AccountManager {
-	return new AccountManager(
-		pxe,
+): Promise<AccountManager> {
+	const nodeInfo = await pxe.getNodeInfo();
+	const kernelAccountContract = new KernelAccountContract(authenticator, [
 		secretKey,
-		new KernelAccountContract(authenticator),
-		salt
-	);
+		new Fr(nodeInfo.l1ChainId),
+		new Fr(nodeInfo.protocolVersion),
+	]);
+	return new AccountManager(pxe, secretKey, kernelAccountContract, salt);
 }
 
 /**
@@ -47,61 +49,69 @@ export function getKernelAccount(
  * @param signingPrivateKey - ECDSA key used for signing transactions.
  * @returns A wallet for this account that can be used to interact with a contract instance.
  */
-export function getKernelWallet(
+
+// TODO: this should somehow take KernelAccount...?
+export async function getKernelWallet(
 	pxe: PXE,
 	address: AztecAddress,
-	authenticator: KernelAuthWitnessProviderInterface
+	authenticator: KernelAuthenticatorInterface
 ): Promise<AccountWallet> {
-	return getWallet(pxe, address, new KernelAccountContract(authenticator));
+	const nodeInfo = await pxe.getNodeInfo();
+	return getWallet(
+		pxe,
+		address,
+		new KernelAccountContract(authenticator, [
+			new Fr(nodeInfo.l1ChainId),
+			new Fr(nodeInfo.protocolVersion),
+		])
+	);
 }
 
 export async function deployAndGetKernelAccountWallet(
 	pxe: PXE,
 	secretKey: Fr,
-	authWitnessProvider: KernelAuthWitnessProviderInterface,
+	authWitnessProvider: KernelAuthenticatorInterface,
 	salt?: Salt
 ): Promise<KernelAccountWalletWithKey> {
-	const accountManager: AccountManager = getKernelAccount(
+	const accountManager = await getKernelAccount(
 		pxe,
 		secretKey,
 		authWitnessProvider,
 		salt
 	);
 
-	const isDeployed = await pxe.isContractInitialized(
-		accountManager.getAddress()
+	console.log("accountManager: ", accountManager.getAddress().toString());
+
+	const deployedAccount = await accountManager.deploy().wait();
+	console.log(
+		"deployedAccount: ",
+		deployedAccount.wallet.getCompleteAddress().address.toString()
 	);
-	console.log("isDeployed: ", isDeployed);
 
-	let accountCompAddress;
-	if (!isDeployed) {
-		console.log("deploying account...");
-		accountCompAddress = (
-			await accountManager.deploy().wait()
-		).wallet.getCompleteAddress();
-	} else {
-		accountCompAddress = accountManager.getCompleteAddress();
-	}
-
-	return new KernelAccountWalletWithKey(
+	const kernelAccount = new KernelAccountWalletWithKey(
 		pxe,
-		new KernelAccountInterface(
+		new KernelAccount(
 			authWitnessProvider,
-			accountCompAddress,
-			await pxe.getNodeInfo()
+			deployedAccount.wallet.getCompleteAddress(),
+			await pxe.getNodeInfo(),
+			secretKey,
+			false
 		),
 		secretKey,
 		accountManager.salt
 	);
+
+	await kernelAccount.initialize();
+	return kernelAccount;
 }
 
 export async function getKernelAccountWalletWithKey(
 	pxe: PXE,
 	secretKey: Fr,
-	authWitnessProvider: KernelAuthWitnessProviderInterface,
+	authWitnessProvider: KernelAuthenticatorInterface,
 	salt?: Salt
 ): Promise<KernelAccountWalletWithKey> {
-	const accountManager: AccountManager = getKernelAccount(
+	const accountManager: AccountManager = await getKernelAccount(
 		pxe,
 		secretKey,
 		authWitnessProvider,
@@ -118,12 +128,39 @@ export async function getKernelAccountWalletWithKey(
 
 	return new KernelAccountWalletWithKey(
 		pxe,
-		new KernelAccountInterface(
+		new KernelAccount(
 			authWitnessProvider,
 			accountManager.getCompleteAddress(),
-			await pxe.getNodeInfo()
+			await pxe.getNodeInfo(),
+			secretKey
 		),
 		secretKey,
 		accountManager.salt
 	);
+}
+
+export async function computeAztecAddress(
+	pxe: PXE,
+	secretKey: Fr,
+	salt?: Salt
+) {
+	const dummyAuthenticator = new WebauthnAuthenticator(
+		AztecAddress.ZERO,
+		"credentialId",
+		Buffer.from("")
+	);
+
+	const accountManager: AccountManager = await getKernelAccount(
+		pxe,
+		secretKey,
+		dummyAuthenticator,
+		salt
+	);
+
+	console.log(
+		"accountManager address in computeAztecAddress: ",
+		accountManager.getAddress().toString()
+	);
+
+	return accountManager.getAddress();
 }

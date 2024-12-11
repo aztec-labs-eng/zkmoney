@@ -1,30 +1,15 @@
-import { Fr } from "@aztec/aztec.js";
 import { Transaction } from "./TransactionService";
 
-export enum ENC_KEY_TYPE {
-	MANUAL = 0,
-	WEB3AUTH = 1,
-}
-
 export enum SIGN_KEY_TYPE {
-	WEB_AUTHN = 0,
-	ECDSA_K256 = 1,
-	SCHNORR = 2,
-	MULTISIG = 3,
+	WEB_AUTHN = 1,
+	ECDSA_K256 = 2,
+	SCHNORR = 3,
+	MULTISIG = 4,
 }
 
 type WebAuthnData = {
-	userId: string;
 	credentialId: string;
 	pubkey: string;
-};
-
-// implement expirary: https://chatgpt.com/share/6728a439-57d4-8013-b7ea-5694318b16af
-type EncKeyConfig = {
-	type: ENC_KEY_TYPE;
-	manualKey: string;
-	web3authKey: string;
-	web3authKeyCreatedAt?: number;
 };
 
 type SignKeyConfig = {
@@ -37,87 +22,72 @@ type SignKeyConfig = {
 export type AccountState = {
 	name: string;
 	address: string;
-	encKeyConfig: EncKeyConfig;
 	signKeyConfig: SignKeyConfig;
 	tokens: string[];
 	transactions: Transaction[];
 };
 
+const STORAGE_KEY_PREFIX = "obsidion_wallet_";
+
+const storageKey = {
+	accounts: `${STORAGE_KEY_PREFIX}accounts`,
+	currentIndex: `${STORAGE_KEY_PREFIX}current_index`,
+	encKeyConfig: `${STORAGE_KEY_PREFIX}enc_key_config`,
+};
+
 export class AccountStorage {
 	private accounts: Map<number, AccountState> = new Map();
 	private totalAccounts: number = 0;
-	private currentIndex: number | null = null;
-	private static readonly WEB3AUTH_EXPIRY = 86400; // 1 day
+	private currentIndex: number | undefined = undefined;
 
-	// TODO: add web3authManager: Web3AuthManager
 	constructor() {
 		this.loadCurrentIndex();
 		this.loadAccounts();
 
-		if (this.currentIndex === null && this.totalAccounts > 0) {
+		if (this.currentIndex === undefined && this.totalAccounts > 0) {
 			this.currentIndex = this.totalAccounts - 1;
 			this.saveCurrentIndex();
 		}
 	}
 
 	private loadCurrentIndex() {
-		const storedIndex = localStorage.getItem("currentIndex");
-		this.currentIndex = storedIndex ? parseInt(storedIndex, 10) : null;
-	}
-
-	private saveCurrentIndex() {
-		if (this.currentIndex !== null) {
-			localStorage.setItem("currentIndex", this.currentIndex.toString());
-		} else {
-			localStorage.removeItem("currentIndex");
-		}
+		const storedIndex = localStorage.getItem(storageKey.currentIndex);
+		this.currentIndex = storedIndex ? parseInt(storedIndex, 10) : undefined;
 	}
 
 	private loadAccounts() {
-		const accounts = localStorage.getItem("accounts");
+		const accounts = localStorage.getItem(storageKey.accounts);
 		if (accounts) {
 			const accountsArray: [number, AccountState][] = JSON.parse(accounts);
 			this.accounts = new Map<number, AccountState>(accountsArray);
 			this.totalAccounts = this.accounts.size;
 
-			const currentTime = Math.floor(Date.now() / 1000);
-
-			// Iterate and remove expired web3authKey
-			let updated = false;
-			this.accounts.forEach((account, index) => {
-				if (
-					account.encKeyConfig.type === ENC_KEY_TYPE.WEB3AUTH &&
-					account.encKeyConfig.web3authKeyCreatedAt &&
-					currentTime - account.encKeyConfig.web3authKeyCreatedAt >
-						AccountStorage.WEB3AUTH_EXPIRY
-				) {
-					account.encKeyConfig.web3authKey = "";
-					delete account.encKeyConfig.web3authKeyCreatedAt;
-					this.accounts.set(index, account);
-					updated = true;
-					console.log(
-						`web3authKey for account ${index} has expired and was removed.`
-					);
-				}
-			});
-
-			if (updated) {
-				this.saveAccounts();
-			}
+			this.saveAccounts();
 		} else {
 			this.accounts = new Map();
 			this.totalAccounts = 0;
 		}
 	}
 
-	public saveAccounts() {
-		const accountsArray = Array.from(this.accounts.entries());
-		localStorage.setItem("accounts", JSON.stringify(accountsArray));
+	private saveCurrentIndex() {
+		if (this.currentIndex !== undefined) {
+			localStorage.setItem(
+				storageKey.currentIndex,
+				this.currentIndex.toString()
+			);
+		} else {
+			localStorage.removeItem(storageKey.currentIndex);
+		}
 	}
 
-	async setCurrentIndex(index: number | null) {
-		if (index === null) {
-			this.currentIndex = null;
+	public saveAccounts() {
+		const accountsArray = Array.from(this.accounts.entries());
+		localStorage.setItem(storageKey.accounts, JSON.stringify(accountsArray));
+	}
+
+	setCurrentIndex(index: number | undefined) {
+		if (index === undefined) {
+			this.currentIndex = undefined;
 			this.saveCurrentIndex();
 		} else {
 			if (index >= 0 && index < this.totalAccounts) {
@@ -129,17 +99,17 @@ export class AccountStorage {
 		}
 	}
 
-	async addAccount(accountState: AccountState) {
+	addAccount(accountState: AccountState) {
 		const newIndex = this.totalAccounts === 0 ? 0 : this.totalAccounts;
 		this.accounts.set(newIndex, accountState);
 		this.totalAccounts++;
-		if (newIndex === 0 && this.currentIndex === null) {
+		if (newIndex === 0 && this.currentIndex === undefined) {
 			this.setCurrentIndex(newIndex);
 		}
 		this.saveAccounts();
 	}
 
-	async removeAccount(index: number) {
+	removeAccount(index: number) {
 		if (!this.accounts.has(index)) {
 			console.error("Account index does not exist");
 			return;
@@ -148,9 +118,9 @@ export class AccountStorage {
 		this.totalAccounts--;
 
 		if (this.currentIndex === index) {
-			this.currentIndex = this.totalAccounts > 0 ? 0 : null;
+			this.currentIndex = this.totalAccounts > 0 ? 0 : undefined;
 			this.saveCurrentIndex();
-		} else if (this.currentIndex !== null && this.currentIndex > index) {
+		} else if (this.currentIndex !== undefined && this.currentIndex > index) {
 			this.currentIndex--;
 			this.saveCurrentIndex();
 		}
@@ -166,7 +136,14 @@ export class AccountStorage {
 		}
 	}
 
-	getcurrentIndex(): number | null {
+	// getters
+	getCurrentIndex(): number | undefined {
+		if (this.currentIndex === undefined) {
+			// directly fetch from local storage in case currentIndex is not set yet.
+			const storedIndex = localStorage.getItem(storageKey.currentIndex);
+			return storedIndex ? parseInt(storedIndex, 10) : undefined;
+		}
+
 		return this.currentIndex;
 	}
 
@@ -179,7 +156,7 @@ export class AccountStorage {
 	}
 
 	getCurrentAccount(): AccountState | undefined {
-		if (this.currentIndex === null) {
+		if (this.currentIndex === undefined) {
 			return undefined;
 		}
 		return this.accounts.get(this.currentIndex);
@@ -189,38 +166,12 @@ export class AccountStorage {
 		return this.totalAccounts;
 	}
 
-	getWeb3AuthKey(index: number): string | undefined {
-		return this.accounts.get(index)?.encKeyConfig.web3authKey;
-	}
-
-	setWeb3AuthKey(index: number, key: string) {
-		const account = this.accounts.get(index);
-		if (account) {
-			account.encKeyConfig.type = ENC_KEY_TYPE.WEB3AUTH;
-			account.encKeyConfig.web3authKey = key;
-			account.encKeyConfig.web3authKeyCreatedAt = Math.floor(Date.now() / 1000);
-			this.accounts.set(index, account);
-			this.saveAccounts();
-		} else {
-			console.error("Account not found");
-		}
-	}
-
-	getSecretKey(): Fr | undefined {
+	getSignKeyTypeForCurrentAccount(): SIGN_KEY_TYPE {
 		const currentAccount = this.getCurrentAccount();
 		if (!currentAccount) {
 			throw new Error("No account selected");
 		}
-		const encKeyConfig = currentAccount.encKeyConfig;
-		console.log("encKeyConfig in getSecretKey: ", encKeyConfig);
-
-		if (encKeyConfig.type === ENC_KEY_TYPE.MANUAL) {
-			return Fr.fromString(encKeyConfig.manualKey);
-		} else if (encKeyConfig.type == ENC_KEY_TYPE.WEB3AUTH) {
-			return Fr.fromString(encKeyConfig.web3authKey);
-		}
-
-		throw new Error("No secret key found");
+		return currentAccount.signKeyConfig.type;
 	}
 
 	getTokens(): string[] {
@@ -237,5 +188,13 @@ export class AccountStorage {
 			throw new Error("No account selected");
 		}
 		return currentAccount.name;
+	}
+
+	getWebAuthnDataForCurrentAccount(): WebAuthnData | undefined {
+		const currentAccount = this.getCurrentAccount();
+		if (!currentAccount) {
+			return undefined;
+		}
+		return currentAccount.signKeyConfig.webauthnData;
 	}
 }

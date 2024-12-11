@@ -2,8 +2,9 @@ import { AccountWallet, Fr, AztecAddress } from "@aztec/aztec.js";
 import { TokenContract } from "@aztec/noir-contracts.js/Token";
 import { PXE } from "@aztec/circuit-types";
 import { getTestAccounts } from "src/utils/testAccounts.js";
-import { PendingShieldService } from "./PendingShieldService.js";
 import { TransactionService } from "./TransactionService.js";
+import { formatUnits, parseUnits } from "viem";
+import { Balances } from "src/utils/types.js";
 
 export type Token = {
 	address: string;
@@ -14,10 +15,11 @@ export type Token = {
 
 // TODO: add bridge service...?
 // TODO: recieve txs and token add / balance updates should be done between obsidion accounts
+
+const TOKENS_LOCAL_STORAGE_KEY = "obsidion_tokens";
 export class TokenService {
 	private currentWallet: AccountWallet | null = null;
 	private tokens: Map<string, Token> = new Map();
-	// private pendhinShieldService: PendingShieldService;
 
 	constructor(
 		private pxe: PXE, // private uiManager: UIManager,
@@ -27,8 +29,6 @@ export class TokenService {
 		this.currentWallet = wallet;
 		this.loadTokensFromLocalStorage();
 		this.ensureUniqueTokens();
-
-		//this.pendhinShieldService = new PendingShieldService(this.pxe);
 	}
 
 	private saveTokensToLocalStorage() {
@@ -36,16 +36,19 @@ export class TokenService {
 		if (this.tokens) {
 			// Convert the Map to an array of [key, value] pairs
 			const tokensArray = Array.from(this.tokens.entries());
-			localStorage.setItem("tokens", JSON.stringify(tokensArray));
+			localStorage.setItem(
+				TOKENS_LOCAL_STORAGE_KEY,
+				JSON.stringify(tokensArray)
+			);
 		} else {
 			// Handle the case where tokens is null
-			localStorage.removeItem("tokens");
+			localStorage.removeItem(TOKENS_LOCAL_STORAGE_KEY);
 		}
 	}
 
 	private loadTokensFromLocalStorage() {
 		try {
-			const storedTokens = localStorage.getItem("tokens");
+			const storedTokens = localStorage.getItem(TOKENS_LOCAL_STORAGE_KEY);
 			if (storedTokens) {
 				const tokensArray: [string, Token][] = JSON.parse(storedTokens);
 				this.tokens = new Map(tokensArray);
@@ -184,6 +187,7 @@ export class TokenService {
 		}
 	}
 
+	// TODO: Import Token should call this method in case the added token is unknown.
 	private async registerContract(wallet: AccountWallet, address: AztecAddress) {
 		try {
 			const contractInstance = await TokenContract.at(address, wallet);
@@ -206,17 +210,13 @@ export class TokenService {
 	async getBalances(
 		userAddress: AztecAddress,
 		tokenAddresses: string[]
-	): Promise<{
-		[address: string]: { privateBalance: bigint; publicBalance: bigint };
-	}> {
+	): Promise<Balances> {
 		console.log("[tokenService.getBalances]...");
 		if (!this.currentWallet) {
 			throw new Error("No wallet set. Please call setupTokens first.");
 		}
 
-		const balances: {
-			[address: string]: { privateBalance: bigint; publicBalance: bigint };
-		} = {};
+		const balances: Balances = {};
 		for (const address of tokenAddresses) {
 			console.log("[tokenService.getBalances] address: ", address);
 			if (address && this.tokens.has(address)) {
@@ -234,46 +234,52 @@ export class TokenService {
 					userAddress.toString()
 				);
 
-				let privateBalance: bigint = 0n;
-				let publicBalance: bigint = 0n;
+				let privateBalance = 0;
+				let publicBalance = 0;
 
 				try {
-					privateBalance = await tokenContract
+					const rawPrivateBalance = await tokenContract
 						.withWallet(randAccount[0])
 						.methods.balance_of_private(userAddress)
 						.simulate();
 					console.log(
-						"[tokenService.getBalances] privateBalance: ",
-						privateBalance
+						"[tokenService.getBalances] rawPrivateBalance: ",
+						rawPrivateBalance
+					);
+
+					privateBalance = Number(
+						formatUnits(rawPrivateBalance, token.decimals)
 					);
 				} catch (error) {
 					console.error(
 						`Error fetching private balance for token ${token.address}:`,
 						error
 					);
-					privateBalance = 0n;
+					privateBalance = 0;
 				}
 
 				try {
-					publicBalance = await tokenContract
+					const rawPublicBalance = await tokenContract
 						.withWallet(randAccount[0])
 						.methods.balance_of_public(userAddress)
 						.simulate();
 					console.log(
-						"[tokenService.getBalances] publicBalance: ",
-						publicBalance
+						"[tokenService.getBalances] rawPublicBalance: ",
+						rawPublicBalance
 					);
+
+					publicBalance = Number(formatUnits(rawPublicBalance, token.decimals));
 				} catch (error) {
 					console.error(
 						`Error fetching public balance for token ${token.address}:`,
 						error
 					);
-					publicBalance = 0n;
+					publicBalance = 0;
 				}
 
 				balances[token.address] = { privateBalance, publicBalance };
 			} else {
-				balances[address] = { privateBalance: 0n, publicBalance: 0n };
+				balances[address] = { privateBalance: 0, publicBalance: 0 };
 			}
 		}
 
@@ -290,29 +296,22 @@ export class TokenService {
 			throw new Error("No wallet available. Please create an account first.");
 		}
 
-		// Check if amount is a valid number
-		const parsedAmount = Number(amount);
-		if (isNaN(parsedAmount)) {
-			throw new Error("Invalid amount. Please provide a valid number.");
-		}
-
 		try {
 			const contract = await TokenContract.at(
 				AztecAddress.fromString(tokenAddress),
 				wallet
 			);
 
-			// const mintAmount = new Fr(BigInt(parsedAmount * 1e9));
-			const mintAmount = new Fr(Number(parsedAmount));
+			const mintAmount = this.parseAmount(amount, tokenAddress);
 
 			let mintTx;
 			if (isPublic) {
 				mintTx = contract.methods
-					.mint_public(wallet.getAddress(), mintAmount)
+					.mint_to_public(wallet.getAddress(), mintAmount)
 					.send();
 			} else {
 				mintTx = contract.methods
-					.privately_mint_private_note(mintAmount)
+					.mint_to_private(wallet.getAddress(), wallet.getAddress(), mintAmount)
 					.send();
 			}
 
@@ -325,9 +324,9 @@ export class TokenService {
 	}
 
 	async sendToken(
+		tokenAddress: AztecAddress,
 		recipient: AztecAddress,
-		tokenAddress: string,
-		amount: number,
+		amount: string,
 		isPublic: boolean,
 		sender?: AccountWallet
 	) {
@@ -338,28 +337,34 @@ export class TokenService {
 			);
 		}
 
-		// Check if amount is a valid number
-		const parsedAmount = amount;
-		if (isNaN(parsedAmount)) {
-			throw new Error("Invalid amount. Please provide a valid number.");
-		}
-
 		try {
-			const contract = await TokenContract.at(
-				AztecAddress.fromString(tokenAddress),
-				wallet
-			);
-			// const sendAmount = new Fr(BigInt(parsedAmount * 1e9));
-			const sendAmount = new Fr(Number(parsedAmount));
+			const contract = await TokenContract.at(tokenAddress, wallet);
+			const sendAmount = this.parseAmount(amount, tokenAddress.toString());
 
 			// TODO: save pending tx with tx service
 			let sendTx;
 			if (isPublic) {
+				console.log(
+					"send public:",
+					wallet.getAddress().toString(),
+					recipient.toString(),
+					sendAmount
+				);
+
 				sendTx = contract.methods
-					.transfer_public(wallet.getAddress(), recipient, sendAmount, 0)
+					.transfer_in_public(wallet.getAddress(), recipient, sendAmount, 0)
 					.send();
 			} else {
-				sendTx = contract.methods.transfer(recipient, sendAmount).send();
+				console.log(
+					"send private:",
+					wallet.getAddress().toString(),
+					recipient.toString(),
+					sendAmount
+				);
+
+				sendTx = contract.methods
+					.transfer_in_private(wallet.getAddress(), recipient, sendAmount, 0)
+					.send();
 			}
 
 			return await sendTx.wait();
@@ -371,45 +376,53 @@ export class TokenService {
 		}
 	}
 
-	async shieldToken(token: Token, amount: string) {
-		if (!this.currentWallet) {
+	async shieldToken(
+		tokenAddress: AztecAddress,
+		recipient: AztecAddress,
+		amount: string,
+		sender?: AccountWallet
+	) {
+		const wallet = sender ?? this.currentWallet;
+		if (!wallet) {
 			throw new Error("No wallet set. Please call setupTokens first.");
 		}
 
-		const tokenAddress = AztecAddress.fromString(token.address);
-		const tokenContract = await TokenContract.at(
-			tokenAddress,
-			this.currentWallet
-		);
+		const tokenContract = await TokenContract.at(tokenAddress, wallet);
 
 		// Convert the amount to a number, multiply by 1e9, then convert to BigInt
-		const shieldAmount = new Fr(BigInt(Math.round(parseFloat(amount) * 1e9)));
+		const shieldAmount = this.parseAmount(amount, tokenAddress.toString());
 
 		try {
+			const shieldTx = tokenContract.methods
+				.transfer_to_private(recipient, shieldAmount)
+				.send({});
+
+			// TODO: save pending tx with tx service
+			return await shieldTx.wait();
 		} catch (error) {
 			console.error("Error shielding tokens:", error);
 			throw error;
 		}
 	}
 
-	async unshieldToken(token: string, amount: number, sender?: AccountWallet) {
+	async unshieldToken(
+		tokenAddress: AztecAddress,
+		recipient: AztecAddress,
+		amount: string,
+		sender?: AccountWallet
+	) {
 		const wallet = sender ?? this.currentWallet;
 		if (!wallet) {
 			throw new Error("No wallet set. Please call setupTokens first.");
 		}
 
-		// const tokenAddress = await this.getTokenAddress(token);
-		const tokenAddress = AztecAddress.fromString(token);
-		const tokenContract = await TokenContract.at(tokenAddress, wallet);
-
-		// TODO: support decimals
-		// const unshieldAmount = new Fr(BigInt(amount) * BigInt(1e9));
-		const unshieldAmount = amount;
-
 		try {
+			const tokenContract = await TokenContract.at(tokenAddress, wallet);
+			const unshieldAmount = this.parseAmount(amount, tokenAddress.toString());
+
 			// Perform the unshield transaction
 			const unshieldTx = tokenContract.methods
-				.unshield(wallet.getAddress(), wallet.getAddress(), unshieldAmount, 0)
+				.transfer_to_public(wallet.getAddress(), recipient, unshieldAmount, 0)
 				.send({});
 
 			// TODO: save pending tx with tx service
@@ -424,10 +437,23 @@ export class TokenService {
 	resetTokens() {
 		this.tokens.clear();
 		this.currentWallet = null;
-		localStorage.removeItem("tokens");
+		localStorage.removeItem(TOKENS_LOCAL_STORAGE_KEY);
 	}
 
 	public getTokens(): Token[] {
 		return Array.from(this.tokens.values());
+	}
+
+	parseAmount(amount: string, address: string): Fr {
+		const token = this.tokens.get(address);
+		if (!token) {
+			throw new Error("No token found for address: " + address);
+		}
+
+		if (token.decimals === 0) {
+			console.log("decimals 0 for address: ", address);
+			return new Fr(BigInt(amount));
+		}
+		return new Fr(parseUnits(amount.toString(), token.decimals));
 	}
 }

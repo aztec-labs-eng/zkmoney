@@ -35,7 +35,7 @@ import {
 } from "@aztec/aztec.js";
 import WebauthnModuleContractArtifactJson from "./artifacts/webauthn_authenticator-WebauthnModule.json" assert { type: "json" };
 export const WebauthnModuleContractArtifact = loadContractArtifact(
-	WebauthnModuleContractArtifactJson as NoirCompiledContract
+	WebauthnModuleContractArtifactJson as unknown as NoirCompiledContract
 );
 
 /**
@@ -65,7 +65,7 @@ export class WebauthnModuleContract extends ContractBase {
 	 */
 	public static deploy(wallet: Wallet) {
 		return new DeployMethod<WebauthnModuleContract>(
-			PublicKeys.empty(),
+			PublicKeys.default(),
 			wallet,
 			WebauthnModuleContractArtifact,
 			WebauthnModuleContract.at,
@@ -96,7 +96,7 @@ export class WebauthnModuleContract extends ContractBase {
 		...args: Parameters<WebauthnModuleContract["methods"][M]>
 	) {
 		return new DeployMethod<WebauthnModuleContract>(
-			opts.publicKeys ?? PublicKeys.empty(),
+			opts.publicKeys ?? PublicKeys.default(),
 			opts.wallet,
 			WebauthnModuleContractArtifact,
 			WebauthnModuleContract.at,
@@ -154,6 +154,10 @@ export class WebauthnModuleContract extends ContractBase {
 			pub_key_x: (bigint | number)[],
 			pub_key_y: (bigint | number)[]
 		) => ContractFunctionInteraction) &
+			Pick<ContractMethod, "selector">;
+
+		/** sync_notes() */
+		sync_notes: (() => ContractFunctionInteraction) &
 			Pick<ContractMethod, "selector">;
 
 		/** uninstall() */

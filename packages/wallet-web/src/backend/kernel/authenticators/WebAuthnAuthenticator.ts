@@ -1,19 +1,15 @@
 import { AuthWitness } from "@aztec/circuit-types";
 import { Fr } from "@aztec/foundation/fields";
 import { AztecAddress } from "@aztec/circuits.js";
-import { padDeploymentArgs, padWitness } from "../utils";
-import { KernelAuthWitnessProviderInterface } from "../KernelAccountContract.js";
+import { IS_INIT_FLAG, padDeploymentArgs, padWitness } from "../utils";
 import * as viem from "viem";
 import * as viemAa from "viem/account-abstraction";
-import { assert } from "ts-essentials";
 import { SIGN_KEY_TYPE } from "src/backend/services/AccountStorage";
+import { KernelAuthenticatorInterface } from "./interfaces";
 
-export class WebauthnAuthenticator
-	implements KernelAuthWitnessProviderInterface
-{
+export class WebauthnAuthenticator implements KernelAuthenticatorInterface {
 	constructor(
 		private address: AztecAddress,
-		private userId: string,
 		private credentialId: string,
 		private publicKey: Buffer
 	) {}
@@ -22,13 +18,6 @@ export class WebauthnAuthenticator
 		return this.address;
 	}
 
-	getDeploymentArgs() {
-		return [this.address, padDeploymentArgs(this.publicKey)];
-	}
-
-	getUserId() {
-		return this.userId;
-	}
 	getCredentialId() {
 		return this.credentialId;
 	}
@@ -38,6 +27,14 @@ export class WebauthnAuthenticator
 
 	getSigningType() {
 		return SIGN_KEY_TYPE.WEB_AUTHN;
+	}
+
+	getSigningPrivateKey() {
+		return undefined;
+	}
+
+	getInitParams() {
+		return padDeploymentArgs(this.publicKey);
 	}
 
 	async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
@@ -100,21 +97,25 @@ export class WebauthnAuthenticator
 		// result.push(new Fr(signature.challengeIndex));
 
 		console.log("signature in createAuthWit: ", result);
-		const witness = padWitness([this.address.toField(), ...result]);
+		const witness = padWitness([
+			new Fr(IS_INIT_FLAG.NOT_INIT),
+			this.address.toField(),
+			...result,
+		]);
 		console.log("padded witness in createAuthWit: ", witness);
 		return Promise.resolve(new AuthWitness(messageHash, witness));
 	}
 }
 
-export function arrayPadEnd<T>(
-	array: T[],
-	targetLength: number,
-	padValue: T
-): T[] {
-	assert(array.length <= targetLength, "arrayPadEnd: array too long");
-	const newArray = array.slice();
-	while (newArray.length < targetLength) {
-		newArray.push(padValue);
-	}
-	return newArray;
-}
+// export function arrayPadEnd<T>(
+// 	array: T[],
+// 	targetLength: number,
+// 	padValue: T
+// ): T[] {
+// 	assert(array.length <= targetLength, "arrayPadEnd: array too long");
+// 	const newArray = array.slice();
+// 	while (newArray.length < targetLength) {
+// 		newArray.push(padValue);
+// 	}
+// 	return newArray;
+// }

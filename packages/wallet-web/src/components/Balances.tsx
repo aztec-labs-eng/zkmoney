@@ -1,73 +1,87 @@
+"use client";
+
 import { useEffect, useState } from "react";
-import { AccountTokenService } from "src/backend/services";
-import { GlassWater, Loader2, PlusCircleIcon, RefreshCcw } from "lucide-react";
-import { useAsset } from "src/hooks/useAsset";
+import {
+	GlassWater,
+	Loader2,
+	PlusCircleIcon,
+	RefreshCcw,
+	GlobeIcon,
+	Shield,
+	Send,
+	ShieldOff,
+	MinusCircleIcon,
+} from "lucide-react";
 import { AddTokenModal } from "./modals/AddToken";
+import { useAssetContext } from "src/contexts/useAssetContext";
+import numeral from "numeral";
+import { Asset } from "src/utils/types";
+import { useConfigContext } from "src/contexts";
 
-export type TotalBalanceValues = {
-	totalCryptoUSD: number;
-	totalPublicUSD: number;
-	totalPrivateUSD: number;
-};
+const ITEMS_PER_PAGE = 10;
 
-export function Balance({
-	accountTokenService,
-	assetHook,
-}: {
-	accountTokenService: AccountTokenService;
-	assetHook: ReturnType<typeof useAsset>;
-}) {
-	const { assets, loadAssets, setSelectedAsset, tokenService } = assetHook;
+// create dummy assets
+// const dummyAssets: Asset[] = Array.from({ length: 14 }, (_, index) => ({
+// 	name: `Asset ${index}`,
+// 	symbol: `ASSET${index}`,
+// 	address: `0x${(Math.random() * 1e18).toString(16).padStart(40, "0")}`,
+// 	decimals: 18,
+// 	balance: 100,
+// 	publicBalance: 100,
+// 	privateBalance: 100,
+// 	price: parseFloat((Math.random() * 100).toFixed(2)),
+// 	change: parseFloat((Math.random() * 20 - 10).toFixed(2)),
+// 	changeAmount: parseFloat((Math.random() * 20 - 10).toFixed(2)),
+// 	logo: ``,
+// }));
 
-	const [totalBalanceValue, setTotalBalanceValue] =
-		useState<TotalBalanceValues | null>(null);
+export function Balance() {
+	const {
+		assets,
+		loadAssets,
+		assetsLoading,
+		setSelectedAsset,
+		accountTokenService,
+	} = useAssetContext();
+	const { selectedAction, updateSelectedAction, isAssetAction } =
+		useConfigContext();
+	// const { loadAssets, setSelectedAsset, tokenService } = useAssetContext;
+	// const assets = dummyAssets;
+
 	const [isFaucetLoading, setIsFaucetLoading] = useState(false);
-	const [assetsLoading, setAssetsLoading] = useState(false);
 
 	const [isAddTokenModalOpen, setIsAddTokenModalOpen] = useState(false);
+	const [currentPage, setCurrentPage] = useState(1);
+
+	const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
+	const endIndex = startIndex + ITEMS_PER_PAGE;
+	const currentAssets = assets?.slice(startIndex, endIndex) || [];
+
 	const openModal = () => setIsAddTokenModalOpen(true);
 	const closeModal = () => setIsAddTokenModalOpen(false);
 
-	console.log("assets: ", assets);
-
 	const handleGetAssetSkipLocal = async () => {
-		setAssetsLoading(true);
+		console.log("handleGetAssetSkipLocal...");
 		await loadAssets(true);
-		setAssetsLoading(false);
 	};
 
 	useEffect(() => {
 		const handleGetAssets = async () => {
-			setAssetsLoading(true);
+			console.log("handleGetAssets...");
 			await loadAssets();
-			setAssetsLoading(false);
 		};
 
 		handleGetAssets();
-	}, []);
-
-	useEffect(() => {
-		if (!assets) return;
-		const totalCryptoUSD = assets.reduce(
-			(acc, asset) => acc + asset.balance * asset.price,
-			0
-		);
-		const totalPublicUSD = assets.reduce(
-			(acc, asset) => acc + asset.publicBalance * asset.price,
-			0
-		);
-		const totalPrivateUSD = assets.reduce(
-			(acc, asset) => acc + asset.privateBalance * asset.price,
-			0
-		);
-
-		setTotalBalanceValue({ totalCryptoUSD, totalPublicUSD, totalPrivateUSD });
-	}, [assets]);
+	}, [accountTokenService]);
 
 	const handleFaucet = async () => {
+		console.log("handleFaucet...");
+		if (!accountTokenService) return;
+		console.log("accountTokenService in Balances.tsx", accountTokenService);
 		setIsFaucetLoading(true);
 		await accountTokenService.deployAndFaucet();
 		setIsFaucetLoading(false);
+		console.log("handleFaucet after await");
 		await handleGetAssetSkipLocal();
 	};
 
@@ -77,193 +91,236 @@ export function Balance({
 		symbol: string,
 		decimals: number
 	) => {
-		console.log("handleAddToken...");
-		// TODO: validate if its a valid token
-
+		if (!accountTokenService) return;
 		await accountTokenService.addToken(address, name, symbol, decimals);
+		loadAssets(true);
 		closeModal();
+	};
+
+	const getAssetPrivateBalancePercentage = (asset: Asset) => {
+		return (
+			((asset.privateBalance * asset.price) /
+				(asset.balance * asset.price || 1)) *
+			100
+		).toFixed(2);
 	};
 
 	return (
 		<>
-			<div>
-				<div className="mb-4">
-					<div className="flex items-center justify-between">
-						<div>
-							<h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
-								Balance{" "}
-								{totalBalanceValue
-									? `$${totalBalanceValue.totalCryptoUSD.toFixed(2)}`
-									: ""}
-							</h2>
-							<p className="text-sm text-gray-600 dark:text-gray-400">
-								Public: $
-								{totalBalanceValue
-									? totalBalanceValue.totalPublicUSD.toFixed(2)
-									: "0"}{" "}
-								| Private: $
-								{totalBalanceValue
-									? totalBalanceValue.totalPrivateUSD.toFixed(2)
-									: "0"}
-							</p>
+			<div className="px-6 py-4">
+				<div className="flex gap-4 items-center mb-1">
+					<p className="text-xl font-semibold text-gray-800 dark:text-white">
+						Assets
+					</p>
+					<div className="flex items-center gap-2">
+						<div className="group relative">
+							<button
+								onClick={handleGetAssetSkipLocal}
+								className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+							>
+								{assetsLoading ? (
+									<Loader2 className="w-4 h-4 animate-spin" />
+								) : (
+									<RefreshCcw className="w-4 h-4" />
+								)}
+							</button>
+							<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+								{assetsLoading ? "Updating Balance" : "Refresh"}
+							</span>
 						</div>
-						<div className="flex items-center gap-2 ">
-							<div className="group relative">
-								<button className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap">
-									{assetsLoading ? (
-										<Loader2 className="w-4 h-4 animate-spin" />
-									) : (
-										<RefreshCcw
-											className="w-4 h-4"
-											onClick={() => handleGetAssetSkipLocal()}
-										/>
-									)}
-								</button>
-								<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-									{assetsLoading ? "Updating Balance" : "Refresh"}
-								</span>
-							</div>
-
-							<div className="group relative">
-								<button
-									onClick={() => handleFaucet()}
-									className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap"
-								>
-									{isFaucetLoading ? (
-										<Loader2 className="w-4 h-4 animate-spin" />
-									) : (
-										<GlassWater className="w-4 h-4" />
-									)}
-								</button>
-								<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-									{isFaucetLoading ? "Getting Faucet" : "Get Faucet"}
-								</span>
-							</div>
-
-							<div className="group relative">
-								<button
-									onClick={() => openModal()}
-									className="px-3 py-1 text-sm font-medium text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/50 rounded-md hover:bg-blue-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap"
-								>
-									<PlusCircleIcon className="w-4 h-4" />
-								</button>
-								<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-									Add Token{" "}
-								</span>
-							</div>
+						<div className="group relative">
+							<button
+								onClick={handleFaucet}
+								className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+							>
+								{isFaucetLoading ? (
+									<Loader2 className="w-4 h-4 animate-spin" />
+								) : (
+									<GlassWater className="w-4 h-4" />
+								)}
+							</button>
+							<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+								{isFaucetLoading
+									? "Getting Faucet Tokens"
+									: "Claim Faucet Tokens"}
+							</span>
+						</div>
+						<div className="group relative">
+							<button
+								onClick={openModal}
+								className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+							>
+								<PlusCircleIcon className="w-4 h-4" />
+							</button>
+							<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+								Add Token
+							</span>
+						</div>
+						<div className="group relative">
+							<button
+								// onClick={openModal}
+								className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+							>
+								<MinusCircleIcon className="w-4 h-4" />
+							</button>
+							<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+								Remove Token
+							</span>
 						</div>
 					</div>
 				</div>
-				<div className="overflow-x-auto">
-					<table className="w-full min-w-[450px]">
-						<thead>
-							<tr className="border-b border-gray-200 dark:border-gray-700">
-								<th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400">
-									Assets
-								</th>
-								<th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400">
-									Total Balance
-								</th>
-								<th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400 hidden sm:table-cell">
-									Public Balance
-								</th>
-								<th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400 hidden sm:table-cell">
-									Private Balance
-								</th>
-								<th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400 hidden sm:table-cell">
-									Price
-								</th>
-								<th className="text-right py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400">
-									Actions
-								</th>
-							</tr>
-						</thead>
-						<tbody>
-							{assets &&
-								assets.map((asset, index) => (
-									<tr
-										key={index}
-										className="border-b border-gray-200 dark:border-gray-700 last:border-0"
-									>
-										<td className="py-3 px-4">
-											<div className="flex items-center gap-2">
-												<img src={asset.logo} alt="logo" className="w-6 h-6" />
-												<div className="font-medium text-gray-800 dark:text-gray-200">
-													{asset.name}
+				<div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 mt-8">
+					{currentAssets.map((asset, index) => (
+						<div
+							key={index}
+							className="bg-white dark:bg-gray-800 rounded-lg p-4 mb-4 shadow-sm border border-gray-200 dark:border-gray-700 w-full"
+						>
+							<div className="flex flex-col gap-4">
+								{/* Asset Header */}
+								<div className="flex items-center gap-2">
+									{asset.logo !== "" && (
+										<img src={asset.logo} alt="logo" className="w-8 h-8" />
+									)}
+									<div>
+										<p className="font-medium text-gray-800 dark:text-gray-200">
+											{asset.name}
+										</p>
+										<p className="text-xs text-gray-400">
+											{numeral(asset.price).format("$0,0.00")}
+										</p>
+									</div>
+								</div>
+
+								{/* Balance Section */}
+								<div className="flex flex-col gap-3">
+									<div className="flex gap-2 justify-between">
+										<div className="flex flex-col">
+											<p className="text-sm text-primary/80 font-semibold dark:text-white">
+												{numeral(asset.balance * asset.price).format("$0,0.00")}
+											</p>
+											<p className="text-[10px] text-gray-400">
+												{numeral(asset.balance).format("0,0.[00]")}{" "}
+												{asset.symbol}
+											</p>
+										</div>
+
+										{/* Actions */}
+										<div className="flex items-center justify-end gap-2">
+											<div className="group relative">
+												<button
+													onClick={() => {
+														updateSelectedAction("send");
+														setSelectedAsset(asset);
+													}}
+													className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+													// title="Send"
+												>
+													<Send className="w-4 h-4" />
+												</button>
+												<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+													Send
+												</span>
+											</div>
+											<div className="group relative">
+												<button
+													onClick={() => {
+														updateSelectedAction("shield");
+														setSelectedAsset(asset);
+													}}
+													className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+												>
+													<Shield className="w-4 h-4" />
+												</button>
+												<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+													Shield
+												</span>
+											</div>
+											<div className="group relative">
+												<button
+													onClick={() => {
+														updateSelectedAction("unshield");
+														setSelectedAsset(asset);
+													}}
+													className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+												>
+													<ShieldOff className="w-4 h-4" />
+												</button>
+												<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+													Unshield
+												</span>
+											</div>
+										</div>
+									</div>
+
+									<div className="bg-[#F9F5FD] dark:bg-gray-700 w-full rounded-lg flex">
+										{asset.privateBalance > 0 && (
+											<div
+												style={{
+													width: `${getAssetPrivateBalancePercentage(asset)}%`,
+													minWidth: "fit-content",
+												}}
+												className="bg-primary/80 dark:bg-blue-900 h-full rounded-lg flex items-center justify-between px-3 py-2 gap-2 font-semibold shadow-md"
+											>
+												<div className="flex flex-col">
+													<p className="text-white text-sm">
+														{numeral(asset.privateBalance * asset.price).format(
+															"$0,0.00"
+														)}
+													</p>
+													<p className="text-[10px] text-white/50">
+														{numeral(asset.privateBalance).format("0,0.[00]")}{" "}
+														{asset.symbol}
+													</p>
+												</div>
+												<Shield className="w-3 h-3 text-white flex-shrink-0" />
+											</div>
+										)}
+										{asset.publicBalance > 0 && (
+											<div
+												className="h-full flex-1 rounded-lg flex items-center justify-between px-3 py-2 gap-2 font-semibold"
+												style={{ minWidth: "fit-content" }}
+											>
+												<GlobeIcon className="w-3 h-3 text-primary/80 dark:text-white flex-shrink-0" />
+												<div className="flex flex-col">
+													<p className="text-primary/80 dark:text-white text-sm">
+														{numeral(asset.publicBalance * asset.price).format(
+															"$0,0.00"
+														)}
+													</p>
+													<p className="text-[10px] text-primary/50 dark:text-white/50">
+														{numeral(asset.publicBalance).format("0,0")}{" "}
+														{asset.symbol}
+													</p>
 												</div>
 											</div>
-										</td>
-										<td className="py-3 px-4">
-											<div className="text-gray-800 dark:text-gray-200">
-												${(asset.balance * asset.price).toFixed(2)}
-											</div>
-
-											<div className="text-sm text-gray-600 dark:text-gray-200">
-												{asset.balance} {asset.symbol}
-											</div>
-										</td>
-										<td className="py-3 px-4 dark:text-gray-200 hidden sm:table-cell">
-											<div className="text-gray-800 dark:text-gray-200">
-												${(asset.publicBalance * asset.price).toFixed(2)}
-											</div>
-											<div className="text-sm text-gray-600 dark:text-gray-200">
-												{asset.publicBalance} {asset.symbol}
-											</div>
-										</td>
-										<td className="py-3 px-4 dark:text-gray-200 hidden sm:table-cell">
-											<div className="text-gray-800 dark:text-gray-200">
-												${(asset.privateBalance * asset.price).toFixed(2)}
-											</div>
-											<div className="text-sm text-gray-600 dark:text-gray-200">
-												{asset.privateBalance} {asset.symbol}
-											</div>
-										</td>
-										<td className="py-3 px-4 dark:text-gray-200 hidden sm:table-cell">
-											<div className="text-gray-800 dark:text-gray-200">
-												${asset.price.toFixed(2)}
-											</div>
-											<div
-												className={`text-sm  ${
-													asset.change >= 0 ? "text-green-500" : "text-red-500"
-												}`}
-											>
-												{asset.change}%
-											</div>
-										</td>
-										<td className="py-3 px-4 text-right">
-											<button
-												onClick={() => setSelectedAsset(asset)}
-												className="px-3 py-1 text-sm font-medium text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap"
-											>
-												Manage
-											</button>
-										</td>
-									</tr>
-								))}
-						</tbody>
-					</table>
-
-					{!assets ||
-						(assets.length === 0 && (
-							<div className="py-5 mt-4 items-center text-center space-y-4">
-								{assetsLoading ? (
-									<>
-										<h2 className="text-gray-800 dark:text-gray-200">
-											Loading assets...
-										</h2>
-										<Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-800 dark:text-gray-200" />
-									</>
-								) : (
-									<>
-										<h2 className="text-gray-800 dark:text-gray-200">
-											No assets found
-										</h2>
-									</>
-								)}
+										)}
+									</div>
+								</div>
 							</div>
-						))}
+						</div>
+					))}
 				</div>
+				{!assets ||
+					(assets.length === 0 && (
+						<div className="py-5 mt-4 items-center text-center space-y-4">
+							{assetsLoading ? (
+								<>
+									<h2 className="text-gray-800 dark:text-gray-200">
+										Loading assets...
+									</h2>
+									<Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-800 dark:text-gray-200" />
+								</>
+							) : (
+								<>
+									<h2 className="text-gray-800 dark:text-gray-200">
+										No assets found
+									</h2>
+								</>
+							)}
+						</div>
+					))}
 			</div>
+
 			<AddTokenModal
 				opened={isAddTokenModalOpen}
 				onClose={closeModal}

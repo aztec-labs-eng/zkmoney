@@ -71,7 +71,7 @@ export class WebauthnModuleContract extends ContractBase {
    * Creates a tx to deploy a new instance of this contract.
    */
   public static deploy(wallet: Wallet, ) {
-    return new DeployMethod<WebauthnModuleContract>(PublicKeys.empty(), wallet, WebauthnModuleContractArtifact, WebauthnModuleContract.at, Array.from(arguments).slice(1));
+    return new DeployMethod<WebauthnModuleContract>(PublicKeys.default(), wallet, WebauthnModuleContractArtifact, WebauthnModuleContract.at, Array.from(arguments).slice(1));
   }
 
   /**
@@ -89,7 +89,7 @@ export class WebauthnModuleContract extends ContractBase {
     ...args: Parameters<WebauthnModuleContract['methods'][M]>
   ) {
     return new DeployMethod<WebauthnModuleContract>(
-      opts.publicKeys ?? PublicKeys.empty(),
+      opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       WebauthnModuleContractArtifact,
       WebauthnModuleContract.at,
@@ -140,6 +140,9 @@ export class WebauthnModuleContract extends ContractBase {
 
     /** set_new_public_key(pub_key_x: array, pub_key_y: array) */
     set_new_public_key: ((pub_key_x: (bigint | number)[], pub_key_y: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** sync_notes() */
+    sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** uninstall() */
     uninstall: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

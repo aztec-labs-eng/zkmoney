@@ -11,3 +11,7 @@ export type Asset = {
 	changeAmount: number;
 	logo: string;
 };
+
+export type Balances = {
+	[address: string]: { privateBalance: number; publicBalance: number };
+};

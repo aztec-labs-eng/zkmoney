@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import {
 	ArrowDownToLine,
 	ArrowUpFromLine,
-	Copy,
 	Pencil,
 	Plus,
 	Search,
@@ -16,12 +15,12 @@ import { AddressBookService, AddressEntry } from "src/backend";
 import { shortenAddress } from "src/utils";
 import { AztecAddress } from "@aztec/circuits.js";
 import { CreateEntry } from "./modals/CreateEntry";
+import { useAccountContext } from "src/contexts/useAccountContext";
+import { CopyIconButton } from "./CopyIconButton";
 
-export function AddressBook({
-	walletAddress,
-}: {
-	walletAddress: string | undefined;
-}) {
+export function AddressBook() {
+	const { kernelAccount } = useAccountContext();
+	const walletAddress = kernelAccount?.getAddress().toString();
 	const [searchTerm, setSearchTerm] = useState("");
 	const [addresses, setAddresses] = useState<AddressEntry[]>([]);
 	const [addressBookService] = useState(() => new AddressBookService());
@@ -38,14 +37,6 @@ export function AddressBook({
 		};
 		getAddresses();
 	}, [addressBookService, walletAddress]);
-
-	const handleCopyAddress = async (address: string) => {
-		try {
-			await navigator.clipboard.writeText(address);
-		} catch (err) {
-			console.error("Failed to copy address:", err);
-		}
-	};
 
 	const handleExportCSV = () => {
 		const csvContent = [
@@ -153,7 +144,7 @@ export function AddressBook({
 	};
 
 	return (
-		<div className="p-6 min-h-screen bg-white dark:bg-gray-900">
+		<div className="p-6">
 			<h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-200 mb-6">
 				Address book
 			</h1>
@@ -164,7 +155,7 @@ export function AddressBook({
 					<input
 						type="text"
 						placeholder="Search"
-						className="w-full pl-10 pr-4 py-2 bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 text-gray-800 dark:text-gray-200"
+						className="w-full pl-10 pr-4 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 text-gray-800 dark:text-gray-200"
 						value={searchTerm}
 						onChange={(e) => setSearchTerm(e.target.value)}
 					/>
@@ -206,9 +197,9 @@ export function AddressBook({
 			</div>
 
 			<div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
-				<table className="w-full">
+				<table className="w-full bg-white/50 dark:bg-gray-900">
 					<thead>
-						<tr className="bg-gray-50 dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
+						<tr className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
 							<th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400 w-32">
 								Name
 							</th>
@@ -291,17 +282,7 @@ export function AddressBook({
 													</>
 												) : (
 													<>
-														<div className="group relative">
-															<button
-																onClick={() => handleCopyAddress(entry.address)}
-																className="p-1 text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
-															>
-																<Copy className="w-4 h-4" />
-															</button>
-															<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-																Copy
-															</span>
-														</div>
+														<CopyIconButton text={entry.address} size={4} />
 														<div className="group relative">
 															<button
 																onClick={() => startEditing(index)}

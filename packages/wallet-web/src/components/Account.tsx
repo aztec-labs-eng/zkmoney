@@ -1,200 +1,272 @@
 import { useEffect, useState } from "react";
 import {
-	CopyCheckIcon,
 	PlusCircle,
 	Trash,
 	ArrowUpDown,
 	RefreshCcw,
-	CopyIcon,
+	ArrowDown,
+	GlobeIcon,
+	Shield,
 } from "lucide-react";
 import { AccountSwitch } from "./modals/AccountSwitch";
-import { shortenAddress } from "src/utils/shortenAddr";
-import { useAccount } from "src/hooks/useAccount";
 import { AccountCreate } from "./modals/AccountCreate";
-import { SIGN_KEY_TYPE } from "src/backend/services/AccountStorage";
+import { CompleteAddress } from "@aztec/aztec.js";
+import {
+	useAccountContext,
+	useAssetContext,
+	useConfigContext,
+} from "src/contexts";
+import numeral from "numeral";
+import { useIsMobile } from "src/hooks/useIsMobile";
+
+type TotalBalanceValues = {
+	totalCryptoUSD: number;
+	totalPublicUSD: number;
+	totalPrivateUSD: number;
+};
 
 type Account = {
 	name: string;
 	address: string;
-	accountType: string;
 };
 
-export function Account({
-	accountHook,
-}: {
-	accountHook: ReturnType<typeof useAccount>;
-}) {
-	const {
-		kernelAccount,
-		accountExists,
-		accountStorage,
-		switchAccount,
-		createAccount,
-		recoverSecretKey,
-	} = accountHook;
+export function Account() {
+	const { kernelAccount, accountExists, accountStorage, recoverSecretKey } =
+		useAccountContext();
+	const { assets, loadAssets, accountTokenService } = useAssetContext();
+
+	const [totalBalanceValue, setTotalBalanceValue] =
+		useState<TotalBalanceValues | null>(null);
+
+	console.log("totalBalanceValue in Account.tsx: ", totalBalanceValue);
+
+	const { updateSelectedAction } = useConfigContext();
+
 	const [account, setAccount] = useState<Account | null>(null);
-	const [copySuccess, setCopySuccess] = useState(false);
-	const [modalOpen, setModalOpen] = useState<boolean>(false);
+	const [accountSwitchModalOpen, setAccountSwitchModalOpen] =
+		useState<boolean>(false);
 	const [accountCreateModalOpen, setAccountCreateModalOpen] =
 		useState<boolean>(false);
+	const { isMobile } = useIsMobile();
 
-	console.log("account: ", account?.address);
-	console.log("kernelAccount: ", kernelAccount?.getAddress().toString());
+	const [privateBalancePercentage, setPrivateBalancePercentage] =
+		useState<string>("0");
+	const [publicBalancePercentage, setPublicBalancePercentage] =
+		useState<string>("0");
 
 	useEffect(() => {
-		if (accountStorage && !accountExists) {
+		if (accountExists === false && accountStorage && !account) {
 			setAccountCreateModalOpen(true);
 		}
-	}, [accountStorage, accountExists]);
-
-	// Function to handle copying the address
-	const copyAddress = () => {
-		if (!account) return;
-		navigator.clipboard.writeText(account.address).then(() => {
-			setCopySuccess(true);
-			setTimeout(() => setCopySuccess(false), 2000);
-		});
-	};
+	}, [accountStorage, accountExists, account]);
 
 	useEffect(() => {
-		if (kernelAccount) {
-			console.log("kernelAccount: ", kernelAccount);
-			const signingType =
-				kernelAccount.getSigningType() == SIGN_KEY_TYPE.WEB_AUTHN
-					? "Touch ID"
-					: "MultiSig";
+		if (!accountStorage) return;
 
-			console.log("signingType: ", signingType);
+		const currentAccount = accountStorage.getCurrentAccount();
+		if (!currentAccount) return;
 
-			setAccount({
-				name: accountStorage.getAccountName(),
-				address: kernelAccount.getAddress().toString(),
-				accountType: signingType,
-			});
-		}
-	}, [modalOpen, kernelAccount]);
+		const address = CompleteAddress.fromString(
+			currentAccount.address
+		).address.toString();
 
-	const handleAccountChange = (index: number) => {
-		console.log("handleAccountChange...");
-		console.log("index: ", index);
-		switchAccount(index);
-		setModalOpen(false);
-	};
+		console.log("address in Account.tsx", address);
+		setAccount({
+			name: currentAccount.name,
+			address,
+		});
 
-	const handleAccountCreate = async (
-		name: string,
-		secretKeyType: string,
-		signingKeyType: number,
-		manualSecretKey?: string
-	) => {
-		console.log("handleAccountCreate...");
-		console.log("secretKeyType: ", secretKeyType);
-		console.log("signingKeyType: ", signingKeyType);
+		// kernelAccount just to reflect account changes
+	}, [accountStorage, kernelAccount]);
 
-		if (secretKeyType === "Import" || secretKeyType === "Random") {
-			if (!manualSecretKey) {
-				console.warn("Manual secret key is required for import.");
-				return;
-			}
-			await createAccount(name, manualSecretKey);
+	useEffect(() => {
+		(async () => {
+			await loadAssets();
+		})();
+	}, [accountTokenService]);
+
+	useEffect(() => {
+		if (!assets) return;
+		const totalCryptoUSD = assets.reduce(
+			(acc, asset) => acc + asset.balance * asset.price,
+			0
+		);
+		const totalPublicUSD = assets.reduce(
+			(acc, asset) => acc + asset.publicBalance * asset.price,
+			0
+		);
+		const totalPrivateUSD = assets.reduce(
+			(acc, asset) => acc + asset.privateBalance * asset.price,
+			0
+		);
+
+		setTotalBalanceValue({ totalCryptoUSD, totalPublicUSD, totalPrivateUSD });
+	}, [assets]);
+
+	useEffect(() => {
+		if (!totalBalanceValue) return;
+
+		if (totalBalanceValue.totalCryptoUSD === 0) {
+			setPrivateBalancePercentage("50");
+			setPublicBalancePercentage("50");
 		} else {
-			await createAccount(name);
+			const privateBalancePercentage = (
+				((totalBalanceValue?.totalPrivateUSD || 0) /
+					((totalBalanceValue?.totalPrivateUSD || 0) +
+						(totalBalanceValue?.totalPublicUSD || 0))) *
+				100
+			).toFixed(2);
+
+			const publicBalancePercentage = (
+				((totalBalanceValue?.totalPublicUSD || 0) /
+					((totalBalanceValue?.totalPrivateUSD || 0) +
+						(totalBalanceValue?.totalPublicUSD || 0))) *
+				100
+			).toFixed(2);
+
+			setPrivateBalancePercentage(privateBalancePercentage);
+			setPublicBalancePercentage(publicBalancePercentage);
 		}
-	};
+	}, [totalBalanceValue]);
 
 	return (
-		<div className="bg-white dark:bg-gray-900 rounded-lg shadow-md p-6 mb-6">
-			<div className="flex justify-between items-start">
-				<h2 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">
-					Account
-				</h2>
-				<div className="flex items-center space-x-2">
-					<div className="group relative">
-						<button
-							className="p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-200"
-							aria-label="Add Account"
-							onClick={() => setAccountCreateModalOpen(true)}
-						>
-							<PlusCircle className="w-5 h-5" />
-						</button>
-						<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-							Add Account
-						</span>
+		<div className="bg-primary/80 dark:bg-blue-900 shadow-md px-4 py-4 mb-6">
+			<div className="flex flex-col sm:flex-row justify-between items-center">
+				<div className="flex flex-col gap-2 w-full mx-4">
+					<div className="flex flex-col w-full sm:w-auto">
+						{account ? (
+							<div className="flex flex-col sm:flex-row sm:gap-2 sm:justify-between">
+								<div className="flex items-center gap-2">
+									<h2 className="text-md font-semibold text-white/50 whitespace-nowrap">
+										{account.name}
+									</h2>
+									<p className="text-xl font-semibold text-white">
+										{numeral(totalBalanceValue?.totalCryptoUSD).format(
+											"$0,0.00"
+										)}
+									</p>
+								</div>
+								<div className="flex flex-wrap sm:flex-nowrap items-center space-x-2 w-full sm:w-auto justify-start sm:justify-end">
+									<div className="group relative mb-2 sm:mb-0">
+										<button
+											className="p-2 text-gray-200 hover:text-gray-700 rounded-lg hover:bg-gray-100 transition-colors duration-200"
+											aria-label="Add Account"
+											onClick={() => {
+												updateSelectedAction("receive");
+											}}
+										>
+											<ArrowDown className="w-5 h-5" />
+										</button>
+										<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+											Receive funds
+										</span>
+									</div>
+									<div className="group relative mb-2 sm:mb-0">
+										<button
+											className="p-2 text-gray-200 hover:text-gray-700 rounded-lg hover:bg-gray-100 transition-colors duration-200"
+											aria-label="Add Account"
+											onClick={() => setAccountCreateModalOpen(true)}
+										>
+											<PlusCircle className="w-5 h-5" />
+										</button>
+										<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+											Add Account
+										</span>
+									</div>
+									<div className="group relative mb-2 sm:mb-0">
+										<button
+											className="p-2 text-gray-200 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors duration-200"
+											aria-label="Remove Account"
+										>
+											<Trash className="w-5 h-5" />
+										</button>
+										<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+											Remove Account
+										</span>
+									</div>
+									<div className="group relative mb-2 sm:mb-0">
+										<button
+											className="p-2 text-gray-200 hover:text-gray-700 rounded-lg hover:bg-gray-100 transition-colors duration-200"
+											aria-label="Switch Account"
+											onClick={() => setAccountSwitchModalOpen(true)}
+										>
+											<ArrowUpDown className="w-5 h-5" />
+										</button>
+										<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+											Switch Account
+										</span>
+									</div>
+									<div className="group relative mb-2 sm:mb-0">
+										<button className="p-2 text-gray-200 hover:text-gray-700 rounded-lg hover:bg-gray-100 transition-colors duration-200">
+											<RefreshCcw
+												className="w-5 h-5"
+												onClick={async () => await recoverSecretKey()}
+											/>
+										</button>
+										<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+											Refresh
+										</span>
+									</div>
+								</div>
+							</div>
+						) : (
+							<h2 className="mb-1 text-md font-medium text-white/50">
+								No Account Found
+							</h2>
+						)}
 					</div>
-					<div className="group relative">
-						<button
-							className="p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors duration-200"
-							aria-label="Remove Account"
+					<div className="w-full rounded-lg flex flex-row gap-2">
+						<div
+							className="flex flex-col gap-2"
+							style={{
+								width: isMobile ? "auto" : `${privateBalancePercentage}%`,
+								minWidth: "fit-content",
+							}}
 						>
-							<Trash className="w-5 h-5" />
-						</button>
-						<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-							Remove Account
-						</span>
-					</div>
-					<div className="group relative">
-						<button
-							className="p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors duration-200"
-							aria-label="Switch Account"
-							onClick={() => setModalOpen(true)}
+							<div className="bg-white hidden sm:block h-1 rounded-lg font-semibold" />
+							<div className="flex items-center gap-1">
+								<Shield className="w-4 h-4 text-white" />
+								<p className="text-white font-semibold">
+									{numeral(totalBalanceValue?.totalPrivateUSD || 0).format(
+										"$0,0.00"
+									)}
+								</p>
+								<p className="text-white/50 hidden sm:block text-sm mr-2">
+									- Private Balance
+								</p>
+							</div>
+						</div>
+						<div
+							className="flex flex-col gap-2"
+							style={{
+								width: isMobile ? "auto" : `${publicBalancePercentage}%`,
+								minWidth: "fit-content",
+							}}
 						>
-							<ArrowUpDown className="w-5 h-5" />
-						</button>
-						<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-							Switch Account
-						</span>
-					</div>
-					<div className="group relative">
-						<button className="p-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors duration-200">
-							<RefreshCcw
-								className="w-5 h-5"
-								onClick={async () => await recoverSecretKey()}
-							/>
-						</button>
-						<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-							Refresh
-						</span>
+							<div className="bg-white/50 hidden sm:block h-1 rounded-lg font-semibold" />
+							<div className="flex items-center gap-1">
+								<GlobeIcon className="w-4 h-4 text-white/50" />
+								<p className="text-white/50 font-semibold">
+									{numeral(totalBalanceValue?.totalPublicUSD || 0).format(
+										"$0,0.00"
+									)}
+								</p>
+								<p className="text-white/50 hidden sm:block text-sm">
+									- Public Balance
+								</p>
+							</div>
+						</div>
 					</div>
 				</div>
 			</div>
-			<div className="mt-3">
-				{account && (
-					<>
-						<p className="text-lg text-gray-800 dark:text-gray-200">
-							Label: {account.name}
-						</p>
-						<div className="flex items-center">
-							<p className="text-lg text-gray-800 dark:text-gray-200 break-all">
-								Address: {shortenAddress(account.address)}
-							</p>
-							<button
-								onClick={copyAddress}
-								className="ml-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
-								aria-label="Copy Address"
-							>
-								{copySuccess ? (
-									<CopyCheckIcon className="w-5 h-5 ml-2 text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300" />
-								) : (
-									<CopyIcon className="w-5 h-5 ml-2" />
-								)}
-							</button>
-						</div>
-						<p className="text-lg text-gray-800 dark:text-gray-200">
-							Signing Type: {account.accountType}
-						</p>
-					</>
-				)}
-				<AccountSwitch
-					opened={modalOpen}
-					onClose={() => setModalOpen(false)}
-					onAccountChange={handleAccountChange}
-				/>
-				<AccountCreate
-					opened={accountCreateModalOpen}
-					onClose={() => setAccountCreateModalOpen(false)}
-					onAccountCreate={handleAccountCreate}
-				/>
-			</div>
+			<AccountSwitch
+				opened={accountSwitchModalOpen}
+				onClose={() => setAccountSwitchModalOpen(false)}
+			/>
+			<AccountCreate
+				opened={accountCreateModalOpen}
+				onClose={() => setAccountCreateModalOpen(false)}
+			/>
 		</div>
 	);
 }
