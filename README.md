@@ -16,7 +16,7 @@ sandbox version: 0.67.0
 2. run sandbox:
 
 ```shell
-VERSION=0.67.0 aztec-up
+aztec-up 0.67.0
 ```
 
 ```shell
@@ -35,7 +35,8 @@ pnpm i
 cp .env.example .env
 ```
 
-It's recommended to set `VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE` to `true` in the `.env` file to avoid invoking webAuthn at every update in codebase.
+It's recommended to set `VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE` to `true` in the `.env` file to
+avoid invoking webAuthn at every update in codebase.
 
 ```shell
 cd packages/wallet-web
