@@ -204,6 +204,6 @@ function storeSecretKeyToLocalStorage(credentialId: string, secretKey: string) {
 	localStorage.setItem(credentialId, secretKey);
 }
 
-function getSecretKeyFromLocalStorage(credentialId: string) {
+export function getSecretKeyFromLocalStorage(credentialId: string) {
 	return localStorage.getItem(credentialId);
 }

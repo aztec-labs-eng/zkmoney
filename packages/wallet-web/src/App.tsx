@@ -15,29 +15,29 @@ const App = () => {
 			<ConfigProvider>
 				<AccountProvider>
 					<AssetProvider>
-						<BrowserRouter>
-							<Routes>
-								<Route
-									path="/"
-									element={
-										<>
-											<ThemeProvider>
+						<ThemeProvider>
+							<BrowserRouter>
+								<Routes>
+									<Route
+										path="/"
+										element={
+											<>
 												<Main />
-											</ThemeProvider>
-										</>
-									}
-								/>
-								<Route
-									path="/sign"
-									element={
-										<>
-											<WalletPopup isDarkTheme={false} />
-										</>
-									}
-								/>
-								<Route path="*" element={<div>404 Not Found</div>} />
-							</Routes>
-						</BrowserRouter>
+											</>
+										}
+									/>
+									<Route
+										path="/sign"
+										element={
+											<>
+												<WalletPopup isDarkTheme={false} />
+											</>
+										}
+									/>
+									<Route path="*" element={<div>404 Not Found</div>} />
+								</Routes>
+							</BrowserRouter>
+						</ThemeProvider>
 					</AssetProvider>
 				</AccountProvider>
 			</ConfigProvider>

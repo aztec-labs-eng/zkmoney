@@ -34,7 +34,7 @@ export function CreateEntry(
       <div className="w-full max-w-[600px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800">
         <div className="mb-6 flex items-center justify-between">
           <h2 className="text-xl font-bold text-gray-900 dark:text-white">
-            Create entry
+            Add contact
           </h2>
           <button
             onClick={onClose}
