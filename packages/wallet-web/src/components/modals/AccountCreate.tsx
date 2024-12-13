@@ -15,7 +15,7 @@ export function AccountCreate({
 	opened: boolean;
 	onClose: () => void;
 }) {
-	const { createAccount, createSecretKey } = useAccountContext();
+	const { accountExists, createAccount, createSecretKey } = useAccountContext();
 	const { loadAssets } = useAssetContext();
 	const [step, setStep] = useState(1);
 	const [error, setError] = useState<string | null>(null);
@@ -42,6 +42,17 @@ export function AccountCreate({
 		}
 		return () => clearTimeout(timer);
 	}, [accountCreated]);
+
+	// when popup creates a new accs, this modal in the original page should be closed
+	useEffect(() => {
+		let timer: NodeJS.Timeout;
+		if (accountExists && !accountCreated) {
+			timer = setTimeout(() => {
+				handleClose();
+			}, 1000);
+		}
+		return () => clearTimeout(timer);
+	}, [accountExists, accountCreated]);
 
 	// console.log("step in AccountCreate: ", step);
 	const handleNext = async () => {

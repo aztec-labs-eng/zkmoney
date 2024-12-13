@@ -264,6 +264,5 @@ contract KernelAccount {
     unconstrained fn is_initialized() -> pub bool {
         storage.nonces.at(INIT_SECRET_SLOT).view_note().value == INIT_SUCCESS_VALUE
     }
-
 }
 

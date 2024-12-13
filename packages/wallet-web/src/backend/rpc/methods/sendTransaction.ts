@@ -1,106 +1,130 @@
+import { PublicFeePaymentMethod } from "@aztec/aztec.js";
 import { PXE } from "@aztec/circuit-types";
-import { Fr } from "@aztec/circuits.js";
+import { Fr, GasFees, GasSettings } from "@aztec/circuits.js";
 import { AztecAddress } from "@aztec/circuits.js";
 import {
-  RpcRequestMap,
-  WebAuthnService,
-  AccountStorage,
-  getKernelAccountWalletWithKey,
-  WebauthnModuleContract,
-  serde,
+	RpcRequestMap,
+	WebAuthnService,
+	AccountStorage,
+	getKernelAccountWalletWithKey,
+	WebauthnModuleContract,
+	serde,
 } from "src/backend";
+import { getSecretKeyFromLocalStorage } from "src/hooks";
 import { getTestAccounts } from "src/utils";
 
 export async function sendTransaction(
-  pxe: PXE,
-  accountStorage: AccountStorage,
-  [requestParam]: Parameters<RpcRequestMap["aztec_sendTransaction"]>
+	pxe: PXE,
+	accountStorage: AccountStorage,
+	[requestParam]: Parameters<RpcRequestMap["aztec_sendTransaction"]>
 ) {
-  console.log("sendTransaction...");
-  const { SentTx } = await import("@aztec/aztec.js");
+	console.log("sendTransaction...");
+	const { SentTx } = await import("@aztec/aztec.js");
 
-  const webAuthnModule = await getWebAuthnModule(pxe);
-  const webAuthnService = new WebAuthnService(webAuthnModule, accountStorage);
-  const webAuthnAuthenticator =
-    await webAuthnService.getWebAuthnAuthenticator();
-  if (!webAuthnAuthenticator) {
-    throw new Error("WebAuthn authenticator not found");
-  }
+	const webAuthnModule = await getWebAuthnModule(pxe);
+	const webAuthnService = new WebAuthnService(webAuthnModule, accountStorage);
+	const webAuthnAuthenticator =
+		await webAuthnService.getWebAuthnAuthenticator();
+	if (!webAuthnAuthenticator) {
+		throw new Error("WebAuthn authenticator not found");
+	}
 
-  const currIndex = accountStorage.getcurrentIndex();
-  console.log("currIndex: ", currIndex);
+	const currentAccount = accountStorage.getCurrentAccount();
+	console.log("currentAccount: ", currentAccount);
 
-  let encryptionKey = Fr.ZERO;
+	if (!currentAccount) {
+		throw new Error("No accounts found");
+	}
 
-  if (currIndex !== null) {
-    encryptionKey = Fr.fromString(
-      accountStorage.getAccounts()[currIndex].encKeyConfig.web3authKey
-    );
-  }
+	const credentialId = currentAccount.signKeyConfig.webauthnData.credentialId;
+	const secretKey = getSecretKeyFromLocalStorage(credentialId);
 
-  console.log("encryptionKey: ", encryptionKey.toString());
+	if (!secretKey) {
+		throw new Error("Secret key not found");
+	}
 
-  const account = await getKernelAccountWalletWithKey(
-    pxe,
-    encryptionKey,
-    webAuthnAuthenticator,
-    0
-  );
+	let encryptionKey = Fr.fromString(secretKey);
 
-  // TODO: show user what auth wits he signs
-  const authWitRequests = await Promise.all(
-    requestParam.authWitnesses.map((hash) => Fr.fromString(hash))
-  );
+	console.log("encryptionKey: ", encryptionKey.toString());
 
-  const calls = await Promise.all(
-    requestParam.calls.map((x: any) => serde.FunctionCall.deserialize(x))
-  );
+	const account = await getKernelAccountWalletWithKey(
+		pxe,
+		encryptionKey,
+		webAuthnAuthenticator,
+		421
+	);
 
-  // approve auth witnesses
-  for (const authWitRequest of authWitRequests) {
-    await account.createAuthWit(authWitRequest);
-  }
+	console.log("account: ", account.getAddress().toString());
 
-  // sign the tx
-  const txRequest = await account.createTxExecutionRequest({ calls });
+	// TODO: show user what auth wits he signs
+	const authWitRequests = await Promise.all(
+		requestParam.authWitnesses.map((hash) => Fr.fromString(hash))
+	);
 
-  const simulatedTx = await account.simulateTx(
-    txRequest,
-    true // simulatePublic
-  );
+	const calls = await Promise.all(
+		requestParam.calls.map((x: any) => serde.FunctionCall.deserialize(x))
+	);
 
-  const tx = await account.proveTx(
-    txRequest,
-    simulatedTx.privateExecutionResult
-  );
+	// approve auth witnesses
+	for (const authWitRequest of authWitRequests) {
+		await account.createAuthWit(authWitRequest);
+	}
 
-  const txHash = await new SentTx(
-    account,
-    account.sendTx(tx.toTx())
-  ).getTxHash();
-  const txHashStr = txHash.toString();
-  console.log("txHashStr: ", txHashStr);
-  return txHashStr;
+	const fee = {
+		gasSettings: GasSettings.default({
+			maxFeesPerGas: GasFees.empty(),
+		}),
+		paymentMethod: new PublicFeePaymentMethod(
+			AztecAddress.ZERO,
+			AztecAddress.ZERO,
+			account
+		),
+	};
+
+	// sign the tx
+	const txRequest = await account.createTxExecutionRequest({ calls, fee });
+
+	const simulatedTx = await account.simulateTx(
+		txRequest,
+		true // simulatePublic
+	);
+
+	const tx = await account.proveTx(
+		txRequest,
+		simulatedTx.privateExecutionResult
+	);
+
+	const txHash = await new SentTx(
+		account,
+		account.sendTx(tx.toTx())
+	).getTxHash();
+	const txHashStr = txHash.toString();
+
+	// wait 30 seconds
+	await new Promise((resolve) => setTimeout(resolve, 30000));
+
+	console.log("txHashStr: ", txHashStr);
+	return txHashStr;
 }
 
 const getWebAuthnModule = async (pxe: PXE) => {
-  console.log("getWebAuthnModule...");
-  const storedWebAuthnModule = localStorage.getItem("webauthn_module");
-  console.log("storedWebAuthnModule: ", storedWebAuthnModule);
+	console.log("getWebAuthnModule...");
+	const storedWebAuthnModule = localStorage.getItem("webauthn_module");
+	console.log("storedWebAuthnModule: ", storedWebAuthnModule);
 
-  const deployer = (await getTestAccounts(pxe))[0];
+	const deployer = (await getTestAccounts(pxe))[0];
 
-  if (storedWebAuthnModule) {
-    try {
-      const _webAuthnModule = await WebauthnModuleContract.at(
-        AztecAddress.fromString(storedWebAuthnModule),
-        deployer
-      );
-      return _webAuthnModule;
-    } catch (error) {
-      throw new Error("WebAuthn module not found");
-    }
-  } else {
-    throw new Error("WebAuthn module not found in local storage");
-  }
+	if (storedWebAuthnModule) {
+		try {
+			const _webAuthnModule = await WebauthnModuleContract.at(
+				AztecAddress.fromString(storedWebAuthnModule),
+				deployer
+			);
+			return _webAuthnModule;
+		} catch (error) {
+			throw new Error("WebAuthn module not found");
+		}
+	} else {
+		throw new Error("WebAuthn module not found in local storage");
+	}
 };

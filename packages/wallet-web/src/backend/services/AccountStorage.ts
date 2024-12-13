@@ -50,6 +50,16 @@ export class AccountStorage {
 		}
 	}
 
+	public async reloadAccountStorage() {
+		this.loadCurrentIndex();
+		this.loadAccounts();
+
+		if (this.currentIndex === undefined && this.totalAccounts > 0) {
+			this.currentIndex = this.totalAccounts - 1;
+			this.saveCurrentIndex();
+		}
+	}
+
 	private loadCurrentIndex() {
 		const storedIndex = localStorage.getItem(storageKey.currentIndex);
 		this.currentIndex = storedIndex ? parseInt(storedIndex, 10) : undefined;

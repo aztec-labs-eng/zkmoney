@@ -55,7 +55,7 @@ export function Account() {
 		useState<string>("0");
 
 	useEffect(() => {
-		if (accountExists === false && accountStorage && !account) {
+		if (!accountExists && accountStorage && !account) {
 			setAccountCreateModalOpen(true);
 		}
 	}, [accountStorage, accountExists, account]);

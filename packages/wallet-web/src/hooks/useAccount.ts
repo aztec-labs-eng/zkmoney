@@ -40,7 +40,6 @@ export const useAccount = () => {
 	const accountStorage = accountStorageRef.current;
 	const [transactionService, setTransactionService] =
 		useState<TransactionService | null>(null);
-	const [isLoading, setIsLoading] = useState<boolean>(true);
 
 	// hooks
 	const { pxe } = useConfigContext();
@@ -69,10 +68,7 @@ export const useAccount = () => {
 
 	useEffect(() => {
 		if (accountStorage) {
-			// updateKernelAccount();
-			updateKernelAccount().then(() => {
-				setIsLoading(false); // Update loading state after account is processed
-			});
+			updateKernelAccount();
 		}
 	}, [accountStorage, masterSecretKey, webAuthnService]);
 
@@ -109,7 +105,6 @@ export const useAccount = () => {
 		const totalAccountLen = accountStorage.getTotalAccountLen();
 
 		if (masterSecretKey) {
-			console.log("loading kernelAccount storage...");
 			console.log("loading kernelAccount...");
 			const kernelAccount = await getAccountContract(masterSecretKey);
 			console.log("kernelAccount: ", kernelAccount?.getAddress().toString());
@@ -139,13 +134,9 @@ export const useAccount = () => {
 		}
 
 		let authenticator;
-		console.log("0");
 		if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.WEB_AUTHN) {
-			console.log("1");
 			if (!webAuthnService) return;
-			console.log("2");
 			authenticator = await webAuthnService.getWebAuthnAuthenticator();
-			console.log("3");
 			console.log("authenticator in getAccountContract: ", authenticator);
 		} else if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.MULTISIG) {
 			// NOT SUPPORTED YET
@@ -360,9 +351,41 @@ export const useAccount = () => {
 		if (masterSecretKey) {
 			setMasterSecretKey(masterSecretKey);
 		}
-
-		setIsLoading(false);
 	};
+
+	// When popup newly creates an account, this event listener is triggered
+	// and reloads the account storage in the original page
+	window.addEventListener("storage", async (event) => {
+		const allowedOrigin = "http://localhost:5173";
+		const allowedPath = "/sign";
+
+		try {
+			const eventURL = new URL(event.url);
+			const isAllowedOrigin = eventURL.origin === allowedOrigin;
+			const isAllowedPath = eventURL.pathname === allowedPath;
+
+			if (isAllowedOrigin && isAllowedPath) {
+				const isLoadReqFromPopup = event.newValue
+					? JSON.parse(event.newValue)
+					: null;
+				console.log(
+					"isLoadReqFromPopup in storage event: ",
+					isLoadReqFromPopup
+				);
+				if (isLoadReqFromPopup === "true" && !accountExists) {
+					await accountStorage.reloadAccountStorage();
+					await updateKernelAccount();
+					localStorage.removeItem("obsidion_load_req_from_popup");
+				}
+			} else {
+				console.warn(
+					`Blocked storage event from origin: ${eventURL.origin} and path: ${eventURL.pathname}`
+				);
+			}
+		} catch (error) {
+			console.error("Invalid URL in storage event:", error);
+		}
+	});
 
 	return {
 		accountExists,
