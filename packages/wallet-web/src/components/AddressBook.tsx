@@ -13,14 +13,14 @@ import {
 } from "lucide-react";
 import { AddressBookService, AddressEntry } from "src/backend";
 import { shortenAddress } from "src/utils";
-import { AztecAddress } from "@aztec/circuits.js";
+import { AztecAddress } from "@aztec/aztec.js";
 import { CreateEntry } from "./modals/CreateEntry";
 import { useAccountContext } from "src/contexts/useAccountContext";
 import { CopyIconButton } from "./CopyIconButton";
 
 export function AddressBook() {
 	const { kernelAccount } = useAccountContext();
-	const walletAddress = kernelAccount?.getAddress().toString();
+	const walletAddress = kernelAccount?.getAddress.toString();
 	const [searchTerm, setSearchTerm] = useState("");
 	const [addresses, setAddresses] = useState<AddressEntry[]>([]);
 	const [addressBookService] = useState(() => new AddressBookService());

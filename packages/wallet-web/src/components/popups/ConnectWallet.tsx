@@ -52,7 +52,6 @@ export function ConnectWallet(props: ConnectWalletProps) {
 					? "Select account and confirm connection"
 					: "Confirm connection"}
 			</h2>
-
 			{accounts && accounts.length > 0 && (
 				<div className="w-full max-w-md space-y-3 mt-4">
 					{accounts.map((account) => (

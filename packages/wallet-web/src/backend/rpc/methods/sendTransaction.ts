@@ -2,6 +2,7 @@ import { PublicFeePaymentMethod } from "@aztec/aztec.js";
 import { PXE } from "@aztec/circuit-types";
 import { Fr, GasFees, GasSettings } from "@aztec/circuits.js";
 import { AztecAddress } from "@aztec/circuits.js";
+import { type FeeOptions } from "@aztec/aztec.js/entrypoint";
 import {
 	RpcRequestMap,
 	WebAuthnService,
@@ -12,6 +13,7 @@ import {
 } from "src/backend";
 import { getSecretKeyFromLocalStorage } from "src/hooks";
 import { getTestAccounts } from "src/utils";
+import { FeeJuicePaymentMethod, NoFeePaymentMethod } from "@aztec/aztec.js";
 
 export async function sendTransaction(
 	pxe: PXE,

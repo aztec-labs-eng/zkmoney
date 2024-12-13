@@ -1,7 +1,7 @@
 use dep::aztec::macros::aztec;
 
-// VERSION=0.65.2 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.65.2 aztec codegen ./ -o ../../../src/artifacts
+// VERSION=0.67.0 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.67.0 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 
@@ -36,7 +36,6 @@ contract EcdsaK256Module {
     fn install(keys: [Field; MAX_WITNESS_LEN]) {
         debug_log("[EcdsaK256Module] install...");
         let sender = context.msg_sender();
-        let ovpk_m = get_public_keys(sender).ovpk_m;
 
         debug_log_format("keys {}", keys);
 
@@ -46,7 +45,6 @@ contract EcdsaK256Module {
         let mut pub_key_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
         storage.public_keys.at(sender).initialize(&mut pub_key_note).emit(encode_and_encrypt_note(
             &mut context,
-            ovpk_m,
             sender,
             sender,
         ));
@@ -56,7 +54,6 @@ contract EcdsaK256Module {
     fn uninstall() {
         debug_log("[EcdsaK256Module] uninstall...");
         let sender = context.msg_sender();
-        let ovpk_m = get_public_keys(sender).ovpk_m;
 
         // make sure this reverts when not initialized
         let public_key: EcdsaPublicKeyNote = storage.public_keys.at(sender).get_note().note;
@@ -64,7 +61,7 @@ contract EcdsaK256Module {
         let mut empty_publickey_note =
             EcdsaPublicKeyNote::new([0; 32], [0; 32], AztecAddress::zero());
         storage.public_keys.at(sender).replace(&mut empty_publickey_note).emit(
-            encode_and_encrypt_note(&mut context, ovpk_m, sender, sender),
+            encode_and_encrypt_note(&mut context, sender, sender),
         );
     }
 
@@ -73,8 +70,6 @@ contract EcdsaK256Module {
         debug_log("[EcdsaK256Module] set_new_public_key...");
         let sender = context.msg_sender();
         debug_log_format("sender: {}", [sender.to_field()]);
-        let ovpk_m = get_public_keys(sender).ovpk_m;
-        debug_log_format("ovpk_m hash: {}", [ovpk_m.hash().to_field()]);
 
         debug_log_format("pub_key_x: {}", u8_32_to_field_array(pub_key_x));
         debug_log_format("pub_key_y: {}", u8_32_to_field_array(pub_key_y));
@@ -95,9 +90,8 @@ contract EcdsaK256Module {
         // TODO: check if storage.public_keys.at(sender) already initialized
         storage.public_keys.at(sender).replace(&mut public_key).emit(encode_and_encrypt_note(
             &mut context,
-            ovpk_m,
             sender,
-            sender
+            sender,
         ));
 
         debug_log("[EcdsaK256Module] set_new_public_key done");
@@ -109,14 +103,12 @@ contract EcdsaK256Module {
 
         // Load public key from storage
         let sender = context.msg_sender();
-        let ovpk_m = get_public_keys(sender).ovpk_m;
 
         debug_log_format("sender: {}", [sender.to_field()]);
-        debug_log_format("ovpk_m hash: {}", [ovpk_m.hash().to_field()]);
 
         let public_key_note_emission = storage.public_keys.at(sender).get_note();
         debug_log("[EcdsaK256Module] note fetched");
-        public_key_note_emission.emit(encode_and_encrypt_note(&mut context, ovpk_m, sender, sender));
+        public_key_note_emission.emit(encode_and_encrypt_note(&mut context, sender, sender));
         debug_log("[EcdsaK256Module] note emitted");
         let mut public_key: EcdsaPublicKeyNote = public_key_note_emission.note;
 

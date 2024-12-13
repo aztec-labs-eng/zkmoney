@@ -1,8 +1,8 @@
 use dep::aztec::macros::aztec;
 mod authenticator_note;
 
-// VERSION=0.65.2 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.65.2 aztec codegen ./ -o ../../src/artifacts
+// VERSION=0.67.0 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.67.0 aztec codegen ./ -o ../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 global INIT_SECRET_SLOT: Field = 0x696E6974; // hex of "init" in UTF-8/ASCII
@@ -48,11 +48,10 @@ contract KernelAccount {
     fn constructor(init_secret_hash: Field) {
         debug_log_format("init_secret_hash: {}", [init_secret_hash]);
         let this = context.this_address();
-        let ovpk_m = get_public_keys(this).ovpk_m;
 
         let mut init_secret_hash_note = ValueNote::new(init_secret_hash, this);
         storage.nonces.at(INIT_SECRET_SLOT).initialize(&mut init_secret_hash_note).emit(
-            encode_and_encrypt_note(&mut context, ovpk_m, this, this),
+            encode_and_encrypt_note(&mut context, this, this),
         );
     }
 
@@ -93,7 +92,6 @@ contract KernelAccount {
         let is_init = witness[0]; // 0 = non_init, 1 = init
 
         let this = context.this_address();
-        let ovpk_m = get_public_keys(this).ovpk_m;
 
         // if init is true, validate init secret and setup authenticator
         // if init is false, validate with authenticator. normal validation flow.
@@ -120,7 +118,6 @@ contract KernelAccount {
         debug_log("_validate_with_authenticator...");
         let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
         let this = context.this_address();
-        let ovpk_m = get_public_keys(this).ovpk_m;
 
         debug_log_format("witness[1]: {}", [witness[1]]);
         let authenticator_address = AztecAddress::from_field(witness[1]);
@@ -128,7 +125,7 @@ contract KernelAccount {
 
         let authenticator_note_emisssion =
             storage.authenticators.at(authenticator_address).get_note();
-        authenticator_note_emisssion.emit(encode_and_encrypt_note(&mut context, ovpk_m, this, this));
+        authenticator_note_emisssion.emit(encode_and_encrypt_note(&mut context, this, this));
         let mut authenticator = authenticator_note_emisssion.note;
 
         debug_log_format(
@@ -152,10 +149,9 @@ contract KernelAccount {
         debug_log("validate_init_secret...");
         let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
         let this = context.this_address();
-        let ovpk_m = get_public_keys(this).ovpk_m;
 
         let init_secret_hash_note_emission = storage.nonces.at(INIT_SECRET_SLOT).get_note();
-        init_secret_hash_note_emission.emit(encode_and_encrypt_note(&mut context, ovpk_m, this, this));
+        init_secret_hash_note_emission.emit(encode_and_encrypt_note(&mut context, this, this));
         let mut init_secret_hash = init_secret_hash_note_emission.note;
 
         debug_log_format("init_secret_hash.value: {}", [init_secret_hash.value]);
@@ -169,14 +165,15 @@ contract KernelAccount {
             init_secret[i] = witness[i + 1];
         }
 
-        let computed_init_secret_hash = dep::std::hash::poseidon2::Poseidon2::hash(init_secret, INIT_SECRET_LENGTH);
+        let computed_init_secret_hash =
+            dep::std::hash::poseidon2::Poseidon2::hash(init_secret, INIT_SECRET_LENGTH);
         debug_log_format("computed_init_secret_hash: {}", [computed_init_secret_hash]);
 
         assert(init_secret_hash.value == computed_init_secret_hash, "invalid secret");
 
         init_secret_hash.value = INIT_SUCCESS_VALUE;
         storage.nonces.at(INIT_SECRET_SLOT).replace(&mut init_secret_hash).emit(
-            encode_and_encrypt_note(&mut context, ovpk_m, this, this),
+            encode_and_encrypt_note(&mut context, this, this),
         );
     }
 
@@ -188,13 +185,11 @@ contract KernelAccount {
         let this = context.this_address();
         assert(context.msg_sender() == this, "only the owner can install authenticators");
 
-        let ovpk_m = get_public_keys(this).ovpk_m;
-
         let mut authenticator = AuthenticatorNote::new(authenticator_address, true, this);
         // TODO: should properly assert (authenticator.enabled == false) ?
         // otherwise, error message is vague i.e. is_some() == null.
         storage.authenticators.at(authenticator_address).initialize(&mut authenticator).emit(
-            encode_and_encrypt_note(&mut context, ovpk_m, this, this),
+            encode_and_encrypt_note(&mut context, this, this),
         );
         authenticator.install(&mut context, signing_pubkeys);
     }
@@ -204,8 +199,6 @@ contract KernelAccount {
         let this = context.this_address();
         assert(context.msg_sender() == this, "only the owner can uninstall authenticators");
 
-        let ovpk_m = get_public_keys(this).ovpk_m;
-
         // instead of view and replace, do it all in one go
         let storage_slot = storage.authenticators.at(authenticator_address).get_storage_slot();
         let mut (authenticator_note, note_hash_for_read_request): (AuthenticatorNote, Field) =
@@ -214,14 +207,14 @@ contract KernelAccount {
         destroy_note_unsafe(&mut context, authenticator_note, note_hash_for_read_request);
         let mut new_authenticator_note = AuthenticatorNote::empty();
         create_note(&mut context, storage_slot, &mut authenticator_note).emit(
-            encode_and_encrypt_note(&mut context, ovpk_m, this, this),
+            encode_and_encrypt_note(&mut context, this, this),
         );
 
         // legacy way also fails.
         // let mut authenticator_note = storage.authenticators.at(authenticator_address).get_note().note;
         // let mut new_authenticator_note = AuthenticatorNote::empty();
         // storage.authenticators.at(authenticator_address).replace(&mut new_authenticator_note).emit(encode_and_encrypt_note(&mut context, ovpk_m, this, this));
-        
+
         authenticator_note.uninstall(&mut context);
     }
 
@@ -232,7 +225,6 @@ contract KernelAccount {
     fn _validate_and_update_nonce(nonce_key: Field, nonce_value: Field) {
         dep::aztec::oracle::debug_log::debug_log("validate_and_update_nonce...");
         let this = context.this_address();
-        let ovpk_m = get_public_keys(this).ovpk_m;
 
         assert(nonce_key != INIT_SECRET_SLOT, "invalid nonce");
 
@@ -246,7 +238,6 @@ contract KernelAccount {
         let mut value = ValueNote::new(nonce_value, this);
         storage.nonces.at(nonce_key).initialize_or_replace(&mut value).emit(encode_and_encrypt_note(
             &mut context,
-            ovpk_m,
             this,
             this,
         ));

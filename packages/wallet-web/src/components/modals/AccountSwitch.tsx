@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { CompleteAddress } from "@aztec/circuits.js";
+import {  CompleteAddress } from "@aztec/aztec.js";
 import { shortenAddress } from "src/utils";
 import { X } from "lucide-react";
 import { useAccountContext, useAssetContext } from "src/contexts";
