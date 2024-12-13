@@ -252,7 +252,7 @@ export function Balance() {
 										</div>
 									</div>
 
-									<div className="bg-[#F9F5FD] dark:bg-gray-700 w-full rounded-lg flex">
+									<div className=" w-full rounded-lg gap-2 flex">
 										{asset.privateBalance > 0 && (
 											<div
 												style={{
@@ -277,7 +277,7 @@ export function Balance() {
 										)}
 										{asset.publicBalance > 0 && (
 											<div
-												className="h-full flex-1 rounded-lg flex items-center justify-between px-3 py-2 gap-2 font-semibold"
+												className="h-full flex-1 rounded-lg bg-[#F9F5FD] dark:bg-gray-700 flex items-center justify-between px-3 py-2 gap-2 font-semibold"
 												style={{ minWidth: "fit-content" }}
 											>
 												<GlobeIcon className="w-3 h-3 text-primary/80 dark:text-white flex-shrink-0" />
