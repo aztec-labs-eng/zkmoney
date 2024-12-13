@@ -1,6 +1,7 @@
 import { PXE } from "@aztec/circuit-types";
-import { Fr } from "@aztec/circuits.js";
+import { Fr, GasFees, GasSettings } from "@aztec/circuits.js";
 import { AztecAddress } from "@aztec/circuits.js";
+import { type FeeOptions } from "@aztec/aztec.js/entrypoint";
 import {
   RpcRequestMap,
   WebAuthnService,
@@ -10,6 +11,7 @@ import {
   serde,
 } from "src/backend";
 import { getTestAccounts } from "src/utils";
+import { FeeJuicePaymentMethod, NoFeePaymentMethod } from "@aztec/aztec.js";
 
 export async function sendTransaction(
   pxe: PXE,
@@ -27,14 +29,17 @@ export async function sendTransaction(
     throw new Error("WebAuthn authenticator not found");
   }
 
-  const currIndex = accountStorage.getcurrentIndex();
+  const currIndex = accountStorage.getCurrentIndex();
   console.log("currIndex: ", currIndex);
 
   let encryptionKey = Fr.ZERO;
 
-  if (currIndex !== null) {
+  if (currIndex !== null && currIndex !== undefined) {
     encryptionKey = Fr.fromString(
-      accountStorage.getAccounts()[currIndex].encKeyConfig.web3authKey
+      accountStorage.getAccounts()[currIndex].signKeyConfig.webauthnData
+        .credentialId
+      // accountStorage.getAccounts()[currIndex].encKeyConfig.web3authKey
+      //think this is the correct one, will have to check @porco
     );
   }
 
@@ -62,7 +67,15 @@ export async function sendTransaction(
   }
 
   // sign the tx
-  const txRequest = await account.createTxExecutionRequest({ calls });
+  const txRequest = await account.createTxExecutionRequest({
+    calls: calls,
+    fee: {
+      paymentMethod: new NoFeePaymentMethod(),
+      gasSettings: GasSettings.default({
+        maxFeesPerGas: await account.getCurrentBaseFees(),
+      }),
+    },
+  });
 
   const simulatedTx = await account.simulateTx(
     txRequest,

@@ -36,8 +36,8 @@ export function ConnectWallet(props: ConnectWalletProps) {
         ).address.toString(),
       }));
     setAccounts(accountAddrs);
-    const index = props.accountStorage.getcurrentIndex();
-    setSelectedIndex(index);
+    const index = props.accountStorage.getCurrentIndex();
+    setSelectedIndex(index ?? null);
   }, [props]);
 
   return (
@@ -96,7 +96,7 @@ export function ConnectWallet(props: ConnectWalletProps) {
         </button>
         <button
           onClick={() => {
-            props.accountStorage.setCurrentIndex(selectedIndex);
+            props.accountStorage.setCurrentIndex(selectedIndex ?? undefined);
             props.onConfirm({ index: selectedIndex });
           }}
           className="px-12 py-3 text-lg font-normal text-white bg-blue-500 rounded-lg hover:bg-blue-600 transition-colors duration-300 shadow-lg"
