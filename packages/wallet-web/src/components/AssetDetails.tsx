@@ -1,16 +1,14 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { ArrowDownIcon, ArrowUpIcon, Loader2, XIcon } from "lucide-react"
 import { shortenAddress } from "src/utils"
 import { TokenAction, TokenInTxService } from "src/backend"
 import { FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
-import { tabsInAssetDetails as tabs } from "src/utils/constants"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { useAssetContext } from "src/contexts/useAssetContext"
 import { CopyIconButton } from "./CopyIconButton"
 import cn from "classnames"
-import { AutocompleteInput } from "./AutocompleteInput"
 import { AddressInput } from "./AddressInput"
 
 export function AssetDetails({
@@ -38,11 +36,25 @@ export function AssetDetails({
   } = useTokenActionHook
 
   const [sendType, setSendType] = useState<"public" | "private">("private")
+  const [isShieldOrUnshield, setIsShieldOrUnshield] = useState<boolean>(false)
   const [recipient, setRecipient] = useState<{ label: string; value: string }>({
     label: "",
     value: "",
   })
   const [amount, setAmount] = useState<string>("")
+
+  useEffect(() => {
+    if (!kernelAccount || !recipient.value) return
+    const address = kernelAccount.getAddress().toString()
+
+    if (address === recipient.value) {
+      setIsShieldOrUnshield(true)
+    } else {
+      setIsShieldOrUnshield(false)
+    }
+
+    console.log("address in AssetDetails.tsx", address)
+  }, [kernelAccount, recipient])
 
   const handleAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value
@@ -189,6 +201,14 @@ export function AssetDetails({
           disabled={isLoading}
           className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500"
         />
+        {isShieldOrUnshield && selectedAsset && (
+          <div className="text-sm text-center text-green-500 dark:text-green-400">
+            By specifying the current account as the recipient <br />
+            you will send {amount} {selectedAsset.symbol} from{" "}
+            <strong>{sendType === "private" ? "public" : "private"}</strong> to{" "}
+            <strong>{sendType === "private" ? "private" : "public"}</strong> balance
+          </div>
+        )}
       </div>
     )
   }

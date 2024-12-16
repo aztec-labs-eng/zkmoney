@@ -1,42 +1,43 @@
-import type { AbiType } from "@aztec/foundation/abi";
+import type { AbiType } from "@aztec/foundation/abi"
+import { KernelAccountWalletWithKey } from "../kernel"
 
 export interface SerdeItem<T, S> {
-  serialize(value: T): Promise<S>;
-  deserialize(value: S): Promise<T>;
+  serialize(value: T): Promise<S>
+  deserialize(value: S): Promise<T>
 }
 
 export type SerializedFunctionCall = {
-  selector: string;
-  name: string;
-  type: string;
-  isStatic: boolean;
-  to: string;
-  args: string[];
-  returnTypes: AbiType[];
-};
+  selector: string
+  name: string
+  type: string
+  isStatic: boolean
+  to: string
+  args: string[]
+  returnTypes: AbiType[]
+}
 
 export type RpcRequestMap = {
   /**
    * @returns the list of `CompleteAddress`es of the connected accounts. The first one must be the selected account.
    */
-  aztec_requestAccounts: () => string[];
+  aztec_requestAccounts: () => string[]
   /**
    * @returns the list of `CompleteAddress`es of the connected accounts. The first one must be the selected account.
    */
-  aztec_accounts: () => string[];
+  aztec_accounts: () => string[]
   /**
    * Sends a transaction to the blockchain from `request.from` account.
    * @returns the transaction hash
    */
   aztec_sendTransaction: (request: {
     /** `AztecAddress` of the account that will send the transaction */
-    from: string;
+    from: string
     /** List of `FunctionCall`s to be executed in the transaction */
     // TODO: use `FunctionCall.toString` and `FunctionCall.fromString` to serialize/deserialize
-    calls: SerializedFunctionCall[];
+    calls: SerializedFunctionCall[]
     /** `Fr`[] - auth witnesses required for the transaction */
-    authWitnesses: string[];
-  }) => string;
+    authWitnesses: string[]
+  }) => string
   /**
    * Refer here for more information <https://forum.aztec.network/t/management-of-secrets-for-token-redeem-shield/4923>
    *
@@ -44,78 +45,65 @@ export type RpcRequestMap = {
    */
   aztec_experimental_createSecretHash: (request: {
     /** `AztecAddress` */
-    from: string;
+    from: string
     /** `AztecAddress` */
     // TODO: check if this is useful. Does not prevent spam attack but may namespace tokens to narrow down search space.
-    contract: string;
-  }) => string;
+    contract: string
+  }) => string
   /**
    * Refer here for more information <https://forum.aztec.network/t/management-of-secrets-for-token-redeem-shield/4923>
    * @returns transaction hash of the redeem tx.
    */
   aztec_experimental_tokenRedeemShield: (request: {
     /** `AztecAddress` of the account that will redeem the shield */
-    from: string;
+    from: string
     /** `AztecAddress` of the token contract */
-    token: string;
+    token: string
     /** `Fr` amount of tokens to redeem */
-    amount: string;
+    amount: string
     /** `Fr` hash of the secret */
-    secretHash: string;
+    secretHash: string
     /** `TxHash` of the transaction that redeemed the shield */
-    txHash: string;
-  }) => string;
-};
+    txHash: string
+  }) => string
+}
 
 export type RpcRequest<M extends keyof RpcRequestMap> = {
-  method: M;
-  params: Parameters<RpcRequestMap[M]>;
-};
+  method: M
+  params: Parameters<RpcRequestMap[M]>
+}
 
-export type OnRpcConfirmationRequest<
-  K extends keyof RpcRequestMap = keyof RpcRequestMap
-> = (request: RpcRequest<K>, controller: AbortController) => unknown;
+export type OnRpcConfirmationRequest<K extends keyof RpcRequestMap = keyof RpcRequestMap> = (
+  request: RpcRequest<K>,
+  controller: AbortController,
+) => unknown
 
 export type RpcEventsMap = {
   /**
    * Emitted when the user changes the selected account in wallet UI. It is the `CompleteAddress` of the new selected account.
    */
-  accountsChanged: [string];
-};
+  accountsChanged: [string]
+}
 
 export interface Eip1193Provider {
   request(request: {
-    method: string;
-    params?: unknown[] | Record<string, unknown>;
-  }): Promise<unknown>;
+    method: string
+    params?: unknown[] | Record<string, unknown>
+  }): Promise<unknown>
 }
 
 export interface TypedEip1193Provider {
   request<M extends keyof RpcRequestMap>(
-    request: RpcRequest<M>
-  ): Promise<ReturnType<RpcRequestMap[M]>>;
+    request: RpcRequest<M>,
+  ): Promise<ReturnType<RpcRequestMap[M]>>
 }
 
-export type ExtraParams =
-  | SendTransactionParams
-  | CreateSecretHashParams
-  | TokenRedeemShieldParams
-  | RequestAccountsParams;
+export type ExtraParams = SendTransactionParams | RequestAccountsParams
 
 // Define specific extraParam interfaces
 export type SendTransactionParams = {
   // Define properties specific to sendTransaction
-  value: string;
-};
+  account: KernelAccountWalletWithKey
+}
 
-export type CreateSecretHashParams = {
-  // Define properties specific to createSecretHash
-  value: string;
-};
-
-export type TokenRedeemShieldParams = {
-  // Define properties specific to tokenRedeemShield
-  value: string;
-};
-
-export type RequestAccountsParams = {};
+export type RequestAccountsParams = {}

@@ -14,6 +14,7 @@ import { CompleteAddress } from "@aztec/aztec.js"
 import { useAccountContext, useAssetContext, useConfigContext } from "src/contexts"
 import numeral from "numeral"
 import { useIsMobile } from "src/hooks/useIsMobile"
+import { UnlockWithPasskey } from "./modals/UnlockWithPasskey"
 
 type TotalBalanceValues = {
   totalCryptoUSD: number
@@ -27,7 +28,8 @@ type Account = {
 }
 
 export function Account() {
-  const { kernelAccount, accountExists, accountStorage, recoverSecretKey } = useAccountContext()
+  const { showWebAuthnModal, kernelAccount, accountExists, accountStorage, recoverSecretKey } =
+    useAccountContext()
   const { assets, loadAssets, accountTokenService } = useAssetContext()
 
   const [totalBalanceValue, setTotalBalanceValue] = useState<TotalBalanceValues | null>(null)
@@ -60,12 +62,12 @@ export function Account() {
 
     console.log("address in Account.tsx", address)
     setAccount({
-      name: currentAccount.name,
+      name: showWebAuthnModal ? " " : currentAccount.name,
       address,
     })
 
     // kernelAccount just to reflect account changes
-  }, [accountStorage, kernelAccount])
+  }, [accountStorage, kernelAccount, showWebAuthnModal])
 
   useEffect(() => {
     ;(async () => {

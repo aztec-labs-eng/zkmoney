@@ -1,10 +1,10 @@
-import path from "path";
-import { defineConfig } from "vite";
-import { nodePolyfills } from "vite-plugin-node-polyfills";
-import resolve from "vite-plugin-resolve";
-import wasm from "vite-plugin-wasm";
+import path from "path"
+import { defineConfig } from "vite"
+import { nodePolyfills } from "vite-plugin-node-polyfills"
+import resolve from "vite-plugin-resolve"
+import wasm from "vite-plugin-wasm"
 
-const aztecVersion = "0.65.2";
+const aztecVersion = "0.67.0"
 
 export default defineConfig({
   plugins: [
@@ -19,9 +19,9 @@ export default defineConfig({
   resolve: {
     alias: {
       "fs/promises": "node:fs/promises",
-      fs: "node:fs",
-      path: "node:path",
-      src: path.resolve(__dirname, "src"),
+      "fs": "node:fs",
+      "path": "node:path",
+      "src": path.resolve(__dirname, "src"),
     },
   },
   build: {
@@ -44,4 +44,4 @@ export default defineConfig({
       ignored: ["**/node_modules/**", "**/.git/**"],
     },
   },
-});
+})

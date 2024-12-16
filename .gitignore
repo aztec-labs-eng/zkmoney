@@ -7,3 +7,5 @@ test/test.test.ts
 note.md
 /target/
 **/target/
+dist
+.env
