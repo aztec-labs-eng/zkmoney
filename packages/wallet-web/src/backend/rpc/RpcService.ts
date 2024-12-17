@@ -1,6 +1,6 @@
 import { EventEmitter } from "events" // Import EventEmitter
 import { AccountStorage } from "src/backend"
-import { requestAccounts, sendTransaction } from "./methods"
+import { connect, sendTransaction } from "./methods"
 import { ExtraParams, RequestAccountsParams, RpcRequestMap } from "./types"
 
 export class RpcService extends EventEmitter {
@@ -10,8 +10,57 @@ export class RpcService extends EventEmitter {
   constructor(private accountStorage: AccountStorage) {
     super() // Call the parent class constructor
     console.log("Initializing RpcService...")
+
+    // Load queue from localStorage
+    this.loadQueueFromLocalStorage()
+
     window.addEventListener("message", this.onMessage)
     console.log("event listener onMessage set up")
+  }
+
+  /*
+   * Saves the current queue to localStorage.
+   * Only serializable parts of RpcQueueRequest are stored.
+   */
+  private saveQueueToLocalStorage() {
+    try {
+      const serializableQueue = this.queue.map(({ requestId, id, requesterId, rpcRequest }) => ({
+        requestId,
+        id,
+        requesterId,
+        rpcRequest,
+      }))
+      localStorage.setItem("rpcQueue", JSON.stringify(serializableQueue))
+      console.log("Queue saved to localStorage.")
+    } catch (error) {
+      console.error("Failed to save queue to localStorage:", error)
+    }
+  }
+
+  /**
+   * Loads the queue from localStorage.
+   * Since MessageEventSource cannot be serialized, it needs to be handled appropriately.
+   */
+  private loadQueueFromLocalStorage() {
+    try {
+      const storedQueue = localStorage.getItem("rpcQueue")
+      if (storedQueue) {
+        const parsedQueue: Partial<RpcQueueRequest>[] = JSON.parse(storedQueue)
+        this.queue = parsedQueue.map((item) => ({
+          requestId: item.requestId!,
+          id: item.id!,
+          requesterId: item.requesterId!,
+          rpcRequest: item.rpcRequest!,
+          // Since `source` cannot be restored, it is set to null or handled as needed
+          source: null as unknown as MessageEventSource,
+          promise: promiseWithResolvers<RpcResponse>(),
+        }))
+        console.log("Queue loaded from localStorage.")
+        this.emit("queueUpdated", this.queue)
+      }
+    } catch (error) {
+      console.error("Failed to load queue from localStorage:", error)
+    }
   }
 
   async executeMethod(
@@ -19,14 +68,20 @@ export class RpcService extends EventEmitter {
     requestParam: unknown,
     extraParams: ExtraParams,
   ): Promise<any> {
+    console.log("executeMethod...", method, requestParam, extraParams)
     switch (method) {
-      case "aztec_requestAccounts":
-        return await requestAccounts(this.accountStorage, extraParams)
-      case "aztec_sendTransaction":
-        return await sendTransaction(
-          requestParam as Parameters<RpcRequestMap["aztec_sendTransaction"]>,
+      // case "aztec_requestAccounts":
+      //   return await requestAccounts(this.accountStorage, extraParams)
+      case "aztec_connect":
+        return await connect(
+          requestParam as Parameters<RpcRequestMap["aztec_connect"]>,
           extraParams,
         )
+      // case "aztec_sendTransaction":
+      //   return await sendTransaction(
+      //     requestParam as Parameters<RpcRequestMap["aztec_sendTransaction"]>,
+      //     extraParams,
+      //   )
       default:
         throw new Error(`Unsupported method: ${method}`)
     }
@@ -104,6 +159,10 @@ export class RpcService extends EventEmitter {
     this.queue.push(item)
     console.log("queue.length:", this.queue.length)
     this.emit("queueUpdated", this.queue) // Emit event after adding to queue
+
+    // Save updated queue to localStorage
+    this.saveQueueToLocalStorage()
+
     return item.promise.promise
   }
 
@@ -114,6 +173,9 @@ export class RpcService extends EventEmitter {
   public removeFromQueue(id: string) {
     this.queue = this.queue.filter((x) => x.id !== id)
     this.emit("queueUpdated", this.queue) // Emit event after removing from queue
+
+    // Save updated queue to localStorage
+    this.saveQueueToLocalStorage()
   }
 
   // public async postMessage(

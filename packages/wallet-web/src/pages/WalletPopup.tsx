@@ -9,7 +9,12 @@ type ActiveComponent = "ConnectWallet" | "ConfirmTx" | "Login" | null
 
 export function WalletPopup() {
   const [rpcService, setRpcService] = useState<RpcService | null>(null)
-  const [activeComponent, setActiveComponent] = useState<ActiveComponent>(null)
+  const [activeComponent, setActiveComponent] = useState<ActiveComponent>(() => {
+    // Load from local storage on initial mount
+    const stored = localStorage.getItem("activeComponent")
+    console.log("stored activeComponent: ", stored)
+    return stored ? (JSON.parse(stored) as ActiveComponent) : null
+  })
   const [currentRequest, setCurrentRequest] = useState<RpcQueueRequest | null>(null)
   const { accountStorage, kernelAccount, handleSendSecretKey, handleFetchSecretKey } =
     popupAccountManager()
@@ -47,7 +52,7 @@ export function WalletPopup() {
         }
 
         switch (latestRequest.rpcRequest.method) {
-          case "aztec_requestAccounts":
+          case "aztec_connect":
             setActiveComponent("ConnectWallet")
             break
           case "aztec_sendTransaction":
@@ -106,6 +111,9 @@ export function WalletPopup() {
         data: result,
       })
 
+      // wait 30 secs
+      await new Promise((resolve) => setTimeout(resolve, 30000))
+
       rpcService.postMessage(
         { requestId: currentRequest.requestId, data: result },
         currentRequest.requesterId, // This is the origin
@@ -163,17 +171,17 @@ export function WalletPopup() {
   }
 
   return (
-    <div className="min-h-[540px] relative bg-white dark:bg-gray-800 shadow-xl p-8">
-      <div className="flex flex-col items-center space-y-6">
-        <div className="flex items-center space-x-2">
-          <img src={obsidionLogoDark3} alt="Obsidion Logo" className="md:hidden w-12 h-12" />
-          <h1 className="text-4xl font-normal text-gray-800 dark:text-white">Obsidion Wallet</h1>
+    <div className="min-h-[540px] relative bg-white dark:bg-gray-800 shadow-xl py-4">
+      <div className="flex-1 flex flex-col items-center">
+        <div className="flex items-center space-x-3 mb-4">
+          <img src={obsidionLogoDark3} alt="Obsidion Logo" className="w-8 h-8" />
+          <h1 className="text-3xl font-normal text-gray-800 dark:text-white">Obsidion Wallet</h1>
         </div>
         {activeComponent && currentRequest && (
           <>
             {activeComponent == "ConnectWallet" ? (
               <ConnectWallet
-                currentRequest={currentRequest}
+                params={currentRequest.rpcRequest.params}
                 accountStorage={accountStorage}
                 onConfirm={handleConfirm}
                 onReject={handleReject}

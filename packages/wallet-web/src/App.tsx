@@ -23,14 +23,7 @@ const App = () => {
                   </>
                 }
               />
-              <Route
-                path="/sign"
-                element={
-                  <>
-                    <WalletPopup />
-                  </>
-                }
-              />
+              <Route path="/sign" element={<WalletPopup />} />
               <Route path="*" element={<div>404 Not Found</div>} />
             </Routes>
           </BrowserRouter>

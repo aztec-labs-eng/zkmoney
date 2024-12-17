@@ -22,16 +22,17 @@
     "src"
   ],
   "devDependencies": {
+    "@types/react": "^18.2.25",
     "prettier": "^3.2.5",
-    "typescript": "^5.5.2",
     "react": "^18.2.0",
-    "@types/react": "^18.2.25"
+    "typescript": "^5.5.2"
   },
   "dependencies": {
     "@aztec/aztec.js": "0.67.0",
     "@aztec/circuit-types": "0.67.0",
     "@aztec/circuits.js": "0.67.0",
     "@aztec/foundation": "0.67.0",
+    "react-toastify": "^10.0.4",
     "svelte": "^5.0.0-next.144",
     "svelte-persisted-store": "^0.11.0",
     "ts-essentials": "^9.4.2",
@@ -39,8 +40,8 @@
     "ufo": "^1.5.4"
   },
   "peerDependencies": {
-    "react": "^18.2.0",
-    "@types/react": "^18.2.25"
+    "@types/react": "^18.2.25",
+    "react": "^18.2.0"
   },
   "scripts": {
     "dev": "pnpm _chore && tsc -w",

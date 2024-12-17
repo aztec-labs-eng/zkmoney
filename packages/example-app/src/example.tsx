@@ -1,23 +1,46 @@
 import { useEffect, useState } from "react"
 import { Button, Stack, Text, TextInput } from "@mantine/core"
 import { AztecAddress, createPXEClient } from "@aztec/aztec.js"
-import { ObsidionWalletSDK } from "@obsidion/wallet-sdk"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
-import { useAccount } from "./react"
+// import { useAccount } from "./react"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { fallbackOpenPopup } from "./fallback"
 
-const OBSIDON_WALLET_URL = "http://localhost:5173"
+// from wallet-sdk
+import { AztecWalletConnector } from "./sdk/popup"
+import { Dapp } from "./sdk/types"
+import { BrowserPopupWallet } from "./sdk/exports/popupAccount"
+
+const OBSIDON_WALLET_POPUP_URL = "http://localhost:5173/sign"
 const PXE_URL = "http://localhost:8080"
 const pxe = createPXEClient(PXE_URL)
 
-const sdk = new ObsidionWalletSDK(pxe, {
-  fallbackOpenPopup: fallbackOpenPopup,
-  walletUrl: OBSIDON_WALLET_URL,
-})
+const wallet = {
+  name: "obsidion_wallet_local",
+  url: OBSIDON_WALLET_POPUP_URL,
+}
+
+const app: Dapp = {
+  name: "Example App",
+  url: "http://localhost:3000",
+}
+
+const sdk = new AztecWalletConnector(wallet)
+
+const permissions = {
+  chains: [1],
+  methods: [
+    "aztec_connect",
+    "aztec_execute",
+    "aztec_simulate",
+    "aztec_addNote",
+    "aztec_addContact",
+  ],
+  events: [],
+}
 
 export function Example() {
-  const account = useAccount(sdk)
+  // const account = useAccount(sdk)
+  const [account, setAccount] = useState<BrowserPopupWallet | undefined>(undefined)
 
   const [tokenContract, setTokenContract] = useState<TokenContract | null>(null)
   const [tokenAddress, setTokenAddress] = useState<string | null>(null)
@@ -41,17 +64,19 @@ export function Example() {
     console.log("Clicked!")
     console.log("sdk: ", sdk)
 
-    const account = await sdk.connect()
+    const account = await sdk.connect(permissions, app)
 
     console.log("account: ", account)
 
     if (!account) return
     // setAccount(account);
+    setAccount(account[0])
     setLoading(false)
   }
 
   const handleDisconnect = async () => {
     await sdk.disconnect()
+    setAccount(undefined)
     setTokenContract(null)
     setTokenAddress(null)
   }
