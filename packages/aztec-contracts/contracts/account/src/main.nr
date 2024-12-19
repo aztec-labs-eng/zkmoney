@@ -206,7 +206,7 @@ contract KernelAccount {
 
         destroy_note_unsafe(&mut context, authenticator_note, note_hash_for_read_request);
         let mut new_authenticator_note = AuthenticatorNote::empty();
-        create_note(&mut context, storage_slot, &mut authenticator_note).emit(
+        create_note(&mut context, storage_slot, &mut new_authenticator_note).emit(
             encode_and_encrypt_note(&mut context, this, this),
         );
 

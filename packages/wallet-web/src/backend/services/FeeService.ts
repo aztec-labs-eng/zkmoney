@@ -40,13 +40,21 @@ export class FeeService {
 
   // Static factory method to initialize and return FeeService
   static async create(pxe: PXE) {
-    // Deploy obsidion account here
     const obsidionAccount = await FeeService.deployObsidionAccount(pxe)
-
-    // Get fee juice address
     const feeJuiceAddress = await FeeService.getFeeJuiceAddress(pxe)
     const portalAddress = await FeeService.getFeeJuicePortalAddress(pxe)
-    // Create and return a FeeService instance
+
+    //convert to strings
+    const feeJuiceAddressStr = feeJuiceAddress.toString()
+    const portalAddressStr = portalAddress.toString()
+    const obsidionAccountStr = obsidionAccount.toString()
+    const obsidianAddressStr = obsidionAccount.getAddress().toString()
+
+    //store in local storage
+    localStorage.setItem("feeJuiceAddress", feeJuiceAddressStr)
+    localStorage.setItem("portalAddress", portalAddressStr)
+    localStorage.setItem("obsidionAccount", obsidionAccountStr)
+    localStorage.setItem("obsidianAddress", obsidianAddressStr)
     return new FeeService(feeJuiceAddress, obsidionAccount, pxe, portalAddress)
   }
 
@@ -199,7 +207,7 @@ export class FeeService {
       (token: Token) =>
         token.symbol.toUpperCase() === "USDC" || token.name.toUpperCase().includes("USD COIN"),
     )
-
+    console.log("usdcToken: ", usdcToken)
     if (!usdcToken) {
       console.error("❌ USDC token not found in deployed tokens")
       throw new Error("USDC token not found in deployed tokens")
@@ -210,12 +218,19 @@ export class FeeService {
     console.log("📝 Deploying FPC contract...")
     const deployTx = await FPCContract.deploy(
       this.obsidionAccount,
-      this.obsidionAccount.getAddress(),
       AztecAddress.fromString(usdcToken.address),
+      this.obsidionAccount.getAddress(),
     ).send()
 
     this.fpcContract = await deployTx.deployed()
     console.log("✅ FPC Contract successfully deployed!")
+
+    //store in local storage
+    const fpcContractStr = this.fpcContract.address.toString()
+    localStorage.setItem("fpcContract", fpcContractStr)
+
+    //need to mint a bunch of tokens to the obsidion account
+    //TODO
 
     return {
       fpcContract: this.fpcContract,

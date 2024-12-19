@@ -291,6 +291,7 @@ describe("FeePay", () => {
     expect(bobFeeJuiceBalance).toBe(BigInt(MONEYMONEY))
   })
 
+  //---------------------------------------------FPC LOGIC--------------------------------------------
   it("can use the FPC", async () => {
     //make new account called charlie
     const { wallet: charlieWallet, secretKey: charlieSecretKey } = await createAccount(pxe)

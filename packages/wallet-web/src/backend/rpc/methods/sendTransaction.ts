@@ -1,4 +1,4 @@
-import { PublicFeePaymentMethod } from "@aztec/aztec.js"
+import { PrivateFeePaymentMethod, PublicFeePaymentMethod } from "@aztec/aztec.js"
 import { PXE } from "@aztec/circuit-types"
 import { Fr, GasFees, GasSettings } from "@aztec/circuits.js"
 import { AztecAddress } from "@aztec/circuits.js"
@@ -72,15 +72,39 @@ export async function sendTransaction(
   }
 
   //add the fee sponsoring here.
+  //do i have to set the sequencer thing here?
+
+  //get the values from local storage
+  console.log("getting values from local storage...")
+  const feeJuiceAddress = localStorage.getItem("feeJuiceAddress")
+  const portalAddress = localStorage.getItem("portalAddress")
+  const fpcContract = localStorage.getItem("fpcContract")
+
+  //the user needs an asset to pay the fee in, this will be USDC, cannot be anything atm, there is no notion of an exchange rate.
+  //hmm, i guess this is not where the transaction are sent.
+
+  const gasSettings = GasSettings.default({
+    maxFeesPerGas: await account.getCurrentBaseFees(),
+  })
+
+  if (!feeJuiceAddress || !fpcContract || !portalAddress) {
+    throw new Error("Fee juice address, FPC contract, or portal address not found in local storage")
+  }
+
+  console.log("creating payment method...")
+  const paymentMethod = new PrivateFeePaymentMethod(
+    AztecAddress.fromString(feeJuiceAddress),
+    AztecAddress.fromString(fpcContract),
+    account,
+    AztecAddress.fromString(portalAddress),
+  )
 
   // sign the tx
   const txRequest = await account.createTxExecutionRequest({
     calls: calls,
     fee: {
-      paymentMethod: new NoFeePaymentMethod(),
-      gasSettings: GasSettings.default({
-        maxFeesPerGas: await account.getCurrentBaseFees(),
-      }),
+      paymentMethod,
+      gasSettings,
     },
   })
 

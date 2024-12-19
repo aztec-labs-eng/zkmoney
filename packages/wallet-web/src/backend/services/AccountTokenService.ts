@@ -6,6 +6,7 @@ import { AccountState, AccountStorage } from "./AccountStorage"
 import { Token, TokenService } from "./TokenService"
 import { TokenContract } from "@aztec/noir-contracts.js"
 import { FeeService } from "./FeeService"
+import { useConfigContext } from "src/contexts/useConfigContext"
 
 const BALANCE_STORAGE_KEY = "obsidion_balances_"
 
@@ -227,6 +228,7 @@ export class AccountTokenService {
     }
 
     // After tokens are deployed and fauceted, set up fee juice and FPC
+    //if this has already been done, can skip, ie stuff in local storage
     try {
       // Bridge fee juice
       await this.feeService.bridgeFeeJuice()
