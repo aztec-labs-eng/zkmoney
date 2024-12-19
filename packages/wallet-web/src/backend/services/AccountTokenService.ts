@@ -91,8 +91,7 @@ export class AccountTokenService {
   }
 
   async initializeFeeService() {
-    this.feeService = await FeeService.create(this.pxe)
-    this.feeService.tokenService = this.tokenService // Required for FPC deployment
+    this.feeService = await FeeService.create(this.pxe, this.tokenService)
   }
 
   async addToken(address: string, name: string, symbol: string, decimals: number) {

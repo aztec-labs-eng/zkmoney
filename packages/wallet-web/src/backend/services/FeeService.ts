@@ -7,13 +7,14 @@ import {
   Fr,
   PXE,
 } from "@aztec/aztec.js"
-import { FeeJuiceContract, FPCContract } from "@aztec/noir-contracts.js"
+import { FeeJuiceContract, FPCContract, TokenContract } from "@aztec/noir-contracts.js"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 import { AccountManager, deriveMasterIncomingViewingSecretKey } from "@aztec/aztec.js"
 import { createL1Clients } from "@aztec/ethereum"
 import { Account, WalletClient, PublicClient, Chain, HttpTransport } from "viem"
 import { Token, TokenService } from "./TokenService"
 import { L1FeeJuicePortalManager } from "@aztec/aztec.js" // Ensure correct import for L1FeeJuicePortalManager
+import { getTestAccounts } from "src/utils/testAccounts"
 
 const MONEYMONEY = 10000000000000000000000000000000n
 const MNEMONIC = "test test test test test test test test test test test junk"
@@ -32,17 +33,25 @@ export class FeeService {
     private obsidionAccount: AccountWalletWithSecretKey,
     pxe: PXE,
     portalAddress: EthAddress,
+    tokenService: TokenService,
   ) {
     this.logger = createLogger(`FPC`)
     this.pxe = pxe
     this.portalAddress = portalAddress
+    this.tokenService = tokenService
   }
 
   // Static factory method to initialize and return FeeService
-  static async create(pxe: PXE) {
+  static async create(pxe: PXE, tokenService: TokenService) {
     const obsidionAccount = await FeeService.deployObsidionAccount(pxe)
     const feeJuiceAddress = await FeeService.getFeeJuiceAddress(pxe)
     const portalAddress = await FeeService.getFeeJuicePortalAddress(pxe)
+
+    if (!tokenService) {
+      throw new Error("Token service not set on FeeService!")
+    }
+
+    tokenService.setObsidionWallet(obsidionAccount)
 
     //convert to strings
     const feeJuiceAddressStr = feeJuiceAddress.toString()
@@ -53,9 +62,9 @@ export class FeeService {
     //store in local storage
     localStorage.setItem("feeJuiceAddress", feeJuiceAddressStr)
     localStorage.setItem("portalAddress", portalAddressStr)
-    localStorage.setItem("obsidionAccount", obsidionAccountStr)
+    localStorage.setItem("obsidionAccount", obsidionAccount.toString())
     localStorage.setItem("obsidianAddress", obsidianAddressStr)
-    return new FeeService(feeJuiceAddress, obsidionAccount, pxe, portalAddress)
+    return new FeeService(feeJuiceAddress, obsidionAccount, pxe, portalAddress, tokenService)
   }
 
   private static async getFeeJuiceAddress(pxe: PXE) {
@@ -231,6 +240,27 @@ export class FeeService {
 
     //need to mint a bunch of tokens to the obsidion account
     //TODO
+    const testAccounts = await getTestAccounts(this.pxe)
+    const testAccount = testAccounts[0]
+
+    const usdcContract = await TokenContract.at(
+      AztecAddress.fromString(usdcToken.address),
+      testAccount,
+    )
+
+    await usdcContract.methods
+      .mint_to_private(
+        testAccount.getAddress(),
+        this.obsidionAccount.getAddress(),
+        100000000000000000000000000000000,
+      )
+      .send()
+      .wait()
+
+    await usdcContract.methods
+      .mint_to_public(testAccount.getAddress(), 100000000000000000000000000000000)
+      .send()
+      .wait()
 
     return {
       fpcContract: this.fpcContract,
