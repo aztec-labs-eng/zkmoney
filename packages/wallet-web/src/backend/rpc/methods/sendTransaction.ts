@@ -71,6 +71,8 @@ export async function sendTransaction(
     await account.createAuthWit(authWitRequest)
   }
 
+  //add the fee sponsoring here.
+
   // sign the tx
   const txRequest = await account.createTxExecutionRequest({
     calls: calls,

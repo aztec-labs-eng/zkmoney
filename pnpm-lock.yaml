@@ -259,6 +259,9 @@ importers:
       '@aztec/entrypoints':
         specifier: 0.67.0
         version: 0.67.0(typescript@5.0.4)(zod@3.24.1)
+      '@aztec/ethereum':
+        specifier: 0.67.0
+        version: 0.67.0(typescript@5.0.4)
       '@aztec/foundation':
         specifier: 0.67.0
         version: 0.67.0

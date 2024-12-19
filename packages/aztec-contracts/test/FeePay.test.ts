@@ -45,14 +45,21 @@ import {
   deployToken,
   mintTokensToPrivate,
 } from "./helper.js"
-import { computePartialAddress, EthAddress, GasSettings } from "@aztec/circuits.js"
+import {
+  computePartialAddress,
+  EthAddress,
+  FunctionSelector,
+  GasSettings,
+} from "@aztec/circuits.js"
 import {
   FeeJuicePortalTestingHarnessFactory,
   GasBridgingTestHarness,
 } from "./aztec/gas_portal_test_harness.js"
+import { bob } from "viem/chains"
+import { FunctionType } from "@aztec/foundation/abi"
 //test for the fee paying contract, will be similar to the tests in the main repo.
 const LITTLEMONEY = 1000
-const MONEY = 1000000000000000000
+const MONEY = 1000000000000000000000000000
 const MONEYMONEY = 10000000000000000000000
 
 //how the test should work
@@ -73,6 +80,7 @@ const MONEYMONEY = 10000000000000000000000
 
 describe("FeePay", () => {
   let pxe: PXE
+  let aztecNode: AztecNode
   let aliceWallet: AccountWallet
   let bobWallet: AccountWallet
   let aliceAddress: AztecAddress
@@ -97,7 +105,11 @@ describe("FeePay", () => {
   const logger = createLogger("feepay_test")
 
   beforeAll(async () => {
-    pxe = await setupSandbox()
+    ;({ pxe, aztecNode } = await setupSandbox())
+
+    await aztecNode.setConfig({
+      feeRecipient: aliceAddress,
+    })
 
     //l1 contract addresses
     const l1ContractAddresses = (await pxe.getNodeInfo()).l1ContractAddresses
@@ -115,7 +127,7 @@ describe("FeePay", () => {
     bobAddress = bobWallet.getAddress()
 
     // Initialize with alice's secret key for L1 operations
-    await t.initialize(pxe, undefined, "http://localhost:8545", 31337)
+    await t.initialize(pxe, aztecNode, "http://localhost:8545", 31337, aliceWallet)
 
     // Get FeeJuice contract info
     const {
@@ -146,7 +158,6 @@ describe("FeePay", () => {
     console.log("deployed fee pay contract x")
 
     //mint bob a bunch of the tokens to pay the fee with.
-    // await t.initializeSequencer(pxe)
 
     //make instance for alice
     aliceBananaInstance = await TokenContract.at(bananaCoin.address, aliceWallet)
@@ -158,14 +169,18 @@ describe("FeePay", () => {
     bobFeeTokenInstance = await TokenContract.at(feeToken.address, bobWallet)
     bobFeePayContractInstance = await FPCContract.at(feePayContract.address, bobWallet)
 
-    //mint tokens to bob, alice mints and sends.
+    //mint tokens to bob, alice mints and sends. and mint in public
     //banana
     await aliceBananaInstance.methods.mint_to_private(aliceAddress, bobAddress, MONEY).send().wait()
+    await aliceBananaInstance.methods.mint_to_public(aliceAddress, MONEY).send().wait()
+    await aliceBananaInstance.methods.mint_to_public(bobAddress, MONEY).send().wait()
     //fee token
     await aliceFeeTokenInstance.methods
       .mint_to_private(aliceAddress, bobAddress, MONEY)
       .send()
       .wait()
+    await aliceFeeTokenInstance.methods.mint_to_public(aliceAddress, MONEY).send().wait()
+    await aliceFeeTokenInstance.methods.mint_to_public(bobAddress, MONEY).send().wait()
 
     // await t.setup()
   }, 100000)
@@ -203,7 +218,7 @@ describe("FeePay", () => {
 
     // console.log("initializing")
     // await aliceFeeJuiceContractInstance.methods
-    //   .initialize(feeJuicePortalAddress, 10000000000000)
+    //   .initialize(feeJuicePortalAddress, 100000000000000000000)
     //   .send()
     //   .wait()
     // console.log("initialized")
@@ -250,73 +265,112 @@ describe("FeePay", () => {
     }
   })
 
+  it("send juice to bob", async () => {
+    //same stuff as alice
+
+    const { claimAmount, claimSecret, messageLeafIndex } = await t.bridgeFeeJuiceOnL1(
+      BigInt(MONEYMONEY),
+      bobAddress,
+      true,
+      true,
+      5000,
+    )
+
+    await aliceFeeJuiceContractInstance.methods.check_balance(0n).send().wait()
+    await aliceFeeJuiceContractInstance.methods.check_balance(0n).send().wait()
+
+    await bobFeeJuiceContractInstance.methods
+      .claim(bobAddress, claimAmount, claimSecret, messageLeafIndex)
+      .send()
+      .wait()
+
+    const bobFeeJuiceBalance = await bobFeeJuiceContractInstance.methods
+      .balance_of_public(bobAddress)
+      .simulate()
+    console.log("Final balance:", bobFeeJuiceBalance.toString())
+    expect(bobFeeJuiceBalance).toBe(BigInt(MONEYMONEY))
+  })
+
   it("can use the FPC", async () => {
-    // gasSettings = GasSettings.from({
-    //   ...gasSettings,
-    //   maxFeesPerGas: await aliceWallet.getCurrentBaseFees(),
-    // })
-
-    //figure out the sequencer stuff
-
-    //check everyones balances
-    const bobBananaBalance = await bobBananaInstance.methods
-      .balance_of_private(bobAddress)
-      .simulate()
-    const aliceBananaBalance = await aliceBananaInstance.methods
-      .balance_of_private(aliceAddress)
-      .simulate()
-    const bobFeeTokenBalance = await bobFeeTokenInstance.methods
-      .balance_of_private(bobAddress)
-      .simulate()
-    const aliceFeeTokenBalance = await aliceFeeTokenInstance.methods
-      .balance_of_private(aliceAddress)
-      .simulate()
-
-    // expect(bobBananaBalance).toBe(BigInt(MONEY + LITTLEMONEY))
-    // expect(aliceBananaBalance).toBe(BigInt(MONEY - LITTLEMONEY))
-    // expect(bobFeeTokenBalance).toBe(BigInt(MONEY))
-    // expect(aliceFeeTokenBalance).toBe(BigInt(MONEY))
-
     //make new account called charlie
     const { wallet: charlieWallet, secretKey: charlieSecretKey } = await createAccount(pxe)
     const charlieAddress = charlieWallet.getAddress()
     const charlieBananaInstance = await TokenContract.at(bananaCoin.address, charlieWallet)
 
+    const payer = await aztecNode.setConfig({ feeRecipient: aliceAddress })
+
     //authwit stuff?
-    const action = feeToken
-      .withWallet(bobWallet)
-      .methods.transfer_to_public(bobAddress, aliceAddress, 100, 0)
-    const authwit = await bobWallet.createAuthWit({ caller: feePayContract.address, action })
-    await bobWallet.addAuthWitness(authwit)
+    // const action = feeToken
+    //   .withWallet(bobWallet)
+    //   .methods.transfer_to_public(bobAddress, aliceAddress, 100, 0)
+    // const authwit = await bobWallet.createAuthWit({ caller: feePayContract.address, action })
+    // await bobWallet.addAuthWitness(authwit)
+    // this.gasSettings = GasSettings.default({ maxFeesPerGas: (await this.aztecNode.getCurrentBaseFees()) });
 
-    console.log("authwit", authwit)
+    const gasSettings = GasSettings.default({
+      maxFeesPerGas: await aliceWallet.getCurrentBaseFees(),
+    })
 
-    const paymentMethod = new PrivateFeePaymentMethod(
+    let paymentMethod = new PrivateFeePaymentMethod(
       feeToken.address,
       feePayContract.address,
-      aliceWallet,
+      bobWallet,
       aliceAddress,
     )
-    // const paymentMethod = new PrivateFeePaymentMethod(
-    //   feeToken.address,
-    //   feePayContract.address,
-    //   bobWallet,
-    //   aliceAddress,
-    // )
+    console.log("payment method passed")
 
-    //send options
-    // const options: SendMethodOptions = {
-    //   fee: { gasSettings, paymentMethod },
-    // }
+    // const authwit = await paymentMethod.getFunctionCalls(gasSettings)
+
+    //dummy transaction
+    // await aliceFeeJuiceContractInstance.methods.check_balance(0n).send().wait()
+
     const options: SendMethodOptions = {
-      fee: { paymentMethod },
+      fee: { gasSettings, paymentMethod },
     }
 
-    //check the balance of bob
+    console.log("option passed")
 
-    //bob pays charlie
-    await bobFeeTokenInstance.methods.transfer(charlieAddress, 1000).send(options).wait()
-    // await bobBananaInstance.methods.transfer(charlieAddress, LITTLEMONEY).send().wait()
+    // const interaction = await bobFeeTokenInstance.methods
+    //   .transfer(charlieAddress, 1000)
+    //   .prove(options)
+    // expect(interaction.data.feePayer).toBe(feePayContract.address)
+
+    await bobWallet.createAuthWit({
+      caller: feePayContract.address,
+      action: {
+        name: "setup_refund",
+        args: [
+          aliceAddress.toField(),
+          bobWallet.getAddress().toField(),
+          gasSettings.getFeeLimit(),
+          Fr.random(),
+        ],
+        selector: FunctionSelector.fromSignature("setup_refund((Field),(Field),Field,Field)"),
+        type: FunctionType.PRIVATE,
+        isStatic: false,
+        to: bobBananaInstance.address,
+        returnTypes: [],
+      },
+    })
+
+    console.log("authwit passed")
+
+    //check bob balance
+    const bobBananaBalance = await bobBananaInstance.methods
+      .balance_of_private(bobAddress)
+      .simulate()
+    console.log("bob banana balance", bobBananaBalance)
+
+    const interaction2 = await bobBananaInstance.methods
+      .transfer(charlieAddress, 1000)
+      .prove(options)
+    expect(interaction2.data.feePayer).toBe(feePayContract.address)
+
+    console.log("interaction passed")
+
+    const tx = await interaction2.send().wait()
+
+    console.log("tx", tx)
 
     //check the balance of charlie
     const charlieBananaBalance = await charlieBananaInstance.methods

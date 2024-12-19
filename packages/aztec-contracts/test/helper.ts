@@ -13,6 +13,7 @@ import {
   AztecNode,
   L1FeeJuicePortalManager,
   AccountWallet,
+  createAztecNodeClient,
 } from "@aztec/aztec.js"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 import { AccountManager, AccountWalletWithSecretKey } from "@aztec/aztec.js"
@@ -58,8 +59,9 @@ export const compBigIntArrayAndBuffer = (bgArray: bigint[], buffer: Buffer) => {
 export const setupSandbox = async () => {
   const { PXE_URL = "http://localhost:8080" } = process.env
   const pxe = createPXEClient(PXE_URL)
+  const aztecNode = await createAztecNodeClient(PXE_URL)
   await waitForPXE(pxe)
-  return pxe
+  return { pxe, aztecNode }
 }
 
 export const createAccount = async (pxe: PXE) => {
@@ -159,16 +161,13 @@ export class FeesTest {
 
   async initialize(
     pxe: PXE,
-    _aztecNode: AztecNode | undefined,
+    _aztecNode: AztecNode,
     l1RpcUrl: string,
     _chainId: number,
+    aliceWallet: AccountWallet,
   ) {
     this.pxe = pxe
-
-    // Create alice's wallet first
-    const { wallet, secretKey } = await createAccount(this.pxe)
-    this.aliceWallet = wallet
-
+    this.aliceWallet = aliceWallet
     // Create L1 clients
     const { publicClient, walletClient } = createL1Clients(l1RpcUrl, MNEMONIC)
     this.publicClient = publicClient
