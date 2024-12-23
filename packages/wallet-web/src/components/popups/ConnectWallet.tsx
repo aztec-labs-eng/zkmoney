@@ -5,6 +5,9 @@ import { shortenAddress } from "src/utils"
 import { Globe, ChevronDown, Loader2 } from "lucide-react"
 import { ToggleLeft, ToggleRight } from "lucide-react"
 
+// TODO: show permissions from the rpc request param.
+// meaning converting DappPermissions to the permissions object.
+
 type ConnectWalletProps = {
   params: unknown[]
   accountStorage: AccountStorage
@@ -17,7 +20,6 @@ const defaultPermissions = {
     testnet: true,
   },
   methods: {
-    aztec_connect: true,
     aztec_execute: true,
     aztec_simulate: true,
     aztec_addNote: false,

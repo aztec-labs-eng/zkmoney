@@ -81,12 +81,6 @@ export function WalletPopup() {
     }
   }, [rpcService])
 
-  const handleLogin = async (secretKey: string) => {
-    console.log("handleLogin...")
-    await handleSendSecretKey(secretKey)
-    setActiveComponent("ConnectWallet")
-  }
-
   // 1 have generic param for extraParams handleConfirm, e.g. ReuqestAccountParam, SendTxParam, etc...
   // 2 create executeMethod param that takes a. accStorage, request, extraParams
 
@@ -170,8 +164,14 @@ export function WalletPopup() {
     rpcService.removeFromQueue(currentRequest.id)
   }
 
+  const handleLogin = async (secretKey: string) => {
+    console.log("handleLogin...")
+    await handleSendSecretKey(secretKey)
+    setActiveComponent("ConnectWallet")
+  }
+
   return (
-    <div className="min-h-[540px] relative bg-white dark:bg-gray-800 shadow-xl py-4">
+    <div className="min-h-[540px] relative bg-white dark:bg-gray-800 py-4">
       <div className="flex-1 flex flex-col items-center">
         <div className="flex items-center space-x-3 mb-4">
           <img src={obsidionLogoDark3} alt="Obsidion Logo" className="w-8 h-8" />

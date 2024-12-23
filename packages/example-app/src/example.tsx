@@ -8,7 +8,7 @@ import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 // from wallet-sdk
 import { AztecWalletConnector } from "./sdk/popup"
 import { Dapp } from "./sdk/types"
-import { BrowserPopupWallet } from "./sdk/exports/popupAccount"
+import { BrowserPopupWallet } from "./sdk/popupWallet"
 
 const OBSIDON_WALLET_POPUP_URL = "http://localhost:5173/sign"
 const PXE_URL = "http://localhost:8080"
@@ -30,6 +30,7 @@ const permissions = {
   chains: [1],
   methods: [
     "aztec_connect",
+    "aztec_sendTransaction",
     "aztec_execute",
     "aztec_simulate",
     "aztec_addNote",

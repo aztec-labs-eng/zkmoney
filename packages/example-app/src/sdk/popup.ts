@@ -1,68 +1,68 @@
 import { persisted, writable } from "svelte-persisted-store"
 import { get } from "svelte/store"
-import { Communicator } from "./Communicator.js"
-import { BrowserPopupWallet } from "./exports/popupAccount.js"
+import { Communicator } from "./communicator.js"
+import { BrowserPopupWallet } from "./popupWallet.js"
 import { joinURL } from "ufo"
-import type {
-  ConnectResponse,
-  Dapp,
-  DappPermissions,
-  RpcRequest,
-  RpcRequestMap,
-  TypedEip1193Provider,
-} from "./types.js"
-import { PXE } from "@aztec/circuit-types"
-import { fallbackOpenPopup } from "./fallback.js"
+import type { ConnectResponse, Dapp, DappPermissions } from "./types.js"
+import { fallbackOpenPopup } from "./utils/fallback.js"
+import { AztecProviderRPC } from "./walletmesh/aztec-rpc"
+import { JSONRPCRequest } from "./walletmesh/aztec"
+import { AztecWalletRPCMethodMap } from "./walletmesh/aztec-rpc/types.js"
 
-const supportedWallets: Dapp[] = [
+const supportedWallets: BrowserWalletInfo[] = [
   {
     name: "obsidion_wallet_local",
     url: "http://localhost:5173/sign",
+    icon: "https://wallet.obsidion.xyz/favicon.ico",
   },
   {
     name: "obsidion_wallet",
     url: "https://wallet.obsidion.xyz/sign",
+    icon: "https://wallet.obsidion.xyz/favicon.ico",
   },
 ]
 
-type BrowserWallet = Dapp
+type BrowserWalletInfo = {
+  name: string
+  url: string
+  icon?: string
+}
 
 type WalletSessionBase = ConnectResponse
 
 type WalletSession = WalletSessionBase & {
   selectedAccountIndex: number | undefined
-  browserWallet: BrowserWallet | undefined
-  // communicator: Communicator | undefined
-  pendingRequestsCount: number
+  browserWalletInfo: BrowserWalletInfo | undefined
 }
 
-export class AztecWalletConnector implements TypedEip1193Provider {
-  readonly #pxe: PXE
-
+export class AztecWalletConnector {
   // this should be replaced by session.
   readonly #walletSession = persisted<WalletSession | null>("wallet_session", null)
   #communicator: Communicator | undefined
+  #provider: AztecProviderRPC | undefined
 
-  constructor(wallet?: BrowserWallet) {
-    // fake instance
-    this.#pxe = {} as PXE
-
+  constructor(walletInfo?: BrowserWalletInfo) {
     this.#walletSession.subscribe(async (session) => {
       if (typeof window === "undefined") return
-      if (session && session.browserWallet) {
-        console.log("session in constructor: ", session)
-        this.setCommunicator(session.browserWallet)
-      } else if (wallet) {
-        this.setCommunicator(wallet)
-        this.setWallet(wallet)
+
+      const walletInfoToUse = session?.browserWalletInfo || walletInfo
+
+      if (walletInfoToUse) {
+        console.log("Initializing with walletInfoToUse:", walletInfoToUse)
+        this.initProvider(walletInfoToUse)
+
+        if (!session?.browserWalletInfo && walletInfo) {
+          this.recoverSession(walletInfo)
+        }
       } else {
         console.error("No wallet or session found")
       }
     })
   }
 
-  setCommunicator(wallet: BrowserWallet) {
-    const url = wallet.url ?? supportedWallets.find((w) => w.name === wallet.name)?.url ?? ""
+  initProvider(walletInfo: BrowserWalletInfo) {
+    const url =
+      walletInfo.url ?? supportedWallets.find((w) => w.name === walletInfo.name)?.url ?? ""
     console.log("url in setCommunicator: ", url)
     if (!url) throw new Error("Wallet URL is required")
 
@@ -70,23 +70,28 @@ export class AztecWalletConnector implements TypedEip1193Provider {
       url: joinURL(url),
       fallbackOpenPopup,
     })
+
+    const sendRequest = this.createPopupSendRequest(this.#communicator)
+    this.#provider = new AztecProviderRPC(sendRequest)
+
+    this.#communicator.forwardJSONRPCResponsesTo(this.#provider)
   }
 
-  setWallet(wallet: BrowserWallet) {
-    console.log("setWallet...")
+  recoverSession(walletInfo: BrowserWalletInfo) {
+    console.log("recoverSession...")
+
     // Retrieve the current session
     let currentSession = get(this.#walletSession)
 
     if (currentSession) {
       // If a session exists, update it
-      currentSession.browserWallet = wallet
+      currentSession.browserWalletInfo = walletInfo
       this.#walletSession.set(currentSession)
     } else {
       // If no session exists, create a new one
       const newSession: WalletSession = {
         selectedAccountIndex: undefined,
-        browserWallet: wallet,
-        pendingRequestsCount: 0,
+        browserWalletInfo: walletInfo,
         sessionId: "",
         approvedPermissions: {
           methods: [],
@@ -97,11 +102,63 @@ export class AztecWalletConnector implements TypedEip1193Provider {
       this.#walletSession.set(newSession)
     }
 
-    console.log("wallet in setWallet: ", wallet)
-    console.log("communicator in setWallet: ", this.#communicator)
-    console.log("this.#walletSession in setWallet: ", this.#walletSession)
+    console.log("walletInfo in initSession: ", walletInfo)
+    console.log("communicator in initSession: ", this.#communicator)
+    console.log("this.#walletSession in initSession: ", this.#walletSession)
 
-    return { wallet }
+    return { walletInfo }
+  }
+
+  async connect(
+    permissions: DappPermissions,
+    dapp: Dapp,
+    wallet?: BrowserWalletInfo,
+  ): Promise<BrowserPopupWallet[] | undefined> {
+    console.log("connect...")
+    // todo: check if wallet session exists
+    // if not, create new wallet session, add dapp info
+
+    let walletSession = get(this.#walletSession)
+    console.log("walletSession in connect: ", walletSession)
+    if (wallet && walletSession !== null) {
+      console.log("wallet in connect: ", wallet)
+      const session = this.recoverSession(wallet)
+      console.log("session in connect: ", session)
+      walletSession.browserWalletInfo = session.walletInfo
+    }
+
+    if (!walletSession) {
+      throw new Error("walletSession not found")
+    }
+
+    console.log("walletSession: ", walletSession)
+
+    if (!this.#provider) {
+      throw new Error("Provider not found")
+    }
+
+    const result: ConnectResponse = await this.#provider.connect({ dapp, permissions })
+
+    console.log("result in connect: ", result)
+    const session = {
+      ...walletSession,
+      ...result,
+    }
+
+    this.#walletSession.set(session)
+
+    const accounts = []
+    for (const account of result.accounts ?? []) {
+      accounts.push(new BrowserPopupWallet(this.#provider, account.address))
+    }
+
+    console.log("accounts in connect: ", accounts)
+
+    return accounts
+  }
+
+  async disconnect() {
+    this.#walletSession.set(null)
   }
 
   getCurrentWallet(): BrowserPopupWallet | undefined {
@@ -123,133 +180,106 @@ export class AztecWalletConnector implements TypedEip1193Provider {
     // })
   }
 
-  async connect(
-    permissions: DappPermissions,
-    app: Dapp,
-    wallet?: BrowserWallet,
-  ): Promise<BrowserPopupWallet[] | undefined> {
-    console.log("connect...")
-    // todo: check if wallet session exists
-    // if not, create new wallet session, add dapp info
-
-    let walletSession = get(this.#walletSession)
-    console.log("walletSession in connect: ", walletSession)
-    if (wallet && walletSession !== null) {
-      console.log("wallet in connect: ", wallet)
-      const ret = this.setWallet(wallet)
-      console.log("ret in connect: ", ret)
-      walletSession.browserWallet = ret.wallet
-    }
-
-    if (!walletSession?.browserWallet) {
-      throw new Error("Wallet not found")
-    }
-
-    console.log("walletSession: ", walletSession)
-
-    const result: ConnectResponse = await this.request({
-      method: "aztec_connect",
-      params: [app, permissions],
-    })
-
-    console.log("result in connect: ", result)
-    const session = {
-      ...walletSession,
-      ...result,
-    }
-
-    this.#walletSession.set(session)
-
-    const accounts = result.accounts?.map(
-      (account) => new BrowserPopupWallet(this, this.#pxe, account.address),
-    )
-
-    console.log("accounts in connect: ", accounts)
-
-    return accounts
-  }
-
-  async disconnect() {
-    this.#walletSession.set(null)
-  }
-
-  /**
-   * Sends a raw RPC request to the user's wallet.
-   */
-  async request<M extends keyof RpcRequestMap>(
-    request: RpcRequest<M>,
-  ): Promise<ReturnType<RpcRequestMap[M]>> {
-    console.log("request: ", request)
-    const result = await this.#requestPopup(request)
-    console.log("result in request: ", result)
-    return result
-  }
-
-  async #requestPopup<M extends keyof RpcRequestMap>(
-    request: RpcRequest<M>,
-  ): Promise<ReturnType<RpcRequestMap[M]>> {
-    console.log("requestPopup...")
-
-    const walletSession = get(this.#walletSession)
-    if (!walletSession) {
-      throw new Error("Wallet session not found")
-    }
-
-    // increment pending requests count
-    walletSession.pendingRequestsCount++
-
-    // TODO: handle batch requests
-    try {
-      const rpcRequest = {
-        id: crypto.randomUUID(),
-        jsonrpc: "2.0",
-        method: request.method,
-        params: request.params,
-      }
-      console.log("rpcRequest: ", rpcRequest)
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-
-      if (!this.#communicator) {
-        console.log("this.#communicator in requestPopup: ", this.#communicator)
-        throw new Error("Communicator not found")
+  createPopupSendRequest(communicator: Communicator) {
+    return async function sendRequest(
+      request: JSONRPCRequest<AztecWalletRPCMethodMap, keyof AztecWalletRPCMethodMap>,
+    ): Promise<void> {
+      // The Communicator expects a `Message` with a `requestId` and `data` property
+      // so let's create that from the JSON-RPC request:
+      const popup = await communicator.waitForPopupLoaded()
+      if (!popup) {
+        throw new Error("Popup not available.")
       }
 
-      const response: any = (
-        await this.#communicator.postRequestAndWaitForResponse({
-          requestId: crypto.randomUUID(),
-          data: rpcRequest,
-        })
-      )?.data
-      console.log("response: ", response)
-      if ("error" in response) {
-        throw new Error(JSON.stringify(response.error))
+      // Fire the message to popup
+      const message = {
+        type: "wallet_request",
+        data: request,
+        origin: window.location.origin,
       }
-      return response.result ? response.result : "mock response"
-    } finally {
-      console.log("finally...")
-      walletSession.pendingRequestsCount--
-
-      const disconnectIfNoPendingRequests = () => {
-        if (this.#communicator && walletSession.pendingRequestsCount <= 0) {
-          this.#communicator.disconnect()
-        }
-      }
-
-      if (finalMethods.includes(request.method)) {
-        disconnectIfNoPendingRequests()
-      } else {
-        setTimeout(disconnectIfNoPendingRequests, 1000)
-      }
-
-      // update wallet session
-      this.#walletSession.set(walletSession)
+      popup.postMessage(message, communicator.url.origin)
     }
   }
 }
 
-const finalMethods: readonly (keyof RpcRequestMap)[] = [
-  "aztec_connect",
-  "aztec_addContract",
-  "aztec_addNote",
-  "aztec_execute",
-]
+/////////////////////////////////////////////////////////////////////
+/////////////////////////////////////////////////////////////////////
+
+//   /**
+//    * Sends a raw RPC request to the user's wallet.
+//    */
+//   async request<M extends keyof RpcRequestMap>(
+//     request: RpcRequest<M>,
+//   ): Promise<ReturnType<RpcRequestMap[M]>> {
+//     console.log("request: ", request)
+//     const result = await this.#requestPopup(request)
+//     console.log("result in request: ", result)
+//     return result
+//   }
+
+//   async #requestPopup<M extends keyof RpcRequestMap>(
+//     request: RpcRequest<M>,
+//   ): Promise<ReturnType<RpcRequestMap[M]>> {
+//     console.log("requestPopup...")
+
+//     const walletSession = get(this.#walletSession)
+//     if (!walletSession) {
+//       throw new Error("Wallet session not found")
+//     }
+
+//     // increment pending requests count
+//     walletSession.pendingRequestsCount++
+
+//     // TODO: handle batch requests
+//     try {
+//       const rpcRequest = {
+//         method: request.method,
+//         params: request.params,
+//       }
+//       console.log("rpcRequest: ", rpcRequest)
+//       // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
+//       if (!this.#communicator) {
+//         console.log("this.#communicator in requestPopup: ", this.#communicator)
+//         throw new Error("Communicator not found")
+//       }
+
+//       const response: any = (
+//         await this.#communicator.postRequestAndWaitForResponse({
+//           requestId: crypto.randomUUID(),
+//           data: rpcRequest,
+//         })
+//       )?.data
+//       console.log("response: ", response)
+//       if ("error" in response) {
+//         throw new Error(JSON.stringify(response.error))
+//       }
+//       return response.result ? response.result : "mock response"
+//     } finally {
+//       console.log("finally...")
+//       walletSession.pendingRequestsCount--
+
+//       const disconnectIfNoPendingRequests = () => {
+//         if (this.#communicator && walletSession.pendingRequestsCount <= 0) {
+//           this.#communicator.disconnect()
+//         }
+//       }
+
+//       if (finalMethods.includes(request.method)) {
+//         disconnectIfNoPendingRequests()
+//       } else {
+//         setTimeout(disconnectIfNoPendingRequests, 1000)
+//       }
+
+//       // update wallet session
+//       this.#walletSession.set(walletSession)
+//     }
+//   }
+// }
+
+// const finalMethods: readonly (keyof RpcRequestMap)[] = [
+//   "aztec_connect",
+//   "aztec_addContract",
+//   "aztec_addNote",
+//   "aztec_execute",
+// ]

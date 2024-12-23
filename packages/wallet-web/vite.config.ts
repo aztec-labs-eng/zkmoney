@@ -3,9 +3,11 @@ import { defineConfig } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
 import resolve from "vite-plugin-resolve"
 import wasm from "vite-plugin-wasm"
+import topLevelAwait from "vite-plugin-top-level-await"
 
 const aztecVersion = "0.67.0"
 
+// https://github.com/AztecProtocol/aztec-packages/blob/master/boxes/boxes/vite/vite.config.ts
 export default defineConfig({
   plugins: [
     wasm(),
@@ -15,6 +17,7 @@ export default defineConfig({
         })
       : undefined,
     nodePolyfills({ protocolImports: true }),
+    topLevelAwait(),
   ].filter(Boolean),
   resolve: {
     alias: {
@@ -31,17 +34,20 @@ export default defineConfig({
   },
   base: "/",
   optimizeDeps: {
-    // include: ["@aztec/bb.js", "tiny-secp256k1"],
-    include: ["tiny-secp256k1"],
     esbuildOptions: {
       target: "esnext",
       sourcemap: true,
       minify: false,
     },
+    exclude: ["@noir-lang/acvm_js", "@noir-lang/noirc_abi", "@aztec/bb-prover"],
   },
   server: {
     watch: {
       ignored: ["**/node_modules/**", "**/.git/**"],
+    },
+    headers: {
+      "Cross-Origin-Opener-Policy": "same-origin",
+      "Cross-Origin-Embedder-Policy": "require-corp",
     },
   },
 })

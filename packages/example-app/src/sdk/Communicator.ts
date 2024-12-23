@@ -1,5 +1,8 @@
 // copied and adapted from CoinbaseWalletSdk: https://github.com/coinbase/coinbase-wallet-sdk/blob/bb531e34133fde40f53229966812b77a6e5a2626/packages/wallet-sdk/src/core/communicator/Communicator.ts
 
+import { AztecProviderRPC, AztecWalletRPCMethodMap } from "./walletmesh/aztec-rpc"
+import { JSONRPCResponse } from "./walletmesh/aztec"
+
 /**
  * Communicates with a wallet popup window for to send and receive messages.
  *
@@ -9,7 +12,7 @@
  * It also handles cleanup of event listeners and the popup window itself when necessary.
  */
 export class Communicator {
-  private readonly url: URL
+  readonly url: URL
   private popup: Window | null = null
   private listeners = new Map<(_: MessageEvent) => void, { reject: (_: Error) => void }>()
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -17,56 +20,11 @@ export class Communicator {
 
   private fallbackOpenPopup: FallbackOpenPopup | undefined
 
-  private nonPopupMethods: Set<string> = new Set(["aztec_accounts"])
-
   constructor(params: { url: string | URL; fallbackOpenPopup?: FallbackOpenPopup }) {
     console.log("Communicator constructor...")
     this.url = new URL(params.url)
     console.log("this.url: ", this.url)
     this.fallbackOpenPopup = params.fallbackOpenPopup
-  }
-
-  /**
-   * Posts a message to the popup window
-   */
-  postMessage = async (message: Message) => {
-    console.log("message in postMessage: ", message)
-    const popup = await this.waitForPopupLoaded()
-    console.log("popup: ", popup)
-    console.log("this.url.origin: ", this.url.origin)
-    popup.postMessage(message, this.url.origin)
-  }
-
-  postRequestAndWaitForResponse = async <M extends Message>(request: Message): Promise<M> => {
-    console.log("postRequestAndWaitForResponse...")
-    console.log("request id in postRequestAndWaitForResponse: ", request.requestId)
-
-    let shouldOpenPopup = true
-
-    // Check if the method should bypass the popup
-    if (
-      typeof request?.data === "object" &&
-      request?.data !== null &&
-      "method" in request.data &&
-      this.nonPopupMethods.has((request.data as any).method) // change1
-    ) {
-      console.log(`Method ${(request.data as any).method} does not require popup.`)
-      shouldOpenPopup = false // change2
-    }
-
-    console.log("shouldOpenPopup: ", shouldOpenPopup) // change3
-
-    const responsePromise = this.onMessage<M>(({ requestId }) => requestId === request.requestId)
-    console.log("responsePromise: ", responsePromise)
-
-    if (shouldOpenPopup) {
-      await this.postMessage(request)
-    } else {
-      console.log("Skipping popup for this request.") // change4
-      window.postMessage(request, this.url.origin)
-    }
-
-    return await responsePromise
   }
 
   /**
@@ -95,7 +53,7 @@ export class Communicator {
   /**
    * Closes the popup, rejects all requests and clears the listeners
    */
-  disconnect = () => {
+  public disconnect = () => {
     // Note: keys popup handles closing itself. this is a fallback.
     closePopup(this.popup)
     this.popup = null
@@ -137,14 +95,13 @@ export class Communicator {
     this.onMessage<ConfigMessage>(({ event }) => event === "PopupUnload")
       .then(this.disconnect)
       .catch(() => {})
+
     console.log("waitForPopupLoaded: 4")
-    if (this.popupCloseInterval == null) {
-      this.popupCloseInterval = setInterval(() => {
-        if (!this.popup || this.popup.closed) {
-          this.disconnect()
-        }
-      }, 100)
-    }
+    this.popupCloseInterval = setInterval(() => {
+      if (!this.popup || this.popup.closed) {
+        this.disconnect()
+      }
+    }, 1000)
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const pingInterval: any = setInterval(() => {
@@ -168,6 +125,33 @@ export class Communicator {
 
     return this.popup
   }
+
+  /**
+   * Forwards any JSON-RPC 2.0 responses from the popup to the provided client.
+   * This lets the client match them to pending requests.
+   */
+  public forwardJSONRPCResponsesTo(provider: AztecProviderRPC) {
+    // We attach a listener for *all* messages from the popup
+    window.addEventListener("message", (event: MessageEvent) => {
+      // Only handle messages from the popup's origin
+      if (event.origin !== this.url.origin && event.data?.type !== "wallet_response") return
+
+      // Is this data a JSON-RPC 2.0 response?
+      const maybeRpc = event.data
+      if (
+        maybeRpc &&
+        typeof maybeRpc === "object" &&
+        maybeRpc.jsonrpc === "2.0" &&
+        (maybeRpc.result !== undefined || maybeRpc.error !== undefined) &&
+        maybeRpc.id !== undefined
+      ) {
+        // It's a JSON-RPC response object, so pass it to the client
+        provider.receiveResponse(
+          maybeRpc as JSONRPCResponse<AztecWalletRPCMethodMap, keyof AztecWalletRPCMethodMap>,
+        )
+      }
+    })
+  }
 }
 
 const POPUP_WIDTH = 420
@@ -184,7 +168,7 @@ export function openPopup(url: URL): Window | null {
 
   const popup = window.open(
     url,
-    "Smart Wallet",
+    "Aztec Wallet",
     `width=${POPUP_WIDTH}, height=${POPUP_HEIGHT}, left=${left}, top=${top}`,
   )
 

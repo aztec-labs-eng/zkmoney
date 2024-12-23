@@ -2,20 +2,20 @@ import type { AbiType, ContractArtifact } from "@aztec/foundation/abi"
 import { KernelAccountWalletWithKey } from "../kernel"
 import { ContractInstance } from "@aztec/circuits.js"
 
-export interface SerdeItem<T, S> {
-  serialize(value: T): Promise<S>
-  deserialize(value: S): Promise<T>
-}
+// export interface SerdeItem<T, S> {
+//   serialize(value: T): Promise<S>
+//   deserialize(value: S): Promise<T>
+// }
 
-export type SerializedFunctionCall = {
-  selector: string
-  name: string
-  type: string
-  isStatic: boolean
-  to: string
-  args: string[]
-  returnTypes: AbiType[]
-}
+// export type SerializedFunctionCall = {
+//   selector: string
+//   name: string
+//   type: string
+//   isStatic: boolean
+//   to: string
+//   args: string[]
+//   returnTypes: AbiType[]
+// }
 
 export type DappPermissions = {
   chains: number[] // chain ids
@@ -76,15 +76,25 @@ interface FunctionCallAction extends IAction {
   returnTypes: unknown[] // return types ABI
 }
 
-export type RpcRequestMap = {
-  aztec_connect: (dapp: Dapp, permissions: DappPermissions) => Promise<ConnectResponse>
+// export type RpcRequestMap = {
+//   aztec_connect: (dapp: Dapp, permissions: DappPermissions) => Promise<ConnectResponse>
 
-  aztec_execute: (from: string, actions: IAction[]) => string
+//   aztec_sendTransaction: (request: {
+//     /** `AztecAddress` of the account that will send the transaction */
+//     from: string
+//     /** List of `FunctionCall`s to be executed in the transaction */
+//     // TODO: use `FunctionCall.toString` and `FunctionCall.fromString` to serialize/deserialize
+//     calls: SerializedFunctionCall[]
+//     /** `Fr`[] - auth witnesses required for the transaction */
+//     authWitnesses: string[]
+//   }) => string
 
-  aztec_addContract: (from: string, contract: AddContactAction) => string
+//   aztec_execute: (from: string, actions: IAction[]) => string
 
-  aztec_addNote: (from: string, note: AddNoteAction) => string
-}
+//   aztec_addContract: (from: string, contract: AddContactAction) => string
+
+//   aztec_addNote: (from: string, note: AddNoteAction) => string
+// }
 
 // export type RpcRequestMap = {
 //   /**
@@ -138,15 +148,15 @@ export type RpcRequestMap = {
 //   }) => string
 // }
 
-export type RpcRequest<M extends keyof RpcRequestMap> = {
-  method: M
-  params: Parameters<RpcRequestMap[M]>
-}
+// export type RpcRequest<M extends keyof RpcRequestMap> = {
+//   method: M
+//   params: Parameters<RpcRequestMap[M]>
+// }
 
-export type OnRpcConfirmationRequest<K extends keyof RpcRequestMap = keyof RpcRequestMap> = (
-  request: RpcRequest<K>,
-  controller: AbortController,
-) => unknown
+// export type OnRpcConfirmationRequest<K extends keyof RpcRequestMap = keyof RpcRequestMap> = (
+//   request: RpcRequest<K>,
+//   controller: AbortController,
+// ) => unknown
 
 export type RpcEventsMap = {
   /**
@@ -155,18 +165,18 @@ export type RpcEventsMap = {
   accountsChanged: [string]
 }
 
-export interface Eip1193Provider {
-  request(request: {
-    method: string
-    params?: unknown[] | Record<string, unknown>
-  }): Promise<unknown>
-}
+// export interface Eip1193Provider {
+//   request(request: {
+//     method: string
+//     params?: unknown[] | Record<string, unknown>
+//   }): Promise<unknown>
+// }
 
-export interface TypedEip1193Provider {
-  request<M extends keyof RpcRequestMap>(
-    request: RpcRequest<M>,
-  ): Promise<ReturnType<RpcRequestMap[M]>>
-}
+// export interface TypedEip1193Provider {
+//   request<M extends keyof RpcRequestMap>(
+//     request: RpcRequest<M>,
+//   ): Promise<ReturnType<RpcRequestMap[M]>>
+// }
 
 export type ExtraParams = SendTransactionParams | RequestAccountsParams
 

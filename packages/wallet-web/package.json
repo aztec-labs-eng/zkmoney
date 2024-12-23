@@ -31,6 +31,7 @@
     "tailwindcss": "^3.4.14",
     "ts-essentials": "^10.0.2",
     "viem": "^2.21.36",
+    "vite-plugin-top-level-await": "^1.4.4",
     "vite-plugin-wasm": "^3.3.0",
     "webauthn-p256": "^0.0.10"
   },
