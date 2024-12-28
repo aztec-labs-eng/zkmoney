@@ -1,5 +1,3 @@
-"use client"
-
 import { useEffect, useState } from "react"
 import { ArrowDownIcon, ArrowUpIcon, Loader2, XIcon } from "lucide-react"
 import { shortenAddress } from "src/utils"

@@ -1,4 +1,3 @@
-"use client"
 import { useState, useEffect, useRef } from "react"
 import { Loader2, PartyPopper } from "lucide-react"
 import { useAccountContext, useAssetContext } from "src/contexts"

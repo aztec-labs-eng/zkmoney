@@ -1,131 +1,119 @@
-"use client";
-
-import { useState, useEffect } from "react";
-import {  CompleteAddress } from "@aztec/aztec.js";
-import { shortenAddress } from "src/utils";
-import { X } from "lucide-react";
-import { useAccountContext, useAssetContext } from "src/contexts";
-import cn from "classnames";
+import { useState, useEffect } from "react"
+import { CompleteAddress } from "@aztec/aztec.js"
+import { shortenAddress } from "src/utils"
+import { X } from "lucide-react"
+import { useAccountContext, useAssetContext } from "src/contexts"
+import cn from "classnames"
 
 type AccountSwitchProps = {
-	opened: boolean;
-	onClose: () => void;
-};
+  opened: boolean
+  onClose: () => void
+}
 
 // TODO: add secret/signing key type to account
 type Account = {
-	address: string;
-	name: string;
-};
+  address: string
+  name: string
+}
 
 export function AccountSwitch({ opened, onClose }: AccountSwitchProps) {
-	const { accountStorage, switchAccount } = useAccountContext();
-	const { loadAssets } = useAssetContext();
+  const { accountStorage, switchAccount } = useAccountContext()
+  const { loadAssets } = useAssetContext()
 
-	const [accounts, setAccounts] = useState<Account[]>([]);
-	const [currentIndex, setCurrentIndex] = useState<number | undefined>(
-		undefined
-	);
-	const [selectedIndex, setSelectedIndex] = useState<number | undefined>(
-		undefined
-	);
+  const [accounts, setAccounts] = useState<Account[]>([])
+  const [currentIndex, setCurrentIndex] = useState<number | undefined>(undefined)
+  const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
 
-	useEffect(() => {
-		if (!accountStorage) return;
+  useEffect(() => {
+    if (!accountStorage) return
 
-		const loadedAccounts = accountStorage.getAccounts();
-		const accounts = loadedAccounts.map((acc) => ({
-			address: CompleteAddress.fromString(acc.address.toString()).toString(),
-			name: acc.name,
-		}));
-		setAccounts(accounts);
-		const index = accountStorage.getCurrentIndex();
-		setCurrentIndex(index);
-		setSelectedIndex(index);
-	}, [opened, accountStorage]);
+    const loadedAccounts = accountStorage.getAccounts()
+    const accounts = loadedAccounts.map((acc) => ({
+      address: CompleteAddress.fromString(acc.address.toString()).toString(),
+      name: acc.name,
+    }))
+    setAccounts(accounts)
+    const index = accountStorage.getCurrentIndex()
+    setCurrentIndex(index)
+    setSelectedIndex(index)
+  }, [opened, accountStorage])
 
-	const handleConfirm = async () => {
-		if (selectedIndex !== undefined && selectedIndex !== currentIndex) {
-			await switchAccount(selectedIndex);
-			loadAssets();
-			onClose();
-		}
-	};
+  const handleConfirm = async () => {
+    if (selectedIndex !== undefined && selectedIndex !== currentIndex) {
+      await switchAccount(selectedIndex)
+      loadAssets()
+      onClose()
+    }
+  }
 
-	if (!opened) return null;
+  if (!opened) return null
 
-	return (
-		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-			<div className="w-full max-w-[600px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800">
-				<div className="mb-6 flex items-center justify-between">
-					<h2 className="text-xl font-bold text-gray-900 dark:text-white">
-						Switch Account
-					</h2>
-					<button
-						onClick={onClose}
-						className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-					>
-						<X className="h-6 w-6" />
-						<span className="sr-only">Close</span>
-					</button>
-				</div>
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+      <div className="w-full max-w-[600px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800">
+        <div className="mb-6 flex items-center justify-between">
+          <h2 className="text-xl font-bold text-gray-900 dark:text-white">Switch Account</h2>
+          <button
+            onClick={onClose}
+            className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+          >
+            <X className="h-6 w-6" />
+            <span className="sr-only">Close</span>
+          </button>
+        </div>
 
-				{accounts.length === 0 ? (
-					<p className="text-gray-500 dark:text-gray-400">
-						No accounts available.
-					</p>
-				) : (
-					<div className="space-y-2">
-						{accounts.map((accounts, index) => (
-							<label
-								key={accounts.address}
-								className={`flex cursor-pointer items-center space-x-3 rounded-md border-2 border-transparent p-3 ${
-									index === selectedIndex
-										? "border-purple-300 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/50"
-										: "hover:bg-gray-50 dark:hover:bg-gray-700/50"
-								}`}
-							>
-								<input
-									type="radio"
-									checked={index === selectedIndex}
-									onChange={() => setSelectedIndex(index)}
-									className="h-5 w-5 text-purple-600 dark:text-blue-400"
-								/>
-								<span className="text-gray-900 dark:text-gray-100">
-									{accounts.name}
-									{":"}
-								</span>
-								<span className="text-gray-900 dark:text-gray-100">
-									{shortenAddress(accounts.address)}
-								</span>
-								{index === currentIndex && (
-									<span className="ml-auto text-sm text-gray-500 dark:text-gray-400">
-										Current
-									</span>
-								)}
-							</label>
-						))}
-					</div>
-				)}
+        {accounts.length === 0 ? (
+          <p className="text-gray-500 dark:text-gray-400">No accounts available.</p>
+        ) : (
+          <div className="space-y-2">
+            {accounts.map((accounts, index) => (
+              <label
+                key={accounts.address}
+                className={`flex cursor-pointer items-center space-x-3 rounded-md border-2 border-transparent p-3 ${
+                  index === selectedIndex
+                    ? "border-purple-300 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/50"
+                    : "hover:bg-gray-50 dark:hover:bg-gray-700/50"
+                }`}
+              >
+                <input
+                  type="radio"
+                  checked={index === selectedIndex}
+                  onChange={() => setSelectedIndex(index)}
+                  className="h-5 w-5 text-purple-600 dark:text-blue-400"
+                />
+                <span className="text-gray-900 dark:text-gray-100">
+                  {accounts.name}
+                  {":"}
+                </span>
+                <span className="text-gray-900 dark:text-gray-100">
+                  {shortenAddress(accounts.address)}
+                </span>
+                {index === currentIndex && (
+                  <span className="ml-auto text-sm text-gray-500 dark:text-gray-400">Current</span>
+                )}
+              </label>
+            ))}
+          </div>
+        )}
 
-				<div className="mt-6 flex justify-end space-x-4">
-					<button
-						type="button"
-						onClick={onClose}
-						className="rounded-lg px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-50 dark:text-blue-400 dark:hover:bg-blue-900"
-					>
-						Cancel
-					</button>
-					<button
-						type="button"
-						onClick={handleConfirm}
-						disabled={selectedIndex === currentIndex || selectedIndex === null}
-						className="text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap px-4 py-2 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
-					>
-						Confirm
-					</button>
-				</div>
-			</div>
-		</div>
-	);
+        <div className="mt-6 flex justify-end space-x-4">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-50 dark:text-blue-400 dark:hover:bg-blue-900"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleConfirm}
+            disabled={selectedIndex === currentIndex || selectedIndex === null}
+            className="text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap px-4 py-2 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Confirm
+          </button>
+        </div>
+      </div>
+    </div>
+  )
 }

@@ -1,63 +1,54 @@
-"use client";
-
-import { useEffect, useState } from "react";
-import { Asset } from "src/utils/types";
-import { Settings, LayoutGrid, Book, Home, History } from "lucide-react";
-import { ArrowLeft } from "lucide-react";
-import { obsidionLogoDark, obsidionLogoLight } from "src/assets";
-import { useThemeContext } from "src/contexts/Theme";
-import { Action, useConfigContext } from "src/contexts";
-import cn from "classnames";
-import { useIsMobile } from "src/hooks/useIsMobile";
+import { useEffect, useState } from "react"
+import { Asset } from "src/utils/types"
+import { Settings, LayoutGrid, Book, Home, History } from "lucide-react"
+import { ArrowLeft } from "lucide-react"
+import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
+import { useThemeContext } from "src/contexts/Theme"
+import { Action, useConfigContext } from "src/contexts"
+import cn from "classnames"
+import { useIsMobile } from "src/hooks/useIsMobile"
 
 export function SideMenuBar({
   isSidebarOpen,
   setIsSidebarOpen,
   setSelectedAsset,
 }: {
-  isSidebarOpen: boolean;
-  setIsSidebarOpen: (isSidebarOpen: boolean) => void;
-  setSelectedAsset: (asset: Asset | undefined) => void;
+  isSidebarOpen: boolean
+  setIsSidebarOpen: (isSidebarOpen: boolean) => void
+  setSelectedAsset: (asset: Asset | undefined) => void
 }) {
-  const {
-    selectedAction,
-    selectedPage,
-    updateSelectedAction,
-    updateSelectedPage,
-    isAssetAction,
-  } = useConfigContext();
+  const { selectedAction, selectedPage, updateSelectedAction, updateSelectedPage, isAssetAction } =
+    useConfigContext()
 
-  const { isDarkMode } = useThemeContext();
-  const { isMobile } = useIsMobile();
+  const { isDarkMode } = useThemeContext()
+  const { isMobile } = useIsMobile()
 
   useEffect(() => {
-    setIsSidebarOpen(!isMobile);
-  }, [isMobile]);
+    setIsSidebarOpen(!isMobile)
+  }, [isMobile])
 
   const handleSidebarItemClick = (item: string) => {
-    setSelectedAsset(undefined);
+    setSelectedAsset(undefined)
 
     if (isAssetAction(item)) {
-      updateSelectedAction(item as Action);
-      updateSelectedPage("");
+      updateSelectedAction(item as Action)
+      updateSelectedPage("")
     } else {
-      updateSelectedAction(undefined);
-      updateSelectedPage(item);
+      updateSelectedAction(undefined)
+      updateSelectedPage(item)
     }
 
     if (isMobile) {
-      setIsSidebarOpen(false);
+      setIsSidebarOpen(false)
     }
-  };
+  }
 
-  console.log("isDarkMode in SideMenuBar: ", isDarkMode);
+  console.log("isDarkMode in SideMenuBar: ", isDarkMode)
 
   const getButtonClass = (item: string) =>
     `flex items-center w-full px-4 py-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 ${
-      selectedAction === item || selectedPage === item
-        ? "bg-gray-100 dark:bg-gray-800"
-        : ""
-    }`;
+      selectedAction === item || selectedPage === item ? "bg-gray-100 dark:bg-gray-800" : ""
+    }`
 
   return (
     <>
@@ -70,7 +61,7 @@ export function SideMenuBar({
       <aside
         className={cn(
           "fixed md:static inset-y-0 left-0 z-30 w-64 bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700 transition-transform duration-300",
-          isSidebarOpen ? "translate-x-0" : "-translate-x-full"
+          isSidebarOpen ? "translate-x-0" : "-translate-x-full",
         )}
       >
         <div className="flex flex-col h-full">
@@ -93,10 +84,7 @@ export function SideMenuBar({
 
           {/* Sidebar Navigation */}
           <nav className="flex-1 p-4 space-y-2">
-            <button
-              onClick={() => handleSidebarItemClick("")}
-              className={getButtonClass("")}
-            >
+            <button onClick={() => handleSidebarItemClick("")} className={getButtonClass("")}>
               <Home className="w-5 h-5 mr-3" />
               Home
             </button>
@@ -132,5 +120,5 @@ export function SideMenuBar({
         </div>
       </aside>
     </>
-  );
+  )
 }

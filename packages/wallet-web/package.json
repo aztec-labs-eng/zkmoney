@@ -6,7 +6,7 @@
   "scripts": {
     "lint:eslint": "eslint . --cache --ext js,ts",
     "dev": "vite",
-    "build": "tsc && vite build"
+    "build": "NODE_OPTIONS=--max-old-space-size=8192 vite build"
   },
   "dependencies": {
     "@aztec/accounts": "0.67.0",
@@ -17,7 +17,6 @@
     "@aztec/foundation": "0.67.0",
     "@aztec/noir-contracts.js": "0.67.0",
     "@noble/curves": "^1.7.0",
-    "@obsidion/wallet-sdk": "workspace:*",
     "@types/lodash-es": "^4.17.12",
     "autoprefixer": "^10.4.20",
     "classnames": "^2.5.1",

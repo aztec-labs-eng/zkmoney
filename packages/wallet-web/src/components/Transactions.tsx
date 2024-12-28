@@ -1,5 +1,3 @@
-"use client"
-
 import { useEffect, useState } from "react"
 import { RefreshCcw, Loader2, SquareArrowOutUpRight, ChevronLeft, ChevronRight } from "lucide-react"
 import { EXPLORER_URL, shortenAddressSm, shortenTxHash } from "src/utils"

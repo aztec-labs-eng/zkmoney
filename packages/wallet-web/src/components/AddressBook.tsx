@@ -1,336 +1,315 @@
-"use client";
-
-import { useEffect, useState } from "react";
+import { useEffect, useState } from "react"
 import {
-	ArrowDownToLine,
-	ArrowUpFromLine,
-	Pencil,
-	Plus,
-	Search,
-	Trash2,
-	X,
-	Check,
-} from "lucide-react";
-import { AddressBookService, AddressEntry } from "src/backend";
-import { shortenAddress } from "src/utils";
-import { AztecAddress } from "@aztec/aztec.js";
-import { CreateEntry } from "./modals/CreateEntry";
-import { useAccountContext } from "src/contexts/useAccountContext";
-import { CopyIconButton } from "./CopyIconButton";
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+  Check,
+} from "lucide-react"
+import { AddressBookService, AddressEntry } from "src/backend"
+import { shortenAddress } from "src/utils"
+import { AztecAddress } from "@aztec/aztec.js"
+import { CreateEntry } from "./modals/CreateEntry"
+import { useAccountContext } from "src/contexts/useAccountContext"
+import { CopyIconButton } from "./CopyIconButton"
 
 export function AddressBook() {
-	const { kernelAccount } = useAccountContext();
-	const walletAddress = kernelAccount?.getAddress.toString();
-	const [searchTerm, setSearchTerm] = useState("");
-	const [addresses, setAddresses] = useState<AddressEntry[]>([]);
-	const [addressBookService] = useState(() => new AddressBookService());
-	const [isModalOpen, setIsModalOpen] = useState(false);
-	const [editingIndex, setEditingIndex] = useState<number | null>(null);
-	const [editedName, setEditedName] = useState("");
-	const [editedAddress, setEditedAddress] = useState("");
+  const { kernelAccount } = useAccountContext()
+  const walletAddress = kernelAccount?.getAddress.toString()
+  const [searchTerm, setSearchTerm] = useState("")
+  const [addresses, setAddresses] = useState<AddressEntry[]>([])
+  const [addressBookService] = useState(() => new AddressBookService())
+  const [isModalOpen, setIsModalOpen] = useState(false)
+  const [editingIndex, setEditingIndex] = useState<number | null>(null)
+  const [editedName, setEditedName] = useState("")
+  const [editedAddress, setEditedAddress] = useState("")
 
-	useEffect(() => {
-		const getAddresses = async () => {
-			if (!addressBookService || !walletAddress) return;
-			const addresses = addressBookService.getEntries(walletAddress.toString());
-			setAddresses(addresses);
-		};
-		getAddresses();
-	}, [addressBookService, walletAddress]);
+  useEffect(() => {
+    const getAddresses = async () => {
+      if (!addressBookService || !walletAddress) return
+      const addresses = addressBookService.getEntries(walletAddress.toString())
+      setAddresses(addresses)
+    }
+    getAddresses()
+  }, [addressBookService, walletAddress])
 
-	const handleExportCSV = () => {
-		const csvContent = [
-			["Name", "Address"],
-			...addresses.map((entry) => [entry.name, entry.address]),
-		]
-			.map((row) => row.join(","))
-			.join("\n");
+  const handleExportCSV = () => {
+    const csvContent = [
+      ["Name", "Address"],
+      ...addresses.map((entry) => [entry.name, entry.address]),
+    ]
+      .map((row) => row.join(","))
+      .join("\n")
 
-		const blob = new Blob([csvContent], { type: "text/csv" });
-		const url = window.URL.createObjectURL(blob);
-		const link = document.createElement("a");
-		link.href = url;
-		link.setAttribute("download", "address-book.csv");
-		document.body.appendChild(link);
-		link.click();
-		document.body.removeChild(link);
-	};
+    const blob = new Blob([csvContent], { type: "text/csv" })
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = url
+    link.setAttribute("download", "address-book.csv")
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+  }
 
-	const handleImportCSV = (event: React.ChangeEvent<HTMLInputElement>) => {
-		const file = event.target.files?.[0];
-		if (!file) return;
+  const handleImportCSV = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
 
-		const reader = new FileReader();
-		reader.onload = (e) => {
-			const text = e.target?.result as string;
-			const rows = text.split("\n").slice(1); // Skip header row
-			const newAddresses = rows
-				.filter((row) => row.trim())
-				.map((row) => {
-					const [name, address] = row.split(",");
-					return { name: name.trim(), address: address.trim() };
-				});
-			setAddresses([...addresses, ...newAddresses]);
-		};
-		reader.readAsText(file);
-	};
+    const reader = new FileReader()
+    reader.onload = (e) => {
+      const text = e.target?.result as string
+      const rows = text.split("\n").slice(1) // Skip header row
+      const newAddresses = rows
+        .filter((row) => row.trim())
+        .map((row) => {
+          const [name, address] = row.split(",")
+          return { name: name.trim(), address: address.trim() }
+        })
+      setAddresses([...addresses, ...newAddresses])
+    }
+    reader.readAsText(file)
+  }
 
-	const handleCreateEntry = (name: string, address: string) => {
-		if (!walletAddress) return;
-		if (name && address) {
-			const aztecAddress = AztecAddress.fromString(address);
+  const handleCreateEntry = (name: string, address: string) => {
+    if (!walletAddress) return
+    if (name && address) {
+      const aztecAddress = AztecAddress.fromString(address)
 
-			if (!aztecAddress) {
-				throw new Error("Invalid Aztec Address");
-			}
+      if (!aztecAddress) {
+        throw new Error("Invalid Aztec Address")
+      }
 
-			const newEntry: AddressEntry = { name, address };
-			addressBookService.addEntry(walletAddress.toString(), newEntry);
-			setAddresses(addressBookService.getEntries(walletAddress.toString()));
-		} else {
-			throw new Error("Invalid entry");
-		}
-	};
+      const newEntry: AddressEntry = { name, address }
+      addressBookService.addEntry(walletAddress.toString(), newEntry)
+      setAddresses(addressBookService.getEntries(walletAddress.toString()))
+    } else {
+      throw new Error("Invalid entry")
+    }
+  }
 
-	const handleRemoveAddress = (address: string) => {
-		if (!walletAddress) return;
-		addressBookService.removeEntry(walletAddress.toString(), address);
-		setAddresses(addressBookService.getEntries(walletAddress.toString()));
-	};
+  const handleRemoveAddress = (address: string) => {
+    if (!walletAddress) return
+    addressBookService.removeEntry(walletAddress.toString(), address)
+    setAddresses(addressBookService.getEntries(walletAddress.toString()))
+  }
 
-	const handleModifyEntry = (index: number) => {
-		if (editingIndex === null || !walletAddress) return;
+  const handleModifyEntry = (index: number) => {
+    if (editingIndex === null || !walletAddress) return
 
-		const updatedEntry: AddressEntry = {
-			name: editedName.trim(),
-			address: editedAddress.trim(),
-		};
+    const updatedEntry: AddressEntry = {
+      name: editedName.trim(),
+      address: editedAddress.trim(),
+    }
 
-		if (!updatedEntry.name || !updatedEntry.address) {
-			alert("Name and Address cannot be empty.");
-			return;
-		}
+    if (!updatedEntry.name || !updatedEntry.address) {
+      alert("Name and Address cannot be empty.")
+      return
+    }
 
-		try {
-			const aztecAddress = AztecAddress.fromString(updatedEntry.address);
-			if (!aztecAddress) {
-				throw new Error("Invalid Aztec Address");
-			}
+    try {
+      const aztecAddress = AztecAddress.fromString(updatedEntry.address)
+      if (!aztecAddress) {
+        throw new Error("Invalid Aztec Address")
+      }
 
-			addressBookService.modifyEntry(walletAddress.toString(), updatedEntry);
-			setAddresses(addressBookService.getEntries(walletAddress.toString()));
-			setEditingIndex(null);
-			setEditedName("");
-			setEditedAddress("");
-		} catch (error) {
-			console.error(error);
-			alert("Failed to modify entry. Please check the address format.");
-		}
-	};
+      addressBookService.modifyEntry(walletAddress.toString(), updatedEntry)
+      setAddresses(addressBookService.getEntries(walletAddress.toString()))
+      setEditingIndex(null)
+      setEditedName("")
+      setEditedAddress("")
+    } catch (error) {
+      console.error(error)
+      alert("Failed to modify entry. Please check the address format.")
+    }
+  }
 
-	const openModal = () => setIsModalOpen(true);
-	const closeModal = () => setIsModalOpen(false);
+  const openModal = () => setIsModalOpen(true)
+  const closeModal = () => setIsModalOpen(false)
 
-	const startEditing = (index: number) => {
-		setEditingIndex(index);
-		setEditedName(addresses[index].name);
-		setEditedAddress(addresses[index].address);
-	};
+  const startEditing = (index: number) => {
+    setEditingIndex(index)
+    setEditedName(addresses[index].name)
+    setEditedAddress(addresses[index].address)
+  }
 
-	const cancelEditing = () => {
-		setEditingIndex(null);
-		setEditedName("");
-		setEditedAddress("");
-	};
+  const cancelEditing = () => {
+    setEditingIndex(null)
+    setEditedName("")
+    setEditedAddress("")
+  }
 
-	return (
-		<div className="p-6">
-			<h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-200 mb-6">
-				Contacts
-			</h1>
+  return (
+    <div className="p-6">
+      <h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-200 mb-6">Contacts</h1>
 
-			<div className="flex flex-col sm:flex-row gap-4 mb-6">
-				<div className="relative flex-1">
-					<Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 dark:text-gray-500 w-4 h-4" />
-					<input
-						type="text"
-						placeholder="Search"
-						className="w-full pl-10 pr-4 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 text-gray-800 dark:text-gray-200"
-						value={searchTerm}
-						onChange={(e) => setSearchTerm(e.target.value)}
-					/>
-				</div>
+      <div className="flex flex-col sm:flex-row gap-4 mb-6">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 dark:text-gray-500 w-4 h-4" />
+          <input
+            type="text"
+            placeholder="Search"
+            className="w-full pl-10 pr-4 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 text-gray-800 dark:text-gray-200"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
+        </div>
 
-				<div className="flex gap-2">
-					<div className="relative">
-						<input
-							type="file"
-							accept=".csv"
-							onChange={handleImportCSV}
-							className="hidden"
-							id="import-csv"
-						/>
-						<label
-							htmlFor="import-csv"
-							className="flex items-center font-medium gap-2 px-4 py-2 bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
-						>
-							<ArrowDownToLine className="w-4 h-4" />
-							Import
-						</label>
-					</div>
+        <div className="flex gap-2">
+          <div className="relative">
+            <input
+              type="file"
+              accept=".csv"
+              onChange={handleImportCSV}
+              className="hidden"
+              id="import-csv"
+            />
+            <label
+              htmlFor="import-csv"
+              className="flex items-center font-medium gap-2 px-4 py-2 bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              <ArrowDownToLine className="w-4 h-4" />
+              Import
+            </label>
+          </div>
 
-					<button
-						onClick={handleExportCSV}
-						className="flex items-center font-medium gap-2 px-4 py-2 bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
-					>
-						<ArrowUpFromLine className="w-4 h-4" />
-						Export
-					</button>
-					<button
-						onClick={openModal}
-						className="flex items-center font-medium gap-2 px-4 py-2 bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
-					>
-						<Plus className="w-4 h-4" />
-						Add contact
-					</button>
-				</div>
-			</div>
+          <button
+            onClick={handleExportCSV}
+            className="flex items-center font-medium gap-2 px-4 py-2 bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
+          >
+            <ArrowUpFromLine className="w-4 h-4" />
+            Export
+          </button>
+          <button
+            onClick={openModal}
+            className="flex items-center font-medium gap-2 px-4 py-2 bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            Add contact
+          </button>
+        </div>
+      </div>
 
-			<div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
-				<table className="w-full bg-white/50 dark:bg-gray-900">
-					<thead>
-						<tr className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
-							<th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400 w-32">
-								Name
-							</th>
-							<th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400 flex-1">
-								Address
-							</th>
-							<th className="py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400">
-								Actions
-							</th>
-						</tr>
-					</thead>
-					<tbody>
-						{addresses.length !== 0 ? (
-							addresses
-								.filter(
-									(entry) =>
-										entry.name
-											.toLowerCase()
-											.includes(searchTerm.toLowerCase()) ||
-										entry.address
-											.toLowerCase()
-											.includes(searchTerm.toLowerCase())
-								)
-								.map((entry, index) => (
-									<tr
-										key={index}
-										className="border-b border-gray-200 dark:border-gray-700 last:border-0"
-									>
-										<td className="py-3 px-4 text-gray-800 dark:text-gray-200 w-48">
-											{editingIndex === index ? (
-												<div>
-													<input
-														type="text"
-														value={editedName}
-														onChange={(e) => setEditedName(e.target.value)}
-														className="w-32 py-0 bg-transparent border-0 border-b border-dotted border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-gray-500"
-													/>
-												</div>
-											) : (
-												entry.name
-											)}
-										</td>
-										<td className="py-3 px-4 text-gray-800 dark:text-gray-200 flex-1">
-											{editingIndex === index ? (
-												<div>
-													<input
-														type="text"
-														value={editedAddress}
-														onChange={(e) => setEditedAddress(e.target.value)}
-														className="w-full py-0 bg-transparent border-0 border-b border-dotted border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-gray-500"
-													/>
-												</div>
-											) : (
-												<div className="flex items-center gap-2">
-													<span className="block lg:hidden">
-														{shortenAddress(entry.address)}
-													</span>
-													<span className="hidden lg:block">
-														{entry.address}
-													</span>
-												</div>
-											)}
-										</td>
-										<td className="py-3 px-4">
-											<div className="flex items-center justify-end gap-2">
-												{editingIndex === index ? (
-													<>
-														<button
-															onClick={cancelEditing}
-															className="p-1 text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-200"
-														>
-															<X className="w-4 h-4" />
-														</button>
-														<button
-															onClick={() => handleModifyEntry(index)}
-															className="p-1 text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 bg-transparent"
-														>
-															<Check className="w-4 h-4" />
-														</button>
-													</>
-												) : (
-													<>
-														<CopyIconButton text={entry.address} size={4} />
-														<div className="group relative">
-															<button
-																onClick={() => startEditing(index)}
-																className="p-1 text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
-															>
-																<Pencil className="w-4 h-4" />
-															</button>
-															<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-																Edit
-															</span>
-														</div>
-														<div className="group relative">
-															<button
-																onClick={() =>
-																	handleRemoveAddress(entry.address)
-																}
-																className="p-1 text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
-															>
-																<Trash2 className="w-4 h-4" />
-															</button>
-															<span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-																Delete
-															</span>
-														</div>
-													</>
-												)}
-											</div>
-										</td>
-									</tr>
-								))
-						) : (
-							<tr>
-								<td
-									colSpan={3}
-									className="py-3 px-4 text-gray-800 dark:text-gray-200"
-								>
-									No entries found
-								</td>
-							</tr>
-						)}
-					</tbody>
-				</table>
-			</div>
-			<CreateEntry
-				opened={isModalOpen}
-				onClose={closeModal}
-				onSave={handleCreateEntry}
-			/>
-		</div>
-	);
+      <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
+        <table className="w-full bg-white/50 dark:bg-gray-900">
+          <thead>
+            <tr className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
+              <th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400 w-32">
+                Name
+              </th>
+              <th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400 flex-1">
+                Address
+              </th>
+              <th className="py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400">
+                Actions
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {addresses.length !== 0 ? (
+              addresses
+                .filter(
+                  (entry) =>
+                    entry.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                    entry.address.toLowerCase().includes(searchTerm.toLowerCase()),
+                )
+                .map((entry, index) => (
+                  <tr
+                    key={index}
+                    className="border-b border-gray-200 dark:border-gray-700 last:border-0"
+                  >
+                    <td className="py-3 px-4 text-gray-800 dark:text-gray-200 w-48">
+                      {editingIndex === index ? (
+                        <div>
+                          <input
+                            type="text"
+                            value={editedName}
+                            onChange={(e) => setEditedName(e.target.value)}
+                            className="w-32 py-0 bg-transparent border-0 border-b border-dotted border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-gray-500"
+                          />
+                        </div>
+                      ) : (
+                        entry.name
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-gray-800 dark:text-gray-200 flex-1">
+                      {editingIndex === index ? (
+                        <div>
+                          <input
+                            type="text"
+                            value={editedAddress}
+                            onChange={(e) => setEditedAddress(e.target.value)}
+                            className="w-full py-0 bg-transparent border-0 border-b border-dotted border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-gray-500"
+                          />
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <span className="block lg:hidden">{shortenAddress(entry.address)}</span>
+                          <span className="hidden lg:block">{entry.address}</span>
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="flex items-center justify-end gap-2">
+                        {editingIndex === index ? (
+                          <>
+                            <button
+                              onClick={cancelEditing}
+                              className="p-1 text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-200"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => handleModifyEntry(index)}
+                              className="p-1 text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 bg-transparent"
+                            >
+                              <Check className="w-4 h-4" />
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <CopyIconButton text={entry.address} size={4} />
+                            <div className="group relative">
+                              <button
+                                onClick={() => startEditing(index)}
+                                className="p-1 text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                                Edit
+                              </span>
+                            </div>
+                            <div className="group relative">
+                              <button
+                                onClick={() => handleRemoveAddress(entry.address)}
+                                className="p-1 text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                              <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                                Delete
+                              </span>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+            ) : (
+              <tr>
+                <td colSpan={3} className="py-3 px-4 text-gray-800 dark:text-gray-200">
+                  No entries found
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <CreateEntry opened={isModalOpen} onClose={closeModal} onSave={handleCreateEntry} />
+    </div>
+  )
 }

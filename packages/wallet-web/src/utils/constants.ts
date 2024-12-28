@@ -1,8 +1,3 @@
-// Mostly for testing purposes
-import { createPXEClient } from "@aztec/aztec.js"
-import { Shield, ShieldOff } from "lucide-react"
-import { Send } from "lucide-react"
-
 export const L1_LOKAL_PRIVATE_kEY =
   "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
 
@@ -18,42 +13,12 @@ export const USDC_ADDRESS = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
 // https://etherscan.io/address/0x748de14197922c4ae258c7939c7739f3ff1db573
 export const impersonatedL1Addr = "0x748dE14197922c4Ae258c7939C7739f3ff1db573"
 
-export const FUNCTION_SELECTORS = (selector: string) => {
-  switch (selector) {
-    case "0x27e740b2":
-      return "PUBLIC_TRANSFER"
-    case "0x40c10f19":
-      return "PRIVATE_TRANSFER"
-    case "0x40c10f39":
-      return "SHIELD"
-    case "0x40c10119":
-      return "UNSHIELD"
-    default:
-      return selector
-  }
-}
-
-export const PXE_URL = "http://localhost:8080/"
-export const pxe = createPXEClient(PXE_URL)
+export const PXE_URL =
+  import.meta.env.VITE_ENV === "development"
+    ? "http://localhost:8080/"
+    : "https://cdc2-185-115-4-23.ngrok-free.app"
+// export const pxe = createPXEClient(PXE_URL)
 export const EXPLORER_URL = "https://aztecscan.xyz/tx/"
-
-export const tabsInAssetDetails = [
-  {
-    id: "send",
-    label: "Send",
-    icon: Send,
-  },
-  {
-    id: "shield",
-    label: "Shield",
-    icon: Shield,
-  },
-  {
-    id: "unshield",
-    label: "Unshield",
-    icon: ShieldOff,
-  },
-]
 
 // TODO: should be a constant and more secure salt
 // currently, it's just to derive unique acc addresses even with the same secret key in testing.

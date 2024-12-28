@@ -24,20 +24,9 @@ export default defineConfig({
       "src": path.resolve(__dirname, "src"),
     },
   },
-  build: {
-    target: "esnext",
-    sourcemap: true,
-    minify: false,
-  },
   base: "/",
   optimizeDeps: {
-    // include: ["@aztec/bb.js", "tiny-secp256k1"],
-    include: ["tiny-secp256k1"],
-    esbuildOptions: {
-      target: "esnext",
-      sourcemap: true,
-      minify: false,
-    },
+    exclude: ["@noir-lang/acvm_js", "@noir-lang/noirc_abi", "@aztec/bb-prover"],
   },
   server: {
     watch: {

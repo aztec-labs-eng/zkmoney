@@ -1,5 +1,3 @@
-"use client"
-
 import { useState } from "react"
 import {
   SideMenuBar,
@@ -39,25 +37,25 @@ export function Main() {
         setSelectedAsset={setSelectedAsset}
       />
       {/* Main Content */}
-      <div className="flex-1 flex flex-col">
+      <div
+        className={cn(
+          "flex-1 flex flex-col",
+          isDarkMode ? "bg-gradient-to-tr from-[#0c0c0c] to-[#191919]" : "bg-primary/5",
+        )}
+      >
         {/* Header */}
         <Header isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} />
-        <div
-          className={cn(
-            "flex-1",
-            isDarkMode ? "bg-gradient-to-tr from-[#0c0c0c] to-[#191919]" : "bg-primary/5",
-          )}
-        >
-          <div className="flex flex-col h-full">
-            {/* Content */}
-            {!selectedPage && <Home />}
-            {selectedPage === "transactions" && <Transactions />}
-            {selectedPage === "apps" && <DappExplorer />}
-            {selectedPage === "addressbook" && <AddressBook />}
-            {selectedPage === "settings" && <Settings />}
-          </div>
-        </div>{" "}
+        <div className="flex flex-col h-full">
+          {/* Content */}
+
+          {!selectedPage && <Home />}
+          {selectedPage === "transactions" && <Transactions />}
+          {selectedPage === "apps" && <DappExplorer />}
+          {selectedPage === "addressbook" && <AddressBook />}
+          {selectedPage === "settings" && <Settings />}
+        </div>
         <Footer isDarkMode={isDarkMode} />
+
         {(selectedAsset || isAssetAction(selectedAction ?? "")) && (
           <>
             <div
