@@ -54,13 +54,13 @@ export const useAccount = () => {
     }
 
     initializeAccountTransactionService()
-  }, [accountStorage, pxe])
+  }, [accountStorage])
 
   useEffect(() => {
     if (accountStorage) {
       updateKernelAccount()
     }
-  }, [accountStorage, masterSecretKey, webAuthnService])
+  }, [accountStorage, masterSecretKey, webAuthnService, pxe])
 
   // keep calling updateKernelAccount when kernelAccount is undefined and accountExists is true
   useEffect(() => {

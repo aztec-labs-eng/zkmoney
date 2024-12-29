@@ -1,11 +1,11 @@
 import { useState } from "react"
 import { Save, Info, Check } from "lucide-react"
-import { usePXE } from "src/hooks"
+import { useConfigContext } from "src/contexts"
 import { createPXEClient } from "@aztec/aztec.js"
 
 // TODO: add encrypted blob service config ( url )
 export function Services() {
-  const { pxeURL, setPXEURL } = usePXE()
+  const { pxeURL, changePXEURL } = useConfigContext()
   const [url, setUrl] = useState("")
   const [isSaved, setIsSaved] = useState(false)
   const [errorMessage, setErrorMessage] = useState("")
@@ -25,7 +25,7 @@ export function Services() {
         return
       }
 
-      setPXEURL(url)
+      changePXEURL(url)
       setIsSaved(true)
       setErrorMessage("")
       setTimeout(() => setIsSaved(false), 3000) // Hide check after 3 seconds
