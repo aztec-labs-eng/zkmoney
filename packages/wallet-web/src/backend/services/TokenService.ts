@@ -4,6 +4,7 @@ import {
   AztecAddress,
   PrivateFeePaymentMethod,
   PublicFeePaymentMethod,
+  FeeJuicePaymentMethod,
 } from "@aztec/aztec.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { PXE } from "@aztec/circuit-types"
@@ -33,7 +34,7 @@ export class TokenService {
   constructor(
     private pxe: PXE,
     wallet: AccountWallet,
-    private transactionService: TransactionService,
+    private transactionService?: TransactionService,
   ) {
     this.currentWallet = wallet
     this.loadTokensFromLocalStorage()
@@ -382,6 +383,9 @@ export class TokenService {
 
       // Send transaction with or without fee settings
       let sendTx
+
+      const selfPay = new FeeJuicePaymentMethod(wallet.getAddress())
+
       if (isPublic) {
         console.log(
           "send public:",
@@ -391,7 +395,7 @@ export class TokenService {
         )
         sendTx = contract.methods
           .transfer_in_public(wallet.getAddress(), recipient, sendAmount, 0)
-          .send(feeSettings || {})
+          .send(feeSettings || { fee: { paymentMethod: selfPay } })
       } else {
         console.log(
           "send private:",
@@ -401,7 +405,7 @@ export class TokenService {
         )
         sendTx = contract.methods
           .transfer_in_private(wallet.getAddress(), recipient, sendAmount, 0)
-          .send(feeSettings || {})
+          .send(feeSettings || { fee: { paymentMethod: selfPay } })
       }
 
       return await sendTx.wait()

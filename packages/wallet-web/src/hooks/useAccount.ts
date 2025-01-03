@@ -1,401 +1,387 @@
-import { useEffect, useRef, useState } from "react";
-import { Fr } from "@aztec/aztec.js";
+import { useEffect, useRef, useState } from "react"
+import { AztecAddress, Fr, L1FeeJuicePortalManager } from "@aztec/aztec.js"
 import {
-	AccountStorage,
-	SIGN_KEY_TYPE,
-	deployAndGetKernelAccountWallet,
-	TransactionService,
-	KernelAccountWalletWithKey,
-	getKernelAccountWalletWithKey,
-	computeAztecAddress,
-} from "src/backend";
-import { useConfigContext } from "src/contexts";
-import { useWebAuthn } from "./index";
+  AccountStorage,
+  SIGN_KEY_TYPE,
+  deployAndGetKernelAccountWallet,
+  TransactionService,
+  KernelAccountWalletWithKey,
+  getKernelAccountWalletWithKey,
+  computeAztecAddress,
+} from "src/backend"
+import { useConfigContext } from "src/contexts"
+import { useWebAuthn } from "./index"
+import { TokenService } from "src/backend/services/TokenService"
+import { FeeService } from "src/backend/services/FeeService"
+import { EthAddress } from "@aztec/aztec.js"
 
 // TODO: should be a constant and more secure salt
 // currently, it's just to derive unique acc addresses even with the same secret key in testing.
-const SALT = 421;
+const SALT = 421
+const FEE_JUICE_BRIDGE_AMOUNT = 1000000000000000000n
+const L1_RPC_URL = "http://localhost:8545"
+const MNEMONIC = "test test test test test test test test test test test junk"
 
 // TODO: rm web3uathn keys from acc contract constructor
-// which makes unnecessary to pass it every time recoverying kernel acc instance
+// which makes unnecessary to pass it every time recovering kernel acc instance
 
 export const useAccount = () => {
-	// states
-	const [accountExists, setAccountExists] = useState<boolean | undefined>(
-		undefined
-	);
-	const [masterSecretKey, setMasterSecretKey] = useState<Fr | undefined>(
-		undefined
-	);
-	const [pendingMasterSecretKey, setPendingMasterSecretKey] = useState<
-		Fr | undefined
-	>(undefined);
+  // states
+  const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
+  const [masterSecretKey, setMasterSecretKey] = useState<Fr | undefined>(undefined)
+  const [pendingMasterSecretKey, setPendingMasterSecretKey] = useState<Fr | undefined>(undefined)
 
-	const [kernelAccount, setKernelAccount] = useState<
-		KernelAccountWalletWithKey | undefined
-	>();
+  const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
 
-	// services
-	const accountStorageRef = useRef<AccountStorage>(new AccountStorage());
-	const accountStorage = accountStorageRef.current;
-	const [transactionService, setTransactionService] =
-		useState<TransactionService | null>(null);
+  // services
+  const accountStorageRef = useRef<AccountStorage>(new AccountStorage())
+  const accountStorage = accountStorageRef.current
+  const [transactionService, setTransactionService] = useState<TransactionService | null>(null)
 
-	// hooks
-	const { pxe } = useConfigContext();
-	const {
-		webAuthnService,
-		webAuthnAuthenticator,
-		createWebAuthn,
-		recoverWebAuthn,
-	} = useWebAuthn(accountStorage);
+  // hooks
+  const { pxe } = useConfigContext()
+  const { webAuthnService, webAuthnAuthenticator, createWebAuthn, recoverWebAuthn } =
+    useWebAuthn(accountStorage)
 
-	console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString());
-	console.log(
-		"kernelAccount in useAccount: ",
-		kernelAccount?.getAddress().toString()
-	);
+  console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString())
+  console.log("kernelAccount in useAccount: ", kernelAccount?.getAddress().toString())
 
-	useEffect(() => {
-		const initializeAccountTransactionService = () => {
-			if (!accountStorage) return;
-			const _accountTransactionService = new TransactionService(accountStorage);
-			setTransactionService(_accountTransactionService);
-		};
+  useEffect(() => {
+    const initializeAccountTransactionService = () => {
+      if (!accountStorage) return
+      const _accountTransactionService = new TransactionService(accountStorage)
+      setTransactionService(_accountTransactionService)
+    }
 
-		initializeAccountTransactionService();
-	}, [accountStorage, pxe]);
+    initializeAccountTransactionService()
+  }, [accountStorage, pxe])
 
-	useEffect(() => {
-		if (accountStorage) {
-			updateKernelAccount();
-		}
-	}, [accountStorage, masterSecretKey, webAuthnService]);
+  useEffect(() => {
+    if (accountStorage) {
+      updateKernelAccount()
+    }
+  }, [accountStorage, masterSecretKey, webAuthnService])
 
-	// keep calling updateKernelAccount when kernelAccount is undefined and accountExists is true
-	useEffect(() => {
-		const intervalId = setInterval(() => {
-			const _updateKernelAccount = async () => {
-				if (kernelAccount === undefined && accountExists && accountStorage) {
-					console.log("Attempting to initialize account...");
-					await updateKernelAccount();
-				}
-			};
-			_updateKernelAccount();
-		}, 5000);
+  // keep calling updateKernelAccount when kernelAccount is undefined and accountExists is true
+  useEffect(() => {
+    const intervalId = setInterval(() => {
+      const _updateKernelAccount = async () => {
+        if (kernelAccount === undefined && accountExists && accountStorage) {
+          console.log("Attempting to initialize account...")
+          await updateKernelAccount()
+        }
+      }
+      _updateKernelAccount()
+    }, 5000)
 
-		return () => clearInterval(intervalId);
-	}, [
-		kernelAccount,
-		accountExists,
-		accountStorage,
-		masterSecretKey,
-		webAuthnService,
-	]);
+    return () => clearInterval(intervalId)
+  }, [kernelAccount, accountExists, accountStorage, masterSecretKey, webAuthnService])
 
-	//// Internal functions ////
+  //// Internal functions ////
 
-	const updateKernelAccount = async () => {
-		console.log("updateKernelAccount...");
-		console.log(
-			"[updateKernelAccount] masterSecretKey: ",
-			masterSecretKey?.toString()
-		);
+  const updateKernelAccount = async () => {
+    console.log("updateKernelAccount...")
+    console.log("[updateKernelAccount] masterSecretKey: ", masterSecretKey?.toString())
 
-		const totalAccountLen = accountStorage.getTotalAccountLen();
+    const totalAccountLen = accountStorage.getTotalAccountLen()
 
-		if (masterSecretKey) {
-			console.log("loading kernelAccount...");
-			const kernelAccount = await getAccountContract(masterSecretKey);
-			console.log("kernelAccount: ", kernelAccount?.getAddress().toString());
-			setKernelAccount(kernelAccount);
-		} else {
-			if (totalAccountLen === 0) {
-				setAccountExists(false);
-			} else {
-				setAccountExists(true);
-				await recoverSecretKey();
-			}
-		}
-	};
+    if (masterSecretKey) {
+      console.log("loading kernelAccount...")
+      const kernelAccount = await getAccountContract(masterSecretKey)
+      console.log("kernelAccount: ", kernelAccount?.getAddress().toString())
+      setKernelAccount(kernelAccount)
+    } else {
+      if (totalAccountLen === 0) {
+        setAccountExists(false)
+      } else {
+        setAccountExists(true)
+        await recoverSecretKey()
+      }
+    }
+  }
 
-	const getAccountContract = async (secretKey: Fr) => {
-		console.log("getAccountContract...");
-		console.log("secretKey in getAccountContract: ", secretKey.toString());
-		const currentAccount = accountStorage.getCurrentAccount();
-		if (!currentAccount) {
-			console.error("currentAccount not found");
-			return;
-		}
+  const getAccountContract = async (secretKey: Fr) => {
+    console.log("getAccountContract...")
+    console.log("secretKey in getAccountContract: ", secretKey.toString())
+    const currentAccount = accountStorage.getCurrentAccount()
+    if (!currentAccount) {
+      console.error("currentAccount not found")
+      return
+    }
 
-		if (!pxe) {
-			console.error("pxe not found");
-			return;
-		}
+    if (!pxe) {
+      console.error("pxe not found")
+      return
+    }
 
-		let authenticator;
-		if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.WEB_AUTHN) {
-			if (!webAuthnService) return;
-			authenticator = await webAuthnService.getWebAuthnAuthenticator();
-			console.log("authenticator in getAccountContract: ", authenticator);
-		} else if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.MULTISIG) {
-			// NOT SUPPORTED YET
-		}
+    let authenticator
+    if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.WEB_AUTHN) {
+      if (!webAuthnService) return
+      authenticator = await webAuthnService.getWebAuthnAuthenticator()
+      console.log("authenticator in getAccountContract: ", authenticator)
+    } else if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.MULTISIG) {
+      // NOT SUPPORTED YET
+    }
 
-		if (!authenticator) throw new Error("Invalid account type");
+    if (!authenticator) throw new Error("Invalid account type")
 
-		try {
-			const kernelAccount = await getKernelAccountWalletWithKey(
-				pxe,
-				secretKey,
-				authenticator,
-				SALT
-			);
+    try {
+      const kernelAccount = await getKernelAccountWalletWithKey(pxe, secretKey, authenticator, SALT)
 
-			// TODO: don't remove this as it's gonna be necessary in prod.
-			const compAddress = kernelAccount?.getCompleteAddress().toString();
-			if (compAddress !== currentAccount.address) {
-				console.error("Address mismatch");
-				throw new Error("Address mismatch");
-			}
+      // TODO: don't remove this as it's gonna be necessary in prod.
+      const compAddress = kernelAccount?.getCompleteAddress().toString()
+      if (compAddress !== currentAccount.address) {
+        console.error("Address mismatch")
+        throw new Error("Address mismatch")
+      }
 
-			return kernelAccount;
-		} catch (error) {
-			console.error("Failed to get kernel account: ", error);
-			return;
-		}
-	};
+      return kernelAccount
+    } catch (error) {
+      console.error("Failed to get kernel account: ", error)
+      return
+    }
+  }
 
-	//// External functions ////
-	const createSecretKey = async (isImport: boolean) => {
-		const latestIndex = accountStorage.getTotalAccountLen();
-		console.log("latestIndex in createSecretKey: ", latestIndex);
+  //// External functions ////
+  const createSecretKey = async (isImport: boolean) => {
+    const latestIndex = accountStorage.getTotalAccountLen()
+    console.log("latestIndex in createSecretKey: ", latestIndex)
 
-		let secretKey;
-		if (isImport) {
-			// TODO: with EBS, pass index and get credential id to recover.
-			secretKey = await recoverWebAuthn(true);
-			// TODO: here, we can check if the pubkey recovered in recoverWebAuthn is
-			// the same as the one stored in the account contract and throw an error if not
-			// by calling view method in webauthn module contract with the secret key.
-			// so that user don't import the wrong account.
-		} else {
-			secretKey = Fr.random();
-			if (!pxe) {
-				console.error("pxe not found");
-				throw new Error("pxe not found");
-			}
-			const address = await computeAztecAddress(pxe, secretKey, SALT);
-			const first2Bytes = address.toString().slice(0, 6);
-			await createWebAuthn(secretKey.toString(), first2Bytes);
-		}
+    let secretKey
+    if (isImport) {
+      // TODO: with EBS, pass index and get credential id to recover.
+      secretKey = await recoverWebAuthn(true)
+      // TODO: here, we can check if the pubkey recovered in recoverWebAuthn is
+      // the same as the one stored in the account contract and throw an error if not
+      // by calling view method in webauthn module contract with the secret key.
+      // so that user don't import the wrong account.
+    } else {
+      secretKey = Fr.random()
+      if (!pxe) {
+        console.error("pxe not found")
+        throw new Error("pxe not found")
+      }
+      const address = await computeAztecAddress(pxe, secretKey, SALT)
+      const first2Bytes = address.toString().slice(0, 6)
+      await createWebAuthn(secretKey.toString(), first2Bytes)
+    }
 
-		if (!secretKey) {
-			console.error("secretKey not found");
-			throw new Error("secretKey not found");
-		}
+    if (!secretKey) {
+      console.error("secretKey not found")
+      throw new Error("secretKey not found")
+    }
 
-		setPendingMasterSecretKey(secretKey);
-	};
+    setPendingMasterSecretKey(secretKey)
+  }
 
-	// TODO: should allow for using dif	f web3auth cred for new accs
-	const createAccount = async (isImport: boolean) => {
-		console.log("createAccount...");
-		const latestIndex = accountStorage.getTotalAccountLen();
-		console.log("latestIndex in createAccount: ", latestIndex);
+  // TODO: should allow for using dif	f web3auth cred for new accs
+  const createAccount = async (isImport: boolean) => {
+    console.log("createAccount...")
+    const latestIndex = accountStorage.getTotalAccountLen()
+    console.log("latestIndex in createAccount: ", latestIndex)
 
-		let accountName;
-		if (latestIndex === 0) {
-			accountName = "Account 1";
-		} else {
-			accountName = "Account " + (latestIndex + 1);
-		}
+    let accountName
+    if (latestIndex === 0) {
+      accountName = "Account 1"
+    } else {
+      accountName = "Account " + (latestIndex + 1)
+    }
 
-		if (!pxe) {
-			console.error("pxe not found");
-			throw new Error("pxe not found");
-		}
+    if (!pxe) {
+      console.error("pxe not found")
+      throw new Error("pxe not found")
+    }
 
-		if (!pendingMasterSecretKey) {
-			console.error("pendingMasterSecretKey not found");
-			throw new Error("pendingMasterSecretKey not found");
-		}
+    if (!pendingMasterSecretKey) {
+      console.error("pendingMasterSecretKey not found")
+      throw new Error("pendingMasterSecretKey not found")
+    }
 
-		if (!webAuthnAuthenticator) {
-			console.error("Failed to create WebAuthn authenticator");
-			throw new Error("Failed to create WebAuthn authenticator");
-		}
+    if (!webAuthnAuthenticator) {
+      console.error("Failed to create WebAuthn authenticator")
+      throw new Error("Failed to create WebAuthn authenticator")
+    }
 
-		let kernelAccount;
-		if (isImport) {
-			kernelAccount = await getKernelAccountWalletWithKey(
-				pxe,
-				pendingMasterSecretKey,
-				webAuthnAuthenticator,
-				SALT // TODO: use secret key as salt?
-			);
-		} else {
-			kernelAccount = await deployAndGetKernelAccountWallet(
-				pxe,
-				pendingMasterSecretKey,
-				webAuthnAuthenticator,
-				SALT // TODO: use secret key as salt?
-			);
-		}
+    let kernelAccount
+    if (isImport) {
+      kernelAccount = await getKernelAccountWalletWithKey(
+        pxe,
+        pendingMasterSecretKey,
+        webAuthnAuthenticator,
+        SALT, // TODO: use secret key as salt?
+      )
+    } else {
+      kernelAccount = await deployAndGetKernelAccountWallet(
+        pxe,
+        pendingMasterSecretKey,
+        webAuthnAuthenticator,
+        SALT, // TODO: use secret key as salt?
+      )
+    }
 
-		console.log(
-			"kernelAccount in createAccount: ",
-			kernelAccount?.getAddress().toString()
-		);
+    console.log("kernelAccount in createAccount: ", kernelAccount?.getAddress().toString())
 
-		if (kernelAccount) {
-			accountStorage.addAccount({
-				name: accountName,
-				address: kernelAccount.getCompleteAddress().toString(),
-				signKeyConfig: {
-					type: SIGN_KEY_TYPE.WEB_AUTHN,
-					webauthnData: {
-						credentialId: webAuthnAuthenticator.getCredentialId(),
-						pubkey: webAuthnAuthenticator.getPubkey().toString("hex"),
-					},
-					ecdsaKey: "",
-					schnorrKey: "",
-				},
-				tokens: [],
-				transactions: [],
-			});
+    if (kernelAccount) {
+      accountStorage.addAccount({
+        name: accountName,
+        address: kernelAccount.getCompleteAddress().toString(),
+        signKeyConfig: {
+          type: SIGN_KEY_TYPE.WEB_AUTHN,
+          webauthnData: {
+            credentialId: webAuthnAuthenticator.getCredentialId(),
+            pubkey: webAuthnAuthenticator.getPubkey().toString("hex"),
+          },
+          ecdsaKey: "",
+          schnorrKey: "",
+        },
+        tokens: [],
+        transactions: [],
+      })
 
-			accountStorage.setCurrentIndex(latestIndex);
+      accountStorage.setCurrentIndex(latestIndex)
 
-			setMasterSecretKey(pendingMasterSecretKey);
-			setKernelAccount(kernelAccount);
+      setMasterSecretKey(pendingMasterSecretKey)
+      setKernelAccount(kernelAccount)
 
-			return kernelAccount.getAddress().toString();
-		}
-	};
+      return kernelAccount.getAddress().toString()
+    }
+  }
 
-	const removeAccount = async () => {
-		console.log("removeAccount...");
-		setKernelAccount(undefined);
+  //bridge and claim fee juice
+  const bridgeAndClaimFeeJuice = async () => {
+    if (!pxe || !kernelAccount) {
+      console.error("PXE or kernel account not found")
+      return
+    }
 
-		// TODO: REMOVE ACCOUNT FROM ACCOUNT STORAGE
-	};
+    try {
+      // Get stored addresses from localStorage
+      const feeJuiceAddress = AztecAddress.fromString(localStorage.getItem("feeJuiceAddress") || "")
+      const portalAddress = EthAddress.fromString(localStorage.getItem("portalAddress") || "")
+      const obsidionAccount = localStorage.getItem("obsidionAccount")
 
-	const switchAccount = async (
-		_index: number
-	): Promise<KernelAccountWalletWithKey | undefined> => {
-		console.log("switchAccount...");
-		console.log("_index in switchAccount: ", _index);
+      if (!feeJuiceAddress || !portalAddress || !obsidionAccount) {
+        throw new Error("Required addresses not found in localStorage")
+      }
 
-		const currentIndex = accountStorage.getCurrentIndex();
-		console.log("currentIndex in switchAccount: ", currentIndex);
+      // Initialize TokenService and FeeService
+      const tokenService = new TokenService(pxe, kernelAccount)
+      const feeService = await FeeService.create(pxe, tokenService)
 
-		if (currentIndex === _index) {
-			return kernelAccount ? kernelAccount : undefined;
-		} else if (currentIndex === null) {
-			console.error("currentIndex not found");
-			return;
-		}
+      // Bridge and claim the fee juice
+      await feeService.bridgeFeeJuice()
 
-		// this change should come first. otherwise, the secret key will be different in the following processes
-		accountStorage.setCurrentIndex(_index);
+      console.log("Successfully bridged and claimed fee juice")
+    } catch (error) {
+      console.error("Error bridging and claiming fee juice:", error)
+      throw error
+    }
+  }
 
-		const webAuthnData = accountStorage.getWebAuthnDataForCurrentAccount();
-		if (!webAuthnData) return;
-		const masterSecretKey = await recoverWebAuthn(
-			false,
-			webAuthnData.credentialId
-		);
+  const removeAccount = async () => {
+    console.log("removeAccount...")
+    setKernelAccount(undefined)
 
-		if (!masterSecretKey) {
-			console.log("masterSecretKey not found");
-			return;
-		}
-		console.log(
-			"masterSecretKey in switchAccount: ",
-			masterSecretKey?.toString()
-		);
+    // TODO: REMOVE ACCOUNT FROM ACCOUNT STORAGE
+  }
 
-		if (!masterSecretKey) return;
-		setMasterSecretKey(masterSecretKey); // necessary?
+  const switchAccount = async (_index: number): Promise<KernelAccountWalletWithKey | undefined> => {
+    console.log("switchAccount...")
+    console.log("_index in switchAccount: ", _index)
 
-		const newAccount = await getAccountContract(masterSecretKey);
-		console.log(
-			"newAccount in switchAccount: ",
-			newAccount?.getAddress().toString()
-		);
-		console.log("newAccount in switchAccount: ", newAccount);
+    const currentIndex = accountStorage.getCurrentIndex()
+    console.log("currentIndex in switchAccount: ", currentIndex)
 
-		setKernelAccount(newAccount);
-	};
+    if (currentIndex === _index) {
+      return kernelAccount ? kernelAccount : undefined
+    } else if (currentIndex === null) {
+      console.error("currentIndex not found")
+      return
+    }
 
-	//// Internal functions ////
+    // this change should come first. otherwise, the secret key will be different in the following processes
+    accountStorage.setCurrentIndex(_index)
 
-	// Set master secret key and update kernelAccount storage
-	// Actual recovery happens in the updateKernelAccount function in the useEffect
-	const recoverSecretKey = async () => {
-		console.log("recoverSecretKey...");
+    const webAuthnData = accountStorage.getWebAuthnDataForCurrentAccount()
+    if (!webAuthnData) return
+    const masterSecretKey = await recoverWebAuthn(false, webAuthnData.credentialId)
 
-		let masterSecretKey;
-		if (!masterSecretKey) {
-			// if secret key is not found in account storage, try to recover it from webauthn
-			const webAuthnData = accountStorage.getWebAuthnDataForCurrentAccount();
-			if (webAuthnData) {
-				masterSecretKey = await recoverWebAuthn(
-					false,
-					webAuthnData.credentialId
-				);
-			}
-		}
+    if (!masterSecretKey) {
+      console.log("masterSecretKey not found")
+      return
+    }
+    console.log("masterSecretKey in switchAccount: ", masterSecretKey?.toString())
 
-		if (masterSecretKey) {
-			setMasterSecretKey(masterSecretKey);
-		}
-	};
+    if (!masterSecretKey) return
+    setMasterSecretKey(masterSecretKey) // necessary?
 
-	// When popup newly creates an account, this event listener is triggered
-	// and reloads the account storage in the original page
-	window.addEventListener("storage", async (event) => {
-		const allowedOrigin = "http://localhost:5173";
-		const allowedPath = "/sign";
+    const newAccount = await getAccountContract(masterSecretKey)
+    console.log("newAccount in switchAccount: ", newAccount?.getAddress().toString())
+    console.log("newAccount in switchAccount: ", newAccount)
 
-		try {
-			const eventURL = new URL(event.url);
-			const isAllowedOrigin = eventURL.origin === allowedOrigin;
-			const isAllowedPath = eventURL.pathname === allowedPath;
+    setKernelAccount(newAccount)
+  }
 
-			if (isAllowedOrigin && isAllowedPath) {
-				const isLoadReqFromPopup = event.newValue
-					? JSON.parse(event.newValue)
-					: null;
-				console.log(
-					"isLoadReqFromPopup in storage event: ",
-					isLoadReqFromPopup
-				);
-				if (isLoadReqFromPopup === "true" && !accountExists) {
-					await accountStorage.reloadAccountStorage();
-					await updateKernelAccount();
-					localStorage.removeItem("obsidion_load_req_from_popup");
-				}
-			} else {
-				console.warn(
-					`Blocked storage event from origin: ${eventURL.origin} and path: ${eventURL.pathname}`
-				);
-			}
-		} catch (error) {
-			console.error("Invalid URL in storage event:", error);
-		}
-	});
+  //// Internal functions ////
 
-	return {
-		accountExists,
-		kernelAccount,
-		accountStorage,
-		transactionService,
-		createAccount,
-		removeAccount,
-		switchAccount,
-		recoverSecretKey,
-		createSecretKey,
-	};
-};
+  // Set master secret key and update kernelAccount storage
+  // Actual recovery happens in the updateKernelAccount function in the useEffect
+  const recoverSecretKey = async () => {
+    console.log("recoverSecretKey...")
+
+    let masterSecretKey
+    if (!masterSecretKey) {
+      // if secret key is not found in account storage, try to recover it from webauthn
+      const webAuthnData = accountStorage.getWebAuthnDataForCurrentAccount()
+      if (webAuthnData) {
+        masterSecretKey = await recoverWebAuthn(false, webAuthnData.credentialId)
+      }
+    }
+
+    if (masterSecretKey) {
+      setMasterSecretKey(masterSecretKey)
+    }
+  }
+
+  // When popup newly creates an account, this event listener is triggered
+  // and reloads the account storage in the original page
+  window.addEventListener("storage", async (event) => {
+    const allowedOrigin = "http://localhost:5173"
+    const allowedPath = "/sign"
+
+    try {
+      const eventURL = new URL(event.url)
+      const isAllowedOrigin = eventURL.origin === allowedOrigin
+      const isAllowedPath = eventURL.pathname === allowedPath
+
+      if (isAllowedOrigin && isAllowedPath) {
+        const isLoadReqFromPopup = event.newValue ? JSON.parse(event.newValue) : null
+        console.log("isLoadReqFromPopup in storage event: ", isLoadReqFromPopup)
+        if (isLoadReqFromPopup === "true" && !accountExists) {
+          await accountStorage.reloadAccountStorage()
+          await updateKernelAccount()
+          localStorage.removeItem("obsidion_load_req_from_popup")
+        }
+      } else {
+        console.warn(
+          `Blocked storage event from origin: ${eventURL.origin} and path: ${eventURL.pathname}`,
+        )
+      }
+    } catch (error) {
+      console.error("Invalid URL in storage event:", error)
+    }
+  })
+
+  return {
+    accountExists,
+    kernelAccount,
+    accountStorage,
+    transactionService,
+    createAccount,
+    removeAccount,
+    switchAccount,
+    recoverSecretKey,
+    createSecretKey,
+    bridgeAndClaimFeeJuice,
+  }
+}

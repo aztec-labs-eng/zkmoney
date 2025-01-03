@@ -163,10 +163,14 @@ export class FeeService {
 
     console.log("portalAddress", this.portalAddress.toString())
 
-    // need to restart the pxe when dealing with fresh account or this will fail
-    await obsidionFeeJuiceContract.methods.set_portal(this.portalAddress).send().wait()
-
-    console.log("set portal")
+    // Wrap the set_portal call in try-catch
+    try {
+      await obsidionFeeJuiceContract.methods.set_portal(this.portalAddress).send().wait()
+      console.log("set portal")
+    } catch (error) {
+      console.log("Portal already set or other error occurred:", error)
+      // Continue execution even if this fails
+    }
 
     //another dummy for testing
     await obsidionFeeJuiceContract.methods.check_balance(0n).send().wait()
