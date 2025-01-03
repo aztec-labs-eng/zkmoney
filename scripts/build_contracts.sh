@@ -13,13 +13,12 @@ set -e
 # Example usage:
 #   ./scripts/build_contracts.sh
 #
-# You can run this from your repository root.
 # It will:
 #   1) Find each directory containing Nargo.toml under aztec-contracts/contracts.
 #   2) Compile the contract with aztec-nargo compile
-#   3) Remove codegenCache.json if present
-#   4) Run aztec codegen to generate artifacts in .../src/artifacts (adjust as needed)
-#   5) Copy the .json file from target/ into wallet-web/src/contracts
+#   4) Run aztec codegen to generate artifacts in .../src/artifacts
+#   5) Copy the .json file from target/ into wallet-web/src/backend/contracts/artifacts
+#   6) Copy all generated artifacts from src/artifacts to wallet-web/src/backend/contracts
 # -----------------------------------------------
 
 # 1) Find each folder that has Nargo.toml
