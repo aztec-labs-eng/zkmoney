@@ -6,7 +6,9 @@
         "packages/*"
     ],
     "scripts": {
-        "update-versions": "scripts/update_versions.sh --oldVersion 0.68.0 --newVersion 0.68.0"
+        "update" : "pnpm update-versions && pnpm install && pnpm build-contracts",
+        "update-versions": "scripts/update_versions.sh --oldVersion 0.67.0 --newVersion 0.67.0",
+        "build-contracts": "scripts/build_contracts.sh"
     },
       
     "dependencies": {},
