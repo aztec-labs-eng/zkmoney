@@ -1,5 +1,5 @@
 import { AccountWallet, Fr, AztecAddress } from "@aztec/aztec.js";
-import { TokenContract } from "@aztec/noir-contracts.js/Token";
+import { TokenContract } from "../contracts/Token";
 import { PXE } from "@aztec/circuit-types";
 import { getTestAccounts } from "src/utils/testAccounts.js";
 import { TransactionService } from "./TransactionService.js";
