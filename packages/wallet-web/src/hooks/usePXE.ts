@@ -8,17 +8,15 @@ export function usePXE() {
     // Initialize pxeURL from localStorage if available
     return localStorage.getItem("pxeURL") || PXE_URL
   })
-
-  console.log("pxeURL", pxeURL)
   const [pxe, setPXE] = useState<PXE | null>(null)
 
-  console.log(
-    "pxe: ",
-    (async () => {
-      const _pxe = await pxe?.getPXEInfo()
-      console.log("pxe: ", _pxe)
-    })(),
-  )
+  useEffect(() => {
+    if (!pxe) return
+    ;(async () => {
+      const pxeInfo = await pxe.getPXEInfo()
+      console.log("pxe.getPXEInfo(): ", pxeInfo)
+    })()
+  }, [pxe])
 
   useEffect(() => {
     if (pxeURL) {
