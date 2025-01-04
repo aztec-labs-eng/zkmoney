@@ -4,7 +4,7 @@ import { daiLogo, ethLogo, usdcLogo } from "src/assets";
 import { getTestAccounts } from "src/utils/testAccounts";
 import { AccountState, AccountStorage } from "./AccountStorage";
 import { Token, TokenService } from "./TokenService";
-import { TokenContract } from "@aztec/noir-contracts.js";
+import { TokenContract } from "../contracts/Token";
 
 const BALANCE_STORAGE_KEY = "obsidion_balances_";
 
