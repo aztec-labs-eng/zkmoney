@@ -7,9 +7,11 @@ import {
   ArrowDown,
   GlobeIcon,
   Shield,
+  Pencil,
 } from "lucide-react"
 import { AccountSwitch } from "./modals/AccountSwitch"
 import { AccountCreate } from "./modals/AccountCreate"
+import { AccountRename } from "./modals/AccountRename"
 import { CompleteAddress } from "@aztec/aztec.js"
 import { useAccountContext, useAssetContext, useConfigContext } from "src/contexts"
 import numeral from "numeral"
@@ -45,6 +47,7 @@ export function Account() {
 
   const [privateBalancePercentage, setPrivateBalancePercentage] = useState<string>("0")
   const [publicBalancePercentage, setPublicBalancePercentage] = useState<string>("0")
+  const [accountRenameModalOpen, setAccountRenameModalOpen] = useState<boolean>(false)
 
   useEffect(() => {
     if (accountExists === false && accountStorage && !account) {
@@ -111,6 +114,15 @@ export function Account() {
     }
   }, [totalBalanceValue])
 
+  const handleRename = async (newName: string) => {
+    if (!accountStorage) return
+    const currentIndex = accountStorage.getCurrentIndex()
+    if (currentIndex === undefined) return
+
+    accountStorage.setAccountName(currentIndex, newName)
+    setAccount((prev) => (prev ? { ...prev, name: newName } : null))
+  }
+
   return (
     <div className="bg-primary/80 dark:bg-blue-900 shadow-md px-4 py-4 mb-6">
       <div className="flex flex-col sm:flex-row justify-between items-center">
@@ -119,9 +131,18 @@ export function Account() {
             {account ? (
               <div className="flex flex-col sm:flex-row sm:gap-2 sm:justify-between">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-md font-semibold text-white/50 whitespace-nowrap">
-                    {account.name}
-                  </h2>
+                  <div className="flex items-center gap-1 group">
+                    <h2 className="text-md font-semibold text-white/50 whitespace-nowrap">
+                      {account.name}
+                    </h2>
+                    <button
+                      className="p-1 text-gray-200 hover:text-gray-700 rounded-lg hover:bg-gray-100 transition-colors duration-200 opacity-0 group-hover:opacity-100"
+                      aria-label="Rename Account"
+                      onClick={() => setAccountRenameModalOpen(true)}
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                  </div>
                   <p className="text-xl font-semibold text-white">
                     {numeral(totalBalanceValue?.totalCryptoUSD).format("$0,0.00")}
                   </p>
@@ -236,6 +257,12 @@ export function Account() {
       <AccountCreate
         opened={accountCreateModalOpen}
         onClose={() => setAccountCreateModalOpen(false)}
+      />
+      <AccountRename
+        opened={accountRenameModalOpen}
+        onClose={() => setAccountRenameModalOpen(false)}
+        onSave={handleRename}
+        currentName={account?.name || ""}
       />
     </div>
   )

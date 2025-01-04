@@ -54,6 +54,16 @@ export function AssetDetails({
     console.log("address in AssetDetails.tsx", address)
   }, [kernelAccount, recipient])
 
+  useEffect(() => {
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose()
+      }
+    }
+    window.addEventListener("keydown", handleEscape)
+    return () => window.removeEventListener("keydown", handleEscape)
+  }, [onClose])
+
   const handleAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value
     if (value === "" || /^\d*\.?\d*$/.test(value)) {
