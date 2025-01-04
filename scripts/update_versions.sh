@@ -7,7 +7,7 @@ set -e
 
 # -----------------------------
 # Usage:
-#   scripts/update_versions.sh --oldVersion 0.67.0 --newVersion 0.68.0
+#    scripts/update_versions.sh <oldVersion> <newVersion>
 
 #. Make sure t0 run this first.
 #chmod +x scripts/update_versions.sh
