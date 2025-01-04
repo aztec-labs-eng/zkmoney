@@ -6,7 +6,8 @@
   "scripts": {
     "lint:eslint": "eslint . --cache --ext js,ts",
     "dev": "vite",
-    "build": "NODE_OPTIONS=--max-old-space-size=8192 vite build"
+    "build": "NODE_OPTIONS=--max-old-space-size=8192 vite build",
+    "preview": "vite preview"
   },
   "dependencies": {
     "@aztec/accounts": "0.67.0",
@@ -53,6 +54,7 @@
     "prettier-plugin-packagejson": "^2.2.18",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
+    "rollup-plugin-visualizer": "^5.12.0",
     "ts-node": "^10.9.1",
     "typescript": "5.0.4",
     "vite": "^5.4.0",
