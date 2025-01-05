@@ -11,6 +11,9 @@ use dep::aztec::{
 };
 use dep::aztec::prelude::{AztecAddress, NoteHeader, NullifiableNote, PrivateContext};
 use dep::aztec::protocol_types::abis::function_selector::FunctionSelector;
+use dep::authwit::entrypoint::app::{AppPayload, APP_PAYLOAD_SIZE};
+// use crate::authenticator_interface::AuthenticatorInterface;
+use dep::authenticators_interface::AuthenticatorInterface;
 
 global INSTALL_KEYS_LEN: u32 = 500;
 
@@ -18,58 +21,57 @@ global INSTALL_KEYS_LEN: u32 = 500;
 #[derive(Serialize, Deserialize)]
 struct AuthenticatorNote {
     address: AztecAddress, // necessary? mb yes if note doesn't tie map key which is az addr
+    with_app_payload: bool,
     enabled: bool,
     owner: AztecAddress, // owner to get the secret key to compute the nullifier
 }
 
 impl AuthenticatorNote {
-    pub fn new(address: AztecAddress, enabled: bool, owner: AztecAddress) -> Self {
-        AuthenticatorNote { address, enabled, owner, header: NoteHeader::empty() }
+    pub fn new(address: AztecAddress, with_app_payload: bool, enabled: bool, owner: AztecAddress) -> Self {
+        AuthenticatorNote { address, with_app_payload, enabled, owner, header: NoteHeader::empty() }
     }
 
     pub fn empty() -> Self {
         AuthenticatorNote {
             address: AztecAddress::zero(),
+            with_app_payload: false,
             enabled: false,
             owner: AztecAddress::zero(),
             header: NoteHeader::empty(),
         }
     }
 
-    pub fn validate(self: Self, context: &mut PrivateContext, outer_hash: Field) -> bool {
+    pub fn validate(self: Self, context: &mut PrivateContext, outer_hash: Field, app_payload: AppPayload) -> bool {
         debug_log("[AuthenticatorNote] validate...");
-
+        debug_log_format("with_app_payload: {}", [self.with_app_payload.to_field()]);
         let mut ret = false;
         // debug_log_format("authenticator: {}", [self.address.to_field()]);
         // debug_log_format("outer_hash: {}", [outer_hash]);
         if self.address != AztecAddress::zero() {
             // debug_log("self.address != AztecAddress::zero()");
-            let call = comptime { FunctionSelector::from_signature("validate(Field)") };
+            // let call = comptime { FunctionSelector::from_signature("validate(Field, [Field;21])") };
+            // ret = context.call_private_function(self.address, call, [outer_hash, app_payload.serialize()]).unpack_into();
 
-            ret = context.call_private_function(self.address, call, [outer_hash]).unpack_into();
+            if (self.with_app_payload) {
+                ret = AuthenticatorInterface::at(self.address).validate_with_payload(outer_hash, app_payload).call(context);
+            } else {
+                ret = AuthenticatorInterface::at(self.address).validate(outer_hash).call(context);
+            }
         }
 
-        // debug_log_format("ret: {}", [ret.to_field()]);
+        debug_log_format("ret in AuthenticatorNote: {}", [ret.to_field()]);
 
         ret
     }
 
     // install
     pub fn install(self: Self, context: &mut PrivateContext, keys: [Field; INSTALL_KEYS_LEN]) {
-        context.call_private_function(
-            self.address,
-            FunctionSelector::from_signature("install([Field;500])"),
-            keys,
-        );
+        AuthenticatorInterface::at(self.address).install(keys).call(context);
     }
 
     // uninstall
     pub fn uninstall(self: Self, context: &mut PrivateContext) {
-        context.call_private_function(
-            self.address,
-            FunctionSelector::from_signature("uninstall()"),
-            [],
-        );
+        AuthenticatorInterface::at(self.address).uninstall().call(context);
     }
 }
 
@@ -97,4 +99,16 @@ impl NullifiableNote for AuthenticatorNote {
             GENERATOR_INDEX__NOTE_NULLIFIER as Field,
         )
     }
+}
+
+
+pub fn parse_validate_params(hash: Field, app_payload: AppPayload) -> [Field; 1 + APP_PAYLOAD_SIZE] {
+    let serialized_app_payload = app_payload.serialize();
+
+    let mut ret: [Field; 1 + APP_PAYLOAD_SIZE] = [0; 1 + APP_PAYLOAD_SIZE];
+    ret[0] = hash;
+    for i in 0..APP_PAYLOAD_SIZE {
+        ret[i + 1] = serialized_app_payload[i];
+    }
+    ret
 }

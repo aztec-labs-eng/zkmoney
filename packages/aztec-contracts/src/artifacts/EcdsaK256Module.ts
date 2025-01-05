@@ -147,8 +147,8 @@ export class EcdsaK256ModuleContract extends ContractBase {
     /** uninstall() */
     uninstall: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** validate(outer_hash: field) */
-    validate: ((outer_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** validate(outer_hash: field, app_payload: struct) */
+    validate: ((outer_hash: FieldLike, app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** view_public_keys(account: struct) */
     view_public_keys: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

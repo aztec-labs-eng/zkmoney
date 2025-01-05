@@ -100,6 +100,7 @@ contract EcdsaK256Module {
     #[private]
     fn validate(outer_hash: Field) -> bool {
         debug_log("[EcdsaK256Module] validate...");
+        debug_log_format("outer_hash: {}", [outer_hash]);
 
         // Load public key from storage
         let sender = context.msg_sender();

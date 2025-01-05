@@ -150,8 +150,8 @@ AuthenticatorNote: {
     /** get_nonce(nonce_key: field) */
     get_nonce: ((nonce_key: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** install_authenticator(authenticator_address: struct, signing_pubkeys: array) */
-    install_authenticator: ((authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** install_authenticator(authenticator_address: struct, keys: array, is_with_app_payload: boolean) */
+    install_authenticator: ((authenticator_address: AztecAddressLike, keys: FieldLike[], is_with_app_payload: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** is_authenticator_installed(authenticator: struct) */
     is_authenticator_installed: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

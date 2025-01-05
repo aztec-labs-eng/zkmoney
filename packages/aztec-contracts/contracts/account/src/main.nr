@@ -1,5 +1,7 @@
 use dep::aztec::macros::aztec;
 mod authenticator_note;
+mod account_actions;
+use dep::authenticators_interface;
 
 // VERSION=0.67.0 aztec-nargo compile
 // rm codegenCache.json && VERSION=0.67.0 aztec codegen ./ -o ../../src/artifacts
@@ -26,14 +28,15 @@ contract KernelAccount {
         state_vars::storage::Storage::get_storage_slot,
     };
 
+    // account::AccountActions,
     use dep::authwit::{
-        account::AccountActions,
         auth_witness::get_auth_witness,
         entrypoint::{app::AppPayload, fee::FeePayload},
     };
 
     use dep::value_note::value_note::ValueNote;
 
+    use crate::account_actions::AccountActions;
     use crate::authenticator_note::{AuthenticatorNote, INSTALL_KEYS_LEN};
     use crate::{INIT_SECRET_LENGTH, INIT_SECRET_SLOT, INIT_SUCCESS_VALUE, MAX_WITNESS_LEN};
 
@@ -80,7 +83,7 @@ contract KernelAccount {
     }
 
     #[contract_library_method]
-    fn is_valid_impl(context: &mut PrivateContext, outer_hash: Field) -> bool {
+    fn is_valid_impl(context: &mut PrivateContext, outer_hash: Field, app_payload: AppPayload) -> bool {
         dep::aztec::oracle::debug_log::debug_log("is_valid_impl...");
         // Load public key from storage
         let storage = Storage::init(context);
@@ -99,7 +102,7 @@ contract KernelAccount {
         // attacker can't do non_init flow too as no authenticator is initialized
         // - authenticator.enabled is false. even throws an error before even trying to read uninitialized authenticator note.
         if (is_init == 0) {
-            KernelAccount::at(this)._validate_with_authenticator(outer_hash).call(context);
+            KernelAccount::at(this)._validate_with_authenticator(outer_hash, app_payload).call(context);
         } else if (is_init == 1) {
             KernelAccount::at(this)._validate_init_secret(outer_hash).call(context);
             // TODO: validate method sig is install_authenticator() and target is this.
@@ -114,7 +117,7 @@ contract KernelAccount {
 
     #[private]
     #[internal]
-    fn _validate_with_authenticator(outer_hash: Field) {
+    fn _validate_with_authenticator(outer_hash: Field, app_payload: AppPayload) {
         debug_log("_validate_with_authenticator...");
         let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
         let this = context.this_address();
@@ -139,7 +142,8 @@ contract KernelAccount {
         assert(authenticator.enabled, "authenticator not installed");
 
         // verification = authenticator.validate(context, outer_hash);
-        let ret = authenticator.validate(&mut context, outer_hash);
+        let ret = authenticator.validate(&mut context, outer_hash, app_payload);
+        debug_log_format("ret: {}", [ret as Field]);
         assert(ret, "validation failed");
     }
 
@@ -180,18 +184,19 @@ contract KernelAccount {
     #[private]
     fn install_authenticator(
         authenticator_address: AztecAddress,
-        signing_pubkeys: [Field; INSTALL_KEYS_LEN],
+        keys: [Field; INSTALL_KEYS_LEN],
+        is_with_app_payload: bool,
     ) {
         let this = context.this_address();
         assert(context.msg_sender() == this, "only the owner can install authenticators");
 
-        let mut authenticator = AuthenticatorNote::new(authenticator_address, true, this);
+        let mut authenticator = AuthenticatorNote::new(authenticator_address, is_with_app_payload, true, this);
         // TODO: should properly assert (authenticator.enabled == false) ?
         // otherwise, error message is vague i.e. is_some() == null.
         storage.authenticators.at(authenticator_address).initialize(&mut authenticator).emit(
             encode_and_encrypt_note(&mut context, this, this),
         );
-        authenticator.install(&mut context, signing_pubkeys);
+        authenticator.install(&mut context, keys);
     }
 
     #[private]

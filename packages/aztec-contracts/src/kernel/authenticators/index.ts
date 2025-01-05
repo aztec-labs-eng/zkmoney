@@ -1,2 +1,4 @@
-import { EcdsaKAuthenticator } from "./EcdsaKAuthenticator.js";
-export { EcdsaKAuthenticator };
+import { EcdsaKAuthenticator } from "./EcdsaKAuthenticator.js"
+import { SessionKeyAuthenticator } from "./SessionKeyAuthenticator.js"
+
+export { EcdsaKAuthenticator, SessionKeyAuthenticator }
