@@ -3,15 +3,16 @@ import { obsidionLogoDark3 } from "src/assets"
 import { RpcQueueRequest, rpcError, rpcResult, RpcService, ExtraParams } from "src/backend"
 import { popupAccountManager } from "src/backend/rpc/popupAccountManager"
 import { ConnectWallet, ConfirmTx } from "src/components"
+import { AddSessionKey } from "src/components/popups/AddSessionKey"
 import { Login } from "src/components/popups/Login"
 
-type ActiveComponent = "ConnectWallet" | "ConfirmTx" | "Login" | null
+type ActiveComponent = "ConnectWallet" | "ConfirmTx" | "Login" | "AddSessionKey" | null
 
 export function WalletPopup() {
   const [rpcService, setRpcService] = useState<RpcService | null>(null)
   const [activeComponent, setActiveComponent] = useState<ActiveComponent>(null)
   const [currentRequest, setCurrentRequest] = useState<RpcQueueRequest | null>(null)
-  const { accountStorage, kernelAccount, handleSendSecretKey, handleFetchSecretKey } =
+  const { pxe, accountStorage, kernelAccount, handleSendSecretKey, handleFetchSecretKey } =
     popupAccountManager()
 
   console.log("currentRequest", currentRequest)
@@ -53,6 +54,10 @@ export function WalletPopup() {
           case "aztec_sendTransaction":
             await handleFetchSecretKey()
             setActiveComponent("ConfirmTx")
+            break
+          case "aztec_add_session_key":
+            setActiveComponent("AddSessionKey")
+            await handleFetchSecretKey()
             break
           default:
             setActiveComponent(null)
@@ -114,6 +119,8 @@ export function WalletPopup() {
     } catch (error) {
       console.log("error: ", error)
 
+      // wait for 60 seconds
+      await new Promise((resolve) => setTimeout(resolve, 60000))
       const message = error instanceof Error ? error.message : String(error)
       console.log("message: ", message)
 
@@ -181,6 +188,15 @@ export function WalletPopup() {
             ) : activeComponent == "ConfirmTx" ? (
               <ConfirmTx
                 params={currentRequest.rpcRequest.params}
+                account={kernelAccount}
+                onConfirm={handleConfirm}
+                onReject={handleReject}
+              />
+            ) : activeComponent == "AddSessionKey" ? (
+              <AddSessionKey
+                params={currentRequest.rpcRequest.params}
+                accountStorage={accountStorage}
+                pxe={pxe}
                 account={kernelAccount}
                 onConfirm={handleConfirm}
                 onReject={handleReject}

@@ -1,2 +1,3 @@
-import { WebauthnAuthenticator } from "./WebAuthnAuthenticator.js";
-export { WebauthnAuthenticator };
+import { WebauthnAuthenticator } from "./WebAuthnAuthenticator.js"
+import { SessionKeyAuthenticator } from "./SessionKeyAuthenticator.js"
+export { WebauthnAuthenticator, SessionKeyAuthenticator }

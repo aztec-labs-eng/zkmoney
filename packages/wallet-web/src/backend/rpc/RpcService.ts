@@ -1,7 +1,8 @@
 import { EventEmitter } from "events" // Import EventEmitter
 import { AccountStorage } from "src/backend"
-import { requestAccounts, sendTransaction } from "./methods"
-import { ExtraParams, RequestAccountsParams, RpcRequestMap } from "./types"
+import { requestAccounts, sendSessionKeyTransaction, sendTransaction } from "./methods"
+import { ExtraParams, RpcRequestMap } from "./types"
+import { addSessionKey } from "./methods/addSessionKey"
 
 export class RpcService extends EventEmitter {
   // Extend EventEmitter
@@ -19,12 +20,26 @@ export class RpcService extends EventEmitter {
     requestParam: unknown,
     extraParams: ExtraParams,
   ): Promise<any> {
+    console.log("executeMethod...")
     switch (method) {
       case "aztec_requestAccounts":
         return await requestAccounts(this.accountStorage, extraParams)
       case "aztec_sendTransaction":
         return await sendTransaction(
           requestParam as Parameters<RpcRequestMap["aztec_sendTransaction"]>,
+          extraParams,
+        )
+      case "aztec_add_session_key":
+        return await addSessionKey(
+          requestParam as Parameters<RpcRequestMap["aztec_add_session_key"]>,
+          extraParams,
+        )
+      case "aztec_sendSessionKeyTransaction":
+        console.log("aztec_sendSessionKeyTransaction in RpcService...")
+
+        console.log("extraParams: ", extraParams)
+        return await sendSessionKeyTransaction(
+          requestParam as Parameters<RpcRequestMap["aztec_sendSessionKeyTransaction"]>[0],
           extraParams,
         )
       default:
@@ -93,12 +108,10 @@ export class RpcService extends EventEmitter {
     console.log("item: ", item)
 
     // deduplicate
-    if (this.findRequest(item.id)) {
+    const existingRequest = this.findRequest(item.id)
+    if (existingRequest) {
       console.log("deduplicate request", item)
-      const existingRequest = this.findRequest(item.id)
-      if (existingRequest) {
-        return await existingRequest.promise.promise
-      }
+      return await existingRequest.promise.promise
     }
 
     this.queue.push(item)

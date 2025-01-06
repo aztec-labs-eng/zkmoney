@@ -187,11 +187,6 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
     return Fr.fromString(secretKey)
   }
 
-  async function getWebAuthnAuthenticator() {
-    if (!webAuthnService) return null
-    return webAuthnService.getWebAuthnAuthenticator()
-  }
-
   return {
     showWebAuthnModal,
     webAuthnService,
@@ -199,7 +194,6 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
     initiWebAuthnService,
     createWebAuthn,
     recoverWebAuthn,
-    getWebAuthnAuthenticator,
   }
 }
 

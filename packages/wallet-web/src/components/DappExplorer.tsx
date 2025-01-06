@@ -20,6 +20,21 @@ const protocols = [
     logo: mach34Logo,
     url: "https://mach34.space/",
   },
+
+  {
+    name: "Numer0n",
+    category: "Gaming",
+    description: "Number-guessing game",
+    logo: "",
+    url: "http://localhost:5174/",
+  },
+  {
+    name: "Example App",
+    category: "Community",
+    description: "Example app",
+    logo: "",
+    url: "http://localhost:3000/",
+  },
 ]
 
 export function DappExplorer() {

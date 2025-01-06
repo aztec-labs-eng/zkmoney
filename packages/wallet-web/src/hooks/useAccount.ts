@@ -132,7 +132,7 @@ export const useAccount = () => {
       }
       authenticator = await _webAuthnService.getWebAuthnAuthenticator()
       console.log("authenticator in getAccountContract: ", authenticator)
-    } else if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.MULTISIG) {
+    } else if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.ECDSA_K256) {
       // NOT SUPPORTED YET
     }
 

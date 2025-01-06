@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react"
 import { Button, Stack, Text, TextInput } from "@mantine/core"
-import { AztecAddress, createPXEClient } from "@aztec/aztec.js"
+import {
+  AztecAddress,
+  createPXEClient,
+  FunctionSelector,
+  TxExecutionRequest,
+} from "@aztec/aztec.js"
 import { ObsidionWalletSDK } from "@obsidion/wallet-sdk"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { useAccount } from "./react"
@@ -20,9 +25,21 @@ export function Example() {
   const account = useAccount(sdk)
 
   const [tokenContract, setTokenContract] = useState<TokenContract | null>(null)
-  const [tokenAddress, setTokenAddress] = useState<string | null>(null)
+  const [tokenAddress, setTokenAddress] = useState<string | null>(() => {
+    return localStorage.getItem("tokenAddress")
+  })
   const [amount, setAmount] = useState<string | null>(null)
   const [loading, setLoading] = useState<boolean>(false)
+
+  console.log("account: ", account?.getSessionKeyManager().getSessions())
+
+  useEffect(() => {
+    if (tokenAddress) {
+      localStorage.setItem("tokenAddress", tokenAddress)
+    } else {
+      localStorage.removeItem("tokenAddress")
+    }
+  }, [tokenAddress])
 
   useEffect(() => {
     if (tokenAddress && account) {
@@ -83,6 +100,32 @@ export function Example() {
     setLoading(false)
   }
 
+  const handleAddSessionKey = async () => {
+    if (!account || !tokenAddress || !tokenContract) return
+
+    let selectors: FunctionSelector[] = []
+    let functionNames: string[] = []
+
+    const transferInPrivate = tokenContract.methods
+      .transfer_in_private(account.getAddress(), AztecAddress.ZERO, 1n, 0n)
+      .request()
+    selectors.push(transferInPrivate.selector)
+    functionNames.push(transferInPrivate.name)
+
+    const transferInPublic = tokenContract.methods
+      .transfer_in_public(account.getAddress(), AztecAddress.ZERO, 1n, 0n)
+      .request()
+    selectors.push(transferInPublic.selector)
+    functionNames.push(transferInPublic.name)
+
+    let addresses: AztecAddress[] = []
+    addresses.push(AztecAddress.fromString(tokenAddress))
+    addresses.push(AztecAddress.fromString(tokenAddress))
+
+    console.log("selectors: ", selectors)
+    await account.addSessionKeys(addresses, selectors, functionNames)
+  }
+
   return (
     <Stack align="center" justify="space-between" gap="md" mt={100}>
       <Text mb={30} size="30px">
@@ -108,6 +151,11 @@ export function Example() {
                 </Button>
                 <Button mt={10} onClick={() => handleSendTx(false)}>
                   Send Token (Public)
+                </Button>
+              </div>
+              <div style={{ display: "flex", gap: 10 }}>
+                <Button mt={10} onClick={() => handleAddSessionKey()}>
+                  Add Session Keys for Transfers
                 </Button>
               </div>
             </>

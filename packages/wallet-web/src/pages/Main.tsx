@@ -15,15 +15,18 @@ import { Action, useAccountContext, useConfigContext } from "src/contexts"
 import cn from "classnames"
 import { UnlockWithPasskey } from "src/components/modals/UnlockWithPasskey"
 import { Footer } from "src/components/Footer"
+import { useSessionKey } from "src/hooks/useSessionKey"
 
 export function Main() {
   const { showWebAuthnModal } = useAccountContext()
   const { selectedAsset, setSelectedAsset } = useAssetContext()
   const { isDarkMode } = useThemeContext()
   const { selectedAction, selectedPage, updateSelectedAction, isAssetAction } = useConfigContext()
+  const { rpcService, sessionKeyService } = useSessionKey()
 
   console.log("selectedAction: ", selectedAction)
   console.log("selectedPage: ", selectedPage)
+  console.log("sessionKeyService: ", sessionKeyService)
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
 

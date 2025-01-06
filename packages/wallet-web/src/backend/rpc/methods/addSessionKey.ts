@@ -1,0 +1,156 @@
+import { AztecAddress, CompleteAddress, Fq, Fr, FunctionSelector } from "@aztec/circuits.js"
+import {
+  RpcRequestMap,
+  ExtraParams,
+  AddSessionKeyParams,
+  SessionKeyAuthenticator,
+  SessionKeyModuleContract,
+  KernelAccountWalletWithKey,
+} from "src/backend"
+import { FunctionCall, Schnorr, TxStatus } from "@aztec/aztec.js"
+import { getSessionKeyModule } from "src/utils/sessionKeyModule"
+import { SessionKeyInfo, SessionKeyService } from "src/backend/services/SessionKeyService"
+
+export async function addSessionKey(
+  [requestParam]: Parameters<RpcRequestMap["aztec_add_session_key"]>,
+  extraParams: ExtraParams,
+) {
+  console.log("addSessionKey...")
+
+  const { account, pxe, accountStorage } = extraParams as AddSessionKeyParams
+
+  console.log("0")
+
+  const currentAccount = accountStorage.getCurrentAccount()
+  if (!currentAccount) {
+    throw new Error("Current account not found")
+  }
+  console.log("0.5")
+  console.log("requestParam: ", requestParam)
+  console.log("from : ", requestParam.from)
+
+  const currentAztecAdddressStr = CompleteAddress.fromString(
+    currentAccount.address,
+  ).address.toString()
+  console.log("0.6: ", currentAztecAdddressStr)
+
+  if (requestParam.from !== currentAztecAdddressStr) {
+    throw new Error("Current account's address is different from the one provided `from`")
+  }
+
+  console.log("1")
+
+  const sessionKeyModule = await getSessionKeyModule(pxe)
+  if (!sessionKeyModule) {
+    throw new Error("Session key module not found")
+  }
+  console.log("2")
+
+  const sessionKeyService = new SessionKeyService(sessionKeyModule, currentAztecAdddressStr)
+
+  console.log("3")
+
+  // generate schnorr X private keys where X is the number of targets
+  const schnorrPrivateKeys = Array.from({ length: requestParam.targets.length }, () => Fq.random())
+
+  console.log("4")
+
+  if (requestParam.targets.length != requestParam.selectors.length) {
+    throw new Error("Targets and selectors length mismatch")
+  }
+
+  console.log("5")
+
+  // TODO: figure out a way to compare function names with selectors correctly
+  // const computedSelectors = requestParam.functionNames.map((f) => FunctionSelector.fromSignature(f))
+  // for (let i = 0; i < computedSelectors.length; i++) {
+  //   console.log("requestParam.selectors[i]: ", requestParam.selectors[i])
+  //   console.log("computedSelectors[i]: ", computedSelectors[i].toString())
+
+  //   if (requestParam.selectors[i] !== computedSelectors[i].toString()) {
+  //     throw new Error("Selectors do not match")
+  //   }
+  // }
+
+  console.log("6")
+
+  const sessionKeyInfos: SessionKeyInfo[] = []
+  for (let i = 0; i < requestParam.targets.length; i++) {
+    const sessionKeyInfo: SessionKeyInfo = {
+      targetContract: requestParam.targets[i],
+      schnorrPrivateKey: schnorrPrivateKeys[i].toString(),
+      selector: requestParam.selectors[i],
+    }
+    sessionKeyInfos.push(sessionKeyInfo)
+  }
+  console.log("7")
+  console.log("sessionKeyInfos: ", sessionKeyInfos)
+
+  let isInstalled = false
+  try {
+    isInstalled = await account.getIsAuthneticatorInstalled(sessionKeyModule.address)
+  } catch (e) {
+    console.log("error: ", e)
+  }
+
+  console.log("isInstalled: ", isInstalled)
+
+  if (!isInstalled) {
+    const sessionKeyAuthenticator = new SessionKeyAuthenticator(sessionKeyModule.address, {
+      target: AztecAddress.fromString(sessionKeyInfos[0].targetContract),
+      key: schnorrPrivateKeys[0],
+      selector: Fr.fromString(sessionKeyInfos[0].selector),
+    })
+
+    console.log("8")
+
+    const tx = await account.installAuthenticator(sessionKeyAuthenticator)
+    console.log("tx: ", tx)
+    if (tx.status !== TxStatus.SUCCESS) {
+      throw new Error("Failed to install session key authenticator")
+    }
+
+    sessionKeyInfos.shift()
+  }
+
+  console.log("9")
+  console.log("sessionKeyInfos: ", sessionKeyInfos)
+
+  for (const sessionKeyInfo of sessionKeyInfos) {
+    const schnorrPublicKey = new Schnorr().computePublicKey(
+      Fq.fromString(sessionKeyInfo.schnorrPrivateKey),
+    )
+    await addNewSessionKey(
+      account,
+      sessionKeyModule,
+      sessionKeyInfo,
+      schnorrPublicKey.x,
+      schnorrPublicKey.y,
+    )
+  }
+
+  const sessionIDs = sessionKeyService.setSessionKeyInfos(sessionKeyInfos)
+  return sessionIDs
+}
+
+async function addNewSessionKey(
+  wallet: KernelAccountWalletWithKey,
+  sessionKeyModule: SessionKeyModuleContract,
+  sessionKeyInfo: SessionKeyInfo,
+  pubkeyX: Fr,
+  pubkeyY: Fr,
+) {
+  const tx = await sessionKeyModule
+    .withWallet(wallet)
+    .methods.add_new_session_key(
+      AztecAddress.fromString(sessionKeyInfo.targetContract),
+      BigInt(sessionKeyInfo.selector),
+      pubkeyX,
+      pubkeyY,
+    )
+    .send()
+    .wait()
+  if (tx.status !== TxStatus.SUCCESS) {
+    throw new Error("Failed to install session key authenticator")
+  }
+}
