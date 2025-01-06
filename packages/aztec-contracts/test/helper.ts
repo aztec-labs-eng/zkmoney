@@ -17,7 +17,8 @@ import {
 } from "@aztec/aztec.js"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 import { AccountManager, AccountWalletWithSecretKey } from "@aztec/aztec.js"
-import { FeeJuiceContract, TokenContract } from "@aztec/noir-contracts.js"
+import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
+import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import {
   FeeJuicePortalTestingHarnessFactory,
   GasBridgingTestHarness,
@@ -25,8 +26,7 @@ import {
 import { waitForPXE } from "@aztec/aztec.js"
 import { computePartialAddress, deriveKeys } from "@aztec/circuits.js"
 import { createL1Clients } from "@aztec/ethereum"
-import { GasSettings } from "@aztec/circuits.js"
-import { getCanonicalFeeJuice } from "@aztec/protocol-contracts"
+import { getSchnorrAccount } from "@aztec/accounts/schnorr"
 import {
   type Account,
   type Chain,
@@ -75,6 +75,14 @@ export const createAccount = async (pxe: PXE) => {
 
   // Register the account and get the wallet
   const wallet = await account.register() // Returns AccountWalletWithSecretKey
+  console.log("registered account")
+  return { wallet, secretKey }
+}
+
+export const createSchnorrAccount = async (pxe: PXE) => {
+  const secretKey = Fr.random()
+  const signingPrivateKey = GrumpkinScalar.random()
+  const wallet = await getSchnorrAccount(pxe, secretKey, signingPrivateKey).waitSetup()
   return { wallet, secretKey }
 }
 
@@ -91,7 +99,9 @@ export async function deployToken(
 ) {
   logger.info(`Deploying Token contract...`)
   const secretKey = Fr.random()
+  console.log("secretKey", secretKey)
   const publicKeys = deriveKeys(secretKey).publicKeys
+  console.log("publicKeys", publicKeys)
   const deployment = TokenContract.deployWithPublicKeys(
     publicKeys,
     adminWallet,
@@ -100,9 +110,13 @@ export async function deployToken(
     symbol,
     decimals,
   )
+  console.log("deployment", deployment)
   const tokenInstance = deployment.getInstance()
+  console.log("tokenInstance", tokenInstance)
   await pxe.registerAccount(secretKey, computePartialAddress(tokenInstance))
+  console.log("registered account")
   const contract = await deployment.send().deployed()
+  console.log("contract", contract)
 
   if (initialAdminBalance > 0n) {
     // Minter is minting to herself so contract as minter is the same as contract as recipient

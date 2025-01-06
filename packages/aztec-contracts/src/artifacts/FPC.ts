@@ -34,7 +34,7 @@ import {
   type Wallet,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import FPCContractArtifactJson from '../../contracts/fee_paying_contract/target/fpc_contract-FPC.json' assert { type: 'json' };
+import FPCContractArtifactJson from '../../../../../../../dev/obsidion/obsidion-wallet/packages/aztec-contracts/contracts/fee_paying_contract/target/fpc_contract-FPC.json' assert { type: 'json' };
 export const FPCContractArtifact = loadContractArtifact(FPCContractArtifactJson as NoirCompiledContract);
 
 
@@ -70,14 +70,14 @@ export class FPCContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, other_asset: AztecAddressLike, admin: AztecAddressLike) {
+  public static deploy(wallet: Wallet, accepted_asset: AztecAddressLike, admin: AztecAddressLike) {
     return new DeployMethod<FPCContract>(PublicKeys.default(), wallet, FPCContractArtifact, FPCContract.at, Array.from(arguments).slice(1));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, other_asset: AztecAddressLike, admin: AztecAddressLike) {
+  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, accepted_asset: AztecAddressLike, admin: AztecAddressLike) {
     return new DeployMethod<FPCContract>(publicKeys, wallet, FPCContractArtifact, FPCContract.at, Array.from(arguments).slice(2));
   }
 
@@ -108,12 +108,12 @@ export class FPCContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'settings'> {
+  public static get storage(): ContractStorageLayout<'config'> {
       return {
-        settings: {
+        config: {
       slot: new Fr(1n),
     }
-      } as ContractStorageLayout<'settings'>;
+      } as ContractStorageLayout<'config'>;
     }
     
 
@@ -132,17 +132,23 @@ export class FPCContract extends ContractBase {
     /** compute_note_hash_and_optionally_a_nullifier(contract_address: struct, nonce: field, storage_slot: field, note_type_id: field, compute_nullifier: boolean, serialized_note: array) */
     compute_note_hash_and_optionally_a_nullifier: ((contract_address: AztecAddressLike, nonce: FieldLike, storage_slot: FieldLike, note_type_id: FieldLike, compute_nullifier: boolean, serialized_note: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** constructor(other_asset: struct, admin: struct) */
-    constructor: ((other_asset: AztecAddressLike, admin: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** constructor(accepted_asset: struct, admin: struct) */
+    constructor: ((accepted_asset: AztecAddressLike, admin: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** fee_entrypoint_private(amount: field, asset: struct, nonce: field) */
-    fee_entrypoint_private: ((amount: FieldLike, asset: AztecAddressLike, nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** fee_entrypoint_private(max_fee: field, nonce: field) */
+    fee_entrypoint_private: ((max_fee: FieldLike, nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** fee_entrypoint_public(amount: field, asset: struct, nonce: field) */
-    fee_entrypoint_public: ((amount: FieldLike, asset: AztecAddressLike, nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** fee_entrypoint_public(max_fee: field, nonce: field) */
+    fee_entrypoint_public: ((max_fee: FieldLike, nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** get_accepted_asset() */
+    get_accepted_asset: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** pull_funds(to: struct) */
+    pull_funds: ((to: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** sync_notes() */
     sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

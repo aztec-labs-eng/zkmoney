@@ -14,7 +14,6 @@ import {
 } from "@aztec/aztec.js"
 import { Ecdsa } from "@aztec/circuits.js/barretenberg"
 import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
-import { CounterContract } from "@aztec/noir-contracts.js"
 import { SANDBOX_URL, TIMEOUT } from "./constants.js"
 import { EcdsaKAuthenticator } from "../src/kernel/authenticators/EcdsaKAuthenticator.js"
 import { KernelAccountWalletWithKey } from "../src/kernel/KernelAccountWalletWithKey.js"
@@ -24,7 +23,8 @@ import {
   getKernelAccountWalletWithKey,
 } from "../src/kernel/index.js"
 import { KernelAccountContract } from "../src/artifacts/KernelAccount.js"
-import { FeeJuiceContract } from "@aztec/noir-contracts.js"
+import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
+import { CounterContract } from "@aztec/noir-contracts.js/Counter"
 import { ProtocolContractAddress } from "@aztec/protocol-contracts"
 
 // pnpm test test/kernel.test.ts

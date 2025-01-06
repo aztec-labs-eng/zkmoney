@@ -21,12 +21,6 @@ import { getL1ContractAddresses } from "node_modules/@aztec/aztec.js/dest/utils/
 
 import { Ecdsa } from "@aztec/circuits.js/barretenberg"
 import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
-import {
-  CounterContract,
-  FeeJuiceContract,
-  FPCContract,
-  TokenContract,
-} from "@aztec/noir-contracts.js"
 import { SANDBOX_URL, TIMEOUT } from "./constants.js"
 import { EcdsaKAuthenticator } from "../src/kernel/authenticators/EcdsaKAuthenticator.js"
 import { KernelAccountWalletWithKey } from "../src/kernel/KernelAccountWalletWithKey.js"
@@ -37,13 +31,16 @@ import {
   getKernelAccountWalletWithKey,
 } from "../src/kernel/index.js"
 import { KernelAccountContract } from "../src/artifacts/KernelAccount.js"
-import { TokenContract as BananaCoin } from "@aztec/noir-contracts.js"
+import { TokenContract } from "@aztec/noir-contracts.js/Token"
+import { FPCContract } from "@aztec/noir-contracts.js/FPC"
+import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import {
   setupSandbox,
   createAccount,
   FeesTest,
   deployToken,
   mintTokensToPrivate,
+  createSchnorrAccount,
 } from "./helper.js"
 import {
   computePartialAddress,
@@ -118,11 +115,11 @@ describe("FeePay", () => {
     // Create accounts
     console.log(l1ContractAddresses)
     // Create accounts
-    const { wallet: aliceWall, secretKey } = await createAccount(pxe)
+    const { wallet: aliceWall, secretKey } = await createSchnorrAccount(pxe)
     aliceSecretKey = secretKey
     aliceWallet = aliceWall
     aliceAddress = aliceWallet.getAddress()
-    const { wallet: bobWall, secretKey: bobSecretKey } = await createAccount(pxe)
+    const { wallet: bobWall, secretKey: bobSecretKey } = await createSchnorrAccount(pxe)
     bobWallet = bobWall
     bobAddress = bobWallet.getAddress()
 
@@ -139,6 +136,8 @@ describe("FeePay", () => {
     bobFeeJuiceContractInstance = await FeeJuiceContract.at(feeJuiceAddress, bobWallet)
 
     // Deploy tokens
+    console.log("deploying banana coin")
+    console.log("aliceWallet", aliceWallet.getAddress())
     bananaCoin = await deployToken(aliceWallet, BigInt(MONEY), logger, "Banana", "BAN", 18, pxe)
     console.log("deployed banana coin x")
 
@@ -312,12 +311,7 @@ describe("FeePay", () => {
       maxFeesPerGas: await aliceWallet.getCurrentBaseFees(),
     })
 
-    let paymentMethod = new PrivateFeePaymentMethod(
-      feeToken.address,
-      feePayContract.address,
-      bobWallet,
-      aliceAddress,
-    )
+    let paymentMethod = new PrivateFeePaymentMethod(feePayContract.address, aliceWallet)
     console.log("payment method passed")
 
     // const authwit = await paymentMethod.getFunctionCalls(gasSettings)

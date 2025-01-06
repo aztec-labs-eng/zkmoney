@@ -39,6 +39,7 @@ export const FPCContractArtifact = loadContractArtifact(
 )
 
 /**
+/**
  * Type-safe interface for contract FPC;
  */
 export class FPCContract extends ContractBase {
@@ -59,7 +60,7 @@ export class FPCContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, other_asset: AztecAddressLike, admin: AztecAddressLike) {
+  public static deploy(wallet: Wallet, accepted_asset: AztecAddressLike, admin: AztecAddressLike) {
     return new DeployMethod<FPCContract>(
       PublicKeys.default(),
       wallet,
@@ -75,7 +76,7 @@ export class FPCContract extends ContractBase {
   public static deployWithPublicKeys(
     publicKeys: PublicKeys,
     wallet: Wallet,
-    other_asset: AztecAddressLike,
+    accepted_asset: AztecAddressLike,
     admin: AztecAddressLike,
   ) {
     return new DeployMethod<FPCContract>(
@@ -111,12 +112,12 @@ export class FPCContract extends ContractBase {
     return FPCContractArtifact
   }
 
-  public static get storage(): ContractStorageLayout<"settings"> {
+  public static get storage(): ContractStorageLayout<"config"> {
     return {
-      settings: {
+      config: {
         slot: new Fr(1n),
       },
-    } as ContractStorageLayout<"settings">
+    } as ContractStorageLayout<"config">
   }
 
   public static get notes(): ContractNotes<"UintNote"> {
@@ -140,31 +141,33 @@ export class FPCContract extends ContractBase {
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** constructor(other_asset: struct, admin: struct) */
+    /** constructor(accepted_asset: struct, admin: struct) */
     constructor: ((
-      other_asset: AztecAddressLike,
+      accepted_asset: AztecAddressLike,
       admin: AztecAddressLike,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** fee_entrypoint_private(amount: field, asset: struct, nonce: field) */
+    /** fee_entrypoint_private(max_fee: field, nonce: field) */
     fee_entrypoint_private: ((
-      amount: FieldLike,
-      asset: AztecAddressLike,
+      max_fee: FieldLike,
       nonce: FieldLike,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** fee_entrypoint_public(amount: field, asset: struct, nonce: field) */
-    fee_entrypoint_public: ((
-      amount: FieldLike,
-      asset: AztecAddressLike,
-      nonce: FieldLike,
-    ) => ContractFunctionInteraction) &
+    /** fee_entrypoint_public(max_fee: field, nonce: field) */
+    fee_entrypoint_public: ((max_fee: FieldLike, nonce: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
+
+    /** get_accepted_asset() */
+    get_accepted_asset: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** pull_funds(to: struct) */
+    pull_funds: ((to: AztecAddressLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** sync_notes() */

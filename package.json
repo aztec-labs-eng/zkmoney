@@ -6,8 +6,11 @@
         "packages/*"
     ],
     "scripts": {
-        "new_version": "aztec update --contract ./packages/aztec-contracts/contracts/account && ./.github/scripts/update_contract.sh $(grep -oP 'tag\\s*=\\s*\"\\K[^\"]+' \"./packages/aztec-contracts/contracts/account/src/Nargo.toml\" | head -1)"
+        "update" : "pnpm update-versions && pnpm install && pnpm build-contracts",
+        "update-versions": "scripts/update_versions.sh --oldVersion 0.69.0 --newVersion 0.69.0",
+        "build-contracts": "scripts/build_contracts.sh"
     },
+      
     "dependencies": {},
     "engines": {
         "node": ">=18.0.0"
