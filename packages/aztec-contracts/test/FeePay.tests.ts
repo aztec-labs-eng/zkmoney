@@ -136,6 +136,7 @@ describe("FeePay", () => {
     bobFeeJuiceContractInstance = await FeeJuiceContract.at(feeJuiceAddress, bobWallet)
 
     // Deploy tokens
+
     console.log("deploying banana coin")
     console.log("aliceWallet", aliceWallet.getAddress())
     bananaCoin = await deployToken(aliceWallet, BigInt(MONEY), logger, "Banana", "BAN", 18, pxe)
