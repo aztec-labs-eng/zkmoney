@@ -1,5 +1,3 @@
-"use client"
-
 import { useEffect, useState } from "react"
 import {
   GlassWater,
@@ -9,7 +7,6 @@ import {
   GlobeIcon,
   Shield,
   Send,
-  ShieldOff,
   MinusCircleIcon,
 } from "lucide-react"
 import { AddTokenModal } from "./modals/AddToken"

@@ -36,7 +36,7 @@ cp .env.example .env
 ```
 
 It's recommended to set `VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE` to `true` in the `.env` file to
-avoid invoking webAuthn at every update in codebase.
+avoid invoking webAuthn popup at every update in codebase.
 
 ```shell
 cd packages/wallet-web

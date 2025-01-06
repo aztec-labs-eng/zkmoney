@@ -91,3 +91,7 @@ echo "package.json updates complete."
 echo ""
 echo "All done!"
 
+<<<<<<< HEAD
+=======
+
+>>>>>>> Ch/updateScript

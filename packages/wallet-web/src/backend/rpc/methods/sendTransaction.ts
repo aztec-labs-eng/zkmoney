@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import { PrivateFeePaymentMethod, PublicFeePaymentMethod } from "@aztec/aztec.js"
 import { PXE } from "@aztec/circuit-types"
 import { Fr, GasFees, GasSettings } from "@aztec/circuits.js"
@@ -14,48 +15,19 @@ import {
 import { getSecretKeyFromLocalStorage } from "src/hooks"
 import { getTestAccounts } from "src/utils"
 import { FeeJuicePaymentMethod, NoFeePaymentMethod } from "@aztec/aztec.js"
+=======
+import { Fr, GasSettings } from "@aztec/circuits.js"
+import { RpcRequestMap, serde, SendTransactionParams, ExtraParams } from "src/backend"
+import { NoFeePaymentMethod, SentTx } from "@aztec/aztec.js"
+>>>>>>> Ch/updateScript
 
 export async function sendTransaction(
-  pxe: PXE,
-  accountStorage: AccountStorage,
   [requestParam]: Parameters<RpcRequestMap["aztec_sendTransaction"]>,
+  extraParams: ExtraParams,
 ) {
   console.log("sendTransaction...")
-  const { SentTx } = await import("@aztec/aztec.js")
 
-  const webAuthnModule = await getWebAuthnModule(pxe)
-  const webAuthnService = new WebAuthnService(webAuthnModule, accountStorage)
-  const webAuthnAuthenticator = await webAuthnService.getWebAuthnAuthenticator()
-  if (!webAuthnAuthenticator) {
-    throw new Error("WebAuthn authenticator not found")
-  }
-
-  const currentAccount = accountStorage.getCurrentAccount()
-  console.log("currentAccount: ", currentAccount)
-
-  if (!currentAccount) {
-    throw new Error("No accounts found")
-  }
-
-  const credentialId = currentAccount.signKeyConfig.webauthnData.credentialId
-  const secretKey = getSecretKeyFromLocalStorage(credentialId)
-
-  if (!secretKey) {
-    throw new Error("Secret key not found")
-  }
-
-  let encryptionKey = Fr.fromString(secretKey)
-
-  console.log("encryptionKey: ", encryptionKey.toString())
-
-  const account = await getKernelAccountWalletWithKey(
-    pxe,
-    encryptionKey,
-    webAuthnAuthenticator,
-    421,
-  )
-
-  console.log("account: ", account.getAddress().toString())
+  const { account } = extraParams as SendTransactionParams
 
   // TODO: show user what auth wits he signs
   const authWitRequests = await Promise.all(
@@ -118,31 +90,6 @@ export async function sendTransaction(
   const txHash = await new SentTx(account, account.sendTx(tx.toTx())).getTxHash()
   const txHashStr = txHash.toString()
 
-  // wait 30 seconds
-  // await new Promise((resolve) => setTimeout(resolve, 30000))
-
   console.log("txHashStr: ", txHashStr)
   return txHashStr
-}
-
-const getWebAuthnModule = async (pxe: PXE) => {
-  console.log("getWebAuthnModule...")
-  const storedWebAuthnModule = localStorage.getItem("webauthn_module")
-  console.log("storedWebAuthnModule: ", storedWebAuthnModule)
-
-  const deployer = (await getTestAccounts(pxe))[0]
-
-  if (storedWebAuthnModule) {
-    try {
-      const _webAuthnModule = await WebauthnModuleContract.at(
-        AztecAddress.fromString(storedWebAuthnModule),
-        deployer,
-      )
-      return _webAuthnModule
-    } catch (error) {
-      throw new Error("WebAuthn module not found")
-    }
-  } else {
-    throw new Error("WebAuthn module not found in local storage")
-  }
 }

@@ -1,4 +1,4 @@
-import { RpcRequestMap } from "src/backend"
+import { KernelAccountWalletWithKey, RpcRequestMap, SendTransactionParams } from "src/backend"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
 import { ChevronUp, Loader2 } from "lucide-react"
@@ -7,22 +7,34 @@ import { ChevronDown } from "lucide-react"
 
 type ConfirmTxProps = {
   params: unknown[]
-  onConfirm: () => Promise<void>
+  account: KernelAccountWalletWithKey | undefined
+  onConfirm: (param: SendTransactionParams) => Promise<void>
   onReject: () => Promise<void>
 }
-export function ConfirmTx({ params, onConfirm, onReject }: ConfirmTxProps) {
+export function ConfirmTx({ params, account, onConfirm, onReject }: ConfirmTxProps) {
   const [sendTxParams] = params as Parameters<RpcRequestMap["aztec_sendTransaction"]>
   const [showArguments, setShowArguments] = useState(false)
   const toggleArguments = () => setShowArguments(!showArguments)
   const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
+  // TODO: eventually support some user inputs,
+  // like gas price/limit and payment token.
   const handleConfirm = async () => {
+    console.log("handleConfirm...")
     setIsLoading(true)
-    await onConfirm()
+    if (!account) {
+      console.error("account not found")
+      setError("Account not found")
+      setIsLoading(false)
+      return
+    }
+    await onConfirm({ account })
     setIsLoading(false)
   }
 
   const handleReject = async () => {
+    console.log("handleReject...")
     setIsLoading(true)
     await onReject()
     setIsLoading(false)
@@ -98,6 +110,11 @@ export function ConfirmTx({ params, onConfirm, onReject }: ConfirmTxProps) {
         </div>
       </div>
 
+      {error && (
+        <div className="mt-4 rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200">
+          {error}
+        </div>
+      )}
       <div className="absolute bottom-8 left-8 right-8">
         {!isLoading ? (
           <div className="flex justify-between">
@@ -110,7 +127,7 @@ export function ConfirmTx({ params, onConfirm, onReject }: ConfirmTxProps) {
             </button>
             <button
               onClick={handleConfirm}
-              disabled={isLoading}
+              disabled={isLoading || !account}
               className="px-12 py-3 text-lg font-normal bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
             >
               Confirm

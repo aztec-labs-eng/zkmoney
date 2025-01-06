@@ -1,17 +1,10 @@
-"use client";
-
-import { X } from "lucide-react";
-import { useState } from "react";
+import { X } from "lucide-react"
+import { useState } from "react"
 
 interface AddTokenModalProps {
-  opened: boolean;
-  onClose: () => void;
-  onSave: (
-    address: string,
-    name: string,
-    symbol: string,
-    decimals: number
-  ) => void;
+  opened: boolean
+  onClose: () => void
+  onSave: (address: string, name: string, symbol: string, decimals: number) => void
 }
 
 export function AddTokenModal(
@@ -19,32 +12,30 @@ export function AddTokenModal(
     opened: false,
     onClose: () => {},
     onSave: () => {},
-  }
+  },
 ) {
-  const [address, setAddress] = useState("");
-  const [name, setName] = useState("");
-  const [symbol, setSymbol] = useState("");
-  const [decimals, setDecimals] = useState<number>(18);
+  const [address, setAddress] = useState("")
+  const [name, setName] = useState("")
+  const [symbol, setSymbol] = useState("")
+  const [decimals, setDecimals] = useState<number>(18)
 
-  if (!opened) return null;
+  if (!opened) return null
 
   const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    onSave(address, name, symbol, decimals);
-    setAddress("");
-    setName("");
-    setSymbol("");
-    setDecimals(18);
-    onClose();
-  };
+    e.preventDefault()
+    onSave(address, name, symbol, decimals)
+    setAddress("")
+    setName("")
+    setSymbol("")
+    setDecimals(18)
+    onClose()
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
       <div className="w-full max-w-[600px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800">
         <div className="mb-6 flex items-center justify-between">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white">
-            Add Token
-          </h2>
+          <h2 className="text-xl font-bold text-gray-900 dark:text-white">Add Token</h2>
           <button
             onClick={onClose}
             className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
@@ -60,8 +51,7 @@ export function AddTokenModal(
               htmlFor="address"
               className="block text-sm font-medium text-gray-700 dark:text-gray-300"
             >
-              Address{" "}
-              <span className="text-purple-600 dark:text-blue-400">*</span>
+              Address <span className="text-purple-600 dark:text-blue-400">*</span>
             </label>
             <input
               id="address"
@@ -95,8 +85,7 @@ export function AddTokenModal(
               htmlFor="symbol"
               className="block text-sm font-medium text-gray-700 dark:text-gray-300"
             >
-              Symbol{" "}
-              <span className="text-purple-600 dark:text-blue-400">*</span>
+              Symbol <span className="text-purple-600 dark:text-blue-400">*</span>
             </label>
             <input
               id="symbol"
@@ -113,8 +102,7 @@ export function AddTokenModal(
               htmlFor="decimals"
               className="block text-sm font-medium text-gray-700 dark:text-gray-300"
             >
-              Decimals{" "}
-              <span className="text-purple-600 dark:text-blue-400">*</span>
+              Decimals <span className="text-purple-600 dark:text-blue-400">*</span>
             </label>
             <input
               id="decimals"
@@ -146,5 +134,5 @@ export function AddTokenModal(
         </form>
       </div>
     </div>
-  );
+  )
 }

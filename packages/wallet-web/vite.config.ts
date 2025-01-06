@@ -1,10 +1,10 @@
-import path from "path";
-import { defineConfig } from "vite";
-import { nodePolyfills } from "vite-plugin-node-polyfills";
-import resolve from "vite-plugin-resolve";
-import wasm from "vite-plugin-wasm";
+import path from "path"
+import { defineConfig } from "vite"
+import { nodePolyfills } from "vite-plugin-node-polyfills"
+import resolve from "vite-plugin-resolve"
+import wasm from "vite-plugin-wasm"
 
-const aztecVersion = "0.65.2";
+const aztecVersion = "0.67.0"
 
 export default defineConfig({
   plugins: [
@@ -19,29 +19,18 @@ export default defineConfig({
   resolve: {
     alias: {
       "fs/promises": "node:fs/promises",
-      fs: "node:fs",
-      path: "node:path",
-      src: path.resolve(__dirname, "src"),
+      "fs": "node:fs",
+      "path": "node:path",
+      "src": path.resolve(__dirname, "src"),
     },
-  },
-  build: {
-    target: "esnext",
-    sourcemap: true,
-    minify: false,
   },
   base: "/",
   optimizeDeps: {
-    // include: ["@aztec/bb.js", "tiny-secp256k1"],
-    include: ["tiny-secp256k1"],
-    esbuildOptions: {
-      target: "esnext",
-      sourcemap: true,
-      minify: false,
-    },
+    exclude: ["@noir-lang/acvm_js", "@noir-lang/noirc_abi", "@aztec/bb-prover"],
   },
   server: {
     watch: {
       ignored: ["**/node_modules/**", "**/.git/**"],
     },
   },
-});
+})

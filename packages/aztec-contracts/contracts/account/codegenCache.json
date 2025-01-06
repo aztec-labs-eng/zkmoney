@@ -1,6 +1,10 @@
 {
   "kernel_account-KernelAccount.json": {
     "contractName": "KernelAccount",
+<<<<<<< HEAD
     "hash": "e1118e6b7d9c3e434d9b7a1745de1facdb4f753fa61a07574056552c1f81c6b1"
+=======
+    "hash": "8b2898a0c1348228011cd4aee07458df7316b62bc4da76e3c1afb0850fb2e2f9"
+>>>>>>> Ch/updateScript
   }
 }
