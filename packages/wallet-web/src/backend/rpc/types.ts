@@ -159,7 +159,6 @@ export type SendSessionKeyTransactionParams = {
   account: KernelAccountWalletWithKey
   sessionId: string
   pxe: PXE
-  accountStorage: AccountStorage
 }
 
 export type RequestAccountsParams = {}

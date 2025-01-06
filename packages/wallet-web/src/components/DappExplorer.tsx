@@ -1,5 +1,5 @@
 import { ArrowLeft, Search } from "lucide-react"
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { shieldSwapLogo, mach34Logo } from "../assets"
 import cn from "classnames"
 
@@ -40,7 +40,9 @@ const protocols = [
 export function DappExplorer() {
   const [selectedCategory, setSelectedCategory] = useState("All categories")
   const [searchQuery, setSearchQuery] = useState("")
-  const [embeddedUrl, setEmbeddedUrl] = useState<string | null>(null)
+  const [embeddedUrl, setEmbeddedUrl] = useState<string | null>(() => {
+    return localStorage.getItem("obsidion_dapp_url")
+  })
   const [isLoading, setIsLoading] = useState(false)
 
   const filteredProtocols = protocols.filter((protocol) => {
@@ -51,6 +53,14 @@ export function DappExplorer() {
       protocol.description.toLowerCase().includes(searchQuery.toLowerCase())
     return matchesCategory && matchesSearch
   })
+
+  useEffect(() => {
+    if (embeddedUrl) {
+      localStorage.setItem("obsidion_dapp_url", embeddedUrl)
+    } else {
+      localStorage.removeItem("obsidion_dapp_url")
+    }
+  }, [embeddedUrl])
 
   const handleVisit = useCallback((url: string) => {
     setIsLoading(true)
@@ -92,7 +102,7 @@ export function DappExplorer() {
             src={embeddedUrl}
             className="w-full h-[calc(100vh-200px)] border-0"
             title="Embedded DApp"
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-storage-access-by-user-activation"
             loading="lazy"
             onLoad={handleIframeLoad}
           />

@@ -22,11 +22,11 @@ export function Main() {
   const { selectedAsset, setSelectedAsset } = useAssetContext()
   const { isDarkMode } = useThemeContext()
   const { selectedAction, selectedPage, updateSelectedAction, isAssetAction } = useConfigContext()
-  const { rpcService, sessionKeyService } = useSessionKey()
+  const { rpcService } = useSessionKey()
 
+  console.log("rpcService: ", rpcService)
   console.log("selectedAction: ", selectedAction)
   console.log("selectedPage: ", selectedPage)
-  console.log("sessionKeyService: ", sessionKeyService)
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
 

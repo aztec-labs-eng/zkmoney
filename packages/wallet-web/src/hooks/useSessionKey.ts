@@ -14,7 +14,7 @@ export function useSessionKey() {
   const { pxe } = useConfigContext()
   const { kernelAccount, accountStorage } = useAccountContext()
   const [rpcService, setRpcService] = useState<RpcService | null>(null)
-  const [sessionKeyService, setSessionKeyService] = useState<SessionKeyService | null>(null)
+  // const [sessionKeyService, setSessionKeyService] = useState<SessionKeyService | null>(null)
 
   useEffect(() => {
     const rpcServiceInstance = new RpcService(accountStorage)
@@ -26,26 +26,28 @@ export function useSessionKey() {
     }
   }, [accountStorage])
 
-  useEffect(() => {
-    const initSessionKeyService = async () => {
-      if (sessionKeyService || !kernelAccount || !accountStorage || !pxe) return
-      try {
-        const sessionKeyModule = await getSessionKeyModule(pxe)
-        if (!sessionKeyModule) return
-        const _sessionKeyService = new SessionKeyService(
-          sessionKeyModule,
-          kernelAccount.getAddress().toString(),
-        )
-        setSessionKeyService(_sessionKeyService)
-      } catch (error) {
-        console.error("Error initializing session key service", error)
-      }
-    }
-    initSessionKeyService()
-  }, [sessionKeyService, kernelAccount, accountStorage, pxe])
+  // useEffect(() => {
+  //   const initSessionKeyService = async () => {
+  //     if (sessionKeyService || !kernelAccount || !accountStorage || !pxe) return
+  //     try {
+  //       const sessionKeyModule = await getSessionKeyModule(pxe)
+  //       if (!sessionKeyModule) return
+  //       const _sessionKeyService = new SessionKeyService(
+  //         sessionKeyModule,
+  //         kernelAccount.getAddress().toString(),
+  //       )
+  //       await _sessionKeyService.initialize()
+  //       setSessionKeyService(_sessionKeyService)
+  //     } catch (error) {
+  //       console.error("Error initializing session key service", error)
+  //     }
+  //   }
+  //   initSessionKeyService()
+  // }, [sessionKeyService, kernelAccount, accountStorage, pxe])
 
   useEffect(() => {
-    if (!rpcService || !sessionKeyService || !kernelAccount) return
+    // if (!rpcService || !sessionKeyService || !kernelAccount) return
+    if (!rpcService || !kernelAccount) return
     console.log("handleQueueUpdate in useSessionKey....")
 
     // Handler for queue updates
@@ -70,13 +72,13 @@ export function useSessionKey() {
       console.log("params: ", params)
       console.log("params.call: ", params.call)
 
-      const sessionKeyAuthenticator = await sessionKeyService.getSessionKeyAuthenticator(
-        params.sessionId,
-      )
-      console.log("sessionKeyAuthenticator: ", sessionKeyAuthenticator)
-      if (!sessionKeyAuthenticator) return
-      console.log("1")
-      await kernelAccount.switchAuthenticator(sessionKeyAuthenticator)
+      // const sessionKeyAuthenticator = await sessionKeyService.getSessionKeyAuthenticator(
+      //   params.sessionId,
+      // )
+      // console.log("sessionKeyAuthenticator: ", sessionKeyAuthenticator)
+      // if (!sessionKeyAuthenticator) return
+      // console.log("1")
+      // await kernelAccount.switchAuthenticator(sessionKeyAuthenticator)
 
       console.log("2")
 
@@ -89,7 +91,6 @@ export function useSessionKey() {
             account: kernelAccount,
             sessionId: params.sessionId,
             pxe: pxe,
-            accountStorage: accountStorage,
           },
         )
         console.log("methodResult: ", methodResult)
@@ -146,7 +147,8 @@ export function useSessionKey() {
     return () => {
       rpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [rpcService, sessionKeyService, kernelAccount, accountStorage, pxe])
+    // }, [rpcService, sessionKeyService, kernelAccount, accountStorage, pxe])
+  }, [rpcService, kernelAccount, pxe])
 
-  return { rpcService, sessionKeyService }
+  return { rpcService }
 }

@@ -10,20 +10,25 @@ export async function sendSessionKeyTransaction(
 ) {
   console.log("sendSessionKeyTransaction...")
 
-  const { account, sessionId, pxe, accountStorage } = extraParams as SendSessionKeyTransactionParams
+  const { account, sessionId, pxe } = extraParams as SendSessionKeyTransactionParams
 
   const sessionKeyModule = await getSessionKeyModule(pxe)
+  console.log("sessionKeyModule: ", sessionKeyModule?.address.toString())
   if (!sessionKeyModule) {
     throw new Error("Session key module not found")
   }
   const sessionKeyService = new SessionKeyService(sessionKeyModule, account.getAddress().toString())
-
-  const sessionKeyInfo = sessionKeyService.getSessionKeyInfo(sessionId)
+  await sessionKeyService.initialize()
+  
+  console.log("sessionId: ", sessionId)
+  const sessionKeyInfo = await sessionKeyService.getSessionKeyInfo(sessionId)
+  console.log("sessionKeyInfo: ", sessionKeyInfo)
   if (!sessionKeyInfo) {
     throw new Error("Session key info not found")
   }
 
   const sessionKeyAuthenticator = await sessionKeyService.getSessionKeyAuthenticator(sessionId)
+  console.log("sessionKeyAuthenticator: ", sessionKeyAuthenticator?.getAddress().toString())
   if (!sessionKeyAuthenticator) {
     throw new Error("Session key authenticator not found")
   }

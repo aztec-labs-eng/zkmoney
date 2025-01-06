@@ -47,7 +47,7 @@ export async function addSessionKey(
   console.log("2")
 
   const sessionKeyService = new SessionKeyService(sessionKeyModule, currentAztecAdddressStr)
-
+  await sessionKeyService.initialize()
   console.log("3")
 
   // generate schnorr X private keys where X is the number of targets
@@ -129,7 +129,9 @@ export async function addSessionKey(
     )
   }
 
-  const sessionIDs = sessionKeyService.setSessionKeyInfos(sessionKeyInfos)
+  const sessionIDs = await sessionKeyService.setSessionKeyInfos(sessionKeyInfos)
+  console.log("sessionIDs: ", sessionIDs)
+
   return sessionIDs
 }
 

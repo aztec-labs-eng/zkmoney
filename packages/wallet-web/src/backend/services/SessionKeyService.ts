@@ -29,14 +29,16 @@ export class SessionKeyService {
     // this.accountStorage = accountStorage
     this.sessionKeyInfo = new Map()
 
-    this.loadSessionKeyInfo()
+    // this.loadSessionKeyInfo()
+    // this.initialize()
   }
 
-  private parseJSON<T>(json: string): T {
-    return JSON.parse(json) as T
+  public async initialize() {
+    console.log("initialize in SessionKeyService...")
+    await this.loadSessionKeyInfo()
   }
 
-  private loadSessionKeyInfo() {
+  private async loadSessionKeyInfo() {
     const sessionKeyInfo = localStorage.getItem(
       "obsidion_session_key_" + this.currentAccountAztecAddressStr,
     )
@@ -49,6 +51,10 @@ export class SessionKeyService {
         ]),
       )
     }
+  }
+
+  private parseJSON<T>(json: string): T {
+    return JSON.parse(json) as T
   }
 
   private saveSessionKeyInfo() {
@@ -65,7 +71,7 @@ export class SessionKeyService {
     )
   }
 
-  public getSessionKeyInfo(sessionId: string): SessionKeyInfo | undefined {
+  public async getSessionKeyInfo(sessionId: string): Promise<SessionKeyInfo | undefined> {
     console.log("getSessionKeyInfo...: ")
     console.log("sessionId: ", sessionId)
     console.log("this.currentAccountAztecAddressStr: ", this.currentAccountAztecAddressStr)
@@ -80,7 +86,7 @@ export class SessionKeyService {
 
     console.log("sessionId: ", sessionId)
 
-    const sessionKeyInfo = this.getSessionKeyInfo(sessionId)
+    const sessionKeyInfo = await this.getSessionKeyInfo(sessionId)
     console.log("sessionKeyInfo: ", sessionKeyInfo)
     if (!sessionKeyInfo) {
       // can also call contract to get session key info actually
@@ -98,8 +104,8 @@ export class SessionKeyService {
     })
   }
 
-  setSessionKeyInfo(sessionKeyInfo: SessionKeyInfo): string | undefined {
-    const sessionId = this.getSessionId(
+  async setSessionKeyInfo(sessionKeyInfo: SessionKeyInfo): Promise<string | undefined> {
+    const sessionId = await this.getSessionId(
       sessionKeyInfo.targetContract,
       sessionKeyInfo.selector,
       this.currentAccountAztecAddressStr,
@@ -125,10 +131,10 @@ export class SessionKeyService {
     return sessionId.toString()
   }
 
-  setSessionKeyInfos(sessionKeyInfos: SessionKeyInfo[]): string[] {
+  async setSessionKeyInfos(sessionKeyInfos: SessionKeyInfo[]): Promise<string[]> {
     const sessionIds: string[] = []
     for (const sessionKeyInfo of sessionKeyInfos) {
-      const sessionId = this.setSessionKeyInfo(sessionKeyInfo)
+      const sessionId = await this.setSessionKeyInfo(sessionKeyInfo)
       if (sessionId) {
         sessionIds.push(sessionId)
       }
@@ -136,7 +142,7 @@ export class SessionKeyService {
     return sessionIds
   }
 
-  getSessionId(targetContract: string, selector: string, address: string): string {
+  async getSessionId(targetContract: string, selector: string, address: string): Promise<string> {
     return poseidon2Hash([
       Fr.fromString(targetContract),
       Fr.fromString(selector),
