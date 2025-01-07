@@ -3,6 +3,7 @@ import { defineConfig } from "vite"
 import { nodePolyfills } from "vite-plugin-node-polyfills"
 import resolve from "vite-plugin-resolve"
 import wasm from "vite-plugin-wasm"
+import { visualizer } from "rollup-plugin-visualizer"
 
 const aztecVersion = "0.67.0"
 
@@ -15,6 +16,12 @@ export default defineConfig({
         })
       : undefined,
     nodePolyfills({ protocolImports: true }),
+    visualizer({
+      filename: "dist/stats.html",
+      open: true,
+      gzipSize: true,
+      brotliSize: true,
+    }),
   ].filter(Boolean),
   resolve: {
     alias: {

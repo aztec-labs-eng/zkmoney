@@ -1,19 +1,10 @@
-import {
-  AccountWallet,
-  Fr,
-  AztecAddress,
-  PrivateFeePaymentMethod,
-  PublicFeePaymentMethod,
-  FeeJuicePaymentMethod,
-} from "@aztec/aztec.js"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
+import { AccountWallet, Fr, AztecAddress } from "@aztec/aztec.js"
+import { TokenContract } from "../contracts/Token"
 import { PXE } from "@aztec/circuit-types"
 import { getTestAccounts } from "src/utils/testAccounts.js"
 import { TransactionService } from "./TransactionService.js"
 import { formatUnits, parseUnits } from "viem"
 import { Balances } from "src/utils/types.js"
-import { GasSettings } from "@aztec/circuits.js"
-import { FeeService } from "./FeeService.js"
 
 export type Token = {
   address: string
