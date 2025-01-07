@@ -19,28 +19,16 @@ export type Token = {
 const TOKENS_LOCAL_STORAGE_KEY = "obsidion_tokens"
 export class TokenService {
   private currentWallet: AccountWallet | null = null
-  private obsidionWallet: AccountWallet | null = null
   private tokens: Map<string, Token> = new Map()
 
   constructor(
-    private pxe: PXE,
-    wallet: AccountWallet,
-    private transactionService?: TransactionService,
+    private pxe: PXE, // private uiManager: UIManager,
+    wallet: AccountWallet, // private accountService: AccountService,
+    private transactionService: TransactionService,
   ) {
     this.currentWallet = wallet
     this.loadTokensFromLocalStorage()
     this.ensureUniqueTokens()
-  }
-
-  public setObsidionWallet(wallet: AccountWallet) {
-    this.obsidionWallet = wallet
-  }
-
-  private getObsidionWallet(): AccountWallet {
-    if (!this.obsidionWallet) {
-      throw new Error("Obsidion wallet not set. Please set it using setObsidionWallet first.")
-    }
-    return this.obsidionWallet
   }
 
   private saveTokensToLocalStorage() {
@@ -66,16 +54,6 @@ export class TokenService {
       console.error("Error loading tokens from localStorage:", error)
       this.tokens = new Map<string, Token>()
     }
-  }
-
-  private loadFPCinfoFromLocalStorage() {
-    const feeJuiceAddress = localStorage.getItem("feeJuiceAddress")
-    const portalAddress = localStorage.getItem("portalAddress")
-    const fpcContract = localStorage.getItem("fpcContract")
-    const obsidionAccount = localStorage.getItem("obsidionAccount")
-    const obsidianAddress = localStorage.getItem("obsidianAddress")
-
-    return { feeJuiceAddress, portalAddress, fpcContract, obsidionAccount, obsidianAddress }
   }
 
   public addToken(token: Token) {
@@ -311,72 +289,8 @@ export class TokenService {
       const contract = await TokenContract.at(tokenAddress, wallet)
       const sendAmount = this.parseAmount(amount, tokenAddress.toString())
 
-      // Attempt to load fee payment settings
-      let feeSettings = null
-      try {
-        const { feeJuiceAddress, portalAddress, fpcContract, obsidionAccount, obsidianAddress } =
-          this.loadFPCinfoFromLocalStorage()
-
-        const tokens = this.getTokens()
-        const usdcToken = tokens.find(
-          (token: Token) =>
-            token.symbol.toUpperCase() === "USDC" || token.name.toUpperCase().includes("USD COIN"),
-        )
-
-        // Only set up fee settings if all required components are available
-        //TODO: Setting fail here to just do normal transactions
-        if (
-          feeJuiceAddress &&
-          portalAddress &&
-          fpcContract &&
-          obsidianAddress &&
-          usdcToken &&
-          5 > 7
-        ) {
-          const gasSettings = GasSettings.default({
-            maxFeesPerGas: await wallet.getCurrentBaseFees(),
-          })
-
-          if (!this.obsidionWallet) {
-            throw new Error("Obsidion wallet not set.")
-          }
-
-          const obsidionWallet = this.getObsidionWallet()
-
-          if (isPublic) {
-            feeSettings = {
-              fee: {
-                paymentMethod: new PublicFeePaymentMethod(
-                  AztecAddress.fromString(usdcToken.address),
-                  AztecAddress.fromString(fpcContract),
-                  obsidionWallet,
-                ),
-                gasSettings,
-              },
-            }
-          } else {
-            feeSettings = {
-              fee: {
-                paymentMethod: new PrivateFeePaymentMethod(
-                  AztecAddress.fromString(usdcToken.address),
-                  AztecAddress.fromString(fpcContract),
-                  obsidionWallet,
-                  AztecAddress.fromString(obsidianAddress),
-                ),
-                gasSettings,
-              },
-            }
-          }
-        }
-      } catch (error) {
-        console.warn("Failed to initialize fee settings, proceeding without fees:", error)
-      }
-
-      // Send transaction with or without fee settings
+      // TODO: save pending tx with tx service
       let sendTx
-
-      const selfPay = new FeeJuicePaymentMethod(wallet.getAddress())
-
       if (isPublic) {
         console.log(
           "send public:",
@@ -384,9 +298,10 @@ export class TokenService {
           recipient.toString(),
           sendAmount,
         )
+
         sendTx = contract.methods
           .transfer_in_public(wallet.getAddress(), recipient, sendAmount, 0)
-          .send(feeSettings || { fee: { paymentMethod: selfPay } })
+          .send()
       } else {
         console.log(
           "send private:",
@@ -394,9 +309,10 @@ export class TokenService {
           recipient.toString(),
           sendAmount,
         )
+
         sendTx = contract.methods
           .transfer_in_private(wallet.getAddress(), recipient, sendAmount, 0)
-          .send(feeSettings || { fee: { paymentMethod: selfPay } })
+          .send()
       }
 
       return await sendTx.wait()
