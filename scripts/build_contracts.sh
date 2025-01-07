@@ -5,10 +5,6 @@
 #!/usr/bin/env bash
 set -e
 
-#make it usable
-#  chmod +x scripts/build_contracts.sh
-
-
 # -----------------------------------------------
 # Example usage:
 #   ./scripts/build_contracts.sh
