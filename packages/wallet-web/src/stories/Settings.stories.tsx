@@ -1,13 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { Settings } from 'src/components';
+import { AccountProvider, ConfigProvider, ThemeProvider } from 'src/contexts';
 
 const meta = {
-  title: 'components/Settings',
+  title: 'Components/Settings',
   component: Settings,
-  // This component will have an automatically generated Autodocs entry: https://storybook.js.org/docs/writing-docs/autodocs
   tags: ['autodocs'],
   parameters: {
-    // More on how to position stories at: https://storybook.js.org/docs/configure/story-layout
     layout: 'fullscreen',
   },
   decorators: [
@@ -15,7 +14,14 @@ const meta = {
       <div className="dark">
         <div className="min-h-[540px] relative bg-white dark:bg-gray-800 shadow-xl p-8">
           <div className="flex flex-col items-center space-y-6">
-            <Story />
+
+              <ConfigProvider>
+                <AccountProvider>
+                  <ThemeProvider>
+                    <Story />
+                  </ThemeProvider>
+                </AccountProvider>
+              </ConfigProvider>
           </div>
         </div>
       </div>
@@ -27,3 +33,10 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 
+// 1) Create and export at least one named story, like "Default"
+export const Default: Story = {
+  // 2) Optionally, define args or other properties
+  // args: {
+  //   // ...
+  // },
+};
