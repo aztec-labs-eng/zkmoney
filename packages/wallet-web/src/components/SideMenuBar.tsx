@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { Asset } from "src/utils/types"
-import { Settings, LayoutGrid, Book, Home, History } from "lucide-react"
+import { Settings, LayoutGrid, Book, Home, History, Notebook } from "lucide-react"
 import { ArrowLeft } from "lucide-react"
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
 import { useThemeContext } from "src/contexts/Theme"
@@ -108,6 +108,13 @@ export function SideMenuBar({
             >
               <Book className="w-5 h-5 mr-3" />
               Contacts
+            </button>
+            <button
+              onClick={() => handleSidebarItemClick("note_discovery")}
+              className={getButtonClass("note_discovery")}
+            >
+              <Notebook className="w-5 h-5 mr-3" />
+              Note Discovery
             </button>
             <button
               onClick={() => handleSidebarItemClick("settings")}
