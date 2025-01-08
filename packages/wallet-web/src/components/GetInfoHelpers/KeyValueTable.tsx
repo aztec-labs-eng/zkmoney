@@ -20,7 +20,7 @@ export function KeyValueTable({ data }: KeyValueTableProps) {
   return (
     <div className="relative overflow-hidden rounded-md border border-gray-200 dark:border-gray-800">
       <div className="max-h-[600px] overflow-auto">
-        <table className="w-full">
+        <table className="w-full table-fixed">
           <thead>
             <tr className="border-b border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900">
               <th className="w-[200px] px-4 py-3 text-left text-sm font-medium text-gray-900 dark:text-gray-100">

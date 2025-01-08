@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { Asset } from "src/utils/types"
-import { Settings, LayoutGrid, Book, Home, History, Notebook, Info } from "lucide-react"
+import { Settings, LayoutGrid, Book, Home, History, Notebook, Info, ChevronRight, ChevronLeft } from "lucide-react"
 import { ArrowLeft } from "lucide-react"
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
 import { useThemeContext } from "src/contexts/Theme"
