@@ -8,6 +8,7 @@ import {
   AssetDetails,
   Transactions,
   Home,
+  NoteDiscovery,
 } from "src/components"
 import { useThemeContext } from "src/contexts/Theme"
 import { useAssetContext } from "src/contexts/useAssetContext"
@@ -53,6 +54,7 @@ export function Main() {
           {selectedPage === "apps" && <DappExplorer />}
           {selectedPage === "addressbook" && <AddressBook />}
           {selectedPage === "settings" && <Settings />}
+          {selectedPage === "note_discovery" && <NoteDiscovery />}
         </div>
         <Footer isDarkMode={isDarkMode} />
 

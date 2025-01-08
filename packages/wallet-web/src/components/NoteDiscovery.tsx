@@ -1,6 +1,6 @@
- "use client"
+"use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useCallback, useRef } from "react"
 import { useAssetContext, useAccountContext } from "src/contexts"
 import { AccountSwitch } from "./modals/AccountSwitch";
 import { AztecAddress, CompleteAddress } from "@aztec/circuits.js";
@@ -8,8 +8,10 @@ import { useConfigContext } from "src/contexts";
 import { IncomingNotesFilter } from "@aztec/circuit-types";
 import { UniqueNote } from "@aztec/aztec.js";
 import ethLogo from "src/assets/eth.png";
+import { useNotesContext } from "src/contexts/NotesContext"
 
 //add ability to specifiy the block number you want to get notes from
+
 
 
 interface PlainNote {
@@ -56,159 +58,117 @@ type Account = {
 	address: string;
 };
 
-
-export function NoteDiscovery() {
-  const {
-    assets,
-    loadAssets,
-    assetsLoading,
-    setSelectedAsset,
-    accountTokenService,
-  } = useAssetContext()
-  const { 
-	kernelAccount, 
-	accountExists, 
-	accountStorage, 
-	recoverSecretKey 
-  } = useAccountContext();
-  const [notes, setNotes] = useState<NoteStore[]>([])
-  const [isLoading, setIsLoading] = useState(false)
-  const [accountSwitchModalOpen, setAccountSwitchModalOpen] = useState<boolean>(false);
-  const [account, setAccount] = useState<Account | null>(null);
-  const { pxe } = useConfigContext()
-
-//   useEffect(() => {
-//     const rawAccounts = localStorage.getItem("obsidion_wallet_accounts")
-//     if (rawAccounts) {
-//       const accounts = JSON.parse(rawAccounts)
-//       const accountCompleteAddress = accounts[0][1].address
-//       let accountAddressString = accountCompleteAddress
-//         .toString()
-//         .substring(0, 66)
-//         .toLowerCase()
-//       setAddress(accountAddressString)
-//     }
-//   }, [])
-
-useEffect(() => {
-    if (account && accountTokenService) {
-      fetchNotes()
-    }
-  }, [account])
-
-useEffect(() => {
-	if (!accountStorage) return;
-
-	const currentAccount = accountStorage.getCurrentAccount();
-	if (!currentAccount) return;
-
-	console.log("currentAccount in NoteDiscovery.tsx", currentAccount);
-
-	const address = CompleteAddress.fromString(
-		currentAccount.address
-	).address.toString();
-
-	console.log("address in Account.tsx", address);
-	setAccount({
-		name: currentAccount.name,
-		address,
-	});
-
-	// kernelAccount just to reflect account changes
-}, [accountStorage, kernelAccount])
-
-  
+function useNotePolling(
+  pxe: any,
+  account: Account | null,
+  onNewNote: (note: NoteStore) => void,
+  enabled: boolean,
+) {
+  const processedNoteHashes = useRef(new Set<string>())
+  const isPolling = useRef(false)
 
   useEffect(() => {
-    const loadInitialAssets = async () => {
-      if (!assets || assets.length === 0) {
-        await loadAssets()
+    if (!enabled || !account || !pxe || isPolling.current) {
+      return
+    }
+
+    isPolling.current = true
+    let intervalId: NodeJS.Timeout
+
+    const checkForNewNotes = async () => {
+      try {
+        const filter: IncomingNotesFilter = {
+          owner: AztecAddress.fromString(account.address),
+        }
+        
+        const newNotes = await pxe.getIncomingNotes(filter)
+        if (!newNotes) return
+
+        for (const note of newNotes) {
+          const txHash = note.txHash.toString()
+          if (processedNoteHashes.current.has(txHash)) continue
+
+          const blockNumber = await pxe.getBlockNumber()
+          const noteRecord: NoteStore = {
+            owner: account.address,
+            note: {
+              contractAddress: note.contractAddress.toString(),
+              storageSlot: note.storageSlot.toString(),
+              noteTypeId: note.noteTypeId.toString(),
+              txHash,
+              nonce: note.nonce.toString(),
+              items: note.note?.items.map((item: any) => item.toString()) || [],
+            },
+            blockNumber: blockNumber ?? 0,
+          }
+
+          processedNoteHashes.current.add(txHash)
+          onNewNote(noteRecord)
+        }
+      } catch (err) {
+        console.error("Error in checkForNewNotes:", err)
       }
     }
-    loadInitialAssets()
-  }, [assets, loadAssets]);
 
-  function convertUniqueNoteToPlainObject(uniqueNote: UniqueNote): PlainNote {
+    // Initial check
+    checkForNewNotes()
+    // Set up interval
+    intervalId = setInterval(checkForNewNotes, 10000)
+    
+    return () => {
+      isPolling.current = false
+      clearInterval(intervalId)
+    }
+  }, [pxe, account, onNewNote, enabled])
+
+  // Clear processed hashes when account changes
+  useEffect(() => {
+    if (account) {
+      processedNoteHashes.current.clear()
+    }
+  }, [account?.address])
+}
+
+export function NoteDiscovery() {
+  
+  const { assets, loadAssets, accountTokenService } = useAssetContext()
+  const { accountStorage, kernelAccount, switchAccount } = useAccountContext()
+  const [notes, setNotes] = useState<NoteStore[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [accountSwitchModalOpen, setAccountSwitchModalOpen] = useState<boolean>(false)
+  const [account, setAccount] = useState<Account | null>(null)
+  const { pxe } = useConfigContext()
+  const { showNotes } = useNotesContext()
+
+  const linkNoteWithAsset = useCallback((note: NoteStore) => {
+    const matchingAsset = assets?.find(
+      (asset) => asset.address.toLowerCase() === note.note.contractAddress.toLowerCase(),
+    )
     return {
-      contractAddress: uniqueNote.contractAddress.toString(),
-      storageSlot: uniqueNote.storageSlot.toString(),
-      noteTypeId: uniqueNote.noteTypeId.toString(),
-      txHash: uniqueNote.txHash.toString(),
-      nonce: uniqueNote.nonce.toString(),
-      items: uniqueNote.note?.items.map((item) => item.toString()) || [], // Ensure items is serialized as an array
-    };
-  }
-
-  
-
-  const fetchNotes = async () => {
-	if (!account) return;
-
-    setIsLoading(true)
-    try {
-
-	  await loadAssets();
-
-      const filter : IncomingNotesFilter = {
-        owner: AztecAddress.fromString(account.address),
-      };
-      const newNotes = await pxe?.getIncomingNotes(filter);
-
-      if (!assets || assets.length === 0) {
-        await loadAssets()
-      }
-
-      //TODO: options to filter based on the type of contract, token or other, 
-      if (!newNotes) return;
-      for (const note of newNotes) {
-  
-        const blockNumber = await pxe?.getBlockNumber();
-        const noteRecord: NoteStore = {
-          owner: account.address,
-          note: convertUniqueNoteToPlainObject(note),
-          blockNumber: blockNumber ?? 0,
-        };
+      ...note,
+      tokenName: matchingAsset?.name || "Unknown Token",
+      tokenSymbol: matchingAsset?.symbol || "",
+      tokenDecimals: matchingAsset?.decimals || 0,
+      tokenLogo: matchingAsset?.logo || "",
     }
+  }, [assets])
 
+  const handleNewNote = useCallback((noteRecord: NoteStore) => {
+    setNotes((prevNotes) => {
+      const exists = prevNotes.some(
+        (note) => note.note.txHash === noteRecord.note.txHash,
+      )
+      if (exists) return prevNotes
 
-      const linkedNotes: NoteStore[] = notes.map((note) => {
-        const matchingAsset = assets?.find(
-          (asset) =>
-            asset.address.toLowerCase() === note.note.contractAddress.toLowerCase()
-        )
-        return {
-          ...note,
-          tokenName: matchingAsset?.name || "Unknown Token",
-          tokenSymbol: matchingAsset?.symbol || "",
-          tokenDecimals: matchingAsset?.decimals || 0,
-          tokenLogo: matchingAsset?.logo || "",
-        }
-      })
+      const linkedNote = linkNoteWithAsset(noteRecord)
+      return [...prevNotes, linkedNote]
+    })
+  }, [linkNoteWithAsset])
 
-      const processedNotes: NoteStore[] = linkedNotes.map((storeNote) => {
-        const processed = processPlainNote(storeNote.note, storeNote.tokenDecimals)
-        return {
-          ...storeNote,
-          processedNote: processed,
-        }
-      })
+  // Use the polling hook
+  useNotePolling(pxe, account, handleNewNote, showNotes)
 
-      setNotes(processedNotes)
-    } catch (error) {
-      console.error("Error fetching notes:", error)
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  const truncateMiddle = (str: string, maxLength: number = 25) => {
-    if (str.length <= maxLength) return str
-    const start = str.slice(0, 13)
-    const end = str.slice(-10)
-    return `${start}...${end}`
-  }
-
-  const processPlainNote = (plainNote: PlainNote, decimals: number = 0): ProcessedNote => {
+  const processPlainNote = useCallback((plainNote: PlainNote, decimals: number = 0): ProcessedNote => {
     const items = plainNote.items || []
     
     let value = "N/A"
@@ -230,86 +190,154 @@ useEffect(() => {
       owner: items[1] || "N/A",
       randomness: items[2] || "N/A",
     }
+  }, [])
+
+  const fetchNotes = useCallback(async () => {
+    if (!account || !pxe) return;
+
+    setIsLoading(true)
+    try {
+      const filter: IncomingNotesFilter = {
+        owner: AztecAddress.fromString(account.address),
+      };
+      const newNotes = await pxe.getIncomingNotes(filter);
+
+      if (!newNotes) {
+        setNotes([])
+        return;
+      }
+
+      const noteRecords: NoteStore[] = []
+      
+      for (const note of newNotes) {
+        const blockNumber = await pxe.getBlockNumber();
+        const noteRecord: NoteStore = {
+          owner: account.address,
+          note: convertUniqueNoteToPlainObject(note),
+          blockNumber: blockNumber ?? 0,
+        };
+        noteRecords.push(noteRecord)
+      }
+
+      // Process all notes at once
+      const processedNotes = noteRecords.map(note => {
+        const linkedNote = linkNoteWithAsset(note)
+        return {
+          ...linkedNote,
+          processedNote: processPlainNote(linkedNote.note, linkedNote.tokenDecimals)
+        }
+      })
+
+      setNotes(processedNotes)
+    } catch (error) {
+      console.error("Error fetching notes:", error)
+    } finally {
+      setIsLoading(false)
+    }
+  }, [account, pxe, linkNoteWithAsset, processPlainNote])
+
+  // Separate effect for loading assets
+  useEffect(() => {
+    const loadInitialAssets = async () => {
+      if (!accountTokenService || !assets || assets.length === 0) {
+        await loadAssets()
+      }
+    }
+    loadInitialAssets()
+  }, [accountTokenService])
+
+  // Effect for initial note fetch
+  useEffect(() => {
+    if (!account || !accountTokenService || !assets || assets.length === 0) return
+    if (account && accountTokenService && assets?.length > 0) {
+      fetchNotes()
+    }
+  }, [account, accountTokenService, assets, fetchNotes])
+
+  useEffect(() => {
+    console.log("=== Account Effect ===")
+    if (!accountStorage) {
+      console.log("No account storage available")
+      return
+    }
+
+    const currentAccount = accountStorage.getCurrentAccount()
+    console.log("Current account from storage:", currentAccount)
+    
+    if (!currentAccount) {
+      console.log("No current account found")
+      return
+    }
+
+    const address = CompleteAddress.fromString(
+      currentAccount.address
+    ).address.toString()
+    
+    console.log("Setting account with address:", address)
+    setAccount({
+      name: currentAccount.name,
+      address,
+    })
+  }, [accountStorage, kernelAccount])
+
+  function convertUniqueNoteToPlainObject(uniqueNote: UniqueNote): PlainNote {
+    return {
+      contractAddress: uniqueNote.contractAddress.toString(),
+      storageSlot: uniqueNote.storageSlot.toString(),
+      noteTypeId: uniqueNote.noteTypeId.toString(),
+      txHash: uniqueNote.txHash.toString(),
+      nonce: uniqueNote.nonce.toString(),
+      items: uniqueNote.note?.items.map((item) => item.toString()) || [], // Ensure items is serialized as an array
+    };
+  }
+
+  
+
+  const truncateMiddle = (str: string, maxLength: number = 25) => {
+    if (str.length <= maxLength) return str
+    const start = str.slice(0, 13)
+    const end = str.slice(-10)
+    return `${start}...${end}`
   }
 
   //handle account switch
   const handleSwitchAccount = async (newAccountIndex: number) => {
-	if (!accountStorage) return;
+    if (!accountStorage) return;
 
-	await handleSwitchAccount(newAccountIndex);
-	const newAccount = accountStorage.getCurrentAccount();
-	if (newAccount) {
-		const address = CompleteAddress.fromString(
-			newAccount.address
-		).address.toString();
-		setAccount({
-			name: newAccount.name,
-			address,
-		});
-		setNotes([]);
-		await loadAssets();
-		fetchNotes();
-	}
-	setAccountSwitchModalOpen(false);
+    try {
+      // Call the switchAccount function from context
+      await switchAccount(newAccountIndex);
+      
+      // Get the new account after switching
+      const newAccount = accountStorage.getCurrentAccount();
+      if (newAccount) {
+        const address = CompleteAddress.fromString(
+          newAccount.address
+        ).address.toString();
+        
+        // Update local state
+        setAccount({
+          name: newAccount.name,
+          address,
+        });
+        
+        // Clear existing notes and reload data
+        setNotes([]);
+        await loadAssets();
+        await fetchNotes();
+      }
+    } catch (error) {
+      console.error("Error switching account:", error);
+    } finally {
+      setAccountSwitchModalOpen(false);
+    }
   }
 
-  const mockNotes = [
-    {
-      owner: "0x1234567890123456789012345678901234567890",
-      note: {
-        contractAddress: "0xABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCD",
-        storageSlot: "0x00",
-        noteTypeId: "0x01",
-        txHash: "0x123abc",
-        nonce: "1",
-        items: [
-          "1000", // raw token balance
-          "0x2345678901234567890123456789012345678901", // owner
-          "0x789abc789abc789abc789abc789abc789abc789a", // randomness
-        ],
-      },
-      blockNumber: 123456,
-      processedNote: {
-        value: "100",
-        owner: "0x2345678901234567890123456789012345678901",
-        randomness: "0x789abc789abc789abc789abc789abc789abc789a",
-      },
-      tokenName: "Mock Token",
-      tokenSymbol: "MTK",
-      tokenDecimals: 18,
-      tokenLogo: ethLogo,
-    },
-    {
-      owner: "0x9876543210987654321098765432109876543210",
-      note: {
-        contractAddress: "0xDEADDEADDEADDEADDEADDEADDEADDEADDEADDEAD",
-        storageSlot: "0x01",
-        noteTypeId: "0x02",
-        txHash: "0x456def",
-        nonce: "2",
-        items: [
-          "500", // raw token balance (500 tokens)
-          "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd", // owner
-          "0x987def987def987def987def987def987def987d", // randomness
-        ],
-      },
-      blockNumber: 654321,
-      processedNote: {
-        value: "5000",
-        owner: "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd",
-        randomness: "0x987def987def987def987def987def987def987d",
-      },
-      tokenName: "Mock Token",
-      tokenSymbol: "MTK",
-      tokenDecimals: 18,
-      tokenLogo: ethLogo,
-    },
-  ];
+ 
 
-//   if (!accountTokenService) {
-//     return <div className="text-center py-4">Loading Note Service</div>
-//     //TODO: add loading state
-//   }
+  if (!accountTokenService) {
+    return <div className="text-center py-4">Loading account service...</div>
+  }
 
   return (
 	<>

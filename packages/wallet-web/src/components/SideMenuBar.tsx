@@ -7,6 +7,7 @@ import { useThemeContext } from "src/contexts/Theme"
 import { Action, useConfigContext } from "src/contexts"
 import cn from "classnames"
 import { useIsMobile } from "src/hooks/useIsMobile"
+import { useNotesContext } from "src/contexts/NotesContext"
 
 export function SideMenuBar({
   isSidebarOpen,
@@ -22,6 +23,7 @@ export function SideMenuBar({
 
   const { isDarkMode } = useThemeContext()
   const { isMobile } = useIsMobile()
+  const { showNotes } = useNotesContext()
 
   useEffect(() => {
     setIsSidebarOpen(!isMobile)
@@ -109,13 +111,15 @@ export function SideMenuBar({
               <Book className="w-5 h-5 mr-3" />
               Contacts
             </button>
-            <button
-              onClick={() => handleSidebarItemClick("note_discovery")}
-              className={getButtonClass("note_discovery")}
-            >
-              <Notebook className="w-5 h-5 mr-3" />
-              Note Discovery
-            </button>
+            {showNotes && (
+              <button
+                onClick={() => handleSidebarItemClick("note_discovery")}
+                className={getButtonClass("note_discovery")}
+              >
+                <Notebook className="w-5 h-5 mr-3" />
+                Note Discovery
+              </button>
+            )}
             <button
               onClick={() => handleSidebarItemClick("settings")}
               className={getButtonClass("settings")}

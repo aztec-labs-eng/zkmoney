@@ -18,8 +18,12 @@ export const impersonatedL1Addr = "0x748dE14197922c4Ae258c7939C7739f3ff1db573"
 //     ? "http://localhost:8080/"
 //     : "https://cdc2-185-115-4-23.ngrok-free.app"
 
-export const PXE_URL = "http://localhost:8080/"
+// export const PXE_URL =
+//   import.meta.env.VITE_ENV === "development"
+//     ? "http://localhost:8080/"
+//     : "http://pxe.obsidion.xyz:8080"
 
+export const PXE_URL = "http://pxe.obsidion.xyz:8080"
 // export const pxe = createPXEClient(PXE_URL)
 export const EXPLORER_URL = "https://aztecscan.xyz/tx/"
 

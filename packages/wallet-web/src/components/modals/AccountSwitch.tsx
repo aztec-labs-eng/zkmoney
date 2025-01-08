@@ -8,6 +8,7 @@ import cn from "classnames"
 type AccountSwitchProps = {
   opened: boolean
   onClose: () => void
+  onSwitch?: (index: number) => Promise<void>
 }
 
 // TODO: add secret/signing key type to account
@@ -16,7 +17,7 @@ type Account = {
   name: string
 }
 
-export function AccountSwitch({ opened, onClose }: AccountSwitchProps) {
+export function AccountSwitch({ opened, onClose, onSwitch }: AccountSwitchProps) {
   const { accountStorage, switchAccount } = useAccountContext()
   const { loadAssets } = useAssetContext()
 
@@ -40,9 +41,13 @@ export function AccountSwitch({ opened, onClose }: AccountSwitchProps) {
 
   const handleConfirm = async () => {
     if (selectedIndex !== undefined && selectedIndex !== currentIndex) {
-      await switchAccount(selectedIndex)
-      loadAssets()
-      onClose()
+      if (onSwitch) {
+        await onSwitch(selectedIndex);
+      } else {
+        await switchAccount(selectedIndex);
+        loadAssets();
+      }
+      onClose();
     }
   }
 

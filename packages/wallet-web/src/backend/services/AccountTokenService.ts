@@ -5,6 +5,7 @@ import { getTestAccounts } from "src/utils/testAccounts"
 import { AccountState, AccountStorage } from "./AccountStorage"
 import { Token, TokenService } from "./TokenService"
 import { TokenContract } from "../contracts/Token"
+import { FeeService } from "./FeeService"
 
 const BALANCE_STORAGE_KEY = "obsidion_balances_"
 
@@ -85,11 +86,6 @@ export class AccountTokenService {
     this.balanceStorage = new BalanceStorage(
       this.accountStorage.getCurrentAccount()?.address.toString() || "",
     )
-    this.initializeFeeService()
-  }
-
-  async initializeFeeService() {
-    this.feeService = await FeeService.create(this.pxe, this.tokenService)
   }
 
   async addToken(address: string, name: string, symbol: string, decimals: number) {
