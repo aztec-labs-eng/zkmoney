@@ -16,6 +16,7 @@ import { Action, useAccountContext, useConfigContext } from "src/contexts"
 import cn from "classnames"
 import { UnlockWithPasskey } from "src/components/modals/UnlockWithPasskey"
 import { Footer } from "src/components/Footer"
+import GetInfo from "src/components/GetInfo"
 
 export function Main() {
   const { showWebAuthnModal } = useAccountContext()
@@ -55,6 +56,7 @@ export function Main() {
           {selectedPage === "addressbook" && <AddressBook />}
           {selectedPage === "settings" && <Settings />}
           {selectedPage === "note_discovery" && <NoteDiscovery />}
+          {selectedPage === "getinfo" && <GetInfo />} 
         </div>
         <Footer isDarkMode={isDarkMode} />
 

@@ -3,11 +3,11 @@ import { Main } from "./pages/Main"
 import "./index.css"
 import { WalletPopup } from "./pages/WalletPopup"
 import { ConfigProvider, AccountProvider, AssetProvider, ThemeProvider } from "src/contexts"
-import { NotesProvider } from "src/contexts/NotesContext"
+import { AdvancedSettingsProvider } from "src/contexts/AdvancedSettingsContext"
 
 const App = () => {
   return (
-    <NotesProvider>
+    <AdvancedSettingsProvider>
       <ConfigProvider>
         <ThemeProvider>
           <BrowserRouter>
@@ -37,7 +37,7 @@ const App = () => {
           </BrowserRouter>
         </ThemeProvider>
       </ConfigProvider>
-    </NotesProvider>
+    </AdvancedSettingsProvider>
   )
 }
 

@@ -8,7 +8,7 @@ import { useConfigContext } from "src/contexts";
 import { IncomingNotesFilter } from "@aztec/circuit-types";
 import { UniqueNote } from "@aztec/aztec.js";
 import ethLogo from "src/assets/eth.png";
-import { useNotesContext } from "src/contexts/NotesContext"
+import { useAdvancedSettingsContext } from "src/contexts/AdvancedSettingsContext"
 
 //add ability to specifiy the block number you want to get notes from
 
@@ -138,7 +138,7 @@ export function NoteDiscovery() {
   const [accountSwitchModalOpen, setAccountSwitchModalOpen] = useState<boolean>(false)
   const [account, setAccount] = useState<Account | null>(null)
   const { pxe } = useConfigContext()
-  const { showNotes } = useNotesContext()
+  const { showNotes } = useAdvancedSettingsContext()
 
   const linkNoteWithAsset = useCallback((note: NoteStore) => {
     const matchingAsset = assets?.find(
