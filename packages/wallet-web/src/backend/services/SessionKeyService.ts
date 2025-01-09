@@ -110,20 +110,25 @@ export class SessionKeyService {
       sessionKeyInfo.selector,
       this.currentAccountAztecAddressStr,
     )
-
+    console.log("sessionId: ", sessionId)
     let sessionIdToInfo = this.sessionKeyInfo.get(this.currentAccountAztecAddressStr)
+    console.log("sessionIdToInfo: ", sessionIdToInfo)
     if (!sessionIdToInfo) {
+      console.log("sessionIdToInfo is null")
       sessionIdToInfo = new Map().set(sessionId.toString(), {
         targetContract: sessionKeyInfo.targetContract,
         schnorrPrivateKey: sessionKeyInfo.schnorrPrivateKey,
         selector: sessionKeyInfo.selector,
       })
+      console.log("sessionIdToInfo: ", sessionIdToInfo)
     } else {
+      console.log("sessionIdToInfo is not null")
       sessionIdToInfo.set(sessionId.toString(), {
         targetContract: sessionKeyInfo.targetContract,
         schnorrPrivateKey: sessionKeyInfo.schnorrPrivateKey,
         selector: sessionKeyInfo.selector,
       })
+      console.log("sessionIdToInfo: ", sessionIdToInfo)
     }
     this.sessionKeyInfo.set(this.currentAccountAztecAddressStr, sessionIdToInfo)
     this.saveSessionKeyInfo()

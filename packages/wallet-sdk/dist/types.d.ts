@@ -34,6 +34,44 @@ export type RpcRequestMap = {
         authWitnesses: string[];
     }) => string;
     /**
+     * Sends a transaction to the blockchain from `request.from` account.
+     * @returns the transaction hash
+     */
+    aztec_sendSessionKeyTransaction: (request: {
+        /** `AztecAddress` of the account that will send the transaction */
+        from: string;
+        /** List of `FunctionCall`s to be executed in the transaction */
+        call: SerializedFunctionCall;
+        /** `Fr`[] - auth witnesses required for the transaction */
+        authWitness: string;
+        /** `SessionId` of the session key to use */
+        sessionId: string;
+    }) => string;
+    /**
+     * Adds a session key to the account.
+     * @returns the session key id
+     */
+    aztec_add_session_key: (request: {
+        /** `AztecAddress` of the account that will send the transaction */
+        from: string;
+        /** `SessionId` of the session key to use */
+        targets: string[];
+        /** `Fr` of the session key to use */
+        selectors: string[];
+        /** `FunctionName` of the session key to use */
+        functionNames: string[];
+    }) => string[];
+    /**
+     * Removes a session key from the account.
+     * @returns the session key id
+     */
+    remove_session_key: (request: {
+        /** `AztecAddress` of the account that will send the transaction */
+        from: string;
+        /** `SessionId` of the session key to use */
+        sessionId: string;
+    }) => string;
+    /**
      * Creates an `AuthWitness` for the given message hash.
      */
     aztec_createAuthWitness: (request: {

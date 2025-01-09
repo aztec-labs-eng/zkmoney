@@ -109,21 +109,45 @@ export async function addSessionKey(
     if (tx.status !== TxStatus.SUCCESS) {
       throw new Error("Failed to install session key authenticator")
     }
-
-    sessionKeyInfos.shift()
   }
 
   console.log("9")
   console.log("sessionKeyInfos: ", sessionKeyInfos)
 
-  for (const sessionKeyInfo of sessionKeyInfos) {
+  for (let i = isInstalled ? 0 : 1; i < sessionKeyInfos.length; i++) {
+    console.log("i: ", i)
     const schnorrPublicKey = new Schnorr().computePublicKey(
-      Fq.fromString(sessionKeyInfo.schnorrPrivateKey),
+      Fq.fromString(sessionKeyInfos[i].schnorrPrivateKey),
     )
+
+    const sessionID = await sessionKeyService.getSessionId(
+      sessionKeyInfos[i].targetContract,
+      sessionKeyInfos[i].selector,
+      currentAztecAdddressStr,
+    )
+
+    console.log("sessionID: ", sessionID)
+
+    try {
+      const sessionKey = await sessionKeyModule
+        .withWallet(account)
+        .methods.view_session_key(account.getAddress(), Fr.fromString(sessionID))
+        .simulate()
+
+      console.log("sessionKey: ", sessionKey)
+
+      if (sessionKey.enabled) {
+        console.log("sessionKey already exists")
+        continue
+      }
+    } catch (e) {
+      console.log("error: ", e)
+    }
+
     await addNewSessionKey(
       account,
       sessionKeyModule,
-      sessionKeyInfo,
+      sessionKeyInfos[i],
       schnorrPublicKey.x,
       schnorrPublicKey.y,
     )

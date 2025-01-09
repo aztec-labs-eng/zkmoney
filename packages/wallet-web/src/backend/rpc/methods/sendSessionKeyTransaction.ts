@@ -12,6 +12,8 @@ export async function sendSessionKeyTransaction(
 
   const { account, sessionId, pxe } = extraParams as SendSessionKeyTransactionParams
 
+  console.log("account secret key: ", account.getSecretKey().toString())
+
   const sessionKeyModule = await getSessionKeyModule(pxe)
   console.log("sessionKeyModule: ", sessionKeyModule?.address.toString())
   if (!sessionKeyModule) {
@@ -19,7 +21,7 @@ export async function sendSessionKeyTransaction(
   }
   const sessionKeyService = new SessionKeyService(sessionKeyModule, account.getAddress().toString())
   await sessionKeyService.initialize()
-  
+
   console.log("sessionId: ", sessionId)
   const sessionKeyInfo = await sessionKeyService.getSessionKeyInfo(sessionId)
   console.log("sessionKeyInfo: ", sessionKeyInfo)
@@ -40,6 +42,10 @@ export async function sendSessionKeyTransaction(
   await account.switchAuthenticator(sessionKeyAuthenticator)
 
   const call = await serde.FunctionCall.deserialize(requestParam.call)
+
+  console.log("call: ", call.name)
+  console.log("call: ", call.selector.toString())
+  console.log("call: ", call.args)
 
   if (requestParam.authWitness) {
     const authWitRequest = Fr.fromString(requestParam.authWitness)
