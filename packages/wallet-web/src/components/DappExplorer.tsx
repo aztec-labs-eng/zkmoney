@@ -1,6 +1,6 @@
 import { ArrowLeft, Search } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
-import { shieldSwapLogo, mach34Logo } from "../assets"
+import { shieldSwapLogo, mach34Logo, numeronLogo } from "../assets"
 import cn from "classnames"
 
 const categories = ["All categories", "Community", "DeFi", "Gaming", "Infra", "NFT", "Social"]
@@ -24,16 +24,12 @@ const protocols = [
   {
     name: "Numer0n",
     category: "Gaming",
-    description: "Number-guessing game",
-    logo: "",
-    url: "http://localhost:5174/",
-  },
-  {
-    name: "Example App",
-    category: "Community",
-    description: "Example app",
-    logo: "",
-    url: "http://localhost:3000/",
+    description: "Number-guessing game with two players",
+    logo: numeronLogo,
+    url:
+      import.meta.env.VITE_ENV === "development"
+        ? "http://localhost:5174/"
+        : "https://numer0n-aztec.netlify.app",
   },
 ]
 
@@ -84,7 +80,7 @@ export function DappExplorer() {
   return (
     <>
       {embeddedUrl ? (
-        <div className="relative w-full p-4">
+        <div className="relative w-full px-4 pt-1 pb-4">
           <button
             onClick={handleBack}
             className="flex items-center gap-2 mb-2 px-2 py-1 bg-gray-100 rounded-lg bg-transparent hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
@@ -100,7 +96,7 @@ export function DappExplorer() {
           )}
           <iframe
             src={embeddedUrl}
-            className="w-full h-[calc(100vh-200px)] border-0"
+            className="w-full h-[calc(130vh-200px)] border-0"
             title="Embedded DApp"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-storage-access-by-user-activation"
             loading="lazy"

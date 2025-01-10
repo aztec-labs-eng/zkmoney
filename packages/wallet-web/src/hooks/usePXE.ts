@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react"
 import { createPXEClient, PXE } from "@aztec/aztec.js"
-import { PXE_URL } from "src/utils"
+import { getDefaultPXEURL } from "src/utils"
 
 // TODO: when pxe changed, many updates/reset are needed probably around local storage
 export function usePXE() {
   const [pxeURL, setPXEURL] = useState<string>(() => {
     // Initialize pxeURL from localStorage if available
-    return localStorage.getItem("pxeURL") || PXE_URL
+    return localStorage.getItem("pxeURL") || getDefaultPXEURL()
   })
 
   console.log("pxeURL", pxeURL)

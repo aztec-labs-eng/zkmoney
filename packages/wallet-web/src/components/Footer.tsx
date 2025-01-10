@@ -3,7 +3,7 @@ import { aztecLogoDark, aztecLogoLight } from "src/assets"
 
 export function Footer({ isDarkMode }: { isDarkMode: boolean }) {
   return (
-    <div className="flex justify-center items-center p-5">
+    <div className="flex justify-center items-center pb-4">
       <p
         className={classNames(
           "text-[16px] mr-[6px] opacity-50 cursor-pointer",

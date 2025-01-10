@@ -82,15 +82,7 @@ export class WebAuthnService {
     addressFirst2Bytes: string,
   ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }> {
     console.log("createNewWebauthnCredential...: ")
-    console.log("import.meta.env.VITE_ENV: ", import.meta.env.VITE_ENV)
-    console.log(
-      "id: ",
-      import.meta.env.VITE_ENV === "development"
-        ? "localhost"
-        : "private-obsidion-wallet-mate.netlify.app",
-    )
-
-    console.log("getRPID(): ", getRPID())
+    console.log("getRPID(): ", await getRPID())
 
     const username = "Obsidion Wallet:" + "Testnet:" + getFormattedDate() + ":" + addressFirst2Bytes
 
@@ -121,7 +113,7 @@ export class WebAuthnService {
       // TODO: change to the actual domain in prod
       rp: {
         name: "Obsidion Wallet",
-        id: getRPID(),
+        id: await getRPID(),
       },
       // this helps verify that the authenticator being used is a genuine platform-level authenticator
       attestation: "direct",
@@ -129,25 +121,25 @@ export class WebAuthnService {
         { type: "public-key", alg: -257 },
         { type: "public-key", alg: -7 },
       ],
-      extensions: {
-        // TODO 1: RPF extension
-        // WebAuthn uses the same structure for registration
-        // as authentication.
-        // While it looks like we are asking the authenticator
-        // to evaluate a PRF over the salt, this is more
-        // of a not equals null, not empty check that sets
-        // the authenticator up for future PRF use.
-        // prf: {
-        // 	eval: {
-        // 		first: new Uint8Array([]),
-        // 	},
-        // },
-        // TODO2: Large blob
-        // e.g. https://github.com/Sednaoui/eth-berlin-2024/blob/main/src/logic/passkeys.ts
-        // largeBlob: {
-        // 	support: "required", // Or "required".
-        // },
-      },
+      // extensions: {
+      // TODO 1: RPF extension
+      // WebAuthn uses the same structure for registration
+      // as authentication.
+      // While it looks like we are asking the authenticator
+      // to evaluate a PRF over the salt, this is more
+      // of a not equals null, not empty check that sets
+      // the authenticator up for future PRF use.
+      // prf: {
+      // 	eval: {
+      // 		first: new Uint8Array([]),
+      // 	},
+      // },
+      // TODO2: Large blob
+      // e.g. https://github.com/Sednaoui/eth-berlin-2024/blob/main/src/logic/passkeys.ts
+      // largeBlob: {
+      // 	support: "required", // Or "required".
+      // },
+      // },
     } as CreateCredentialParameters)
 
     console.log("webauthn credential: ", credential)
@@ -277,10 +269,16 @@ function getFormattedDate(): string {
   return `${year}/${month}/${day}`
 }
 
-function getRPID() {
-  if (import.meta.env.VITE_ENV === "development") {
-    return "localhost"
+async function getRPID() {
+  if (import.meta.env.VITE_RP_ID) {
+    return import.meta.env.VITE_RP_ID
   } else {
-    return "private-obsidion-wallet-mate.netlify.app"
+    if (import.meta.env.VITE_ENV === "development") {
+      return "localhost"
+    } else if (import.meta.env.VITE_ENV === "production") {
+      return "obsidion.vercel.app"
+    } else {
+      throw new Error("Invalid RP ID environment variable")
+    }
   }
 }
