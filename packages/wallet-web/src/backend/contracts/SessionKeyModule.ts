@@ -158,6 +158,13 @@ export class SessionKeyModuleContract extends ContractBase {
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
+    /** is_session_key_initialized(account: struct, session_id: field) */
+    is_session_key_initialized: ((
+      account: AztecAddressLike,
+      session_id: FieldLike,
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
     /** modify_session_key(session_key_id: field, target: struct, selector: integer, pub_key_x: field, pub_key_y: field) */
     modify_session_key: ((
       session_key_id: FieldLike,

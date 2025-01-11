@@ -7,7 +7,7 @@ import {
   SessionKeyModuleContract,
   KernelAccountWalletWithKey,
 } from "src/backend"
-import { FunctionCall, Schnorr, TxStatus } from "@aztec/aztec.js"
+import { BatchCall, FieldsOf, FunctionCall, Schnorr, TxReceipt, TxStatus } from "@aztec/aztec.js"
 import { getSessionKeyModule } from "src/utils/sessionKeyModule"
 import { SessionKeyInfo, SessionKeyService } from "src/backend/services/SessionKeyService"
 
@@ -59,23 +59,12 @@ export async function addSessionKey(
     throw new Error("Targets and selectors length mismatch")
   }
 
+  const sessionKeyInfoLength = requestParam.targets.length
+
   console.log("5")
 
-  // TODO: figure out a way to compare function names with selectors correctly
-  // const computedSelectors = requestParam.functionNames.map((f) => FunctionSelector.fromSignature(f))
-  // for (let i = 0; i < computedSelectors.length; i++) {
-  //   console.log("requestParam.selectors[i]: ", requestParam.selectors[i])
-  //   console.log("computedSelectors[i]: ", computedSelectors[i].toString())
-
-  //   if (requestParam.selectors[i] !== computedSelectors[i].toString()) {
-  //     throw new Error("Selectors do not match")
-  //   }
-  // }
-
-  console.log("6")
-
   const sessionKeyInfos: SessionKeyInfo[] = []
-  for (let i = 0; i < requestParam.targets.length; i++) {
+  for (let i = 0; i < sessionKeyInfoLength; i++) {
     const sessionKeyInfo: SessionKeyInfo = {
       targetContract: requestParam.targets[i],
       schnorrPrivateKey: schnorrPrivateKeys[i].toString(),
@@ -83,7 +72,7 @@ export async function addSessionKey(
     }
     sessionKeyInfos.push(sessionKeyInfo)
   }
-  console.log("7")
+  console.log("6")
   console.log("sessionKeyInfos: ", sessionKeyInfos)
 
   let isInstalled = false
@@ -95,6 +84,8 @@ export async function addSessionKey(
 
   console.log("isInstalled: ", isInstalled)
 
+  const calls: FunctionCall[] = []
+
   if (!isInstalled) {
     const sessionKeyAuthenticator = new SessionKeyAuthenticator(sessionKeyModule.address, {
       target: AztecAddress.fromString(sessionKeyInfos[0].targetContract),
@@ -104,17 +95,23 @@ export async function addSessionKey(
 
     console.log("8")
 
-    const tx = await account.installAuthenticator(sessionKeyAuthenticator)
-    console.log("tx: ", tx)
-    if (tx.status !== TxStatus.SUCCESS) {
-      throw new Error("Failed to install session key authenticator")
-    }
+    // if (sessionKeyInfoLength > 1) {
+    calls.push((await account.installAuthenticator(sessionKeyAuthenticator, true)) as FunctionCall)
+    // } else {
+    //   const tx = (await account.installAuthenticator(
+    //     sessionKeyAuthenticator,
+    //   )) as FieldsOf<TxReceipt>
+    //   console.log("tx: ", tx)
+    //   if (tx.status !== TxStatus.SUCCESS) {
+    //     throw new Error("Failed to install session key authenticator")
+    //   }
+    // }
   }
 
   console.log("9")
   console.log("sessionKeyInfos: ", sessionKeyInfos)
 
-  for (let i = isInstalled ? 0 : 1; i < sessionKeyInfos.length; i++) {
+  for (let i = isInstalled ? 0 : 1; i < sessionKeyInfoLength; i++) {
     console.log("i: ", i)
     const schnorrPublicKey = new Schnorr().computePublicKey(
       Fq.fromString(sessionKeyInfos[i].schnorrPrivateKey),
@@ -131,12 +128,12 @@ export async function addSessionKey(
     try {
       const sessionKey = await sessionKeyModule
         .withWallet(account)
-        .methods.view_session_key(account.getAddress(), Fr.fromString(sessionID))
+        .methods.is_session_key_initialized(account.getAddress(), Fr.fromString(sessionID))
         .simulate()
 
       console.log("sessionKey: ", sessionKey)
 
-      if (sessionKey.enabled) {
+      if (sessionKey) {
         console.log("sessionKey already exists")
         continue
       }
@@ -144,13 +141,28 @@ export async function addSessionKey(
       console.log("error: ", e)
     }
 
-    await addNewSessionKey(
-      account,
-      sessionKeyModule,
-      sessionKeyInfos[i],
-      schnorrPublicKey.x,
-      schnorrPublicKey.y,
+    // await addNewSessionKey(
+    //   account,
+    //   sessionKeyModule,
+    //   sessionKeyInfos[i],
+    //   schnorrPublicKey.x,
+    //   schnorrPublicKey.y,
+    // )
+    calls.push(
+      sessionKeyModule.methods
+        .add_new_session_key(
+          AztecAddress.fromString(sessionKeyInfos[i].targetContract),
+          BigInt(sessionKeyInfos[i].selector),
+          schnorrPublicKey.x,
+          schnorrPublicKey.y,
+        )
+        .request(),
     )
+  }
+
+  const tx = await new BatchCall(account, calls).send().wait()
+  if (tx.status !== TxStatus.SUCCESS) {
+    throw new Error("Failed to install session key authenticator")
   }
 
   const sessionIDs = await sessionKeyService.setSessionKeyInfos(sessionKeyInfos)
@@ -159,7 +171,7 @@ export async function addSessionKey(
   return sessionIDs
 }
 
-async function addNewSessionKey(
+async function getAddNewSessionKeyCalls(
   wallet: KernelAccountWalletWithKey,
   sessionKeyModule: SessionKeyModuleContract,
   sessionKeyInfo: SessionKeyInfo,
@@ -180,3 +192,25 @@ async function addNewSessionKey(
     throw new Error("Failed to install session key authenticator")
   }
 }
+
+// async function addNewSessionKey(
+//   wallet: KernelAccountWalletWithKey,
+//   sessionKeyModule: SessionKeyModuleContract,
+//   sessionKeyInfo: SessionKeyInfo,
+//   pubkeyX: Fr,
+//   pubkeyY: Fr,
+// ) {
+//   const tx = await sessionKeyModule
+//     .withWallet(wallet)
+//     .methods.add_new_session_key(
+//       AztecAddress.fromString(sessionKeyInfo.targetContract),
+//       BigInt(sessionKeyInfo.selector),
+//       pubkeyX,
+//       pubkeyY,
+//     )
+//     .send()
+//     .wait()
+//   if (tx.status !== TxStatus.SUCCESS) {
+//     throw new Error("Failed to install session key authenticator")
+//   }
+// }

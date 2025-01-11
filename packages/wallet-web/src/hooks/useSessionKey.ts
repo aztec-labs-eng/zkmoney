@@ -1,20 +1,12 @@
-import { useEffect } from "react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { RpcRequestMap } from "src/backend"
 import { rpcError, RpcQueueRequest, rpcResult, RpcService } from "src/backend/rpc/RpcService"
-import { SessionKeyService } from "src/backend/services/SessionKeyService"
 import { useAccountContext, useConfigContext } from "src/contexts"
-import { getSessionKeyModule } from "src/utils/sessionKeyModule"
-
-// 1. lookup address in localstorage or deploy
-// 2. lookup existing sessions from local storage / on-chain
-// 3. if 2 exists, make event listner active.
 
 export function useSessionKey() {
   const { pxe } = useConfigContext()
   const { kernelAccount, accountStorage } = useAccountContext()
   const [rpcService, setRpcService] = useState<RpcService | null>(null)
-  // const [sessionKeyService, setSessionKeyService] = useState<SessionKeyService | null>(null)
 
   useEffect(() => {
     const rpcServiceInstance = new RpcService(accountStorage)
@@ -26,27 +18,7 @@ export function useSessionKey() {
     }
   }, [accountStorage])
 
-  // useEffect(() => {
-  //   const initSessionKeyService = async () => {
-  //     if (sessionKeyService || !kernelAccount || !accountStorage || !pxe) return
-  //     try {
-  //       const sessionKeyModule = await getSessionKeyModule(pxe)
-  //       if (!sessionKeyModule) return
-  //       const _sessionKeyService = new SessionKeyService(
-  //         sessionKeyModule,
-  //         kernelAccount.getAddress().toString(),
-  //       )
-  //       await _sessionKeyService.initialize()
-  //       setSessionKeyService(_sessionKeyService)
-  //     } catch (error) {
-  //       console.error("Error initializing session key service", error)
-  //     }
-  //   }
-  //   initSessionKeyService()
-  // }, [sessionKeyService, kernelAccount, accountStorage, pxe])
-
   useEffect(() => {
-    // if (!rpcService || !sessionKeyService || !kernelAccount) return
     if (!rpcService || !kernelAccount) return
     console.log("handleQueueUpdate in useSessionKey....")
 
@@ -71,14 +43,6 @@ export function useSessionKey() {
 
       console.log("params: ", params)
       console.log("params.call: ", params.call)
-
-      // const sessionKeyAuthenticator = await sessionKeyService.getSessionKeyAuthenticator(
-      //   params.sessionId,
-      // )
-      // console.log("sessionKeyAuthenticator: ", sessionKeyAuthenticator)
-      // if (!sessionKeyAuthenticator) return
-      // console.log("1")
-      // await kernelAccount.switchAuthenticator(sessionKeyAuthenticator)
 
       console.log("2")
 

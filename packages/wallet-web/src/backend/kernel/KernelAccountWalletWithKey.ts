@@ -60,18 +60,24 @@ export class KernelAccountWalletWithKey extends AccountWallet {
     ;(this.account as KernelAccountInterface).setInitialized()
   }
 
-  public async installAuthenticator(authenticator: KernelAuthenticatorInterface) {
+  public async installAuthenticator(
+    authenticator: KernelAuthenticatorInterface,
+    isRequest: boolean = false,
+  ) {
     const kernelAccountContract = await KernelAccountContract.at(this.getAddress(), this)
-
-    return await kernelAccountContract
+    const call = kernelAccountContract
       .withWallet(this)
       .methods.install_authenticator(
         authenticator.getAddress(),
         authenticator.getInitParams(),
         authenticator.getIsWithAppPayload(),
       )
-      .send()
-      .wait()
+
+    if (isRequest) {
+      return call.request()
+    }
+
+    return call.send().wait()
   }
 
   public async switchAuthenticator(authenticator: KernelAuthenticatorInterface) {

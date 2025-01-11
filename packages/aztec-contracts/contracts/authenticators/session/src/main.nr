@@ -152,4 +152,8 @@ contract SessionKeyModule {
     unconstrained fn view_session_key(account: AztecAddress, session_id: Field) -> pub SessionKeyNote {
         storage.sessions.at(account).at(session_id).view_note()
     }
+    
+    unconstrained fn is_session_key_initialized(account: AztecAddress, session_id: Field) -> pub bool {
+        storage.sessions.at(account).at(session_id).is_initialized()
+    }
 }

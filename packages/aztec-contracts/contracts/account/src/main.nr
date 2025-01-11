@@ -253,8 +253,12 @@ contract KernelAccount {
         storage.nonces.at(nonce_key).view_note().value
     }
 
+    // unconstrained fn is_authenticator_installed(authenticator: AztecAddress) -> pub bool {
+    //     storage.authenticators.at(authenticator).view_note().enabled
+    // }
+
     unconstrained fn is_authenticator_installed(authenticator: AztecAddress) -> pub bool {
-        storage.authenticators.at(authenticator).view_note().enabled
+        storage.authenticators.at(authenticator).is_initialized()
     }
 
     unconstrained fn is_initialized() -> pub bool {
