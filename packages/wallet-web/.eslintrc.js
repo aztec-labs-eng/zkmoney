@@ -15,4 +15,5 @@ module.exports = {
   ],
 
   ignorePatterns: ["!.eslintrc.js", "build/"],
+  extends: ["plugin:storybook/recommended"]
 };

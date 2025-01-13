@@ -9,3 +9,4 @@ note.md
 **/target/
 dist
 .env
+*storybook.log
