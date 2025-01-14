@@ -1,10 +1,8 @@
-import { AccountStorage } from "./AccountStorage"
 import { SessionKeyModuleContract } from "../contracts"
 import { SessionKeyAuthenticator } from "../kernel"
 import { poseidon2Hash } from "@aztec/foundation/crypto"
 import { Fq, Fr } from "@aztec/foundation/fields"
 import { AztecAddress } from "@aztec/foundation/aztec-address"
-import { CompleteAddress } from "@aztec/aztec.js"
 
 export interface SessionKeyInfo {
   targetContract: string
@@ -14,23 +12,16 @@ export interface SessionKeyInfo {
 
 export class SessionKeyService {
   private sessionKeyAuthenticatorContract: SessionKeyModuleContract
-  // private accountStorage: AccountStorage
-  // private cccountAztecAddressStr: string
 
   // nested map of accountId -> sessionId -> schnorrPrivateKey Info
   private sessionKeyInfo: Map<string, Map<string, SessionKeyInfo>>
 
   constructor(
     sessionKeyAuthenticatorContract: SessionKeyModuleContract,
-    // accountStorage: AccountStorage,
     private currentAccountAztecAddressStr: string,
   ) {
     this.sessionKeyAuthenticatorContract = sessionKeyAuthenticatorContract
-    // this.accountStorage = accountStorage
     this.sessionKeyInfo = new Map()
-
-    // this.loadSessionKeyInfo()
-    // this.initialize()
   }
 
   public async initialize() {

@@ -90,6 +90,11 @@ contract WebauthnModule {
         ));
     }
 
+    // 193858. 
+    // arithmetic    : 95080/200000
+    // delta range   : 23615/25000
+    // auxiliary     : 25517/100000
+    // lookups       : 45242/200000
     #[private]
     fn validate(outer_hash: Field) -> bool {
         debug_log("[WebAuthnModule] validate...");
@@ -127,7 +132,6 @@ contract WebauthnModule {
         for i in 0..AUTHENTICATOR_DATA_LEN {
             authenticator_data[i] = witness[i + SIGNATURE_LEN + base_index] as u8;
         }
-        // debug_log_format("authenticator_data {}", authenticator_data);
 
         let mut client_data_json_len = 0;
         let mut ended = false;
@@ -185,7 +189,6 @@ contract WebauthnModule {
             concat(authenticator_data_vec, client_data_json_hash);
         let hashed_data = std::hash::sha256_var(concatenated.storage(), concatenated.len() as u64);
 
-        // let hashed_data = std::hash::sha256(concat);
         debug_log_format("hashed_data {}", u8_32_to_field_array(hashed_data));
 
         let ret = std::ecdsa_secp256r1::verify_signature(
@@ -197,6 +200,20 @@ contract WebauthnModule {
         debug_log_format("ret {}", [ret as Field]);
         ret
     }
+
+    // circuit size: 77539
+    // #[private]
+    // fn test_p256(pubkey_x: [u8; 32], pubkey_y: [u8; 32], signature: [u8; 64], message_hash: [u8; 32]) -> bool {
+    //    let ret = std::ecdsa_secp256r1::verify_signature(pubkey_x, pubkey_y, signature, message_hash);
+    //     debug_log_format("ret {}", [ret as Field]);
+    //     ret
+    // }
+
+    // circuit size: 10976
+    // #[private]
+    // fn hash(data: [u8; 32]) -> [u8; 32] {
+    //     std::hash::sha256_var(data, 32)
+    // }
 
     unconstrained fn is_installed(account: AztecAddress) -> pub bool {
         storage.public_keys.at(account).is_initialized()

@@ -4,8 +4,8 @@ import {
   AztecAddress,
   CompleteAddress,
   Fr,
-  FunctionSelector,
-  TxExecutionRequest,
+  type FunctionSelector,
+  type TxExecutionRequest,
   type NodeInfo,
   type PXE,
 } from "@aztec/aztec.js"

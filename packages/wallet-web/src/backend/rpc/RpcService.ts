@@ -36,8 +36,6 @@ export class RpcService extends EventEmitter {
         )
       case "aztec_sendSessionKeyTransaction":
         console.log("aztec_sendSessionKeyTransaction in RpcService...")
-
-        console.log("extraParams: ", extraParams)
         return await sendSessionKeyTransaction(
           requestParam as Parameters<RpcRequestMap["aztec_sendSessionKeyTransaction"]>[0],
           extraParams,
