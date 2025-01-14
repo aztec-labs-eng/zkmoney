@@ -1,25 +1,21 @@
 import { useEffect, useState } from "react"
 import { ArrowDownIcon, ArrowUpIcon, Loader2, XIcon } from "lucide-react"
-import { shortenAddress } from "src/utils"
-import { TokenAction, TokenInTxService } from "src/backend"
 import { FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
-import { useAccountContext } from "src/contexts/useAccountContext"
-import { useAssetContext } from "src/contexts/useAssetContext"
-import { CopyIconButton } from "./CopyIconButton"
+import { TokenAction, TokenInTxService } from "src/backend"
+import { shortenAddress } from "src/utils"
+import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
+import { CopyIconButton, AddressInput } from "."
 import cn from "classnames"
-import { AddressInput } from "./AddressInput"
 
-export function AssetDetails({
-  selectedMethod,
-  setSelectedMethod,
-  onClose,
-}: {
-  selectedMethod: string | undefined
-  setSelectedMethod: (method: string) => void
-  onClose: () => void
-}) {
+type SendTokenInput = {
+  sendType: "public" | "private"
+  recipient: { label: string; value: string }
+  amount: string
+}
+
+export function AssetDetails({ onClose }: { onClose: () => void }) {
+  const { selectedAction, updateSelectedAction } = useUIConfigContext()
   const { kernelAccount, transactionService } = useAccountContext()
-
   const { loadAssets, selectedAsset, useTokenActionHook } = useAssetContext()
 
   const {
@@ -33,13 +29,40 @@ export function AssetDetails({
     unshieldToken,
   } = useTokenActionHook
 
-  const [sendType, setSendType] = useState<"public" | "private">("private")
   const [isShieldOrUnshield, setIsShieldOrUnshield] = useState<boolean>(false)
+  const [sendType, setSendType] = useState<"public" | "private">("private")
+  const [amount, setAmount] = useState<string>("")
   const [recipient, setRecipient] = useState<{ label: string; value: string }>({
     label: "",
     value: "",
   })
-  const [amount, setAmount] = useState<string>("")
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const storedConfig = localStorage.getItem("obsidion_send_token_input")
+      if (storedConfig) {
+        const config = JSON.parse(storedConfig)
+        setSendType(config.sendType)
+        setRecipient(config.recipient)
+        setAmount(config.amount)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (sendType !== undefined || recipient !== undefined || amount !== undefined) {
+      saveSendTokenInput()
+    }
+  }, [sendType, recipient, amount])
+
+  const saveSendTokenInput = () => {
+    const sendTokenInput: SendTokenInput = {
+      sendType,
+      recipient,
+      amount,
+    }
+    localStorage.setItem("obsidion_send_token_input", JSON.stringify(sendTokenInput))
+  }
 
   useEffect(() => {
     if (!kernelAccount || !recipient.value) return
@@ -70,10 +93,9 @@ export function AssetDetails({
       setAmount(value)
     }
   }
-
-  const handleMethodSelect = (method: string) => {
+  const handleBack = () => {
     if (isLoading) return
-    setSelectedMethod(method === selectedMethod ? "" : method)
+    updateSelectedAction(undefined)
     handleReset()
   }
 
@@ -124,7 +146,7 @@ export function AssetDetails({
     // add token transaction to account storage
     // TODO: this should be done in token service
     transactionService.addTokenTransaction(
-      selectedMethod as TokenAction,
+      selectedAction as TokenAction,
       {
         address: selectedAsset.address,
         name: selectedAsset.name,
@@ -153,8 +175,12 @@ export function AssetDetails({
   const handleReset = () => {
     setRecipient({ label: "", value: "" })
     setAmount("")
+    setSendType("private")
     setError(undefined)
     setSendTxHash(undefined)
+
+    // Clear from localStorage
+    localStorage.removeItem("obsidion_send_token_input")
   }
 
   const handleCloseAndReset = () => {
@@ -256,7 +282,7 @@ export function AssetDetails({
   }
 
   if (!selectedAsset) {
-    if (selectedMethod === "receive") {
+    if (selectedAction === "receive") {
       return receiveComponent()
     }
     return null
@@ -309,7 +335,7 @@ export function AssetDetails({
         </div>
 
         <div className="mt-auto">
-          {selectedMethod && selectedMethod !== "receive" && (
+          {selectedAction && selectedAction !== "receive" && (
             <>
               {error && (
                 <div className="my-4 p-2 text-center rounded-sm bg-red-100 dark:bg-red-900/50 text-red-700 dark:text-red-200">
@@ -324,7 +350,7 @@ export function AssetDetails({
               ) : (
                 <div className="flex justify-end gap-2 mb-4">
                   <button
-                    onClick={() => handleMethodSelect("")}
+                    onClick={handleBack}
                     className={`
                     flex-1 py-2 px-4 rounded-xl font-medium transition-colors
                     ${

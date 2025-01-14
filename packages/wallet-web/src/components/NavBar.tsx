@@ -1,53 +1,38 @@
-import { useEffect, useState } from "react"
+import { useEffect } from "react"
 import { Asset } from "src/utils/types"
 import { Settings, LayoutGrid, Book, Home, History } from "lucide-react"
 import { ArrowLeft } from "lucide-react"
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
-import { useThemeContext } from "src/contexts/Theme"
-import { Action, useConfigContext } from "src/contexts"
+import { useUIConfigContext } from "src/contexts"
 import cn from "classnames"
-import { useIsMobile } from "src/hooks/useIsMobile"
 
-export function SideMenuBar({
+export function NavBar({
   isSidebarOpen,
   setIsSidebarOpen,
-  setSelectedAsset,
+  saveSelectedAsset,
 }: {
   isSidebarOpen: boolean
   setIsSidebarOpen: (isSidebarOpen: boolean) => void
-  setSelectedAsset: (asset: Asset | undefined) => void
+  saveSelectedAsset: (asset: Asset | undefined) => void
 }) {
-  const { selectedAction, selectedPage, updateSelectedAction, updateSelectedPage, isAssetAction } =
-    useConfigContext()
-
-  const { isDarkMode } = useThemeContext()
-  const { isMobile } = useIsMobile()
+  const { isMobile, isDarkMode, selectedPage, updateSelectedPage } = useUIConfigContext()
 
   useEffect(() => {
     setIsSidebarOpen(!isMobile)
   }, [isMobile])
 
   const handleSidebarItemClick = (item: string) => {
-    setSelectedAsset(undefined)
-
-    if (isAssetAction(item)) {
-      updateSelectedAction(item as Action)
-      updateSelectedPage("")
-    } else {
-      updateSelectedAction(undefined)
-      updateSelectedPage(item)
-    }
+    saveSelectedAsset(undefined)
+    updateSelectedPage(item)
 
     if (isMobile) {
       setIsSidebarOpen(false)
     }
   }
 
-  console.log("isDarkMode in SideMenuBar: ", isDarkMode)
-
   const getButtonClass = (item: string) =>
     `flex items-center w-full px-4 py-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 ${
-      selectedAction === item || selectedPage === item ? "bg-gray-100 dark:bg-gray-800" : ""
+      selectedPage === item ? "bg-gray-100 dark:bg-gray-800" : ""
     }`
 
   return (

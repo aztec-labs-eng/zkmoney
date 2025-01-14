@@ -8,7 +8,7 @@ import { AccountStorage, WebAuthnService } from "../services"
 import { useRef, useState } from "react"
 import { getKernelAccountWalletWithKey, KernelAccountWalletWithKey } from "../kernel"
 import { ACCOUNT_ADDRESS_SALT, getWebAuthnModule } from "src/utils"
-import { useConfigContext } from "src/contexts"
+import { usePXEContext } from "src/contexts"
 import { Fr } from "@aztec/circuits.js"
 import { getSecretKeyFromLocalStorage, isStoreSecretKeyToLocalStorage } from "src/hooks"
 import { PXE } from "@aztec/circuit-types"
@@ -18,7 +18,7 @@ import { PXE } from "@aztec/circuit-types"
 // but lets postpone this for now, as priority is not that high.
 
 export const popupAccountManager = () => {
-  const { pxe } = useConfigContext()
+  const { pxe } = usePXEContext()
 
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
   const accountStorageRef = useRef<AccountStorage>(new AccountStorage())

@@ -1,11 +1,11 @@
 import { useState } from "react"
 import { Save, Info, Check } from "lucide-react"
-import { useConfigContext } from "src/contexts"
+import { usePXEContext } from "src/contexts"
 import { createPXEClient } from "@aztec/aztec.js"
 
 // TODO: add encrypted blob service config ( url )
 export function Services() {
-  const { pxeURL, changePXEURL } = useConfigContext()
+  const { pxeURL, changePXEURL } = usePXEContext()
   const [url, setUrl] = useState("")
   const [isSaved, setIsSaved] = useState(false)
   const [errorMessage, setErrorMessage] = useState("")

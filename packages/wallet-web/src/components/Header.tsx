@@ -1,7 +1,7 @@
 import { Moon, Sun, Bell } from "lucide-react"
 import { obsidionLogoDark3 } from "src/assets"
 import { Menu } from "lucide-react"
-import { useThemeContext } from "src/contexts/Theme"
+import { useUIConfigContext } from "src/contexts"
 
 export function Header({
   isSidebarOpen,
@@ -10,7 +10,7 @@ export function Header({
   isSidebarOpen: boolean
   setIsSidebarOpen: (isSidebarOpen: boolean) => void
 }) {
-  const { isDarkMode, toggleTheme } = useThemeContext()
+  const { isDarkMode, toggleTheme } = useUIConfigContext()
   return (
     <header className="h-16 py-4 flex items-center justify-between px-4 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
       <div className="flex items-center">

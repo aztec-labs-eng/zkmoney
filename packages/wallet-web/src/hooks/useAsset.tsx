@@ -1,147 +1,135 @@
-import { useEffect, useState } from "react";
-import {
-	AccountTokenService,
-	ASSET_CONSTANTS,
-	Token,
-	TokenService,
-} from "src/backend";
-import { useTokenAction } from "./useTokenAction";
-import { Asset, Balances } from "src/utils/types";
-import { useAccountContext, useConfigContext } from "src/contexts";
+import { useEffect, useState } from "react"
+import { AccountTokenService, ASSET_CONSTANTS, Token, TokenService } from "src/backend"
+import { useTokenAction } from "./useTokenAction"
+import { Asset, Balances } from "src/utils/types"
+import { useAccountContext, usePXEContext } from "src/contexts"
 
 export const useAsset = () => {
-	const { pxe } = useConfigContext();
-	const { kernelAccount, accountStorage, transactionService } =
-		useAccountContext();
+  const { pxe } = usePXEContext()
+  const { kernelAccount, accountStorage, transactionService } = useAccountContext()
 
-	const [tokenService, setTokenService] = useState<TokenService | null>(null);
-	const [accountTokenService, setAccountTokenService] =
-		useState<AccountTokenService | null>(null);
+  const [tokenService, setTokenService] = useState<TokenService | null>(null)
+  const [accountTokenService, setAccountTokenService] = useState<AccountTokenService | null>(null)
 
-	const useTokenActionHook = useTokenAction(tokenService!);
+  const useTokenActionHook = useTokenAction(tokenService!)
 
-	const [assets, setAssets] = useState<Asset[] | null>(null);
-	const [selectedAsset, setSelectedAsset] = useState<Asset | undefined>(
-		undefined
-	);
+  const [assets, setAssets] = useState<Asset[] | null>(null)
+  const [selectedAsset, setSelectedAsset] = useState<Asset | undefined>(() => {
+    if (typeof window === "undefined") return undefined
+    const storedAsset = localStorage.getItem("obsidion_selected_asset")
+    return storedAsset ? JSON.parse(storedAsset) : undefined
+  })
 
-	const [assetsLoading, setAssetsLoading] = useState(false);
+  const saveSelectedAsset = (asset: Asset | undefined) => {
+    if (typeof window === "undefined") return
+    if (asset) {
+      setSelectedAsset(asset)
+      localStorage.setItem("obsidion_selected_asset", JSON.stringify(asset))
+    } else {
+      setSelectedAsset(undefined)
+      localStorage.removeItem("obsidion_selected_asset")
+    }
+  }
 
-	useEffect(() => {
-		const initializeTokenService = () => {
-			if (!pxe || !kernelAccount || !transactionService || tokenService) return;
-			const _tokenService = new TokenService(
-				pxe,
-				kernelAccount,
-				transactionService
-			);
-			setTokenService(_tokenService);
-		};
+  const [assetsLoading, setAssetsLoading] = useState(false)
 
-		const initializeAccountTokenService = () => {
-			if (!accountStorage || !tokenService || !pxe || accountTokenService)
-				return;
-			const _accountTokenService = new AccountTokenService(
-				accountStorage,
-				tokenService,
-				pxe
-			);
-			setAccountTokenService(_accountTokenService);
-		};
+  useEffect(() => {
+    const initializeTokenService = () => {
+      if (!pxe || !kernelAccount || !transactionService || tokenService) return
+      const _tokenService = new TokenService(pxe, kernelAccount, transactionService)
+      setTokenService(_tokenService)
+    }
 
-		initializeTokenService();
-		initializeAccountTokenService();
-	}, [
-		pxe,
-		accountStorage,
-		kernelAccount,
-		transactionService,
-		tokenService,
-		accountTokenService,
-	]);
+    const initializeAccountTokenService = () => {
+      if (!accountStorage || !tokenService || !pxe || accountTokenService) return
+      const _accountTokenService = new AccountTokenService(accountStorage, tokenService, pxe)
+      setAccountTokenService(_accountTokenService)
+    }
 
-	const getAssets = async (tokens: Token[], isLocal: boolean = false) => {
-		console.log("getAssets...");
-		console.log("getAssets assets: ", assets);
-		if (!accountTokenService) return;
+    initializeTokenService()
+    initializeAccountTokenService()
+  }, [pxe, accountStorage, kernelAccount, transactionService, tokenService, accountTokenService])
 
-		let balances: Balances = {};
+  const getAssets = async (tokens: Token[], isLocal: boolean = false) => {
+    console.log("getAssets...")
+    console.log("getAssets assets: ", assets)
+    if (!accountTokenService) return
 
-		if (isLocal) {
-			console.log("getAssets (local)...");
-			balances = await accountTokenService.getAccountBalancesFromLocalStorage();
-			console.log("balances in getAssets (local): ", balances);
-		} else {
-			console.log("getAssets (rollup)...");
-			balances = await accountTokenService.getAccountBalances();
-			console.log("balances in getAssets (rollup): ", balances);
-		}
-		const updatedAssets = tokens.map((token) => {
-			const constAssetParams =
-				ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS];
+    let balances: Balances = {}
 
-			const tokenBalances = balances[token.address] ?? {
-				privateBalance: 0,
-				publicBalance: 0,
-			};
-			return {
-				...constAssetParams,
-				...token,
-				balance: tokenBalances.privateBalance + tokenBalances.publicBalance,
-				publicBalance: tokenBalances.publicBalance,
-				privateBalance: tokenBalances.privateBalance,
-			};
-		});
+    if (isLocal) {
+      console.log("getAssets (local)...")
+      balances = await accountTokenService.getAccountBalancesFromLocalStorage()
+      console.log("balances in getAssets (local): ", balances)
+    } else {
+      console.log("getAssets (rollup)...")
+      balances = await accountTokenService.getAccountBalances()
+      console.log("balances in getAssets (rollup): ", balances)
+    }
+    const updatedAssets = tokens.map((token) => {
+      const constAssetParams = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
 
-		setAssets(updatedAssets);
+      const tokenBalances = balances[token.address] ?? {
+        privateBalance: 0,
+        publicBalance: 0,
+      }
+      return {
+        ...constAssetParams,
+        ...token,
+        balance: tokenBalances.privateBalance + tokenBalances.publicBalance,
+        publicBalance: tokenBalances.publicBalance,
+        privateBalance: tokenBalances.privateBalance,
+      }
+    })
 
-		const _selectedAsset = updatedAssets.find(
-			(asset) => asset.address === selectedAsset?.address
-		);
+    setAssets(updatedAssets)
 
-		if (_selectedAsset) {
-			setSelectedAsset(_selectedAsset);
-		}
-	};
+    const _selectedAsset = updatedAssets.find((asset) => asset.address === selectedAsset?.address)
 
-	const loadAssets = async (skipLocal: boolean = false) => {
-		console.log("loadAssets...");
-		if (!accountTokenService) return;
-		console.log("accountTokenService exists");
-		setAssetsLoading(true);
+    if (_selectedAsset) {
+      // setSelectedAsset(_selectedAsset)
+      saveSelectedAsset(_selectedAsset)
+    }
+  }
 
-		const currentTokens = accountTokenService.getCurrentAccountTokens();
-		console.log("currentTokens in loadAssets: ", currentTokens);
+  const loadAssets = async (skipLocal: boolean = false) => {
+    console.log("loadAssets...")
+    if (!accountTokenService) return
+    console.log("accountTokenService exists")
+    setAssetsLoading(true)
 
-		if (currentTokens.length === 0) {
-			console.log("No tokens found. len: ", currentTokens.length);
-			setAssets([]);
-			setAssetsLoading(false);
-			return;
-		}
+    const currentTokens = accountTokenService.getCurrentAccountTokens()
+    console.log("currentTokens in loadAssets: ", currentTokens)
 
-		if (skipLocal) {
-			await getAssets(currentTokens); // from rollup
-		} else {
-			await getAssets(currentTokens, !skipLocal); // from local stroage
-			await getAssets(currentTokens);
-		}
+    if (currentTokens.length === 0) {
+      console.log("No tokens found. len: ", currentTokens.length)
+      setAssets([])
+      setAssetsLoading(false)
+      return
+    }
 
-		setAssetsLoading(false);
-	};
+    if (skipLocal) {
+      await getAssets(currentTokens) // from rollup
+    } else {
+      await getAssets(currentTokens, !skipLocal) // from local stroage
+      await getAssets(currentTokens)
+    }
 
-	return {
-		// services
-		tokenService,
-		accountTokenService,
+    setAssetsLoading(false)
+  }
 
-		// assets
-		assets,
-		selectedAsset,
-		setSelectedAsset,
-		loadAssets,
-		assetsLoading,
+  return {
+    // services
+    tokenService,
+    accountTokenService,
 
-		useTokenActionHook,
-	};
-};
+    // assets
+    assets,
+    selectedAsset,
+    saveSelectedAsset,
+    loadAssets,
+    assetsLoading,
+
+    useTokenActionHook,
+  }
+}

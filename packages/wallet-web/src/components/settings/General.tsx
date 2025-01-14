@@ -1,10 +1,10 @@
 import { useState } from "react"
 import { ChevronDown, ToggleLeft, ToggleRight } from "lucide-react"
-import { useThemeContext } from "src/contexts/Theme"
+import { useUIConfigContext } from "src/contexts"
 
 export function General() {
   const [currency, setCurrency] = useState("USD")
-  const { isDarkMode, toggleTheme } = useThemeContext()
+  const { isDarkMode, toggleTheme } = useUIConfigContext()
 
   return (
     <div className="space-y-8 max-w-full mb-6">

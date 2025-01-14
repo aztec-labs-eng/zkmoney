@@ -13,7 +13,7 @@ import { AddTokenModal } from "./modals/AddToken"
 import { useAssetContext } from "src/contexts/useAssetContext"
 import numeral from "numeral"
 import { Asset } from "src/utils/types"
-import { useConfigContext } from "src/contexts"
+import { useUIConfigContext } from "src/contexts"
 
 const ITEMS_PER_PAGE = 10
 
@@ -33,9 +33,9 @@ const ITEMS_PER_PAGE = 10
 // }));
 
 export function Balance() {
-  const { assets, loadAssets, assetsLoading, setSelectedAsset, accountTokenService } =
+  const { assets, loadAssets, assetsLoading, saveSelectedAsset, accountTokenService } =
     useAssetContext()
-  const { selectedAction, updateSelectedAction, isAssetAction } = useConfigContext()
+  const { updateSelectedAction } = useUIConfigContext()
   // const { loadAssets, setSelectedAsset, tokenService } = useAssetContext;
   // const assets = dummyAssets;
 
@@ -47,9 +47,6 @@ export function Balance() {
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
   const endIndex = startIndex + ITEMS_PER_PAGE
   const currentAssets = assets?.slice(startIndex, endIndex) || []
-
-  const openModal = () => setIsAddTokenModalOpen(true)
-  const closeModal = () => setIsAddTokenModalOpen(false)
 
   const handleGetAssetSkipLocal = async () => {
     console.log("handleGetAssetSkipLocal...")
@@ -85,7 +82,7 @@ export function Balance() {
     if (!accountTokenService) return
     await accountTokenService.addToken(address, name, symbol, decimals)
     loadAssets(true)
-    closeModal()
+    setIsAddTokenModalOpen(false)
   }
 
   const getAssetPrivateBalancePercentage = (asset: Asset) => {
@@ -133,7 +130,7 @@ export function Balance() {
             </div>
             <div className="group relative">
               <button
-                onClick={openModal}
+                onClick={() => setIsAddTokenModalOpen(true)}
                 className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
               >
                 <PlusCircleIcon className="w-4 h-4" />
@@ -191,7 +188,7 @@ export function Balance() {
                         <button
                           onClick={() => {
                             updateSelectedAction("send")
-                            setSelectedAsset(asset)
+                            saveSelectedAsset(asset)
                           }}
                           className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
                           // title="Send"
@@ -264,7 +261,11 @@ export function Balance() {
           ))}
       </div>
 
-      <AddTokenModal opened={isAddTokenModalOpen} onClose={closeModal} onSave={handleAddToken} />
+      <AddTokenModal
+        opened={isAddTokenModalOpen}
+        onClose={() => setIsAddTokenModalOpen(false)}
+        onSave={handleAddToken}
+      />
     </>
   )
 }
