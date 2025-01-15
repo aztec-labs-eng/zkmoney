@@ -49,13 +49,11 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
       return
     }
 
-    console.log("1")
-
     let _webAuthnService
     if (!webAuthnService) {
       const webAuthnModule = await getWebAuthnModule(pxe, false)
       if (!webAuthnModule) {
-        console.error("webAuthnModule not found")
+        console.log("webAuthnModule not found")
         return
       }
       _webAuthnService = new WebAuthnService(webAuthnModule, accountStorage)
@@ -113,7 +111,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
     if (!webAuthnService) {
       const webAuthnModule = await getWebAuthnModule(pxe, false)
       if (!webAuthnModule) {
-        console.error("webAuthnModule not found")
+        console.log("webAuthnModule not found")
         return
       }
       _webAuthnService = new WebAuthnService(webAuthnModule, accountStorage)

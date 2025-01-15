@@ -143,7 +143,7 @@ export class TokenService {
         contract = await TokenContract.at(address, wallet)
       } else {
         console.log(`Deploying token contract at ${address.toString()}`)
-        const tx = await deploy.send(deployOpts)
+        const tx = deploy.send(deployOpts)
         console.log("Deploy transaction sent. Transaction hash:", await tx.getTxHash())
         console.log("Waiting for transaction to be mined...")
         contract = await tx.deployed({ timeout: 120 })

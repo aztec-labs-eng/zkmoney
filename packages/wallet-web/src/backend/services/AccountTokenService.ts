@@ -4,12 +4,11 @@ import { daiLogo, ethLogo, usdcLogo } from "src/assets"
 import { getTestAccounts } from "src/utils/testAccounts"
 import { AccountState, AccountStorage } from "./AccountStorage"
 import { Token, TokenService } from "./TokenService"
-// import { TokenContract } from "@aztec/noir-contracts.js/Token"
+import { getTokenAddress, getTokenAddresses, isProd } from "src/utils/getContractAddresses"
 
 const BALANCE_STORAGE_KEY = "obsidion_balances_"
-//
+
 type SerializedBalance = { privateBalance: string; publicBalance: string }
-// type Balance = { privateBalance: bigint; publicBalance: bigint };
 type Balance = { privateBalance: number; publicBalance: number }
 
 export class BalanceStorage {
@@ -198,18 +197,41 @@ export class AccountTokenService {
     console.log("tokens in deployAndFaucet: ", tokens)
 
     if (tokens.length === 0) {
-      const testAcc = (await getTestAccounts(this.pxe))[0]
-      for (const asset of faucetAssets) {
-        const { address } = await this.tokenService.setupToken(testAcc, {
-          name: asset.name,
-          symbol: asset.symbol,
-          decimals: asset.decimals,
-          address: AztecAddress.ZERO.toString(),
-        })
+      if (isProd()) {
+        // Fetch the address from the server
+        const fetchedTokenAddresses = await getTokenAddresses()
+        console.log("fetchedTokenAddresses: ", fetchedTokenAddresses)
+        if (fetchedTokenAddresses) {
+          for (const [symbol, address] of Object.entries(fetchedTokenAddresses)) {
+            this.tokenService.addToken({
+              address: address,
+              name: symbol,
+              symbol: symbol,
+              decimals: 18,
+            })
 
-        console.log("token address in deployAndFaucet: ", address.toString())
-        await this.getFaucet(currentAccount, address.toString(), asset.amount)
-        await this.addToken(address.toString(), asset.name, asset.symbol, asset.decimals)
+            const asset = faucetAssets.find((asset) => asset.symbol === symbol)
+            if (asset) {
+              await this.getFaucet(currentAccount, address, asset.amount)
+              await this.addToken(address, asset.name, asset.symbol, asset.decimals)
+            }
+          }
+        }
+      } else {
+        const testAcc = (await getTestAccounts(this.pxe))[0]
+
+        // Deploy tokens
+        for (const asset of faucetAssets) {
+          const { address } = await this.tokenService.setupToken(testAcc, {
+            name: asset.name,
+            symbol: asset.symbol,
+            decimals: asset.decimals,
+            address: AztecAddress.ZERO.toString(),
+          })
+          console.log("token address in deployAndFaucet: ", address.toString())
+          await this.getFaucet(currentAccount, address.toString(), asset.amount)
+          await this.addToken(address.toString(), asset.name, asset.symbol, asset.decimals)
+        }
       }
     } else {
       for (let i = 0; i < tokens.length; i++) {
