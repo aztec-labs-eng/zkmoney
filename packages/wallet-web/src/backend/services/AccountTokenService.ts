@@ -4,10 +4,10 @@ import { daiLogo, ethLogo, usdcLogo } from "src/assets"
 import { getTestAccounts } from "src/utils/testAccounts"
 import { AccountState, AccountStorage } from "./AccountStorage"
 import { Token, TokenService } from "./TokenService"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
+// import { TokenContract } from "@aztec/noir-contracts.js/Token"
 
 const BALANCE_STORAGE_KEY = "obsidion_balances_"
-
+//
 type SerializedBalance = { privateBalance: string; publicBalance: string }
 // type Balance = { privateBalance: bigint; publicBalance: bigint };
 type Balance = { privateBalance: number; publicBalance: number }
@@ -209,7 +209,7 @@ export class AccountTokenService {
 
         console.log("token address in deployAndFaucet: ", address.toString())
         await this.getFaucet(currentAccount, address.toString(), asset.amount)
-        this.addToken(address.toString(), asset.name, asset.symbol, asset.decimals)
+        await this.addToken(address.toString(), asset.name, asset.symbol, asset.decimals)
       }
     } else {
       for (let i = 0; i < tokens.length; i++) {
@@ -243,8 +243,9 @@ export class AccountTokenService {
     const testAcc = (await getTestAccounts(this.pxe))[0]
 
     try {
-      const token = await TokenContract.at(AztecAddress.fromString(address), testAcc)
-      return this.pxe.isContractPubliclyDeployed(token.address)
+      const { TokenContract } = await import("@aztec/noir-contracts.js/Token")
+      const tokenContract = await TokenContract.at(AztecAddress.fromString(address), testAcc)
+      return this.pxe.isContractPubliclyDeployed(tokenContract.address)
     } catch (e) {
       return false
     }

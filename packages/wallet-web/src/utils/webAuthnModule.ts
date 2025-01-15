@@ -16,7 +16,6 @@ export const getWebAuthnModule = async (
   console.debug("storedWebAuthnModule: ", storedWebAuthnModule)
 
   const deployer = (await getTestAccounts(pxe))[0]
-  console.debug("deployer: ", await deployer.getPXEInfo())
 
   if (storedWebAuthnModule) {
     try {
@@ -37,11 +36,45 @@ export const getWebAuthnModule = async (
   } else {
     console.log("sync: ", sync)
     if (sync) return undefined
-    console.debug("deploying new webauthn module...")
-    const webAuthnModule = WebauthnModuleContract.deploy(deployer).send()
-    const webauthnModule = (await webAuthnModule.wait()).contract
-    console.debug("webauthnModule deployed: ", webauthnModule.address.toString())
-    localStorage.setItem("webauthn_module", webauthnModule.address.toString())
-    return webauthnModule
+
+    const isProd = import.meta.env.VITE_ENV === "production"
+    if (isProd) {
+      const SERVER_URL = "https://pxe.obsidion.xyz/webauthn-module-address"
+      try {
+        console.log(`Fetching WebauthnModule address from ${SERVER_URL}...`)
+
+        // Fetch the address from the server
+        const response = await fetch(SERVER_URL)
+
+        if (!response.ok) {
+          throw new Error(`Server responded with status: ${response.status}`)
+        }
+
+        const data = (await response.json()) as { address: string }
+        console.debug("data: ", data)
+
+        // Log the address
+        if (data.address) {
+          console.log("WebauthnModule address:", data.address)
+          const webauthnModule = await WebauthnModuleContract.at(
+            AztecAddress.fromString(data.address),
+            deployer,
+          )
+          localStorage.setItem("webauthn_module", webauthnModule.address.toString())
+          return webauthnModule
+        } else {
+          console.error("Error: Address not found in server response.")
+        }
+      } catch (error: any) {
+        console.error("Error fetching address:", error.message)
+      }
+    } else {
+      console.debug("deploying new webauthn module...")
+      const webAuthnModule = WebauthnModuleContract.deploy(deployer).send()
+      const webauthnModule = (await webAuthnModule.wait()).contract
+      console.debug("webauthnModule deployed: ", webauthnModule.address.toString())
+      localStorage.setItem("webauthn_module", webauthnModule.address.toString())
+      return webauthnModule
+    }
   }
 }
