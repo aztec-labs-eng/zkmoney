@@ -11,6 +11,10 @@ contract EmailRegistry {
         prelude::{AztecAddress, Map, PublicMutable},
     };
 
+    global ZERO_ADDRESS: AztecAddress = AztecAddress::from_field(
+        0x0000000000000000000000000000000000000000000000000000000000000000,
+    );
+
     //TODO:: Should the email be mutable or not?
     #[storage]
     struct Storage<Context> {
@@ -32,7 +36,7 @@ contract EmailRegistry {
         //will test
         let existing_address: AztecAddress = storage.emails.at(email_hash).read();
 
-        if (existing_address.is_zero()) {
+        if (existing_address != ZERO_ADDRESS) {
             assert(false, "Email already exists");
         }
 
@@ -44,8 +48,14 @@ contract EmailRegistry {
     fn get_associated_address(email_hash: Field) -> AztecAddress {
         let address = storage.emails.at(email_hash).read();
 
-        assert(address.is_zero(), "address does not exist");
+        assert(address != ZERO_ADDRESS, "address does not exist");
 
         address
+    }
+
+    #[view]
+    #[public]
+    fn empty_test(email_hash: Field) -> AztecAddress {
+        storage.emails.at(email_hash).read()
     }
 }

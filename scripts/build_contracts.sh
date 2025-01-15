@@ -1,9 +1,7 @@
-<<<<<<< HEAD
-=======
+
 #Will compile all the contracts, generate the artifacts, and copy them to the contracts folder.
 
 # pnpm run build:contracts
->>>>>>> Ch/updateScript
 
 #!/usr/bin/env bash
 set -e
@@ -47,11 +45,7 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
 
 
   # Compile the Noir contract (generates a 'target' folder with .abi)
-<<<<<<< HEAD
-  VERSION=0.69.0 aztec-nargo compile --silence-warnings
-=======
   aztec-nargo compile --silence-warnings
->>>>>>> Ch/updateScript
 
   # 3) Remove codegenCache.json if it exists
   if [ -f codegenCache.json ]; then
@@ -59,11 +53,7 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   fi
 
   # 4) Generate artifacts using aztec codegen
-<<<<<<< HEAD
-  VERSION=0.69.0 aztec codegen ./ -o $ARTIFACTS_DIR
-=======
   aztec codegen ./ -o $ARTIFACTS_DIR
->>>>>>> Ch/updateScript
 
   # 5) Copy the json artifacts files from `target/` to wallet-web.
 
@@ -91,8 +81,4 @@ else
   echo "No artifacts found in $ARTIFACTS_DIR to copy."
 fi
 
-<<<<<<< HEAD
 echo "All done!"
-=======
-echo "All done!"
->>>>>>> Ch/updateScript

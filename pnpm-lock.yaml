@@ -43,6 +43,9 @@ importers:
       '@jest/globals':
         specifier: ^29.7.0
         version: 29.7.0
+      '@zkpassport/poseidon2':
+        specifier: github:zkpassport/poseidon2
+        version: https://codeload.github.com/zkpassport/poseidon2/tar.gz/cfba8b9c7334a213cfb8385d76f390539b563157
       patch-package:
         specifier: ^8.0.0
         version: 8.0.0
@@ -1998,6 +2001,10 @@ packages:
 
   '@yarnpkg/lockfile@1.1.0':
     resolution: {integrity: sha512-GpSwvyXOcOOlV70vbnzjj4fW5xW/FdUF6nQEt1ENy7m4ZCczi1+/buVUPAqmGfqznsORNFzUMjctTIp8a9tuCQ==}
+
+  '@zkpassport/poseidon2@https://codeload.github.com/zkpassport/poseidon2/tar.gz/cfba8b9c7334a213cfb8385d76f390539b563157':
+    resolution: {tarball: https://codeload.github.com/zkpassport/poseidon2/tar.gz/cfba8b9c7334a213cfb8385d76f390539b563157}
+    version: 0.5.2
 
   abitype@1.0.7:
     resolution: {integrity: sha512-ZfYYSktDQUwc2eduYu8C4wOs+RDPmnRYMh7zNfzeMtGGgb0U+6tLGjixUic6mXf5xKKCcgT5Qp6cv39tOARVFw==}
@@ -4676,6 +4683,7 @@ packages:
   rollup-plugin-visualizer@5.13.1:
     resolution: {integrity: sha512-vMg8i6BprL8aFm9DKvL2c8AwS8324EgymYQo9o6E26wgVvwMhsJxS37aNL6ZsU7X9iAcMYwdME7gItLfG5fwJg==}
     engines: {node: '>=18'}
+    deprecated: Contains unintended breaking changes
     hasBin: true
     peerDependencies:
       rolldown: 1.x
@@ -7794,6 +7802,8 @@ snapshots:
       tinyrainbow: 1.2.0
 
   '@yarnpkg/lockfile@1.1.0': {}
+
+  '@zkpassport/poseidon2@https://codeload.github.com/zkpassport/poseidon2/tar.gz/cfba8b9c7334a213cfb8385d76f390539b563157': {}
 
   abitype@1.0.7(typescript@5.0.4)(zod@3.24.1):
     optionalDependencies:

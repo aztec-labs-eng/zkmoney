@@ -10,12 +10,13 @@ use dep::aztec::{
 use dep::std::hash::poseidon2::{self, Poseidon2};
 use dep::std::println;
 
+#[test]
 pub unconstrained fn add_user() {
     let (env, admin, user, registry_address) = utils::setup();
 
     //for long emails, we are going to have to use field compressed strings i think
 
-    let email = "niallcheetham@gmail.com";
+    let email = "gamergoober@gmail.com";
     let email_field = [email.to_field()];
     let email_hash = poseidon2::Poseidon2::hash(email_field, 1);
 
