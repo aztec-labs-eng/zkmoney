@@ -7,6 +7,7 @@ import { obsidionLogoDark3 } from "src/assets"
 // TODO: add option "use existing passkey" in account create flow...?
 // then ppl can use their yubikey or face id or something for a new obsidion account.
 
+
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   const { accountExists, createAccount, createSecretKey } = useAccountContext()
   const { loadAssets } = useAssetContext()

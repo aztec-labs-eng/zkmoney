@@ -1,10 +1,14 @@
-import { X } from "lucide-react"
+import { X, Search } from "lucide-react"
 import { useState } from "react"
+import { getEmailRegistry } from "src/utils/emailRegistry"
+import { useAccountContext } from "src/contexts/useAccountContext"
+import { poseidon2Hash } from "@aztec/foundation/crypto"
+import { usePXE } from "src/hooks"
 
 interface CreateEntryModalProps {
   opened: boolean
   onClose: () => void
-  onSave: (name: string, address: string) => void
+  onSave: (name: string, address: string, email: string) => void
 }
 
 export function CreateEntry(
@@ -14,16 +18,52 @@ export function CreateEntry(
     onSave: () => {},
   },
 ) {
+  const { pxe } = usePXE()
   const [name, setName] = useState("")
   const [address, setAddress] = useState("")
+  const [email, setEmail] = useState("")
+  const [isSearching, setIsSearching] = useState(false)
 
   if (!opened) return null
 
+  const handleFindAddress = async () => {
+    if (!email || !pxe) return
+    
+    setIsSearching(true)
+    try {
+      const emailRegistry = await getEmailRegistry(pxe)
+      if (!emailRegistry) {
+        throw new Error("Email registry not found")
+      }
+
+      // Hash the email using the same method as in the contract
+      const emailField = Array.from(Buffer.from(email))
+      const emailHash = poseidon2Hash(emailField)
+
+      // Query the registry
+      const associatedAddress = await emailRegistry.methods
+        .get_associated_address(emailHash)
+        .simulate()
+
+      if (associatedAddress) {
+        setAddress(associatedAddress.toString())
+      } else {
+        throw new Error("No address found for this email")
+      }
+    } catch (error) {
+      console.error("Failed to find address:", error)
+      // Optionally show error to user
+    } finally {
+      setIsSearching(false)
+    }
+  }
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    onSave(name, address)
+    onSave(name, address, email)
     setName("")
     setAddress("")
+    setEmail("")
     onClose()
   }
 
@@ -61,10 +101,37 @@ export function CreateEntry(
 
           <div className="space-y-2">
             <label
+              htmlFor="email"
+              className="block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >
+              Email
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="flex-1 rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-purple-300 focus:ring focus:ring-purple-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200"
+              />
+              <button
+                type="button"
+                onClick={handleFindAddress}
+                disabled={!email || isSearching}
+                className="flex items-center gap-2 rounded-md bg-purple-50 px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-100 disabled:opacity-50 disabled:cursor-not-allowed dark:bg-blue-900 dark:text-white dark:hover:bg-blue-800"
+              >
+                <Search className="h-4 w-4" />
+                {isSearching ? 'Finding...' : 'Find'}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label
               htmlFor="address"
               className="block text-sm font-medium text-gray-700 dark:text-gray-300"
             >
-              Address
+              Address <span className="text-purple-600 dark:text-blue-400">*</span>
             </label>
             <input
               id="address"

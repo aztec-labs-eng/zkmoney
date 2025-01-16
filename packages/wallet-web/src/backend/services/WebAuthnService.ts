@@ -83,15 +83,6 @@ export class WebAuthnService {
   ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }> {
     console.log("createNewWebauthnCredential...: ")
     console.log("import.meta.env.VITE_ENV: ", import.meta.env.VITE_ENV)
-    console.log(
-      "id: ",
-      import.meta.env.VITE_ENV === "development"
-        ? "localhost"
-        : "private-obsidion-wallet-mate.netlify.app",
-    )
-
-    console.log("getRPID(): ", getRPID())
-
     const username = "Obsidion Wallet:" + "Testnet:" + getFormattedDate() + ":" + addressFirst2Bytes
 
     const credential: P256Credential = await createWebAuthnCredential({
@@ -278,9 +269,5 @@ function getFormattedDate(): string {
 }
 
 function getRPID() {
-  if (import.meta.env.VITE_ENV === "development") {
-    return "localhost"
-  } else {
-    return "private-obsidion-wallet-mate.netlify.app"
-  }
+  return "localhost"
 }

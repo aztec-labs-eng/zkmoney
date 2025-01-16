@@ -15,6 +15,7 @@ import { AztecAddress } from "@aztec/aztec.js"
 import { CreateEntry } from "./modals/CreateEntry"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { CopyIconButton } from "./CopyIconButton"
+import { AddEmail } from "./modals/AddEmail"
 
 export function AddressBook() {
   const { kernelAccount } = useAccountContext()
@@ -26,6 +27,8 @@ export function AddressBook() {
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
   const [editedName, setEditedName] = useState("")
   const [editedAddress, setEditedAddress] = useState("")
+  const [showEmailModal, setShowEmailModal] = useState(false)
+  const [editedEmail, setEditedEmail] = useState("")
 
   useEffect(() => {
     const getAddresses = async () => {
@@ -36,10 +39,17 @@ export function AddressBook() {
     getAddresses()
   }, [addressBookService, walletAddress])
 
+  useEffect(() => {
+    const hasSeenEmailModal = localStorage.getItem('hasSeenEmailModal')
+    if (!hasSeenEmailModal) {
+      setShowEmailModal(true)
+    }
+  }, [])
+
   const handleExportCSV = () => {
     const csvContent = [
-      ["Name", "Address"],
-      ...addresses.map((entry) => [entry.name, entry.address]),
+      ["Name", "Address", "Email"],
+      ...addresses.map((entry) => [entry.name, entry.address, entry.email || ""]),
     ]
       .map((row) => row.join(","))
       .join("\n")
@@ -65,15 +75,19 @@ export function AddressBook() {
       const newAddresses = rows
         .filter((row) => row.trim())
         .map((row) => {
-          const [name, address] = row.split(",")
-          return { name: name.trim(), address: address.trim() }
+          const [name, address, email] = row.split(",")
+          return { 
+            name: name.trim(), 
+            address: address.trim(),
+            email: email?.trim() // Optional email field
+          }
         })
       setAddresses([...addresses, ...newAddresses])
     }
     reader.readAsText(file)
   }
 
-  const handleCreateEntry = (name: string, address: string) => {
+  const handleCreateEntry = (name: string, address: string, email: string) => {
     if (!walletAddress) return
     if (name && address) {
       const aztecAddress = AztecAddress.fromString(address)
@@ -82,7 +96,7 @@ export function AddressBook() {
         throw new Error("Invalid Aztec Address")
       }
 
-      const newEntry: AddressEntry = { name, address }
+      const newEntry: AddressEntry = { name, address, email }
       addressBookService.addEntry(walletAddress.toString(), newEntry)
       setAddresses(addressBookService.getEntries(walletAddress.toString()))
     } else {
@@ -102,6 +116,7 @@ export function AddressBook() {
     const updatedEntry: AddressEntry = {
       name: editedName.trim(),
       address: editedAddress.trim(),
+      email: editedEmail.trim() || undefined,
     }
 
     if (!updatedEntry.name || !updatedEntry.address) {
@@ -120,6 +135,7 @@ export function AddressBook() {
       setEditingIndex(null)
       setEditedName("")
       setEditedAddress("")
+      setEditedEmail("")
     } catch (error) {
       console.error(error)
       alert("Failed to modify entry. Please check the address format.")
@@ -133,12 +149,19 @@ export function AddressBook() {
     setEditingIndex(index)
     setEditedName(addresses[index].name)
     setEditedAddress(addresses[index].address)
+    setEditedEmail(addresses[index].email || "")
   }
 
   const cancelEditing = () => {
     setEditingIndex(null)
     setEditedName("")
     setEditedAddress("")
+    setEditedEmail("")
+  }
+
+  const handleEmailModalClose = () => {
+    setShowEmailModal(false)
+    localStorage.setItem('hasSeenEmailModal', 'true')
   }
 
   return (
@@ -202,6 +225,9 @@ export function AddressBook() {
               <th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400 flex-1">
                 Address
               </th>
+              <th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400">
+                Email
+              </th>
               <th className="py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400">
                 Actions
               </th>
@@ -213,7 +239,8 @@ export function AddressBook() {
                 .filter(
                   (entry) =>
                     entry.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                    entry.address.toLowerCase().includes(searchTerm.toLowerCase()),
+                    entry.address.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                    (entry.email?.toLowerCase().includes(searchTerm.toLowerCase()) ?? false),
                 )
                 .map((entry, index) => (
                   <tr
@@ -249,6 +276,20 @@ export function AddressBook() {
                           <span className="block lg:hidden">{shortenAddress(entry.address)}</span>
                           <span className="hidden lg:block">{entry.address}</span>
                         </div>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-gray-800 dark:text-gray-200">
+                      {editingIndex === index ? (
+                        <div>
+                          <input
+                            type="email"
+                            value={editedEmail}
+                            onChange={(e) => setEditedEmail(e.target.value)}
+                            className="w-full py-0 bg-transparent border-0 border-b border-dotted border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-gray-500"
+                          />
+                        </div>
+                      ) : (
+                        entry.email || '-'
                       )}
                     </td>
                     <td className="py-3 px-4">
@@ -310,6 +351,7 @@ export function AddressBook() {
         </table>
       </div>
       <CreateEntry opened={isModalOpen} onClose={closeModal} onSave={handleCreateEntry} />
+      <AddEmail opened={showEmailModal} onClose={handleEmailModalClose} />
     </div>
   )
 }

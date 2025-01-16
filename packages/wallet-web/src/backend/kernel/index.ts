@@ -34,11 +34,13 @@ export async function getKernelAccount(
   salt?: Salt,
 ): Promise<AccountManager> {
   const nodeInfo = await pxe.getNodeInfo()
+  console.log("nodeInfo", nodeInfo)
   const kernelAccountContract = new KernelAccountContract(authenticator, [
     secretKey,
     new Fr(nodeInfo.l1ChainId),
     new Fr(nodeInfo.protocolVersion),
   ])
+  console.log("kernelAccountContract", kernelAccountContract)
   return new AccountManager(pxe, secretKey, kernelAccountContract, salt)
 }
 
