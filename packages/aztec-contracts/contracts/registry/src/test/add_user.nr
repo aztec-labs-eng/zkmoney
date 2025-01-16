@@ -20,10 +20,16 @@ pub unconstrained fn add_user() {
     let email_field = [email.to_field()];
     let email_hash = poseidon2::Poseidon2::hash(email_field, 1);
 
+    env.impersonate(user);
+
+    println("adding email");
+
     let email_add =
-        EmailRegistry::at(registry_address).add_email(email_hash, user).call(&mut env.public());
+        EmailRegistry::at(registry_address).add_email(email_hash).call(&mut env.public());
 
     env.advance_block_by(1);
+
+    println("added email");
 
     //view the email
     let get_address = EmailRegistry::at(registry_address).get_associated_address(email_hash).view(

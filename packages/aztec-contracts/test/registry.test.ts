@@ -27,11 +27,15 @@ import { KernelAccountWalletWithKey } from "../src/kernel/KernelAccountWalletWit
 import { EcdsaK256ModuleContract } from "../src/artifacts/EcdsaK256Module.js"
 import { setupSandbox, createAccount, createSchnorrAccount } from "./helper.js"
 import { FunctionType } from "@aztec/foundation/abi"
-import { EmailRegistryContract, EmailRegistryContractArtifact } from "src/artifacts/EmailRegistry"
+import {
+  EmailRegistryContract,
+  EmailRegistryContractArtifact,
+} from "../src/artifacts/EmailRegistry.js"
 import { before } from "node:test"
-import { Poseidon2 } from "@zkpassport/poseidon2"
+// import { permute, hashToField } from "@zkpassport/poseidon2/bn254"
 import { poseidon2Hash } from "@aztec/foundation/crypto"
 import { Fieldable } from "@aztec/foundation/serialize"
+// import { hashToField } from "@zkpassport/poseidon2/bn254"
 
 describe("EmailRegistry", () => {
   let pxe: PXE
@@ -40,9 +44,12 @@ describe("EmailRegistry", () => {
   let adminAddress: AztecAddress
   let userWallet: AccountWallet
   let userAddress: AztecAddress
+  let user2Wallet: AccountWallet
+  let user2Address: AztecAddress
   let emailRegistry: EmailRegistryContract
   let adminEmailRegistry: EmailRegistryContract
   let userEmailRegistry: EmailRegistryContract
+  let user2EmailRegistry: EmailRegistryContract
 
   beforeAll(async () => {
     ;({ pxe, aztecNode } = await setupSandbox())
@@ -51,6 +58,8 @@ describe("EmailRegistry", () => {
     adminAddress = adminWallet.getAddress()
     const { wallet: userWallet, secretKey: userSecretKey } = await createSchnorrAccount(pxe)
     userAddress = userWallet.getAddress()
+    const { wallet: user2Wallet, secretKey: user2SecretKey } = await createSchnorrAccount(pxe)
+    user2Address = user2Wallet.getAddress()
 
     //deploy the email registry
     let emailRegistrySecretKey = Fr.random()
@@ -68,21 +77,46 @@ describe("EmailRegistry", () => {
 
     //instance for user
     userEmailRegistry = await EmailRegistryContract.at(emailRegistry.address, userWallet)
+
+    //instance for user2
+    user2EmailRegistry = await EmailRegistryContract.at(emailRegistry.address, user2Wallet)
   })
 
-  it("adds email to the registry", async () => {
-    // Hash the email and send to the contract
-    const email = "gamer@gmail.com"
+  // it("adds email to the registry", async () => {
+  //   const email = "gamer@gmail.com"
+  //   const emailHash = hashEmail(email)
+
+  //   // see what happens when it hasn't been added
+  //   const empty = await userEmailRegistry.methods.empty_test(emailHash).simulate()
+  //   console.log("empty", empty)
+
+  //   // Add the hashed email to the registry
+  //   await userEmailRegistry.methods.add_email(emailHash).send().wait()
+
+  //   console.log("Email added to the registry successfully!")
+
+  //   // check the email is in the registry
+  //   const associatedAddress = await userEmailRegistry.methods
+  //     .get_associated_address(emailHash)
+  //     .simulate()
+
+  //   const associatedAddressasAA = associatedAddress as AztecAddress
+  //   console.log("transformed address", associatedAddressasAA)
+
+  //   expect(associatedAddressasAA.toString()).to.be.equal(userAddress.toString())
+  // })
+
+  it("adds email with aztec, pass", async () => {
+    const email = "gamergoober@gmail.com"
     const emailField: Fieldable[] = Array.from(Buffer.from(email))
     const emailHash = poseidon2Hash(emailField) as FieldLike
     // const emailHash = await hashEmail(email)
 
     //see what happens when it hasnt been added
-    const empty = await userEmailRegistry.methods.empty_test(emailHash).simulate()
-    console.log("empty", empty)
+    const empty = await user2EmailRegistry.methods.empty_test(emailHash).simulate()
 
     // Add the hashed email to the registry
-    await userEmailRegistry.methods.add_email(emailHash, userAddress).send().wait()
+    await userEmailRegistry.methods.add_email(emailHash).send().wait()
 
     console.log("Email added to the registry successfully!")
 
@@ -93,14 +127,15 @@ describe("EmailRegistry", () => {
       .simulate()
 
     const associatedAddressasAA = associatedAddress as AztecAddress
-    console.log("transformed adress", associatedAddressasAA)
 
     expect(associatedAddressasAA.toString()).to.be.equal(userAddress.toString())
   })
 
-  it("gets the address for the email", async () => {
-    const email = "gamer@gmail.com"
+  it("gets the address for the email, pass", async () => {
+    const email = "gamergoober@gmail.com"
     const emailField: Fieldable[] = Array.from(Buffer.from(email))
+
+    // const emailHash = hashEmail(email)
     const emailHash = poseidon2Hash(emailField) as FieldLike
 
     const associatedAddress = await userEmailRegistry.methods
@@ -108,44 +143,48 @@ describe("EmailRegistry", () => {
       .simulate()
 
     const associatedAddressasAA = associatedAddress as AztecAddress
-    console.log("transformed adress", associatedAddressasAA)
+    console.log("transformed address", associatedAddressasAA)
 
     expect(associatedAddressasAA.toString()).to.be.equal(userAddress.toString())
   })
 
-  //proper failure modes for it.
-  //get the zkPassport hash working properly.
+  it("different email, same address, pass", async () => {
+    //this means you can add multiple emails per one address
+
+    const email = "gamer@gmail.com"
+    const emailField: Fieldable[] = Array.from(Buffer.from(email))
+    const emailHash = poseidon2Hash(emailField) as FieldLike
+    // const emailHash = await hashEmail(email)
+
+    // Add the hashed email to the registry
+    await userEmailRegistry.methods.add_email(emailHash).send().wait()
+
+    const associatedAddress = await userEmailRegistry.methods
+      .get_associated_address(emailHash)
+      .simulate()
+
+    const associatedAddressasAA = associatedAddress as AztecAddress
+
+    expect(associatedAddressasAA.toString()).to.be.equal(userAddress.toString())
+
+    //expect to reject
+    // expect(add_existing).to.Throw
+  })
+
+  it("same email, different address", async () => {
+    const email = "gamer@gmail.com"
+    const emailField: Fieldable[] = Array.from(Buffer.from(email))
+    const emailHash = poseidon2Hash(emailField) as FieldLike
+
+    await expect(user2EmailRegistry.methods.add_email(emailHash).send().wait()).rejects.toThrow()
+  })
 })
 
-// async function hashEmail(email: string): Promise<bigint> {
-//   // Convert the email string to a numeric format
-//   const emailBuffer = Buffer.from(email, "utf8")
-//   const emailBigInt = BigInt("0x" + emailBuffer.toString("hex"))
+// function hashEmail(email: string): bigint {
+//   // Convert email to array of bigints
+//   const emailBytes = Array.from(Buffer.from(email))
+//   const emailBigInts = emailBytes.map((byte) => BigInt(byte))
 
-//   // Initialize Poseidon2 parameters and finite field
-//   const prime = BigInt(
-//     "21888242871839275222246405745257275088548364400416034343698204186575808495617",
-//   )
-//   const field = new F1Field(prime)
-
-//   const params = getPoseidon2Params(
-//     3, // t parameter (e.g., for 2 inputs + 1 constant)
-//     5, // d parameter
-//     6, // rounds_f
-//     60, // rounds_p
-//     [BigInt(1), BigInt(2)], // Example internal diagonal matrix
-//     [
-//       [BigInt(1), BigInt(2)],
-//       [BigInt(3), BigInt(4)],
-//     ], // Example internal matrix
-//     [[BigInt(1)], [BigInt(2)]], // Example round constants
-//   )
-
-//   const poseidon = new Poseidon2(params, field)
-
-//   // Hash the email using Poseidon
-//   const hashedValue = poseidon.permute([emailBigInt])
-
-//   // Return the resulting hash
-//   return hashedValue[0]
+//   // Use the built-in hashToField function for BN254
+//   return hashToField(emailBigInts)
 // }

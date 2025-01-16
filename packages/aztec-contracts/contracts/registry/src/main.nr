@@ -7,7 +7,7 @@ use dep::aztec::macros::aztec;
 #[aztec]
 contract EmailRegistry {
     use dep::aztec::{
-        macros::{functions::{initializer, public, view}, storage::storage},
+        macros::{functions::{initializer, private, public, view}, storage::storage},
         prelude::{AztecAddress, Map, PublicMutable},
     };
 
@@ -16,22 +16,23 @@ contract EmailRegistry {
     );
 
     //TODO:: Should the email be mutable or not?
+    //what other things should we consider,
+    //make a demo then do a workbreakdown session to decide the future.
     #[storage]
     struct Storage<Context> {
         admin: PublicMutable<AztecAddress, Context>,
         emails: Map<Field, PublicMutable<AztecAddress, Context>, Context>,
     }
 
-    //have constructor here for testing, may not be needed.
-    #[public]
+    //have constructor here for testing, may not be needed. Private for TXE testing
+    #[private]
     #[initializer]
-    fn constructor(admin: AztecAddress) {
-        storage.admin.write(admin);
-    }
+    fn constructor(admin: AztecAddress) {}
 
     #[public]
-    fn add_email(email_hash: Field, address: AztecAddress) {
+    fn add_email(email_hash: Field) {
         //check if the email is already in the map
+        let address = context.msg_sender();
         //can u just check to see there is a value in there, what does it return if there is nothing.
         //will test
         let existing_address: AztecAddress = storage.emails.at(email_hash).read();

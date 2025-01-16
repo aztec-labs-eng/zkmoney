@@ -13,15 +13,18 @@ use dep::std::println;
 pub unconstrained fn setup() -> (&mut TestEnvironment, AztecAddress, AztecAddress, AztecAddress) {
     let mut env = TestEnvironment::new();
 
+    println("checkpoint 1");
+
     let admin = env.create_account();
     let user = env.create_account();
 
     env.impersonate(admin);
 
     let initializer = EmailRegistry::interface().constructor(admin);
-    let registry_deploy =
-        env.deploy_self("EmailRegistry").with_public_void_initializer(initializer);
+    let registry_deploy = env.deploy_self("EmailRegistry").with_private_initializer(initializer);
     let registry_address = registry_deploy.to_address();
+
+    println("checkpoint 2");
 
     (&mut env, admin, user, registry_address)
 }

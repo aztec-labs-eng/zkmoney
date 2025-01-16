@@ -120,7 +120,7 @@ export class FPCContract extends ContractBase {
   public static get notes(): ContractNotes<'UintNote'> {
     return {
       UintNote: {
-          id: new NoteSelector(202136239),
+          id: new NoteSelector(0),
         }
     } as ContractNotes<'UintNote'>;
   }
