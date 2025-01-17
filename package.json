@@ -7,7 +7,7 @@
     ],
     "scripts": {
         "update": "pnpm update-versions && pnpm install && pnpm build-contracts",
-        "update-versions": "scripts/update_versions.sh --oldVersion 0.67.0 --newVersion 0.67.0",
+        "update-versions": "scripts/update_versions.sh --oldVersion 0.70.0 --newVersion 0.70.0",
         "build-contracts": "scripts/build_contracts.sh"
     },
     "engines": {

@@ -32,18 +32,18 @@ import {
   type UnencryptedL2Log,
   type Wallet,
   type WrappedFieldLike,
-} from "@aztec/aztec.js";
-import WebauthnModuleContractArtifactJson from "./artifacts/webauthn_authenticator-WebauthnModule.json" assert { type: "json" };
+} from "@aztec/aztec.js"
+import WebauthnModuleContractArtifactJson from "./artifacts/webauthn_authenticator-WebauthnModule.json" assert { type: "json" }
 export const WebauthnModuleContractArtifact = loadContractArtifact(
-  WebauthnModuleContractArtifactJson as NoirCompiledContract
-);
+  WebauthnModuleContractArtifactJson as NoirCompiledContract,
+)
 
 /**
  * Type-safe interface for contract WebauthnModule;
  */
 export class WebauthnModuleContract extends ContractBase {
   private constructor(instance: ContractInstanceWithAddress, wallet: Wallet) {
-    super(instance, WebauthnModuleContractArtifact, wallet);
+    super(instance, WebauthnModuleContractArtifact, wallet)
   }
 
   /**
@@ -56,8 +56,8 @@ export class WebauthnModuleContract extends ContractBase {
     return Contract.at(
       address,
       WebauthnModuleContract.artifact,
-      wallet
-    ) as Promise<WebauthnModuleContract>;
+      wallet,
+    ) as Promise<WebauthnModuleContract>
   }
 
   /**
@@ -69,8 +69,8 @@ export class WebauthnModuleContract extends ContractBase {
       wallet,
       WebauthnModuleContractArtifact,
       WebauthnModuleContract.at,
-      Array.from(arguments).slice(1)
-    );
+      Array.from(arguments).slice(1),
+    )
   }
 
   /**
@@ -82,16 +82,14 @@ export class WebauthnModuleContract extends ContractBase {
       wallet,
       WebauthnModuleContractArtifact,
       WebauthnModuleContract.at,
-      Array.from(arguments).slice(2)
-    );
+      Array.from(arguments).slice(2),
+    )
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
-  public static deployWithOpts<
-    M extends keyof WebauthnModuleContract["methods"]
-  >(
+  public static deployWithOpts<M extends keyof WebauthnModuleContract["methods"]>(
     opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet },
     ...args: Parameters<WebauthnModuleContract["methods"][M]>
   ) {
@@ -101,15 +99,15 @@ export class WebauthnModuleContract extends ContractBase {
       WebauthnModuleContractArtifact,
       WebauthnModuleContract.at,
       Array.from(arguments).slice(1),
-      opts.method ?? "constructor"
-    );
+      opts.method ?? "constructor",
+    )
   }
 
   /**
    * Returns this contract's artifact.
    */
   public static get artifact(): ContractArtifact {
-    return WebauthnModuleContractArtifact;
+    return WebauthnModuleContractArtifact
   }
 
   public static get storage(): ContractStorageLayout<"public_keys"> {
@@ -117,15 +115,15 @@ export class WebauthnModuleContract extends ContractBase {
       public_keys: {
         slot: new Fr(1n),
       },
-    } as ContractStorageLayout<"public_keys">;
+    } as ContractStorageLayout<"public_keys">
   }
 
   public static get notes(): ContractNotes<"EcdsaPublicKeyNote"> {
     return {
       EcdsaPublicKeyNote: {
-        id: new NoteSelector(79774112),
+        id: new NoteSelector(0),
       },
-    } as ContractNotes<"EcdsaPublicKeyNote">;
+    } as ContractNotes<"EcdsaPublicKeyNote">
   }
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
@@ -137,41 +135,36 @@ export class WebauthnModuleContract extends ContractBase {
       storage_slot: FieldLike,
       note_type_id: FieldLike,
       compute_nullifier: boolean,
-      serialized_note: FieldLike[]
+      serialized_note: FieldLike[],
     ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">;
+      Pick<ContractMethod, "selector">
 
     /** install(keys: array) */
-    install: ((keys: FieldLike[]) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">;
+    install: ((keys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
     /** is_installed(account: struct) */
     is_installed: ((account: AztecAddressLike) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">;
+      Pick<ContractMethod, "selector">
 
     /** set_new_public_key(pub_key_x: array, pub_key_y: array) */
     set_new_public_key: ((
       pub_key_x: (bigint | number)[],
-      pub_key_y: (bigint | number)[]
+      pub_key_y: (bigint | number)[],
     ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">;
+      Pick<ContractMethod, "selector">
 
     /** sync_notes() */
-    sync_notes: (() => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">;
+    sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
     /** uninstall() */
-    uninstall: (() => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">;
+    uninstall: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
     /** validate(outer_hash: field) */
     validate: ((outer_hash: FieldLike) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">;
+      Pick<ContractMethod, "selector">
 
     /** view_public_keys(account: struct) */
-    view_public_keys: ((
-      account: AztecAddressLike
-    ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">;
-  };
+    view_public_keys: ((account: AztecAddressLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+  }
 }

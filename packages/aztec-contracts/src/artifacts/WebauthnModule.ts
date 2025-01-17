@@ -34,7 +34,7 @@ import {
   type Wallet,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import WebauthnModuleContractArtifactJson from '../../contracts/authenticators/webauthn/target/webauthn_authenticator-WebauthnModule.json' assert { type: 'json' };
+import WebauthnModuleContractArtifactJson from '../../../../../../../dev/obsidion/obsidion-wallet/packages/aztec-contracts/contracts/authenticators/webauthn/target/webauthn_authenticator-WebauthnModule.json' assert { type: 'json' };
 export const WebauthnModuleContractArtifact = loadContractArtifact(WebauthnModuleContractArtifactJson as NoirCompiledContract);
 
 
@@ -120,7 +120,7 @@ export class WebauthnModuleContract extends ContractBase {
   public static get notes(): ContractNotes<'EcdsaPublicKeyNote'> {
     return {
       EcdsaPublicKeyNote: {
-          id: new NoteSelector(79774112),
+          id: new NoteSelector(0),
         }
     } as ContractNotes<'EcdsaPublicKeyNote'>;
   }

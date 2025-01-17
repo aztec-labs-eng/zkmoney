@@ -113,7 +113,7 @@ contract EcdsaK256Module {
         let mut public_key: EcdsaPublicKeyNote = public_key_note_emission.note;
 
         // Load auth witness
-        let witness: [Field; MAX_WITNESS_LEN] = get_auth_witness(outer_hash);
+        let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
         // witness format:
         // witness[0] = is_init
         // witness[1] = init_secret_hash
