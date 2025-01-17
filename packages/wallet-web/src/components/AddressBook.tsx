@@ -15,7 +15,6 @@ import { AztecAddress } from "@aztec/aztec.js"
 import { CreateEntry } from "./modals/CreateEntry"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { CopyIconButton } from "./CopyIconButton"
-import { AddEmail } from "./modals/AddEmail"
 
 export function AddressBook() {
   const { kernelAccount } = useAccountContext()
@@ -344,7 +343,6 @@ export function AddressBook() {
         </table>
       </div>
       <CreateEntry opened={isModalOpen} onClose={closeModal} onSave={handleCreateEntry} />
-      <AddEmail opened={showEmailModal} onClose={handleEmailModalClose} />
     </div>
   )
 }

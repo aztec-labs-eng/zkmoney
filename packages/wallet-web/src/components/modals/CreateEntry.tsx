@@ -4,6 +4,7 @@ import { getEmailRegistry } from "src/utils/emailRegistry"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { poseidon2Hash } from "@aztec/foundation/crypto"
 import { usePXE } from "src/hooks"
+import { AztecAddress } from "@aztec/circuits.js"
 
 interface CreateEntryModalProps {
   opened: boolean
@@ -41,12 +42,15 @@ export function CreateEntry(
       const emailHash = poseidon2Hash(emailField)
 
       // Query the registry
-      const associatedAddress = await emailRegistry.methods
+      const associatedAddress : AztecAddress = await emailRegistry.methods
         .get_associated_address(emailHash)
         .simulate()
 
       if (associatedAddress) {
+        await pxe.registerContact(associatedAddress)
         setAddress(associatedAddress.toString())
+
+        //register to the pxe
       } else {
         throw new Error("No address found for this email")
       }
