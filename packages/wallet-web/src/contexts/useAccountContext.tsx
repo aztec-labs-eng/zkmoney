@@ -1,7 +1,11 @@
 import { createContext, ReactNode, useContext } from "react";
 import { useAccount } from "../hooks/useAccount";
+import { KernelAccountWalletWithKey } from "src/backend";
 
-type AccountContextProps = ReturnType<typeof useAccount>;
+type AccountContextProps = {
+  kernelAccount: KernelAccountWalletWithKey | undefined;
+
+} & Omit<ReturnType<typeof useAccount>, 'kernelAccount'>;
 
 const AccountContext = createContext<AccountContextProps | undefined>(
   undefined

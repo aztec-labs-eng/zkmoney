@@ -1,4 +1,5 @@
 import { AccountWallet, NoFeePaymentMethod, SendMethodOptions } from "@aztec/aztec.js"
+import { KernelAccountWalletWithKey } from "src/backend"
 import { PXE } from "@aztec/circuit-types"
 import { AztecAddress, deriveKeys, Fr, GasSettings } from "@aztec/circuits.js"
 import { EmailRegistryContract } from "src/backend/contracts/EmailRegistry"
@@ -75,7 +76,7 @@ export const getEmailRegistry = async (
 
 export const registerEmail = async (
   emailRegistry: EmailRegistryContract,
-  account: AccountWallet,
+  account: KernelAccountWalletWithKey | AccountWallet,
   decodedCredential: any,
 ) => {
   const storedEmailRegistry = localStorage.getItem("email_registry")
@@ -98,8 +99,7 @@ export const registerEmail = async (
   }
 
   const call = emailRegistry.withWallet(account).methods.add_email(emailHash)
-  //   const gasLimits = await call.estimateGas(sendOptions)
-
+  //const gasLimit = await call.estimateGas(sendOptions)
   const tx = call.send({ ...sendOptions })
   const txHash = await tx.getTxHash()
 

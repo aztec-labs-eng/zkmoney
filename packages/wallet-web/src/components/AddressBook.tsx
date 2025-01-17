@@ -39,13 +39,6 @@ export function AddressBook() {
     getAddresses()
   }, [addressBookService, walletAddress])
 
-  useEffect(() => {
-    const hasSeenEmailModal = localStorage.getItem('hasSeenEmailModal')
-    if (!hasSeenEmailModal) {
-      setShowEmailModal(true)
-    }
-  }, [])
-
   const handleExportCSV = () => {
     const csvContent = [
       ["Name", "Address", "Email"],
@@ -274,7 +267,7 @@ export function AddressBook() {
                       ) : (
                         <div className="flex items-center gap-2">
                           <span className="block lg:hidden">{shortenAddress(entry.address)}</span>
-                          <span className="hidden lg:block">{entry.address}</span>
+                          <span className="hidden lg:block">{shortenAddress(entry.address)}</span>
                         </div>
                       )}
                     </td>
