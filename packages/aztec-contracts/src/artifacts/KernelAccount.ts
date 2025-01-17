@@ -123,13 +123,13 @@ nonces: {
   public static get notes(): ContractNotes<'AddressNote' | 'ValueNote' | 'AuthenticatorNote'> {
     return {
       AddressNote: {
-          id: new NoteSelector(2232136525),
+          id: new NoteSelector(0),
         },
 ValueNote: {
-          id: new NoteSelector(1038582377),
+          id: new NoteSelector(1),
         },
 AuthenticatorNote: {
-          id: new NoteSelector(877655895),
+          id: new NoteSelector(2),
         }
     } as ContractNotes<'AddressNote' | 'ValueNote' | 'AuthenticatorNote'>;
   }

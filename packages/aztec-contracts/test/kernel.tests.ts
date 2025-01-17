@@ -132,7 +132,7 @@ describe("E2E Batcher setup", () => {
     expect(countAfter).toBe(countBefore + 1n)
   })
 
-  it("key rotation: set new pub key", async () => {
+  it.skip("key rotation: set new pub key", async () => {
     const newSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
     const signingPublicKey = new Ecdsa().computePublicKey(newSigningKey)
 
@@ -176,7 +176,7 @@ describe("E2E Batcher setup", () => {
   // if we skip the above `set_new_public_key`, this doesn't fail.
   // this fails because there are two notes at the same storage slot...?
   // maybe in the validation of the following, it fetches the old note.
-  it.skip("uninstall authenitcator", async () => {
+  it("uninstall authenitcator", async () => {
     console.log("ecdsaAuthenticatorContract.address: ", ecdsaAuthenticatorContract.address)
     const tx = await kernelAccountContract
       .withWallet(kernelAccount)

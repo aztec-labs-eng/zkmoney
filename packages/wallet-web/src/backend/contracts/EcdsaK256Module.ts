@@ -121,7 +121,7 @@ export class EcdsaK256ModuleContract extends ContractBase {
   public static get notes(): ContractNotes<"EcdsaPublicKeyNote"> {
     return {
       EcdsaPublicKeyNote: {
-        id: new NoteSelector(79774112),
+        id: new NoteSelector(0),
       },
     } as ContractNotes<"EcdsaPublicKeyNote">
   }

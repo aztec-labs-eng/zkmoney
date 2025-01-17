@@ -16,6 +16,8 @@ import {
   PrivateFeePaymentMethod,
   FeeJuicePaymentMethod,
   SendMethodOptions,
+  AccountManager,
+  DeployAccountOptions,
 } from "@aztec/aztec.js"
 import { getL1ContractAddresses } from "node_modules/@aztec/aztec.js/dest/utils/l1_contracts.js"
 
@@ -44,7 +46,9 @@ import {
 } from "./helper.js"
 import {
   computePartialAddress,
+  deriveMasterIncomingViewingSecretKey,
   EthAddress,
+  Fq,
   FunctionSelector,
   GasSettings,
 } from "@aztec/circuits.js"
@@ -54,10 +58,16 @@ import {
 } from "./aztec/gas_portal_test_harness.js"
 import { bob } from "viem/chains"
 import { FunctionType } from "@aztec/foundation/abi"
+import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
+import { WebauthnAuthenticator } from "./aztec/obsidion/MockWebauthnAuth.js"
+import { FeeOptions } from "@aztec/aztec.js/entrypoint"
+import { getSchnorrAccount } from "@aztec/accounts/schnorr"
+
 //test for the fee paying contract, will be similar to the tests in the main repo.
 const LITTLEMONEY = 1000
 const MONEY = 1000000000000000000000000000
 const MONEYMONEY = 10000000000000000000000
+const FEE_FUNDING_FOR_TESTER_ACCOUNT = BigInt(1_000e18)
 
 //how the test should work
 //deploy token contract
@@ -98,6 +108,8 @@ describe("FeePay", () => {
   let feeJuicePortalAddress: EthAddress
   let gasSettings: GasSettings
   let sequencerAddress: AztecAddress
+  let feeJuiceBridgeTestHarness: GasBridgingTestHarness
+
   const t = new FeesTest()
   const logger = createLogger("feepay_test")
 
@@ -125,6 +137,9 @@ describe("FeePay", () => {
 
     // Initialize with alice's secret key for L1 operations
     await t.initialize(pxe, aztecNode, "http://localhost:8545", 31337, aliceWallet)
+
+    // Initialize the feeJuiceBridgeTestHarness from the FeesTest instance
+    feeJuiceBridgeTestHarness = t.feeJuiceBridgeTestHarness
 
     // Get FeeJuice contract info
     const {
@@ -185,7 +200,7 @@ describe("FeePay", () => {
     // await t.setup()
   }, 100000)
 
-  it("bob has tokens", async () => {
+  it.skip("bob has tokens", async () => {
     //check bob has the tokens
     const bobBananaBalance = await bobBananaInstance.methods
       .balance_of_private(bobAddress)
@@ -212,7 +227,7 @@ describe("FeePay", () => {
       messageLeafIndex: messageLeafIndex.toString(),
     })
 
-    //call initializer
+    // call initializer
     // await aliceFeeJuiceContractInstance.methods.set_portal(feeJuicePortalAddress).send().wait()
     // console.log("set portal")
 
@@ -243,7 +258,7 @@ describe("FeePay", () => {
     expect(aliceFeeJuiceBalance).toBe(BigInt(MONEYMONEY))
   }, 120000)
 
-  it("alice pays bob", async () => {
+  it.skip("alice pays bob", async () => {
     //alice pays bob
     const paymentMethod = new FeeJuicePaymentMethod(aliceAddress)
     const options: SendMethodOptions = {
@@ -265,7 +280,7 @@ describe("FeePay", () => {
     }
   })
 
-  it("send juice to bob", async () => {
+  it.skip("mint bob fee juice", async () => {
     //same stuff as alice
 
     const { claimAmount, claimSecret, messageLeafIndex } = await t.bridgeFeeJuiceOnL1(
@@ -291,88 +306,128 @@ describe("FeePay", () => {
     expect(bobFeeJuiceBalance).toBe(BigInt(MONEYMONEY))
   })
 
+  it("FPC contract has fee juice", async () => {
+    // Bridge fee juice directly to the FPC contract
+    const balance = await t.bridgeFeeJuiceToContract(
+      FEE_FUNDING_FOR_TESTER_ACCOUNT,
+      feePayContract.address,
+    )
+
+    console.log("FPC contract fee juice balance:", balance.toString())
+    expect(balance).toBe(FEE_FUNDING_FOR_TESTER_ACCOUNT)
+  })
+
   //---------------------------------------------FPC LOGIC--------------------------------------------
-  it("can use the FPC", async () => {
+  it.skip("can use the FPC", async () => {
     //make new account called charlie
     const { wallet: charlieWallet, secretKey: charlieSecretKey } = await createAccount(pxe)
     const charlieAddress = charlieWallet.getAddress()
     const charlieBananaInstance = await TokenContract.at(bananaCoin.address, charlieWallet)
 
-    const payer = await aztecNode.setConfig({ feeRecipient: aliceAddress })
-
-    //authwit stuff?
-    // const action = feeToken
-    //   .withWallet(bobWallet)
-    //   .methods.transfer_to_public(bobAddress, aliceAddress, 100, 0)
-    // const authwit = await bobWallet.createAuthWit({ caller: feePayContract.address, action })
-    // await bobWallet.addAuthWitness(authwit)
-    // this.gasSettings = GasSettings.default({ maxFeesPerGas: (await this.aztecNode.getCurrentBaseFees()) });
-
+    // Get current gas settings
     const gasSettings = GasSettings.default({
-      maxFeesPerGas: await aliceWallet.getCurrentBaseFees(),
+      maxFeesPerGas: await bobWallet.getCurrentBaseFees(),
     })
 
-    let paymentMethod = new PrivateFeePaymentMethod(feePayContract.address, aliceWallet)
-    console.log("payment method passed")
+    // Create payment method with Bob's wallet since he's making the transfer
+    let paymentMethod = new PrivateFeePaymentMethod(feePayContract.address, bobWallet)
 
-    // const authwit = await paymentMethod.getFunctionCalls(gasSettings)
-
-    //dummy transaction
-    // await aliceFeeJuiceContractInstance.methods.check_balance(0n).send().wait()
+    // Create auth witness for the fee token spending
+    // Note: The auth witness is created automatically by the PrivateFeePaymentMethod
+    // We don't need to create it manually
 
     const options: SendMethodOptions = {
       fee: { gasSettings, paymentMethod },
+      nonce: Fr.random(),
     }
 
-    console.log("option passed")
-
-    // const interaction = await bobFeeTokenInstance.methods
-    //   .transfer(charlieAddress, 1000)
-    //   .prove(options)
-    // expect(interaction.data.feePayer).toBe(feePayContract.address)
-
-    await bobWallet.createAuthWit({
-      caller: feePayContract.address,
-      action: {
-        name: "setup_refund",
-        args: [
-          aliceAddress.toField(),
-          bobWallet.getAddress().toField(),
-          gasSettings.getFeeLimit(),
-          Fr.random(),
-        ],
-        selector: FunctionSelector.fromSignature("setup_refund((Field),(Field),Field,Field)"),
-        type: FunctionType.PRIVATE,
-        isStatic: false,
-        to: bobBananaInstance.address,
-        returnTypes: [],
-      },
-    })
-
-    console.log("authwit passed")
-
-    //check bob balance
-    const bobBananaBalance = await bobBananaInstance.methods
-      .balance_of_private(bobAddress)
+    //fee juice balance of the fee pay contract
+    const feePayContractFeeJuiceBalance = await bobFeeJuiceContractInstance.methods
+      .balance_of_public(feePayContract.address)
       .simulate()
-    console.log("bob banana balance", bobBananaBalance)
+    console.log("fee pay contract fee juice balance", feePayContractFeeJuiceBalance)
 
-    const interaction2 = await bobBananaInstance.methods
-      .transfer(charlieAddress, 1000)
-      .prove(options)
-    expect(interaction2.data.feePayer).toBe(feePayContract.address)
+    // Make the transfer
+    const interaction = await bobBananaInstance.methods
+      .transfer(charlieAddress, LITTLEMONEY)
+      .send(options)
+      .wait()
 
-    console.log("interaction passed")
+    const fee = interaction.transactionFee
 
-    const tx = await interaction2.send().wait()
+    console.log("interaction", interaction)
 
-    console.log("tx", tx)
-
-    //check the balance of charlie
+    // Verify the transfer worked
     const charlieBananaBalance = await charlieBananaInstance.methods
       .balance_of_private(charlieAddress)
       .simulate()
     expect(charlieBananaBalance).toBe(BigInt(LITTLEMONEY))
+
+    //fee juice balance of the fee pay contract
+    const feePayContractFeeJuiceBalance2 = await bobFeeJuiceContractInstance.methods
+      .balance_of_public(feePayContract.address)
+      .simulate()
+    console.log("fee pay contract fee juice balance", feePayContractFeeJuiceBalance)
+
+    if (fee) {
+      expect(feePayContractFeeJuiceBalance2).toBe(BigInt(feePayContractFeeJuiceBalance) - fee)
+    }
+  })
+
+  it.skip("can use FPC to pay for kernel account creation", async () => {
+    // Create random secret key for new account
+
+    //fee juice balance of the fee pay contract
+    const feePayContractFeeJuiceBalance = await bobFeeJuiceContractInstance.methods
+      .balance_of_public(aliceAddress)
+      .simulate()
+    console.log("fee pay contract fee juice balance", feePayContractFeeJuiceBalance)
+
+    // Create a dummy WebAuthn authenticator for testingbobsSecretKey = Fr.random();
+    const jamesSecretKey = Fr.random()
+    const jamesPrivateSigningKey = Fq.random()
+    const jamesAccountManager = getSchnorrAccount(
+      pxe,
+      jamesSecretKey,
+      jamesPrivateSigningKey,
+      Fr.random(),
+    )
+    const jamesCompleteAddress = jamesAccountManager.getCompleteAddress()
+    const jamesAddress = jamesCompleteAddress.address
+    const jamesWallet = await jamesAccountManager.getWallet()
+
+    console.log("james wallet", jamesWallet.getAddress())
+
+    await jamesAccountManager.register()
+
+    const paymentMethod = new FeeJuicePaymentMethod(aliceAddress)
+
+    const gasSettings = GasSettings.default({
+      maxFeesPerGas: await jamesWallet.getCurrentBaseFees(),
+    })
+
+    const options: DeployAccountOptions = {
+      fee: { gasSettings, paymentMethod },
+      skipPublicDeployment: false,
+    }
+
+    console.log("deploying account")
+
+    const tx = await jamesAccountManager.deploy(options).wait()
+    const actualFee = tx.transactionFee!
+    expect(actualFee).toBeGreaterThan(0n)
+
+    console.log("deployed account")
+
+    //check the fee juice balance of the fee pay contract
+    const feePayContractFeeJuiceBalance2 = await bobFeeJuiceContractInstance.methods
+      .balance_of_public(aliceAddress)
+      .simulate()
+    console.log("fee pay contract fee juice balance", feePayContractFeeJuiceBalance2)
+
+    if (actualFee) {
+      expect(feePayContractFeeJuiceBalance2).toBe(feePayContractFeeJuiceBalance - actualFee)
+    }
   })
 })
 

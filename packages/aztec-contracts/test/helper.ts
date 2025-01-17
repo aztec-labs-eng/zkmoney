@@ -99,9 +99,7 @@ export async function deployToken(
 ) {
   logger.info(`Deploying Token contract...`)
   const secretKey = Fr.random()
-  console.log("secretKey", secretKey)
   const publicKeys = deriveKeys(secretKey).publicKeys
-  console.log("publicKeys", publicKeys)
   const deployment = TokenContract.deployWithPublicKeys(
     publicKeys,
     adminWallet,
@@ -110,13 +108,9 @@ export async function deployToken(
     symbol,
     decimals,
   )
-  console.log("deployment", deployment)
   const tokenInstance = deployment.getInstance()
-  console.log("tokenInstance", tokenInstance)
   await pxe.registerAccount(secretKey, computePartialAddress(tokenInstance))
-  console.log("registered account")
   const contract = await deployment.send().deployed()
-  console.log("contract", contract)
 
   if (initialAdminBalance > 0n) {
     // Minter is minting to herself so contract as minter is the same as contract as recipient
@@ -302,4 +296,38 @@ export class FeesTest {
 
   //     this.logger.info(`Funded L1 account ${addressToFund} with 1 ETH`)
   //   }
+
+  async bridgeFeeJuiceToContract(amount: bigint, contractAddress: AztecAddress) {
+    this.logger.info(`Bridging ${amount} fee juice to contract ${contractAddress}...`)
+
+    try {
+      const { claimAmount, claimSecret, messageLeafIndex } = await this.bridgeFeeJuiceOnL1(
+        amount,
+        contractAddress,
+        true,
+        true,
+        5000,
+      )
+
+      this.logger.info("Bridge complete, forcing block creation...")
+      await this.feeJuiceContract.methods.check_balance(0n).send().wait()
+      await this.feeJuiceContract.methods.check_balance(0n).send().wait()
+
+      this.logger.info("Claiming tokens...")
+      await this.feeJuiceContract.methods
+        .claim(contractAddress, claimAmount, claimSecret, messageLeafIndex)
+        .send()
+        .wait()
+
+      const balance = await this.feeJuiceContract.methods
+        .balance_of_public(contractAddress)
+        .simulate()
+
+      this.logger.info(`Bridging complete. Contract balance: ${balance}`)
+      return balance
+    } catch (error) {
+      this.logger.error("Error bridging fee juice:", error)
+      throw error
+    }
+  }
 }

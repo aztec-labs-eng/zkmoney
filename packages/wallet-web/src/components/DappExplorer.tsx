@@ -1,7 +1,8 @@
 import { ArrowLeft, Search } from "lucide-react"
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { shieldSwapLogo, mach34Logo } from "../assets"
 import cn from "classnames"
+import { useUIConfigContext } from "src/contexts"
 
 const categories = ["All categories", "Community", "DeFi", "Gaming", "Infra", "NFT", "Social"]
 
@@ -23,9 +24,12 @@ const protocols = [
 ]
 
 export function DappExplorer() {
+  const { updateIsHeaderOpen } = useUIConfigContext()
   const [selectedCategory, setSelectedCategory] = useState("All categories")
   const [searchQuery, setSearchQuery] = useState("")
-  const [embeddedUrl, setEmbeddedUrl] = useState<string | null>(null)
+  const [embeddedUrl, setEmbeddedUrl] = useState<string | null>(() => {
+    return localStorage.getItem("obsidion_dapp_url")
+  })
   const [isLoading, setIsLoading] = useState(false)
 
   const filteredProtocols = protocols.filter((protocol) => {
@@ -36,6 +40,16 @@ export function DappExplorer() {
       protocol.description.toLowerCase().includes(searchQuery.toLowerCase())
     return matchesCategory && matchesSearch
   })
+
+  useEffect(() => {
+    if (embeddedUrl) {
+      localStorage.setItem("obsidion_dapp_url", embeddedUrl)
+      updateIsHeaderOpen(false)
+    } else {
+      localStorage.removeItem("obsidion_dapp_url")
+      updateIsHeaderOpen(true)
+    }
+  }, [embeddedUrl])
 
   const handleVisit = useCallback((url: string) => {
     setIsLoading(true)
@@ -49,17 +63,26 @@ export function DappExplorer() {
 
   const handleIframeLoad = useCallback((e: React.SyntheticEvent<HTMLIFrameElement, Event>) => {
     setIsLoading(false)
-    const iframe = e.target as HTMLIFrameElement
-    if (iframe.contentWindow?.location.href === "about:blank") {
-      setEmbeddedUrl(null)
-      alert("Failed to load the website. It may not allow embedding.")
-    }
   }, [])
+
+  useEffect(() => {
+    if (embeddedUrl) {
+      const timer = setTimeout(() => {
+        if (isLoading) {
+          setEmbeddedUrl(null)
+          setIsLoading(false)
+          alert("Failed to load the website within the expected time.")
+        }
+      }, 10000) // 10 seconds timeout
+
+      return () => clearTimeout(timer)
+    }
+  }, [embeddedUrl, isLoading])
 
   return (
     <>
       {embeddedUrl ? (
-        <div className="relative w-full p-4">
+        <div className="relative w-full px-4 pt-1 pb-3">
           <button
             onClick={handleBack}
             className="flex items-center gap-2 mb-2 px-2 py-1 bg-gray-100 rounded-lg bg-transparent hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
@@ -75,9 +98,9 @@ export function DappExplorer() {
           )}
           <iframe
             src={embeddedUrl}
-            className="w-full h-[calc(100vh-200px)] border-0"
+            className="w-full h-[calc(130vh-200px)] border-0"
             title="Embedded DApp"
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-storage-access-by-user-activation"
             loading="lazy"
             onLoad={handleIframeLoad}
           />

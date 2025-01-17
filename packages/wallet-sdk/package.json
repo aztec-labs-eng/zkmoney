@@ -23,15 +23,15 @@
   ],
   "devDependencies": {
     "prettier": "^3.2.5",
-    "typescript": "^5.5.2",
+    "typescript": "5.0.4",
     "react": "^18.2.0",
     "@types/react": "^18.2.25"
   },
   "dependencies": {
-    "@aztec/aztec.js": "0.67.0",
-    "@aztec/circuit-types": "0.67.0",
-    "@aztec/circuits.js": "0.67.0",
-    "@aztec/foundation": "0.67.0",
+    "@aztec/aztec.js": "0.70.0",
+    "@aztec/circuit-types": "0.70.0",
+    "@aztec/circuits.js": "0.70.0",
+    "@aztec/foundation": "0.70.0",
     "svelte": "^5.0.0-next.144",
     "svelte-persisted-store": "^0.11.0",
     "ts-essentials": "^9.4.2",

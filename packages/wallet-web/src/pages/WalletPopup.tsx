@@ -2,8 +2,7 @@ import { useEffect, useState } from "react"
 import { obsidionLogoDark3 } from "src/assets"
 import { RpcQueueRequest, rpcError, rpcResult, RpcService, ExtraParams } from "src/backend"
 import { popupAccountManager } from "src/backend/rpc/popupAccountManager"
-import { ConnectWallet, ConfirmTx } from "src/components"
-import { Login } from "src/components/popups/Login"
+import { ConnectWallet, ConfirmTx, Login } from "src/components"
 
 type ActiveComponent = "ConnectWallet" | "ConfirmTx" | "Login" | null
 

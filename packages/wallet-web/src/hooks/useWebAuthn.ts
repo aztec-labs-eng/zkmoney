@@ -1,6 +1,6 @@
 import { useEffect } from "react"
 import { getWebAuthnModule } from "src/utils/webAuthnModule"
-import { useConfigContext } from "src/contexts"
+import { usePXEContext } from "src/contexts"
 import { useState } from "react"
 import { WebauthnAuthenticator } from "src/backend/kernel/authenticators/WebAuthnAuthenticator"
 import { WebAuthnService } from "src/backend/services/WebAuthnService"
@@ -8,7 +8,7 @@ import { AccountStorage } from "src/backend/services/AccountStorage"
 import { Fr } from "@aztec/foundation/fields"
 
 export const useWebAuthn = (accountStorage: AccountStorage) => {
-  const { pxe } = useConfigContext()
+  const { pxe } = usePXEContext()
   const [webAuthnService, setWebAuthnService] = useState<WebAuthnService | null>(null)
   const [webAuthnAuthenticator, setWebAuthnAuthenticator] = useState<WebauthnAuthenticator | null>(
     null,
@@ -49,13 +49,11 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
       return
     }
 
-    console.log("1")
-
     let _webAuthnService
     if (!webAuthnService) {
       const webAuthnModule = await getWebAuthnModule(pxe, false)
       if (!webAuthnModule) {
-        console.error("webAuthnModule not found")
+        console.log("webAuthnModule not found")
         return
       }
       _webAuthnService = new WebAuthnService(webAuthnModule, accountStorage)
@@ -113,7 +111,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
     if (!webAuthnService) {
       const webAuthnModule = await getWebAuthnModule(pxe, false)
       if (!webAuthnModule) {
-        console.error("webAuthnModule not found")
+        console.log("webAuthnModule not found")
         return
       }
       _webAuthnService = new WebAuthnService(webAuthnModule, accountStorage)

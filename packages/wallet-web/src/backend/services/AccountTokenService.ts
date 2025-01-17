@@ -4,13 +4,11 @@ import { daiLogo, ethLogo, usdcLogo } from "src/assets"
 import { getTestAccounts } from "src/utils/testAccounts"
 import { AccountState, AccountStorage } from "./AccountStorage"
 import { Token, TokenService } from "./TokenService"
-import { TokenContract } from "../contracts/Token"
-import { FeeService } from "./FeeService"
+import { getTokenAddress, getTokenAddresses, isProd } from "src/utils/getContractAddresses"
 
 const BALANCE_STORAGE_KEY = "obsidion_balances_"
 
 type SerializedBalance = { privateBalance: string; publicBalance: string }
-// type Balance = { privateBalance: bigint; publicBalance: bigint };
 type Balance = { privateBalance: number; publicBalance: number }
 
 export class BalanceStorage {
@@ -73,8 +71,6 @@ export class BalanceStorage {
 
 export class AccountTokenService {
   public balanceStorage: BalanceStorage
-  private feeService!: FeeService
-
   constructor(
     public accountStorage: AccountStorage,
     public tokenService: TokenService,
@@ -201,45 +197,58 @@ export class AccountTokenService {
     console.log("tokens in deployAndFaucet: ", tokens)
 
     if (tokens.length === 0) {
-      const testAcc = (await getTestAccounts(this.pxe))[0]
-      for (const asset of faucetAssets) {
-        const { address } = await this.tokenService.setupToken(testAcc, {
-          name: asset.name,
-          symbol: asset.symbol,
-          decimals: asset.decimals,
-          address: AztecAddress.ZERO.toString(),
-        })
+      if (isProd()) {
+        // Fetch the address from the server
+        const fetchedTokenAddresses = await getTokenAddresses()
+        console.log("fetchedTokenAddresses: ", fetchedTokenAddresses)
+        if (fetchedTokenAddresses) {
+          for (const [symbol, address] of Object.entries(fetchedTokenAddresses)) {
+            const asset = faucetAssets.find((asset) => asset.symbol === symbol)
+            if (asset) {
+              this.tokenService.addToken({
+                address,
+                name: asset.name,
+                symbol: asset.symbol,
+                decimals: asset.decimals,
+              })
 
-        console.log("token address in deployAndFaucet: ", address.toString())
-        await this.getFaucet(currentAccount, address.toString(), asset.amount)
-        this.addToken(address.toString(), asset.name, asset.symbol, asset.decimals)
+              await this.getFaucet(currentAccount, address, asset.amount, true)
+              await this.addToken(address, asset.name, asset.symbol, asset.decimals)
+            }
+          }
+        }
+      } else {
+        const testAcc = (await getTestAccounts(this.pxe))[0]
+
+        // Deploy tokens
+        for (const asset of faucetAssets) {
+          const { address } = await this.tokenService.setupToken(testAcc, {
+            name: asset.name,
+            symbol: asset.symbol,
+            decimals: asset.decimals,
+            address: AztecAddress.ZERO.toString(),
+          })
+          console.log("token address in deployAndFaucet: ", address.toString())
+          await this.getFaucet(currentAccount, address.toString(), asset.amount, false)
+          await this.addToken(address.toString(), asset.name, asset.symbol, asset.decimals)
+        }
       }
     } else {
       for (let i = 0; i < tokens.length; i++) {
-        await this.getFaucet(currentAccount, tokens[i].address, faucetAssets[i].amount)
+        await this.getFaucet(currentAccount, tokens[i].address, faucetAssets[i].amount, false)
       }
-    }
-
-    // After tokens are deployed and fauceted, set up fee juice and FPC
-    //if this has already been done, can skip, ie stuff in local storage
-    try {
-      // Bridge fee juice
-      await this.feeService.bridgeFeeJuice()
-      console.log("Fee juice bridged successfully")
-
-      // Deploy FPC with USDC
-      const { fpcContract, usdcAddress } = await this.feeService.deployFPContractWithUSDC()
-      console.log("FPC deployed successfully with USDC at:", usdcAddress)
-    } catch (error) {
-      console.error("Error setting up fee services:", error)
-      // Continue even if fee setup fails - don't block token faucet
     }
   }
 
-  async getFaucet(account: AccountState, address: string, amount: string) {
+  async getFaucet(account: AccountState, address: string, amount: string, skipMint: boolean) {
     const testAcc = (await getTestAccounts(this.pxe))[0]
     const currentAcc = CompleteAddress.fromString(account.address).address
-    await this.tokenService.mintToken(testAcc, address, amount, true)
+
+    if (!skipMint) {
+      await this.tokenService.mintToken(testAcc, address, amount, true)
+      await this.tokenService.mintToken(testAcc, address, amount, false)
+    }
+
     await this.tokenService.sendToken(
       AztecAddress.fromString(address),
       currentAcc,
@@ -247,7 +256,6 @@ export class AccountTokenService {
       true,
       testAcc,
     )
-    await this.tokenService.mintToken(testAcc, address, amount, false)
     await this.tokenService.sendToken(
       AztecAddress.fromString(address),
       currentAcc,
@@ -261,8 +269,9 @@ export class AccountTokenService {
     const testAcc = (await getTestAccounts(this.pxe))[0]
 
     try {
-      const token = await TokenContract.at(AztecAddress.fromString(address), testAcc)
-      return this.pxe.isContractPubliclyDeployed(token.address)
+      const { TokenContract } = await import("@aztec/noir-contracts.js/Token")
+      const tokenContract = await TokenContract.at(AztecAddress.fromString(address), testAcc)
+      return this.pxe.isContractPubliclyDeployed(tokenContract.address)
     } catch (e) {
       return false
     }

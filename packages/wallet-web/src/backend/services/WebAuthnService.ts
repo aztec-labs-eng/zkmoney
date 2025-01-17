@@ -16,6 +16,7 @@ import {
   getCredentialSignRequestOptions,
   SignParameters,
 } from "webauthn-p256"
+import { getRPID } from "src/utils/constants"
 
 export class WebAuthnService {
   private webauthnAuthenticatorContract: WebauthnModuleContract
@@ -82,7 +83,9 @@ export class WebAuthnService {
     addressFirst2Bytes: string,
   ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }> {
     console.log("createNewWebauthnCredential...: ")
-    console.log("import.meta.env.VITE_ENV: ", import.meta.env.VITE_ENV)
+
+    console.log("getRPID(): ", await getRPID())
+
     const username = "Obsidion Wallet:" + "Testnet:" + getFormattedDate() + ":" + addressFirst2Bytes
 
     const credential: P256Credential = await createWebAuthnCredential({
@@ -112,7 +115,7 @@ export class WebAuthnService {
       // TODO: change to the actual domain in prod
       rp: {
         name: "Obsidion Wallet",
-        id: getRPID(),
+        id: await getRPID(),
       },
       // this helps verify that the authenticator being used is a genuine platform-level authenticator
       attestation: "direct",
@@ -120,25 +123,25 @@ export class WebAuthnService {
         { type: "public-key", alg: -257 },
         { type: "public-key", alg: -7 },
       ],
-      extensions: {
-        // TODO 1: RPF extension
-        // WebAuthn uses the same structure for registration
-        // as authentication.
-        // While it looks like we are asking the authenticator
-        // to evaluate a PRF over the salt, this is more
-        // of a not equals null, not empty check that sets
-        // the authenticator up for future PRF use.
-        // prf: {
-        // 	eval: {
-        // 		first: new Uint8Array([]),
-        // 	},
-        // },
-        // TODO2: Large blob
-        // e.g. https://github.com/Sednaoui/eth-berlin-2024/blob/main/src/logic/passkeys.ts
-        // largeBlob: {
-        // 	support: "required", // Or "required".
-        // },
-      },
+      // extensions: {
+      // TODO 1: RPF extension
+      // WebAuthn uses the same structure for registration
+      // as authentication.
+      // While it looks like we are asking the authenticator
+      // to evaluate a PRF over the salt, this is more
+      // of a not equals null, not empty check that sets
+      // the authenticator up for future PRF use.
+      // prf: {
+      // 	eval: {
+      // 		first: new Uint8Array([]),
+      // 	},
+      // },
+      // TODO2: Large blob
+      // e.g. https://github.com/Sednaoui/eth-berlin-2024/blob/main/src/logic/passkeys.ts
+      // largeBlob: {
+      // 	support: "required", // Or "required".
+      // },
+      // },
     } as CreateCredentialParameters)
 
     console.log("webauthn credential: ", credential)
@@ -266,8 +269,4 @@ function getFormattedDate(): string {
   const day = date.getDate().toString().padStart(2, "0")
 
   return `${year}/${month}/${day}`
-}
-
-function getRPID() {
-  return "localhost"
 }

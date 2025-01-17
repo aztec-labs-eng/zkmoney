@@ -28,4 +28,3 @@ pub unconstrained fn setup() -> (&mut TestEnvironment, AztecAddress, AztecAddres
 
     (&mut env, admin, user, registry_address)
 }
-

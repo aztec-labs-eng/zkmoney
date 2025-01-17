@@ -4,6 +4,8 @@
 interface ImportMetaEnv {
   readonly VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE: string
   readonly VITE_ENV: string
+  readonly VITE_RP_ID: string
+  readonly VITE_PXE_URL: string
 }
 
 interface ImportMeta {

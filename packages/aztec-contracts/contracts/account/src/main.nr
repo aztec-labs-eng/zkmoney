@@ -210,7 +210,7 @@ contract KernelAccount {
             encode_and_encrypt_note(&mut context, this, this),
         );
 
-        // legacy way also fails.
+        // legacy way also fails. (note, only fails it u also rotate the public key)
         // let mut authenticator_note = storage.authenticators.at(authenticator_address).get_note().note;
         // let mut new_authenticator_note = AuthenticatorNote::empty();
         // storage.authenticators.at(authenticator_address).replace(&mut new_authenticator_note).emit(encode_and_encrypt_note(&mut context, ovpk_m, this, this));
