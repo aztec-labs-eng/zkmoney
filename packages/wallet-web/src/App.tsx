@@ -1,7 +1,6 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom"
-import { Main } from "./pages/Main"
 import "./index.css"
-import { WalletPopup } from "./pages/WalletPopup"
+import { Main, WalletPopup, WalletIFrame } from "./pages"
 import { AccountProvider, AssetProvider, PXEProvider, UIConfigProvider } from "src/contexts"
 
 const App = () => {
@@ -28,6 +27,14 @@ const App = () => {
                 element={
                   <>
                     <WalletPopup />
+                  </>
+                }
+              />
+              <Route
+                path="/data"
+                element={
+                  <>
+                    <WalletIFrame />
                   </>
                 }
               />

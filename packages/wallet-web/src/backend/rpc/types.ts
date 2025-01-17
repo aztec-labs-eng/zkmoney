@@ -1,10 +1,6 @@
 import type { AbiType } from "@aztec/foundation/abi"
 import { KernelAccountWalletWithKey } from "../kernel"
-
-export interface SerdeItem<T, S> {
-  serialize(value: T): Promise<S>
-  deserialize(value: S): Promise<T>
-}
+import { AccountStorage } from "../services"
 
 export type SerializedFunctionCall = {
   selector: string
@@ -18,13 +14,16 @@ export type SerializedFunctionCall = {
 
 export type RpcRequestMap = {
   /**
-   * @returns the list of `CompleteAddress`es of the connected accounts. The first one must be the selected account.
+   * Requests the user to connect 1 or more accounts to the app.
+   * @returns the list of `CompleteAddress`es of the connected accounts. The first one must be the currently selected account.
    */
   aztec_requestAccounts: () => string[]
+
   /**
-   * @returns the list of `CompleteAddress`es of the connected accounts. The first one must be the selected account.
+   * @returns the list of `CompleteAddress`es of the previously connected accounts. The first one must be the currently selected account.
    */
   aztec_accounts: () => string[]
+
   /**
    * Sends a transaction to the blockchain from `request.from` account.
    * @returns the transaction hash
@@ -35,37 +34,27 @@ export type RpcRequestMap = {
     /** List of `FunctionCall`s to be executed in the transaction */
     // TODO: use `FunctionCall.toString` and `FunctionCall.fromString` to serialize/deserialize
     calls: SerializedFunctionCall[]
-    /** `Fr`[] - auth witnesses required for the transaction */
-    authWitnesses: string[]
+    /** Authentication witnesses required for the transaction */
+    authWitnesses: {
+      caller: string
+      // TODO: rename to `call`?
+      action: SerializedFunctionCall
+    }[]
   }) => string
+
+  // TODO: add aztec_estimateGas
+
   /**
-   * Refer here for more information <https://forum.aztec.network/t/management-of-secrets-for-token-redeem-shield/4923>
-   *
-   * @returns `Fr` hash of the secret.
+   * Reads blockchain state.
+   * @returns an array of return values of the calls ABI encoded as hex strings
    */
-  aztec_experimental_createSecretHash: (request: {
-    /** `AztecAddress` */
+  aztec_call: (request: {
+    /** `AztecAddress` of the account that will the call will be simulated from */
     from: string
-    /** `AztecAddress` */
-    // TODO: check if this is useful. Does not prevent spam attack but may namespace tokens to narrow down search space.
-    contract: string
-  }) => string
-  /**
-   * Refer here for more information <https://forum.aztec.network/t/management-of-secrets-for-token-redeem-shield/4923>
-   * @returns transaction hash of the redeem tx.
-   */
-  aztec_experimental_tokenRedeemShield: (request: {
-    /** `AztecAddress` of the account that will redeem the shield */
-    from: string
-    /** `AztecAddress` of the token contract */
-    token: string
-    /** `Fr` amount of tokens to redeem */
-    amount: string
-    /** `Fr` hash of the secret */
-    secretHash: string
-    /** `TxHash` of the transaction that redeemed the shield */
-    txHash: string
-  }) => string
+    /** List of `FunctionCall`s to be simulated */
+    // TODO: use `FunctionCall.toString` and `FunctionCall.fromString` to serialize/deserialize
+    calls: SerializedFunctionCall[]
+  }) => string[]
 }
 
 export type RpcRequest<M extends keyof RpcRequestMap> = {
@@ -98,12 +87,17 @@ export interface TypedEip1193Provider {
   ): Promise<ReturnType<RpcRequestMap[M]>>
 }
 
-export type ExtraParams = SendTransactionParams | RequestAccountsParams
+export type ExtraParams = RequestAccountsParams | SendTransactionParams | SimulateTxParams
 
-// Define specific extraParam interfaces
+export type RequestAccountsParams = {
+  index: number | undefined
+  accountStorage: AccountStorage
+}
+
 export type SendTransactionParams = {
-  // Define properties specific to sendTransaction
   account: KernelAccountWalletWithKey
 }
 
-export type RequestAccountsParams = {}
+export type SimulateTxParams = {
+  account: KernelAccountWalletWithKey
+}

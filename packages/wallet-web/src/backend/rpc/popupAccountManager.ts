@@ -139,7 +139,6 @@ export const popupAccountManager = () => {
         console.log("message.payload in WalletPopup: ", payload)
         if (payload && payload.secretKey !== "") {
           console.log("Received masterSecretKey:", payload.secretKey)
-          // setSecretKey(payload.secretKey)
           await recoverKernelAccount(payload.secretKey)
         } else {
           console.warn("secret key is invalid", payload)
