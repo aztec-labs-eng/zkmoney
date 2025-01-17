@@ -4,7 +4,7 @@ import { daiLogo, ethLogo, usdcLogo } from "src/assets"
 import { getTestAccounts } from "src/utils/testAccounts"
 import { AccountState, AccountStorage } from "./AccountStorage"
 import { Token, TokenService } from "./TokenService"
-import { getTokenAddress, getTokenAddresses, isProd } from "src/utils/getContractAddresses"
+import { getTokenAddresses, isProd } from "src/utils/getContractAddresses"
 
 const BALANCE_STORAGE_KEY = "obsidion_balances_"
 
@@ -156,12 +156,6 @@ export class AccountTokenService {
     if (!currentAccount) {
       throw new Error("No account selected")
     }
-    // const balances: {
-    // 	[address: string]: {
-    // 		privateBalance: bigint;
-    // 		publicBalance: bigint;
-    // 	};
-    // } = {};
     const balances: {
       [address: string]: {
         privateBalance: number

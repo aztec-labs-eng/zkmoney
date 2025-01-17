@@ -27,6 +27,7 @@
     "lodash-es": "^4.17.21",
     "lucide-react": "^0.454.0",
     "numeral": "^2.0.6",
+    "ox": "^0.6.5",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^6.22.3",
@@ -34,7 +35,8 @@
     "ts-essentials": "^10.0.2",
     "viem": "^2.21.36",
     "vite-plugin-wasm": "^3.3.0",
-    "webauthn-p256": "^0.0.10"
+    "webauthn-p256": "^0.0.10",
+    "zod": "^3.24.1"
   },
   "devDependencies": {
     "@chromatic-com/storybook": "^3.2.3",

@@ -77,7 +77,7 @@ export function ConnectWallet(props: ConnectWalletProps) {
         <button
           onClick={() => {
             props.accountStorage.setCurrentIndex(selectedIndex)
-            props.onConfirm({ index: selectedIndex })
+            props.onConfirm({ index: selectedIndex, accountStorage: props.accountStorage })
           }}
           className="px-12 py-3 text-lg font-normal bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
         >
