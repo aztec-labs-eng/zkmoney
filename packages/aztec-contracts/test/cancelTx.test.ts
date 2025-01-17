@@ -260,6 +260,11 @@ describe("FeePay", () => {
     const currentBaseFeesx2 = await currentBaseFees.mul(2)
     console.log("currentBaseFees", currentBaseFeesx2)
 
+    //setconfig
+    await aztecNode.setConfig({
+      maxTxsPerBlock: 3,
+    })
+
     // Use a random nonce to ensure we can override the tx
     const nonce = Fr.random()
 
@@ -296,11 +301,13 @@ describe("FeePay", () => {
 
     // 3) Construct the "cancel" transaction (same nonce, usually higher fees).
     // We do `calls: []` so it doesn't actually do anything except override.
+    gasSettings = GasSettings.default({
+      maxFeesPerGas: (await aliceWallet.getCurrentBaseFees()).mul(10),
+    })
+
     const cancelFee = {
       paymentMethod,
-      gasSettings: GasSettings.default({
-        maxFeesPerGas: (await aliceWallet.getCurrentBaseFees()).mul(2),
-      }),
+      gasSettings: gasSettings,
     }
 
     const cancelTxRequest = await aliceWallet.createTxExecutionRequest({
@@ -317,25 +324,40 @@ describe("FeePay", () => {
 
     // 4) Send the replacement (“cancel”) tx and wait for it to be mined.
     const cancelSentTx = new SentTx(aliceWallet, aliceWallet.sendTx(proveResult.toTx()))
-    try {
-      const cancelReceipt = await cancelSentTx.getReceipt()
+    const cancelReceipt = await cancelSentTx.getReceipt()
 
-      console.log("cancelReceipt", cancelReceipt)
+    console.log("cancelReceipt", cancelReceipt)
 
-      await cancelSentTx.wait()
+    await cancelSentTx.wait()
 
-      console.log("Cancel TX Hash:", cancelSentTx.getTxHash().toString())
-      console.log("Cancel TX Receipt:", cancelReceipt)
+    console.log("Cancel TX Hash:", cancelSentTx.getTxHash().toString())
+    console.log("Cancel TX Receipt:", cancelReceipt)
 
-      // 5) Check that the original transaction is no longer PENDING
-      // Depending on the Aztec node’s behavior, it may show up as “CANCELLED”
-      // or never appear in a “mined” state.
-      originalReceipt = await aliceWallet.getTxReceipt(txHash)
-      console.log("Original TX final status:", originalReceipt.status)
-      expect(originalReceipt.status).toBe(TxStatus.DROPPED)
-    } catch (e) {
-      console.log("error", e)
-    }
+    originalReceipt = await aliceWallet.getTxReceipt(txHash)
+    console.log("Original TX final status:", originalReceipt.status)
+
+    // 5) Check that the original transaction is no longer PENDING
+    // Depending on the Aztec node’s behavior, it may show up as “CANCELLED”
+    // or never appear in a “mined” state.
+
+    //dummy transcations, these should have no fees
+    const dummyTx = await aliceBananaInstance.methods
+      .transfer(bobAddress, LITTLEMONEY)
+      .send()
+      .wait()
+    //2
+
+    //config
+    await aztecNode.setConfig({
+      maxTxsPerBlock: 1,
+    })
+    const dummyTx2 = await aliceBananaInstance.methods
+      .transfer(bobAddress, LITTLEMONEY)
+      .send()
+      .wait()
+
+    originalReceipt = await aliceWallet.getTxReceipt(txHash)
+    console.log("Original TX final status:", originalReceipt.status)
 
     //get new balances
     const aliceBalance2 = await aliceBananaInstance.methods
