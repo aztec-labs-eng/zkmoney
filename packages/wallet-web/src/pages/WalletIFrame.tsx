@@ -28,7 +28,7 @@ export function WalletIFrame() {
   }, [accountStorage])
 
   useEffect(() => {
-    if (!rpcService) return
+    if (!rpcService || !accountStorage) return
 
     // Handler for queue updates
     const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
@@ -36,9 +36,12 @@ export function WalletIFrame() {
       if (queue.length > 0) {
         const latestRequest = queue[queue.length - 1]
         setCurrentRequest(latestRequest)
+
+        console.log("accountStorage: ", accountStorage)
         // check if acc exists
         const accLen = accountStorage.getAccounts().length
         if (accLen == 0) {
+          console.log("no accounts found")
           // TODO: throws error
           return
         }
@@ -47,6 +50,7 @@ export function WalletIFrame() {
           // case "aztec_simulateUnconstrained":
           case "aztec_call":
             setCurrentRequest(latestRequest)
+            console.log("handleFetchSecretKey...")
             await handleFetchSecretKey()
             break
           default:
@@ -66,7 +70,7 @@ export function WalletIFrame() {
     return () => {
       rpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [rpcService])
+  }, [rpcService, accountStorage])
 
   useEffect(() => {
     const executeRequest = async () => {

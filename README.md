@@ -41,13 +41,6 @@ cd packages/wallet-web
 pnpm dev
 ```
 
-#### run example app
-
-```shell
-cd packages/example-app
-pnpm dev
-```
-
 #### test contracts
 
 ```shell
