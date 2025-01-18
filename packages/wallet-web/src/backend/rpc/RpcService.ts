@@ -199,7 +199,7 @@ export class RpcService extends EventEmitter {
     })
 
     try {
-      if ("postMessage" in targetWindow) {
+      if (targetWindow && "postMessage" in targetWindow) {
         console.log("postMessage in targetWindow")
         ;(targetWindow as Window).postMessage(message, {
           targetOrigin,
