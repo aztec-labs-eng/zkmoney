@@ -70,12 +70,12 @@ export function useBroadCastChannel() {
   }
 
   const isValidOrigin = (origin: string) => {
-    return origin === ORIGIN_URL
+    return origin === getWalletURL()
   }
 
   const isValidWindow = async (from: MessageFrom) => {
     console.log("isValidWindow: ", from)
-    const origin = await getWalletURL()
+    const origin = getWalletURL()
     if (from === "popup" || from === "iframe") {
       return window.location.origin === origin
     } else if (from === "main") {

@@ -46,7 +46,7 @@ export async function getRPID() {
   }
 }
 
-export async function getWalletURL() {
+export function getWalletURL() {
   if (import.meta.env.VITE_WALLET_URL) {
     return import.meta.env.VITE_WALLET_URL
   } else {
