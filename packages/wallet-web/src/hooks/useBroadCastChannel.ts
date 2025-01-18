@@ -4,8 +4,6 @@ import { getWalletURL } from "src/utils/constants"
 
 export const CHANNEL_NAME = "obsidion_wallet_channel"
 
-export const ORIGIN_URL = "http://localhost:5173" // https://wallet.obsidion.xyz in prod.
-
 export type MessageType =
   | "FETCH_KEY_REQ_POPUP"
   | "FETCH_KEY_RES_POPUP"

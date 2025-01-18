@@ -342,11 +342,11 @@ export const useAccount = () => {
   useEffect(() => {
     const handleMessage = async (event: MessageEvent) => {
       console.log("Received event in useAccount: ", event)
-      const isValid = await validateEvent(event)
-      if (!isValid) {
-        console.warn("Invalid message event in useAccount")
-        return
-      }
+      // const isValid = await validateEvent(event)
+      // if (!isValid) {
+      //   console.warn("Invalid message event in useAccount")
+      //   return
+      // }
 
       const message: Message = event.data
       console.log("message in useAccount: ", message)
