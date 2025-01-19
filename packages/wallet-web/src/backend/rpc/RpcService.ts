@@ -1,17 +1,65 @@
 import { EventEmitter } from "events" // Import EventEmitter
-import { AccountStorage } from "src/backend"
-import { requestAccounts, sendTransaction } from "./methods"
+import { requestAccounts, sendTransaction, simulateTransaction } from "./methods"
 import { ExtraParams, RequestAccountsParams, RpcRequestMap } from "./types"
 
+const LOCAL_STORAGE_KEY = "obsidion_rpc_queue"
 export class RpcService extends EventEmitter {
   // Extend EventEmitter
   queue: RpcQueueRequest[] = []
 
-  constructor(private accountStorage: AccountStorage) {
+  constructor() {
     super() // Call the parent class constructor
+
+    // Load queue from localStorage
+    this.loadQueueFromLocalStorage()
+
     console.log("Initializing RpcService...")
     window.addEventListener("message", this.onMessage)
     console.log("event listener onMessage set up")
+  }
+  /**
+   * Loads the queue from localStorage.
+   * Since MessageEventSource cannot be serialized, it needs to be handled appropriately.
+   */
+  private loadQueueFromLocalStorage() {
+    try {
+      const storedQueue = localStorage.getItem(LOCAL_STORAGE_KEY)
+      if (storedQueue) {
+        const parsedQueue: Partial<RpcQueueRequest>[] = JSON.parse(storedQueue)
+        this.queue = parsedQueue.map((item) => ({
+          requestId: item.requestId!,
+          id: item.id!,
+          requesterId: item.requesterId!,
+          rpcRequest: item.rpcRequest!,
+          // Since `source` cannot be restored, it is set to null or handled as needed
+          source: null as unknown as MessageEventSource,
+          promise: promiseWithResolvers<RpcResponse>(),
+        }))
+        console.log("Queue loaded from localStorage.")
+        this.emit("queueUpdated", this.queue)
+      }
+    } catch (error) {
+      console.error("Failed to load queue from localStorage:", error)
+    }
+  }
+
+  /*
+   * Saves the current queue to localStorage.
+   * Only serializable parts of RpcQueueRequest are stored.
+   */
+  private saveQueueToLocalStorage() {
+    try {
+      const serializableQueue = this.queue.map(({ requestId, id, requesterId, rpcRequest }) => ({
+        requestId,
+        id,
+        requesterId,
+        rpcRequest,
+      }))
+      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(serializableQueue))
+      console.log("Queue saved to localStorage.")
+    } catch (error) {
+      console.error("Failed to save queue to localStorage:", error)
+    }
   }
 
   async executeMethod(
@@ -21,10 +69,15 @@ export class RpcService extends EventEmitter {
   ): Promise<any> {
     switch (method) {
       case "aztec_requestAccounts":
-        return await requestAccounts(this.accountStorage, extraParams)
+        return await requestAccounts(extraParams as RequestAccountsParams)
       case "aztec_sendTransaction":
         return await sendTransaction(
           requestParam as Parameters<RpcRequestMap["aztec_sendTransaction"]>,
+          extraParams,
+        )
+      case "aztec_call":
+        return await simulateTransaction(
+          requestParam as Parameters<RpcRequestMap["aztec_call"]>,
           extraParams,
         )
       default:
@@ -104,6 +157,9 @@ export class RpcService extends EventEmitter {
     this.queue.push(item)
     console.log("queue.length:", this.queue.length)
     this.emit("queueUpdated", this.queue) // Emit event after adding to queue
+
+    this.saveQueueToLocalStorage()
+
     return item.promise.promise
   }
 
@@ -114,6 +170,8 @@ export class RpcService extends EventEmitter {
   public removeFromQueue(id: string) {
     this.queue = this.queue.filter((x) => x.id !== id)
     this.emit("queueUpdated", this.queue) // Emit event after removing from queue
+
+    this.saveQueueToLocalStorage()
   }
 
   // public async postMessage(
@@ -125,7 +183,7 @@ export class RpcService extends EventEmitter {
     })
 
     try {
-      if ("postMessage" in targetWindow) {
+      if (targetWindow && "postMessage" in targetWindow) {
         console.log("postMessage in targetWindow")
         ;(targetWindow as Window).postMessage(message, {
           targetOrigin,

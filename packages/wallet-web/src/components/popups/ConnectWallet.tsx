@@ -10,7 +10,7 @@ type ConnectWalletProps = {
   onReject: () => void
 }
 
-export function ConnectWallet(props: ConnectWalletProps) {
+export function ConnectWallet({ accountStorage, onConfirm, onReject }: ConnectWalletProps) {
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
   const [accounts, setAccounts] = useState<
     | {
@@ -22,17 +22,18 @@ export function ConnectWallet(props: ConnectWalletProps) {
   >(null)
 
   useEffect(() => {
-    const accountAddrs = props.accountStorage.getAccounts().map((acc, index) => ({
+    if (!accountStorage) return
+    const accountAddrs = accountStorage.getAccounts().map((acc, index) => ({
       id: index,
       address: CompleteAddress.fromString(acc.address.toString()).address.toString(),
       name: acc.name,
     }))
     setAccounts(accountAddrs)
-    const index = props.accountStorage.getCurrentIndex()
+    const index = accountStorage.getCurrentIndex()
     if (index !== undefined) {
       setSelectedIndex(index)
     }
-  }, [props])
+  }, [accountStorage])
 
   return (
     <>
@@ -69,15 +70,15 @@ export function ConnectWallet(props: ConnectWalletProps) {
       )}
       <div className="absolute bottom-8 left-8 right-8 flex justify-between">
         <button
-          onClick={props.onReject}
+          onClick={onReject}
           className="px-12 py-3 text-lg font-normal bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-lg transition-colors"
         >
           Reject
         </button>
         <button
           onClick={() => {
-            props.accountStorage.setCurrentIndex(selectedIndex)
-            props.onConfirm({ index: selectedIndex })
+            accountStorage.setCurrentIndex(selectedIndex)
+            onConfirm({ accountStorage: accountStorage })
           }}
           className="px-12 py-3 text-lg font-normal bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
         >
