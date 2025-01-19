@@ -96,8 +96,8 @@ importers:
         specifier: ^7.3.2
         version: 7.16.0(@mantine/core@7.16.0(@mantine/hooks@7.16.0(react@18.3.1))(@types/react@18.3.18)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mantine/hooks@7.16.0(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@obsidion/wallet-sdk':
-        specifier: file:../../../aztec-wallet-sdk
-        version: '@shieldswap/wallet-sdk@file:../aztec-wallet-sdk(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.1)'
+        specifier: https://github.com/olehmisar/aztec-wallet-sdk.git#module
+        version: '@shieldswap/wallet-sdk@https://codeload.github.com/olehmisar/aztec-wallet-sdk/tar.gz/06e516c9bda4d9951d3068c11bb50ccc4d3b2bd2(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)'
       '@tabler/icons-react':
         specifier: ^2.47.0
         version: 2.47.0(react@18.3.1)
@@ -243,6 +243,9 @@ importers:
       numeral:
         specifier: ^2.0.6
         version: 2.0.6
+      ox:
+        specifier: ^0.6.5
+        version: 0.6.5(typescript@5.0.4)(zod@3.24.1)
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -1670,8 +1673,9 @@ packages:
   '@scure/bip39@1.5.0':
     resolution: {integrity: sha512-Dop+ASYhnrwm9+HA/HwXg7j2ZqM6yk2fyLWb5znexjctFY3+E+eU8cIWI0Pql0Qx4hPZCijlGq4OL71g+Uz30A==}
 
-  '@shieldswap/wallet-sdk@file:../aztec-wallet-sdk':
-    resolution: {directory: ../aztec-wallet-sdk, type: directory}
+  '@shieldswap/wallet-sdk@https://codeload.github.com/olehmisar/aztec-wallet-sdk/tar.gz/06e516c9bda4d9951d3068c11bb50ccc4d3b2bd2':
+    resolution: {tarball: https://codeload.github.com/olehmisar/aztec-wallet-sdk/tar.gz/06e516c9bda4d9951d3068c11bb50ccc4d3b2bd2}
+    version: 0.67.0
     peerDependencies:
       react: ^18.0.0
     peerDependenciesMeta:
@@ -7918,7 +7922,7 @@ snapshots:
       '@noble/hashes': 1.6.1
       '@scure/base': 1.2.1
 
-  '@shieldswap/wallet-sdk@file:../aztec-wallet-sdk(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.1)':
+  '@shieldswap/wallet-sdk@https://codeload.github.com/olehmisar/aztec-wallet-sdk/tar.gz/06e516c9bda4d9951d3068c11bb50ccc4d3b2bd2(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)':
     dependencies:
       '@aztec/aztec.js': 0.67.0(typescript@5.0.4)(zod@3.24.1)
       '@aztec/circuit-types': 0.67.0(typescript@5.0.4)
@@ -11749,7 +11753,7 @@ snapshots:
     dependencies:
       '@adraffy/ens-normalize': 1.11.0
       '@noble/curves': 1.8.0
-      '@noble/hashes': 1.6.1
+      '@noble/hashes': 1.7.0
       '@scure/bip32': 1.6.0
       '@scure/bip39': 1.5.0
       abitype: 1.0.7(typescript@5.0.4)(zod@3.24.1)
@@ -13297,7 +13301,7 @@ snapshots:
   webauthn-p256@0.0.5:
     dependencies:
       '@noble/curves': 1.8.0
-      '@noble/hashes': 1.4.0
+      '@noble/hashes': 1.7.0
 
   webpack-virtual-modules@0.6.2: {}
 
