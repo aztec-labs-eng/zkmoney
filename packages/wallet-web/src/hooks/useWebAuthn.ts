@@ -24,7 +24,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
     try {
       const webAuthnModule = await getWebAuthnModule(pxe, true)
       if (!webAuthnModule) {
-        console.error("webAuthnModule not found")
+        console.log("webAuthnModule not found")
         return
       }
 
@@ -33,7 +33,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
       console.log("WebAuthnService initialized.")
       return service
     } catch (error) {
-      console.error("Failed to initialize WebAuthnService:", error)
+      console.log("Failed to initialize WebAuthnService:", error)
       return
     }
   }
@@ -45,7 +45,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
   const createWebAuthn = async (secretKey: string, first2Bytes: string) => {
     console.log("createWebAuthn...")
     if (!pxe) {
-      console.error("pxe not found")
+      console.log("pxe not found")
       return
     }
 
@@ -77,7 +77,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
     )
 
     if (!webAuthnAuthenticator) {
-      console.error("Failed to create WebAuthn authenticator")
+      console.log("Failed to create WebAuthn authenticator")
       return
     }
 
@@ -101,7 +101,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
   ): Promise<Fr | undefined> => {
     console.log("recoverWebAuthn...")
     if (!pxe) {
-      console.error("pxe not found")
+      console.log("pxe not found")
       return
     }
 
@@ -125,7 +125,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
       const recoverWebAuthnAuthenticatorResult =
         await _webAuthnService.recoverWebAuthnAuthenticator(credentialId)
       if (!recoverWebAuthnAuthenticatorResult) {
-        console.error("Failed to recover WebAuthn authenticator")
+        console.log("Failed to recover WebAuthn authenticator")
         return
       }
 
@@ -137,7 +137,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
         webAuthnAuthenticator?.getAddress().toString(),
       )
       if (!webAuthnAuthenticator) {
-        console.error("Failed to create WebAuthn authenticator")
+        console.log("Failed to create WebAuthn authenticator")
         return
       }
 
@@ -164,12 +164,12 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
         }
 
         if (!secretKey) {
-          console.error("Failed to recover WebAuthn authenticator")
+          console.log("Failed to recover WebAuthn authenticator")
           return
         }
       }
     } else {
-      console.error("if isImport false, credential id must be provided")
+      console.log("if isImport false, credential id must be provided")
       return
     }
 

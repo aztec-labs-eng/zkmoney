@@ -13,8 +13,10 @@ import { usePXEContext } from "src/contexts"
 import { useWebAuthn } from "./index"
 import { ACCOUNT_ADDRESS_SALT } from "src/utils/constants"
 import {
-  POPUP_MESSAGE_TYPES,
-  PopupMessageSecretKey,
+  Message,
+  MESSAGE_TYPES,
+  MessageSecretKey,
+  MessageSecretKeyAndWebAuthnData,
   useBroadCastChannel,
 } from "./useBroadCastChannel"
 
@@ -337,61 +339,89 @@ export const useAccount = () => {
   // When popup newly creates an account, this event listener is triggered
   // and reloads the account storage in the original page
 
-  const handleMessage = async (event: MessageEvent) => {
-    console.log("Received event in useAccount: ", event)
-    const isValid = await validateEvent(event)
-    if (!isValid) {
-      console.warn("Invalid message event in useAccount")
-      return
-    }
+  useEffect(() => {
+    const handleMessage = async (event: MessageEvent) => {
+      console.log("Received event in useAccount: ", event)
+      const isValid = await validateEvent(event)
+      if (!isValid) {
+        console.warn("Invalid message event in useAccount")
+        return
+      }
 
-    const message: PopupMessageSecretKey = event.data
-    console.log("message in useAccount: ", message)
+      const message: Message = event.data
+      console.log("message in useAccount: ", message)
 
-    // Handle specific message types
-    switch (message.type) {
-      case POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP:
-        const payload = message.payload
-        console.log("message.payload in useAccount: ", payload)
-        if (payload && payload.secretKey !== "" && accountExists === false) {
-          try {
-            await accountStorage.reloadAccountStorage()
-            setMasterSecretKey(Fr.fromString(payload.secretKey))
-          } catch (error) {
-            console.error("Error handling LOAD_REQ_FROM_POPUP:", error)
+      // Handle specific message types
+      switch (message.type) {
+        case MESSAGE_TYPES.FETCH_KEY_RES_POPUP:
+          const payload = message.payload
+          console.log("message.payload in useAccount: ", payload)
+          if (payload && payload.secretKey !== "" && accountExists === false) {
+            try {
+              await accountStorage.reloadAccountStorage()
+              setMasterSecretKey(Fr.fromString(payload.secretKey))
+            } catch (error) {
+              console.error("Error handling LOAD_REQ_FROM_POPUP:", error)
+            }
+          } else {
+            console.warn("secret key is invalid or accountExists is true", payload, accountExists)
           }
-        } else {
-          console.warn("secret key is invalid or accountExists is true", payload, accountExists)
-        }
-        break
+          break
 
-      case POPUP_MESSAGE_TYPES.FETCH_KEY_REQ_POPUP:
-        console.log("Received FETCH_KEY_REQ_POPUP request")
-        if (masterSecretKey) {
-          sendMessage({
-            from: "original",
-            type: POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
-            payload: { secretKey: masterSecretKey.toString() },
-          } as PopupMessageSecretKey)
-          console.log("Sent FETCH_KEY_RES_POPUP with masterSecretKey")
-        } else {
-          console.warn("masterSecretKey is undefined")
-          sendMessage({
-            from: "original",
-            type: POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
-            payload: null,
-          } as PopupMessageSecretKey)
-        }
-        break
-      // Handle other message types if necessary
-      default:
-        console.warn("Unhandled message type in BroadcastChannel:", message.type)
+        case MESSAGE_TYPES.FETCH_KEY_REQ_POPUP:
+          console.log("Received FETCH_KEY_REQ_POPUP request")
+          if (masterSecretKey) {
+            sendMessage({
+              from: "main",
+              type: MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
+              payload: { secretKey: masterSecretKey.toString() } as MessageSecretKey,
+            } as Message)
+            console.log("Sent FETCH_KEY_RES_POPUP with masterSecretKey")
+          } else {
+            console.warn("masterSecretKey is undefined")
+            sendMessage({
+              from: "main",
+              type: MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
+              payload: null,
+            } as Message)
+          }
+          break
+        case MESSAGE_TYPES.FETCH_KEY_AND_WEBAUTHN_CREDENTIAL_REQ_IFRAME:
+          console.log("Received FETCH_KEY_AND_WEBAUTHN_CREDENTIAL_REQ_IFRAME request")
+          const webAuthnData = accountStorage.getWebAuthnDataForCurrentAccount()
+          console.log("webAuthnData in useAccount: ", webAuthnData)
+          if (masterSecretKey && webAuthnData) {
+            sendMessage({
+              from: "main",
+              type: MESSAGE_TYPES.FETCH_KEY_AND_WEBAUTHN_CREDENTIAL_RES_IFRAME,
+              payload: {
+                secretKey: masterSecretKey.toString(),
+                webauthnData: webAuthnData,
+              } as MessageSecretKeyAndWebAuthnData,
+            } as Message)
+            console.log("Sent FETCH_KEY_RES_POPUP with masterSecretKey")
+          } else {
+            console.warn("either masterSecretKey or webauthnData is undefined")
+            // sendMessage({
+            //   from: "main",
+            //   type: MESSAGE_TYPES.FETCH_KEY_AND_WEBAUTHN_CREDENTIAL_RES_IFRAME,
+            //   payload: null,
+            // } as Message)
+          }
+          break
+        // Handle other message types if necessary
+        default:
+          console.warn("Unhandled message type in BroadcastChannel:", message.type)
+      }
     }
 
-    channelRef.current?.removeEventListener("message", handleMessage)
-  }
+    channelRef.current?.addEventListener("message", handleMessage)
 
-  channelRef.current?.addEventListener("message", handleMessage)
+    // Cleanup function to remove the event listener
+    return () => {
+      channelRef.current?.removeEventListener("message", handleMessage)
+    }
+  }, [accountExists, masterSecretKey, accountStorage])
 
   return {
     showWebAuthnModal,

@@ -7,12 +7,12 @@ import {
   ExtraParams,
   SimulateTxParams,
 } from "src/backend"
-import { popupAccountManager } from "src/backend/rpc/popupAccountManager"
+import { remoteAccountManager } from "src/backend/rpc/remoteAccountManager"
 
 export function WalletIFrame() {
   const [rpcService, setRpcService] = useState<RpcService | null>(null)
   const [currentRequest, setCurrentRequest] = useState<RpcQueueRequest | null>(null)
-  const { accountStorage, kernelAccount, handleFetchSecretKey } = popupAccountManager()
+  const { kernelAccount, handleFetchSecretKey } = remoteAccountManager()
 
   console.log("rpcService.queue.length:", rpcService?.queue.length)
   console.log("rpcService: ", rpcService)
@@ -25,7 +25,7 @@ export function WalletIFrame() {
       rpcServiceInstance.destroy()
       setRpcService(null)
     }
-  }, [accountStorage])
+  }, [])
 
   useEffect(() => {
     if (!rpcService) return
@@ -36,18 +36,12 @@ export function WalletIFrame() {
       if (queue.length > 0) {
         const latestRequest = queue[queue.length - 1]
         setCurrentRequest(latestRequest)
-        // check if acc exists
-        const accLen = accountStorage.getAccounts().length
-        if (accLen == 0) {
-          // TODO: throws error
-          return
-        }
 
         switch (latestRequest.rpcRequest.method) {
-          // case "aztec_simulateUnconstrained":
           case "aztec_call":
             setCurrentRequest(latestRequest)
-            await handleFetchSecretKey()
+            const sender = latestRequest.rpcRequest.params[0] as { from: string }
+            await handleFetchSecretKey("iframe", sender.from)
             break
           default:
             console.warn(`Unsupported method: ${latestRequest.rpcRequest.method}`)
@@ -133,28 +127,6 @@ export function WalletIFrame() {
 
     executeRequest()
   }, [rpcService, currentRequest, kernelAccount])
-
-  // const handleReject = async () => {
-  //   console.log("handleReject...")
-  //   if (!rpcService || !currentRequest) return
-
-  //   const rpcErrorResult = rpcError(
-  //     { id: currentRequest.rpcRequest.id },
-  //     {
-  //       code: -32000,
-  //       message: "User rejected the request",
-  //     },
-  //   )
-
-  //   rpcService.postMessage(
-  //     { requestId: currentRequest.requestId, data: rpcErrorResult },
-  //     currentRequest.requesterId,
-  //     currentRequest.source,
-  //   )
-
-  //   console.log("removeFromQueue...: ", currentRequest.id)
-  //   rpcService.removeFromQueue(currentRequest.id)
-  // }
 
   return <div></div>
 }

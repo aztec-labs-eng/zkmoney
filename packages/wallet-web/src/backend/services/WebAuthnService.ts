@@ -17,7 +17,7 @@ import {
   SignParameters,
 } from "webauthn-p256"
 import { getRPID } from "src/utils/constants"
-
+import { WebAuthnData } from "./AccountStorage"
 export class WebAuthnService {
   private webauthnAuthenticatorContract: WebauthnModuleContract
   private accountStorage: AccountStorage
@@ -30,19 +30,24 @@ export class WebAuthnService {
     this.accountStorage = accountStorage
   }
 
-  public async getWebAuthnAuthenticator(): Promise<WebauthnAuthenticator | undefined> {
+  public async getWebAuthnAuthenticator(
+    _webauthnData?: WebAuthnData,
+  ): Promise<WebauthnAuthenticator | undefined> {
     console.log("getWebAuthnAuthenticator...: ")
 
-    const webauthnCredential = this.accountStorage.getCurrentAccount()?.signKeyConfig.webauthnData
+    const webauthnData =
+      _webauthnData ?? this.accountStorage.getCurrentAccount()?.signKeyConfig.webauthnData
 
-    if (!webauthnCredential) {
+    if (!webauthnData) {
       throw new Error("No webauthn data found for current account")
     }
 
+    console.log("webauthnData: ", webauthnData)
+
     return new WebauthnAuthenticator(
       this.webauthnAuthenticatorContract.address,
-      webauthnCredential.credentialId,
-      Buffer.from(webauthnCredential.pubkey, "hex"),
+      webauthnData.credentialId,
+      Buffer.from(webauthnData.pubkey, "hex"),
     )
   }
 

@@ -1,26 +1,40 @@
 import { useEffect, useRef } from "react"
+import { WebAuthnData } from "src/backend/services/AccountStorage"
+import { getWalletURL } from "src/utils/constants"
 
-export const POPUP_CHANNEL_NAME = "popup_channel"
+export const CHANNEL_NAME = "obsidion_wallet_channel"
 
-export const ORIGIN_URL = "http://localhost:5173" // https://wallet.obsidion.xyz in prod.
+export type MessageType =
+  | "FETCH_KEY_REQ_POPUP"
+  | "FETCH_KEY_RES_POPUP"
+  | "FETCH_KEY_AND_WEBAUTHN_CREDENTIAL_REQ_IFRAME"
+  | "FETCH_KEY_AND_WEBAUTHN_CREDENTIAL_RES_IFRAME"
 
-export const POPUP_MESSAGE_TYPES = {
+export const MESSAGE_TYPES: Record<MessageType, MessageType> = {
   FETCH_KEY_REQ_POPUP: "FETCH_KEY_REQ_POPUP",
   FETCH_KEY_RES_POPUP: "FETCH_KEY_RES_POPUP",
+  FETCH_KEY_AND_WEBAUTHN_CREDENTIAL_REQ_IFRAME: "FETCH_KEY_AND_WEBAUTHN_CREDENTIAL_REQ_IFRAME",
+  FETCH_KEY_AND_WEBAUTHN_CREDENTIAL_RES_IFRAME: "FETCH_KEY_AND_WEBAUTHN_CREDENTIAL_RES_IFRAME",
 }
 
-export type PopupMessageFrom = "popup" | "original"
+export type RemoteWindow = "popup" | "iframe"
+export type MessageFrom = RemoteWindow | "main"
 
-export type PopupMessageType = "FETCH_KEY_REQ_POPUP" | "FETCH_KEY_RES_POPUP"
-
-export interface PopupMessage {
-  from: PopupMessageFrom
-  type: PopupMessageType
-  payload: any
+export interface MessageSecretKey {
+  secretKey: string
 }
 
-export interface PopupMessageSecretKey extends PopupMessage {
-  payload: { secretKey: string } | null
+export interface MessageSecretKeyAndWebAuthnData {
+  secretKey: string
+  webauthnData: WebAuthnData
+}
+
+export type MessagePayload = MessageSecretKey | MessageSecretKeyAndWebAuthnData | null
+
+export interface Message {
+  from: MessageFrom
+  type: MessageType
+  payload: MessagePayload
 }
 
 export function useBroadCastChannel() {
@@ -28,7 +42,7 @@ export function useBroadCastChannel() {
 
   useEffect(() => {
     // Create a BroadcastChannel named 'popup_channel'
-    channelRef.current = new BroadcastChannel(POPUP_CHANNEL_NAME)
+    channelRef.current = new BroadcastChannel(CHANNEL_NAME)
 
     return () => {
       // Clean up the channel when the component unmounts
@@ -36,7 +50,7 @@ export function useBroadCastChannel() {
     }
   }, [])
 
-  const sendMessage = (message: PopupMessage) => {
+  const sendMessage = (message: Message) => {
     try {
       if (!channelRef.current) {
         console.error("channelRef not found")
@@ -54,27 +68,36 @@ export function useBroadCastChannel() {
   }
 
   const isValidOrigin = (origin: string) => {
-    return origin === ORIGIN_URL
+    return origin === getWalletURL()
   }
 
-  const isValidWindow = (from: PopupMessageFrom) => {
-    if (from === "popup") {
-      return window.location.origin === ORIGIN_URL
-    } else if (from === "original") {
-      return window.location.origin === ORIGIN_URL && window.location.pathname === "/sign"
+  const isValidWindow = async (from: MessageFrom) => {
+    console.log("isValidWindow: ", from)
+    const origin = getWalletURL()
+    if (from === "popup" || from === "iframe") {
+      return window.location.origin === origin
+    } else if (from === "main") {
+      return (
+        window.location.origin === origin &&
+        (window.location.pathname === "/sign" || window.location.pathname === "/data")
+      )
     }
     return false
   }
 
-  const isValidMessageData = (data: PopupMessage) => {
+  // TODO: make this conditional on origin
+  // e.g. origin == main -> data null is not allowed
+  const isValidMessageData = (data: Message) => {
     console.log("isValidMessageData: ", data)
-    return data && typeof data === "object" && isValidType(data.type) && data.payload !== null
+    return data && typeof data === "object" && isValidType(data.type)
   }
 
-  const isValidType = (type: PopupMessageType) => {
+  const isValidType = (type: MessageType) => {
     return (
-      type === POPUP_MESSAGE_TYPES.FETCH_KEY_REQ_POPUP ||
-      type === POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP
+      type === MESSAGE_TYPES.FETCH_KEY_REQ_POPUP ||
+      type === MESSAGE_TYPES.FETCH_KEY_RES_POPUP ||
+      type === MESSAGE_TYPES.FETCH_KEY_AND_WEBAUTHN_CREDENTIAL_REQ_IFRAME ||
+      type === MESSAGE_TYPES.FETCH_KEY_AND_WEBAUTHN_CREDENTIAL_RES_IFRAME
     )
   }
 

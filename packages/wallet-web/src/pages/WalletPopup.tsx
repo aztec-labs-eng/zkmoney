@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { obsidionLogoDark3 } from "src/assets"
 import { RpcQueueRequest, rpcError, rpcResult, RpcService, ExtraParams } from "src/backend"
-import { popupAccountManager } from "src/backend/rpc/popupAccountManager"
+import { remoteAccountManager } from "src/backend/rpc/remoteAccountManager"
 import { ConnectWallet, ConfirmTx, Login } from "src/components"
 
 type ActiveComponent = "ConnectWallet" | "ConfirmTx" | "ConfirmSimulateTx" | "Login" | null
@@ -18,7 +18,7 @@ export function WalletPopup() {
   })
   const [currentRequest, setCurrentRequest] = useState<RpcQueueRequest | null>(null)
   const { accountStorage, kernelAccount, handleSendSecretKey, handleFetchSecretKey } =
-    popupAccountManager()
+    remoteAccountManager()
 
   console.log("currentRequest", currentRequest)
   console.log("rpcService.queue.length:", rpcService?.queue.length)
@@ -57,12 +57,8 @@ export function WalletPopup() {
             saveActiveComponent("ConnectWallet")
             break
           case "aztec_sendTransaction":
-            await handleFetchSecretKey()
+            await handleFetchSecretKey("popup")
             saveActiveComponent("ConfirmTx")
-            break
-          case "aztec_simulateTransaction":
-            await handleFetchSecretKey()
-            saveActiveComponent("ConfirmSimulateTx")
             break
           default:
             saveActiveComponent(null)
@@ -155,6 +151,7 @@ export function WalletPopup() {
       currentRequest.promise.reject(error)
     } finally {
       rpcService.removeFromQueue(currentRequest.id)
+      localStorage.removeItem(LOCAL_STORAGE_KEY)
     }
   }
 
