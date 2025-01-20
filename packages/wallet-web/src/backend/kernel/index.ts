@@ -34,25 +34,15 @@ export async function getKernelAccount(
   authenticator: KernelAuthenticatorInterface,
   salt?: Salt,
 ): Promise<AccountManager> {
-  console.log("Starting getKernelAccount...")
-  try {
-    const nodeInfo = await pxe.getNodeInfo()
-    console.log("Node info retrieved:", nodeInfo)
-
-    const kernelAccountContract = new KernelAccountContract(authenticator, [
-      secretKey,
-      new Fr(nodeInfo.l1ChainId),
-      new Fr(nodeInfo.protocolVersion),
-    ])
-    console.log("KernelAccountContract created")
-
-    const accountManager = new AccountManager(pxe, secretKey, kernelAccountContract, salt)
-    console.log("AccountManager created")
-    return accountManager
-  } catch (error) {
-    console.error("Error in getKernelAccount:", error)
-    throw error
-  }
+  const nodeInfo = await pxe.getNodeInfo()
+  console.log("nodeInfo", nodeInfo)
+  const kernelAccountContract = new KernelAccountContract(authenticator, [
+    secretKey,
+    new Fr(nodeInfo.l1ChainId),
+    new Fr(nodeInfo.protocolVersion),
+  ])
+  console.log("kernelAccountContract", kernelAccountContract)
+  return new AccountManager(pxe, secretKey, kernelAccountContract, salt)
 }
 
 /**
@@ -86,67 +76,54 @@ export async function deployAndGetKernelAccountWallet(
   authWitnessProvider: KernelAuthenticatorInterface,
   salt?: Salt,
 ): Promise<KernelAccountWalletWithKey> {
-  console.log("Starting deployAndGetKernelAccountWallet...")
-  try {
-    const accountManager = await getKernelAccount(pxe, secretKey, authWitnessProvider, salt)
-    console.log("accountManager address:", accountManager.getAddress().toString())
+  const accountManager = await getKernelAccount(pxe, secretKey, authWitnessProvider, salt)
+  const instance = accountManager.getInstance()
 
-    const obsidionAddress = AztecAddress.fromString(
-      localStorage.getItem("obsidionAccountAddress") || "",
-    )
-    console.log("Retrieved obsidionAddress:", obsidionAddress?.toString())
+  console.log("accountManager: ", accountManager.getAddress().toString())
 
-    if (!obsidionAddress) {
-      throw new Error("Obsidion address not found in local storage")
-    }
-
-    const paymentMethod = new FeeJuicePaymentMethod(obsidionAddress)
-    console.log("Created FeeJuicePaymentMethod")
-
-    const currentBaseFees = await pxe.getCurrentBaseFees()
-    console.log("Current base fees:", currentBaseFees)
-
-    const gasSettings = GasSettings.default({
-      maxFeesPerGas: currentBaseFees,
-    })
-    console.log("Gas settings created:", gasSettings)
-
-    const options: DeployAccountOptions = {
-      fee: { gasSettings, paymentMethod },
-      skipPublicDeployment: false,
-    }
-    console.log("Deploying account with options:", options)
-
-    const deployedAccount = await accountManager.deploy(options).wait()
-    console.log(
-      "Account deployed successfully:",
-      deployedAccount.wallet.getCompleteAddress().address.toString(),
-    )
-
-    const nodeInfo = await pxe.getNodeInfo()
-    console.log("Retrieved node info for kernel account creation")
-
-    const kernelAccount = new KernelAccountWalletWithKey(
-      pxe,
-      new KernelAccount(
-        authWitnessProvider,
-        deployedAccount.wallet.getCompleteAddress(),
-        nodeInfo,
-        secretKey,
-        false,
-      ),
-      secretKey,
-      accountManager.salt,
-    )
-    console.log("KernelAccountWalletWithKey created")
-
-    await kernelAccount.initialize()
-    console.log("KernelAccount initialized successfully")
-    return kernelAccount
-  } catch (error) {
-    console.error("Error in deployAndGetKernelAccountWallet:", error)
-    throw error
+  const obsidionAddress = AztecAddress.fromString(
+    localStorage.getItem("obsidionAccountAddress") || "",
+  )
+  if (!obsidionAddress) {
+    throw new Error("Obsidion address not found in local storage")
   }
+
+  const paymentMethod = new FeeJuicePaymentMethod(obsidionAddress)
+
+  //need a way to sign this transaction.
+
+  const currentBaseFees = await pxe.getCurrentBaseFees()
+  const gasSettings = GasSettings.default({
+    maxFeesPerGas: currentBaseFees,
+  })
+
+  const options: DeployAccountOptions = {
+    skipClassRegistration: true,
+    skipPublicDeployment: true,
+    skipInitialization: false,
+    fee: { gasSettings, paymentMethod },
+  }
+
+  const deployedAccount = await accountManager.deploy(options).wait()
+  // const deployedAccount = await accountManager.deploy().wait()
+  //issue when we try to pay for the gas fees, its asking for us to sign but we cannot.
+  //maybe the account needs to have a private key that auto signs.
+
+  const kernelAccount = new KernelAccountWalletWithKey(
+    pxe,
+    new KernelAccount(
+      authWitnessProvider,
+      deployedAccount.wallet.getCompleteAddress(),
+      await pxe.getNodeInfo(),
+      secretKey,
+      false,
+    ),
+    secretKey,
+    accountManager.salt,
+  )
+
+  await kernelAccount.initialize()
+  return kernelAccount
 }
 
 export async function getKernelAccountWalletWithKey(
