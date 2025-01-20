@@ -3,7 +3,7 @@ import { useState } from "react"
 import { getEmailRegistry } from "src/utils/emailRegistry"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { poseidon2Hash } from "@aztec/foundation/crypto"
-import { usePXE } from "src/hooks"
+import { usePXEContext } from "src/contexts"
 import { AztecAddress } from "@aztec/circuits.js"
 
 interface CreateEntryModalProps {
@@ -19,7 +19,7 @@ export function CreateEntry(
     onSave: () => {},
   },
 ) {
-  const { pxe } = usePXE()
+  const { pxe } = usePXEContext()
   const [name, setName] = useState("")
   const [address, setAddress] = useState("")
   const [email, setEmail] = useState("")
@@ -47,7 +47,7 @@ export function CreateEntry(
         .simulate()
 
       if (associatedAddress) {
-        await pxe.registerContact(associatedAddress)
+        await pxe.registerSender(associatedAddress)
         setAddress(associatedAddress.toString())
 
         //register to the pxe

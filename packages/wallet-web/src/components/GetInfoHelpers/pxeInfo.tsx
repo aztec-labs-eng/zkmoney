@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { AztecAddress, NodeInfo } from "@aztec/aztec.js"
-import { useConfigContext } from "src/contexts"
+import { usePXEContext } from "src/contexts"
 import { KeyValueTable } from "./KeyValueTable"
 import { ArrayTable } from "./ArrayTable"
 import { BlockInfo } from "./BlockInfo"
@@ -22,7 +22,7 @@ interface PXEInfoProps {
 }
 
 export function PXEInfo({ activeSection }: PXEInfoProps) {
-  const { pxe } = useConfigContext()
+    const { pxe } = usePXEContext()
   const [pxeInfo, setPxeInfo] = useState<PXEInfo>({
     nodeInfo: null,
     addresses: [],
@@ -48,7 +48,7 @@ export function PXEInfo({ activeSection }: PXEInfoProps) {
     try {
       const [nodeInfo, addresses, contracts, accounts, blockNumber, block] = await Promise.all([
         pxe.getNodeInfo(),
-        pxe.getContacts(),
+        pxe.getSenders(),
         pxe.getContracts(),
         pxe.getRegisteredAccounts(),
         pxe.getBlockNumber(),

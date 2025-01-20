@@ -5,7 +5,7 @@ import { jwtDecode } from "jwt-decode"
 import { useAccountContext, useAssetContext } from "src/contexts"
 import { shortenAddressSm } from "src/utils"
 import { obsidionLogoDark3 } from "src/assets"
-import { usePXE } from "src/hooks/usePXE"
+import { usePXEContext } from "src/contexts"  
 import { getEmailRegistry, registerEmail } from "src/utils/emailRegistry"
 import { EmailRegistryContract } from "src/backend/contracts/EmailRegistry"
 
@@ -16,7 +16,7 @@ import { EmailRegistryContract } from "src/backend/contracts/EmailRegistry"
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   const { accountExists, createAccount, createSecretKey, kernelAccount } = useAccountContext()
   const { loadAssets } = useAssetContext()
-  const { pxe } = usePXE()
+  const { pxe } = usePXEContext()
   const [emailRegistry, setEmailRegistry] = useState<EmailRegistryContract | undefined>()
 
   const [step, setStep] = useState(1)

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react"
-import { AccountProvider, ConfigProvider, ThemeProvider, AssetProvider } from 'src/contexts';
+import { AccountProvider, UIConfigProvider,  AssetProvider } from 'src/contexts';
 
 import { NoteDiscovery } from "src/components/NoteDiscovery"
 import { AdvancedSettingsProvider } from "src/contexts/AdvancedSettingsContext";
@@ -16,15 +16,13 @@ const meta = {
         <div className="min-h-[540px] relative bg-white dark:bg-gray-800 shadow-xl p-8">
           <div className="flex flex-col items-center space-y-6">
             <AdvancedSettingsProvider>
-            <ConfigProvider>
+            <UIConfigProvider>
             <AccountProvider>
               <AssetProvider>
-                  <ThemeProvider>
                     <Story />
-                  </ThemeProvider>
               </AssetProvider>
               </AccountProvider>
-            </ConfigProvider>
+            </UIConfigProvider>
             </AdvancedSettingsProvider>
           </div>
         </div>

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react"
 import { AccountCreate } from "../components/modals/AccountCreate"
-import { AccountProvider, ConfigProvider, ThemeProvider, AssetProvider } from 'src/contexts';
+import { AccountProvider, UIConfigProvider, AssetProvider } from 'src/contexts';
 import { GoogleOAuthProvider } from "@react-oauth/google";
 
 // Mock the account context
@@ -45,18 +45,16 @@ const meta = {
     (Story) => (
       <div className="dark">
         <div className="w-[600px] h-[600px] relative bg-white dark:bg-gray-800 shadow-xl">
-          <ConfigProvider>
+          <UIConfigProvider>
             <AccountProvider>
               <AssetProvider>
-                <ThemeProvider>
                     <GoogleOAuthProvider clientId={CLIENT_ID}>
 
                      <Story />
                   </GoogleOAuthProvider>
-                </ThemeProvider>
               </AssetProvider>
             </AccountProvider>
-          </ConfigProvider>
+          </UIConfigProvider>
         </div>
       </div>
     ),

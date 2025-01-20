@@ -18,30 +18,39 @@ export const EXPLORER_URL = "https://aztecscan.xyz/tx/"
 // currently, it's just to derive unique acc addresses even with the same secret key in testing.
 export const ACCOUNT_ADDRESS_SALT = 422
 
+// export const getDefaultPXEURL = () => {
+//   if (import.meta.env.VITE_PXE_URL) {
+//     return import.meta.env.VITE_PXE_URL
+//   } else {
+//     if (import.meta.env.VITE_ENV === "development") {
+//       return "http://localhost:8080/"
+//     } else if (import.meta.env.VITE_ENV === "production") {
+//       return "https://pxe.obsidion.xyz"
+//     } else {
+//       throw new Error("Invalid PXE URL environment variable")
+//     }
+//   }
+// }
+
 export const getDefaultPXEURL = () => {
-  if (import.meta.env.VITE_PXE_URL) {
-    return import.meta.env.VITE_PXE_URL
-  } else {
-    if (import.meta.env.VITE_ENV === "development") {
-      return "http://localhost:8080/"
-    } else if (import.meta.env.VITE_ENV === "production") {
-      return "https://pxe.obsidion.xyz"
-    } else {
-      throw new Error("Invalid PXE URL environment variable")
-    }
-  }
+  return "http://localhost:8080/"
 }
 
+// export async function getRPID() {
+//   return "localhost"
+// }
+//     return import.meta.env.VITE_RP_ID
+//   } else {
+//     if (import.meta.env.VITE_ENV === "development") {
+//       return "localhost"
+//     } else if (import.meta.env.VITE_ENV === "production") {
+//       return "obsidion.vercel.app"
+//     } else {
+//       throw new Error("Invalid RP ID environment variable")
+//     }
+//   }
+// }
+
 export async function getRPID() {
-  if (import.meta.env.VITE_RP_ID) {
-    return import.meta.env.VITE_RP_ID
-  } else {
-    if (import.meta.env.VITE_ENV === "development") {
-      return "localhost"
-    } else if (import.meta.env.VITE_ENV === "production") {
-      return "obsidion.vercel.app"
-    } else {
-      throw new Error("Invalid RP ID environment variable")
-    }
-  }
+  return "localhost"
 }

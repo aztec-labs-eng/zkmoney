@@ -7,7 +7,7 @@ import { useAccountContext } from "src/contexts"
 import { jwtDecode } from "jwt-decode"
 import { getEmailRegistry, registerEmail } from "src/utils/emailRegistry"
 import { EmailRegistryContract } from "src/backend/contracts/EmailRegistry"
-import { usePXE } from "src/hooks/usePXE"
+import { usePXEContext } from "src/contexts"
 import { GasSettings } from "@aztec/circuits.js"
 import { NoFeePaymentMethod } from "@aztec/aztec.js"
 
@@ -21,7 +21,7 @@ export function AddEmail({ opened, onClose }: { opened: boolean; onClose: () => 
   const [emailAdded, setEmailAdded] = useState(false)
   const { accountExists, kernelAccount } = useAccountContext()
   const [emailRegistry, setEmailRegistry] = useState<EmailRegistryContract | undefined>()
-  const { pxe } = usePXE()
+  const { pxe } = usePXEContext()
 
   // Initialize email registry when modal opens
   useEffect(() => {

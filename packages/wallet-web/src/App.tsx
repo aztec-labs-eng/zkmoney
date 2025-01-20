@@ -2,21 +2,21 @@ import { BrowserRouter, Route, Routes } from "react-router-dom"
 import { Main } from "./pages/Main"
 import "./index.css"
 import { WalletPopup } from "./pages/WalletPopup"
-import { ConfigProvider, AccountProvider, AssetProvider, ThemeProvider } from "src/contexts"
+import { UIConfigProvider, AccountProvider, AssetProvider } from "src/contexts"
 import { AdvancedSettingsProvider } from "src/contexts/AdvancedSettingsContext"
 import { GoogleOAuthProvider } from "@react-oauth/google"
+import { PXEProvider } from './contexts/usePXEContext'
 
 const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID
 
 const App = () => {
   return (
-    <AdvancedSettingsProvider>
-      <ConfigProvider>
-        <ThemeProvider>
-          <BrowserRouter>
-          <GoogleOAuthProvider clientId={CLIENT_ID}>
-
-            <Routes>
+    <BrowserRouter>
+      <UIConfigProvider>
+        <AdvancedSettingsProvider>
+          <PXEProvider>
+            <GoogleOAuthProvider clientId={CLIENT_ID}>
+              <Routes>
                 <Route
                   path="/"
                 element={
@@ -39,11 +39,11 @@ const App = () => {
               />
               <Route path="*" element={<div>404 Not Found</div>} />
               </Routes>
-              </GoogleOAuthProvider>
-          </BrowserRouter>
-        </ThemeProvider>
-      </ConfigProvider>
-    </AdvancedSettingsProvider>
+            </GoogleOAuthProvider>
+          </PXEProvider>
+        </AdvancedSettingsProvider>
+      </UIConfigProvider>
+    </BrowserRouter>
   )
 }
 
