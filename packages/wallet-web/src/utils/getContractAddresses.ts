@@ -5,6 +5,8 @@ type DeployedContractAddresses = {
     DAI: string
     USDC: string
   }
+  fpcContract: string
+  emailRegistry: string
 }
 
 const SERVER_URL = "https://pxe.obsidion.xyz/contract-addresses"
@@ -40,6 +42,16 @@ export const getTokenAddress = async (_symbol: string) => {
 export const getWebauthnModuleAddress = async () => {
   const data = await getContractAddresses()
   return data.webauthnModule
+}
+
+export const getFpcContractAddress = async () => {
+  const data = await getContractAddresses()
+  return data.fpcContract
+}
+
+export const getEmailRegistryAddress = async () => {
+  const data = await getContractAddresses()
+  return data.emailRegistry
 }
 
 export const isProd = () => {

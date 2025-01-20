@@ -39,10 +39,10 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   ARTIFACTS_DIR="$REPO_ROOT/packages/aztec-contracts/src/artifacts"
 
 
-  # Compile the Noir contract (generates a 'target' folder with .abi)
+  # Compile the Noir contract
   aztec-nargo compile --silence-warnings
 
-  # 3) Remove codegenCache.json if it exists
+  # 3) Remove codegenCache.json if it exists, MIGHT BE BUGGIN
   if [ -f codegenCache.json ]; then
     rm codegenCache.json
   fi
@@ -51,7 +51,6 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   aztec codegen ./ -o $ARTIFACTS_DIR
 
   # 5) Copy the json artifacts files from `target/` to wallet-web.
-
   mkdir -p $WALLET_WEB_JSON_DIR
 
   if ls target/*.json 1> /dev/null 2>&1; then
@@ -61,9 +60,8 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
     echo "No .json files found in target/ for $CONTRACT_DIR"
   fi
 
-  # Return to the repo root (or wherever you started)
   cd - > /dev/null
-done
+done  
 
 # Copy all generated artifacts from src/artifacts to wallet-web/src/backend/contracts
 echo "============================================================"

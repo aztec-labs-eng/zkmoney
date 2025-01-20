@@ -1,8 +1,8 @@
 use dep::aztec::macros::aztec;
 mod authenticator_note;
 
-// VERSION=0.67.0 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.67.0 aztec codegen ./ -o ../../src/artifacts
+// VERSION=0.70.0 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.70.0 aztec codegen ./ -o ../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 global INIT_SECRET_SLOT: Field = 0x696E6974; // hex of "init" in UTF-8/ASCII

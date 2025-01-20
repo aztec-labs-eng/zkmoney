@@ -7,7 +7,7 @@
 import { AccountManager, type Salt } from "@aztec/aztec.js/account"
 import { type AccountWallet, getWallet } from "@aztec/aztec.js/wallet"
 import { type PXE } from "@aztec/circuit-types"
-import { Fr, AztecAddress } from "@aztec/circuits.js"
+import { Fr, AztecAddress, GasSettings } from "@aztec/circuits.js"
 
 import { KernelAccountContract } from "./KernelAccountContract.js"
 import { KernelAccountContractArtifact } from "../contracts/KernelAccount.js"
@@ -15,6 +15,7 @@ import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { WebauthnAuthenticator } from "./authenticators/WebAuthnAuthenticator.js"
+import { DeployAccountOptions, FeeJuicePaymentMethod } from "@aztec/aztec.js"
 export { KernelAccountContractArtifact }
 export * from "./KernelAccountWalletWithKey.js"
 export * from "./KernelAccount.js"
@@ -33,13 +34,25 @@ export async function getKernelAccount(
   authenticator: KernelAuthenticatorInterface,
   salt?: Salt,
 ): Promise<AccountManager> {
-  const nodeInfo = await pxe.getNodeInfo()
-  const kernelAccountContract = new KernelAccountContract(authenticator, [
-    secretKey,
-    new Fr(nodeInfo.l1ChainId),
-    new Fr(nodeInfo.protocolVersion),
-  ])
-  return new AccountManager(pxe, secretKey, kernelAccountContract, salt)
+  console.log("Starting getKernelAccount...")
+  try {
+    const nodeInfo = await pxe.getNodeInfo()
+    console.log("Node info retrieved:", nodeInfo)
+
+    const kernelAccountContract = new KernelAccountContract(authenticator, [
+      secretKey,
+      new Fr(nodeInfo.l1ChainId),
+      new Fr(nodeInfo.protocolVersion),
+    ])
+    console.log("KernelAccountContract created")
+
+    const accountManager = new AccountManager(pxe, secretKey, kernelAccountContract, salt)
+    console.log("AccountManager created")
+    return accountManager
+  } catch (error) {
+    console.error("Error in getKernelAccount:", error)
+    throw error
+  }
 }
 
 /**
@@ -73,28 +86,67 @@ export async function deployAndGetKernelAccountWallet(
   authWitnessProvider: KernelAuthenticatorInterface,
   salt?: Salt,
 ): Promise<KernelAccountWalletWithKey> {
-  const accountManager = await getKernelAccount(pxe, secretKey, authWitnessProvider, salt)
+  console.log("Starting deployAndGetKernelAccountWallet...")
+  try {
+    const accountManager = await getKernelAccount(pxe, secretKey, authWitnessProvider, salt)
+    console.log("accountManager address:", accountManager.getAddress().toString())
 
-  console.log("accountManager: ", accountManager.getAddress().toString())
+    const obsidionAddress = AztecAddress.fromString(
+      localStorage.getItem("obsidionAccountAddress") || "",
+    )
+    console.log("Retrieved obsidionAddress:", obsidionAddress?.toString())
 
-  const deployedAccount = await accountManager.deploy().wait()
-  console.log("deployedAccount: ", deployedAccount.wallet.getCompleteAddress().address.toString())
+    if (!obsidionAddress) {
+      throw new Error("Obsidion address not found in local storage")
+    }
 
-  const kernelAccount = new KernelAccountWalletWithKey(
-    pxe,
-    new KernelAccount(
-      authWitnessProvider,
-      deployedAccount.wallet.getCompleteAddress(),
-      await pxe.getNodeInfo(),
+    const paymentMethod = new FeeJuicePaymentMethod(obsidionAddress)
+    console.log("Created FeeJuicePaymentMethod")
+
+    const currentBaseFees = await pxe.getCurrentBaseFees()
+    console.log("Current base fees:", currentBaseFees)
+
+    const gasSettings = GasSettings.default({
+      maxFeesPerGas: currentBaseFees,
+    })
+    console.log("Gas settings created:", gasSettings)
+
+    const options: DeployAccountOptions = {
+      fee: { gasSettings, paymentMethod },
+      skipPublicDeployment: false,
+    }
+    console.log("Deploying account with options:", options)
+
+    const deployedAccount = await accountManager.deploy(options).wait()
+    console.log(
+      "Account deployed successfully:",
+      deployedAccount.wallet.getCompleteAddress().address.toString(),
+    )
+
+    const nodeInfo = await pxe.getNodeInfo()
+    console.log("Retrieved node info for kernel account creation")
+
+    const kernelAccount = new KernelAccountWalletWithKey(
+      pxe,
+      new KernelAccount(
+        authWitnessProvider,
+        deployedAccount.wallet.getCompleteAddress(),
+        nodeInfo,
+        secretKey,
+        false,
+      ),
       secretKey,
-      false,
-    ),
-    secretKey,
-    accountManager.salt,
-  )
+      accountManager.salt,
+    )
+    console.log("KernelAccountWalletWithKey created")
 
-  await kernelAccount.initialize()
-  return kernelAccount
+    await kernelAccount.initialize()
+    console.log("KernelAccount initialized successfully")
+    return kernelAccount
+  } catch (error) {
+    console.error("Error in deployAndGetKernelAccountWallet:", error)
+    throw error
+  }
 }
 
 export async function getKernelAccountWalletWithKey(
