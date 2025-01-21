@@ -3,24 +3,22 @@
 ## Packages
 
 - aztec-contracts: noir contracts for Obsidion Accounts.
-- example-app: an example app frontend that interacts with wallet-sdk using wallet-sdk.
-- wallet-sdk: A typescript library for apps interacting with Obsidion Wallet.
 - wallet-web: Obsidion Wallet web app.
 
 ## Develop
 
-sandbox version: 0.67.0
+sandbox version: 0.70.0
 
 1. clone repo.
 
 2. run sandbox:
 
 ```shell
-aztec-up 0.67.0
+aztec-up 0.70.0
 ```
 
 ```shell
-VERSION=0.67.0 aztec start --sandbox
+VERSION=0.70.0 aztec start --sandbox
 ```
 
 ### Build packages
@@ -40,13 +38,6 @@ avoid invoking webAuthn popup at every update in codebase.
 
 ```shell
 cd packages/wallet-web
-pnpm dev
-```
-
-#### run example app
-
-```shell
-cd packages/example-app
 pnpm dev
 ```
 
