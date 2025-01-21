@@ -34,7 +34,7 @@ import {
   type Wallet,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import KernelAccountContractArtifactJson from '../../contracts/account/target/kernel_account-KernelAccount.json' assert { type: 'json' };
+import KernelAccountContractArtifactJson from '../../../../../../../dev/obsidion/obsidion-wallet/packages/aztec-contracts/contracts/account/target/kernel_account-KernelAccount.json' assert { type: 'json' };
 export const KernelAccountContractArtifact = loadContractArtifact(KernelAccountContractArtifactJson as NoirCompiledContract);
 
 
@@ -123,13 +123,13 @@ nonces: {
   public static get notes(): ContractNotes<'AddressNote' | 'ValueNote' | 'AuthenticatorNote'> {
     return {
       AddressNote: {
-          id: new NoteSelector(2232136525),
+          id: new NoteSelector(0),
         },
 ValueNote: {
-          id: new NoteSelector(1038582377),
+          id: new NoteSelector(1),
         },
 AuthenticatorNote: {
-          id: new NoteSelector(877655895),
+          id: new NoteSelector(2),
         }
     } as ContractNotes<'AddressNote' | 'ValueNote' | 'AuthenticatorNote'>;
   }

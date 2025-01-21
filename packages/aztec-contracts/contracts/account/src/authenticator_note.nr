@@ -46,7 +46,7 @@ impl AuthenticatorNote {
             // debug_log("self.address != AztecAddress::zero()");
             let call = comptime { FunctionSelector::from_signature("validate(Field)") };
 
-            ret = context.call_private_function(self.address, call, [outer_hash]).unpack_into();
+            ret = context.call_private_function(self.address, call, [outer_hash]).get_preimage();
         }
 
         // debug_log_format("ret: {}", [ret.to_field()]);

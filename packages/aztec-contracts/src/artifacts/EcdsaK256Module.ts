@@ -34,7 +34,7 @@ import {
   type Wallet,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import EcdsaK256ModuleContractArtifactJson from '../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json' assert { type: 'json' };
+import EcdsaK256ModuleContractArtifactJson from '../../../../../../../dev/obsidion/obsidion-wallet/packages/aztec-contracts/contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json' assert { type: 'json' };
 export const EcdsaK256ModuleContractArtifact = loadContractArtifact(EcdsaK256ModuleContractArtifactJson as NoirCompiledContract);
 
 
@@ -120,7 +120,7 @@ export class EcdsaK256ModuleContract extends ContractBase {
   public static get notes(): ContractNotes<'EcdsaPublicKeyNote'> {
     return {
       EcdsaPublicKeyNote: {
-          id: new NoteSelector(79774112),
+          id: new NoteSelector(0),
         }
     } as ContractNotes<'EcdsaPublicKeyNote'>;
   }
