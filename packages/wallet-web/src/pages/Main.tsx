@@ -74,6 +74,6 @@ export function Main() {
           )}
         </div>
       </div>
-    </InitializeApp>
+     </InitializeApp>
   )
 }

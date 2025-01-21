@@ -18,7 +18,7 @@ import {
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 import { AccountManager, AccountWalletWithSecretKey } from "@aztec/aztec.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
+import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 import {
   FeeJuicePortalTestingHarnessFactory,
   GasBridgingTestHarness,
@@ -56,12 +56,18 @@ export const compBigIntArrayAndBuffer = (bgArray: bigint[], buffer: Buffer) => {
   return result
 }
 
-export const setupSandbox = async () => {
-  const { PXE_URL = "http://localhost:8080" } = process.env
-  const pxe = createPXEClient(PXE_URL)
-  const aztecNode = await createAztecNodeClient(PXE_URL)
+//make the PXE URL dynamic for multiple PXEs running on the same machine
+//can make the node instance later
+export const setupSandbox = async (pxeUrl: string): Promise<PXE> => {
+  const pxe = createPXEClient(pxeUrl)
+  // const aztecNode = await createAztecNodeClient(PXE_URL)
   await waitForPXE(pxe)
-  return { pxe, aztecNode }
+  return pxe
+}
+
+export const createAztecNode = async (pxeUrl: string): Promise<AztecNode> => {
+  const aztecNode = await createAztecNodeClient(pxeUrl)
+  return aztecNode
 }
 
 export const createAccount = async (pxe: PXE) => {
@@ -75,6 +81,7 @@ export const createAccount = async (pxe: PXE) => {
 
   // Register the account and get the wallet
   const wallet = await account.register() // Returns AccountWalletWithSecretKey
+
   console.log("registered account")
   return { wallet, secretKey }
 }
@@ -83,6 +90,7 @@ export const createSchnorrAccount = async (pxe: PXE) => {
   const secretKey = Fr.random()
   const signingPrivateKey = GrumpkinScalar.random()
   const wallet = await getSchnorrAccount(pxe, secretKey, signingPrivateKey).waitSetup()
+
   return { wallet, secretKey }
 }
 
@@ -108,6 +116,7 @@ export async function deployToken(
     symbol,
     decimals,
   )
+  const artifact = TokenContractArtifact
   const tokenInstance = deployment.getInstance()
   await pxe.registerAccount(secretKey, computePartialAddress(tokenInstance))
   const contract = await deployment.send().deployed()
@@ -119,7 +128,7 @@ export async function deployToken(
 
   logger.info("L2 contract deployed")
 
-  return contract
+  return { contract, instance: tokenInstance, artifact }
 }
 
 export async function mintTokensToPrivate(

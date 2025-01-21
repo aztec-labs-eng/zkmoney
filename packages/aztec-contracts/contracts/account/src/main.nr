@@ -47,7 +47,7 @@ contract KernelAccount {
     #[initializer]
     fn constructor(init_secret_hash: Field) {
         debug_log_format("init_secret_hash: {}", [init_secret_hash]);
-        let this = context.this_address();
+        let this = context.this_address();§
 
         let mut init_secret_hash_note = ValueNote::new(init_secret_hash, this);
         storage.nonces.at(INIT_SECRET_SLOT).initialize(&mut init_secret_hash_note).emit(

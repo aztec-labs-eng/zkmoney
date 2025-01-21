@@ -20,7 +20,7 @@ export function InitializeApp({ children }: { children: React.ReactNode }) {
           const storedObsidianAddress = localStorage.getItem("obsidianAddress")
 
           if (!storedFeeJuiceAddress || !storedObsidianAddress) {
-            await deployAndFundFeeJuice(pxe)
+            await deployAndFundFeeJuice()
           }
           setIsInitialized(true)
         }

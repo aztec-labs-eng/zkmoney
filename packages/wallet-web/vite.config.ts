@@ -33,7 +33,13 @@ export default defineConfig({
   },
   base: "/",
   optimizeDeps: {
-    exclude: ["@noir-lang/acvm_js", "@noir-lang/noirc_abi", "@aztec/bb-prover"],
+    exclude: [
+      "@noir-lang/acvm_js",
+      "@noir-lang/noirc_abi",
+      "@aztec/bb-prover",
+      "chunk-J6BP4T6G",
+      "chunk-BBYGWKBD",
+    ],
   },
   server: {
     watch: {

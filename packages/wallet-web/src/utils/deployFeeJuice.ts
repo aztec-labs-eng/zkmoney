@@ -1,5 +1,11 @@
 //When testing locally, this will auto deploy.
 //when testing on testnet/ our hosted pxe, this will be already deployed.
+//make one of these for deploying the registry account
+//make one for the fee paying contract.
+//that should be the task of the week.
+
+//these contracts should be deployed in another pxe instance, this
+//will replicate the real world.
 
 import {
   AccountWalletWithSecretKey,
@@ -44,11 +50,20 @@ function getL1WalletClient(rpcUrl: string, index = 0) {
 
 //create a schnorr account that will represent the obsidion account
 //this needs to be stored in localstorage
-const createObsidionAccount = async (pxe: PXE) => {
+export const createObsidionAccount = async (pxe: PXE) => {
   const secretKey = Fr.random()
-  const signingPrivateKey = GrumpkinScalar.random()
-  const wallet = await getSchnorrAccount(pxe, secretKey, signingPrivateKey).waitSetup()
+  const encryptionPrivateKey = deriveMasterIncomingViewingSecretKey(secretKey)
+  const accountContract = new SingleKeyAccountContract(encryptionPrivateKey)
 
+  // Create a new AccountManager instance
+  const account = new AccountManager(pxe, secretKey, accountContract)
+
+  //deploy the account
+  const wallet = await account.register() // Returns AccountWalletWithSecretKey
+
+  //deploy
+  const deployedAccount = await account.deploy().wait()
+  console.log("deployedAccount", deployedAccount)
   // Store both the address and the secret key
   localStorage.setItem("obsidionAccountAddress", wallet.getAddress().toString())
 
@@ -59,15 +74,17 @@ const createObsidionAccount = async (pxe: PXE) => {
   return wallet
 }
 
-export async function deployAndFundFeeJuice(pxe: PXE) {
-  await waitForPXE(pxe)
+export async function deployAndFundFeeJuice() {
+  const PXE_URL2 = "http://localhost:8081"
+  const pxe2 = createPXEClient(PXE_URL2)
+  await waitForPXE(pxe2)
 
   //create a schnorr account that will represent the obsidion account
   //this needs to be stored in localstorage
-  const obsidionAccount = await createObsidionAccount(pxe)
+  const obsidionAccount = await createObsidionAccount(pxe2)
 
   // Get contract addresses
-  const { protocolContractAddresses, l1ContractAddresses } = await pxe.getNodeInfo()
+  const { protocolContractAddresses, l1ContractAddresses } = await pxe2.getNodeInfo()
   const feeJuiceAddress = protocolContractAddresses.feeJuice
   const feeJuicePortalAddress = l1ContractAddresses.feeJuicePortalAddress
   const feeTokenL1 = l1ContractAddresses.feeJuiceAddress
@@ -94,7 +111,7 @@ export async function deployAndFundFeeJuice(pxe: PXE) {
     await portalManager.bridgeTokensPublic(obsidionAccount.getAddress(), MONEYMONEY, true)
 
   logger.info("Waiting for L1->L2 message inclusion...")
-  await waitForMessageInclusion(pxe, feeJuiceAddress, messageHash, claimSecret)
+  await waitForMessageInclusion(pxe2, feeJuiceAddress, messageHash, claimSecret)
 
   // Claim the tokens on L2
   const obsidionFeeJuiceContract = await FeeJuiceContract.at(feeJuiceAddress, obsidionAccount)
