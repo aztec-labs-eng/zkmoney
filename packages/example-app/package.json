@@ -8,7 +8,7 @@
     "lint:eslint": "eslint . --cache --ext js,ts",
     "lint:fix": "yarn lint:eslint --fix && yarn lint:misc --write",
     "dev": "vite",
-    "build": "tsc && vite build"
+    "build": "vite build"
   },
   "dependencies": {
     "@aztec/accounts": "0.67.0",
@@ -19,9 +19,8 @@
     "@mantine/core": "^7.3.2",
     "@mantine/hooks": "^7.3.2",
     "@mantine/notifications": "^7.3.2",
-    "@obsidion/wallet-sdk": "https://github.com/olehmisar/aztec-wallet-sdk.git#module",
     "@tabler/icons-react": "^2.47.0",
-    "ethers": "^6.12.2",
+    "wallet-sdk": "github:olehmisar/aztec-wallet-sdk#wc-popup",
     "firebase": "^10.14.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",

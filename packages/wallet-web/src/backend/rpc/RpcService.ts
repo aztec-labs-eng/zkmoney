@@ -1,8 +1,16 @@
 import { EventEmitter } from "events" // Import EventEmitter
 import { requestAccounts, sendTransaction, simulateTransaction } from "./methods"
-import { ExtraParams, RequestAccountsParams, RpcRequestMap } from "./types"
+import { ExtraParams, RequestAccountsParams, RpcEventsMap, RpcRequestMap } from "./types"
 
-const LOCAL_STORAGE_KEY = "obsidion_rpc_queue"
+type MethodKey = keyof typeof RpcService.prototype.methodsMap
+
+export type AddRequestParams = {
+  requestId?: string
+  requesterId: string
+  req: RpcRequest
+  source?: MessageEventSource
+}
+
 export class RpcService extends EventEmitter {
   // Extend EventEmitter
   queue: RpcQueueRequest[] = []
@@ -10,56 +18,9 @@ export class RpcService extends EventEmitter {
   constructor() {
     super() // Call the parent class constructor
 
-    // Load queue from localStorage
-    this.loadQueueFromLocalStorage()
-
     console.log("Initializing RpcService...")
     window.addEventListener("message", this.onMessage)
     console.log("event listener onMessage set up")
-  }
-  /**
-   * Loads the queue from localStorage.
-   * Since MessageEventSource cannot be serialized, it needs to be handled appropriately.
-   */
-  private loadQueueFromLocalStorage() {
-    try {
-      const storedQueue = localStorage.getItem(LOCAL_STORAGE_KEY)
-      if (storedQueue) {
-        const parsedQueue: Partial<RpcQueueRequest>[] = JSON.parse(storedQueue)
-        this.queue = parsedQueue.map((item) => ({
-          requestId: item.requestId!,
-          id: item.id!,
-          requesterId: item.requesterId!,
-          rpcRequest: item.rpcRequest!,
-          // Since `source` cannot be restored, it is set to null or handled as needed
-          source: null as unknown as MessageEventSource,
-          promise: promiseWithResolvers<RpcResponse>(),
-        }))
-        console.log("Queue loaded from localStorage.")
-        this.emit("queueUpdated", this.queue)
-      }
-    } catch (error) {
-      console.error("Failed to load queue from localStorage:", error)
-    }
-  }
-
-  /*
-   * Saves the current queue to localStorage.
-   * Only serializable parts of RpcQueueRequest are stored.
-   */
-  private saveQueueToLocalStorage() {
-    try {
-      const serializableQueue = this.queue.map(({ requestId, id, requesterId, rpcRequest }) => ({
-        requestId,
-        id,
-        requesterId,
-        rpcRequest,
-      }))
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(serializableQueue))
-      console.log("Queue saved to localStorage.")
-    } catch (error) {
-      console.error("Failed to save queue to localStorage:", error)
-    }
   }
 
   async executeMethod(
@@ -67,22 +28,35 @@ export class RpcService extends EventEmitter {
     requestParam: unknown,
     extraParams: ExtraParams,
   ): Promise<any> {
-    switch (method) {
-      case "aztec_requestAccounts":
-        return await requestAccounts(extraParams as RequestAccountsParams)
-      case "aztec_sendTransaction":
-        return await sendTransaction(
-          requestParam as Parameters<RpcRequestMap["aztec_sendTransaction"]>,
-          extraParams,
-        )
-      case "aztec_call":
-        return await simulateTransaction(
-          requestParam as Parameters<RpcRequestMap["aztec_call"]>,
-          extraParams,
-        )
-      default:
-        throw new Error(`Unsupported method: ${method}`)
+    const methodFunction = this.methodsMap[method as MethodKey]
+    if (methodFunction) {
+      return await methodFunction(requestParam, extraParams)
+    } else {
+      throw new Error(`Unsupported method: ${method}`)
     }
+  }
+
+  methodsMap = {
+    aztec_requestAccounts: (requestParam: unknown, extraParams: ExtraParams) =>
+      requestAccounts(
+        requestParam as Parameters<RpcRequestMap["aztec_requestAccounts"]>,
+        extraParams,
+      ),
+    aztec_sendTransaction: (requestParam: unknown, extraParams: ExtraParams) =>
+      sendTransaction(
+        requestParam as Parameters<RpcRequestMap["aztec_sendTransaction"]>,
+        extraParams,
+      ),
+    aztec_call: (requestParam: unknown, extraParams: ExtraParams) =>
+      simulateTransaction(requestParam as Parameters<RpcRequestMap["aztec_call"]>, extraParams),
+  }
+
+  get supportedMethods() {
+    return Object.keys(this.methodsMap)
+  }
+
+  get supportedEvents() {
+    return Object.keys(this.eventsMap)
   }
 
   //private onMessage = async (event: MessageEvent<MessageEventData>) => {
@@ -115,23 +89,26 @@ export class RpcService extends EventEmitter {
       return
     }
 
-    const rpcRequest = event.data?.data
-    if (!rpcRequest || rpcRequest?.jsonrpc !== "2.0") {
-      console.warn("invalid rpcRequest", rpcRequest)
-      return
+    if (this.isPopupRequest(event.data.requestId, event.source)) {
+      console.log("isPopupRequest...")
+      await this.addRequest({
+        requestId: event.data.requestId,
+        requesterId: event.origin,
+        req: event.data?.data,
+        source: event.source,
+      })
     }
-
-    // event.data.data.id = event.data.requestId;
-
-    await this.addRequest(event.data.requestId, event.origin, event.data?.data, event.source)
   }
 
-  async addRequest(
-    requestId: string,
-    requesterId: string,
-    req: RpcRequest,
-    source: MessageEventSource,
+  public isPopupRequest(
+    requestId: string | undefined | null,
+    source: MessageEventSource | undefined | null,
   ) {
+    console.log("isPopupRequest...", requestId, source)
+    return requestId && source
+  }
+
+  async addRequest({ requestId, requesterId, req, source }: AddRequestParams) {
     console.log("addRequest...")
 
     const item: RpcQueueRequest = {
@@ -142,7 +119,6 @@ export class RpcService extends EventEmitter {
       rpcRequest: req,
       promise: promiseWithResolvers(),
     }
-
     console.log("item: ", item)
 
     // deduplicate
@@ -158,8 +134,6 @@ export class RpcService extends EventEmitter {
     console.log("queue.length:", this.queue.length)
     this.emit("queueUpdated", this.queue) // Emit event after adding to queue
 
-    this.saveQueueToLocalStorage()
-
     return item.promise.promise
   }
 
@@ -170,8 +144,6 @@ export class RpcService extends EventEmitter {
   public removeFromQueue(id: string) {
     this.queue = this.queue.filter((x) => x.id !== id)
     this.emit("queueUpdated", this.queue) // Emit event after removing from queue
-
-    this.saveQueueToLocalStorage()
   }
 
   // public async postMessage(
@@ -201,16 +173,46 @@ export class RpcService extends EventEmitter {
     window.removeEventListener("message", this.onMessage)
     this.removeAllListeners() // Remove all event listeners
   }
+
+  eventSubscribers = new Set<OnEventCallback>()
+
+  onEvent(cb: OnEventCallback) {
+    this.eventSubscribers.add(cb)
+    return () => {
+      this.eventSubscribers.delete(cb)
+    }
+  }
+
+  eventsMap = {
+    accountsChanged: (address: string) => {
+      return {
+        name: "accountsChanged",
+        data: [address],
+      }
+    },
+  } satisfies {
+    [K in keyof RpcEventsMap]: (...args: RpcEventsMap[K]) => {
+      name: K
+      data: RpcEventsMap[K]
+    }
+  }
 }
 
 export interface RpcQueueRequest {
-  readonly requestId: string
+  readonly requestId?: string
   readonly id: string
   readonly requesterId: string
   readonly rpcRequest: RpcRequest
-  readonly source: MessageEventSource // test
+  readonly source?: MessageEventSource // test
   readonly promise: ReturnType<typeof promiseWithResolvers<RpcResponse>>
 }
+
+// export interface RpcQueueRequest {
+//   readonly id: string
+//   readonly requesterId: string
+//   readonly rpcRequest: RpcRequest
+//   readonly promise: ReturnType<typeof promiseWithResolvers<RpcResponse>>
+// }
 
 export function promiseWithResolvers<T>(): {
   promise: Promise<T>
@@ -225,6 +227,11 @@ export function promiseWithResolvers<T>(): {
   })
   return ret
 }
+
+type OnEventCallback = <K extends keyof RpcEventsMap = keyof RpcEventsMap>(event: {
+  name: K
+  data: RpcEventsMap[K]
+}) => void
 
 type RpcRequest = Readonly<{
   id: unknown

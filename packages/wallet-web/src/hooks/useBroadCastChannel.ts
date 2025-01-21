@@ -1,16 +1,17 @@
 import { useEffect, useRef } from "react"
 import { getWalletURL } from "src/utils/constants"
 
-export const POPUP_CHANNEL_NAME = "popup_channel"
+export const POPUP_CHANNEL_NAME = "obsidion_wallet_channel"
 
 export const POPUP_MESSAGE_TYPES = {
   FETCH_KEY_REQ_POPUP: "FETCH_KEY_REQ_POPUP",
   FETCH_KEY_RES_POPUP: "FETCH_KEY_RES_POPUP",
+  WC_LOAD_REQ: "WC_LOAD_REQ",
 }
 
 export type PopupMessageFrom = "popup" | "original"
 
-export type PopupMessageType = "FETCH_KEY_REQ_POPUP" | "FETCH_KEY_RES_POPUP"
+export type PopupMessageType = "FETCH_KEY_REQ_POPUP" | "FETCH_KEY_RES_POPUP" | "WC_LOAD_REQ"
 
 export interface PopupMessage {
   from: PopupMessageFrom
@@ -41,8 +42,6 @@ export function useBroadCastChannel() {
         console.error("channelRef not found")
         return
       }
-      // Add a unique id to the message
-      // message.id = crypto.randomUUID()
 
       // Send the message through BroadcastChannel
       channelRef.current.postMessage(message)
@@ -68,13 +67,14 @@ export function useBroadCastChannel() {
 
   const isValidMessageData = (data: PopupMessage) => {
     console.log("isValidMessageData: ", data)
-    return data && typeof data === "object" && isValidType(data.type) && data.payload !== null
+    return data && typeof data === "object" && isValidType(data.type)
   }
 
   const isValidType = (type: PopupMessageType) => {
     return (
       type === POPUP_MESSAGE_TYPES.FETCH_KEY_REQ_POPUP ||
-      type === POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP
+      type === POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP ||
+      type === POPUP_MESSAGE_TYPES.WC_LOAD_REQ
     )
   }
 

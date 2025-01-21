@@ -1,22 +1,27 @@
 import { useEffect, useState } from "react"
 import { Button, Loader, Stack, Text, TextInput } from "@mantine/core"
-import { AztecAddress, createPXEClient } from "@aztec/aztec.js"
+import { AztecAddress, createPXEClient, PXE } from "@aztec/aztec.js"
 import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { Contract } from "@obsidion/wallet-sdk/eip1193"
-import { useAccount } from "./react"
-import { PopupWalletSdk } from "@obsidion/wallet-sdk"
+import { useAccount } from "wallet-sdk/react"
+import { Contract } from "wallet-sdk/eip1193"
+import { ReownPopupWalletSdk } from "wallet-sdk"
 import { fallbackOpenPopup } from "./fallback"
-const PXE_URL = "http://localhost:8080"
 
+const PXE_URL = "http://localhost:8080"
 const pxe = createPXEClient(PXE_URL)
-const sdk = new PopupWalletSdk(pxe, {
-  fallbackOpenPopup: fallbackOpenPopup,
+const params = {
   walletUrl: "http://localhost:5173",
-})
+  fallbackOpenPopup: fallbackOpenPopup,
+}
+const wcOptions = {
+  projectId: "067a11239d95dd939ee98ea22bde21da",
+}
+const sdk = new ReownPopupWalletSdk(pxe, wcOptions, params)
 
 export function Example() {
   const account = useAccount(sdk)
+  console.log("account: ", account?.address.toString())
 
   const [tokenContract, setTokenContract] = useState<Contract<TokenContract> | null>(null)
   const [tokenAddress, setTokenAddress] = useState<string | null>(() => {
@@ -36,31 +41,31 @@ export function Example() {
     localStorage.setItem("tokenAddress", tokenAddress || "")
   }, [tokenAddress])
 
-  // const handleFetchBalances = async () => {
-  //   console.log("fetching balances...")
-  //   console.log("account: ", account)
-  //   console.log("tokenContract: ", tokenContract)
-  //   if (!account) return
-  //   if (!tokenContract) return
+  const handleFetchBalances = async () => {
+    console.log("fetching balances...")
+    console.log("account: ", account)
+    console.log("tokenContract: ", tokenContract)
+    if (!account) return
+    if (!tokenContract) return
 
-  //   const privateBalance = await tokenContract.methods
-  //     .balance_of_private(account.getAddress())
-  //     .simulate()
-  //   console.log("privateBalance: ", privateBalance)
+    const privateBalance = await tokenContract.methods
+      .balance_of_private(account.getAddress())
+      .simulate()
+    console.log("privateBalance: ", privateBalance)
 
-  //   const deployer = (await getDeployedTestAccountsWallets(pxe))[0]
-  //   const token = await TokenContract.at(tokenContract.address, deployer)
-  //   const publicBalance = await token.methods.balance_of_public(account.getAddress()).simulate()
+    const deployer = (await getDeployedTestAccountsWallets(pxe))[0]
+    const token = await TokenContract.at(tokenContract.address, deployer)
+    const publicBalance = await token.methods.balance_of_public(account.getAddress()).simulate()
 
-  //   setPublicBalance(((publicBalance as unknown as bigint) / BigInt(1e18)).toString())
-  //   setPrivateBalance(((privateBalance as unknown as bigint) / BigInt(1e18)).toString())
-  // }
+    setPublicBalance(((publicBalance as unknown as bigint) / BigInt(1e18)).toString())
+    setPrivateBalance(((privateBalance as unknown as bigint) / BigInt(1e18)).toString())
+  }
 
-  // useEffect(() => {
-  //   if (account && tokenContract) {
-  //     handleFetchBalances()
-  //   }
-  // }, [account, tokenContract])
+  useEffect(() => {
+    if (account && tokenContract) {
+      handleFetchBalances()
+    }
+  }, [account, tokenContract])
 
   useEffect(() => {
     if (tokenAddress && account) {
@@ -116,7 +121,7 @@ export function Example() {
     }
 
     setLoading(false)
-    // handleFetchBalances()
+    handleFetchBalances()
   }
 
   const handleMintToken = async () => {
@@ -156,8 +161,13 @@ export function Example() {
     setTokenContract(token)
     setTokenAddress(tokenContract.address.toString())
     setLoading(false)
-    // handleFetchBalances()
+    handleFetchBalances()
   }
+
+  // 1. call connect
+  // 2. get uri
+  // 3. open popup
+  // 4. postMessage(requestAccounts(uri))
 
   return (
     <Stack align="center" justify="space-between" gap="md" mt={100}>
@@ -167,14 +177,15 @@ export function Example() {
 
       {account ? (
         <>
+          <Button onClick={() => sdk?.disconnect()}>Disconnect</Button>
           <Text size="sm">Connected Account: {account.getAddress().toString()}</Text>
           {tokenContract && tokenAddress ? (
             <>
               <Text size="sm">Token: {tokenAddress}</Text>
-              {/* <div style={{ display: "flex", gap: 10 }}>
+              <div style={{ display: "flex", gap: 10 }}>
                 <Text>Private Balance: {privateBalance ? `${privateBalance} TEST` : "0 TEST"}</Text>
                 <Text>Public Balance: {publicBalance ? `${publicBalance} TEST` : "0 TEST"}</Text>
-              </div> */}
+              </div>
 
               <TextInput
                 style={{ width: "50%" }}
@@ -197,9 +208,9 @@ export function Example() {
                   Send Token (Public)
                 </Button>
               </div>
-              {/* <Button mt={10} onClick={() => handleFetchBalances()}>
+              <Button mt={10} onClick={() => handleFetchBalances()}>
                 Fetch Balances
-              </Button> */}
+              </Button>
               {error && <Text color="red">{error}</Text>}
             </>
           ) : (
@@ -224,7 +235,9 @@ export function Example() {
           )}
         </>
       ) : (
-        <Button onClick={() => sdk?.connect()}>Connect</Button>
+        <>
+          <Button onClick={() => sdk?.connect()}>Connect</Button>
+        </>
       )}
       {loading && <Loader mt={10} size="sm" />}
     </Stack>

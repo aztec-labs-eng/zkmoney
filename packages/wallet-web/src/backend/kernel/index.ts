@@ -39,6 +39,7 @@ export async function getKernelAccount(
     new Fr(nodeInfo.l1ChainId),
     new Fr(nodeInfo.protocolVersion),
   ])
+
   return new AccountManager(pxe, secretKey, kernelAccountContract, salt)
 }
 
@@ -74,8 +75,6 @@ export async function deployAndGetKernelAccountWallet(
   salt?: Salt,
 ): Promise<KernelAccountWalletWithKey> {
   const accountManager = await getKernelAccount(pxe, secretKey, authWitnessProvider, salt)
-
-  console.log("accountManager: ", accountManager.getAddress().toString())
 
   const deployedAccount = await accountManager.deploy().wait()
   console.log("deployedAccount: ", deployedAccount.wallet.getCompleteAddress().address.toString())

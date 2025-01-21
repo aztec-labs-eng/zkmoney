@@ -1,6 +1,7 @@
 import type { AbiType } from "@aztec/foundation/abi"
 import { KernelAccountWalletWithKey } from "../kernel"
 import { AccountStorage } from "../services"
+import { WCService } from "../services/WCService"
 
 export type SerializedFunctionCall = {
   selector: string
@@ -17,7 +18,7 @@ export type RpcRequestMap = {
    * Requests the user to connect 1 or more accounts to the app.
    * @returns the list of `CompleteAddress`es of the connected accounts. The first one must be the currently selected account.
    */
-  aztec_requestAccounts: () => string[]
+  aztec_requestAccounts: (request: { uri: string }) => string[]
 
   /**
    * @returns the list of `CompleteAddress`es of the previously connected accounts. The first one must be the currently selected account.
@@ -90,6 +91,8 @@ export interface TypedEip1193Provider {
 export type ExtraParams = RequestAccountsParams | SendTransactionParams | SimulateTxParams
 
 export type RequestAccountsParams = {
+  reownUri: string
+  wcService: WCService
   accountStorage: AccountStorage
 }
 
