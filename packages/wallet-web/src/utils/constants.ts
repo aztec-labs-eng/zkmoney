@@ -12,21 +12,50 @@ export const USDC_ADDRESS = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
 
 // https://etherscan.io/address/0x748de14197922c4ae258c7939c7739f3ff1db573
 export const impersonatedL1Addr = "0x748dE14197922c4Ae258c7939C7739f3ff1db573"
-
-// export const PXE_URL =
-//   import.meta.env.VITE_ENV === "development"
-//     ? "http://localhost:8080/"
-//     : "https://cdc2-185-115-4-23.ngrok-free.app"
-
-// export const PXE_URL =
-//   import.meta.env.VITE_ENV === "development"
-//     ? "http://localhost:8080/"
-//     : "http://pxe.obsidion.xyz:8080"
-
-export const PXE_URL = "http://pxe.obsidion.xyz:8080"
-// export const pxe = createPXEClient(PXE_URL)
 export const EXPLORER_URL = "https://aztecscan.xyz/tx/"
 
 // TODO: should be a constant and more secure salt
 // currently, it's just to derive unique acc addresses even with the same secret key in testing.
 export const ACCOUNT_ADDRESS_SALT = 422
+
+export const getDefaultPXEURL = () => {
+  if (import.meta.env.VITE_PXE_URL) {
+    return import.meta.env.VITE_PXE_URL
+  } else {
+    if (import.meta.env.VITE_ENV === "development") {
+      return "http://localhost:8080/"
+    } else if (import.meta.env.VITE_ENV === "production") {
+      return "https://pxe.obsidion.xyz"
+    } else {
+      throw new Error("Invalid PXE URL environment variable")
+    }
+  }
+}
+
+export async function getRPID() {
+  if (import.meta.env.VITE_RP_ID) {
+    return import.meta.env.VITE_RP_ID
+  } else {
+    if (import.meta.env.VITE_ENV === "development") {
+      return "localhost"
+    } else if (import.meta.env.VITE_ENV === "production") {
+      return "obsidion.vercel.app"
+    } else {
+      throw new Error("Invalid RP ID environment variable")
+    }
+  }
+}
+
+export function getWalletURL() {
+  if (import.meta.env.VITE_WALLET_URL) {
+    return import.meta.env.VITE_WALLET_URL
+  } else {
+    if (import.meta.env.VITE_ENV === "development") {
+      return "http://localhost:5173"
+    } else if (import.meta.env.VITE_ENV === "production") {
+      return "https://obsidion.vercel.app"
+    } else {
+      throw new Error("Invalid Wallet URL environment variable")
+    }
+  }
+}

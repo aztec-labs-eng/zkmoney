@@ -1,6 +1,7 @@
-import { Fr, GasSettings } from "@aztec/circuits.js"
-import { RpcRequestMap, serde, SendTransactionParams, ExtraParams } from "src/backend"
+import { AztecAddress, GasSettings } from "@aztec/circuits.js"
+import { RpcRequestMap, SendTransactionParams, ExtraParams, decodeFunctionCall } from "src/backend"
 import { NoFeePaymentMethod, SentTx } from "@aztec/aztec.js"
+import { IntentAction } from "node_modules/@aztec/aztec.js/dest/utils/authwit"
 
 export async function sendTransaction(
   [requestParam]: Parameters<RpcRequestMap["aztec_sendTransaction"]>,
@@ -10,14 +11,13 @@ export async function sendTransaction(
 
   const { account } = extraParams as SendTransactionParams
 
-  // TODO: show user what auth wits he signs
-  const authWitRequests = await Promise.all(
-    requestParam.authWitnesses.map((hash) => Fr.fromString(hash)),
+  const authWitRequests: IntentAction[] = await Promise.all(
+    requestParam.authWitnesses.map(async (authWitness) => ({
+      caller: AztecAddress.fromString(authWitness.caller),
+      action: await decodeFunctionCall(account, authWitness.action),
+    })),
   )
-
-  const calls = await Promise.all(
-    requestParam.calls.map((x: any) => serde.FunctionCall.deserialize(x)),
-  )
+  const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(account, x)))
 
   // approve auth witnesses
   for (const authWitRequest of authWitRequests) {

@@ -9,7 +9,7 @@ import {
   getKernelAccountWalletWithKey,
   computeAztecAddress,
 } from "src/backend"
-import { useConfigContext } from "src/contexts"
+import { usePXEContext } from "src/contexts"
 import { useWebAuthn } from "./index"
 import { ACCOUNT_ADDRESS_SALT } from "src/utils/constants"
 import {
@@ -32,7 +32,7 @@ export const useAccount = () => {
   const [transactionService, setTransactionService] = useState<TransactionService | null>(null)
 
   // hooks
-  const { pxe } = useConfigContext()
+  const { pxe } = usePXEContext()
   const {
     showWebAuthnModal,
     webAuthnService,

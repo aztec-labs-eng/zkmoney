@@ -3,8 +3,6 @@
 ## Packages
 
 - aztec-contracts: noir contracts for Obsidion Accounts.
-- example-app: an example app frontend that interacts with wallet-sdk using wallet-sdk.
-- wallet-sdk: A typescript library for apps interacting with Obsidion Wallet.
 - wallet-web: Obsidion Wallet web app.
 
 ## Develop
@@ -40,13 +38,6 @@ avoid invoking webAuthn popup at every update in codebase.
 
 ```shell
 cd packages/wallet-web
-pnpm dev
-```
-
-#### run example app
-
-```shell
-cd packages/example-app
 pnpm dev
 ```
 

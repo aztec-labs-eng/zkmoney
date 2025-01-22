@@ -9,14 +9,10 @@ import {
   Shield,
   Pencil,
 } from "lucide-react"
-import { AccountSwitch } from "./modals/AccountSwitch"
-import { AccountCreate } from "./modals/AccountCreate"
-import { AccountRename } from "./modals/AccountRename"
+import { AccountSwitch, AccountCreate, AccountRename } from "./modals"
 import { CompleteAddress } from "@aztec/aztec.js"
-import { useAccountContext, useAssetContext, useConfigContext } from "src/contexts"
+import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import numeral from "numeral"
-import { useIsMobile } from "src/hooks/useIsMobile"
-import { UnlockWithPasskey } from "./modals/UnlockWithPasskey"
 
 type TotalBalanceValues = {
   totalCryptoUSD: number
@@ -38,12 +34,11 @@ export function Account() {
 
   console.log("totalBalanceValue in Account.tsx: ", totalBalanceValue)
 
-  const { updateSelectedAction } = useConfigContext()
+  const { isMobile, updateSelectedAction } = useUIConfigContext()
 
   const [account, setAccount] = useState<Account | null>(null)
   const [accountSwitchModalOpen, setAccountSwitchModalOpen] = useState<boolean>(false)
   const [accountCreateModalOpen, setAccountCreateModalOpen] = useState<boolean>(false)
-  const { isMobile } = useIsMobile()
 
   const [privateBalancePercentage, setPrivateBalancePercentage] = useState<string>("0")
   const [publicBalancePercentage, setPublicBalancePercentage] = useState<string>("0")

@@ -40,4 +40,20 @@ export default defineConfig({
       ignored: ["**/node_modules/**", "**/.git/**"],
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // split chunks to improve performance at run-time
+        manualChunks: (id) => {
+          if (id.includes("kernel_account-KernelAccount.json")) {
+            return "kernel-account-artifact" // Creates a separate chunk
+          }
+
+          if (id.includes("webauthn_authenticator-WebauthnModule.json")) {
+            return "webauthn-module-artifact" // Creates a separate chunk
+          }
+        },
+      },
+    },
+  },
 })

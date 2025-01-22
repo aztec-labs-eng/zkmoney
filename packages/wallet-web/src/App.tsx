@@ -2,15 +2,14 @@ import { BrowserRouter, Route, Routes } from "react-router-dom"
 import { Main } from "./pages/Main"
 import "./index.css"
 import { WalletPopup } from "./pages/WalletPopup"
-import { ConfigProvider, AccountProvider, AssetProvider, ThemeProvider } from "src/contexts"
-import { AdvancedSettingsProvider } from "src/contexts/AdvancedSettingsContext"
+import { AccountProvider, AssetProvider, PXEProvider, UIConfigProvider } from "src/contexts"
 
 const App = () => {
   return (
-    <AdvancedSettingsProvider>
-      <ConfigProvider>
-        <ThemeProvider>
-          <BrowserRouter>
+    <>
+      <UIConfigProvider>
+        <PXEProvider>
+          <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <Routes>
               <Route
                 path="/"
@@ -35,9 +34,9 @@ const App = () => {
               <Route path="*" element={<div>404 Not Found</div>} />
             </Routes>
           </BrowserRouter>
-        </ThemeProvider>
-      </ConfigProvider>
-    </AdvancedSettingsProvider>
+        </PXEProvider>
+      </UIConfigProvider>
+    </>
   )
 }
 

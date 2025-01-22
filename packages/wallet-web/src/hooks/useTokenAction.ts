@@ -2,10 +2,6 @@ import { AccountWallet, AztecAddress, FieldsOf, TxReceipt } from "@aztec/aztec.j
 import { useState } from "react"
 import { TokenService } from "src/backend"
 
-// TODO:
-// import acc token service
-// and use calls from token service
-
 export const useTokenAction = (tokenService: TokenService | undefined) => {
   const [sendTxHash, setSendTxHash] = useState<string | undefined>()
   const [isLoading, setIsLoading] = useState(false)
@@ -55,7 +51,7 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
         pub,
       )
 
-      console.log("sendToken sentTx: ", sentTx)
+      console.log("sentTx: ", sentTx)
 
       setSendTxHash(sentTx.txHash.toString())
       return sentTx
@@ -89,7 +85,7 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
         AztecAddress.fromString(to),
         amount,
       )
-      console.log("shield sentTx: ", sentTx)
+      console.log("sentTx: ", sentTx)
 
       setSendTxHash(sentTx.txHash.toString())
       return sentTx
