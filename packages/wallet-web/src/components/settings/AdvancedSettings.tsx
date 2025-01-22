@@ -7,7 +7,7 @@ export function AdvancedSettings() {
 
   return (
     <div className="space-y-8 max-w-full mb-6">
-      {/* Incoming Notes Section */}
+      {/* Incoming Notes Section
       <div className="border-b border-gray-200 dark:border-gray-700 pb-6 mb-6">
         <div className="px-4 flex flex-col md:flex-row md:items-center md:justify-between mb-4">
           <div>
@@ -31,7 +31,7 @@ export function AdvancedSettings() {
             </button>
           </div>
         </div>
-      </div>
+      </div> */}
 
       {/* Get Info Section */}
       <div className="px-4 flex justify-between items-start mb-2">

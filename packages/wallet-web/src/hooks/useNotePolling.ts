@@ -1,10 +1,11 @@
 import { useEffect, useRef } from "react"
 import { AztecAddress } from "@aztec/circuits.js"
-import { IncomingNotesFilter } from "@aztec/circuit-types"
 import { NoteStore, Account } from "src/types"
+import { PXE } from "@aztec/aztec.js"
+import { IncomingNotesFilter } from "@aztec/circuit-types"
 
 export function useNotePolling(
-  pxe: any,
+  pxe: PXE,
   account: Account | null,
   onNewNote: (note: NoteStore) => void,
   enabled: boolean,
