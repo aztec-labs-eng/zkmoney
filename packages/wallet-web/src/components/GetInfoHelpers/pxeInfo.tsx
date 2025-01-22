@@ -7,9 +7,10 @@ import { KeyValueTable } from "./KeyValueTable"
 import { ArrayTable } from "./ArrayTable"
 import { BlockInfo } from "./BlockInfo"
 
+
+//TODO: add addresses back in
 interface PXEInfo {
   nodeInfo: NodeInfo | null
-  addresses: AztecAddress[]
   contracts: any[]
   accounts: any[]
   blockNumber: number
@@ -25,7 +26,6 @@ export function PXEInfo({ activeSection }: PXEInfoProps) {
   const { pxe } = usePXEContext()
   const [pxeInfo, setPxeInfo] = useState<PXEInfo>({
     nodeInfo: null,
-    addresses: [],
     contracts: [],
     accounts: [],
     blockNumber: 0,
@@ -46,9 +46,8 @@ export function PXEInfo({ activeSection }: PXEInfoProps) {
     }
 
     try {
-      const [nodeInfo, addresses, contracts, accounts, blockNumber, block] = await Promise.all([
+      const [nodeInfo, contracts, accounts, blockNumber, block] = await Promise.all([
         pxe.getNodeInfo(),
-        pxe.getContacts(),
         pxe.getContracts(),
         pxe.getRegisteredAccounts(),
         pxe.getBlockNumber(),
@@ -57,7 +56,6 @@ export function PXEInfo({ activeSection }: PXEInfoProps) {
 
       setPxeInfo({
         nodeInfo,
-        addresses,
         contracts,
         accounts,
         blockNumber,
