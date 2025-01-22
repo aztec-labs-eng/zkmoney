@@ -39,7 +39,6 @@ export const EmailRegistryContractArtifact = loadContractArtifact(
 )
 
 /**
-/**
  * Type-safe interface for contract EmailRegistry;
  */
 export class EmailRegistryContract extends ContractBase {

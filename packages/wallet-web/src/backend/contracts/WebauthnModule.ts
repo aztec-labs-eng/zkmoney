@@ -39,7 +39,6 @@ export const WebauthnModuleContractArtifact = loadContractArtifact(
 )
 
 /**
-/**
  * Type-safe interface for contract WebauthnModule;
  */
 export class WebauthnModuleContract extends ContractBase {

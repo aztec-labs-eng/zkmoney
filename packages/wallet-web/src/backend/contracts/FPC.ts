@@ -39,7 +39,6 @@ export const FPCContractArtifact = loadContractArtifact(
 )
 
 /**
-/**
  * Type-safe interface for contract FPC;
  */
 export class FPCContract extends ContractBase {
