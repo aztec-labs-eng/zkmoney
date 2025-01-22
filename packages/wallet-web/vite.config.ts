@@ -5,7 +5,7 @@ import resolve from "vite-plugin-resolve"
 import wasm from "vite-plugin-wasm"
 import { visualizer } from "rollup-plugin-visualizer"
 
-const aztecVersion = "0.67.0"
+const aztecVersion = "0.70.0"
 
 export default defineConfig({
   plugins: [
