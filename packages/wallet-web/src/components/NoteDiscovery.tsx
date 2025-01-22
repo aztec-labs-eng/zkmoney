@@ -1,11 +1,11 @@
 "use client"
 
 import React, { useEffect, useState, useCallback } from "react"
-import { useAssetContext, useAccountContext, useConfigContext } from "src/contexts"
+import { useAssetContext, useAccountContext, usePXEContext } from "src/contexts"
 import { useAdvancedSettingsContext } from "src/contexts/AdvancedSettingsContext"
 import { AccountSwitch } from "./modals/AccountSwitch"
 import { AztecAddress, CompleteAddress } from "@aztec/circuits.js"
-import { IncomingNotesFilter } from "@aztec/circuit-types"
+import { NotesFilter } from "@aztec/circuit-types"
 import { UniqueNote } from "@aztec/aztec.js"
 import { useNotePolling } from "../hooks/useNotePolling"
 import { NoteCard } from "./NoteDiscovery/NoteCard"
@@ -14,7 +14,7 @@ import { NoteStore, Account, PlainNote } from "../types"
 export function NoteDiscovery() {
   const { assets, loadAssets, accountTokenService } = useAssetContext()
   const { accountStorage, kernelAccount, switchAccount } = useAccountContext()
-  const { pxe } = useConfigContext()
+  const { pxe } = usePXEContext()
   const { showNotes } = useAdvancedSettingsContext()
 
   const [notes, setNotes] = useState<NoteStore[]>([])
@@ -78,10 +78,10 @@ export function NoteDiscovery() {
 
     setIsLoading(true)
     try {
-      const filter: IncomingNotesFilter = {
+      const filter: NotesFilter = {
         owner: AztecAddress.fromString(account.address),
       }
-      const newNotes = await pxe.getIncomingNotes(filter)
+      const newNotes = await pxe.getNotes(filter)
 
       if (!newNotes) {
         setNotes([])
