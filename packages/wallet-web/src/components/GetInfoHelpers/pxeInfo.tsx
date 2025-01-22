@@ -48,7 +48,7 @@ export function PXEInfo({ activeSection }: PXEInfoProps) {
     try {
       const [nodeInfo, addresses, contracts, accounts, blockNumber, block] = await Promise.all([
         pxe.getNodeInfo(),
-        pxe.getSenders(),
+        pxe.getContacts(),
         pxe.getContracts(),
         pxe.getRegisteredAccounts(),
         pxe.getBlockNumber(),
