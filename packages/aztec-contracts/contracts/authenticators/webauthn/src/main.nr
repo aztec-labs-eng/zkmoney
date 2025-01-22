@@ -110,7 +110,7 @@ contract WebauthnModule {
         );
 
         // Load auth witness
-        let witness: [Field; MAX_WITNESS_LEN] = get_auth_witness(outer_hash);
+        let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
         // debug_log_format("witness {}", witness);
         debug_log_format("module address {}", [witness[1]]);
 

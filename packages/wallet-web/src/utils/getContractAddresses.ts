@@ -11,12 +11,12 @@ const SERVER_URL = "https://pxe.obsidion.xyz/contract-addresses"
 
 const getContractAddresses = async () => {
   return {
+    webauthnModule: "0x2934fb6a89e1cd2c02ab4e4adcdbed8648ba1c30916d1fc7b3beaa59788dc98a",
     tokens: {
-      ETH: "0x18530d5706403dba77b17f97890207f32e30839476a5044341426e9b3c1d6c04",
-      DAI: "0x18974369d0d6d86aca80915b275b4b158f1627753fae0dd713df6a87270c30ee",
-      USDC: "0x201a15e933c58a3640b18623c9e5b996142c7dcea23fca9a9db38dafadd94925",
+      ETH: "0x26692aac4af5e011aa9722eeb39042da107cb81ac310bcf3c6da91e360b23810",
+      DAI: "0x2c7f4feee8468854473606649472d42bb796b8a0799b173143ff239a1037d6f6",
+      USDC: "0x2b0f813066a0576d901d10a257e54a805a954efc17f77c747cda0c3485f63c3f",
     },
-    webauthnModule: "0x2805625e038b56bbf734a2bbd4bdd2f45e573416e7c8203a0dc423504f5a666e",
   }
 }
 

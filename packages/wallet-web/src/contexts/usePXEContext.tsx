@@ -25,6 +25,7 @@ export const PXEProvider = ({ children }: { children: ReactNode }) => {
     ;(async () => {
       const pxeInfo = await pxe.getPXEInfo()
       console.log("pxe.getPXEInfo(): ", pxeInfo)
+      console.log("pxeURL: ", pxeURL)
     })()
   }, [pxe])
 
