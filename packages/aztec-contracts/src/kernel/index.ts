@@ -6,6 +6,9 @@ import {
   PXE,
   FunctionCall,
   AccountManager,
+  SendMethodOptions,
+  PublicFeePaymentMethod,
+  AztecAddress,
 } from "@aztec/aztec.js"
 import { type Salt } from "@aztec/aztec.js/account"
 import { DeployAccountMethod } from "node_modules/@aztec/aztec.js/dest/account_manager/deploy_account_method.js"
@@ -36,6 +39,7 @@ export async function createKernelAccountWallet(
   pxe: PXE,
   secretKey: Fr,
   authWitnessProvider: KernelAuthenticatorInterface,
+  fpcAddress: AztecAddress,
   salt?: Salt,
 ): Promise<KernelAccountWalletWithKey> {
   const kernelAccountContractClass = new KernelAccountContractClass(authWitnessProvider)
@@ -64,12 +68,18 @@ export async function createKernelAccountWallet(
   // register account & contract on PXE
   await accountManager.register()
 
+  //payment options
+  const paymentMethod = new PublicFeePaymentMethod(fpcAddress, kernelAccount)
+  const options: SendMethodOptions = {
+    fee: { paymentMethod },
+  }
+
   // batched calls = [register, deploy, install_authenticator]
   const deployBatchTx = await new BatchCall(kernelAccount, [
     ...deployAccountCalls,
     installAuthenticatorCall,
   ])
-    .send()
+    .send(options)
     .wait()
   console.log("deployBatchTx: ", deployBatchTx.txHash.toString())
 
@@ -110,7 +120,7 @@ export async function getKernelAccountWallet(
  * @param authWitnessProvider - The auth witness provider instance
  * @returns The install authenticator call
  */
-const getInstallAuthenticatorCall = async (
+export const getInstallAuthenticatorCall = async (
   wallet: AccountWallet,
   authWitnessProvider: KernelAuthenticatorInterface,
 ): Promise<FunctionCall> => {
@@ -128,7 +138,7 @@ const getInstallAuthenticatorCall = async (
  * @param accountManager - The account manager instance
  * @returns The deploy account calls
  */
-const getDeployAccountCalls = async (
+export const getDeployAccountCalls = async (
   authWitnessProvider: KernelAuthenticatorInterface,
   accountManager: AccountManager,
 ): Promise<FunctionCall[]> => {

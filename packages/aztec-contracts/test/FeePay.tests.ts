@@ -27,10 +27,7 @@ import { SANDBOX_URL, TIMEOUT } from "./constants.js"
 import { EcdsaKAuthenticator } from "../src/kernel/authenticators/EcdsaKAuthenticator.js"
 import { KernelAccountWalletWithKey } from "../src/kernel/KernelAccountWalletWithKey.js"
 import { EcdsaK256ModuleContract } from "../src/artifacts/EcdsaK256Module.js"
-import {
-  deployAndGetKernelAccountWallet,
-  getKernelAccountWalletWithKey,
-} from "../src/kernel/index.js"
+import { createKernelAccountWallet, getKernelAccountWallet } from "../src/kernel/index.js"
 import { KernelAccountContract } from "../src/artifacts/KernelAccount.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { FPCContract, FPCContractArtifact } from "@aztec/noir-contracts.js/FPC"

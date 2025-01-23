@@ -36,6 +36,7 @@ import {
   type WalletClient,
   getContract,
 } from "viem"
+import { FPC_no_tokenContract } from "src/artifacts/FPC_no_token.js"
 
 const MNEMONIC = "test test test test test test test test test test test junk"
 
@@ -338,5 +339,10 @@ export class FeesTest {
       this.logger.error("Error bridging fee juice:", error)
       throw error
     }
+  }
+
+  async getFeeJuiceBalance(address: AztecAddress) {
+    const balance = await this.feeJuiceContract.methods.balance_of_public(address).simulate()
+    return balance
   }
 }
