@@ -1,9 +1,9 @@
-import { type PXE } from "@aztec/circuit-types";
-import { type Fr } from "@aztec/circuits.js";
-import { KernelAccountInterface } from "./KernelAccount.js";
-import { AccountWallet } from "@aztec/aztec.js";
-import { Salt } from "@aztec/aztec.js/account";
-import { KernelAccountContract } from "../artifacts/KernelAccount.js";
+import { AccountWallet, TxReceipt, type PXE, type Fr } from "@aztec/aztec.js"
+import { Salt } from "@aztec/aztec.js/account"
+import { AuthType } from "./utils/constants.js"
+import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { sendEmptyTx } from "./utils/helper.js"
+import { KernelAccountInterface } from "./KernelAccount.js"
 
 /**
  * Extends {@link AccountWallet} with the encryption private key. Not required for
@@ -11,58 +11,60 @@ import { KernelAccountContract } from "../artifacts/KernelAccount.js";
  * an account to another pxe.
  */
 export class KernelAccountWalletWithKey extends AccountWallet {
-	constructor(
-		pxe: PXE,
-		account: KernelAccountInterface,
-		private secretKey: Fr,
-		/** Deployment salt for this account contract. */
-		public readonly salt?: Salt
-	) {
-		super(pxe, account);
-	}
+  constructor(
+    pxe: PXE,
+    account: KernelAccountInterface,
+    private secretKey: Fr,
+    /** Deployment salt for this account contract. */
+    public readonly salt?: Salt,
+  ) {
+    super(pxe, account)
+  }
 
-	/** Returns the encryption private key associated with this account. */
-	public getSecretKey() {
-		return this.secretKey;
-	}
+  /** Returns the encryption private key associated with this account. */
+  public getSecretKey() {
+    return this.secretKey
+  }
 
-	public getSigningType() {
-		return (this.account as KernelAccountInterface).getSigningType();
-	}
+  public getSigningType() {
+    return (this.account as KernelAccountInterface).getSigningType()
+  }
 
-	public getAuthenticator() {
-		return (this.account as KernelAccountInterface).getAuthenticator();
-	}
+  public getAuthenticator(): KernelAuthenticatorInterface {
+    return (this.account as KernelAccountInterface).getAuthWitnessProvider().getAuthenticator()
+  }
 
-	public async initialize() {
-		try {
-			const kernelAccountContract = await KernelAccountContract.at(
-				this.getAddress(),
-				this
-			);
+  public getAuthWitnessProvider() {
+    return (this.account as KernelAccountInterface).getAuthWitnessProvider()
+  }
 
-			const authenticator = (
-				this.account as KernelAccountInterface
-			).getAuthenticator();
+  public async rotateSigningKey(newSigningPrivateKey: any): Promise<TxReceipt | undefined> {
+    try {
+      const authWitnessProvider = this.getAuthWitnessProvider()
+      authWitnessProvider.setAuthType(AuthType.ROTATE)
+      authWitnessProvider.getAuthenticator().prepareRotate(newSigningPrivateKey)
 
-			await kernelAccountContract
-				.withWallet(this)
-				.methods.install_authenticator(
-					authenticator.getAddress(),
-					authenticator.getInitParams()
-				)
-				.send()
-				.wait();
-		} catch (error) {
-			console.error("Error initializing kernel account: ", error);
-		}
+      const txReceipt = await sendEmptyTx(this)
+      authWitnessProvider.setAuthType(AuthType.NULL)
+      return txReceipt
+    } catch (error) {
+      console.error("Error rotating key in kernel account: ", error)
+      return undefined
+    }
+  }
 
-		(this.account as KernelAccountInterface).setInitialized();
-	}
+  public async uninstallAuthenticator(): Promise<TxReceipt | undefined> {
+    try {
+      const authWitnessProvider = this.getAuthWitnessProvider()
+      authWitnessProvider.setAuthType(AuthType.UNINSTALL)
+      authWitnessProvider.getAuthenticator().prepareUninstall()
 
-	// TODO: implement
-	// public async getNonce(): Promise<Fr>
-	// install authenticator
-	// uninstall authenticator
-	// switch authenticator
+      const txReceipt = await sendEmptyTx(this)
+      authWitnessProvider.setAuthType(AuthType.NULL)
+      return txReceipt
+    } catch (error) {
+      console.error("Error uninstalling authenticator in kernel account: ", error)
+      return undefined
+    }
+  }
 }

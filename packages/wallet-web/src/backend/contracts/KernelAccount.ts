@@ -63,7 +63,7 @@ export class KernelAccountContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, init_secret_hash: FieldLike) {
+  public static deploy(wallet: Wallet) {
     return new DeployMethod<KernelAccountContract>(
       PublicKeys.default(),
       wallet,
@@ -76,11 +76,7 @@ export class KernelAccountContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeys(
-    publicKeys: PublicKeys,
-    wallet: Wallet,
-    init_secret_hash: FieldLike,
-  ) {
+  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet) {
     return new DeployMethod<KernelAccountContract>(
       publicKeys,
       wallet,
@@ -125,18 +121,15 @@ export class KernelAccountContract extends ContractBase {
     } as ContractStorageLayout<"authenticators" | "nonces">
   }
 
-  public static get notes(): ContractNotes<"AddressNote" | "ValueNote" | "AuthenticatorNote"> {
+  public static get notes(): ContractNotes<"AuthenticatorNote" | "ValueNote"> {
     return {
-      AddressNote: {
-        id: new NoteSelector(0),
-      },
-      ValueNote: {
+      AuthenticatorNote: {
         id: new NoteSelector(1),
       },
-      AuthenticatorNote: {
-        id: new NoteSelector(2),
+      ValueNote: {
+        id: new NoteSelector(0),
       },
-    } as ContractNotes<"AddressNote" | "ValueNote" | "AuthenticatorNote">
+    } as ContractNotes<"AuthenticatorNote" | "ValueNote">
   }
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
@@ -150,10 +143,6 @@ export class KernelAccountContract extends ContractBase {
       compute_nullifier: boolean,
       serialized_note: FieldLike[],
     ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** constructor(init_secret_hash: field) */
-    constructor: ((init_secret_hash: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** entrypoint(app_payload: struct, fee_payload: struct, cancellable: boolean) */
@@ -201,14 +190,18 @@ export class KernelAccountContract extends ContractBase {
     /** is_initialized() */
     is_initialized: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
-    /** sync_notes() */
-    sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
-
-    /** uninstall_authenticator(authenticator_address: struct) */
-    uninstall_authenticator: ((
-      authenticator_address: AztecAddressLike,
+    /** process_log(log_plaintext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
+    process_log: ((
+      log_plaintext: { storage: FieldLike[]; len: bigint | number },
+      tx_hash: FieldLike,
+      unique_note_hashes_in_tx: { storage: FieldLike[]; len: bigint | number },
+      first_nullifier_in_tx: FieldLike,
+      recipient: AztecAddressLike,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
+
+    /** sync_notes() */
+    sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
     /** verify_private_authwit(inner_hash: field) */
     verify_private_authwit: ((inner_hash: FieldLike) => ContractFunctionInteraction) &

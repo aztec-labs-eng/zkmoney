@@ -39,7 +39,6 @@ export const EmailRegistryContractArtifact = loadContractArtifact(
 )
 
 /**
-/**
  * Type-safe interface for contract EmailRegistry;
  */
 export class EmailRegistryContract extends ContractBase {
@@ -153,6 +152,16 @@ export class EmailRegistryContract extends ContractBase {
 
     /** get_associated_address(email_hash: field) */
     get_associated_address: ((email_hash: FieldLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** process_log(log_plaintext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
+    process_log: ((
+      log_plaintext: { storage: FieldLike[]; len: bigint | number },
+      tx_hash: FieldLike,
+      unique_note_hashes_in_tx: { storage: FieldLike[]; len: bigint | number },
+      first_nullifier_in_tx: FieldLike,
+      recipient: AztecAddressLike,
+    ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** public_dispatch(selector: field) */

@@ -53,3 +53,17 @@ export const getDefaultPXEURL = () => {
 export async function getRPID() {
   return "localhost"
 }
+
+export function getWalletURL() {
+  if (import.meta.env.VITE_WALLET_URL) {
+    return import.meta.env.VITE_WALLET_URL
+  } else {
+    if (import.meta.env.VITE_ENV === "development") {
+      return "http://localhost:5173"
+    } else if (import.meta.env.VITE_ENV === "production") {
+      return "https://obsidion.vercel.app"
+    } else {
+      throw new Error("Invalid Wallet URL environment variable")
+    }
+  }
+}

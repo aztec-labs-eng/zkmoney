@@ -6,9 +6,16 @@ import { ConnectWallet, ConfirmTx, Login } from "src/components"
 
 type ActiveComponent = "ConnectWallet" | "ConfirmTx" | "Login" | null
 
+const LOCAL_STORAGE_KEY = "obsidion_popup_component"
+
 export function WalletPopup() {
   const [rpcService, setRpcService] = useState<RpcService | null>(null)
-  const [activeComponent, setActiveComponent] = useState<ActiveComponent>(null)
+  const [activeComponent, setActiveComponent] = useState<ActiveComponent>(() => {
+    // Load from local storage on initial mount
+    const stored = localStorage.getItem(LOCAL_STORAGE_KEY)
+    console.log("stored activeComponent: ", stored)
+    return stored ? (JSON.parse(stored) as ActiveComponent) : null
+  })
   const [currentRequest, setCurrentRequest] = useState<RpcQueueRequest | null>(null)
   const { accountStorage, kernelAccount, handleSendSecretKey, handleFetchSecretKey } =
     popupAccountManager()
@@ -19,14 +26,14 @@ export function WalletPopup() {
   console.log("activeComponent: ", activeComponent)
 
   useEffect(() => {
-    const rpcServiceInstance = new RpcService(accountStorage)
+    const rpcServiceInstance = new RpcService()
     setRpcService(rpcServiceInstance)
 
     return () => {
       rpcServiceInstance.destroy()
       setRpcService(null)
     }
-  }, [accountStorage])
+  }, [])
 
   useEffect(() => {
     if (!rpcService) return
@@ -41,24 +48,24 @@ export function WalletPopup() {
         // check if acc exists
         const accLen = accountStorage.getAccounts().length
         if (accLen == 0) {
-          setActiveComponent("Login")
+          saveActiveComponent("Login")
           return
         }
 
         switch (latestRequest.rpcRequest.method) {
           case "aztec_requestAccounts":
-            setActiveComponent("ConnectWallet")
+            saveActiveComponent("ConnectWallet")
             break
           case "aztec_sendTransaction":
             await handleFetchSecretKey()
-            setActiveComponent("ConfirmTx")
+            saveActiveComponent("ConfirmTx")
             break
           default:
-            setActiveComponent(null)
+            saveActiveComponent(null)
             break
         }
       } else {
-        setActiveComponent(null)
+        saveActiveComponent(null)
         setCurrentRequest(null)
       }
     }
@@ -75,10 +82,14 @@ export function WalletPopup() {
     }
   }, [rpcService])
 
+  const saveActiveComponent = (component: ActiveComponent) => {
+    setActiveComponent(component)
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(component))
+  }
   const handleLogin = async (secretKey: string) => {
     console.log("handleLogin...")
     await handleSendSecretKey(secretKey)
-    setActiveComponent("ConnectWallet")
+    saveActiveComponent("ConnectWallet")
   }
 
   // 1 have generic param for extraParams handleConfirm, e.g. ReuqestAccountParam, SendTxParam, etc...
@@ -136,6 +147,7 @@ export function WalletPopup() {
       currentRequest.promise.reject(error)
     } finally {
       rpcService.removeFromQueue(currentRequest.id)
+      localStorage.removeItem(LOCAL_STORAGE_KEY)
     }
   }
 

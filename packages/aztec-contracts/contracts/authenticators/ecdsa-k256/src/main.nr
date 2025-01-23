@@ -25,7 +25,7 @@ contract EcdsaK256Module {
     use dep::std;
 
     use crate::MAX_WITNESS_LEN;
-    use dep::parser::{concat_u8_32, extract_pubkeys_32, u8_32_to_field_array, u8_64_to_field_array};
+    use dep::parser::{concat_u8_32, extract_pubkeys_32, u8_32_to_field_array, u8_64_to_field_array, parse_witness_to_key};
 
     #[storage]
     struct Storage<Context> {
@@ -51,50 +51,64 @@ contract EcdsaK256Module {
     }
 
     #[private]
-    fn uninstall() {
+    fn uninstall(outer_hash: Field) {
         debug_log("[EcdsaK256Module] uninstall...");
-        let sender = context.msg_sender();
-
-        // make sure this reverts when not initialized
-        let public_key: EcdsaPublicKeyNote = storage.public_keys.at(sender).get_note().note;
-
-        let mut empty_publickey_note =
-            EcdsaPublicKeyNote::new([0; 32], [0; 32], AztecAddress::zero());
-        storage.public_keys.at(sender).replace(&mut empty_publickey_note).emit(
-            encode_and_encrypt_note(&mut context, sender, sender),
-        );
-    }
-
-    #[private]
-    fn set_new_public_key(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) {
-        debug_log("[EcdsaK256Module] set_new_public_key...");
+        // Load public key from storage
         let sender = context.msg_sender();
         debug_log_format("sender: {}", [sender.to_field()]);
 
-        debug_log_format("pub_key_x: {}", u8_32_to_field_array(pub_key_x));
-        debug_log_format("pub_key_y: {}", u8_32_to_field_array(pub_key_y));
+        let mut public_key: EcdsaPublicKeyNote = storage.public_keys.at(sender).get_note().note;
 
-        // with this, subsequent validate() fails
-        let mut public_key = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
+        // Load auth witness
+        let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
 
-        // with this, it also fails
-        // let public_key_note_emission = storage.public_keys.at(sender).get_note();
-        // public_key_note_emission.emit(encode_and_encrypt_note(&mut context, ovpk_m, sender, sender));
-        // let mut public_key: EcdsaPublicKeyNote = public_key_note_emission.note;
+        let ret = validate_signature(public_key, outer_hash, witness);
+        debug_log_format("ret: {}", [ret as Field]);
 
-        debug_log_format("public_key.x: {}", u8_32_to_field_array(public_key.x));
-        debug_log_format("public_key.y: {}", u8_32_to_field_array(public_key.y));
+        assert(ret, "verification failed in uninstall");
 
-        public_key.x = pub_key_x;
-        public_key.y = pub_key_y;
-        // TODO: check if storage.public_keys.at(sender) already initialized
+        public_key.x = [0; 32];
+        public_key.y = [0; 32];
+
         storage.public_keys.at(sender).replace(&mut public_key).emit(encode_and_encrypt_note(
             &mut context,
             sender,
-            sender,
+            sender
         ));
 
-        debug_log("[EcdsaK256Module] set_new_public_key done");
+        debug_log("[EcdsaK256Module] uninstall done");
+    }
+
+
+    #[private]
+    fn rotate(outer_hash: Field) {
+        debug_log("[EcdsaK256Module] rotate...");
+        // Load public key from storage
+        let sender = context.msg_sender();
+        debug_log_format("sender: {}", [sender.to_field()]);
+
+        let mut public_key: EcdsaPublicKeyNote = storage.public_keys.at(sender).get_note().note;
+
+        // Load auth witness
+        let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
+
+        let ret = validate_signature(public_key, outer_hash, witness);
+        debug_log_format("ret: {}", [ret as Field]);
+
+        assert(ret, "verification failed in rotate");
+
+        // rotation
+        let (x, y) = parse_witness_to_key(witness);
+        public_key.x = x;
+        public_key.y = y;
+
+        storage.public_keys.at(sender).replace(&mut public_key).emit(encode_and_encrypt_note(
+            &mut context,
+            sender,
+            sender
+        ));
+
+        debug_log("[EcdsaK256Module] rotate done");
     }
 
     #[private]
@@ -103,35 +117,31 @@ contract EcdsaK256Module {
 
         // Load public key from storage
         let sender = context.msg_sender();
-
         debug_log_format("sender: {}", [sender.to_field()]);
-
-        let public_key_note_emission = storage.public_keys.at(sender).get_note();
-        debug_log("[EcdsaK256Module] note fetched");
-        public_key_note_emission.emit(encode_and_encrypt_note(&mut context, sender, sender));
-        debug_log("[EcdsaK256Module] note emitted");
-        let mut public_key: EcdsaPublicKeyNote = public_key_note_emission.note;
 
         // Load auth witness
         let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
-        // witness format:
-        // witness[0] = is_init
-        // witness[1] = init_secret_hash
-        // witness[2..] = authenticator_signature
+        
+        let public_key_note_emission = storage.public_keys.at(sender).get_note();
+        public_key_note_emission.emit(encode_and_encrypt_note(&mut context, sender, sender));
+        let mut public_key: EcdsaPublicKeyNote = public_key_note_emission.note;
 
+        validate_signature(public_key, outer_hash, witness)
+    }
+
+    #[contract_library_method] 
+    fn validate_signature(public_key: EcdsaPublicKeyNote, outer_hash: Field, witness: [Field; MAX_WITNESS_LEN]) -> bool {
+        debug_log("[EcdsaK256Module] validate_signature...");   
         let base_index = 2;
         let mut signature: [u8; 64] = [0; 64];
         for i in 0..64 {
             signature[i] = witness[base_index + i] as u8;
         }
 
-        // debug_log_format("signature: {}", u8_64_to_field_array(signature));
-
         // Verify payload signature using Ethereum's signing scheme
         // Note that noir expects the hash of the message/challenge as input to the ECDSA verification.
         let outer_hash_bytes: [u8; 32] = outer_hash.to_be_bytes();
         let hashed_message: [u8; 32] = std::hash::sha256(outer_hash_bytes);
-        // debug_log_format("hashed_message: {}", u8_32_to_field_array(hashed_message));
 
         std::ecdsa_secp256k1::verify_signature(
             public_key.x,
@@ -145,9 +155,9 @@ contract EcdsaK256Module {
         storage.public_keys.at(account).is_initialized()
     }
 
-    unconstrained fn view_public_keys(account: AztecAddress) -> pub [u8; 64] {
-        let note = storage.public_keys.at(account).view_note();
-        concat_u8_32(note.x, note.y)
+    unconstrained fn view_public_keys(account: AztecAddress) -> pub EcdsaPublicKeyNote {
+        debug_log("[EcdsaK256Module] view_public_keys...");
+        storage.public_keys.at(account).view_note()
     }
 
 }

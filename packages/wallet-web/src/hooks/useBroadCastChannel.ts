@@ -1,8 +1,7 @@
 import { useEffect, useRef } from "react"
+import { getWalletURL } from "src/utils/constants"
 
 export const POPUP_CHANNEL_NAME = "popup_channel"
-
-export const ORIGIN_URL = "http://localhost:5173" // https://wallet.obsidion.xyz in prod.
 
 export const POPUP_MESSAGE_TYPES = {
   FETCH_KEY_REQ_POPUP: "FETCH_KEY_REQ_POPUP",
@@ -54,14 +53,15 @@ export function useBroadCastChannel() {
   }
 
   const isValidOrigin = (origin: string) => {
-    return origin === ORIGIN_URL
+    return origin === getWalletURL()
   }
 
   const isValidWindow = (from: PopupMessageFrom) => {
+    const walletURL = getWalletURL()
     if (from === "popup") {
-      return window.location.origin === ORIGIN_URL
+      return window.location.origin === walletURL
     } else if (from === "original") {
-      return window.location.origin === ORIGIN_URL && window.location.pathname === "/sign"
+      return window.location.origin === walletURL && window.location.pathname === "/sign"
     }
     return false
   }
