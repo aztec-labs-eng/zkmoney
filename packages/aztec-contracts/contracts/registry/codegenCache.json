@@ -1,10 +1,6 @@
 {
   "email_registry-EmailRegistry.json": {
     "contractName": "EmailRegistry",
-<<<<<<< HEAD
-    "hash": "6332adf15427a8a280182b57fbca712440a51f724bccba7d60dd22c345af9335"
-=======
-    "hash": "bbf33915a8a5efe391d47bbfa6b1a2b541dc9234895bff385e491c6f4b5d7e23"
->>>>>>> main
+    "hash": "382a11793e0d9fa64f4eccbfbf36505eca4f57c2328b42654360d4e908834250"
   }
 }
