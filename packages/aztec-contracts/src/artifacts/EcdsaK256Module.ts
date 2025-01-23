@@ -34,7 +34,7 @@ import {
   type Wallet,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import EcdsaK256ModuleContractArtifactJson from '../../../../../../../dev/obsidion/obsidion-wallet/packages/aztec-contracts/contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json' assert { type: 'json' };
+import EcdsaK256ModuleContractArtifactJson from '../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json' assert { type: 'json' };
 export const EcdsaK256ModuleContractArtifact = loadContractArtifact(EcdsaK256ModuleContractArtifactJson as NoirCompiledContract);
 
 
@@ -137,6 +137,9 @@ export class EcdsaK256ModuleContract extends ContractBase {
 
     /** is_installed(account: struct) */
     is_installed: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** rotate(keys: array) */
+    rotate: ((keys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** set_new_public_key(pub_key_x: array, pub_key_y: array) */
     set_new_public_key: ((pub_key_x: (bigint | number)[], pub_key_y: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

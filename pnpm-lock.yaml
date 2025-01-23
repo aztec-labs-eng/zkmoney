@@ -52,6 +52,9 @@ importers:
       ts-node:
         specifier: 10.9.1
         version: 10.9.1(@swc/core@1.10.9)(@types/node@18.19.71)(typescript@5.0.4)
+      tslib:
+        specifier: ^2.8.1
+        version: 2.8.1
       typescript:
         specifier: ^5.0.4
         version: 5.0.4

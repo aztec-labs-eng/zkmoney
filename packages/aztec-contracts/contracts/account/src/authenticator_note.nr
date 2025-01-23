@@ -32,6 +32,7 @@ impl AuthenticatorNote {
             address: AztecAddress::zero(),
             enabled: false,
             owner: AztecAddress::zero(),
+            // owner: self.owner,
             header: NoteHeader::empty(),
         }
     }
@@ -48,8 +49,6 @@ impl AuthenticatorNote {
 
             ret = context.call_private_function(self.address, call, [outer_hash]).get_preimage();
         }
-
-        // debug_log_format("ret: {}", [ret.to_field()]);
 
         ret
     }
@@ -69,6 +68,15 @@ impl AuthenticatorNote {
             self.address,
             FunctionSelector::from_signature("uninstall()"),
             [],
+        );
+    }
+
+    // rotate
+    pub fn rotate(self: Self, context: &mut PrivateContext, outer_hash: Field) {
+        context.call_private_function(
+            self.address,
+            FunctionSelector::from_signature("rotate(Field)"),
+            [outer_hash],
         );
     }
 }

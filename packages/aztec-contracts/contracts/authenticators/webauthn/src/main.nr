@@ -2,8 +2,8 @@ use dep::aztec::macros::aztec;
 mod utils;
 mod base64;
 
-// VERSION=0.67.0 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.67.0 aztec codegen ./ -o ../../../src/artifacts
+// VERSION=0.70.0 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.70.0 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 global SIGNATURE_LEN: u32 = 64;

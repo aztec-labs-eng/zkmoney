@@ -1,136 +1,130 @@
-/**
- * The `@aztec/accounts/ecdsa` export provides an ECDSA account contract implementation, that uses an ECDSA private key for authentication, and a Grumpkin key for encryption.
- * Consider using this account type when working with integrations with Ethereum wallets.
- *
- * @packageDocumentation
- */
-import { AccountManager, type Salt } from "@aztec/aztec.js/account";
-import { type AccountWallet, getWallet } from "@aztec/aztec.js/wallet";
-import { type PXE } from "@aztec/circuit-types";
-import { Fr, type AztecAddress } from "@aztec/circuits.js";
+import {
+  Fr,
+  AccountWallet,
+  BatchCall,
+  DeployOptions,
+  PXE,
+  FunctionCall,
+  AccountManager,
+} from "@aztec/aztec.js"
+import { type Salt } from "@aztec/aztec.js/account"
+import { DeployAccountMethod } from "node_modules/@aztec/aztec.js/dest/account_manager/deploy_account_method.js"
 
-import { KernelAccountContract } from "./KernelAccountContract.js";
-import { KernelAccountContractArtifact } from "../artifacts/KernelAccount.js";
-import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js";
-import { KernelAccount } from "./KernelAccount.js";
-import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js";
-export { KernelAccountContractArtifact };
+import { KernelAccountContractClass } from "./KernelAccountContractClass.js"
+import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
+import { KernelAccount } from "./KernelAccount.js"
+import { KernelAccountContract, KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
+import { KernelAuthenticatorInterface } from "./authenticators/index.js"
+import { AuthType } from "./utils/constants.js"
 
-/**
- * Creates an Account that relies on an ECDSA signing key for authentication.
- * @param pxe - An PXE server instance.
- * @param secretKey - Secret key used to derive all the keystore keys.
- * @param signingPrivateKey - Secp256k1 key used for signing transactions.
- * @param salt - Deployment salt.
- */
-export async function getKernelAccount(
-	pxe: PXE,
-	secretKey: Fr,
-	authenticator: KernelAuthenticatorInterface,
-	salt?: Salt
-): Promise<AccountManager> {
-	const nodeInfo = await pxe.getNodeInfo();
-	const kernelAccountContract = new KernelAccountContract(authenticator, [
-		secretKey,
-		new Fr(nodeInfo.l1ChainId),
-		new Fr(nodeInfo.protocolVersion),
-	]);
-	return new AccountManager(pxe, secretKey, kernelAccountContract, salt);
+export * from "./authenticators/index.js"
+export {
+  KernelAccountContractArtifact,
+  KernelAccountContractClass,
+  KernelAccountWalletWithKey,
+  KernelAccount,
 }
 
-/**
- * Gets a wallet for an already registered account using ECDSA signatures.
- * @param pxe - An PXE server instance.
- * @param address - Address for the account.
- * @param signingPrivateKey - ECDSA key used for signing transactions.
- * @returns A wallet for this account that can be used to interact with a contract instance.
- */
-
-// TODO: this should somehow take KernelAccount...?
-export async function getKernelWallet(
-	pxe: PXE,
-	address: AztecAddress,
-	authenticator: KernelAuthenticatorInterface
-): Promise<AccountWallet> {
-	const nodeInfo = await pxe.getNodeInfo();
-	return getWallet(
-		pxe,
-		address,
-		new KernelAccountContract(authenticator, [
-			new Fr(nodeInfo.l1ChainId),
-			new Fr(nodeInfo.protocolVersion),
-		])
-	);
-}
-
-export async function deployAndGetKernelAccountWallet(
-	pxe: PXE,
-	secretKey: Fr,
-	authWitnessProvider: KernelAuthenticatorInterface,
-	salt?: Salt
+export async function createKernelAccountWallet(
+  pxe: PXE,
+  secretKey: Fr,
+  authWitnessProvider: KernelAuthenticatorInterface,
+  salt?: Salt,
 ): Promise<KernelAccountWalletWithKey> {
-	const accountManager = await getKernelAccount(
-		pxe,
-		secretKey,
-		authWitnessProvider,
-		salt
-	);
+  const kernelAccountContractClass = new KernelAccountContractClass(authWitnessProvider)
+  const accountManager = new AccountManager(pxe, secretKey, kernelAccountContractClass, salt)
+  const wallet = await accountManager.getWallet()
+  console.log("Obsidion Wallet Address: ", wallet.getAddress().toString())
 
-	console.log("accountManager: ", accountManager.getAddress().toString());
+  const kernelAccount = new KernelAccountWalletWithKey(
+    pxe,
+    new KernelAccount(
+      authWitnessProvider,
+      wallet.getCompleteAddress(),
+      await pxe.getNodeInfo(),
+      AuthType.INIT,
+    ),
+    secretKey,
+    salt,
+  )
+  console.log("KernelAccountWalletWithKey instanciated: ", kernelAccount.getAddress().toString())
 
-	const deployedAccount = await accountManager.deploy().wait();
-	console.log(
-		"deployedAccount: ",
-		deployedAccount.wallet.getCompleteAddress().address.toString()
-	);
+  const deployAccountCalls = await getDeployAccountCalls(authWitnessProvider, accountManager, salt)
+  const installAuthenticatorCall = await getInstallAuthenticatorCall(wallet, authWitnessProvider)
 
-	const kernelAccount = new KernelAccountWalletWithKey(
-		pxe,
-		new KernelAccount(
-			authWitnessProvider,
-			deployedAccount.wallet.getCompleteAddress(),
-			await pxe.getNodeInfo(),
-			secretKey,
-			false
-		),
-		secretKey,
-		accountManager.salt
-	);
+  // register account & contract on PXE
+  await accountManager.register()
 
-	await kernelAccount.initialize();
-	return kernelAccount;
+  // batched calls = [register, deploy, install_authenticator]
+  const deployBatchTx = await new BatchCall(kernelAccount, [
+    ...deployAccountCalls,
+    installAuthenticatorCall,
+  ])
+    .send()
+    .wait()
+  console.log("deployBatchTx: ", deployBatchTx.txHash.toString())
+
+  return kernelAccount
 }
 
-export async function getKernelAccountWalletWithKey(
-	pxe: PXE,
-	secretKey: Fr,
-	authWitnessProvider: KernelAuthenticatorInterface,
-	salt?: Salt
+export async function getKernelAccountWallet(
+  pxe: PXE,
+  secretKey: Fr,
+  authWitnessProvider: KernelAuthenticatorInterface,
+  salt?: Salt,
 ): Promise<KernelAccountWalletWithKey> {
-	const accountManager: AccountManager = await getKernelAccount(
-		pxe,
-		secretKey,
-		authWitnessProvider,
-		salt
-	);
+  const kernelAccountContract = new KernelAccountContractClass(authWitnessProvider)
+  const accountManager = new AccountManager(pxe, secretKey, kernelAccountContract, salt)
 
-	console.log("secretKey: ", secretKey.toString());
-	console.log(
-		"accountManager address: ",
-		accountManager.getAddress().toString()
-	);
+  return new KernelAccountWalletWithKey(
+    pxe,
+    new KernelAccount(
+      authWitnessProvider,
+      accountManager.getCompleteAddress(),
+      await pxe.getNodeInfo(),
+    ),
+    secretKey,
+    salt,
+  )
+}
 
-	console.log("salt: ", salt, accountManager.salt);
+/**
+ * Get the install authenticator method for the kernel account contract
+ * @param wallet - The wallet instance
+ * @param authWitnessProvider - The auth witness provider instance
+ * @returns The install authenticator call
+ */
+const getInstallAuthenticatorCall = async (
+  wallet: AccountWallet,
+  authWitnessProvider: KernelAuthenticatorInterface,
+): Promise<FunctionCall> => {
+  const kernelAccountContract = await KernelAccountContract.at(wallet.getAddress(), wallet)
+  const installAuthenticatorMethod = kernelAccountContract.methods
+    .install_authenticator(authWitnessProvider.getAddress(), authWitnessProvider.getInstallParams())
+    .request()
 
-	return new KernelAccountWalletWithKey(
-		pxe,
-		new KernelAccount(
-			authWitnessProvider,
-			accountManager.getCompleteAddress(),
-			await pxe.getNodeInfo(),
-			secretKey
-		),
-		secretKey,
-		accountManager.salt
-	);
+  return installAuthenticatorMethod
+}
+
+const getDeployAccountCalls = async (
+  authWitnessProvider: KernelAuthenticatorInterface,
+  accountManager: AccountManager,
+  salt?: Salt,
+): Promise<FunctionCall[]> => {
+  // not using accountManager.getDeployMethod() because it doesn't allow to specify "constructorNameOrArtifact"
+  const kernelAccountDeployMethod = new DeployAccountMethod(
+    authWitnessProvider,
+    accountManager.getInstance().publicKeys,
+    await accountManager.getWallet(),
+    KernelAccountContractArtifact,
+    [],
+    undefined, // make this undefined to ignore constructor
+    "entrypoint",
+  )
+  const kernelAccountDeployRequest = await kernelAccountDeployMethod.request({
+    contractAddressSalt: salt, // to derive the same address as the one with wallet/accountManager
+    universalDeploy: true, // avoid using SignerlessWallet
+  } as DeployOptions)
+
+  return kernelAccountDeployRequest.calls
 }
