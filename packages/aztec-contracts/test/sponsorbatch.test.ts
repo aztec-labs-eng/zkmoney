@@ -280,6 +280,41 @@ describe("SponsorBatch", () => {
     console.log("ECDSA authenticator deployed successfully at:", ecdsaContract.address.toString())
   })
 
+  it("deploys without registering the fpc contract, should fail", async () => {
+    //needing the instance might be a bit of a headache
+    const fpcBalance0 = await t.getFeeJuiceBalance(fpcAddress)
+    console.log("fpcBalance: ", fpcBalance0)
+
+    //register the authenticator on pxe1
+    await pxe1.registerContract({
+      instance: ecdsaInstance,
+      artifact: EcdsaK256ModuleContractArtifact,
+    })
+
+    //payment options
+    const paymentMethod = new PublicFeePaymentMethod(fpcAddress, obsidionWallet)
+    const options: SendMethodOptions = {
+      fee: { paymentMethod },
+    }
+
+    const ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+
+    const ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(ecdsaInstance.address, ecdsaSigningKey)
+
+    const secretKey = Fr.random()
+
+    //expect to throw an error
+    await expect(
+      createKernelAccountWallet(pxe1, secretKey, ecdsaAuthWitnessProvider, fpcAddress),
+    ).rejects.toThrow()
+
+    // console.log("kernelAccount: ", kernelAccount.getAddress().toString())
+
+    //check FPC balance
+    const fpcBalance = await t.getFeeJuiceBalance(fpcAddress)
+    expect(fpcBalance).toBe(fpcBalance0)
+  })
+
   it("deploy batched kernel account", async () => {
     //register the fpc contract on pxe1
     //needing the instance might be a bit of a headache

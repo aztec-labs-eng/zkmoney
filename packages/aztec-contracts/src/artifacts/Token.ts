@@ -34,7 +34,7 @@ import {
   type Wallet,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import TokenContractArtifactJson from '../../contracts/token_contract/target/token_contract-Token.json' assert { type: 'json' };
+import TokenContractArtifactJson from '../../../../../../../dev/obsidion/obsidion-wallet/packages/aztec-contracts/contracts/token_contract/target/token_contract-Token.json' assert { type: 'json' };
 export const TokenContractArtifact = loadContractArtifact(TokenContractArtifactJson as NoirCompiledContract);
 
 

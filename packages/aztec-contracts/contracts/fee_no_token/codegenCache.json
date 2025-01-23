@@ -1,10 +1,6 @@
 {
-  "fpc_contract-FPC.json": {
-    "contractName": "FPC",
-    "hash": "4be0a718806e641e995090552fcc16142e69132c6bef71534174c65b45768e69"
-  },
   "fpc_contract-FPC_no_token.json": {
     "contractName": "FPC_no_token",
-    "hash": "5e21b6686bbcc231b26efe1805d155b38e939d9454071a1fe4086bf769b22d27"
+    "hash": "7657e6f95f7bb4294d19a70083305bd27e9eb9fc7eb6fc80b8d487ee577a0594"
   }
 }

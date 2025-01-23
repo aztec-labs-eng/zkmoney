@@ -45,7 +45,6 @@ export async function createKernelAccountWallet(
   const kernelAccountContractClass = new KernelAccountContractClass(authWitnessProvider)
   const accountManager = new AccountManager(pxe, secretKey, kernelAccountContractClass, salt)
   const wallet = await accountManager.getWallet()
-  console.log("Obsidion Wallet Address: ", wallet.getAddress().toString())
 
   // Instanciate KernelAccountWalletWithKey
   const kernelAccount = new KernelAccountWalletWithKey(
