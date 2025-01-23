@@ -34,7 +34,7 @@ import {
   type Wallet,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import WebauthnModuleContractArtifactJson from '../../../../../../../dev/obsidion/obsidion-wallet/packages/aztec-contracts/contracts/authenticators/webauthn/target/webauthn_authenticator-WebauthnModule.json' assert { type: 'json' };
+import WebauthnModuleContractArtifactJson from '../../contracts/authenticators/webauthn/target/webauthn_authenticator-WebauthnModule.json' assert { type: 'json' };
 export const WebauthnModuleContractArtifact = loadContractArtifact(WebauthnModuleContractArtifactJson as NoirCompiledContract);
 
 
@@ -138,14 +138,14 @@ export class WebauthnModuleContract extends ContractBase {
     /** is_installed(account: struct) */
     is_installed: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** set_new_public_key(pub_key_x: array, pub_key_y: array) */
-    set_new_public_key: ((pub_key_x: (bigint | number)[], pub_key_y: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** rotate(outer_hash: field) */
+    rotate: ((outer_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** sync_notes() */
     sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** uninstall() */
-    uninstall: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** uninstall(outer_hash: field) */
+    uninstall: ((outer_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** validate(outer_hash: field) */
     validate: ((outer_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
