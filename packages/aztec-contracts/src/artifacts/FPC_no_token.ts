@@ -108,21 +108,24 @@ export class FPC_no_tokenContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'admin'> {
+  public static get storage(): ContractStorageLayout<'admin' | 'counter'> {
       return {
         admin: {
       slot: new Fr(1n),
+    },
+counter: {
+      slot: new Fr(2n),
     }
-      } as ContractStorageLayout<'admin'>;
+      } as ContractStorageLayout<'admin' | 'counter'>;
     }
     
 
-  public static get notes(): ContractNotes<'UintNote'> {
+  public static get notes(): ContractNotes<'ValueNote'> {
     return {
-      UintNote: {
+      ValueNote: {
           id: new NoteSelector(0),
         }
-    } as ContractNotes<'UintNote'>;
+    } as ContractNotes<'ValueNote'>;
   }
   
 
@@ -143,6 +146,9 @@ export class FPC_no_tokenContract extends ContractBase {
 
     /** get_accepted_asset() */
     get_accepted_asset: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** get_counter(payer: struct) */
+    get_counter: ((payer: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** process_log(log_plaintext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
     process_log: ((log_plaintext: { storage: FieldLike[], len: (bigint | number) }, tx_hash: FieldLike, unique_note_hashes_in_tx: { storage: FieldLike[], len: (bigint | number) }, first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

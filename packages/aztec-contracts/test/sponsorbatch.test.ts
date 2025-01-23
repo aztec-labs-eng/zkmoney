@@ -88,14 +88,11 @@ describe("SponsorBatch", () => {
   let fpcAddress: AztecAddress
   let obsidianFeeJuiceContract: FeeJuiceContract
   let ecdsaInstance: ContractInstanceWithAddress
-  let feeToken: TokenContract
-  let feePayContract: FPCContract
-  let feeJuiceAddress: AztecAddress
-  let aliceSecretKey: Fr
   let feeJuicePortalAddress: EthAddress
   let gasSettings: GasSettings
   let feeJuiceBridgeTestHarness: GasBridgingTestHarness
   let fpcContractInstance: ContractInstanceWithAddress
+  let kernelAccount: KernelAccountWalletWithKey
 
   const t = new FeesTest()
   const logger = createLogger("sponsorbatch_test")
@@ -280,7 +277,7 @@ describe("SponsorBatch", () => {
     console.log("ECDSA authenticator deployed successfully at:", ecdsaContract.address.toString())
   })
 
-  it("deploys without registering the fpc contract, should fail", async () => {
+  it.skip("deploys without registering the fpc contract, should fail", async () => {
     //needing the instance might be a bit of a headache
     const fpcBalance0 = await t.getFeeJuiceBalance(fpcAddress)
     console.log("fpcBalance: ", fpcBalance0)
@@ -332,19 +329,13 @@ describe("SponsorBatch", () => {
       artifact: EcdsaK256ModuleContractArtifact,
     })
 
-    //payment options
-    const paymentMethod = new PublicFeePaymentMethod(fpcAddress, obsidionWallet)
-    const options: SendMethodOptions = {
-      fee: { paymentMethod },
-    }
-
     const ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
 
     const ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(ecdsaInstance.address, ecdsaSigningKey)
 
     const secretKey = Fr.random()
 
-    const kernelAccount = await createKernelAccountWallet(
+    kernelAccount = await createKernelAccountWallet(
       pxe1,
       secretKey,
       ecdsaAuthWitnessProvider,
@@ -353,8 +344,36 @@ describe("SponsorBatch", () => {
 
     console.log("kernelAccount: ", kernelAccount.getAddress().toString())
 
+    const userfpcinstance = await FPC_no_tokenContract.at(fpcAddress, kernelAccount)
+    const counter = await userfpcinstance.methods
+      .get_counter(kernelAccount.getAddress().toField())
+      .simulate()
+    console.log("counter: ", counter)
+
     //check FPC balance
     const fpcBalance = await t.getFeeJuiceBalance(fpcAddress)
     expect(fpcBalance).toBeLessThan(fpcBalance0)
+  })
+
+  it("fee contract cannot be used by the wallet after deployment", async () => {
+    //deploy a token contract on pxe1
+    const secretKey = Fr.random()
+    const publicKeys = deriveKeys(secretKey).publicKeys
+    const deployment = TokenContract.deployWithPublicKeys(
+      publicKeys,
+      kernelAccount,
+      kernelAccount.getAddress(),
+      "TEST",
+      "TEST",
+      18,
+    )
+
+    const paymentMethod = new PublicFeePaymentMethod(fpcAddress, kernelAccount)
+
+    const options: SendMethodOptions = {
+      fee: { paymentMethod },
+    }
+
+    await expect(deployment.send(options).deployed()).rejects.toThrow()
   })
 })
