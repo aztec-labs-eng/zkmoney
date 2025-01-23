@@ -39,6 +39,7 @@ export const WebauthnModuleContractArtifact = loadContractArtifact(
 )
 
 /**
+/**
  * Type-safe interface for contract WebauthnModule;
  */
 export class WebauthnModuleContract extends ContractBase {
@@ -144,6 +145,16 @@ export class WebauthnModuleContract extends ContractBase {
 
     /** is_installed(account: struct) */
     is_installed: ((account: AztecAddressLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** process_log(log_plaintext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
+    process_log: ((
+      log_plaintext: { storage: FieldLike[]; len: bigint | number },
+      tx_hash: FieldLike,
+      unique_note_hashes_in_tx: { storage: FieldLike[]; len: bigint | number },
+      first_nullifier_in_tx: FieldLike,
+      recipient: AztecAddressLike,
+    ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** set_new_public_key(pub_key_x: array, pub_key_y: array) */
