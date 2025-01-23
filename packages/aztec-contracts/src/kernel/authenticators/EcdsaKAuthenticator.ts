@@ -8,6 +8,7 @@ import { AuthType, SIGN_KEY_TYPE } from "../utils/constants.js"
 
 export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
   private isRotate: boolean = false
+  private isUninstall: boolean = false
   private pendingSigningPrivateKey: Buffer | null = null
   constructor(private address: AztecAddress, private signingPrivateKey: Buffer) {}
 
@@ -39,30 +40,31 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
       if (!this.pendingSigningPrivateKey) {
         throw new Error("Pending signing private key is not set")
       }
-      const signature = new Ecdsa().constructSignature(
-        messageHash.toBuffer(),
-        this.signingPrivateKey,
-      )
+
       const newKey = new Ecdsa().computePublicKey(this.pendingSigningPrivateKey)
       witness = padWitness([
         new Fr(AuthType.ROTATE),
         this.address.toField(),
-        ...signature.r,
-        ...signature.s,
+        ...this.createSignature(messageHash),
         ...newKey,
       ])
 
       this.finalizeRotate(this.pendingSigningPrivateKey)
+    } else if (this.isUninstall) {
+      console.log("uninstalling...")
+
+      witness = padWitness([
+        new Fr(AuthType.UNINSTALL),
+        this.address.toField(),
+        ...this.createSignature(messageHash),
+      ])
+
+      this.finalizeUninstall()
     } else {
-      const signature = new Ecdsa().constructSignature(
-        messageHash.toBuffer(),
-        this.signingPrivateKey,
-      )
       witness = padWitness([
         new Fr(AuthType.NULL),
         this.address.toField(),
-        ...signature.r,
-        ...signature.s,
+        ...this.createSignature(messageHash),
       ])
     }
 
@@ -74,8 +76,22 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
     this.pendingSigningPrivateKey = newSigningPrivateKey
   }
 
+  prepareUninstall() {
+    this.isUninstall = true
+  }
+
   private finalizeRotate(pendingSigningPrivateKey: any) {
     this.isRotate = false
     this.signingPrivateKey = pendingSigningPrivateKey
+  }
+
+  private finalizeUninstall() {
+    this.isUninstall = false
+    this.signingPrivateKey = Buffer.from("0x00")
+  }
+
+  private createSignature(messageHash: Fr) {
+    const signature = new Ecdsa().constructSignature(messageHash.toBuffer(), this.signingPrivateKey)
+    return [...signature.r, ...signature.s]
   }
 }

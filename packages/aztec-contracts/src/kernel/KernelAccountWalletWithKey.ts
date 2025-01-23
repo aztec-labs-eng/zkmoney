@@ -1,10 +1,9 @@
-import { FunctionCall, TxReceipt, TxStatus, type PXE } from "@aztec/circuit-types"
-import { GasSettings, type Fr } from "@aztec/circuits.js"
-import { KernelAccountInterface } from "./KernelAccount.js"
-import { AccountWallet, NoFeePaymentMethod, SentTx } from "@aztec/aztec.js"
+import { AccountWallet, TxReceipt, type PXE, type Fr } from "@aztec/aztec.js"
 import { Salt } from "@aztec/aztec.js/account"
 import { AuthType } from "./utils/constants.js"
-// import { KernelAccountContract } from "../artifacts/KernelAccount.js"
+import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { sendEmptyTx } from "./utils/helper.js"
+import { KernelAccountInterface } from "./KernelAccount.js"
 
 /**
  * Extends {@link AccountWallet} with the encryption private key. Not required for
@@ -31,7 +30,7 @@ export class KernelAccountWalletWithKey extends AccountWallet {
     return (this.account as KernelAccountInterface).getSigningType()
   }
 
-  public getAuthenticator() {
+  public getAuthenticator(): KernelAuthenticatorInterface {
     return (this.account as KernelAccountInterface).getAuthWitnessProvider().getAuthenticator()
   }
 
@@ -45,69 +44,27 @@ export class KernelAccountWalletWithKey extends AccountWallet {
       authWitnessProvider.setAuthType(AuthType.ROTATE)
       authWitnessProvider.getAuthenticator().prepareRotate(newSigningPrivateKey)
 
-      const emptyFunctionCall = FunctionCall.empty()
-      const txRequest = await this.createTxExecutionRequest({
-        calls: [emptyFunctionCall],
-        fee: {
-          paymentMethod: new NoFeePaymentMethod(),
-          gasSettings: GasSettings.default({
-            maxFeesPerGas: await this.getCurrentBaseFees(),
-          }),
-        },
-      })
-
-      const simulatedTx = await this.simulateTx(
-        txRequest,
-        true, // simulatePublic
-      )
-
-      const provenTx = await this.proveTx(txRequest, simulatedTx.privateExecutionResult)
-
-      const txReceipt = await new SentTx(this, this.sendTx(provenTx.toTx())).getReceipt()
-
-      if (txReceipt.status === TxStatus.SUCCESS) {
-        console.log("Key rotated successfully")
-        authWitnessProvider.setAuthType(AuthType.NULL)
-        return txReceipt
-      } else {
-        console.error("Key rotation failed")
-        return undefined
-      }
+      const txReceipt = await sendEmptyTx(this)
+      authWitnessProvider.setAuthType(AuthType.NULL)
+      return txReceipt
     } catch (error) {
       console.error("Error rotating key in kernel account: ", error)
       return undefined
     }
   }
 
-  // public async initialize() {
-  // 	try {
-  // 		const kernelAccountContract = await KernelAccountContract.at(
-  // 			this.getAddress(),
-  // 			this
-  // 		);
+  public async uninstallAuthenticator(): Promise<TxReceipt | undefined> {
+    try {
+      const authWitnessProvider = this.getAuthWitnessProvider()
+      authWitnessProvider.setAuthType(AuthType.UNINSTALL)
+      authWitnessProvider.getAuthenticator().prepareUninstall()
 
-  // 		const authenticator = (
-  // 			this.account as KernelAccountInterface
-  // 		).getAuthenticator();
-
-  // 		await kernelAccountContract
-  // 			.withWallet(this)
-  // 			.methods.install_authenticator(
-  // 				authenticator.getAddress(),
-  // 				authenticator.getInitParams()
-  // 			)
-  // 			.send()
-  // 			.wait();
-  // 	} catch (error) {
-  // 		console.error("Error initializing kernel account: ", error);
-  // 	}
-
-  // 	(this.account as KernelAccountInterface).setInitialized();
-  // }
-
-  // TODO: implement
-  // public async getNonce(): Promise<Fr>
-  // install authenticator
-  // uninstall authenticator
-  // switch authenticator
+      const txReceipt = await sendEmptyTx(this)
+      authWitnessProvider.setAuthType(AuthType.NULL)
+      return txReceipt
+    } catch (error) {
+      console.error("Error uninstalling authenticator in kernel account: ", error)
+      return undefined
+    }
+  }
 }

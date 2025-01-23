@@ -29,7 +29,7 @@ export class KernelAccount implements KernelAccountInterface {
   private authWitnessProvider: KernelAuthWitnessProviderInterface
 
   constructor(
-    authWitnessProvider: KernelAuthenticatorInterface,
+    authenticator: KernelAuthenticatorInterface,
     private address: CompleteAddress,
     nodeInfo: Pick<NodeInfo, "l1ChainId" | "protocolVersion">,
     authType: AuthType = AuthType.NULL,
@@ -38,7 +38,7 @@ export class KernelAccount implements KernelAccountInterface {
     this.version = new Fr(nodeInfo.protocolVersion)
 
     // wrapper for the authenticator
-    this.authWitnessProvider = new KernelAuthWitnessProvider(authWitnessProvider, authType)
+    this.authWitnessProvider = new KernelAuthWitnessProvider(authenticator, authType)
 
     this.entrypoint = new DefaultAccountEntrypoint(
       address.address,

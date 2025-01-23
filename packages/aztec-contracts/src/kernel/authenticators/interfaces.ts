@@ -10,4 +10,5 @@ export interface KernelAuthenticatorInterface extends AuthWitnessProvider {
   getInstallParams(): Fr[]
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
   prepareRotate(newSigningPrivateKey: any): void
+  prepareUninstall(): void
 }

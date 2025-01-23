@@ -1,6 +1,10 @@
 {
   "kernel_account-KernelAccount.json": {
     "contractName": "KernelAccount",
-    "hash": "4ecc9766604e1f107e6b539fcd5fb080d4f7f3025d70c29ab905f4fb5e33c327"
+    "hash": "f42734dfb0cbf4448c294a10dff52499354631ea4ee7a1cf5ecf415b9ef3715e"
+  },
+  "kernel_account-KernelAccountContract.json": {
+    "contractName": "KernelAccountContract",
+    "hash": "28e53846d6477bc57b7fbf32ac9e9572736a81e52ab510ce9ceaa8ddf59f6263"
   }
 }

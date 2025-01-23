@@ -25,6 +25,13 @@ export {
   KernelAccount,
 }
 
+/**
+ * Creates an Account that relies on an ECDSA signing key for authentication.
+ * @param pxe - An PXE server instance.
+ * @param secretKey - Secret key used to derive all the keystore keys.
+ * @param authWitnessProvider - Auth witness provider instance.
+ * @param salt - Deployment salt. optional.
+ */
 export async function createKernelAccountWallet(
   pxe: PXE,
   secretKey: Fr,
@@ -36,6 +43,7 @@ export async function createKernelAccountWallet(
   const wallet = await accountManager.getWallet()
   console.log("Obsidion Wallet Address: ", wallet.getAddress().toString())
 
+  // Instanciate KernelAccountWalletWithKey
   const kernelAccount = new KernelAccountWalletWithKey(
     pxe,
     new KernelAccount(
@@ -49,7 +57,8 @@ export async function createKernelAccountWallet(
   )
   console.log("KernelAccountWalletWithKey instanciated: ", kernelAccount.getAddress().toString())
 
-  const deployAccountCalls = await getDeployAccountCalls(authWitnessProvider, accountManager, salt)
+  // Prepare calls for the deploy and install authenticator
+  const deployAccountCalls = await getDeployAccountCalls(authWitnessProvider, accountManager)
   const installAuthenticatorCall = await getInstallAuthenticatorCall(wallet, authWitnessProvider)
 
   // register account & contract on PXE
@@ -67,6 +76,13 @@ export async function createKernelAccountWallet(
   return kernelAccount
 }
 
+/**
+ * Creates an Account that relies on an ECDSA signing key for authentication.
+ * @param pxe - An PXE server instance.
+ * @param secretKey - Secret key used to derive all the keystore keys.
+ * @param authWitnessProvider - Auth witness provider instance.
+ * @param salt - Deployment salt. optional.
+ */
 export async function getKernelAccountWallet(
   pxe: PXE,
   secretKey: Fr,
@@ -106,10 +122,15 @@ const getInstallAuthenticatorCall = async (
   return installAuthenticatorMethod
 }
 
+/**
+ * Get the deploy account calls for the kernel account contract
+ * @param authWitnessProvider - The auth witness provider instance
+ * @param accountManager - The account manager instance
+ * @returns The deploy account calls
+ */
 const getDeployAccountCalls = async (
   authWitnessProvider: KernelAuthenticatorInterface,
   accountManager: AccountManager,
-  salt?: Salt,
 ): Promise<FunctionCall[]> => {
   // not using accountManager.getDeployMethod() because it doesn't allow to specify "constructorNameOrArtifact"
   const kernelAccountDeployMethod = new DeployAccountMethod(
@@ -122,7 +143,7 @@ const getDeployAccountCalls = async (
     "entrypoint",
   )
   const kernelAccountDeployRequest = await kernelAccountDeployMethod.request({
-    contractAddressSalt: salt, // to derive the same address as the one with wallet/accountManager
+    contractAddressSalt: accountManager.salt, // to derive the same address as the one with wallet/accountManager
     universalDeploy: true, // avoid using SignerlessWallet
   } as DeployOptions)
 

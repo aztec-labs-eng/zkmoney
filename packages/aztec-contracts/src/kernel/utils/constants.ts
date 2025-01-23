@@ -19,4 +19,5 @@ export enum AuthType {
   NULL = 0,
   INIT = 1,
   ROTATE = 2,
+  UNINSTALL = 3,
 }

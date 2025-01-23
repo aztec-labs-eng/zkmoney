@@ -63,11 +63,12 @@ impl AuthenticatorNote {
     }
 
     // uninstall
-    pub fn uninstall(self: Self, context: &mut PrivateContext) {
+    // pub fn uninstall(self: Self, context: &mut PrivateContext) {
+    pub fn uninstall(self: Self, context: &mut PrivateContext, outer_hash: Field) {
         context.call_private_function(
             self.address,
-            FunctionSelector::from_signature("uninstall()"),
-            [],
+            FunctionSelector::from_signature("uninstall(Field)"),
+            [outer_hash],
         );
     }
 
