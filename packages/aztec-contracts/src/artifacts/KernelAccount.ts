@@ -34,7 +34,7 @@ import {
   type Wallet,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import KernelAccountContractArtifactJson from '../../../../../../../dev/obsidion/obsidion-wallet/packages/aztec-contracts/contracts/account/target/kernel_account-KernelAccount.json' assert { type: 'json' };
+import KernelAccountContractArtifactJson from '../../contracts/account/target/kernel_account-KernelAccount.json' assert { type: 'json' };
 export const KernelAccountContractArtifact = loadContractArtifact(KernelAccountContractArtifactJson as NoirCompiledContract);
 
 
@@ -158,6 +158,9 @@ AuthenticatorNote: {
 
     /** is_initialized() */
     is_initialized: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** process_log(log_plaintext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
+    process_log: ((log_plaintext: { storage: FieldLike[], len: (bigint | number) }, tx_hash: FieldLike, unique_note_hashes_in_tx: { storage: FieldLike[], len: (bigint | number) }, first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** sync_notes() */
     sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

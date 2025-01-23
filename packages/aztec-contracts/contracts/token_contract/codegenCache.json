@@ -1,6 +1,10 @@
 {
   "token_contract-Token.json": {
     "contractName": "Token",
+<<<<<<< HEAD
     "hash": "ce82b0720b2e718acd4f5c1098e26d6de3c99d8b5dfe28b2923106d6f18ab712"
+=======
+    "hash": "9a59b59a540918939c53802184003eb6496cc5e1f2fdb5161f49fbd07cec1b0e"
+>>>>>>> main
   }
 }

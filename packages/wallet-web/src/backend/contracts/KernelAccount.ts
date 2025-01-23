@@ -39,6 +39,7 @@ export const KernelAccountContractArtifact = loadContractArtifact(
 )
 
 /**
+/**
  * Type-safe interface for contract KernelAccount;
  */
 export class KernelAccountContract extends ContractBase {
@@ -200,6 +201,16 @@ export class KernelAccountContract extends ContractBase {
 
     /** is_initialized() */
     is_initialized: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
+
+    /** process_log(log_plaintext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
+    process_log: ((
+      log_plaintext: { storage: FieldLike[]; len: bigint | number },
+      tx_hash: FieldLike,
+      unique_note_hashes_in_tx: { storage: FieldLike[]; len: bigint | number },
+      first_nullifier_in_tx: FieldLike,
+      recipient: AztecAddressLike,
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
 
     /** sync_notes() */
     sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
