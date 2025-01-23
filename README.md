@@ -7,18 +7,18 @@
 
 ## Develop
 
-sandbox version: 0.70.0
+sandbox version: 0.71.0
 
 1. clone repo.
 
 2. run sandbox:
 
 ```shell
-aztec-up 0.70.0
+aztec-up 0.71.0
 ```
 
 ```shell
-VERSION=0.70.0 aztec start --sandbox
+VERSION=0.71.0 aztec start --sandbox
 ```
 
 ### Build packages
@@ -33,13 +33,13 @@ pnpm i
 cp .env.example .env
 ```
 
-| Environment Variable                   | Type   | Example Value            | Description                                          |
-| -------------------------------------- | ------ | ------------------------ | ---------------------------------------------------- |
-| VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE | string | "true"                   | Determines if the secret key is stored locally.      |
-| VITE_ENV                               | string | "development"            | Specifies the environment development or production. |
-| VITE_RP_ID                             | string | "localhost"              | The webauthn's relying party ID, typically a domain name.       |
-| VITE_WALLET_URL                        | string | "http://localhost:5173/" | URL for the wallet app.                              |
-| VITE_PXE_URL                           | string | "http://localhost:8080/" | URL for the PXE service.                             |
+| Environment Variable                   | Type   | Example Value            | Description                                               |
+| -------------------------------------- | ------ | ------------------------ | --------------------------------------------------------- |
+| VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE | string | "true"                   | Determines if the secret key is stored locally.           |
+| VITE_ENV                               | string | "development"            | Specifies the environment development or production.      |
+| VITE_RP_ID                             | string | "localhost"              | The webauthn's relying party ID, typically a domain name. |
+| VITE_WALLET_URL                        | string | "http://localhost:5173/" | URL for the wallet app.                                   |
+| VITE_PXE_URL                           | string | "http://localhost:8080/" | URL for the PXE service.                                  |
 
 It's recommended to set `VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE` to `true` in the `.env` file to
 avoid invoking webAuthn popup at every update in codebase.
@@ -52,6 +52,6 @@ pnpm dev
 #### test contracts
 
 ```shell
-cd packaeges/aztec-contracts
+cd packages/aztec-contracts
 pnpm test
 ```
