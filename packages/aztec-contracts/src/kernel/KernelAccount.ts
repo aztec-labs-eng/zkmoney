@@ -12,7 +12,6 @@ export interface KernelAccountInterface extends AccountInterface {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
   getSigningType(): number
   getAuthWitnessProvider(): KernelAuthWitnessProviderInterface
-  // setInitialized(): void
 }
 
 /**
@@ -20,8 +19,6 @@ export interface KernelAccountInterface extends AccountInterface {
  * entrypoint signature, which accept an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
  */
 
-// TODO 1: replace entrypoint with one that implements 2D nonce
-// TODO 2: add get nonce method
 export class KernelAccount implements KernelAccountInterface {
   private entrypoint: EntrypointInterface
   private chainId: Fr
@@ -32,13 +29,14 @@ export class KernelAccount implements KernelAccountInterface {
     authenticator: KernelAuthenticatorInterface,
     private address: CompleteAddress,
     nodeInfo: Pick<NodeInfo, "l1ChainId" | "protocolVersion">,
-    authType: AuthType = AuthType.NULL,
+    // authType: AuthType = AuthType.NULL,
   ) {
     this.chainId = new Fr(nodeInfo.l1ChainId)
     this.version = new Fr(nodeInfo.protocolVersion)
 
     // wrapper for the authenticator
-    this.authWitnessProvider = new KernelAuthWitnessProvider(authenticator, authType)
+    // this.authWitnessProvider = new KernelAuthWitnessProvider(authenticator, authType)
+    this.authWitnessProvider = new KernelAuthWitnessProvider(authenticator)
 
     this.entrypoint = new DefaultAccountEntrypoint(
       address.address,

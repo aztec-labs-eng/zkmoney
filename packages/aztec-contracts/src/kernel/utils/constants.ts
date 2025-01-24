@@ -10,14 +10,8 @@ export const SIGN_KEY_TYPE = {
   SCHNORR: 2,
 }
 
-// export const IS_INIT_FLAG = {
-// 	NOT_INIT: 0,
-// 	INIT: 1,
-// };
-
 export enum AuthType {
   NULL = 0,
-  INIT = 1,
-  ROTATE = 2,
-  UNINSTALL = 3,
+  ROTATE = 1,
+  UNINSTALL = 2,
 }

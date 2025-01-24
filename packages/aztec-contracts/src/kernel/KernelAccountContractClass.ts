@@ -12,16 +12,14 @@ export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider 
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
   getSigningType(): number
   // getInitParams(): Fr[]
+  getDeploymentArgs(): any[] | undefined
   getAddress(): AztecAddress
   // setInitialized(): void
-  setAuthType(authType: AuthType): void
+  // setAuthType(authType: AuthType): void
   getAuthenticator(): KernelAuthenticatorInterface
 }
 
 export class KernelAccountContractClass extends DefaultAccountContract {
-  // constructor(private authWitnessProvider: KernelAuthenticatorInterface, private initSecret: Fr[]) {
-  //   super(KernelAccountContractArtifact as ContractArtifact)
-  // }
   constructor(private authWitnessProvider: KernelAuthenticatorInterface) {
     super(KernelAccountContractArtifact as ContractArtifact)
   }
@@ -29,8 +27,12 @@ export class KernelAccountContractClass extends DefaultAccountContract {
   // getDeploymentArgs() {
   //   return [poseidon2Hash(this.initSecret)]
   // }
+  // getDeploymentArgs() {
+  //   return undefined
+  // }
+
   getDeploymentArgs() {
-    return undefined
+    return this.authWitnessProvider.getDeploymentArgs()
   }
 
   getAuthWitnessProvider(address: CompleteAddress): KernelAuthenticatorInterface {

@@ -8,9 +8,7 @@ import { AuthType } from "./utils/constants.js"
 
 export class KernelAuthWitnessProvider implements KernelAuthWitnessProviderInterface {
   constructor(
-    private authenticator: KernelAuthenticatorInterface,
-    // private isInitialized: boolean,
-    private authType: AuthType,
+    private authenticator: KernelAuthenticatorInterface, // private isInitialized: boolean, // private authType: AuthType,
   ) {}
 
   // setInitialized() {
@@ -27,6 +25,13 @@ export class KernelAuthWitnessProvider implements KernelAuthWitnessProviderInter
 
   getAuthenticator() {
     return this.authenticator
+  }
+
+  // getDeploymentArgs() {
+  //   return [this.getAddress().toField(), this.authenticator.getDeploymentArgs()]
+  // }
+  getDeploymentArgs() {
+    return this.authenticator.getDeploymentArgs()
   }
 
   // getInitParams() {
@@ -46,17 +51,17 @@ export class KernelAuthWitnessProvider implements KernelAuthWitnessProviderInter
   // }
 
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
-    if (this.authType === AuthType.INIT) {
-      console.log("[KernelAuthWitnessProvider] createAuthWit... (initializing)")
-      this.authType = AuthType.NULL
-      return Promise.resolve(new AuthWitness(messageHash, padWitness([new Fr(AuthType.INIT)])))
-    } else {
-      console.log("[KernelAuthWitnessProvider] createAuthWit...")
-      return this.authenticator.createAuthWit(messageHash)
-    }
+    // if (this.authType === AuthType.INIT) {
+    //   console.log("[KernelAuthWitnessProvider] createAuthWit... (initializing)")
+    //   this.authType = AuthType.NULL
+    //   return Promise.resolve(new AuthWitness(messageHash, padWitness([new Fr(AuthType.INIT)])))
+    // } else {
+    console.log("[KernelAuthWitnessProvider] createAuthWit...")
+    return this.authenticator.createAuthWit(messageHash)
+    // }
   }
 
-  setAuthType(authType: AuthType) {
-    this.authType = authType
-  }
+  // setAuthType(authType: AuthType) {
+  //   this.authType = authType
+  // }
 }

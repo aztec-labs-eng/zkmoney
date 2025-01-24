@@ -40,12 +40,12 @@ export class KernelAccountWalletWithKey extends AccountWallet {
 
   public async rotateSigningKey(newSigningPrivateKey: any): Promise<TxReceipt | undefined> {
     try {
-      const authWitnessProvider = this.getAuthWitnessProvider()
-      authWitnessProvider.setAuthType(AuthType.ROTATE)
-      authWitnessProvider.getAuthenticator().prepareRotate(newSigningPrivateKey)
+      const authenticator = this.getAuthWitnessProvider().getAuthenticator()
+      authenticator.switchAuthType(AuthType.ROTATE)
+      authenticator.setPendingSigningPrivateKey(newSigningPrivateKey)
 
       const txReceipt = await sendEmptyTx(this)
-      authWitnessProvider.setAuthType(AuthType.NULL)
+      authenticator.switchAuthType(AuthType.NULL)
       return txReceipt
     } catch (error) {
       console.error("Error rotating key in kernel account: ", error)
@@ -55,12 +55,11 @@ export class KernelAccountWalletWithKey extends AccountWallet {
 
   public async uninstallAuthenticator(): Promise<TxReceipt | undefined> {
     try {
-      const authWitnessProvider = this.getAuthWitnessProvider()
-      authWitnessProvider.setAuthType(AuthType.UNINSTALL)
-      authWitnessProvider.getAuthenticator().prepareUninstall()
+      const authenticator = this.getAuthWitnessProvider().getAuthenticator()
+      authenticator.switchAuthType(AuthType.UNINSTALL)
 
       const txReceipt = await sendEmptyTx(this)
-      authWitnessProvider.setAuthType(AuthType.NULL)
+      authenticator.switchAuthType(AuthType.NULL)
       return txReceipt
     } catch (error) {
       console.error("Error uninstalling authenticator in kernel account: ", error)

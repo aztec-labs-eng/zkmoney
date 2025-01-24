@@ -7,8 +7,9 @@ import { KernelAuthenticatorInterface } from "./interfaces.js"
 import { AuthType, SIGN_KEY_TYPE } from "../utils/constants.js"
 
 export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
-  private isRotate: boolean = false
-  private isUninstall: boolean = false
+  // private isRotate: boolean = false
+  // private isUninstall: boolean = false
+  private currentAuthType: AuthType = AuthType.NULL
   private pendingSigningPrivateKey: Buffer | null = null
   constructor(private address: AztecAddress, private signingPrivateKey: Buffer) {}
 
@@ -24,9 +25,14 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
     return SIGN_KEY_TYPE.ECDSA_K256
   }
 
-  getInstallParams() {
+  // getInstallParams() {
+  //   const signingPublicKey = new Ecdsa().computePublicKey(this.signingPrivateKey)
+  //   return padDeploymentArgs(signingPublicKey)
+  // }
+
+  getDeploymentArgs() {
     const signingPublicKey = new Ecdsa().computePublicKey(this.signingPrivateKey)
-    return padDeploymentArgs(signingPublicKey)
+    return [this.address, padDeploymentArgs(signingPublicKey)]
   }
 
   createAuthWit(messageHash: Fr): Promise<AuthWitness> {
@@ -35,7 +41,7 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
 
     let witness: Witness = []
 
-    if (this.isRotate) {
+    if (this.currentAuthType === AuthType.ROTATE) {
       console.log("rotating...")
       if (!this.pendingSigningPrivateKey) {
         throw new Error("Pending signing private key is not set")
@@ -49,8 +55,11 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
         ...newKey,
       ])
 
-      this.finalizeRotate(this.pendingSigningPrivateKey)
-    } else if (this.isUninstall) {
+      // this.finalizeRotate(this.pendingSigningPrivateKey)
+      this.switchAuthType(AuthType.NULL)
+      this.signingPrivateKey = this.pendingSigningPrivateKey
+      this.pendingSigningPrivateKey = null
+    } else if (this.currentAuthType === AuthType.UNINSTALL) {
       console.log("uninstalling...")
 
       witness = padWitness([
@@ -59,7 +68,8 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
         ...this.createSignature(messageHash),
       ])
 
-      this.finalizeUninstall()
+      this.switchAuthType(AuthType.NULL)
+      this.signingPrivateKey = Buffer.from("0x00")
     } else {
       witness = padWitness([
         new Fr(AuthType.NULL),
@@ -71,23 +81,12 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
     return Promise.resolve(new AuthWitness(messageHash, witness))
   }
 
-  prepareRotate(newSigningPrivateKey: any) {
-    this.isRotate = true
-    this.pendingSigningPrivateKey = newSigningPrivateKey
+  switchAuthType(authType: AuthType) {
+    this.currentAuthType = authType
   }
 
-  prepareUninstall() {
-    this.isUninstall = true
-  }
-
-  private finalizeRotate(pendingSigningPrivateKey: any) {
-    this.isRotate = false
-    this.signingPrivateKey = pendingSigningPrivateKey
-  }
-
-  private finalizeUninstall() {
-    this.isUninstall = false
-    this.signingPrivateKey = Buffer.from("0x00")
+  setPendingSigningPrivateKey(pendingSigningPrivateKey: Buffer) {
+    this.pendingSigningPrivateKey = pendingSigningPrivateKey
   }
 
   private createSignature(messageHash: Fr) {

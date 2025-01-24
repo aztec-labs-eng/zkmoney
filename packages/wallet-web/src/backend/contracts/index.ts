@@ -1,6 +1,2 @@
 export * from "./KernelAccount.js"
-export * from "./WebauthnModule.js"
-export * from "./EmailRegistry.js"
-export * from "./FPC.js"
 export * from "./EcdsaK256Module.js"
-export * from "./Token.js"
