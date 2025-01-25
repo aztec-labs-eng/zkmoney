@@ -44,12 +44,6 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
-      external: [
-        // Externalize if necessary
-        // "./node_modules/vite-plugin-node-polyfills/shims/buffer",
-        // "../../node_modules/vite-plugin-node-polyfills/shims/buffer",
-        // "vite-plugin-node-polyfills/shims/fs",
-      ],
       output: {
         // split chunks to improve performance at run-time
         manualChunks: (id) => {
