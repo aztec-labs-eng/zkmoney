@@ -365,8 +365,8 @@ importers:
         specifier: ^5.4.0
         version: 5.4.14(@types/node@22.10.9)(sugarss@4.0.1(postcss@8.5.1))
       vite-plugin-node-polyfills:
-        specifier: ^0.22.0
-        version: 0.22.0(rollup@4.31.0)(vite@5.4.14(@types/node@22.10.9)(sugarss@4.0.1(postcss@8.5.1)))
+        specifier: 0.17.0
+        version: 0.17.0(rollup@4.31.0)(vite@5.4.14(@types/node@22.10.9)(sugarss@4.0.1(postcss@8.5.1)))
       vite-plugin-resolve:
         specifier: ^2.5.2
         version: 2.5.2
@@ -5385,6 +5385,11 @@ packages:
     resolution: {integrity: sha512-uPAwSr57kYjAUux+8E2j0q0Fxpn8M9VoyfGiRI8Kfktz9NcYMCenwY5RnZxnF1WTu3TGiYipirIzacLL3VVGFg==}
     engines: {node: ^18.0.0 || >=20.0.0}
     hasBin: true
+
+  vite-plugin-node-polyfills@0.17.0:
+    resolution: {integrity: sha512-iPmPn7376e5u6QvoTSJa16hf5Q0DFwHFXJk2uYpsNlmI3JdPms7hWyh55o+OysJ5jo9J5XPhLC9sMOYifwFd1w==}
+    peerDependencies:
+      vite: ^2.0.0 || ^3.0.0 || ^4.0.0 || ^5.0.0
 
   vite-plugin-node-polyfills@0.22.0:
     resolution: {integrity: sha512-F+G3LjiGbG8QpbH9bZ//GSBr9i1InSTkaulfUHFa9jkLqVGORFBoqc2A/Yu5Mmh1kNAbiAeKeK+6aaQUf3x0JA==}
@@ -11685,6 +11690,16 @@ snapshots:
       - sugarss
       - supports-color
       - terser
+
+  vite-plugin-node-polyfills@0.17.0(rollup@4.31.0)(vite@5.4.14(@types/node@22.10.9)(sugarss@4.0.1(postcss@8.5.1))):
+    dependencies:
+      '@rollup/plugin-inject': 5.0.5(rollup@4.31.0)
+      buffer-polyfill: buffer@6.0.3
+      node-stdlib-browser: 1.3.0
+      process: 0.11.10
+      vite: 5.4.14(@types/node@22.10.9)(sugarss@4.0.1(postcss@8.5.1))
+    transitivePeerDependencies:
+      - rollup
 
   vite-plugin-node-polyfills@0.22.0(rollup@4.31.0)(vite@5.4.14(@types/node@22.10.9)(sugarss@4.0.1(postcss@8.5.1))):
     dependencies:
