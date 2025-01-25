@@ -267,9 +267,6 @@ importers:
       vite-plugin-wasm:
         specifier: ^3.3.0
         version: 3.4.1(vite@5.4.14(@types/node@22.10.9)(sugarss@4.0.1(postcss@8.5.1)))
-      webauthn-p256:
-        specifier: ^0.0.10
-        version: 0.0.10
     devDependencies:
       '@chromatic-com/storybook':
         specifier: ^3.2.3
