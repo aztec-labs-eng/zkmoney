@@ -5,15 +5,6 @@ contracts/**/*/*.json.bak
 output.json
 test/test.test.ts
 note.md
-/target/
-**/target/
-target/
 dist
 .env
 *storybook.log
-packages/aztec-contracts/contracts/authenticators/webauthn/target/webauthn_authenticator-WebauthnModule.json
-packages/aztec-contracts/contracts/authenticators/webauthn/target/webauthn_authenticator-WebauthnModule.json.bak
-packages/aztec-contracts/contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json
-packages/aztec-contracts/contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json.bak
-packages/aztec-contracts/contracts/account/target/kernel_account-KernelAccount.json
-packages/aztec-contracts/contracts/account/target/kernel_account-KernelAccount.json.bak
