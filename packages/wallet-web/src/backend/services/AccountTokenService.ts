@@ -1,10 +1,9 @@
 import { CompleteAddress, PXE } from "@aztec/aztec.js"
 import { AztecAddress } from "@aztec/circuits.js"
 import { daiLogo, ethLogo, usdcLogo } from "src/assets"
-import { getTestAccounts } from "src/utils/testAccounts"
+import { getTokenAddresses, isProd, getTestAccounts } from "src/utils"
 import { AccountState, AccountStorage } from "./AccountStorage"
 import { Token, TokenService } from "./TokenService"
-import { getTokenAddress, getTokenAddresses, isProd } from "src/utils/getContractAddresses"
 
 const BALANCE_STORAGE_KEY = "obsidion_balances_"
 

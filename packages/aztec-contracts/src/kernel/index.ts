@@ -1,11 +1,11 @@
-import { Fr, PXE, AccountManager } from "@aztec/aztec.js"
+import { Fr, PXE, AccountManager, AztecAddress } from "@aztec/aztec.js"
 import { type Salt } from "@aztec/aztec.js/account"
 
 import { KernelAccountContractClass } from "./KernelAccountContractClass.js"
 import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
 import { KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
-import { KernelAuthenticatorInterface } from "./authenticators/index.js"
+import { KernelAuthenticatorInterface, WebAuthnAuthenticator } from "./authenticators/index.js"
 
 export * from "./authenticators/index.js"
 export {
@@ -84,4 +84,21 @@ export async function getKernelAccountWallet(
     secretKey,
     salt,
   )
+}
+
+export async function computeAztecAddress(pxe: PXE, secretKey: Fr, salt?: Salt) {
+  const dummyAuthenticator = new WebAuthnAuthenticator(
+    AztecAddress.ZERO,
+    "credentialId",
+    Buffer.from(""),
+  )
+
+  const kernelAccount = await getKernelAccountWallet(pxe, secretKey, dummyAuthenticator, salt)
+
+  console.log(
+    "kernelAccount address in computeAztecAddress: ",
+    kernelAccount.getAddress().toString(),
+  )
+
+  return kernelAccount.getAddress()
 }

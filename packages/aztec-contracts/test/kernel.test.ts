@@ -70,9 +70,7 @@ describe("E2E Batcher setup", () => {
       .simulate()
     expect(isInstalled_Mod).toBe(true)
 
-    const signingPublicKey = new Ecdsa().computePublicKey(
-      ecdsaAuthWitnessProvider.getSigningPrivateKey(),
-    )
+    const signingPublicKey = new Ecdsa().computePublicKey(ecdsaAuthWitnessProvider.getAuthKey())
 
     console.log("signingPublicKey: ", signingPublicKey)
 
@@ -81,10 +79,6 @@ describe("E2E Batcher setup", () => {
       .simulate()
 
     console.log("public_keys: ", public_keys)
-
-    // const cheatCode = await CheatCodes.create("http://localhost:8545", pxe)
-    // console.log("cheatCode: ", cheatCode)
-    // await cheatCode.eth.mine()
 
     /// NOTE: isContractClassPubliclyRegistered and isContractPubliclyDeployed seem to be broken
     /// always return false even if the contract is registered and deployed
@@ -133,7 +127,7 @@ describe("E2E Batcher setup", () => {
 
   it("rotate key", async () => {
     const newSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-    const tx = await kernelAccount.rotateSigningKey(newSigningKey)
+    const tx = await kernelAccount.rotateAuthKey(newSigningKey)
     console.log("tx: ", tx!.txHash.toString())
 
     await new Promise((resolve) => setTimeout(resolve, 5000))

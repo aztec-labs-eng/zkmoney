@@ -2,9 +2,10 @@ import { p256, secp256r1 } from "@noble/curves/p256"
 import { createWebAuthnCredential, type P256Credential } from "viem/account-abstraction"
 import { bytesToHex, concatBytes, hexToBytes, sha256, stringToBytes } from "viem"
 import { intersection, range } from "lodash-es"
-import { WebauthnModuleContract } from "src/backend/contracts/WebauthnModule"
+// import { WebauthnModuleContract } from "src/backend/contracts/WebauthnModule"
 import { AccountStorage } from "./AccountStorage"
-import { WebauthnAuthenticator } from "src/backend/kernel/authenticators/WebAuthnAuthenticator"
+// import { WebAuthnAuthenticator } from "src/backend/kernel/authenticators/WebAuthnAuthenticator"
+import { WebAuthnAuthenticator, WebauthnModuleContract } from "@obsidion/kernel"
 import {
   serializePublicKey,
   type SignReturnType,
@@ -30,7 +31,7 @@ export class WebAuthnService {
     this.accountStorage = accountStorage
   }
 
-  public async getWebAuthnAuthenticator(): Promise<WebauthnAuthenticator | undefined> {
+  public async getWebAuthnAuthenticator(): Promise<WebAuthnAuthenticator | undefined> {
     console.log("getWebAuthnAuthenticator...: ")
 
     const webauthnCredential = this.accountStorage.getCurrentAccount()?.signKeyConfig.webauthnData
@@ -39,7 +40,7 @@ export class WebAuthnService {
       throw new Error("No webauthn data found for current account")
     }
 
-    return new WebauthnAuthenticator(
+    return new WebAuthnAuthenticator(
       this.webauthnAuthenticatorContract.address,
       webauthnCredential.credentialId,
       Buffer.from(webauthnCredential.pubkey, "hex"),
@@ -48,12 +49,12 @@ export class WebAuthnService {
 
   public async recoverWebAuthnAuthenticator(
     credentialId?: string,
-  ): Promise<{ webAuthnAuthenticator: WebauthnAuthenticator; userHandle: string } | undefined> {
+  ): Promise<{ webAuthnAuthenticator: WebAuthnAuthenticator; userHandle: string } | undefined> {
     // might fetch cred id from EBS and pass it to sign instead.
     const credential = await this.recoverCredential(credentialId)
     console.log("recovered credential: ", credential)
     return {
-      webAuthnAuthenticator: new WebauthnAuthenticator(
+      webAuthnAuthenticator: new WebAuthnAuthenticator(
         this.webauthnAuthenticatorContract.address,
         credential.id,
         Buffer.from(hexToBytes(credential.publicKey)),
@@ -65,12 +66,12 @@ export class WebAuthnService {
   public async createWebAuthnAuthenticator(
     secretKey: string,
     addressFirst2Bytes: string,
-  ): Promise<WebauthnAuthenticator | undefined> {
+  ): Promise<WebAuthnAuthenticator | undefined> {
     // Create new WebAuthn account
     const webauthnCredential = await this.createNewWebauthnCredential(secretKey, addressFirst2Bytes)
 
     if (webauthnCredential.userId !== "") {
-      return new WebauthnAuthenticator(
+      return new WebAuthnAuthenticator(
         this.webauthnAuthenticatorContract.address,
         webauthnCredential.credentialId,
         webauthnCredential.pubkey,

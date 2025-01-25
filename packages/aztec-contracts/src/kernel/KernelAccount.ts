@@ -6,11 +6,9 @@ import { KernelAuthWitnessProviderInterface } from "./KernelAccountContractClass
 import { KernelAuthWitnessProvider } from "./KernelAuthWitnessProvider.js"
 import { AccountInterface } from "@aztec/aztec.js/account"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
-import { AuthType } from "./utils/constants.js"
 
 export interface KernelAccountInterface extends AccountInterface {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
-  getSigningType(): number
   getAuthWitnessProvider(): KernelAuthWitnessProviderInterface
 }
 
@@ -68,10 +66,6 @@ export class KernelAccount implements KernelAccountInterface {
 
   getVersion(): Fr {
     return this.version
-  }
-
-  getSigningType() {
-    return this.authWitnessProvider.getSigningType()
   }
 
   getAuthWitnessProvider() {

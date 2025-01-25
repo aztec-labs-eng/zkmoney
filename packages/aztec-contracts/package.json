@@ -1,13 +1,13 @@
 {
-  "name": "obsidion-contracts",
+  "name": "@obsidion/kernel",
   "version": "1.0.0",
-  "main": "index.js",
+  "main": "dist/src/index.js",
   "author": "porco",
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "build": "yarn clean && tsc -b",
-    "clean": "rm -rf ./dest .tsbuildinfo",
+    "build": "rm -rf dist && tsc -b",
+    "clean": "rm -rf ./dist .tsbuildinfo",
     "test": "vitest run"
   },
   "dependencies": {
@@ -21,19 +21,15 @@
     "@aztec/l1-artifacts": "0.71.0",
     "@aztec/noir-contracts.js": "0.71.0",
     "@aztec/protocol-contracts": "0.71.0",
-    "@jest/globals": "^29.7.0",
     "@zkpassport/poseidon2": "0.5.2",
-    "patch-package": "^8.0.0",
     "ts-node": "10.9.1",
     "tslib": "^2.8.1",
     "typescript": "^5.0.4",
-    "viem": "2.21.54",
-    "vitest": "^2.1.5"
+    "viem": "^2.21.36",
+    "vitest": "^2.1.5",
+    "webauthn-p256": "^0.0.10"
   },
   "devDependencies": {
-    "@types/jest": "^29.5.14",
-    "@types/node": "^18.19.67",
-    "jest": "^29.7.0",
-    "ts-jest": "^29.2.5"
+    "@types/node": "^18.19.67"
   }
 }
