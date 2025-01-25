@@ -1,8 +1,8 @@
 use dep::aztec::macros::aztec;
 mod authenticator_note;
 
-// VERSION=0.70.0 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.70.0 aztec codegen ./ -o ../../src/artifacts
+// VERSION=0.72.1 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.72.1 aztec codegen ./ -o ../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 global AUTH_TYPE_NULL: Field = 0;
@@ -66,6 +66,7 @@ contract KernelAccount {
     }
 
     #[private]
+    #[noinitcheck]
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
         let actions = AccountActions::init(&mut context, is_valid_impl);
@@ -89,13 +90,11 @@ contract KernelAccount {
 
         // gate count: 76250
         if ((auth_type == AUTH_TYPE_NULL) | (auth_type == AUTH_TYPE_ROTATE)) {
-            let storage_slot = storage.authenticators.at(AztecAddress::from_field(witness[1])).get_storage_slot();
-            let mut (authenticator, note_hash_for_read_request): (AuthenticatorNote, Field) = get_note(context, storage_slot);
-            
-            destroy_note_unsafe(context, authenticator, note_hash_for_read_request);
-            create_note(context, storage_slot, &mut authenticator).emit(
+            let authenticator_note_emission = storage.authenticators.at(AztecAddress::from_field(witness[1])).get_note();
+            authenticator_note_emission.emit(
                 encode_and_encrypt_note(context, this, this),
             );
+            let mut authenticator = authenticator_note_emission.note;
 
             assert(authenticator.enabled, "authenticator not installed");
             if (auth_type == AUTH_TYPE_NULL) {

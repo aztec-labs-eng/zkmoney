@@ -6,8 +6,8 @@
         "packages/*"
     ],
     "scripts": {
-        "update": "pnpm update-versions && pnpm install && pnpm build-contracts",
-        "update-versions": "scripts/update_versions.sh --oldVersion 0.71.0 --newVersion 0.71.0",
+        "bump": "pnpm update-versions && pnpm install && pnpm build-contracts",
+        "update-versions": "scripts/update_versions.sh --oldVersion 0.72.1 --newVersion 0.72.1",
         "build-contracts": "scripts/build_contracts.sh"
     },
     "engines": {

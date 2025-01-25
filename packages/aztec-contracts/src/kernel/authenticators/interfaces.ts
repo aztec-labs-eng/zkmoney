@@ -8,7 +8,7 @@ export interface KernelAuthenticatorInterface extends AuthWitnessProvider {
   getAddress(): AztecAddress
   getAuthKey(): any
   getAuthType(): AUTH_TYPE
-  getDeploymentArgs(): any[] | undefined
+  getDeploymentArgs(): Promise<any[] | undefined>
   setAuthActionType(authActionType: AUTH_ACTION_TYPE): void
   setPendingAuthKey(pendingAuthKey: any): void
   createAuthWit(messageHash: Fr): Promise<AuthWitness>

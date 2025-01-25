@@ -28,7 +28,7 @@ export async function createKernelAccountWallet(
   authWitnessProvider: KernelAuthenticatorInterface,
   salt?: Salt,
 ): Promise<KernelAccountWalletWithKey> {
-  const accountManager = new AccountManager(
+  const accountManager = await AccountManager.create(
     pxe,
     secretKey,
     new KernelAccountContractClass(authWitnessProvider),
@@ -40,7 +40,7 @@ export async function createKernelAccountWallet(
     pxe,
     new KernelAccount(
       authWitnessProvider,
-      accountManager.getCompleteAddress(),
+      await accountManager.getCompleteAddress(),
       await pxe.getNodeInfo(),
     ),
     secretKey,
@@ -67,7 +67,7 @@ export async function getKernelAccountWallet(
   authWitnessProvider: KernelAuthenticatorInterface,
   salt?: Salt,
 ): Promise<KernelAccountWalletWithKey> {
-  const accountManager = new AccountManager(
+  const accountManager = await AccountManager.create(
     pxe,
     secretKey,
     new KernelAccountContractClass(authWitnessProvider),
@@ -78,7 +78,7 @@ export async function getKernelAccountWallet(
     pxe,
     new KernelAccount(
       authWitnessProvider,
-      accountManager.getCompleteAddress(),
+      await accountManager.getCompleteAddress(),
       await pxe.getNodeInfo(),
     ),
     secretKey,

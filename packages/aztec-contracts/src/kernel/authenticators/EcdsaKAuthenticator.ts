@@ -23,17 +23,19 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
     return AUTH_TYPE.ECDSA_K256
   }
 
-  getDeploymentArgs() {
+  async getDeploymentArgs() {
     if (!this.authKey) {
       throw new Error("Auth key is not set")
     }
-    const signingPublicKey = new Ecdsa().computePublicKey(this.authKey)
+    const signingPublicKey = await new Ecdsa().computePublicKey(this.authKey)
     return [this.address, padDeploymentArgs(signingPublicKey)]
   }
 
-  createAuthWit(messageHash: Fr): Promise<AuthWitness> {
+  async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
     console.log("[ECDSA K256] createAuthWit...")
     console.log("messageHash: ", messageHash.toString())
+
+    const signature = await this.createSignature(messageHash)
 
     let witness: Witness = []
 
@@ -43,11 +45,11 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
         throw new Error("Pending signing private key is not set")
       }
 
-      const newKey = new Ecdsa().computePublicKey(this.pendingAuthKey)
+      const newKey = await new Ecdsa().computePublicKey(this.pendingAuthKey)
       witness = padWitness([
         new Fr(AUTH_ACTION_TYPE.ROTATE),
         this.address.toField(),
-        ...this.createSignature(messageHash),
+        ...signature,
         ...newKey,
       ])
 
@@ -60,17 +62,13 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
       witness = padWitness([
         new Fr(AUTH_ACTION_TYPE.UNINSTALL),
         this.address.toField(),
-        ...this.createSignature(messageHash),
+        ...signature,
       ])
 
       this.setAuthActionType(AUTH_ACTION_TYPE.NULL)
       this.authKey = Buffer.from("")
     } else if (this.currentAuthActionType === AUTH_ACTION_TYPE.NULL) {
-      witness = padWitness([
-        new Fr(AUTH_ACTION_TYPE.NULL),
-        this.address.toField(),
-        ...this.createSignature(messageHash),
-      ])
+      witness = padWitness([new Fr(AUTH_ACTION_TYPE.NULL), this.address.toField(), ...signature])
     } else {
       throw new Error("Invalid auth action type")
     }
@@ -86,8 +84,8 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
     this.pendingAuthKey = pendingAuthKey
   }
 
-  private createSignature(messageHash: Fr) {
-    const signature = new Ecdsa().constructSignature(messageHash.toBuffer(), this.authKey)
+  private async createSignature(messageHash: Fr) {
+    const signature = await new Ecdsa().constructSignature(messageHash.toBuffer(), this.authKey)
     return [...signature.r, ...signature.s]
   }
 }

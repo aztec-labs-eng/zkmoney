@@ -43,7 +43,7 @@ export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
     return AUTH_TYPE.WEB_AUTHN
   }
 
-  getDeploymentArgs() {
+  async getDeploymentArgs() {
     const authKey = this.getAuthKey()
     return [this.address, padDeploymentArgs(authKey.publicKey)]
   }

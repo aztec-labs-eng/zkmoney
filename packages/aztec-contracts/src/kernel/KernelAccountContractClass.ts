@@ -9,7 +9,7 @@ import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
 export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
   getAuthType(): number
-  getDeploymentArgs(): any[] | undefined
+  getDeploymentArgs(): Promise<any[] | undefined>
   getAddress(): AztecAddress
   getAuthenticator(): KernelAuthenticatorInterface
 }
