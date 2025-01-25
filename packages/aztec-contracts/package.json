@@ -26,8 +26,7 @@
     "tslib": "^2.8.1",
     "typescript": "^5.0.4",
     "viem": "^2.21.36",
-    "vitest": "^2.1.5",
-    "webauthn-p256": "^0.0.10"
+    "vitest": "^2.1.5"
   },
   "devDependencies": {
     "@types/node": "^18.19.67"

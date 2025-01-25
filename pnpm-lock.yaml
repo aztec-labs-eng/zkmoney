@@ -58,9 +58,6 @@ importers:
       vitest:
         specifier: ^2.1.5
         version: 2.1.8(@types/node@18.19.74)(sugarss@4.0.1(postcss@8.5.1))
-      webauthn-p256:
-        specifier: ^0.0.10
-        version: 0.0.10
     devDependencies:
       '@types/node':
         specifier: ^18.19.67
@@ -367,6 +364,9 @@ importers:
       vite-plugin-resolve:
         specifier: ^2.5.2
         version: 2.5.2
+      webauthn-p256:
+        specifier: ^0.0.10
+        version: 0.0.10
 
 packages:
 
