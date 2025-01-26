@@ -2,9 +2,6 @@ import { p256, secp256r1 } from "@noble/curves/p256"
 import { createWebAuthnCredential, type P256Credential } from "viem/account-abstraction"
 import { bytesToHex, concatBytes, hexToBytes, sha256, stringToBytes } from "viem"
 import { intersection, range } from "lodash-es"
-// import { WebauthnModuleContract } from "src/backend/contracts/WebauthnModule"
-import { AccountStorage } from "./AccountStorage"
-// import { WebAuthnAuthenticator } from "src/backend/kernel/authenticators/WebAuthnAuthenticator"
 import { WebAuthnAuthenticator, WebauthnModuleContract } from "@obsidion/kernel"
 import {
   serializePublicKey,
@@ -18,6 +15,7 @@ import {
   SignParameters,
 } from "webauthn-p256"
 import { getRPID } from "src/utils/constants"
+import { AccountStorage } from "./AccountStorage"
 
 export class WebAuthnService {
   private webauthnAuthenticatorContract: WebauthnModuleContract

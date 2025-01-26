@@ -1,9 +1,10 @@
 use dep::aztec::macros::aztec;
+use dep::sha256;
 mod utils;
 mod base64;
 
-// VERSION=0.70.0 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.70.0 aztec codegen ./ -o ../../../src/artifacts
+// VERSION=0.72.1 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.72.1 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 global SIGNATURE_LEN: u32 = 64;
@@ -27,7 +28,7 @@ contract WebauthnModule {
 
     use dep::authwit::auth_witness::get_auth_witness;
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
-    use dep::std;
+    use dep::sha256::{sha256, sha256_var};
 
     use crate::{
         AUTHENTICATOR_DATA_LEN, CHALLENGE_LEN, MAX_CLIENT_DATA_JSON_LEN, MAX_WITNESS_LEN,
@@ -122,6 +123,7 @@ contract WebauthnModule {
         debug_log("[WebAuthnModule] rotate done");
     }
 
+    // 179123
     #[private]
     fn validate(outer_hash: Field) -> bool {
         debug_log("[WebAuthnModule] validate...");
@@ -177,20 +179,6 @@ contract WebauthnModule {
 
         debug_log_format("client_data_json_len {}", [client_data_json_len as Field]);
 
-        if (client_data_json_len == 0x86) {
-            // 134
-            debug_log_format(
-                "client_data_json 134 {}",
-                u8_134_to_field_array(client_data_json),
-            );
-        } else if (client_data_json_len == 0xf3) {
-            // 243
-            debug_log_format(
-                "client_data_json 243 {}",
-                u8_243_to_field_array(client_data_json),
-            );
-        }
-
         // verify challenge (outer hash) matches the one in the client_data_json
         let challenge_base64: [u8; CHALLENGE_LEN] =
             base64_encode_url_safe_no_pad(outer_hash_bytes, [0; CHALLENGE_LEN]);
@@ -207,15 +195,15 @@ contract WebauthnModule {
         let client_data_json_vec =
             BoundedVec { storage: client_data_json, len: client_data_json_len };
 
-        let client_data_json_hash: [u8; 32] = std::hash::sha256_var(
+        let client_data_json_hash: [u8; 32] = sha256_var(
             client_data_json_vec.storage(),
             client_data_json_vec.len() as u64,
         );
         let concatenated: BoundedVec<u8, 37 + 32> =
             concat(authenticator_data_vec, client_data_json_hash);
-        let hashed_data = std::hash::sha256_var(concatenated.storage(), concatenated.len() as u64);
 
-        // let hashed_data = std::hash::sha256(concat);
+        let hashed_data = sha256_var(concatenated.storage(), concatenated.len() as u64);
+
         debug_log_format("hashed_data {}", u8_32_to_field_array(hashed_data));
 
         let ret = std::ecdsa_secp256r1::verify_signature(
