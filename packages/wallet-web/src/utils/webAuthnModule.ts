@@ -1,6 +1,6 @@
 import { PXE } from "@aztec/circuit-types"
 import { AztecAddress } from "@aztec/circuits.js"
-import { WebauthnModuleContract } from "src/backend/contracts/WebauthnModule"
+import { WebauthnModuleContract } from "src/backend"
 import { getTestAccounts } from "src/utils/testAccounts"
 import { getWebauthnModuleAddress, isProd } from "src/utils/getContractAddresses"
 

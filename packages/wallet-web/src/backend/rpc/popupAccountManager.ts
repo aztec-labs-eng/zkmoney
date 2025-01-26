@@ -6,7 +6,7 @@ import {
 } from "src/hooks/useBroadCastChannel"
 import { AccountStorage, WebAuthnService } from "../services"
 import { useEffect, useRef, useState } from "react"
-import { getKernelAccountWalletWithKey, KernelAccountWalletWithKey } from "../kernel"
+import { getKernelAccountWallet, KernelAccountWalletWithKey } from "src/backend"
 import { ACCOUNT_ADDRESS_SALT, getWebAuthnModule } from "src/utils"
 import { usePXEContext } from "src/contexts"
 import { Fr } from "@aztec/circuits.js"
@@ -45,7 +45,7 @@ export const popupAccountManager = () => {
       throw new Error("WebAuthn authenticator not found")
     }
 
-    const account = await getKernelAccountWalletWithKey(
+    const account = await getKernelAccountWallet(
       pxe,
       Fr.fromString(secretKey),
       webAuthnAuthenticator,

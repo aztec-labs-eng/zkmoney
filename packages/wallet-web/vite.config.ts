@@ -5,7 +5,7 @@ import resolve from "vite-plugin-resolve"
 import wasm from "vite-plugin-wasm"
 import { visualizer } from "rollup-plugin-visualizer"
 
-const aztecVersion = "0.67.0"
+const aztecVersion = "0.72.1"
 
 export default defineConfig({
   plugins: [
@@ -15,7 +15,9 @@ export default defineConfig({
           "@aztec/bb.js": `export * from "https://unpkg.com/@aztec/bb.js@${aztecVersion}/dest/browser/index.js"`,
         })
       : undefined,
-    nodePolyfills({ protocolImports: true }),
+    nodePolyfills({
+      protocolImports: true,
+    }),
     visualizer({
       filename: "dist/stats.html",
       open: true,

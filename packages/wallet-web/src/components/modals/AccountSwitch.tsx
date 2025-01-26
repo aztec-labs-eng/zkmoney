@@ -3,7 +3,6 @@ import { CompleteAddress } from "@aztec/aztec.js"
 import { shortenAddress } from "src/utils"
 import { X } from "lucide-react"
 import { useAccountContext, useAssetContext } from "src/contexts"
-import cn from "classnames"
 
 type AccountSwitchProps = {
   opened: boolean
