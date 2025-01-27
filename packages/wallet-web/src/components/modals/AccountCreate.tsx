@@ -7,7 +7,7 @@ import { shortenAddressSm } from "src/utils"
 import { obsidionLogoDark3 } from "src/assets"
 import { usePXEContext } from "src/contexts"  
 import { getEmailRegistry, registerEmail } from "src/utils/emailRegistry"
-import { EmailRegistryContract } from "src/backend/contracts/EmailRegistry"
+import { EmailRegistryContract } from "@obsidion/kernel"
 
 // TODO: add option "use existing passkey" in account create flow...?
 // then ppl can use their yubikey or face id or something for a new obsidion account.
@@ -47,16 +47,6 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     }
     return () => clearTimeout(timer)
   }, [accountCreated])
-
-  useEffect(() => {
-    let timer: NodeJS.Timeout
-    if (accountExists && !accountCreated) {
-      timer = setTimeout(() => {
-        handleClose()
-      }, 1000)
-    }
-    return () => clearTimeout(timer)
-  }, [accountExists, accountCreated])
 
 
   const handleNext = async () => {

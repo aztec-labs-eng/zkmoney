@@ -1,5 +1,6 @@
-//email registry for the lookups of the email to the addresses
-//will make it a public lookup, then just reading the state
+// The EmailRegistry contract allows users to associate hashed email addresses with their Aztec addresses. Key features:
+//      - Email Hash Registration: Users can link a hashed email to their address.
+//      - Lookup Functionality: Retrieve the Aztec address associated with a given email hash.
 
 mod test;
 use dep::aztec::macros::aztec;
@@ -8,33 +9,36 @@ use dep::aztec::macros::aztec;
 contract EmailRegistry {
     use dep::aztec::{
         macros::{functions::{initializer, private, public, view}, storage::storage},
-        prelude::{AztecAddress, Map, PublicMutable},
+        prelude::{AztecAddress, Map, PublicImmutable, PublicMutable},
     };
 
     global ZERO_ADDRESS: AztecAddress = AztecAddress::from_field(
         0x0000000000000000000000000000000000000000000000000000000000000000,
     );
 
-    //TODO:: Should the email be mutable or not?
-    //what other things should we consider,
-    //make a demo then do a workbreakdown session to decide the future.
     #[storage]
     struct Storage<Context> {
-        admin: PublicMutable<AztecAddress, Context>,
+        admin: PublicImmutable<AztecAddress, Context>,
         emails: Map<Field, PublicMutable<AztecAddress, Context>, Context>,
     }
 
-    //have constructor here for testing, may not be needed. Private for TXE testing
-    #[private]
+    #[public]
     #[initializer]
-    fn constructor(admin: AztecAddress) {}
+    fn constructor(admin: AztecAddress) {
+        storage.admin.initialize(admin);
+    }
 
     #[public]
     fn add_email(email_hash: Field) {
-        //check if the email is already in the map
+        //need to introduce a proof of ownership here.
+        //otherwise anyone can add an email.
+
+        //or prove that they have come from us, ie. makes a request to a server we own and we add them in.
+
         let address = context.msg_sender();
-        //can u just check to see there is a value in there, what does it return if there is nothing.
-        //will test
+
+        assert(address != ZERO_ADDRESS, "cannot be zero address");
+
         let existing_address: AztecAddress = storage.emails.at(email_hash).read();
 
         if (existing_address != ZERO_ADDRESS) {

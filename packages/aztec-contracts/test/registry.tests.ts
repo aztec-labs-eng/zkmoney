@@ -19,8 +19,6 @@ import {
   SentTx,
   FieldLike,
 } from "@aztec/aztec.js"
-import { getL1ContractAddresses } from "node_modules/@aztec/aztec.js/dest/utils/l1_contracts.js"
-
 import { SANDBOX_URL, TIMEOUT } from "./constants.js"
 import { EcdsaKAuthenticator } from "../src/kernel/authenticators/EcdsaKAuthenticator.js"
 import { KernelAccountWalletWithKey } from "../src/kernel/KernelAccountWalletWithKey.js"
@@ -63,7 +61,7 @@ describe("EmailRegistry", () => {
 
     //deploy the email registry
     let emailRegistrySecretKey = Fr.random()
-    let emailRegistryPublicKeys = deriveKeys(emailRegistrySecretKey).publicKeys
+    let emailRegistryPublicKeys = (await deriveKeys(emailRegistrySecretKey)).publicKeys
     const emailRegistryDeployment = EmailRegistryContract.deployWithPublicKeys(
       emailRegistryPublicKeys,
       adminWallet,

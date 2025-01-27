@@ -2,7 +2,7 @@ import { AccountWallet, NoFeePaymentMethod, SendMethodOptions } from "@aztec/azt
 import { KernelAccountWalletWithKey } from "src/backend"
 import { PXE } from "@aztec/circuit-types"
 import { AztecAddress, deriveKeys, Fr, GasSettings } from "@aztec/circuits.js"
-import { EmailRegistryContract } from "src/backend/contracts/EmailRegistry"
+import { EmailRegistryContract } from "@obsidion/kernel"
 import { getTestAccounts } from "src/utils/testAccounts"
 import { poseidon2Hash } from "@aztec/foundation/crypto"
 import { Fieldable } from "@aztec/foundation/serialize"
@@ -29,7 +29,7 @@ export const getEmailRegistry = async (
       //assuming pxe is gone while local storgae is still here
       localStorage.removeItem("email_registry")
       let emailRegistrySecretKey = Fr.random()
-      let emailRegistryPublicKeys = deriveKeys(emailRegistrySecretKey).publicKeys
+      let emailRegistryPublicKeys = (await deriveKeys(emailRegistrySecretKey)).publicKeys
       const emailRegistryDeployment = EmailRegistryContract.deployWithPublicKeys(
         emailRegistryPublicKeys,
         deployer,
