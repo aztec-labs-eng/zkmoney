@@ -13,12 +13,11 @@ const App = () => {
   return (
     <BrowserRouter>
       <UIConfigProvider>
-        <AdvancedSettingsProvider>
-          <PXEProvider>
-            <GoogleOAuthProvider clientId={CLIENT_ID}>
-              <Routes>
-                <Route
-                  path="/"
+        <PXEProvider>
+          <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+            <Routes>
+              <Route
+                path="/"
                 element={
                   <>
                     <AccountProvider>

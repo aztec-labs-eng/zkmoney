@@ -48,19 +48,14 @@ export function Balance() {
   const endIndex = startIndex + ITEMS_PER_PAGE
   const currentAssets = assets?.slice(startIndex, endIndex) || []
 
-  const handleGetAssetSkipLocal = async () => {
-    console.log("handleGetAssetSkipLocal...")
-    await loadAssets(true)
-  }
-
   useEffect(() => {
-    const handleGetAssets = async () => {
-      console.log("handleGetAssets...")
-      await loadAssets()
-    }
-
     handleGetAssets()
   }, [accountTokenService])
+
+  const handleGetAssets = async () => {
+    console.log("handleGetAssets...")
+    await loadAssets(false)
+  }
 
   const handleFaucet = async () => {
     console.log("handleFaucet...")
@@ -70,7 +65,7 @@ export function Balance() {
     await accountTokenService.deployAndFaucet()
     setIsFaucetLoading(false)
     console.log("handleFaucet after await")
-    await handleGetAssetSkipLocal()
+    await loadAssets(true)
   }
 
   const handleAddToken = async (
@@ -100,7 +95,7 @@ export function Balance() {
           <div className="flex items-center gap-2">
             <div className="group relative">
               <button
-                onClick={handleGetAssetSkipLocal}
+                onClick={handleGetAssets}
                 className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
               >
                 {assetsLoading ? (

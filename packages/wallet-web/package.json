@@ -19,8 +19,8 @@
     "@aztec/entrypoints": "0.72.1",
     "@aztec/foundation": "0.72.1",
     "@aztec/noir-contracts.js": "0.72.1",
-    "@noble/curves": "^1.8.1",
-    "@react-oauth/google": "^0.12.1",
+    "@obsidion/kernel": "workspace:*",
+    "@noble/curves": "^1.7.0",
     "@types/lodash-es": "^4.17.12",
     "autoprefixer": "^10.4.20",
     "classnames": "^2.5.1",
@@ -29,14 +29,14 @@
     "lodash-es": "^4.17.21",
     "lucide-react": "^0.454.0",
     "numeral": "^2.0.6",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "react-router-dom": "^6.28.2",
-    "tailwindcss": "^3.4.17",
-    "ts-essentials": "^10.0.4",
-    "viem": "2.21.54",
-    "vite-plugin-wasm": "^3.4.1",
-    "webauthn-p256": "^0.0.10"
+    "ox": "^0.6.5",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-router-dom": "^6.22.3",
+    "tailwindcss": "^3.4.14",
+    "ts-essentials": "^10.0.2",
+    "viem": "^2.21.36",
+    "vite-plugin-wasm": "^3.3.0"
   },
   "devDependencies": {
     "@chromatic-com/storybook": "^3.2.4",
@@ -71,9 +71,10 @@
     "storybook": "^8.5.0",
     "ts-node": "^10.9.2",
     "typescript": "5.0.4",
-    "vite": "^5.4.14",
-    "vite-plugin-node-polyfills": "^0.22.0",
-    "vite-plugin-resolve": "^2.5.2"
+    "vite": "^5.4.0",
+    "vite-plugin-node-polyfills": "0.17.0",
+    "vite-plugin-resolve": "^2.5.2",
+    "webauthn-p256": "^0.0.10"
   },
   "engines": {
     "node": ">=18.0.0"

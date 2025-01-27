@@ -5,9 +5,6 @@ contracts/**/*/*.json.bak
 output.json
 test/test.test.ts
 note.md
-/target/
-**/target/
-target/
 dist
 .env
 *storybook.log

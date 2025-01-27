@@ -3,10 +3,10 @@ import { Fr } from "@aztec/aztec.js"
 import {
   AccountStorage,
   SIGN_KEY_TYPE,
-  deployAndGetKernelAccountWallet,
+  createKernelAccountWallet,
   TransactionService,
   KernelAccountWalletWithKey,
-  getKernelAccountWalletWithKey,
+  getKernelAccountWallet,
   computeAztecAddress,
 } from "src/backend"
 import { usePXEContext } from "src/contexts"
@@ -139,14 +139,14 @@ export const useAccount = () => {
     if (!authenticator) throw new Error("Invalid account type")
 
     try {
-      const kernelAccount = await getKernelAccountWalletWithKey(
+      const kernelAccount = await getKernelAccountWallet(
         pxe,
         secretKey,
         authenticator,
         ACCOUNT_ADDRESS_SALT,
       )
       console.log(
-        "kernelAccount in getKernelAccountWalletWithKey: ",
+        "kernelAccount in getKernelAccountWallet: ",
         kernelAccount?.getAddress().toString(),
       )
 
@@ -226,14 +226,14 @@ export const useAccount = () => {
 
     let kernelAccount
     if (isImport) {
-      kernelAccount = await getKernelAccountWalletWithKey(
+      kernelAccount = await getKernelAccountWallet(
         pxe,
         pendingMasterSecretKey,
         webAuthnAuthenticator,
         ACCOUNT_ADDRESS_SALT, // TODO: use secret key as salt?
       )
     } else {
-      kernelAccount = await deployAndGetKernelAccountWallet(
+      kernelAccount = await createKernelAccountWallet(
         pxe,
         pendingMasterSecretKey,
         webAuthnAuthenticator,
@@ -244,14 +244,16 @@ export const useAccount = () => {
     console.log("kernelAccount in createAccount: ", kernelAccount?.getAddress().toString())
 
     if (kernelAccount) {
+      const authKey = webAuthnAuthenticator.getAuthKey()
+
       accountStorage.addAccount({
         name: accountName,
         address: kernelAccount.getCompleteAddress().toString(),
         signKeyConfig: {
           type: SIGN_KEY_TYPE.WEB_AUTHN,
           webauthnData: {
-            credentialId: webAuthnAuthenticator.getCredentialId(),
-            pubkey: webAuthnAuthenticator.getPubkey().toString("hex"),
+            credentialId: authKey.credentialId,
+            pubkey: authKey.publicKey.toString("hex"),
           },
           ecdsaKey: "",
           schnorrKey: "",

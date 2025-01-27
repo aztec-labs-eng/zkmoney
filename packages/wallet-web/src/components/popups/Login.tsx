@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react"
 import { Loader2, PartyPopper } from "lucide-react"
 import { shortenAddressSm } from "src/utils"
-import { useAccount, useAsset } from "src/hooks"
+import { useAccount } from "src/hooks"
 
 // TODO: create `useCreateAccount` hook, then we don't need duplicate code here and in AccountCreate.tsx
 export function Login({ handleLogin }: { handleLogin: (secretKey: string) => void }) {
