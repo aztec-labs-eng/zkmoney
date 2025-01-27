@@ -32,9 +32,10 @@ import {
   PublicKeys,
   type UnencryptedL2Log,
   type Wallet,
+  type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import FPCContractArtifactJson from '../../../../../../../dev/obsidion/obsidion-wallet/packages/aztec-contracts/contracts/fee_paying_contract/target/fpc_contract-FPC.json' assert { type: 'json' };
+import FPCContractArtifactJson from '../../contracts/fee_paying_contract/target/fpc_contract-FPC.json' assert { type: 'json' };
 export const FPCContractArtifact = loadContractArtifact(FPCContractArtifactJson as NoirCompiledContract);
 
 
@@ -135,14 +136,17 @@ export class FPCContract extends ContractBase {
     /** constructor(accepted_asset: struct, admin: struct) */
     constructor: ((accepted_asset: AztecAddressLike, admin: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** fee_entrypoint_private(max_fee: field, nonce: field) */
-    fee_entrypoint_private: ((max_fee: FieldLike, nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** fee_entrypoint_private(max_fee: struct, nonce: field) */
+    fee_entrypoint_private: ((max_fee: U128Like, nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** fee_entrypoint_public(max_fee: field, nonce: field) */
-    fee_entrypoint_public: ((max_fee: FieldLike, nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** fee_entrypoint_public(max_fee: struct, nonce: field) */
+    fee_entrypoint_public: ((max_fee: U128Like, nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** get_accepted_asset() */
     get_accepted_asset: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** process_log(log_plaintext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
+    process_log: ((log_plaintext: { storage: FieldLike[], len: (bigint | number) }, tx_hash: FieldLike, unique_note_hashes_in_tx: { storage: FieldLike[], len: (bigint | number) }, first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

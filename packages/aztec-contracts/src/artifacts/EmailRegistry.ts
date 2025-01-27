@@ -32,9 +32,10 @@ import {
   PublicKeys,
   type UnencryptedL2Log,
   type Wallet,
+  type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import EmailRegistryContractArtifactJson from '../../../../../../../dev/obsidion/obsidion-wallet/packages/aztec-contracts/contracts/registry/target/email_registry-EmailRegistry.json' assert { type: 'json' };
+import EmailRegistryContractArtifactJson from '../../contracts/registry/target/email_registry-EmailRegistry.json' assert { type: 'json' };
 export const EmailRegistryContractArtifact = loadContractArtifact(EmailRegistryContractArtifactJson as NoirCompiledContract);
 
 
@@ -139,6 +140,9 @@ emails: {
 
     /** get_associated_address(email_hash: field) */
     get_associated_address: ((email_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** process_log(log_plaintext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
+    process_log: ((log_plaintext: { storage: FieldLike[], len: (bigint | number) }, tx_hash: FieldLike, unique_note_hashes_in_tx: { storage: FieldLike[], len: (bigint | number) }, first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
