@@ -4,94 +4,88 @@ import { Fr } from "@aztec/foundation/fields"
 import { AztecAddress } from "@aztec/circuits.js"
 import { padDeploymentArgs, padWitness, Witness } from "../utils/padder.js"
 import { KernelAuthenticatorInterface } from "./interfaces.js"
-import { AuthType, SIGN_KEY_TYPE } from "../utils/constants.js"
+import { AUTH_ACTION_TYPE, AUTH_TYPE } from "../utils/constants.js"
 
 export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
-  private isRotate: boolean = false
-  private isUninstall: boolean = false
-  private pendingSigningPrivateKey: Buffer | null = null
-  constructor(private address: AztecAddress, private signingPrivateKey: Buffer) {}
+  private currentAuthActionType: AUTH_ACTION_TYPE = AUTH_ACTION_TYPE.NULL
+  private pendingAuthKey: Buffer | null = null
+  constructor(private address: AztecAddress, private authKey: Buffer) {}
 
   getAddress(): AztecAddress {
     return this.address
   }
 
-  getSigningPrivateKey(): Buffer {
-    return this.signingPrivateKey
+  getAuthKey(): Buffer {
+    return this.authKey
   }
 
-  getSigningType() {
-    return SIGN_KEY_TYPE.ECDSA_K256
+  getAuthType() {
+    return AUTH_TYPE.ECDSA_K256
   }
 
-  getInstallParams() {
-    const signingPublicKey = new Ecdsa().computePublicKey(this.signingPrivateKey)
-    return padDeploymentArgs(signingPublicKey)
+  async getDeploymentArgs() {
+    if (!this.authKey) {
+      throw new Error("Auth key is not set")
+    }
+    const signingPublicKey = await new Ecdsa().computePublicKey(this.authKey)
+    return [this.address, padDeploymentArgs(signingPublicKey)]
   }
 
-  createAuthWit(messageHash: Fr): Promise<AuthWitness> {
+  async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
     console.log("[ECDSA K256] createAuthWit...")
     console.log("messageHash: ", messageHash.toString())
 
+    const signature = await this.createSignature(messageHash)
+
     let witness: Witness = []
 
-    if (this.isRotate) {
+    if (this.currentAuthActionType === AUTH_ACTION_TYPE.ROTATE) {
       console.log("rotating...")
-      if (!this.pendingSigningPrivateKey) {
+      if (!this.pendingAuthKey) {
         throw new Error("Pending signing private key is not set")
       }
 
-      const newKey = new Ecdsa().computePublicKey(this.pendingSigningPrivateKey)
+      const newKey = await new Ecdsa().computePublicKey(this.pendingAuthKey)
       witness = padWitness([
-        new Fr(AuthType.ROTATE),
+        new Fr(AUTH_ACTION_TYPE.ROTATE),
         this.address.toField(),
-        ...this.createSignature(messageHash),
+        ...signature,
         ...newKey,
       ])
 
-      this.finalizeRotate(this.pendingSigningPrivateKey)
-    } else if (this.isUninstall) {
+      this.setAuthActionType(AUTH_ACTION_TYPE.NULL)
+      this.authKey = this.pendingAuthKey
+      this.pendingAuthKey = null
+    } else if (this.currentAuthActionType === AUTH_ACTION_TYPE.UNINSTALL) {
       console.log("uninstalling...")
 
       witness = padWitness([
-        new Fr(AuthType.UNINSTALL),
+        new Fr(AUTH_ACTION_TYPE.UNINSTALL),
         this.address.toField(),
-        ...this.createSignature(messageHash),
+        ...signature,
       ])
 
-      this.finalizeUninstall()
+      this.setAuthActionType(AUTH_ACTION_TYPE.NULL)
+      this.authKey = Buffer.from("")
+    } else if (this.currentAuthActionType === AUTH_ACTION_TYPE.NULL) {
+      witness = padWitness([new Fr(AUTH_ACTION_TYPE.NULL), this.address.toField(), ...signature])
     } else {
-      witness = padWitness([
-        new Fr(AuthType.NULL),
-        this.address.toField(),
-        ...this.createSignature(messageHash),
-      ])
+      throw new Error("Invalid auth action type")
     }
 
     return Promise.resolve(new AuthWitness(messageHash, witness))
   }
 
-  prepareRotate(newSigningPrivateKey: any) {
-    this.isRotate = true
-    this.pendingSigningPrivateKey = newSigningPrivateKey
+  setAuthActionType(authActionType: AUTH_ACTION_TYPE) {
+    this.currentAuthActionType = authActionType
   }
 
-  prepareUninstall() {
-    this.isUninstall = true
+  setPendingAuthKey(pendingAuthKey: Buffer) {
+    this.pendingAuthKey = pendingAuthKey
   }
 
-  private finalizeRotate(pendingSigningPrivateKey: any) {
-    this.isRotate = false
-    this.signingPrivateKey = pendingSigningPrivateKey
-  }
-
-  private finalizeUninstall() {
-    this.isUninstall = false
-    this.signingPrivateKey = Buffer.from("0x00")
-  }
-
-  private createSignature(messageHash: Fr) {
-    const signature = new Ecdsa().constructSignature(messageHash.toBuffer(), this.signingPrivateKey)
+  private async createSignature(messageHash: Fr) {
+    const signature = await new Ecdsa().constructSignature(messageHash.toBuffer(), this.authKey)
     return [...signature.r, ...signature.s]
   }
 }

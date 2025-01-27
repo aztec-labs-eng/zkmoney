@@ -16,7 +16,7 @@ global INSTALL_KEYS_LEN: u32 = 500;
 
 #[note]
 #[derive(Serialize, Deserialize)]
-struct AuthenticatorNote {
+pub struct AuthenticatorNote {
     address: AztecAddress, // necessary? mb yes if note doesn't tie map key which is az addr
     enabled: bool,
     owner: AztecAddress, // owner to get the secret key to compute the nullifier
@@ -32,7 +32,6 @@ impl AuthenticatorNote {
             address: AztecAddress::zero(),
             enabled: false,
             owner: AztecAddress::zero(),
-            // owner: self.owner,
             header: NoteHeader::empty(),
         }
     }

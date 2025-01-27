@@ -2,7 +2,7 @@ import { useEffect } from "react"
 import { getWebAuthnModule } from "src/utils/webAuthnModule"
 import { usePXEContext } from "src/contexts"
 import { useState } from "react"
-import { WebauthnAuthenticator } from "src/backend/kernel/authenticators/WebAuthnAuthenticator"
+import { WebAuthnAuthenticator } from "src/backend"
 import { WebAuthnService } from "src/backend/services/WebAuthnService"
 import { AccountStorage } from "src/backend/services/AccountStorage"
 import { Fr } from "@aztec/foundation/fields"
@@ -10,7 +10,7 @@ import { Fr } from "@aztec/foundation/fields"
 export const useWebAuthn = (accountStorage: AccountStorage) => {
   const { pxe } = usePXEContext()
   const [webAuthnService, setWebAuthnService] = useState<WebAuthnService | null>(null)
-  const [webAuthnAuthenticator, setWebAuthnAuthenticator] = useState<WebauthnAuthenticator | null>(
+  const [webAuthnAuthenticator, setWebAuthnAuthenticator] = useState<WebAuthnAuthenticator | null>(
     null,
   )
   // TODO: Delete this state after a certain period of time for security.
@@ -81,13 +81,15 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
       return
     }
 
+    const credentialId = webAuthnAuthenticator.getAuthKey().credentialId
+
     if (isStoreSecretKeyToLocalStorage()) {
-      storeSecretKeyToLocalStorage(webAuthnAuthenticator.getCredentialId(), secretKey)
+      storeSecretKeyToLocalStorage(credentialId, secretKey)
     }
 
     setSecretKeyMapping({
       ...secretKeyMapping,
-      [webAuthnAuthenticator.getCredentialId()]: secretKey,
+      [credentialId]: secretKey,
     })
 
     console.log("4")
@@ -141,20 +143,12 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
         return
       }
 
-      credentialId = credentialId ?? webAuthnAuthenticator.getCredentialId()
+      credentialId = credentialId ?? webAuthnAuthenticator.getAuthKey().credentialId
       setWebAuthnAuthenticator(webAuthnAuthenticator)
     } else if (!isImport && credentialId) {
       if (secretKeyMapping[credentialId]) {
         secretKey = secretKeyMapping[credentialId]
       } else {
-        // const secretKeyFromLocalStorage = isStoreSecretKeyToLocalStorage()
-        //   ? getSecretKeyFromLocalStorage(credentialId)
-        //   : null
-
-        // secretKey =
-        //   secretKeyFromLocalStorage ||
-        //   (await _webAuthnService.guessPublicKeys(credentialId)).userHandle
-
         if (isStoreSecretKeyToLocalStorage()) {
           secretKey = getSecretKeyFromLocalStorage(credentialId)
         } else {

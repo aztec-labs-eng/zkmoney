@@ -37,6 +37,23 @@ pub fn parse_witness_to_key(witness: [Field; 500]) -> pub ([u8; 32], [u8; 32]) {
     (x, y)
 }
 
+// 0: is_init
+// 1: auth address
+// 2 - 34: pubkey x (32 bytes)
+// 35 - 67: pubkey y (32 bytes)
+// 68 ~: signature (unknown len bytes)
+pub fn parse_witness_to_key_webauthn(witness: [Field; 500]) -> pub ([u8; 32], [u8; 32]) {
+    let mut x: [u8; 32] = [0; 32];
+    let mut y: [u8; 32] = [0; 32];
+    
+    for i in 0..32 {
+        x[i] = witness[i + 2] as u8;
+        y[i] = witness[i + 35] as u8;
+    }
+
+    (x, y)
+}
+
 // pub fn bytes32_to_field(bytes32: [u8; 32]) -> Field {
 //     let mut v = 1;
 //     let mut ret = 0 as Field;

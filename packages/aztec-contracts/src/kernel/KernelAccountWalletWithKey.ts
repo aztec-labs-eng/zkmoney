@@ -1,6 +1,6 @@
 import { AccountWallet, TxReceipt, type PXE, type Fr } from "@aztec/aztec.js"
 import { Salt } from "@aztec/aztec.js/account"
-import { AuthType } from "./utils/constants.js"
+import { AUTH_ACTION_TYPE } from "./utils/constants.js"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { sendEmptyTx } from "./utils/helper.js"
 import { KernelAccountInterface } from "./KernelAccount.js"
@@ -26,8 +26,8 @@ export class KernelAccountWalletWithKey extends AccountWallet {
     return this.secretKey
   }
 
-  public getSigningType() {
-    return (this.account as KernelAccountInterface).getSigningType()
+  public getAuthType() {
+    return (this.account as KernelAccountInterface).getAuthWitnessProvider().getAuthType()
   }
 
   public getAuthenticator(): KernelAuthenticatorInterface {
@@ -38,14 +38,14 @@ export class KernelAccountWalletWithKey extends AccountWallet {
     return (this.account as KernelAccountInterface).getAuthWitnessProvider()
   }
 
-  public async rotateSigningKey(newSigningPrivateKey: any): Promise<TxReceipt | undefined> {
+  public async rotateAuthKey(newAuthKey: any): Promise<TxReceipt | undefined> {
     try {
-      const authWitnessProvider = this.getAuthWitnessProvider()
-      authWitnessProvider.setAuthType(AuthType.ROTATE)
-      authWitnessProvider.getAuthenticator().prepareRotate(newSigningPrivateKey)
+      const authenticator = this.getAuthWitnessProvider().getAuthenticator()
+      authenticator.setAuthActionType(AUTH_ACTION_TYPE.ROTATE)
+      authenticator.setPendingAuthKey(newAuthKey)
 
       const txReceipt = await sendEmptyTx(this)
-      authWitnessProvider.setAuthType(AuthType.NULL)
+      authenticator.setAuthActionType(AUTH_ACTION_TYPE.NULL)
       return txReceipt
     } catch (error) {
       console.error("Error rotating key in kernel account: ", error)
@@ -55,12 +55,11 @@ export class KernelAccountWalletWithKey extends AccountWallet {
 
   public async uninstallAuthenticator(): Promise<TxReceipt | undefined> {
     try {
-      const authWitnessProvider = this.getAuthWitnessProvider()
-      authWitnessProvider.setAuthType(AuthType.UNINSTALL)
-      authWitnessProvider.getAuthenticator().prepareUninstall()
+      const authenticator = this.getAuthWitnessProvider().getAuthenticator()
+      authenticator.setAuthActionType(AUTH_ACTION_TYPE.UNINSTALL)
 
       const txReceipt = await sendEmptyTx(this)
-      authWitnessProvider.setAuthType(AuthType.NULL)
+      authenticator.setAuthActionType(AUTH_ACTION_TYPE.NULL)
       return txReceipt
     } catch (error) {
       console.error("Error uninstalling authenticator in kernel account: ", error)
