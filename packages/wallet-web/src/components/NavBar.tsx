@@ -111,7 +111,7 @@ export function NavBar({
                 className={getButtonClass("getinfo")}
               >
                 <Info className="w-5 h-5 mr-3" />
-                Get Info
+                PXE Info
               </button>
             )}
             <button
