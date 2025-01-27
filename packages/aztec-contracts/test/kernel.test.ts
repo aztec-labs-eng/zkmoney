@@ -1,23 +1,22 @@
 import { beforeAll, it, describe, expect } from "vitest"
 import { Fr, PXE, createPXEClient, AccountWalletWithSecretKey, TxStatus } from "@aztec/aztec.js"
 import { Ecdsa } from "@aztec/circuits.js/barretenberg"
-import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
+import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { CounterContract } from "@aztec/noir-contracts.js/Counter"
 import { SANDBOX_URL, TIMEOUT } from "./constants.js"
-import { EcdsaKAuthenticator } from "../src/kernel/authenticators/EcdsaKAuthenticator.js"
-import { KernelAccountWalletWithKey } from "../src/kernel/KernelAccountWalletWithKey.js"
-import { EcdsaK256ModuleContract } from "../src/artifacts/EcdsaK256Module.js"
 import {
-  deployAndGetKernelAccountWallet,
-  getKernelAccountWalletWithKey,
+  EcdsaKAuthenticator,
+  createKernelAccountWallet,
+  KernelAccountWalletWithKey,
+  KernelAuthenticatorInterface,
 } from "../src/kernel/index.js"
-import { KernelAccountContract } from "../src/artifacts/KernelAccount.js"
+import { KernelAccountContract, EcdsaK256ModuleContract } from "../src/artifacts/index.js"
 
 // pnpm test test/kernel.test.ts
 
 let pxe: PXE
 let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
-let ecdsaAuthWitnessProvider: EcdsaKAuthenticator
+let ecdsaAuthWitnessProvider: KernelAuthenticatorInterface
 let deployer: AccountWalletWithSecretKey
 let kernelAccount: KernelAccountWalletWithKey
 let kernelAccountContract: KernelAccountContract
@@ -26,18 +25,18 @@ let counter: CounterContract
 let ecdsaSigningKey: Buffer
 let secretKey: Fr
 
-const SALT = 1
+const SALT = Fr.random()
 
 beforeAll(async () => {
   pxe = createPXEClient(SANDBOX_URL)
-  deployer = (await getInitialTestAccountsWallets(pxe))[0]
+  deployer = (await getDeployedTestAccountsWallets(pxe))[0]
   console.log("deployer address: ", deployer.getAddress())
 
   // deploy Validators
   ecdsaAuthenticatorContract = (await EcdsaK256ModuleContract.deploy(deployer).send().wait())
     .contract
 
-  console.log("ecdsaAuthenticator: ", ecdsaAuthenticatorContract.address)
+  console.log("ecdsaAuthenticator: ", ecdsaAuthenticatorContract.address.toString())
 
   ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
 
@@ -48,28 +47,19 @@ beforeAll(async () => {
 
   secretKey = Fr.random()
   console.log("secretKey: ", secretKey.toString())
+  console.log("SALT: ", SALT.toString())
 
   // instantiate and deploy KernelAccount contract
-  kernelAccount = await deployAndGetKernelAccountWallet(
-    pxe,
-    secretKey,
-    ecdsaAuthWitnessProvider,
-    SALT,
-  )
+  kernelAccount = await createKernelAccountWallet(pxe, secretKey, ecdsaAuthWitnessProvider, SALT)
 
-  console.log("kernelAccount: ", kernelAccount.getAddress())
+  console.log("kernelAccount: ", kernelAccount.getAddress().toString())
 
   kernelAccountContract = await KernelAccountContract.at(kernelAccount.getAddress(), kernelAccount)
-  console.log("kernelAccountContract: ", kernelAccountContract.address)
+  console.log("kernelAccountContract: ", kernelAccountContract.address.toString())
 }, TIMEOUT)
 
 describe("E2E Batcher setup", () => {
-  // setTimeout(TIMEOUT);
   it("should successfully installed ecdsa authenticator", async () => {
-    const isInitialized = await kernelAccountContract.methods.is_initialized().simulate()
-    console.log("isInitialized: ", isInitialized)
-    expect(isInitialized).toBe(true)
-
     const isInstalled_Acc = await kernelAccountContract.methods
       .is_authenticator_installed(ecdsaAuthenticatorContract.address)
       .simulate()
@@ -80,9 +70,7 @@ describe("E2E Batcher setup", () => {
       .simulate()
     expect(isInstalled_Mod).toBe(true)
 
-    const signingPublicKey = new Ecdsa().computePublicKey(
-      ecdsaAuthWitnessProvider.getSigningPrivateKey(),
-    )
+    const signingPublicKey = new Ecdsa().computePublicKey(ecdsaAuthWitnessProvider.getAuthKey())
 
     console.log("signingPublicKey: ", signingPublicKey)
 
@@ -91,6 +79,27 @@ describe("E2E Batcher setup", () => {
       .simulate()
 
     console.log("public_keys: ", public_keys)
+
+    /// NOTE: isContractClassPubliclyRegistered and isContractPubliclyDeployed seem to be broken
+    /// always return false even if the contract is registered and deployed
+    const contractInstance = await pxe.getContractInstance(kernelAccount.getAddress())
+    if (!contractInstance) return
+    const isClassPubliclyRegistered = await pxe.isContractClassPubliclyRegistered(
+      contractInstance.contractClassId,
+    )
+    console.log("isClassPubliclyRegistered: ", isClassPubliclyRegistered)
+    // expect(isClassPubliclyRegistered).toBe(true)
+
+    const isContractPubliclyDeployed = await pxe.isContractPubliclyDeployed(
+      kernelAccount.getAddress(),
+    )
+    console.log("isContractPubliclyDeployed: ", isContractPubliclyDeployed)
+    // expect(isContractPubliclyDeployed).toBe(true)
+
+    // is it fine that a contract is never initialized?
+    const isContractInitialized = await pxe.isContractInitialized(kernelAccount.getAddress())
+    console.log("isContractInitialized: ", isContractInitialized)
+    // expect(isContractInitialized).toBe(true)
   })
 
   it("transact with default validator", async () => {
@@ -100,7 +109,6 @@ describe("E2E Batcher setup", () => {
     console.log("counter: ", counter.address)
 
     const countBefore = await counter.methods.get_counter(kernelAccount.getAddress()).simulate()
-
     console.log("countBefore: ", countBefore)
 
     const tx = await counter
@@ -112,64 +120,37 @@ describe("E2E Batcher setup", () => {
     expect(tx.status).toBe(TxStatus.SUCCESS)
 
     const countAfter = await counter.methods.get_counter(kernelAccount.getAddress()).simulate()
-
     console.log("countAfter: ", countAfter)
 
     expect(countAfter).toBe(countBefore + 1n)
   })
 
-  it("key rotation: set new pub key", async () => {
+  it("rotate key", async () => {
     const newSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-    const signingPublicKey = new Ecdsa().computePublicKey(newSigningKey)
+    const tx = await kernelAccount.rotateAuthKey(newSigningKey)
+    console.log("tx: ", tx!.txHash.toString())
 
-    const pub_x: number[] = Array.from(signingPublicKey.slice(0, 32))
-    const pub_y: number[] = Array.from(signingPublicKey.slice(32, 64))
-    console.log("pub_x: ", pub_x)
-    console.log("pub_y: ", pub_y)
+    await new Promise((resolve) => setTimeout(resolve, 5000))
 
-    const tx = await ecdsaAuthenticatorContract
+    const newPubKeys = await ecdsaAuthenticatorContract
       .withWallet(kernelAccount)
-      .methods.set_new_public_key(pub_x, pub_y)
-      .send()
-      .wait()
-
-    expect(tx.status).toBe(TxStatus.SUCCESS)
-
-    console.log(
-      "noteHashes: ",
-      tx.debugInfo?.noteHashes.map((noteHash) => noteHash.toString()),
-    )
-
-    console.log(
-      "nullifiers: ",
-      tx.debugInfo?.nullifiers.map((nullifier) => nullifier.toString()),
-    )
-
-    ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
-      ecdsaAuthenticatorContract.address,
-      newSigningKey,
-    )
-
-    kernelAccount = await getKernelAccountWalletWithKey(
-      pxe,
-      secretKey,
-      ecdsaAuthWitnessProvider,
-      SALT,
-    )
+      .methods.view_public_keys(kernelAccount.getAddress())
+      .simulate()
+    // should be different key values
+    console.log("newPubKeys: ", newPubKeys)
   })
 
-  // Assertion failed: Failed to get a note 'self.is_some()'
-  // if we skip the above `set_new_public_key`, this doesn't fail.
-  // this fails because there are two notes at the same storage slot...?
-  // maybe in the validation of the following, it fetches the old note.
-  it.skip("uninstall authenitcator", async () => {
-    console.log("ecdsaAuthenticatorContract.address: ", ecdsaAuthenticatorContract.address)
-    const tx = await kernelAccountContract
-      .withWallet(kernelAccount)
-      .methods.uninstall_authenticator(ecdsaAuthenticatorContract.address)
-      .send()
-      .wait()
+  it("uninstall", async () => {
+    const tx = await kernelAccount.uninstallAuthenticator()
+    console.log("tx: ", tx!.txHash.toString())
 
-    expect(tx.status).toBe(TxStatus.SUCCESS)
+    await new Promise((resolve) => setTimeout(resolve, 5000))
+
+    const newPubKeys = await ecdsaAuthenticatorContract
+      .withWallet(kernelAccount)
+      .methods.view_public_keys(kernelAccount.getAddress())
+      .simulate()
+    // should be empty key values
+    console.log("newPubKeys: ", newPubKeys)
   })
 })

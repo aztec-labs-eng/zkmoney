@@ -131,7 +131,7 @@ export class TokenService {
       console.log("Deploy options created:", deployOpts)
 
       console.log("Getting instance address...")
-      const address = deploy.getInstance(deployOpts).address
+      const address = (await deploy.getInstance(deployOpts)).address
       token.address = address.toString()
       console.log(`Instance address: ${address.toString()}`)
 
@@ -402,7 +402,7 @@ export class TokenService {
     return Array.from(this.tokens.values())
   }
 
-  parseAmount(amount: string, address: string): Fr {
+  parseAmount(amount: string, address: string): bigint {
     const token = this.tokens.get(address)
     if (!token) {
       throw new Error("No token found for address: " + address)
@@ -410,8 +410,8 @@ export class TokenService {
 
     if (token.decimals === 0) {
       console.log("decimals 0 for address: ", address)
-      return new Fr(BigInt(amount))
+      return BigInt(amount)
     }
-    return new Fr(parseUnits(amount.toString(), token.decimals))
+    return parseUnits(amount.toString(), token.decimals)
   }
 }

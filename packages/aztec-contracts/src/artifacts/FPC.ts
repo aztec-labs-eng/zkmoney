@@ -32,6 +32,7 @@ import {
   PublicKeys,
   type UnencryptedL2Log,
   type Wallet,
+  type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
 import FPCContractArtifactJson from '../../contracts/fee_paying_contract/target/fpc_contract-FPC.json' assert { type: 'json' };
@@ -135,11 +136,11 @@ export class FPCContract extends ContractBase {
     /** constructor(accepted_asset: struct, admin: struct) */
     constructor: ((accepted_asset: AztecAddressLike, admin: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** fee_entrypoint_private(max_fee: field, nonce: field) */
-    fee_entrypoint_private: ((max_fee: FieldLike, nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** fee_entrypoint_private(max_fee: struct, nonce: field) */
+    fee_entrypoint_private: ((max_fee: U128Like, nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** fee_entrypoint_public(max_fee: field, nonce: field) */
-    fee_entrypoint_public: ((max_fee: FieldLike, nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** fee_entrypoint_public(max_fee: struct, nonce: field) */
+    fee_entrypoint_public: ((max_fee: U128Like, nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** get_accepted_asset() */
     get_accepted_asset: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

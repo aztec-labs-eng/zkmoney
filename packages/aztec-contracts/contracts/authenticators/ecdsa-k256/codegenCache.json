@@ -1,6 +1,10 @@
 {
   "ecdsa_k256_authenticator-EcdsaK256Module.json": {
     "contractName": "EcdsaK256Module",
+<<<<<<< HEAD
     "hash": "e30f993c1d3d5a7f19f9342ded516301d026051a42b8d71535a73f04ab9998dd"
+=======
+    "hash": "cd58f047b5cb20c548bf1195d840284eba72d5a7eac792efde0aa0dc395ab95f"
+>>>>>>> main
   }
 }

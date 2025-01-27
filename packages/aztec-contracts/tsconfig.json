@@ -1,24 +1,29 @@
 {
-	"compilerOptions": {
-		"module": "ESNext",
-		"target": "ES2023",
-		"moduleResolution": "bundler",
-		"strict": true,
-		"rootDir": ".",
-		"declaration": true,
-		"allowSyntheticDefaultImports": true,
-		"esModuleInterop": true,
-		"downlevelIteration": true,
-		"inlineSourceMap": true,
-		"declarationMap": true,
-		"importHelpers": true,
-		"resolveJsonModule": true,
-		"composite": true,
-		"skipLibCheck": true,
-		"noImplicitOverride": true,
-		"allowArbitraryExtensions": true,
-		"baseUrl": "." // Added for path mappings
-	},
-	"include": ["src", "test", "aztec-contracts/**/*.json"],
-	"exclude": ["node_modules", "no-commit", "trash"]
+  "compilerOptions": {
+    "target": "es2020",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "allowSyntheticDefaultImports": true,
+    "esModuleInterop": true,
+    "downlevelIteration": true,
+    "importHelpers": true,
+    "resolveJsonModule": true,
+    "composite": true,
+    "skipLibCheck": true,
+    "noImplicitOverride": true,
+    "allowArbitraryExtensions": true,
+
+    // lib
+    "sourceMap": true,
+    "declaration": true,
+    "declarationMap": true,
+    "outDir": "./dist",
+
+    // strictness
+    "strict": true,
+    "forceConsistentCasingInFileNames": true,
+    "noUncheckedIndexedAccess": true
+  },
+  "include": ["src", "contracts/**/*.json"],
+  "exclude": ["node_modules", "no-commit", "trash"]
 }

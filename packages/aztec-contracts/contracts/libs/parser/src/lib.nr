@@ -1,5 +1,6 @@
 // use dep::aztec::prelude::{AztecAddress, PrivateContext};
 // use dep::aztec::protocol_types::grumpkin_point::GrumpkinPoint;
+// use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
 
 global SIGNATURE_LEN: u32 = 64;
 global KEY_LEN: u32 = 32;
@@ -13,6 +14,41 @@ pub fn extract_pubkeys_32(witness: [Field; 500]) -> pub ([u8; KEY_LEN], [u8; KEY
             x[i] = witness[i] as u8;
             y[i] = witness[i + 32] as u8;
         }
+    }
+
+    (x, y)
+}
+
+// 0: is_init
+// 1: auth address
+// 2 - 65: signature (64 bytes)
+// 66 - 97: pubkey x (32 bytes)
+// 98 - 129: pubkey y (32 bytes)
+
+pub fn parse_witness_to_key(witness: [Field; 500]) -> pub ([u8; 32], [u8; 32]) {
+    let mut x: [u8; 32] = [0; 32];
+    let mut y: [u8; 32] = [0; 32];
+    
+    for i in 0..32 {
+        x[i] = witness[i + 66] as u8;
+        y[i] = witness[i + 98] as u8;
+    }
+
+    (x, y)
+}
+
+// 0: is_init
+// 1: auth address
+// 2 - 34: pubkey x (32 bytes)
+// 35 - 67: pubkey y (32 bytes)
+// 68 ~: signature (unknown len bytes)
+pub fn parse_witness_to_key_webauthn(witness: [Field; 500]) -> pub ([u8; 32], [u8; 32]) {
+    let mut x: [u8; 32] = [0; 32];
+    let mut y: [u8; 32] = [0; 32];
+    
+    for i in 0..32 {
+        x[i] = witness[i + 2] as u8;
+        y[i] = witness[i + 35] as u8;
     }
 
     (x, y)
@@ -46,6 +82,16 @@ pub fn concat_u8_32(arr1: [u8; 32], arr2: [u8; 32]) -> [u8; 64] {
     }
     array
 }
+
+// pub fn concat_u8_32(arr1: [u8; 32], arr2: [u8; 32]) -> [Field; 64] {
+//     let mut array: [Field; 64] = [0; 64];
+//     for i in 0..32 {
+//         array[i] = arr1[i] as Field;
+//         array[i + 32] = arr2[i] as Field;
+//     }
+//     array
+// }
+
 
 pub fn u8_32_to_field_array(arr: [u8; 32]) -> [Field; 32] {
     let mut as_field: [Field; 32] = [0; 32];

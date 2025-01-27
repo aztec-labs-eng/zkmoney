@@ -16,7 +16,7 @@ global INSTALL_KEYS_LEN: u32 = 500;
 
 #[note]
 #[derive(Serialize, Deserialize)]
-struct AuthenticatorNote {
+pub struct AuthenticatorNote {
     address: AztecAddress, // necessary? mb yes if note doesn't tie map key which is az addr
     enabled: bool,
     owner: AztecAddress, // owner to get the secret key to compute the nullifier
@@ -49,8 +49,6 @@ impl AuthenticatorNote {
             ret = context.call_private_function(self.address, call, [outer_hash]).get_preimage();
         }
 
-        // debug_log_format("ret: {}", [ret.to_field()]);
-
         ret
     }
 
@@ -64,11 +62,21 @@ impl AuthenticatorNote {
     }
 
     // uninstall
-    pub fn uninstall(self: Self, context: &mut PrivateContext) {
+    // pub fn uninstall(self: Self, context: &mut PrivateContext) {
+    pub fn uninstall(self: Self, context: &mut PrivateContext, outer_hash: Field) {
         context.call_private_function(
             self.address,
-            FunctionSelector::from_signature("uninstall()"),
-            [],
+            FunctionSelector::from_signature("uninstall(Field)"),
+            [outer_hash],
+        );
+    }
+
+    // rotate
+    pub fn rotate(self: Self, context: &mut PrivateContext, outer_hash: Field) {
+        context.call_private_function(
+            self.address,
+            FunctionSelector::from_signature("rotate(Field)"),
+            [outer_hash],
         );
     }
 }

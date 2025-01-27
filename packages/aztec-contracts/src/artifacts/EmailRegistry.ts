@@ -32,6 +32,7 @@ import {
   PublicKeys,
   type UnencryptedL2Log,
   type Wallet,
+  type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
 import EmailRegistryContractArtifactJson from '../../contracts/registry/target/email_registry-EmailRegistry.json' assert { type: 'json' };
