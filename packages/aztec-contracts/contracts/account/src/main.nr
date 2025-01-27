@@ -18,10 +18,10 @@ global AUTH_TYPE_UNINSTALL: Field = 2;
 contract KernelAccount {
     use dep::aztec::{
         encrypted_logs::encrypted_note_emission::encode_and_encrypt_note,
-        macros::{functions::{initializer, noinitcheck, private, view}, storage::storage},
+        macros::{functions::{initializer, noinitcheck, private, public, view}, storage::storage},
         note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
         oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{AztecAddress, Map, PrivateContext, PrivateMutable},
+        prelude::{AztecAddress, Map, PrivateContext, PrivateMutable, PublicMutable},
         state_vars::storage::Storage::get_storage_slot,
     };
 
@@ -37,6 +37,7 @@ contract KernelAccount {
     #[storage]
     struct Storage<Context> {
         authenticators: Map<AztecAddress, PrivateMutable<AuthenticatorNote, Context>, Context>,
+        test: PublicMutable<Field, Context>,
     }
 
     // 80017
@@ -70,6 +71,30 @@ contract KernelAccount {
     fn verify_private_authwit(inner_hash: Field) -> Field {
         let actions = AccountActions::init(&mut context, is_valid_impl);
         actions.verify_private_authwit(inner_hash)
+    }
+
+    #[private]
+    #[view]
+    fn test_get_note() -> pub Field {
+        // let mut note = storage.authenticators.at(AztecAddress::zero()).get_note().note;
+         let this = context.this_address();
+
+        let authenticator_address = AztecAddress::zero();
+        let mut authenticator = storage.authenticators.at(authenticator_address).get_note().note;
+
+        storage.authenticators.at(authenticator_address).replace(&mut authenticator).emit(
+            encode_and_encrypt_note(&mut context, this, this),
+        );
+
+        authenticator.enabled as Field
+    }
+
+    #[public]
+    #[view]
+    fn test_get_note_public() -> pub Field {
+        // let mut note = storage.authenticators.at(AztecAddress::zero()).get_note().note;
+        storage.test.write(1);
+        storage.test.read()
     }
 
     #[contract_library_method]
