@@ -1,10 +1,6 @@
 {
   "fpc_contract-FPC.json": {
     "contractName": "FPC",
-<<<<<<< HEAD
-    "hash": "580416bb5dadb9aa5a8fbcbb5011d16a82a4a5fabc3774c75dbcb4d70884fe8d"
-=======
-    "hash": "b93c7932c0020d5cfdabf79d3f8bc45c5ebcbea82d403089eb7b17d6ad94c2e7"
->>>>>>> main
+    "hash": "220c8fbd65b2ee7558f0420502192e9444aa13fc58bb6d5143e350dc559fd4f8"
   }
 }
