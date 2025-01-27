@@ -28,7 +28,6 @@ contract FPC_no_token {
             utils::compute_note_hash_for_read_request,
         }, state_vars::storage::Storage::get_storage_slot,
     };
-    use dep::value_note::value_note::ValueNote;
 
     global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 1;
 

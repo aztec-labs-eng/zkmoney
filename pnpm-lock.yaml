@@ -259,7 +259,7 @@ importers:
         specifier: ^10.0.2
         version: 10.0.4(typescript@5.0.4)
       viem:
-        specifier: 2.22.8
+        specifier: ^2.21.36
         version: 2.22.8(typescript@5.0.4)(zod@3.24.1)
       vite-plugin-wasm:
         specifier: ^3.3.0

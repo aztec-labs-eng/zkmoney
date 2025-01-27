@@ -32,9 +32,10 @@ import {
   PublicKeys,
   type UnencryptedL2Log,
   type Wallet,
+  type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import FPC_no_tokenContractArtifactJson from '../../../../../../../dev/obsidion/obsidion-wallet/packages/aztec-contracts/contracts/fee_no_token/target/fpc_contract-FPC_no_token.json' assert { type: 'json' };
+import FPC_no_tokenContractArtifactJson from '../../contracts/fee_no_token/target/fpc_contract-FPC_no_token.json' assert { type: 'json' };
 export const FPC_no_tokenContractArtifact = loadContractArtifact(FPC_no_tokenContractArtifactJson as NoirCompiledContract);
 
 
@@ -120,13 +121,6 @@ counter: {
     }
     
 
-  public static get notes(): ContractNotes<'ValueNote'> {
-    return {
-      ValueNote: {
-          id: new NoteSelector(0),
-        }
-    } as ContractNotes<'ValueNote'>;
-  }
   
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
