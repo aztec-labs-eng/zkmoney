@@ -48,7 +48,7 @@ export const getEmailRegistry = async (
     console.debug("deployer: ", deployer.getAddress().toString())
 
     let emailRegistrySecretKey = Fr.random()
-    let emailRegistryPublicKeys = deriveKeys(emailRegistrySecretKey).publicKeys
+    let emailRegistryPublicKeys = (await deriveKeys(emailRegistrySecretKey)).publicKeys
     const emailRegistryDeployment = EmailRegistryContract.deployWithPublicKeys(
       emailRegistryPublicKeys,
       deployer,
@@ -64,11 +64,6 @@ export const getEmailRegistry = async (
 }
 
 //this will be the call that the user makes to register their email.
-//maybe on the page there should be a permission check to make sure that the user
-//wants to register their email.
-//should this be a class?
-//or can it be a big function,
-//we shall see for the demo.
 //can make the type for the credentialResponse.
 
 //using the aztec posiedon for now.
@@ -99,7 +94,6 @@ export const registerEmail = async (
   }
 
   const call = emailRegistry.withWallet(account).methods.add_email(emailHash)
-  //const gasLimit = await call.estimateGas(sendOptions)
   const tx = call.send({ ...sendOptions })
   const txHash = await tx.getTxHash()
 
