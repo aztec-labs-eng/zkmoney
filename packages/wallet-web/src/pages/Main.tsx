@@ -10,7 +10,6 @@ import {
   Home,
   Footer,
   UnlockWithPasskey,
-  NoteDiscovery,
 } from "src/components"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import cn from "classnames"
@@ -51,7 +50,6 @@ export function Main() {
           {selectedPage === "apps" && <DappExplorer />}
           {selectedPage === "addressbook" && <AddressBook />}
           {selectedPage === "settings" && <Settings />}
-          {selectedPage === "note_discovery" && <NoteDiscovery />}
           {selectedPage === "getinfo" && <GetInfo />} 
         </div>
         <Footer isDarkMode={isDarkMode} />
