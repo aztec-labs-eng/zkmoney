@@ -13,6 +13,7 @@ import {
 } from "src/components"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import cn from "classnames"
+import GetInfo from "src/components/GetInfo"
 
 export function Main() {
   const { showWebAuthnModal } = useAccountContext()
@@ -49,6 +50,7 @@ export function Main() {
           {selectedPage === "apps" && <DappExplorer />}
           {selectedPage === "addressbook" && <AddressBook />}
           {selectedPage === "settings" && <Settings />}
+          {selectedPage === "getinfo" && <GetInfo />} 
         </div>
         <Footer isDarkMode={isDarkMode} />
 

@@ -1,8 +1,9 @@
 import { useState } from "react"
-import { Shield, Bell, Network, Cog } from "lucide-react"
+import { Shield, Bell, Network, Cog, Wrench } from "lucide-react"
 import { Services } from "./settings/Services"
 import { Security } from "./settings/Security"
 import { General } from "./settings/General"
+import { AdvancedSettings } from "./settings/AdvancedSettings"
 import cn from "classnames"
 
 export function Settings() {
@@ -32,6 +33,12 @@ export function Settings() {
       label: "Notifications",
       icon: Bell,
       content: "Notification preferences",
+    },
+    {
+      id: "advanced",
+      label: "Advanced",
+      icon: Wrench,
+      content: <AdvancedSettings />,
     },
   ]
 

@@ -260,7 +260,7 @@ importers:
         version: 10.0.4(typescript@5.0.4)
       viem:
         specifier: ^2.21.36
-        version: 2.21.54(typescript@5.0.4)(zod@3.24.1)
+        version: 2.22.8(typescript@5.0.4)(zod@3.24.1)
       vite-plugin-wasm:
         specifier: ^3.3.0
         version: 3.4.1(vite@5.4.14(@types/node@22.10.9)(sugarss@4.0.1(postcss@8.5.1)))
