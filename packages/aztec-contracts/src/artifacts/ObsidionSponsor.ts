@@ -35,21 +35,21 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import FPC_SponsorContractArtifactJson from '../../../../../../../dev/obsidion/obsidion-wallet/packages/aztec-contracts/contracts/FPC_Sponsor/target/fpc_contract-FPC_Sponsor.json' assert { type: 'json' };
-export const FPC_SponsorContractArtifact = loadContractArtifact(FPC_SponsorContractArtifactJson as NoirCompiledContract);
+import ObsidionSponsorContractArtifactJson from '../../../../../../../dev/obsidion/obsidion-wallet/packages/aztec-contracts/contracts/obsidion_sponsor/target/obsidion_sponsor-ObsidionSponsor.json' assert { type: 'json' };
+export const ObsidionSponsorContractArtifact = loadContractArtifact(ObsidionSponsorContractArtifactJson as NoirCompiledContract);
 
 
 
 /**
- * Type-safe interface for contract FPC_Sponsor;
+ * Type-safe interface for contract ObsidionSponsor;
  */
-export class FPC_SponsorContract extends ContractBase {
+export class ObsidionSponsorContract extends ContractBase {
   
   private constructor(
     instance: ContractInstanceWithAddress,
     wallet: Wallet,
   ) {
-    super(instance, FPC_SponsorContractArtifact, wallet);
+    super(instance, ObsidionSponsorContractArtifact, wallet);
   }
   
 
@@ -64,7 +64,7 @@ export class FPC_SponsorContract extends ContractBase {
     address: AztecAddress,
     wallet: Wallet,
   ) {
-    return Contract.at(address, FPC_SponsorContract.artifact, wallet) as Promise<FPC_SponsorContract>;
+    return Contract.at(address, ObsidionSponsorContract.artifact, wallet) as Promise<ObsidionSponsorContract>;
   }
 
   
@@ -72,28 +72,28 @@ export class FPC_SponsorContract extends ContractBase {
    * Creates a tx to deploy a new instance of this contract.
    */
   public static deploy(wallet: Wallet, admin: AztecAddressLike) {
-    return new DeployMethod<FPC_SponsorContract>(PublicKeys.default(), wallet, FPC_SponsorContractArtifact, FPC_SponsorContract.at, Array.from(arguments).slice(1));
+    return new DeployMethod<ObsidionSponsorContract>(PublicKeys.default(), wallet, ObsidionSponsorContractArtifact, ObsidionSponsorContract.at, Array.from(arguments).slice(1));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
   public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, admin: AztecAddressLike) {
-    return new DeployMethod<FPC_SponsorContract>(publicKeys, wallet, FPC_SponsorContractArtifact, FPC_SponsorContract.at, Array.from(arguments).slice(2));
+    return new DeployMethod<ObsidionSponsorContract>(publicKeys, wallet, ObsidionSponsorContractArtifact, ObsidionSponsorContract.at, Array.from(arguments).slice(2));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
-  public static deployWithOpts<M extends keyof FPC_SponsorContract['methods']>(
+  public static deployWithOpts<M extends keyof ObsidionSponsorContract['methods']>(
     opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet },
-    ...args: Parameters<FPC_SponsorContract['methods'][M]>
+    ...args: Parameters<ObsidionSponsorContract['methods'][M]>
   ) {
-    return new DeployMethod<FPC_SponsorContract>(
+    return new DeployMethod<ObsidionSponsorContract>(
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
-      FPC_SponsorContractArtifact,
-      FPC_SponsorContract.at,
+      ObsidionSponsorContractArtifact,
+      ObsidionSponsorContract.at,
       Array.from(arguments).slice(1),
       opts.method ?? 'constructor',
     );
@@ -105,7 +105,7 @@ export class FPC_SponsorContract extends ContractBase {
    * Returns this contract's artifact.
    */
   public static get artifact(): ContractArtifact {
-    return FPC_SponsorContractArtifact;
+    return ObsidionSponsorContractArtifact;
   }
   
 

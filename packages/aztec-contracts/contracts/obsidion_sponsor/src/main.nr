@@ -6,7 +6,7 @@ use dep::aztec::macros::aztec;
 //Will sponsor any transaction
 
 #[aztec]
-contract FPC_Sponsor {
+contract ObsidionSponsor {
     use dep::aztec::{
         macros::{functions::{initializer, private, public}, storage::storage},
         state_vars::{PublicImmutable},
@@ -35,6 +35,7 @@ contract FPC_Sponsor {
     }
 
     #[private]
-    fn get_accepted_asset() {
+    fn get_accepted_asset() -> AztecAddress {
+        storage.admin.read();
     }
 }

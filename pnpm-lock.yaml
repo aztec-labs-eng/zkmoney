@@ -4,11 +4,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-patchedDependencies:
-  '@aztec/aztec.js@0.72.1':
-    hash: dk37k6axbryf56bktu752hjd24
-    path: patches/@aztec__aztec.js@0.72.1.patch
-
 importers:
 
   .:
@@ -24,7 +19,7 @@ importers:
         version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
       '@aztec/aztec.js':
         specifier: 0.72.1
-        version: 0.72.1(patch_hash=dk37k6axbryf56bktu752hjd24)(typescript@5.0.4)(zod@3.24.1)
+        version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
       '@aztec/circuit-types':
         specifier: 0.72.1
         version: 0.72.1(typescript@5.0.4)
@@ -85,7 +80,7 @@ importers:
         version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
       '@aztec/aztec.js':
         specifier: 0.72.1
-        version: 0.72.1(patch_hash=dk37k6axbryf56bktu752hjd24)(typescript@5.0.4)(zod@3.24.1)
+        version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
       '@aztec/circuits.js':
         specifier: 0.72.1
         version: 0.72.1(typescript@5.0.4)
@@ -212,7 +207,7 @@ importers:
         version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
       '@aztec/aztec.js':
         specifier: 0.72.1
-        version: 0.72.1(patch_hash=dk37k6axbryf56bktu752hjd24)(typescript@5.0.4)(zod@3.24.1)
+        version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
       '@aztec/circuit-types':
         specifier: 0.72.1
         version: 0.72.1(typescript@5.0.4)
@@ -3860,8 +3855,8 @@ packages:
     resolution: {integrity: sha512-lyuxPGr/Wfhrlem2CL/UcnUc1zcqKAImBDzukY7Y5F/yQiNdko6+fRLevlw1HgMySw7f611UIY408EtxRSoK3Q==}
     hasBin: true
 
-  loupe@3.1.2:
-    resolution: {integrity: sha512-23I4pFZHmAemUnz8WZXbYRSKYj801VDaNv9ETuMh7IrMc7VuVVSo+Z9iLE3ni30+U48iDWfi30d3twAXBYmnCg==}
+  loupe@3.1.3:
+    resolution: {integrity: sha512-kkIp7XSkP78ZxJEsSxW3712C6teJVoeHHwgo9zJ380de7IYyJ2ISlxojcH2pC5OFLewESmnRi/+XCDIEEVyoug==}
 
   lru-cache@10.4.3:
     resolution: {integrity: sha512-JNAzZcXrCt42VGLuYz0zfAzDfAvJWW6AfYlDBQyDV5DClI2m5sAmK+OIO7s59XfsRsWHp02jAJrRadPRGTt6SQ==}
@@ -4977,8 +4972,8 @@ packages:
     peerDependencies:
       svelte: ^3.48.0 || ^4.0.0 || ^5.0.0-next.0
 
-  svelte@5.19.3:
-    resolution: {integrity: sha512-rb/bkYG9jq67OCWikMvaPnfOobyGn0JizVDwHpdeBtLiNXPMcoA9GTFC3BhptP7xGNquUU8J5GiS7PlGlfDAFA==}
+  svelte@5.19.4:
+    resolution: {integrity: sha512-pzWvFQdvfEfT4Ll/JriAtcG7qmWjcL+x/NSl9Q+FPje5SXukYNp9kcufZ27ydauLLE/dwYMz9XRC8kiwTZmfDA==}
     engines: {node: '>=18'}
 
   synckit@0.9.2:
@@ -5642,7 +5637,7 @@ snapshots:
 
   '@aztec/accounts@0.72.1(typescript@5.0.4)(zod@3.24.1)':
     dependencies:
-      '@aztec/aztec.js': 0.72.1(patch_hash=dk37k6axbryf56bktu752hjd24)(typescript@5.0.4)(zod@3.24.1)
+      '@aztec/aztec.js': 0.72.1(typescript@5.0.4)(zod@3.24.1)
       '@aztec/circuit-types': 0.72.1(typescript@5.0.4)
       '@aztec/circuits.js': 0.72.1(typescript@5.0.4)
       '@aztec/entrypoints': 0.72.1(typescript@5.0.4)(zod@3.24.1)
@@ -5658,7 +5653,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/aztec.js@0.72.1(patch_hash=dk37k6axbryf56bktu752hjd24)(typescript@5.0.4)(zod@3.24.1)':
+  '@aztec/aztec.js@0.72.1(typescript@5.0.4)(zod@3.24.1)':
     dependencies:
       '@aztec/circuit-types': 0.72.1(typescript@5.0.4)
       '@aztec/circuits.js': 0.72.1(typescript@5.0.4)
@@ -5726,7 +5721,7 @@ snapshots:
 
   '@aztec/entrypoints@0.72.1(typescript@5.0.4)(zod@3.24.1)':
     dependencies:
-      '@aztec/aztec.js': 0.72.1(patch_hash=dk37k6axbryf56bktu752hjd24)(typescript@5.0.4)(zod@3.24.1)
+      '@aztec/aztec.js': 0.72.1(typescript@5.0.4)(zod@3.24.1)
       '@aztec/circuit-types': 0.72.1(typescript@5.0.4)
       '@aztec/circuits.js': 0.72.1(typescript@5.0.4)
       '@aztec/foundation': 0.72.1
@@ -5791,7 +5786,7 @@ snapshots:
 
   '@aztec/noir-contracts.js@0.72.1(typescript@5.0.4)(zod@3.24.1)':
     dependencies:
-      '@aztec/aztec.js': 0.72.1(patch_hash=dk37k6axbryf56bktu752hjd24)(typescript@5.0.4)(zod@3.24.1)
+      '@aztec/aztec.js': 0.72.1(typescript@5.0.4)(zod@3.24.1)
       tslib: 2.8.1
     transitivePeerDependencies:
       - bufferutil
@@ -7077,15 +7072,15 @@ snapshots:
 
   '@shieldswap/wallet-sdk@https://codeload.github.com/olehmisar/aztec-wallet-sdk/tar.gz/1e56574110a225368f041a83495f9a0132463fc5(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.1)':
     dependencies:
-      '@aztec/aztec.js': 0.72.1(patch_hash=dk37k6axbryf56bktu752hjd24)(typescript@5.0.4)(zod@3.24.1)
+      '@aztec/aztec.js': 0.72.1(typescript@5.0.4)(zod@3.24.1)
       '@aztec/circuit-types': 0.72.1(typescript@5.0.4)
       '@aztec/circuits.js': 0.72.1(typescript@5.0.4)
       '@aztec/foundation': 0.72.1
       '@walletconnect/modal-sign-html': 2.7.0(@types/react@18.3.18)(react@18.3.1)
       '@walletconnect/utils': 2.17.5
       ox: 0.6.9(typescript@5.0.4)(zod@3.24.1)
-      svelte: 5.19.3
-      svelte-persisted-store: 0.11.0(svelte@5.19.3)
+      svelte: 5.19.4
+      svelte-persisted-store: 0.11.0(svelte@5.19.4)
       ts-essentials: 9.4.2(typescript@5.0.4)
       tslib: 2.8.1
       ufo: 1.5.4
@@ -7804,13 +7799,13 @@ snapshots:
     dependencies:
       '@vitest/pretty-format': 2.0.5
       estree-walker: 3.0.3
-      loupe: 3.1.2
+      loupe: 3.1.3
       tinyrainbow: 1.2.0
 
   '@vitest/utils@2.1.8':
     dependencies:
       '@vitest/pretty-format': 2.1.8
-      loupe: 3.1.2
+      loupe: 3.1.3
       tinyrainbow: 1.2.0
 
   '@walletconnect/core@2.10.0':
@@ -8535,7 +8530,7 @@ snapshots:
       assertion-error: 2.0.1
       check-error: 2.1.1
       deep-eql: 5.0.2
-      loupe: 3.1.2
+      loupe: 3.1.3
       pathval: 2.0.0
 
   chalk@3.0.0:
@@ -10042,7 +10037,7 @@ snapshots:
     dependencies:
       js-tokens: 4.0.0
 
-  loupe@3.1.2: {}
+  loupe@3.1.3: {}
 
   lru-cache@10.4.3: {}
 
@@ -10340,11 +10335,11 @@ snapshots:
   ox@0.6.0(typescript@5.0.4)(zod@3.24.1):
     dependencies:
       '@adraffy/ens-normalize': 1.11.0
-      '@noble/curves': 1.8.1
-      '@noble/hashes': 1.7.1
-      '@scure/bip32': 1.6.2
-      '@scure/bip39': 1.5.4
-      abitype: 1.0.8(typescript@5.0.4)(zod@3.24.1)
+      '@noble/curves': 1.7.0
+      '@noble/hashes': 1.6.1
+      '@scure/bip32': 1.6.0
+      '@scure/bip39': 1.5.0
+      abitype: 1.0.7(typescript@5.0.4)(zod@3.24.1)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.0.4
@@ -10935,7 +10930,7 @@ snapshots:
 
   ripemd160@2.0.2:
     dependencies:
-      hash-base: 3.0.5
+      hash-base: 3.1.0
       inherits: 2.0.4
 
   rollup-plugin-visualizer@5.14.0(rollup@4.32.1):
@@ -11251,11 +11246,11 @@ snapshots:
 
   supports-preserve-symlinks-flag@1.0.0: {}
 
-  svelte-persisted-store@0.11.0(svelte@5.19.3):
+  svelte-persisted-store@0.11.0(svelte@5.19.4):
     dependencies:
-      svelte: 5.19.3
+      svelte: 5.19.4
 
-  svelte@5.19.3:
+  svelte@5.19.4:
     dependencies:
       '@ampproject/remapping': 2.3.0
       '@jridgewell/sourcemap-codec': 1.5.0

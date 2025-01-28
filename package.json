@@ -25,9 +25,6 @@
             "allowedVersions": {
                 "viem": "2.22.8"
             }
-        },
-        "patchedDependencies": {
-            "@aztec/aztec.js@0.72.1": "patches/@aztec__aztec.js@0.72.1.patch"
         }
     }
 }

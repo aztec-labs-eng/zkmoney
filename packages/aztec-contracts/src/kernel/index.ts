@@ -73,9 +73,10 @@ export async function createKernelAccountWallet(
     maxFeesPerGas: fees,
   })
 
-  const paymentMethod = new PrivateFeePaymentMethod(fpcAddress, kernelAccount)
+  const paymentMethod = new PublicFeePaymentMethod(fpcAddress, kernelAccount)
 
   const options: SendMethodOptions = {
+    skipPublicSimulation: true,
     fee: { gasSettings, paymentMethod },
   }
 
