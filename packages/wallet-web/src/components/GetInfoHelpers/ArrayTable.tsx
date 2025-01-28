@@ -24,14 +24,12 @@ export function ArrayTable({ data, columnName = "Item" }: ArrayTableProps) {
         <table className="w-full table-fixed">
           <thead>
             <tr className="border-b border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900">
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-900 dark:text-gray-100">
-                {columnName}
-              </th>
+              <th className="px-4 py-3 text-left text-sm font-medium text-gray-900 dark:text-gray-100">{columnName}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-200 dark:divide-gray-800">
             {data.map((item, idx) => (
-              <tr key={idx}>
+              <tr key={idx} className="bg-white dark:bg-gray-950">
                 <td className="whitespace-pre px-4 py-3 font-mono text-sm text-gray-700 dark:text-gray-300">
                   {formatValue(item)}
                 </td>

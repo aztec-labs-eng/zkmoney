@@ -1,35 +1,38 @@
-"use client"
-
 import { useState } from "react"
-import { Search, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Search, ChevronLeft, ChevronRight } from "lucide-react"
 import { PXEInfo } from "./GetInfoHelpers/pxeInfo"
 
 const sections = [
   { id: "node-info", label: "Node Information" },
   { id: "contracts", label: "Contracts" },
   { id: "accounts", label: "Registered Accounts" },
-  { id: "block", label: "Block Information" }
+  { id: "senders", label: "Senders" },
+  { id: "block", label: "Block Information" },
 ]
 
 export default function GetInfo() {
   const [activeSection, setActiveSection] = useState("node-info")
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
-  
+
   return (
-    <div className="flex h-screen bg-white dark:bg-gray-950">
-      <div className={`relative h-full flex-shrink-0 flex flex-col border-r border-gray-200 dark:border-gray-800 transition-all duration-300 ease-in-out ${
-        isSidebarCollapsed ? "w-16" : "w-64"
-      }`}>
+    <div className="flex h-screen bg-gradient-to-tr from-[#0c0c0c] to-[#191919] dark:bg-gradient-to-tr dark:from-[#0c0c0c] dark:to-[#191919]">
+      <div
+        className={`relative h-full flex-shrink-0 flex flex-col border-r border-gray-200 dark:border-gray-800 transition-all duration-150 ease-in-out ${
+          isSidebarCollapsed ? "w-16" : "w-64"
+        }`}
+      >
         <div className="flex-1 overflow-y-auto">
           <div className="p-4">
-            <h2 className={`mb-4 text-lg font-semibold text-gray-900 dark:text-gray-100 transition-opacity duration-200 ${
-              isSidebarCollapsed ? "opacity-0" : "opacity-100"
-            }`}>
+            <h2
+              className={`mb-4 text-lg font-semibold text-gray-900 dark:text-gray-100 transition-opacity duration-100 ${
+                isSidebarCollapsed ? "opacity-0" : "opacity-100"
+              }`}
+            >
               PXE Dashboard
             </h2>
-            <div className={`relative transition-opacity duration-200 ${
-              isSidebarCollapsed ? "opacity-0" : "opacity-100"
-            }`}>
+            <div
+              className={`relative transition-opacity duration-100 ${isSidebarCollapsed ? "opacity-0" : "opacity-100"}`}
+            >
               <Search className="absolute left-2 top-2.5 h-4 w-4 text-gray-500 dark:text-gray-400" />
               <input
                 type="search"
@@ -38,14 +41,14 @@ export default function GetInfo() {
               />
             </div>
           </div>
-          <nav className="mt-4">
+          <nav className="mt-4 space-y-2 px-4">
             {sections.map((section) => (
               <button
                 key={section.id}
-                className={`w-full flex items-center px-4 py-2 text-left text-sm transition-colors ${
+                className={`w-full flex items-center px-4 py-2 rounded-lg text-left text-sm transition-colors ${
                   activeSection === section.id
-                    ? "bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-gray-100"
-                    : "text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800"
+                    ? "bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300"
+                    : "text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700"
                 }`}
                 onClick={() => setActiveSection(section.id)}
               >
