@@ -56,7 +56,7 @@ export const createObsidionAccount = async (pxe: PXE) => {
   const accountContract = new SingleKeyAccountContract(encryptionPrivateKey)
 
   // Create a new AccountManager instance
-  const account = new AccountManager(pxe, secretKey, accountContract)
+  const account = await AccountManager.create(pxe, secretKey, accountContract)
 
   //deploy the account
   const wallet = await account.register() // Returns AccountWalletWithSecretKey

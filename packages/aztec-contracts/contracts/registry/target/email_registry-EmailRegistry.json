@@ -4,26 +4,6 @@
   "name": "EmailRegistry",
   "functions": [
     {
-      "name": "sync_notes",
-      "is_unconstrained": true,
-      "custom_attributes": [],
-      "abi": {
-        "error_types": {
-          "17843811134343075018": {
-            "error_kind": "string",
-            "string": "Stack too deep"
-          }
-        },
-        "parameters": [],
-        "return_type": null
-      },
-      "bytecode": "H4sIAAAAAAAA/9VTvQ6CMBBu+YmCMqiJbia+QREMjCbuvkMDMuqAixuPLjXX9FKbMLQ18Uuaa+Hy/ZSDEgUKNSIWkCQHqAnUAL0Px3WGM7NDnmi6LvlrVhaJIZ9D/x9+6sm/gOT3dP9sBjyXQfHjLFJ3Pq4UzYSvzPKb+cy8mci5+kHOEcdM08aghmehoYci3zvYZ4Y+iQVR/3Q0uM9V1YxJvRD4Y/LtHevHWv8WzqnmX9TIwmdX8bwreMdPvG3Lhq81foEA3dM/z8Ie9lOzgDMuiZqN/nVvro/nrScTECRvfuFT84YGAAA=",
-      "debug_symbols": "ndLRCoMgFAbgdznXXXhsaetVYoSVhSAWZoMRvfssNmqjG705+Ivf8eZfoJX13FfKdMMERbmAHhrh1GB8WtYEaqu0Vn11vgayDcT9/TQKs8XJCeugQMYSkKb1J37zvlNaQsHo+kgAabBIg8UtWGShgl7/QUjOv4YgHgrTfGdZHGNxjMexPIql12UgyNnB7tkvW318CqtEreWnbt1smlP73GuUf0Uc7dDIdrZyq+SpjX6WyBNK/Vq/+g0=",
-      "brillig_names": [
-        "sync_notes"
-      ]
-    },
-    {
       "name": "process_log",
       "is_unconstrained": true,
       "custom_attributes": [],
@@ -133,230 +113,6 @@
       "debug_symbols": "tZbBioMwFEX/JessvG/UTP2VYShRYwmEKFEHBvHfG0tpS7u+m5AbXk5WJ9xN9a5dL2cfh3FWzc+mwtjZxY8xp23Xqk0+BH85vx6r4lhQFLcL82TjkefFpkU1qGutXOzzzpQZMPjgVFPLrj9GjdwnjXkMVrL/6swGkS1E9heRXRLZFZFdE9mGyP4msk88NohegugliF6C6CWIXoLoJYhegugliF6C6KUQvRSil8Lycs/pzyZv2+DudWNYY/fSPpb/yb0VkSmNnevX5I5K8mwjh98ldIXb75oDpNSQU34kP3QF",
       "brillig_names": [
         "process_log"
-      ]
-    },
-    {
-      "name": "get_associated_address",
-      "is_unconstrained": true,
-      "custom_attributes": [
-        "view",
-        "public"
-      ],
-      "abi": {
-        "error_types": {
-          "13699457482007836410": {
-            "error_kind": "string",
-            "string": "Not initialized"
-          },
-          "1475725752705326003": {
-            "error_kind": "string",
-            "string": "Function get_associated_address can only be called statically"
-          },
-          "16761564377371454734": {
-            "error_kind": "string",
-            "string": "Array index out of bounds"
-          },
-          "17843811134343075018": {
-            "error_kind": "string",
-            "string": "Stack too deep"
-          },
-          "206160798890201757": {
-            "error_kind": "string",
-            "string": "Storage slot 0 not allowed. Storage slots must start from 1."
-          },
-          "5019202896831570965": {
-            "error_kind": "string",
-            "string": "attempt to add with overflow"
-          },
-          "8322469050545958027": {
-            "error_kind": "string",
-            "string": "address does not exist"
-          }
-        },
-        "parameters": [
-          {
-            "name": "email_hash",
-            "type": {
-              "kind": "field"
-            },
-            "visibility": "private"
-          }
-        ],
-        "return_type": {
-          "abi_type": {
-            "fields": [
-              {
-                "name": "inner",
-                "type": {
-                  "kind": "field"
-                }
-              }
-            ],
-            "kind": "struct",
-            "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-          },
-          "visibility": "public"
-        }
-      },
-      "bytecode": "JgACBAEnAAABBIBFJgAABAMmAgIEASYCAwQAHxgAAwACgEMtCIBDAAEkAAAARi0EAAGARCcCAAIEgEQmAgMEAToNAAIAAyQAAAPxLAgBAwAAAQIBJgIEAQAsDgQDLAgBAwAAAQIBJgIFAAAsDgUDLAgBAwAAAQIBJgIGAAIsDgYDHgIAAwAeAgAHADI4AAMABwAIJgIDAQEjAgAIAAAApSQAAAQaHgIABwkmAggAAQo4BwgJIwIACQAAAMEkAAAELCwIAQcmAggEAwAQAQgBJgMHBAEAKAcCCCwMCAksDgYJACgJAgksDgEJLAgBASYCBgQEABABBgEmAwEEAQAoAQIGLAwGCCwOBQgAKAgCCCwOBQgAKAgCCCwOBQgsDQEGACgGAgYsDgYBKgIABgAAAAAAAAAAAgAAAAAAAAAALAgBCCYCCQQFABABCQEmAwgEAQAoCAIJLAwJCiwOBQoAKAoCCiwOBQoAKAoCCiwOBQoAKAoCCiwOBgosDQEGACgGAgYsDgYBLAgBBgAAAQIBLA4BBiwNCAEAKAECASwOAQgsCAEBAAABAgEsDggBLAgBCAAAAQIBJgIJBAAsDgkILAgBCgAAAQIBLA4ECiYCCwQDJgIMBAImAg0EASwMCQIiAAAB5Aw4AgwOIwIADgAAApoiAAAB9iwNCgIKOAIEByMCAAcAAAIQJgILBAA7CQELJgICBAssCAALLAwGDCwMAQ0sDAgOLAwKDwAQAAIAJAAABD4sBAAALA0GAiwNAQcsDQgLLA4CBiwOBwEsDgsILA4DCgAoBwICADgCCQMsDQMBCjgBBQIKOAIEAyMCAAMAAAJ4JAAABZ0uDAABAAIKOAIFAQo4AQQDIwIAAwAAApUkAAAFrywMAgElIwIADgAAAqciAAAD4yYCDwQCDDgCDxAjAgAQAAACviQAAAXBACgHAg8AOA8CECwNEA4sDQgPLA0KEAo4EAQRIwIAEQAAAuomAhIEADsJARIKOA8LECMCABAAAAN1IgAAAvwsDQYPLA0BECwNCBEsDQoSJgIUBAMMOBEUFSMCABUAAAMjJAAABcEtBAAPgAMnAIAEBAAEJAAABdMtCIAFABMAKBMCFAA4FBEVLA4OFQA4EQ0ODjgRDg8jAgAPAAADYCQAAAZhLA4TBiwOEAEsDg4ILA4SCiIAAAPjJgIPBBAsCAAQLAwGESwMARIsDAgTLAwKFAAQAA8AJAAABD4sBAAALA0GDywNARAsDQoRLQQAD4ADJwCABAQABCQAAAXTLQiABQASACgSAhMAOBMJFCwODhQsDhIGLA4QASwODQgsDhEKIgAAA+MAOAINDiwMDgIiAAAB5CcAgAQEeAANAAAAgASAAyMAgAMAAAQZKQEAAQX3ofOvpa3UyjsBAQIlKQEAAQW+Hj//PqT2+jsBAQIlKQEAAQUUetTA2+WbszsBAQIlJAAAA/EmAgYEACYCBwQBJgIIBAMsDAYFIgAABFsMOAUIBiMCAAYAAATIIgAABG0sDQEFLA0CBiwNAwcsDQQIJgIJBAQsCAEKJgILBAUAEAELASYDCgQBACgGAgsmAgwEBAAoCgINPg8ACwANLA0KBgAoBgIGLA4GCiwOBQEsDgoCLA4HAywOCAQlLA0DBgw4BQYJADgFBwYjAgAJAAAE4yIAAAWULA0BCSwNAgosDQMLLA0EDCYCDgQEDDgFDg8jAgAPAAAFCiQAAAXBACgKAg4AOA4FDywNDw0mAg8EAww4BQ8QIwIAEAAABS8kAAAFwQAoCQIPADgPBRAsDRAOADgNDg8mAg4EBAw4BQ4QIwIAEAAABVkkAAAFwS0EAAqAAycAgAQEAAUkAAAF0y0IgAUADQAoDQIOADgOBRAsDg8QLA4JASwODQIsDgsDLA4MBCIAAAWULAwGBSIAAARbKQEAAQUC3G4ngHYSnTsBAQIlKQEAAQVzf1mB0/lsizsBAQIlKQEAAQXonQn+oREtDjsBAQIlLQGAA4AGCwCABgACgAcjAIAHAAAF7iIAAAX5LQCAA4AFIgAABmAtAAABgAUBAAABgAQAAQEAgAOABIAJLQCAA4AKLQCABYALCwCACoAJgAwjAIAMAAAGTC0BgAqACC0CgAiACwEAgAoAAoAKAQCACwACgAsiAAAGGycBgAUEAAEDAIAGAAKABiIAAAZgJSkBAAEFRafKcRlB5BU7AQECJS0AGMoYyg==",
-      "debug_symbols": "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",
-      "brillig_names": [
-        "get_associated_address"
-      ]
-    },
-    {
-      "name": "compute_note_hash_and_optionally_a_nullifier",
-      "is_unconstrained": true,
-      "custom_attributes": [],
-      "abi": {
-        "error_types": {
-          "16541607464495309456": {
-            "error_kind": "fmtstring",
-            "item_types": [],
-            "length": 16
-          },
-          "17843811134343075018": {
-            "error_kind": "string",
-            "string": "Stack too deep"
-          }
-        },
-        "parameters": [
-          {
-            "name": "contract_address",
-            "type": {
-              "fields": [
-                {
-                  "name": "inner",
-                  "type": {
-                    "kind": "field"
-                  }
-                }
-              ],
-              "kind": "struct",
-              "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-            },
-            "visibility": "private"
-          },
-          {
-            "name": "nonce",
-            "type": {
-              "kind": "field"
-            },
-            "visibility": "private"
-          },
-          {
-            "name": "storage_slot",
-            "type": {
-              "kind": "field"
-            },
-            "visibility": "private"
-          },
-          {
-            "name": "note_type_id",
-            "type": {
-              "kind": "field"
-            },
-            "visibility": "private"
-          },
-          {
-            "name": "compute_nullifier",
-            "type": {
-              "kind": "boolean"
-            },
-            "visibility": "private"
-          },
-          {
-            "name": "serialized_note",
-            "type": {
-              "kind": "array",
-              "length": 0,
-              "type": {
-                "kind": "field"
-              }
-            },
-            "visibility": "private"
-          }
-        ],
-        "return_type": {
-          "abi_type": {
-            "kind": "array",
-            "length": 4,
-            "type": {
-              "kind": "field"
-            }
-          },
-          "visibility": "public"
-        }
-      },
-      "bytecode": "H4sIAAAAAAAA/9VZ227aQBBdsI2xiYHCH0TqWyvZhOsbUi/5DpTAF/QD/NCX9qvLih37MExUJGaisFK0Zmd95uyZ2Ys3HXcq/eNfJzzHoe65y0J9tqEubyuVIlZpybNzJzy7d8IzuhOesSLPjsDT1zTfEneac6k7zcemEV/yAY7gJfc/AHD2N9RZqLtgVwxIlQmD1MJfl/OXzJ0XZf5PWcBMbfAXhN+3wS+J97e6xcexkN8o1M91q+UzvONLEZ4xeQmXbF2wfWe2CGw/mA1z+CezYd4TJ9KtB2NRzKu1dVxobCmMrfNG7VyrHbaR1rkzzdGKYp4xPpw/8SmoT93y6TFbDLaM2RKwkf6+foR+PPYp9PsK7TwnI3eZw2SnmKPWFjkVG+Afy1zSncckrs99ow11j0HPR6aPxV6B+ljo7/WZvsGfnn1Ja9eUiOmJGpFmfezPbBnY4vrcTx5+x+AHsYhHwvp/Cb9Hoe7BO/T+WPDfY/7PeAttqBHHioQ26u/n5OfwPHCn/PlN/d3lOqV3mF7OpTVbD3/V4Gc2/A+En9vgLwl/YIPfnGUeTPBnJeEXNvw3hD+0yZ/mLDmy4b8n/LEJ/nxP++4n15ZmfQjPE2jXW7ur6pozEfrPGVerM9GE8eH64P7rbVOB61iw8RhOBT9TwY+ElSliPShijT7oGPuKWANFrKEilmYcU0UsTb1yRaxCEUsz7zX1ojhK5zRftqEubyzSOU0Rv5LOaZrf7qQ15VcsaIjjS1j/X0zngQnPakZ7Ds118oG+CyPf1+7X5L8Q+BDvXLDdchm7X6wPm/ViczySVcvZpolnwbjyNvwmwvUY+0t7v3TuU9S6lL77h6CrLzHYCmZLwEYcpe/+oRH/a/RH/2PBxvf/a2M5cZf74YCNG++4tipjbu//pLt54/Vrce3cJP+5u1yv3+t+EfXhZ+lc4DoWbPx8kgt+csHPPWLxO3rU0Oc16RTXrV0rlqt1+48tWosSd37v75j/hPX/E37j2Ki+Zc0/rHbV4Wl32C12r6/zl92E4fvSBZ3+Ab+1O0oNHwAA",
-      "debug_symbols": "tdfBaoQwFAXQf8k6C18SE+OvlDJEjUMgRIlaKOK/Nw7TdphZDncjPnmebLzI3dngu+16CWmcFtZ+7CxOvVvDlMq0H5x1OcQYrpfHx6w6L1be9pfZpXNcVpdX1pLWnPk0lDujyvtjiJ61Whz8ZdWI+6Yxf4u1OD45swpH1zha42iDoxscbWE0VRXQJqAtgLYE2gpo10BbA20DtBugDcwlAXNJwFwSMJcEzCUBc0nAXNK7ubTyd5PkC26QeIPELRAXFRInJC6QuETiConXSByZUIFMqEAmVMASepTpy+Xguujv7WvcUv9Qxtbv2T/1sjlPvR+27M+G9l/Ozk9aKq7U7X9fBpKCkzTlkHLQDw==",
-      "brillig_names": [
-        "compute_note_hash_and_optionally_a_nullifier"
-      ]
-    },
-    {
-      "name": "empty_test",
-      "is_unconstrained": true,
-      "custom_attributes": [
-        "view",
-        "public"
-      ],
-      "abi": {
-        "error_types": {
-          "13699457482007836410": {
-            "error_kind": "string",
-            "string": "Not initialized"
-          },
-          "16761564377371454734": {
-            "error_kind": "string",
-            "string": "Array index out of bounds"
-          },
-          "17843811134343075018": {
-            "error_kind": "string",
-            "string": "Stack too deep"
-          },
-          "206160798890201757": {
-            "error_kind": "string",
-            "string": "Storage slot 0 not allowed. Storage slots must start from 1."
-          },
-          "5019202896831570965": {
-            "error_kind": "string",
-            "string": "attempt to add with overflow"
-          },
-          "6904503033965035114": {
-            "error_kind": "string",
-            "string": "Function empty_test can only be called statically"
-          }
-        },
-        "parameters": [
-          {
-            "name": "email_hash",
-            "type": {
-              "kind": "field"
-            },
-            "visibility": "private"
-          }
-        ],
-        "return_type": {
-          "abi_type": {
-            "fields": [
-              {
-                "name": "inner",
-                "type": {
-                  "kind": "field"
-                }
-              }
-            ],
-            "kind": "struct",
-            "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-          },
-          "visibility": "public"
-        }
-      },
-      "bytecode": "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",
-      "debug_symbols": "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",
-      "brillig_names": [
-        "empty_test"
       ]
     },
     {
@@ -2056,6 +1812,230 @@
       ]
     },
     {
+      "name": "get_associated_address",
+      "is_unconstrained": true,
+      "custom_attributes": [
+        "view",
+        "public"
+      ],
+      "abi": {
+        "error_types": {
+          "13699457482007836410": {
+            "error_kind": "string",
+            "string": "Not initialized"
+          },
+          "1475725752705326003": {
+            "error_kind": "string",
+            "string": "Function get_associated_address can only be called statically"
+          },
+          "16761564377371454734": {
+            "error_kind": "string",
+            "string": "Array index out of bounds"
+          },
+          "17843811134343075018": {
+            "error_kind": "string",
+            "string": "Stack too deep"
+          },
+          "206160798890201757": {
+            "error_kind": "string",
+            "string": "Storage slot 0 not allowed. Storage slots must start from 1."
+          },
+          "5019202896831570965": {
+            "error_kind": "string",
+            "string": "attempt to add with overflow"
+          },
+          "8322469050545958027": {
+            "error_kind": "string",
+            "string": "address does not exist"
+          }
+        },
+        "parameters": [
+          {
+            "name": "email_hash",
+            "type": {
+              "kind": "field"
+            },
+            "visibility": "private"
+          }
+        ],
+        "return_type": {
+          "abi_type": {
+            "fields": [
+              {
+                "name": "inner",
+                "type": {
+                  "kind": "field"
+                }
+              }
+            ],
+            "kind": "struct",
+            "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+          },
+          "visibility": "public"
+        }
+      },
+      "bytecode": "JgACBAEnAAABBIBFJgAABAMmAgIEASYCAwQAHxgAAwACgEMtCIBDAAEkAAAARi0EAAGARCcCAAIEgEQmAgMEAToNAAIAAyQAAAPxLAgBAwAAAQIBJgIEAQAsDgQDLAgBAwAAAQIBJgIFAAAsDgUDLAgBAwAAAQIBJgIGAAIsDgYDHgIAAwAeAgAHADI4AAMABwAIJgIDAQEjAgAIAAAApSQAAAQaHgIABwkmAggAAQo4BwgJIwIACQAAAMEkAAAELCwIAQcmAggEAwAQAQgBJgMHBAEAKAcCCCwMCAksDgYJACgJAgksDgEJLAgBASYCBgQEABABBgEmAwEEAQAoAQIGLAwGCCwOBQgAKAgCCCwOBQgAKAgCCCwOBQgsDQEGACgGAgYsDgYBKgIABgAAAAAAAAAAAgAAAAAAAAAALAgBCCYCCQQFABABCQEmAwgEAQAoCAIJLAwJCiwOBQoAKAoCCiwOBQoAKAoCCiwOBQoAKAoCCiwOBgosDQEGACgGAgYsDgYBLAgBBgAAAQIBLA4BBiwNCAEAKAECASwOAQgsCAEBAAABAgEsDggBLAgBCAAAAQIBJgIJBAAsDgkILAgBCgAAAQIBLA4ECiYCCwQDJgIMBAImAg0EASwMCQIiAAAB5Aw4AgwOIwIADgAAApoiAAAB9iwNCgIKOAIEByMCAAcAAAIQJgILBAA7CQELJgICBAssCAALLAwGDCwMAQ0sDAgOLAwKDwAQAAIAJAAABD4sBAAALA0GAiwNAQcsDQgLLA4CBiwOBwEsDgsILA4DCgAoBwICADgCCQMsDQMBCjgBBQIKOAIEAyMCAAMAAAJ4JAAABZ0uDAABAAIKOAIFAQo4AQQDIwIAAwAAApUkAAAFrywMAgElIwIADgAAAqciAAAD4yYCDwQCDDgCDxAjAgAQAAACviQAAAXBACgHAg8AOA8CECwNEA4sDQgPLA0KEAo4EAQRIwIAEQAAAuomAhIEADsJARIKOA8LECMCABAAAAN1IgAAAvwsDQYPLA0BECwNCBEsDQoSJgIUBAMMOBEUFSMCABUAAAMjJAAABcEtBAAPgAMnAIAEBAAEJAAABdMtCIAFABMAKBMCFAA4FBEVLA4OFQA4EQ0ODjgRDg8jAgAPAAADYCQAAAZhLA4TBiwOEAEsDg4ILA4SCiIAAAPjJgIPBBAsCAAQLAwGESwMARIsDAgTLAwKFAAQAA8AJAAABD4sBAAALA0GDywNARAsDQoRLQQAD4ADJwCABAQABCQAAAXTLQiABQASACgSAhMAOBMJFCwODhQsDhIGLA4QASwODQgsDhEKIgAAA+MAOAINDiwMDgIiAAAB5CcAgAQEeAANAAAAgASAAyMAgAMAAAQZKQEAAQX3ofOvpa3UyjsBAQIlKQEAAQW+Hj//PqT2+jsBAQIlKQEAAQUUetTA2+WbszsBAQIlJAAAA/EmAgYEACYCBwQBJgIIBAMsDAYFIgAABFsMOAUIBiMCAAYAAATIIgAABG0sDQEFLA0CBiwNAwcsDQQIJgIJBAQsCAEKJgILBAUAEAELASYDCgQBACgGAgsmAgwEBAAoCgINPg8ACwANLA0KBgAoBgIGLA4GCiwOBQEsDgoCLA4HAywOCAQlLA0DBgw4BQYJADgFBwYjAgAJAAAE4yIAAAWULA0BCSwNAgosDQMLLA0EDCYCDgQEDDgFDg8jAgAPAAAFCiQAAAXBACgKAg4AOA4FDywNDw0mAg8EAww4BQ8QIwIAEAAABS8kAAAFwQAoCQIPADgPBRAsDRAOADgNDg8mAg4EBAw4BQ4QIwIAEAAABVkkAAAFwS0EAAqAAycAgAQEAAUkAAAF0y0IgAUADQAoDQIOADgOBRAsDg8QLA4JASwODQIsDgsDLA4MBCIAAAWULAwGBSIAAARbKQEAAQUC3G4ngHYSnTsBAQIlKQEAAQVzf1mB0/lsizsBAQIlKQEAAQXonQn+oREtDjsBAQIlLQGAA4AGCwCABgACgAcjAIAHAAAF7iIAAAX5LQCAA4AFIgAABmAtAAABgAUBAAABgAQAAQEAgAOABIAJLQCAA4AKLQCABYALCwCACoAJgAwjAIAMAAAGTC0BgAqACC0CgAiACwEAgAoAAoAKAQCACwACgAsiAAAGGycBgAUEAAEDAIAGAAKABiIAAAZgJSkBAAEFRafKcRlB5BU7AQECJS0AGMoYyg==",
+      "debug_symbols": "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",
+      "brillig_names": [
+        "get_associated_address"
+      ]
+    },
+    {
+      "name": "compute_note_hash_and_optionally_a_nullifier",
+      "is_unconstrained": true,
+      "custom_attributes": [],
+      "abi": {
+        "error_types": {
+          "16541607464495309456": {
+            "error_kind": "fmtstring",
+            "item_types": [],
+            "length": 16
+          },
+          "17843811134343075018": {
+            "error_kind": "string",
+            "string": "Stack too deep"
+          }
+        },
+        "parameters": [
+          {
+            "name": "contract_address",
+            "type": {
+              "fields": [
+                {
+                  "name": "inner",
+                  "type": {
+                    "kind": "field"
+                  }
+                }
+              ],
+              "kind": "struct",
+              "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+            },
+            "visibility": "private"
+          },
+          {
+            "name": "nonce",
+            "type": {
+              "kind": "field"
+            },
+            "visibility": "private"
+          },
+          {
+            "name": "storage_slot",
+            "type": {
+              "kind": "field"
+            },
+            "visibility": "private"
+          },
+          {
+            "name": "note_type_id",
+            "type": {
+              "kind": "field"
+            },
+            "visibility": "private"
+          },
+          {
+            "name": "compute_nullifier",
+            "type": {
+              "kind": "boolean"
+            },
+            "visibility": "private"
+          },
+          {
+            "name": "serialized_note",
+            "type": {
+              "kind": "array",
+              "length": 0,
+              "type": {
+                "kind": "field"
+              }
+            },
+            "visibility": "private"
+          }
+        ],
+        "return_type": {
+          "abi_type": {
+            "kind": "array",
+            "length": 4,
+            "type": {
+              "kind": "field"
+            }
+          },
+          "visibility": "public"
+        }
+      },
+      "bytecode": "H4sIAAAAAAAA/9VZ227aQBBdsI2xiYHCH0TqWyvZhOsbUi/5DpTAF/QD/NCX9qvLih37MExUJGaisFK0Zmd95uyZ2Ys3HXcq/eNfJzzHoe65y0J9tqEubyuVIlZpybNzJzy7d8IzuhOesSLPjsDT1zTfEneac6k7zcemEV/yAY7gJfc/AHD2N9RZqLtgVwxIlQmD1MJfl/OXzJ0XZf5PWcBMbfAXhN+3wS+J97e6xcexkN8o1M91q+UzvONLEZ4xeQmXbF2wfWe2CGw/mA1z+CezYd4TJ9KtB2NRzKu1dVxobCmMrfNG7VyrHbaR1rkzzdGKYp4xPpw/8SmoT93y6TFbDLaM2RKwkf6+foR+PPYp9PsK7TwnI3eZw2SnmKPWFjkVG+Afy1zSncckrs99ow11j0HPR6aPxV6B+ljo7/WZvsGfnn1Ja9eUiOmJGpFmfezPbBnY4vrcTx5+x+AHsYhHwvp/Cb9Hoe7BO/T+WPDfY/7PeAttqBHHioQ26u/n5OfwPHCn/PlN/d3lOqV3mF7OpTVbD3/V4Gc2/A+En9vgLwl/YIPfnGUeTPBnJeEXNvw3hD+0yZ/mLDmy4b8n/LEJ/nxP++4n15ZmfQjPE2jXW7ur6pozEfrPGVerM9GE8eH64P7rbVOB61iw8RhOBT9TwY+ElSliPShijT7oGPuKWANFrKEilmYcU0UsTb1yRaxCEUsz7zX1ojhK5zRftqEubyzSOU0Rv5LOaZrf7qQ15VcsaIjjS1j/X0zngQnPakZ7Ds118oG+CyPf1+7X5L8Q+BDvXLDdchm7X6wPm/ViczySVcvZpolnwbjyNvwmwvUY+0t7v3TuU9S6lL77h6CrLzHYCmZLwEYcpe/+oRH/a/RH/2PBxvf/a2M5cZf74YCNG++4tipjbu//pLt54/Vrce3cJP+5u1yv3+t+EfXhZ+lc4DoWbPx8kgt+csHPPWLxO3rU0Oc16RTXrV0rlqt1+48tWosSd37v75j/hPX/E37j2Ki+Zc0/rHbV4Wl32C12r6/zl92E4fvSBZ3+Ab+1O0oNHwAA",
+      "debug_symbols": "tdfBaoQwFAXQf8k6C18SE+OvlDJEjUMgRIlaKOK/Nw7TdphZDncjPnmebLzI3dngu+16CWmcFtZ+7CxOvVvDlMq0H5x1OcQYrpfHx6w6L1be9pfZpXNcVpdX1pLWnPk0lDujyvtjiJ61Whz8ZdWI+6Yxf4u1OD45swpH1zha42iDoxscbWE0VRXQJqAtgLYE2gpo10BbA20DtBugDcwlAXNJwFwSMJcEzCUBc0nAXNK7ubTyd5PkC26QeIPELRAXFRInJC6QuETiConXSByZUIFMqEAmVMASepTpy+Xguujv7WvcUv9Qxtbv2T/1sjlPvR+27M+G9l/Ozk9aKq7U7X9fBpKCkzTlkHLQDw==",
+      "brillig_names": [
+        "compute_note_hash_and_optionally_a_nullifier"
+      ]
+    },
+    {
+      "name": "empty_test",
+      "is_unconstrained": true,
+      "custom_attributes": [
+        "view",
+        "public"
+      ],
+      "abi": {
+        "error_types": {
+          "13699457482007836410": {
+            "error_kind": "string",
+            "string": "Not initialized"
+          },
+          "16761564377371454734": {
+            "error_kind": "string",
+            "string": "Array index out of bounds"
+          },
+          "17843811134343075018": {
+            "error_kind": "string",
+            "string": "Stack too deep"
+          },
+          "206160798890201757": {
+            "error_kind": "string",
+            "string": "Storage slot 0 not allowed. Storage slots must start from 1."
+          },
+          "5019202896831570965": {
+            "error_kind": "string",
+            "string": "attempt to add with overflow"
+          },
+          "6904503033965035114": {
+            "error_kind": "string",
+            "string": "Function empty_test can only be called statically"
+          }
+        },
+        "parameters": [
+          {
+            "name": "email_hash",
+            "type": {
+              "kind": "field"
+            },
+            "visibility": "private"
+          }
+        ],
+        "return_type": {
+          "abi_type": {
+            "fields": [
+              {
+                "name": "inner",
+                "type": {
+                  "kind": "field"
+                }
+              }
+            ],
+            "kind": "struct",
+            "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+          },
+          "visibility": "public"
+        }
+      },
+      "bytecode": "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",
+      "debug_symbols": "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",
+      "brillig_names": [
+        "empty_test"
+      ]
+    },
+    {
       "name": "public_dispatch",
       "is_unconstrained": true,
       "custom_attributes": [
@@ -2120,6 +2100,26 @@
       "debug_symbols": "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",
       "brillig_names": [
         "public_dispatch"
+      ]
+    },
+    {
+      "name": "sync_notes",
+      "is_unconstrained": true,
+      "custom_attributes": [],
+      "abi": {
+        "error_types": {
+          "17843811134343075018": {
+            "error_kind": "string",
+            "string": "Stack too deep"
+          }
+        },
+        "parameters": [],
+        "return_type": null
+      },
+      "bytecode": "H4sIAAAAAAAA/9VTvQ6CMBBu+YmCMqiJbia+QREMjCbuvkMDMuqAixuPLjXX9FKbMLQ18Uuaa+Hy/ZSDEgUKNSIWkCQHqAnUAL0Px3WGM7NDnmi6LvlrVhaJIZ9D/x9+6sm/gOT3dP9sBjyXQfHjLFJ3Pq4UzYSvzPKb+cy8mci5+kHOEcdM08aghmehoYci3zvYZ4Y+iQVR/3Q0uM9V1YxJvRD4Y/LtHevHWv8WzqnmX9TIwmdX8bwreMdPvG3Lhq81foEA3dM/z8Ie9lOzgDMuiZqN/nVvro/nrScTECRvfuFT84YGAAA=",
+      "debug_symbols": "ndLRCoMgFAbgdznXXXhsaetVYoSVhSAWZoMRvfssNmqjG705+Ivf8eZfoJX13FfKdMMERbmAHhrh1GB8WtYEaqu0Vn11vgayDcT9/TQKs8XJCeugQMYSkKb1J37zvlNaQsHo+kgAabBIg8UtWGShgl7/QUjOv4YgHgrTfGdZHGNxjMexPIql12UgyNnB7tkvW318CqtEreWnbt1smlP73GuUf0Uc7dDIdrZyq+SpjX6WyBNK/Vq/+g0=",
+      "brillig_names": [
+        "sync_notes"
       ]
     }
   ],
@@ -2189,36 +2189,6 @@
               "type": {
                 "fields": [
                   {
-                    "name": "admin",
-                    "type": {
-                      "fields": [
-                        {
-                          "name": "inner",
-                          "type": {
-                            "kind": "field"
-                          }
-                        }
-                      ],
-                      "kind": "struct",
-                      "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-                    }
-                  }
-                ],
-                "kind": "struct",
-                "path": "EmailRegistry::constructor_parameters"
-              }
-            }
-          ],
-          "kind": "struct",
-          "path": "EmailRegistry::constructor_abi"
-        },
-        {
-          "fields": [
-            {
-              "name": "parameters",
-              "type": {
-                "fields": [
-                  {
                     "name": "email_hash",
                     "type": {
                       "kind": "field"
@@ -2226,12 +2196,27 @@
                   }
                 ],
                 "kind": "struct",
-                "path": "EmailRegistry::add_email_parameters"
+                "path": "EmailRegistry::empty_test_parameters"
+              }
+            },
+            {
+              "name": "return_type",
+              "type": {
+                "fields": [
+                  {
+                    "name": "inner",
+                    "type": {
+                      "kind": "field"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
               }
             }
           ],
           "kind": "struct",
-          "path": "EmailRegistry::add_email_abi"
+          "path": "EmailRegistry::empty_test_abi"
         },
         {
           "fields": [
@@ -2276,6 +2261,36 @@
               "type": {
                 "fields": [
                   {
+                    "name": "admin",
+                    "type": {
+                      "fields": [
+                        {
+                          "name": "inner",
+                          "type": {
+                            "kind": "field"
+                          }
+                        }
+                      ],
+                      "kind": "struct",
+                      "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                    }
+                  }
+                ],
+                "kind": "struct",
+                "path": "EmailRegistry::constructor_parameters"
+              }
+            }
+          ],
+          "kind": "struct",
+          "path": "EmailRegistry::constructor_abi"
+        },
+        {
+          "fields": [
+            {
+              "name": "parameters",
+              "type": {
+                "fields": [
+                  {
                     "name": "email_hash",
                     "type": {
                       "kind": "field"
@@ -2283,27 +2298,12 @@
                   }
                 ],
                 "kind": "struct",
-                "path": "EmailRegistry::empty_test_parameters"
-              }
-            },
-            {
-              "name": "return_type",
-              "type": {
-                "fields": [
-                  {
-                    "name": "inner",
-                    "type": {
-                      "kind": "field"
-                    }
-                  }
-                ],
-                "kind": "struct",
-                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                "path": "EmailRegistry::add_email_parameters"
               }
             }
           ],
           "kind": "struct",
-          "path": "EmailRegistry::empty_test_abi"
+          "path": "EmailRegistry::add_email_abi"
         }
       ]
     }

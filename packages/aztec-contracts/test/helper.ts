@@ -15,6 +15,7 @@ import {
   AccountWallet,
   createAztecNodeClient,
 } from "@aztec/aztec.js"
+import { beforeAll, it, describe, expect } from "vitest"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 import { AccountManager, AccountWalletWithSecretKey } from "@aztec/aztec.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
@@ -36,7 +37,7 @@ import {
   type WalletClient,
   getContract,
 } from "viem"
-import { FPC_no_tokenContract } from "src/artifacts/FPC_no_token.js"
+import { FPC_SponsorContractArtifact } from "../src/artifacts/FPC_Sponsor.js"
 
 const MNEMONIC = "test test test test test test test test test test test junk"
 
@@ -78,7 +79,7 @@ export const createAccount = async (pxe: PXE) => {
   const accountContract = new SingleKeyAccountContract(encryptionPrivateKey)
 
   // Create a new AccountManager instance
-  const account = new AccountManager(pxe, secretKey, accountContract)
+  const account = await AccountManager.create(pxe, secretKey, accountContract)
 
   // Register the account and get the wallet
   const wallet = await account.register() // Returns AccountWalletWithSecretKey
@@ -90,7 +91,7 @@ export const createAccount = async (pxe: PXE) => {
 export const createSchnorrAccount = async (pxe: PXE) => {
   const secretKey = Fr.random()
   const signingPrivateKey = GrumpkinScalar.random()
-  const wallet = await getSchnorrAccount(pxe, secretKey, signingPrivateKey).waitSetup()
+  const wallet = (await getSchnorrAccount(pxe, secretKey, signingPrivateKey)).waitSetup()
 
   return { wallet, secretKey }
 }
@@ -108,7 +109,7 @@ export async function deployToken(
 ) {
   logger.info(`Deploying Token contract...`)
   const secretKey = Fr.random()
-  const publicKeys = deriveKeys(secretKey).publicKeys
+  const publicKeys = (await deriveKeys(secretKey)).publicKeys
   const deployment = TokenContract.deployWithPublicKeys(
     publicKeys,
     adminWallet,
@@ -118,7 +119,7 @@ export async function deployToken(
     decimals,
   )
   const artifact = TokenContractArtifact
-  const tokenInstance = deployment.getInstance()
+  const tokenInstance = await deployment.getInstance()
   await pxe.registerAccount(secretKey, computePartialAddress(tokenInstance))
   const contract = await deployment.send().deployed()
 

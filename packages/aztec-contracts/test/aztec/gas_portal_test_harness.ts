@@ -19,6 +19,7 @@ import {
   type PublicClient,
   type WalletClient,
 } from "viem"
+import { expect } from "vitest"
 
 export interface IGasBridgingTestHarness {
   getL1FeeJuiceBalance(address: EthAddress): Promise<bigint>

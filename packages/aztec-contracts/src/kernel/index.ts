@@ -1,4 +1,12 @@
-import { Fr, PXE, AccountManager, AztecAddress } from "@aztec/aztec.js"
+import {
+  Fr,
+  PXE,
+  AccountManager,
+  AztecAddress,
+  PrivateFeePaymentMethod,
+  SendMethodOptions,
+  PublicFeePaymentMethod,
+} from "@aztec/aztec.js"
 import { type Salt } from "@aztec/aztec.js/account"
 
 import { KernelAccountContractClass } from "./KernelAccountContractClass.js"
@@ -6,6 +14,7 @@ import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
 import { KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
 import { KernelAuthenticatorInterface, WebAuthnAuthenticator } from "./authenticators/index.js"
+import { GasSettings } from "@aztec/circuits.js"
 
 export * from "./authenticators/index.js"
 export {
@@ -29,6 +38,15 @@ export async function createKernelAccountWallet(
   fpcAddress: AztecAddress,
   salt?: Salt,
 ): Promise<KernelAccountWalletWithKey> {
+  console.log("Creating kernel account with params:", {
+    secretKey: secretKey.toString(),
+    authWitnessProvider: {
+      type: authWitnessProvider.constructor.name,
+    },
+    fpcAddress: fpcAddress.toString(),
+    salt: salt?.toString(),
+  })
+
   const accountManager = await AccountManager.create(
     pxe,
     secretKey,
@@ -49,9 +67,37 @@ export async function createKernelAccountWallet(
   )
   console.log("KernelAccountWalletWithKey instanciated: ", kernelAccount.getAddress().toString())
 
-  const deployTx = await accountManager.deploy().wait()
-  console.log("deployTx: ", deployTx.txHash.toString())
+  const fees = await pxe.getCurrentBaseFees()
 
+  const gasSettings = GasSettings.default({
+    maxFeesPerGas: fees,
+  })
+
+  const paymentMethod = new PrivateFeePaymentMethod(fpcAddress, kernelAccount)
+
+  const options: SendMethodOptions = {
+    fee: { gasSettings, paymentMethod },
+  }
+
+  console.log("Deploying with options:", {
+    gasSettings: {
+      maxFeesPerGas: gasSettings.maxFeesPerGas.toString(),
+    },
+    fpcAddress: fpcAddress.toString(),
+  })
+
+  try {
+    const deployTx = await accountManager.deploy(options).wait()
+    console.log("deployTx: ", deployTx.txHash.toString())
+    return kernelAccount
+  } catch (error: any) {
+    console.error("Deploy failed with error:", error)
+    // Log the error details if available
+    if (error.response) {
+      console.error("Response details:", error.response)
+    }
+    throw error
+  }
   return kernelAccount
 }
 

@@ -19,7 +19,6 @@ import {
   AccountManager,
   DeployAccountOptions,
 } from "@aztec/aztec.js"
-import { getL1ContractAddresses } from "node_modules/@aztec/aztec.js/dest/utils/l1_contracts.js"
 
 import { Ecdsa } from "@aztec/circuits.js/barretenberg"
 import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
@@ -179,14 +178,14 @@ describe("FeePay", () => {
 
     //deploy the fee paying contract as alice, just going to to this with the same flow as the others for now.
     let feePayContractSecretKey = Fr.random()
-    let feePayContractPublicKeys = deriveKeys(feePayContractSecretKey).publicKeys
+    let feePayContractPublicKeys = (await deriveKeys(feePayContractSecretKey)).publicKeys
     const feePayContractDeployment = FPCContract.deployWithPublicKeys(
       feePayContractPublicKeys,
       aliceWallet,
       feeToken.address,
       aliceAddress,
     )
-    const feePayInstance = feePayContractDeployment.getInstance()
+    const feePayInstance = await feePayContractDeployment.getInstance()
     feePayContract = await feePayContractDeployment.send().deployed()
     console.log("deployed fee pay contract x")
 
@@ -422,13 +421,13 @@ describe("FeePay", () => {
     // Create a dummy WebAuthn authenticator for testingbobsSecretKey = Fr.random();
     const jamesSecretKey = Fr.random()
     const jamesPrivateSigningKey = Fq.random()
-    const jamesAccountManager = getSchnorrAccount(
+    const jamesAccountManager = await getSchnorrAccount(
       pxe2,
       jamesSecretKey,
       jamesPrivateSigningKey,
       Fr.random(),
     )
-    const jamesCompleteAddress = jamesAccountManager.getCompleteAddress()
+    const jamesCompleteAddress = await jamesAccountManager.getCompleteAddress()
     const jamesAddress = jamesCompleteAddress.address
     const jamesWallet = await jamesAccountManager.getWallet()
 
@@ -505,13 +504,13 @@ describe("FeePay", () => {
     // Create new account on PXE2 (not yet registered)
     const newAccountSecretKey = Fr.random()
     const newAccountPrivateSigningKey = Fq.random()
-    const newAccountManager = getSchnorrAccount(
+    const newAccountManager = await getSchnorrAccount(
       pxe2,
       newAccountSecretKey,
       newAccountPrivateSigningKey,
       Fr.random(),
     )
-    const newAccountAddress = newAccountManager.getCompleteAddress().address
+    const newAccountAddress = (await newAccountManager.getCompleteAddress()).address
 
     // Register the account structure but don't deploy yet
     await newAccountManager.register()

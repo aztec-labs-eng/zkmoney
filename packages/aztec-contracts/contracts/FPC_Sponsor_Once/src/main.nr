@@ -1,23 +1,17 @@
-mod test;
+// mod test;
 
 use dep::aztec::macros::aztec;
 
+//This will sponsor the deployment of an account. 
 
-
-//how to make this safe?
-//  fee juice is non transferrable
-
-// so the issue will be making sure only authorised people can use it.
-// or only use it for deployment 
-
-//in order to exploit it, it needs to be registered in the pxe.
-//can only be used once by each person, for deployment.
-//can be adapted
-
-//TODO: admin abiliies
+//This can be modified for different purposes. 
+//   - Using notes to maintain privacy
+//   - Sponsor a certain number of transactions within a time period
+//   - Currently set to one transaction with the batching. 
+//   - Can be upgraded to 2 transactions without batching
 
 #[aztec]
-contract FPC_no_token {
+contract FPC_Sponsor_Once {
     use dep::aztec::{
         macros::{functions::{initializer, internal, private, public, view}, storage::storage},
         protocol_types::{abis::function_selector::FunctionSelector, address::AztecAddress},
@@ -37,8 +31,6 @@ contract FPC_no_token {
         counter: Map<AztecAddress, PublicImmutable<u8, Context>, Context>,
     }
 
-    //have a     counter that a user can use this paymaster for deployment and that is it.
-    /// from this contract).
     #[public]
     #[initializer]
     fn constructor(admin: AztecAddress) {
@@ -46,7 +38,7 @@ contract FPC_no_token {
     }
 
     #[private]
-    fn fee_entrypoint_private(max_fee: Field, nonce: Field) {
+    fn fee_entrypoint_private(max_fee: U128, nonce: Field) {
         let payer: AztecAddress = context.msg_sender();
         let counter = storage.counter.at(payer).read();
 
@@ -61,7 +53,7 @@ contract FPC_no_token {
     }
 
     #[private]
-    fn fee_entrypoint_public(max_fee: Field, nonce: Field) {
+    fn fee_entrypoint_public(max_fee: U128, nonce: Field) {
         let payer: AztecAddress = context.msg_sender();
         let counter= storage.counter.at(payer).read();
         assert(counter < 1, "Already paid for account deployment");

@@ -1,4 +1,4 @@
-use crate::FPC_no_token;
+use crate::FPC_Sponsor_Once;
 use dep::aztec::{
     oracle::{execution::get_contract_address, random::random},
     prelude::{AztecAddress, NoteHeader},
@@ -16,8 +16,8 @@ pub unconstrained fn setupPriv() -> (&mut TestEnvironment, AztecAddress, AztecAd
     let admin = env.create_account();
     env.impersonate(admin);
 
-    let initializer = FPC_no_token::interface().constructor(admin);
-    let fpc_deploy = env.deploy_self("FPC_no_token").with_public_void_initializer(initializer);
+    let initializer = FPC_Sponsor_Once::interface().constructor(admin);
+    let fpc_deploy = env.deploy_self("FPC_Sponsor_Once").with_public_void_initializer(initializer);
     let fpc_address = fpc_deploy.to_address();
 
     (&mut env, person, fpc_address)
@@ -37,7 +37,7 @@ unconstrained fn test_stuff() {
 
     env.impersonate(person);
 
-    FPC_no_token::at(fpc_address).fee_entrypoint_private(1, person.to_field()).call(
+    FPC_Sponsor_Once::at(fpc_address).fee_entrypoint_private(1 as U128, person.to_field()).call(
         &mut env.private(),
     );
 
