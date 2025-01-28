@@ -1,3 +1,5 @@
+import { getDefaultPXEURL } from "./constants"
+
 type DeployedContractAddresses = {
   webauthnModule: string
   tokens: {
@@ -6,8 +8,6 @@ type DeployedContractAddresses = {
     USDC: string
   }
 }
-
-const SERVER_URL = "https://pxe.obsidion.xyz/contract-addresses"
 
 const getContractAddresses = async () => {
   return {
@@ -19,23 +19,6 @@ const getContractAddresses = async () => {
     },
   }
 }
-
-// const getContractAddresses = async () => {
-//   try {
-//     console.log(`Fetching contract addresses from ${SERVER_URL}...`)
-//     const response = await fetch(SERVER_URL)
-
-//     if (!response.ok) {
-//       throw new Error(`Server responded with status: ${response.status}`)
-//     }
-
-//     const data = (await response.json()) as DeployedContractAddresses
-//     return data
-//   } catch (error) {
-//     console.error("Error fetching contract addresses:", error)
-//     throw error
-//   }
-// }
 
 export const getTokenAddresses = async () => {
   const data = await getContractAddresses()
@@ -54,5 +37,11 @@ export const getWebauthnModuleAddress = async () => {
 }
 
 export const isProd = () => {
-  return import.meta.env.VITE_ENV === "production"
+  const pxeURL = getDefaultPXEURL()
+
+  if (pxeURL === "https://pxe.obsidion.xyz") {
+    return true
+  }
+
+  return false
 }
