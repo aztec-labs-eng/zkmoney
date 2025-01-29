@@ -18,14 +18,15 @@ global AUTH_TYPE_UNINSTALL: Field = 2;
 contract KernelAccount {
     use dep::aztec::{
         encrypted_logs::encrypted_note_emission::encode_and_encrypt_note,
-        macros::{functions::{initializer, noinitcheck, private, public, view}, storage::storage},
+        macros::{functions::{initializer, noinitcheck, private, view}, storage::storage},
         note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
         oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{AztecAddress, Map, PrivateContext, PrivateMutable, PublicMutable},
+        prelude::{AztecAddress, Map, PrivateContext, PrivateMutable, PrivateImmutable},
         state_vars::storage::Storage::get_storage_slot,
     };
 
     use dep::authwit::{
+        auth::IS_VALID_SELECTOR,
         account::AccountActions,
         auth_witness::get_auth_witness,
         entrypoint::{app::AppPayload, fee::FeePayload},
@@ -37,7 +38,7 @@ contract KernelAccount {
     #[storage]
     struct Storage<Context> {
         authenticators: Map<AztecAddress, PrivateMutable<AuthenticatorNote, Context>, Context>,
-        test: PublicMutable<Field, Context>,
+        approved_msg_hashes: Map<Field, PrivateImmutable<ValueNote, Context>, Context>,
     }
 
     // 80017
@@ -49,7 +50,6 @@ contract KernelAccount {
     ) {
         debug_log("constructor...");
         let this = context.this_address();
-        // assert(context.msg_sender() == this, "only the owner can install authenticators");
 
         _install_authenticator(&mut context, this, authenticator_address, signing_pubkeys);
     }
@@ -67,34 +67,31 @@ contract KernelAccount {
     }
 
     #[private]
-    #[noinitcheck]
+    #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
-        let actions = AccountActions::init(&mut context, is_valid_impl);
-        actions.verify_private_authwit(inner_hash)
+        let message_hash = compute_authwit_message_hash(
+            self.context.msg_sender(),
+            self.context.chain_id(),
+            self.context.version(),
+            inner_hash,
+        );
+
+        let this = context.this_address();
+        let approved_msg_hash = storage.approved_msg_hashes.at(message_hash).get_note();
+        
+        approved_msg_hash.value == 1
     }
 
     #[private]
-    #[view]
-    fn test_get_note() -> pub Field {
-        // let mut note = storage.authenticators.at(AztecAddress::zero()).get_note().note;
-         let this = context.this_address();
+    fn approve_msg_hash(msg_hash: Field) {
+        let this = context.this_address();
+        assert(context.msg_sender() == this, "only the owner can approve msg hashes");
 
-        let authenticator_address = AztecAddress::zero();
-        let mut authenticator = storage.authenticators.at(authenticator_address).get_note().note;
+        let mut approved_msg_hash = ValueNote::new(1, this);
 
-        storage.authenticators.at(authenticator_address).replace(&mut authenticator).emit(
-            encode_and_encrypt_note(&mut context, this, this),
+        storage.approved_msg_hashes.at(msg_hash).initialize(&mut approved_msg_hash).emit(
+            encode_and_encrypt_note(context, this, this),
         );
-
-        authenticator.enabled as Field
-    }
-
-    #[public]
-    #[view]
-    fn test_get_note_public() -> pub Field {
-        // let mut note = storage.authenticators.at(AztecAddress::zero()).get_note().note;
-        storage.test.write(1);
-        storage.test.read()
     }
 
     #[contract_library_method]
