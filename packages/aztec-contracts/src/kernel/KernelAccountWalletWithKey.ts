@@ -1,9 +1,11 @@
-import { AccountWallet, TxReceipt, type PXE, type Fr } from "@aztec/aztec.js"
+import { AccountWallet, Fr, TxReceipt, type PXE, IntentAction, AuthWitness } from "@aztec/aztec.js"
 import { Salt } from "@aztec/aztec.js/account"
 import { AUTH_ACTION_TYPE } from "./utils/constants.js"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { sendEmptyTx } from "./utils/helper.js"
 import { KernelAccountInterface } from "./KernelAccount.js"
+import { computeAuthWitMessageHash, IntentInnerHash } from "@aztec/aztec.js/utils"
+import { KernelAccountContract } from "../artifacts/KernelAccount.js"
 
 /**
  * Extends {@link AccountWallet} with the encryption private key. Not required for
@@ -65,5 +67,10 @@ export class KernelAccountWalletWithKey extends AccountWallet {
       console.error("Error uninstalling authenticator in kernel account: ", error)
       return undefined
     }
+  }
+
+  public async approveHash(messageHash: Fr) {
+    const kernelAccountContract = await KernelAccountContract.at(this.getAddress(), this)
+    return kernelAccountContract.methods.approve_msg_hash(messageHash).request()
   }
 }

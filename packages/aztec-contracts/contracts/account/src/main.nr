@@ -26,11 +26,13 @@ contract KernelAccount {
     };
 
     use dep::authwit::{
-        auth::IS_VALID_SELECTOR,
+        auth::{compute_authwit_message_hash, IS_VALID_SELECTOR},
         account::AccountActions,
         auth_witness::get_auth_witness,
         entrypoint::{app::AppPayload, fee::FeePayload},
     };
+
+    use dep::value_note::value_note::ValueNote;
 
     use crate::authenticator_note::{AuthenticatorNote, INSTALL_KEYS_LEN};
     use crate::{MAX_WITNESS_LEN, AUTH_TYPE_NULL, AUTH_TYPE_ROTATE, AUTH_TYPE_UNINSTALL};
@@ -70,16 +72,17 @@ contract KernelAccount {
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
         let message_hash = compute_authwit_message_hash(
-            self.context.msg_sender(),
-            self.context.chain_id(),
-            self.context.version(),
+            context.msg_sender(),
+            context.chain_id(),
+            context.version(),
             inner_hash,
         );
 
         let this = context.this_address();
         let approved_msg_hash = storage.approved_msg_hashes.at(message_hash).get_note();
         
-        approved_msg_hash.value == 1
+        assert(approved_msg_hash.value == 1, "msg hash not approved");
+        IS_VALID_SELECTOR
     }
 
     #[private]
@@ -90,7 +93,7 @@ contract KernelAccount {
         let mut approved_msg_hash = ValueNote::new(1, this);
 
         storage.approved_msg_hashes.at(msg_hash).initialize(&mut approved_msg_hash).emit(
-            encode_and_encrypt_note(context, this, this),
+            encode_and_encrypt_note(&mut context, this, this),
         );
     }
 

@@ -109,27 +109,36 @@ export class KernelAccountContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'authenticators'> {
+  public static get storage(): ContractStorageLayout<'authenticators' | 'approved_msg_hashes'> {
       return {
         authenticators: {
       slot: new Fr(1n),
+    },
+approved_msg_hashes: {
+      slot: new Fr(2n),
     }
-      } as ContractStorageLayout<'authenticators'>;
+      } as ContractStorageLayout<'authenticators' | 'approved_msg_hashes'>;
     }
     
 
-  public static get notes(): ContractNotes<'AuthenticatorNote'> {
+  public static get notes(): ContractNotes<'AuthenticatorNote' | 'ValueNote'> {
     return {
       AuthenticatorNote: {
+          id: new NoteSelector(1),
+        },
+ValueNote: {
           id: new NoteSelector(0),
         }
-    } as ContractNotes<'AuthenticatorNote'>;
+    } as ContractNotes<'AuthenticatorNote' | 'ValueNote'>;
   }
   
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
+    /** approve_msg_hash(msg_hash: field) */
+    approve_msg_hash: ((msg_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** compute_note_hash_and_optionally_a_nullifier(contract_address: struct, nonce: field, storage_slot: field, note_type_id: field, compute_nullifier: boolean, serialized_note: array) */
     compute_note_hash_and_optionally_a_nullifier: ((contract_address: AztecAddressLike, nonce: FieldLike, storage_slot: FieldLike, note_type_id: FieldLike, compute_nullifier: boolean, serialized_note: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
