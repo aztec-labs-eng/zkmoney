@@ -1,6 +1,10 @@
 {
   "webauthn_authenticator-WebauthnModule.json": {
     "contractName": "WebauthnModule",
+<<<<<<< HEAD
     "hash": "f6eb0b009acc68e5a50cc135baaaf3ba3b1bfdc6a357f7c3ec2a42fcfbda139e"
+=======
+    "hash": "6fe87ce6adbb4eb6695d6435377c97f9f2693c5798fa4cd484c608f4c7abaa92"
+>>>>>>> main
   }
 }

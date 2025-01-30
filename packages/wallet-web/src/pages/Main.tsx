@@ -13,7 +13,7 @@ import {
 } from "src/components"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import cn from "classnames"
-import { InitializeApp } from "src/components/InitializeApp"
+import GetInfo from "src/components/GetInfo"
 
 export function Main() {
   const { showWebAuthnModal } = useAccountContext()
@@ -47,13 +47,14 @@ export function Main() {
           <div className="flex flex-col h-full">
             {/* Content */}
 
-            {!selectedPage && <Home />}
-            {selectedPage === "transactions" && <Transactions />}
-            {selectedPage === "apps" && <DappExplorer />}
-            {selectedPage === "addressbook" && <AddressBook />}
-            {selectedPage === "settings" && <Settings />}
-          </div>
-          <Footer isDarkMode={isDarkMode} />
+          {!selectedPage && <Home />}
+          {selectedPage === "transactions" && <Transactions />}
+          {selectedPage === "apps" && <DappExplorer />}
+          {selectedPage === "addressbook" && <AddressBook />}
+          {selectedPage === "settings" && <Settings />}
+          {selectedPage === "getinfo" && <GetInfo />} 
+        </div>
+        <Footer isDarkMode={isDarkMode} />
 
           {(selectedAsset || selectedAction === "receive") && (
             <>

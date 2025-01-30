@@ -11,8 +11,6 @@ type DeployedContractAddresses = {
   emailRegistry: string
 }
 
-const SERVER_URL = "https://pxe.obsidion.xyz/contract-addresses"
-
 const getContractAddresses = async () => {
   const fpcAddress = AztecAddress.fromString(localStorage.getItem("fpcAddress")!)
   return {
@@ -65,5 +63,11 @@ export const getFpcContractAddress = async () => {
 }
 
 export const isProd = () => {
-  return import.meta.env.VITE_ENV === "production"
+  const pxeURL = getDefaultPXEURL()
+
+  if (pxeURL === "https://pxe.obsidion.xyz") {
+    return true
+  }
+
+  return false
 }
