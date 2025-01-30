@@ -8,7 +8,7 @@ import {
   PublicFeePaymentMethod,
 } from "@aztec/aztec.js"
 import { type Salt } from "@aztec/aztec.js/account"
-
+import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { KernelAccountContractClass } from "./KernelAccountContractClass.js"
 import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
@@ -29,6 +29,7 @@ export {
  * @param pxe - An PXE server instance.
  * @param secretKey - Secret key used to derive all the keystore keys.
  * @param authWitnessProvider - Auth witness provider instance.
+ * @param fpcAddress - Obsidian FPC address paying for the fees.
  * @param salt - Deployment salt. optional.
  */
 export async function createKernelAccountWallet(
@@ -75,6 +76,8 @@ export async function createKernelAccountWallet(
 
   const paymentMethod = new PublicFeePaymentMethod(fpcAddress, kernelAccount)
 
+  console.log("fpcAddress in createKernelAccountWallet: ", fpcAddress.toString())
+
   const options: SendMethodOptions = {
     skipPublicSimulation: true,
     fee: { gasSettings, paymentMethod },
@@ -90,6 +93,7 @@ export async function createKernelAccountWallet(
   try {
     const deployTx = await accountManager.deploy(options).wait()
     console.log("deployTx: ", deployTx.txHash.toString())
+
     return kernelAccount
   } catch (error: any) {
     console.error("Deploy failed with error:", error)

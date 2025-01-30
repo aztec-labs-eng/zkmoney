@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react"
 import { usePXEContext } from "src/contexts"
-import { deployAndFundFeeJuice } from "src/utils/deployFeeJuice"
+import { createFeeJuiceDeployer } from "src/utils/deployFeeJuice"
 import { getDefaultPXEURL } from "src/utils/constants"
+import { FeeJuiceProvider, useFeeJuice } from "src/contexts"
 
-export function InitializeApp({ children }: { children: React.ReactNode }) {
+function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { pxe } = usePXEContext()
+  const { setFeeJuiceContract } = useFeeJuice()
   const [isInitialized, setIsInitialized] = useState(false)
   const [error, setError] = useState<string>()
 
@@ -14,18 +16,35 @@ export function InitializeApp({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const initialize = async () => {
       try {
-        // Only initialize if we're in local development
         if (isLocalDev && pxe) {
+          console.log("Starting app initialization...")
+          
           const storedFeeJuiceAddress = localStorage.getItem("feeJuiceAddress")
           const storedObsidianAddress = localStorage.getItem("obsidianAddress")
 
+          console.log("Stored addresses:", {
+            feeJuice: storedFeeJuiceAddress,
+            obsidian: storedObsidianAddress,
+          })
+
           if (!storedFeeJuiceAddress || !storedObsidianAddress) {
-            await deployAndFundFeeJuice()
+            console.log("Deploying new FeeJuice contract...")
+            const deployer = await createFeeJuiceDeployer(pxe)
+            const { feeJuiceContract, obsidionAccount } = await deployer.deployAndFundFeeJuice()
+            
+            console.log("Deployment complete, setting contract in context:", {
+              contractAddress: feeJuiceContract.address.toString(),
+              obsidionAddress: obsidionAccount.getAddress().toString(),
+            })
+            
+            setFeeJuiceContract(feeJuiceContract, obsidionAccount)
+          } else {
+            console.log("Using existing contract addresses")
           }
           setIsInitialized(true)
         }
       } catch (err) {
-        console.error("Failed to initialize app:", err)
+        console.error("Initialization failed:", err)
         setError(err instanceof Error ? err.message : "Failed to initialize app")
       }
     }
@@ -35,9 +54,8 @@ export function InitializeApp({ children }: { children: React.ReactNode }) {
     }
   }, [pxe, isLocalDev])
 
-  // If not in local development, just render children
   if (!isLocalDev) {
-    return <>{children}</>
+    return children
   }
 
   if (error) {
@@ -53,5 +71,13 @@ export function InitializeApp({ children }: { children: React.ReactNode }) {
     )
   }
 
-  return <>{children}</>
+  return children
+}
+
+export function InitializeApp({ children }: { children: React.ReactNode }) {
+  return (
+    <FeeJuiceProvider>
+      <InitializeAppContent>{children}</InitializeAppContent>
+    </FeeJuiceProvider>
+  )
 } 

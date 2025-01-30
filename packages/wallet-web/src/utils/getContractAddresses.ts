@@ -1,3 +1,5 @@
+import { AztecAddress } from "@aztec/aztec.js"
+
 type DeployedContractAddresses = {
   webauthnModule: string
   tokens: {
@@ -12,6 +14,7 @@ type DeployedContractAddresses = {
 const SERVER_URL = "https://pxe.obsidion.xyz/contract-addresses"
 
 const getContractAddresses = async () => {
+  const fpcAddress = AztecAddress.fromString(localStorage.getItem("fpcAddress")!)
   return {
     webauthnModule: "0x213713af899daedef1cc5ca30050c1b163e6b72098cbbbfe70a9958646f95f5a",
     tokens: {
@@ -19,6 +22,7 @@ const getContractAddresses = async () => {
       DAI: "0x00f5c32caebd2ac61459021659f0422bba8406cb2971b5d3c57ea70d371c7354",
       USDC: "0x10c3b8dc16e9a31c1cf3d90eb50f8a2ce535c20fa75e03199a515f43bfe0a897",
     },
+    fpcContract: fpcAddress.toString(),
   }
 }
 
@@ -58,11 +62,6 @@ export const getWebauthnModuleAddress = async () => {
 export const getFpcContractAddress = async () => {
   const data = await getContractAddresses()
   return data.fpcContract
-}
-
-export const getEmailRegistryAddress = async () => {
-  const data = await getContractAddresses()
-  return data.emailRegistry
 }
 
 export const isProd = () => {

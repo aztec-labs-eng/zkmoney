@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Fr } from "@aztec/aztec.js"
+import { AztecAddress, Fr } from "@aztec/aztec.js"
 import {
   AccountStorage,
   SIGN_KEY_TYPE,
@@ -9,7 +9,7 @@ import {
   getKernelAccountWallet,
   computeAztecAddress,
 } from "src/backend"
-import { usePXEContext } from "src/contexts"
+import { useFeeJuice, usePXEContext } from "src/contexts"
 import { useWebAuthn } from "./index"
 import { ACCOUNT_ADDRESS_SALT } from "src/utils/constants"
 import {
@@ -42,6 +42,7 @@ export const useAccount = () => {
     recoverWebAuthn,
   } = useWebAuthn(accountStorage)
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
+  const { feeJuiceContract } = useFeeJuice()
 
   console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString())
   console.log("kernelAccount in useAccount: ", kernelAccount?.getAddress().toString())
@@ -76,8 +77,6 @@ export const useAccount = () => {
 
     return () => clearInterval(intervalId)
   }, [kernelAccount, accountExists, accountStorage, masterSecretKey, webAuthnService])
-
-  //// Internal functions ////
 
   const updateKernelAccount = async () => {
     console.log("updateKernelAccount...")
@@ -198,6 +197,13 @@ export const useAccount = () => {
 
   // TODO: should allow for using dif	f web3auth cred for new accs
   const createAccount = async (isImport: boolean) => {
+    // Add debug logs
+    console.log("Starting createAccount with values:", {
+      pendingMasterSecretKey: pendingMasterSecretKey?.toString(),
+      webAuthnAuthenticator: webAuthnAuthenticator?.getAddress().toString(),
+      fpcAddress: localStorage.getItem("fpcAddress"),
+    })
+
     console.log("createAccount...")
     const latestIndex = accountStorage.getTotalAccountLen()
     console.log("latestIndex in createAccount: ", latestIndex)
@@ -233,12 +239,26 @@ export const useAccount = () => {
         ACCOUNT_ADDRESS_SALT, // TODO: use secret key as salt?
       )
     } else {
-      kernelAccount = await createKernelAccountWallet(
-        pxe,
-        pendingMasterSecretKey,
-        webAuthnAuthenticator,
-        ACCOUNT_ADDRESS_SALT, // TODO: use secret key as salt?
-      )
+      //this is stored in local storage here. In real world this will be hardcoded.
+      const fpcAddress = AztecAddress.fromString(localStorage.getItem("fpcAddress")!)
+      if (!fpcAddress) {
+        console.error("fpcAddress not found")
+        throw new Error("fpcAddress not found")
+      }
+
+      try {
+        // Create kernel account
+        kernelAccount = await createKernelAccountWallet(
+          pxe,
+          pendingMasterSecretKey,
+          webAuthnAuthenticator,
+          fpcAddress,
+          ACCOUNT_ADDRESS_SALT,
+        )
+      } catch (error) {
+        console.error("Failed to check fee juice balance:", error)
+        throw error
+      }
     }
 
     console.log("kernelAccount in createAccount: ", kernelAccount?.getAddress().toString())

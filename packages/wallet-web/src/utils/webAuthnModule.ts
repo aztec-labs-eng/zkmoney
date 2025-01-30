@@ -3,6 +3,7 @@ import { AztecAddress } from "@aztec/circuits.js"
 import { WebauthnModuleContract } from "src/backend"
 import { getTestAccounts } from "src/utils/testAccounts"
 import { getWebauthnModuleAddress, isProd } from "src/utils/getContractAddresses"
+import { getPaymentOptions } from "./paymentOptions"
 
 // This method is only used in test with local sandbox env
 // In prod, e.g. devnet/testnet, address is hardcoded or fetched from our server.
@@ -30,8 +31,12 @@ export const getWebAuthnModule = async (
     } catch (error) {
       // assuming pxe is gone while local storgae is still here
 
+      //need to deploy this too
+      const options = await getPaymentOptions(deployer)
+
       localStorage.removeItem(key)
-      const webauthnModule = (await WebauthnModuleContract.deploy(deployer).send().wait()).contract
+      const webauthnModule = (await WebauthnModuleContract.deploy(deployer).send(options).wait())
+        .contract
       localStorage.setItem(key, webauthnModule.address.toString())
       return webauthnModule
     }
@@ -56,7 +61,8 @@ export const getWebAuthnModule = async (
       }
     } else {
       console.debug("deploying new webauthn module...")
-      const webAuthnModule = WebauthnModuleContract.deploy(deployer).send()
+      const options = await getPaymentOptions(pxe)
+      const webAuthnModule = WebauthnModuleContract.deploy(deployer).send(options)
       const webauthnModule = (await webAuthnModule.wait()).contract
       console.debug("webauthnModule deployed: ", webauthnModule.address.toString())
       localStorage.setItem(key, webauthnModule.address.toString())

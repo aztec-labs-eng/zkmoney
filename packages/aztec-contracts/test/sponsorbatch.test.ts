@@ -23,10 +23,7 @@ import {
   DeployAccountOptions,
   PublicFeePaymentMethod,
 } from "@aztec/aztec.js"
-import {
-  ObsidionSponsorContract,
-  ObsidionSponsorContractArtifact,
-} from "../src/artifacts/ObsidionSponsor.js"
+import { FPC_Sponsor_OnceContractArtifact, FPC_Sponsor_OnceContract } from "../src/artifacts"
 import { Ecdsa } from "@aztec/circuits.js/barretenberg"
 import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
 import { SANDBOX_URL, TIMEOUT } from "./constants.js"
@@ -217,7 +214,7 @@ describe("SponsorBatch", () => {
       const fpcpublickeys = (await deriveKeys(fpckeys)).publicKeys
       console.log("Derived public keys")
 
-      const fpcContractDeployment = ObsidionSponsorContract.deployWithPublicKeys(
+      const fpcContractDeployment = FPC_Sponsor_OnceContract.deployWithPublicKeys(
         fpcpublickeys,
         obsidionWallet,
         obsidionAddress,
@@ -235,7 +232,7 @@ describe("SponsorBatch", () => {
 
       fpcAddress = fpcContract.address
 
-      const obsidianFpcContractInstance = await ObsidionSponsorContract.at(
+      const obsidianFpcContractInstance = await FPC_Sponsor_OnceContract.at(
         fpcAddress,
         obsidionWallet,
       )
@@ -321,7 +318,7 @@ describe("SponsorBatch", () => {
 
     await pxe1.registerContract({
       instance: fpcContractInstance,
-      artifact: ObsidionSponsorContractArtifact,
+      artifact: FPC_Sponsor_OnceContractArtifact,
     })
     console.log("registered fpc contract")
 
@@ -378,6 +375,7 @@ describe("SponsorBatch", () => {
       fee: { paymentMethod },
     }
 
+    //only for the FPC that is for sponsoring deployment.
     await expect(deployment.send(options).deployed()).rejects.toThrow()
   })
 })

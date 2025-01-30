@@ -35,7 +35,7 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import FPC_Sponsor_OnceContractArtifactJson from '../../../../../../../dev/obsidion/obsidion-wallet/packages/aztec-contracts/contracts/FPC_Sponsor_Once/target/fpc_contract-FPC_Sponsor_Once.json' assert { type: 'json' };
+import FPC_Sponsor_OnceContractArtifactJson from '../../contracts/FPC_Sponsor_Once/target/fpc_contract-FPC_Sponsor_Once.json' assert { type: 'json' };
 export const FPC_Sponsor_OnceContractArtifact = loadContractArtifact(FPC_Sponsor_OnceContractArtifactJson as NoirCompiledContract);
 
 
