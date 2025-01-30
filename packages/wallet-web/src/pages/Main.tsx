@@ -10,6 +10,7 @@ import {
   Home,
   Footer,
   UnlockWithPasskey,
+  InitializeApp,
 } from "src/components"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import cn from "classnames"
