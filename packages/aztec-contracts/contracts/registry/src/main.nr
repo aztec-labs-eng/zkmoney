@@ -3,18 +3,31 @@
 //      - Lookup Functionality: Retrieve the Aztec address associated with a given email hash.
 
 mod test;
+mod jwt;
 use dep::aztec::macros::aztec;
+mod lib {
+    global JWT_NONCE_LEN: u32 = 64;
+}
 
 #[aztec]
 contract EmailRegistry {
+    use crate::jwt::verifyJwt::{JWTInput, verify_jwt};
     use dep::aztec::{
-        macros::{functions::{initializer, private, public, view}, storage::storage},
+        macros::{functions::{initializer, internal, private, public, view}, storage::storage},
+        oracle::debug_log::{debug_log, debug_log_format},
         prelude::{AztecAddress, Map, PublicImmutable, PublicMutable},
+        protocol_types::{abis::function_selector::FunctionSelector},
     };
 
     global ZERO_ADDRESS: AztecAddress = AztecAddress::from_field(
         0x0000000000000000000000000000000000000000000000000000000000000000,
     );
+
+    global JWT_HEADER_MAX_LEN: u32 = 256;
+    global JWT_PAYLOAD_JSON_MAX_LEN: u32 = 768;
+    global JWT_PAYLOAD_MAX_LEN: u32 =
+        comptime { nodash::div_ceil(JWT_PAYLOAD_JSON_MAX_LEN, 3) * 4 };
+    global JWT_NONCE_LEN: u32 = 64;
 
     #[storage]
     struct Storage<Context> {
@@ -28,7 +41,34 @@ contract EmailRegistry {
         storage.admin.initialize(admin);
     }
 
+    #[private]
+    fn new_add_email(jwt: JWTInput) {
+        let address = context.msg_sender();
+        assert(address != ZERO_ADDRESS, "cannot be zero address");
+
+
+        verify_jwt(
+            jwt.header_and_payload,
+            jwt.payload_json,
+            jwt.signature_limbs,
+            jwt.account_id,
+            jwt.salt,
+            jwt.jwt_iat,
+            jwt.public_key_hash,
+            jwt.public_key_limbs,
+            jwt.public_key_redc_limbs,
+            jwt.jwt_nonce,
+        );
+
+        context.set_public_teardown_function(
+            context.this_address(),
+            comptime { FunctionSelector::from_signature("add_email(Field)") },
+            [jwt.email],
+        )
+    }
+
     #[public]
+    #[internal]
     fn add_email(email_hash: Field) {
         //need to introduce a proof of ownership here.
         //otherwise anyone can add an email.

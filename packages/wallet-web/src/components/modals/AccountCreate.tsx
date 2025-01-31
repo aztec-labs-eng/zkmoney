@@ -6,8 +6,11 @@ import { useAccountContext, useAssetContext } from "src/contexts"
 import { shortenAddressSm } from "src/utils"
 import { obsidionLogoDark3 } from "src/assets"
 import { usePXEContext } from "src/contexts"  
-import { getEmailRegistry, registerEmail } from "src/utils/emailRegistry"
+import { getEmailRegistry, prepareJwtFromGoogle, registerEmail } from "src/utils/emailRegistry"
 import { EmailRegistryContract } from "@obsidion/kernel"
+import { PublicKeyRegistry } from "src/utils/zklogin/PublicKeyRegistry.js"
+import { Fr } from "@aztec/bb.js"
+
 
 // TODO: add option "use existing passkey" in account create flow...?
 // then ppl can use their yubikey or face id or something for a new obsidion account.
@@ -94,6 +97,8 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     }
   }
 
+  const nonce = Fr.random().toString()
+
 
   const handleGoogleSuccess = async (credentialResponse: any) => {
     if (!emailRegistry || !pxe || !kernelAccount) {
@@ -104,8 +109,13 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     setIsLoading(true)
     setError(null)
     try {
-      const decodedCredential = jwtDecode(credentialResponse.credential)
-      const result = await registerEmail(emailRegistry, kernelAccount, decodedCredential)
+      console.log("credentialResponse", credentialResponse)
+      // const decodedCredential = jwtDecode(credentialResponse.credential)
+      // console.log("decodedCredential", decodedCredential)
+      const publicKeyRegistry = new PublicKeyRegistry()
+      const input = await prepareJwtFromGoogle(credentialResponse.credential, publicKeyRegistry)
+      console.log("input", input)
+      const result = await registerEmail(emailRegistry, kernelAccount, input)
       
       if (!result) {
         throw new Error("Email registration failed")
@@ -216,6 +226,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                 onSuccess={handleGoogleSuccess}
                 onError={handleGoogleError}
                 useOneTap
+                nonce={nonce}
               />
             )}
           </div>

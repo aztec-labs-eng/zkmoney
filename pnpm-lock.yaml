@@ -40,9 +40,15 @@ importers:
       '@aztec/protocol-contracts':
         specifier: 0.72.1
         version: 0.72.1(typescript@5.0.4)
+      '@shield-labs/zklogin':
+        specifier: 0.6.1
+        version: 0.6.1(typescript@5.0.4)
       '@zkpassport/poseidon2':
         specifier: 0.5.2
         version: 0.5.2
+      ky:
+        specifier: ^1.7.4
+        version: 1.7.4
       ts-node:
         specifier: 10.9.1
         version: 10.9.1(@swc/core@1.10.9)(@types/node@18.19.74)(typescript@5.0.4)
@@ -198,6 +204,9 @@ importers:
       '@aztec/aztec.js':
         specifier: 0.72.1
         version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
+      '@aztec/bb.js':
+        specifier: ^0.72.1
+        version: 0.72.1
       '@aztec/circuit-types':
         specifier: 0.72.1
         version: 0.72.1(typescript@5.0.4)
@@ -213,6 +222,9 @@ importers:
       '@aztec/noir-contracts.js':
         specifier: 0.72.1
         version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
+      '@mach-34/noir-bignum-paramgen':
+        specifier: ^1.1.2
+        version: 1.1.2
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.8.1
@@ -222,6 +234,9 @@ importers:
       '@react-oauth/google':
         specifier: ^0.12.1
         version: 0.12.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@shield-labs/utils':
+        specifier: 0.1.0
+        version: 0.1.0(typescript@5.0.4)
       '@types/lodash-es':
         specifier: ^4.17.12
         version: 4.17.12
@@ -237,6 +252,9 @@ importers:
       jwt-decode:
         specifier: ^4.0.0
         version: 4.0.0
+      ky:
+        specifier: ^1.7.4
+        version: 1.7.4
       lodash-es:
         specifier: ^4.17.21
         version: 4.17.21
@@ -264,12 +282,18 @@ importers:
       ts-essentials:
         specifier: ^10.0.2
         version: 10.0.4(typescript@5.0.4)
+      tslib:
+        specifier: ^2.8.1
+        version: 2.8.1
       viem:
         specifier: ^2.21.36
         version: 2.22.8(typescript@5.0.4)(zod@3.24.1)
       vite-plugin-wasm:
         specifier: ^3.3.0
         version: 3.4.1(vite@5.4.14(@types/node@22.10.9)(sugarss@4.0.1(postcss@8.5.1)))
+      zod:
+        specifier: ^3.24.1
+        version: 3.24.1
     devDependencies:
       '@chromatic-com/storybook':
         specifier: ^3.2.4
@@ -400,6 +424,10 @@ packages:
   '@aztec/aztec.js@0.72.1':
     resolution: {integrity: sha512-8vzBYWcCNWu1To0ctnG+84T8CgkSDqGijbAEoPzQlmYPQ1c2bLEmkZ4fiRkX18swL///wuwXwGwGTw9TMzjGaA==}
     engines: {node: '>=18'}
+
+  '@aztec/bb.js@0.65.2':
+    resolution: {integrity: sha512-4wOZgB+6nkhJTocOTDlOlO2vs9tpL654EF3sUeNfmWHT+Titvf1ylLIezgO7BYkgMFMGPfKjKpMGujDpyrwAjw==}
+    hasBin: true
 
   '@aztec/bb.js@0.72.1':
     resolution: {integrity: sha512-CyySqBvaA/TJ/e8KksDp6vS44IUMY2LNJbigm4rKc3jJXjj0xc33V6V5DfC9kR0iVGnFFsvm+BlVBxFsCIQaAg==}
@@ -1213,6 +1241,12 @@ packages:
   '@lit/reactive-element@1.6.3':
     resolution: {integrity: sha512-QuTgnG52Poic7uM1AN5yJ09QMe0O28e10XzSvWDz02TJiiKee4stsiownEIadWm8nYzyDAyT+gKzUoZmiWQtsQ==}
 
+  '@mach-34/noir-bignum-paramgen@1.1.0':
+    resolution: {integrity: sha512-jiD5BzwZEeFPy5Bzro8Bu5JVixG0LT3DhlNwHH2ntuogc56jbejHSGZLhanhwjMMTvIvRKHc3D1sk/eCpWEs6Q==}
+
+  '@mach-34/noir-bignum-paramgen@1.1.2':
+    resolution: {integrity: sha512-9U/PETHR4Yf8/ezyQgXE5Qz+7mo1wlTv2JuxW90uwXEV3pFlfl5c/Sl95vaHP+ldTllZkUdTXjDnGiirbiUn3w==}
+
   '@mantine/core@7.16.1':
     resolution: {integrity: sha512-HYdjCeMU3dUJbc1CrAAedeAASTG5kVyL/qsiuYh5b7BoG0qsRtK8WJxBpUjW6VqtJpUaE94c5tlBJ8MgAmPHTQ==}
     peerDependencies:
@@ -1351,6 +1385,18 @@ packages:
   '@nodelib/fs.walk@1.2.8':
     resolution: {integrity: sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg==}
     engines: {node: '>= 8'}
+
+  '@noir-lang/acvm_js@1.0.0-beta.0':
+    resolution: {integrity: sha512-92GBgWF9B73vXMxUZF3MKcvIgOM8YX05ZdRyvCx0Xq80jttTrr1A1xVDUsHU640Btm9oPzzdYQqggb+aJkW+pw==}
+
+  '@noir-lang/noir_js@1.0.0-beta.0':
+    resolution: {integrity: sha512-ZSn615HHO7bHlEW1/L3CwysElDqyjUnN6PMezkmOhx2qz1U0iUqvcTiqdXklH40MbISifGmly2VsKe0vVwtjXw==}
+
+  '@noir-lang/noirc_abi@1.0.0-beta.0':
+    resolution: {integrity: sha512-RvEVLtKnVeY1yTOVvBll/gHpAtWi6sqp1jZWqt7VK+dzG7l8i9S9deCrn1I321xamkgebWgscfkdhKKUBCKaHQ==}
+
+  '@noir-lang/types@1.0.0-beta.0':
+    resolution: {integrity: sha512-+LGd8GpZfGh/gir3LX/VjphHG9wWfF/YaZWOUcaxX/TJDU/Lk+THJQnaNhxNG0z2qn/LJVlCOT65L+BLZKBidw==}
 
   '@nolyfill/is-core-module@1.0.39':
     resolution: {integrity: sha512-nn5ozdjYQpUCZlWGuxcJY/KpxkWQs4DcbMCmKojjyrYDEAGy4Ce19NN4v5MduafTwJlbKc99UA8YhSVqq9yPZA==}
@@ -1534,6 +1580,15 @@ packages:
 
   '@scure/bip39@1.5.4':
     resolution: {integrity: sha512-TFM4ni0vKvCfBpohoh+/lY05i9gRbSwXWngAsF4CABQxoaOHijxuaZ2R6cStDQ5CHtHO9aGJTr4ksVJASRRyMA==}
+
+  '@shield-labs/utils@0.1.0':
+    resolution: {integrity: sha512-o1d6kR9/hEY6L91t6xWhDFVPZrF52l5GewFDQvpxidq8ki7QbDrBfStWJrkz9K4dNS/a+iD1PUbgQx/P3OSiKA==}
+
+  '@shield-labs/zklogin-contracts@0.5.0':
+    resolution: {integrity: sha512-LV6mPprIMKobJSiU5Wn+YfQ4keTkhO8XtfCVc6Cn8vJnnmkxYmzAG3Lx6Gy+EXWrCbjTaBffNtQJDP/ts3KogQ==}
+
+  '@shield-labs/zklogin@0.6.1':
+    resolution: {integrity: sha512-5M8s/ytdk4tf+Tsg4gf9f6P1Av3V9amL99Xx7+IgimWhYM7od26ywgXCGNk8Ne4llYIVrH7ZEaRRgi9TiYjHTw==}
 
   '@shieldswap/wallet-sdk@https://codeload.github.com/olehmisar/aztec-wallet-sdk/tar.gz/1e56574110a225368f041a83495f9a0132463fc5':
     resolution: {tarball: https://codeload.github.com/olehmisar/aztec-wallet-sdk/tar.gz/1e56574110a225368f041a83495f9a0132463fc5}
@@ -2601,6 +2656,10 @@ packages:
   comlink@4.4.2:
     resolution: {integrity: sha512-OxGdvBmJuNKSCMO4NTl1L47VRp6xn2wG4F/2hYzB6tiCb709otOxtEYCSvK80PtjODfXXZu8ds+Nw5kVCjqd2g==}
 
+  commander@10.0.1:
+    resolution: {integrity: sha512-y4Mg2tXshplEbSGzx7amzPwKKOCGuoSRP/CjEdwwk0FOGlUbq6lKuoyDZTNZkmxHdJtp54hdfY/JUrdL7Xfdug==}
+    engines: {node: '>=14'}
+
   commander@12.1.0:
     resolution: {integrity: sha512-Vw8qHK3bZM9y/P10u3Vib8o/DdkvA2OtPtZvD871QKjy74Wj1WSKFILMPRPSdUSx5RFK1arlJzEtA4PkFgnbuA==}
     engines: {node: '>=18'}
@@ -3661,6 +3720,10 @@ packages:
     resolution: {integrity: sha512-34wB/Y7MW7bzjKRjUKTa46I2Z7eV62Rkhva+KkopW7Qvv/OSWBqvkSY7vusOPrNuZcUG3tApvdVgNB8POj3SPw==}
     engines: {node: '>=10'}
 
+  js-cookie@3.0.5:
+    resolution: {integrity: sha512-cEiJEAEoIbWfCZYKWhVwFuvPX1gETRYPw6LlaTKoxD3s2AkXzkCjnp6h0V77ozyqj0jakteJ4YqDJT830+lVGw==}
+    engines: {node: '>=14'}
+
   js-sha3@0.8.0:
     resolution: {integrity: sha512-gF1cRrHhIzNfToc802P800N8PpXS+evLLXfsVpowqmAFR9uwbi89WvXg2QspOmXL8QL86J4T1EpFu+yUkwJY3Q==}
 
@@ -3747,6 +3810,10 @@ packages:
   koa@2.15.3:
     resolution: {integrity: sha512-j/8tY9j5t+GVMLeioLaxweJiKUayFhlGqNTzf2ZGwL0ZCQijd2RLHK0SLW5Tsko8YyyqCZC2cojIb0/s62qTAg==}
     engines: {node: ^4.8.4 || ^6.10.1 || ^7.10.1 || >= 8.1.4}
+
+  ky@1.7.4:
+    resolution: {integrity: sha512-zYEr/gh7uLW2l4su11bmQ2M9xLgQLjyvx58UyNM/6nuqyWFHPX5ktMjvpev3F8QWdjSsHUpnWew4PBCswBNuMQ==}
+    engines: {node: '>=18'}
 
   level-concat-iterator@3.1.0:
     resolution: {integrity: sha512-BWRCMHBxbIqPxJ8vHOvKUsaO0v1sLYZtjN3K2iZJsRBYtp+ONsY6Jfi6hy9K3+zolgQRryhIn2NRZjZnWJ9NmQ==}
@@ -4136,6 +4203,14 @@ packages:
 
   ox@0.1.2:
     resolution: {integrity: sha512-ak/8K0Rtphg9vnRJlbOdaX9R7cmxD2MiSthjWGaQdMk3D7hrAlDoM+6Lxn7hN52Za3vrXfZ7enfke/5WjolDww==}
+    peerDependencies:
+      typescript: '>=5.4.0'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
+  ox@0.4.4:
+    resolution: {integrity: sha512-oJPEeCDs9iNiPs6J0rTx+Y0KGeCGyCAA3zo94yZhm8G5WpOxrwUtn2Ie/Y8IyARSqqY/j9JTKA3Fc1xs1DvFnw==}
     peerDependencies:
       typescript: '>=5.4.0'
     peerDependenciesMeta:
@@ -5694,6 +5769,17 @@ snapshots:
       - utf-8-validate
       - zod
 
+  '@aztec/bb.js@0.65.2':
+    dependencies:
+      comlink: 4.4.2
+      commander: 10.0.1
+      debug: 4.4.0
+      fflate: 0.8.2
+      pako: 2.1.0
+      tslib: 2.8.1
+    transitivePeerDependencies:
+      - supports-color
+
   '@aztec/bb.js@0.72.1':
     dependencies:
       comlink: 4.4.2
@@ -6804,6 +6890,10 @@ snapshots:
     dependencies:
       '@lit-labs/ssr-dom-shim': 1.3.0
 
+  '@mach-34/noir-bignum-paramgen@1.1.0': {}
+
+  '@mach-34/noir-bignum-paramgen@1.1.2': {}
+
   '@mantine/core@7.16.1(@mantine/hooks@7.16.1(react@18.3.1))(@types/react@18.3.18)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       '@floating-ui/react': 0.26.28(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -6958,6 +7048,20 @@ snapshots:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.18.0
 
+  '@noir-lang/acvm_js@1.0.0-beta.0': {}
+
+  '@noir-lang/noir_js@1.0.0-beta.0':
+    dependencies:
+      '@noir-lang/acvm_js': 1.0.0-beta.0
+      '@noir-lang/noirc_abi': 1.0.0-beta.0
+      '@noir-lang/types': 1.0.0-beta.0
+
+  '@noir-lang/noirc_abi@1.0.0-beta.0':
+    dependencies:
+      '@noir-lang/types': 1.0.0-beta.0
+
+  '@noir-lang/types@1.0.0-beta.0': {}
+
   '@nolyfill/is-core-module@1.0.39': {}
 
   '@pkgjs/parseargs@0.11.0':
@@ -7093,6 +7197,33 @@ snapshots:
     dependencies:
       '@noble/hashes': 1.7.1
       '@scure/base': 1.2.4
+
+  '@shield-labs/utils@0.1.0(typescript@5.0.4)':
+    dependencies:
+      ms: 2.1.3
+      ts-essentials: 9.4.2(typescript@5.0.4)
+      ufo: 1.5.4
+    transitivePeerDependencies:
+      - typescript
+
+  '@shield-labs/zklogin-contracts@0.5.0': {}
+
+  '@shield-labs/zklogin@0.6.1(typescript@5.0.4)':
+    dependencies:
+      '@aztec/bb.js': 0.65.2
+      '@mach-34/noir-bignum-paramgen': 1.1.0
+      '@noir-lang/noir_js': 1.0.0-beta.0
+      '@shield-labs/utils': 0.1.0(typescript@5.0.4)
+      '@shield-labs/zklogin-contracts': 0.5.0
+      js-cookie: 3.0.5
+      ky: 1.7.4
+      lodash-es: 4.17.21
+      ox: 0.4.4(typescript@5.0.4)(zod@3.24.1)
+      ts-essentials: 10.0.4(typescript@5.0.4)
+      zod: 3.24.1
+    transitivePeerDependencies:
+      - supports-color
+      - typescript
 
   '@shieldswap/wallet-sdk@https://codeload.github.com/olehmisar/aztec-wallet-sdk/tar.gz/1e56574110a225368f041a83495f9a0132463fc5(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.1)':
     dependencies:
@@ -8632,6 +8763,8 @@ snapshots:
 
   comlink@4.4.2: {}
 
+  commander@10.0.1: {}
+
   commander@12.1.0: {}
 
   commander@4.1.1: {}
@@ -9850,6 +9983,8 @@ snapshots:
 
   joycon@3.1.1: {}
 
+  js-cookie@3.0.5: {}
+
   js-sha3@0.8.0: {}
 
   js-tokens@4.0.0: {}
@@ -9960,6 +10095,8 @@ snapshots:
       vary: 1.1.2
     transitivePeerDependencies:
       - supports-color
+
+  ky@1.7.4: {}
 
   level-concat-iterator@3.1.0:
     dependencies:
@@ -10348,6 +10485,20 @@ snapshots:
       safe-push-apply: 1.0.0
 
   ox@0.1.2(typescript@5.0.4)(zod@3.24.1):
+    dependencies:
+      '@adraffy/ens-normalize': 1.11.0
+      '@noble/curves': 1.8.1
+      '@noble/hashes': 1.7.1
+      '@scure/bip32': 1.6.2
+      '@scure/bip39': 1.5.4
+      abitype: 1.0.8(typescript@5.0.4)(zod@3.24.1)
+      eventemitter3: 5.0.1
+    optionalDependencies:
+      typescript: 5.0.4
+    transitivePeerDependencies:
+      - zod
+
+  ox@0.4.4(typescript@5.0.4)(zod@3.24.1):
     dependencies:
       '@adraffy/ens-normalize': 1.11.0
       '@noble/curves': 1.8.1
