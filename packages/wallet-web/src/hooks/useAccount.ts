@@ -9,7 +9,7 @@ import {
   getKernelAccountWallet,
   computeAztecAddress,
 } from "src/backend"
-import { useFeeJuice, usePXEContext } from "src/contexts"
+import { usePXEContext } from "src/contexts"
 import { useWebAuthn } from "./index"
 import { ACCOUNT_ADDRESS_SALT } from "src/utils/constants"
 import {
@@ -42,7 +42,6 @@ export const useAccount = () => {
     recoverWebAuthn,
   } = useWebAuthn(accountStorage)
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
-  const { feeJuiceContract } = useFeeJuice()
 
   console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString())
   console.log("kernelAccount in useAccount: ", kernelAccount?.getAddress().toString())
@@ -197,13 +196,6 @@ export const useAccount = () => {
 
   // TODO: should allow for using dif	f web3auth cred for new accs
   const createAccount = async (isImport: boolean) => {
-    // Add debug logs
-    console.log("Starting createAccount with values:", {
-      pendingMasterSecretKey: pendingMasterSecretKey?.toString(),
-      webAuthnAuthenticator: webAuthnAuthenticator?.getAddress().toString(),
-      fpcAddress: localStorage.getItem("fpcAddress"),
-    })
-
     console.log("createAccount...")
     const latestIndex = accountStorage.getTotalAccountLen()
     console.log("latestIndex in createAccount: ", latestIndex)

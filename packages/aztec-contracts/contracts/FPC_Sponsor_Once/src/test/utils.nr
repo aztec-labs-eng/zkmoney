@@ -23,29 +23,89 @@ pub unconstrained fn setupPriv() -> (&mut TestEnvironment, AztecAddress, AztecAd
     (&mut env, person, fpc_address)
 }
 
+global input : U128 = U128::from_integer(1);
+
+
 #[test]
-unconstrained fn test_stuff() {
+unconstrained fn test_private_entrypoint() {
     let (env, person, fpc_address) = setupPriv();
-
-    // env.impersonate(fpc_address);
-
-    // let unconstrained_context = env.unkonstrained();
-    // let storage = FPC_no_token::Storage::init(unconstrained_context);
-    // let counter = storage.counter.at(person.to_field()).view_note().value;
-
-    // println(f"counter: {counter}");
 
     env.impersonate(person);
 
-    FPC_Sponsor_Once::at(fpc_address).fee_entrypoint_private(1 as U128, person.to_field()).call(
+    FPC_Sponsor_Once::at(fpc_address).fee_entrypoint_private(input, 0 as Field).call(
         &mut env.private(),
     );
 
     env.advance_block_by(2);
 
-    println("here");
+    let final_counter = FPC_Sponsor_Once::at(fpc_address).get_counter(person).view(&mut env.public());
 
-    // FPC_no_token::at(fpc_address).fee_entrypoint_private(1, person.to_field()).call(
-    //     &mut env.private(),
-    // );
+    assert(final_counter == 1, "Final counter should be 1");
+}
+
+#[test]
+unconstrained fn test_public_entrypoint() {
+    let (env, person, fpc_address) = setupPriv();
+
+    env.impersonate(person);
+
+    let initial_counter = FPC_Sponsor_Once::at(fpc_address).get_counter(person).view(&mut env.public());
+
+    assert(initial_counter == 0, "Initial counter should be 0");
+
+
+    FPC_Sponsor_Once::at(fpc_address).fee_entrypoint_public(input, 0 as Field).call(
+        &mut env.private(),
+    );
+
+    env.advance_block_by(2);
+
+    let final_counter = FPC_Sponsor_Once::at(fpc_address).get_counter(person).view(&mut env.public());
+
+    assert(final_counter == 1, "Final counter should be 1");
+
+}
+
+#[test(should_fail)]
+unconstrained fn test_public_entrypoint_fail() {
+    let (env, person, fpc_address) = setupPriv();
+
+    env.impersonate(person);
+
+    let initial_counter = FPC_Sponsor_Once::at(fpc_address).get_counter(person).view(&mut env.public());
+
+    assert(initial_counter == 0, "Initial counter should be 0");
+
+
+    FPC_Sponsor_Once::at(fpc_address).fee_entrypoint_public(input, 0 as Field).call(
+        &mut env.private(),
+    );
+
+    env.advance_block_by(2);
+
+    let first_counter = FPC_Sponsor_Once::at(fpc_address).get_counter(person).view(&mut env.public());
+
+    assert(first_counter == 1, "First counter should be 1");
+
+    //try to call it again, should fail here
+    FPC_Sponsor_Once::at(fpc_address).fee_entrypoint_public(input, 0 as Field).call(
+        &mut env.private(),
+    );
+}
+
+#[test(should_fail)]
+unconstrained fn test_private_entrypoint_fail() {
+    let (env, person, fpc_address) = setupPriv();
+
+    env.impersonate(person);
+
+    FPC_Sponsor_Once::at(fpc_address).fee_entrypoint_private(input, 0 as Field).call(
+        &mut env.private(),
+    );
+
+    env.advance_block_by(2);
+
+    FPC_Sponsor_Once::at(fpc_address).fee_entrypoint_private(input, 0 as Field).call(
+        &mut env.private(),
+    );
 }

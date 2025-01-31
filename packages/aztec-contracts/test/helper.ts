@@ -23,7 +23,7 @@ import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/T
 import {
   FeeJuicePortalTestingHarnessFactory,
   GasBridgingTestHarness,
-} from "./aztec/gas_portal_test_harness.js"
+} from "./aztec/gas_portal_test_harness"
 import { waitForPXE } from "@aztec/aztec.js"
 import { computePartialAddress, deriveKeys } from "@aztec/circuits.js"
 import { createL1Clients } from "@aztec/ethereum"
@@ -31,13 +31,10 @@ import { getSchnorrAccount } from "@aztec/accounts/schnorr"
 import {
   type Account,
   type Chain,
-  type Hex,
   type HttpTransport,
   type PublicClient,
   type WalletClient,
-  getContract,
 } from "viem"
-import { FPC_SponsorContractArtifact } from "../src/artifacts/FPC_Sponsor.js"
 
 const MNEMONIC = "test test test test test test test test test test test junk"
 
@@ -209,16 +206,6 @@ export class FeesTest {
     this.feeJuiceContract = await FeeJuiceContract.at(this.feeJuiceAddress, this.aliceWallet)
   }
 
-  public async initializeSequencer(pxe: PXE) {
-    // Use Alice's address as the sequencer (same as main repo tests)
-    this.sequencerAddress = this.aliceAddress
-
-    // Set the sequencer address in node config
-    await this.aztecNode.setConfig({
-      feeRecipient: this.sequencerAddress,
-    })
-  }
-
   async bridgeFeeJuiceOnL1(
     amount: bigint,
     recipient: AztecAddress,
@@ -281,32 +268,6 @@ export class FeesTest {
 
     console.log(`Message included on L2. You can now consume it on L2.`)
   }
-
-  //   async mintAndBridgeFeeJuice(address: AztecAddress, amount: bigint) {
-  //     const claim = await this.feeJuiceBridgeTestHarness.prepareTokensOnL1(amount, address)
-  //     const { claimSecret: secret, messageLeafIndex: index } = claim
-  //     await this.feeJuiceContract.methods.claim(address, amount, secret, index).send().wait()
-  //   }
-
-  async getGasBalance() {}
-
-  //   async fundL1Account() {
-  //     // Get accounts from the L1 node
-  //     const accounts = await this.publicClient.getAddresses()
-  //     const fundingAccount = accounts[0] // Usually the first account has funds in test environment
-
-  //     // Get the address we need to fund
-  //     const addressToFund = await this.walletClient.getAddress()
-
-  //     // Send 1 ETH to cover gas costs
-  //     await this.walletClient.sendTransaction({
-  //       account: fundingAccount,
-  //       to: addressToFund,
-  //       value: 1000000000000000000n, // 1 ETH
-  //     })
-
-  //     this.logger.info(`Funded L1 account ${addressToFund} with 1 ETH`)
-  //   }
 
   async bridgeFeeJuiceToContract(amount: bigint, contractAddress: AztecAddress) {
     this.logger.info(`Bridging ${amount} fee juice to contract ${contractAddress}...`)

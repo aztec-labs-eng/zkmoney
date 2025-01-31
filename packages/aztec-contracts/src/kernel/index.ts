@@ -74,9 +74,7 @@ export async function createKernelAccountWallet(
     maxFeesPerGas: fees,
   })
 
-  const paymentMethod = new PublicFeePaymentMethod(fpcAddress, kernelAccount)
-
-  console.log("fpcAddress in createKernelAccountWallet: ", fpcAddress.toString())
+  const paymentMethod = new PrivateFeePaymentMethod(fpcAddress, kernelAccount)
 
   const options: SendMethodOptions = {
     skipPublicSimulation: true,
@@ -97,7 +95,6 @@ export async function createKernelAccountWallet(
     return kernelAccount
   } catch (error: any) {
     console.error("Deploy failed with error:", error)
-    // Log the error details if available
     if (error.response) {
       console.error("Response details:", error.response)
     }

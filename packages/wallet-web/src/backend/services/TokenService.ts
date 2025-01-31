@@ -2,7 +2,6 @@ import {
   AccountWallet,
   Fr,
   AztecAddress,
-  PrivateFeePaymentMethod,
   FeeJuicePaymentMethod,
   SendMethodOptions,
 } from "@aztec/aztec.js"

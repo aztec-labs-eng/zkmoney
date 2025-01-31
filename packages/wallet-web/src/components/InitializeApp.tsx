@@ -2,13 +2,13 @@ import { useEffect, useState } from "react"
 import { usePXEContext } from "src/contexts"
 import { createFeeJuiceDeployer } from "src/utils/deployFeeJuice"
 import { getDefaultPXEURL } from "src/utils/constants"
-import { FeeJuiceProvider, useFeeJuice } from "src/contexts"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { pxe } = usePXEContext()
-  const { setFeeJuiceContract } = useFeeJuice()
   const [isInitialized, setIsInitialized] = useState(false)
   const [error, setError] = useState<string>()
+
+  //Purpose of this is to initialise the app for local development to deploy the fee juice and and associated accounts to the sandbox/ environment.
 
   // Check if we're in local development
   const isLocalDev = getDefaultPXEURL().includes("localhost")
@@ -22,11 +22,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           const storedFeeJuiceAddress = localStorage.getItem("feeJuiceAddress")
           const storedObsidianAddress = localStorage.getItem("obsidianAddress")
 
-          console.log("Stored addresses:", {
-            feeJuice: storedFeeJuiceAddress,
-            obsidian: storedObsidianAddress,
-          })
-
           if (!storedFeeJuiceAddress || !storedObsidianAddress) {
             console.log("Deploying new FeeJuice contract...")
             const deployer = await createFeeJuiceDeployer(pxe)
@@ -37,7 +32,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
               obsidionAddress: obsidionAccount.getAddress().toString(),
             })
             
-            setFeeJuiceContract(feeJuiceContract, obsidionAccount)
           } else {
             console.log("Using existing contract addresses")
           }
@@ -75,9 +69,5 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 }
 
 export function InitializeApp({ children }: { children: React.ReactNode }) {
-  return (
-    <FeeJuiceProvider>
-      <InitializeAppContent>{children}</InitializeAppContent>
-    </FeeJuiceProvider>
-  )
-} 
+  return <InitializeAppContent>{children}</InitializeAppContent>
+}

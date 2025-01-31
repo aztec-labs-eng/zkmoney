@@ -1,32 +1,22 @@
 //When testing locally, this will auto deploy.
 //when testing on testnet/ our hosted pxe, this will be already deployed.
-//make one of these for deploying the registry account
-//make one for the fee paying contract.
-//that should be the task of the week.
-
-//these contracts should be deployed in another pxe instance, this
-//will replicate the real world.
-//cannot do this for the testing at the minute.
+//all deployed on one pxe instance for now.
 
 import {
   AccountWalletWithSecretKey,
   AztecAddress,
-  createPXEClient,
   Fr,
   PXE,
   L1FeeJuicePortalManager,
   createLogger,
-  waitForPXE,
-  GrumpkinScalar,
   deriveKeys,
   SendMethodOptions,
   FeeJuicePaymentMethod,
   EthAddress,
   Logger,
 } from "@aztec/aztec.js"
-import { getSchnorrAccount } from "@aztec/accounts/schnorr"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { ObsidionSponsorContract, ObsidionSponsorContractArtifact } from "src/backend"
+import { ObsidionSponsorContract } from "src/backend"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 import { AccountManager, deriveMasterIncomingViewingSecretKey } from "@aztec/aztec.js"
 import {
@@ -38,7 +28,6 @@ import {
   HttpTransport,
   Chain,
   Account,
-  getAddress,
 } from "viem"
 import { foundry } from "viem/chains"
 import { mnemonicToAccount } from "viem/accounts"
@@ -367,7 +356,6 @@ export class FeeJuiceDeployer {
   }
 }
 
-// Export a helper function to create an instance
 export async function createFeeJuiceDeployer(pxe: PXE) {
   return new FeeJuiceDeployer(pxe)
 }

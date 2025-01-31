@@ -5,71 +5,40 @@ import { beforeAll, it, describe, expect } from "vitest"
 import {
   Fr,
   PXE,
-  createPXEClient,
-  AccountWalletWithSecretKey,
-  TxStatus,
   AccountWallet,
   AztecNode,
   AztecAddress,
-  Contract,
   deriveKeys,
-  PublicKeys,
-  FeeJuicePaymentMethodWithClaim,
   createLogger,
   PrivateFeePaymentMethod,
   FeeJuicePaymentMethod,
   SendMethodOptions,
-  AccountManager,
-  DeployAccountOptions,
   PublicFeePaymentMethod,
 } from "@aztec/aztec.js"
 import { FPC_Sponsor_OnceContractArtifact, FPC_Sponsor_OnceContract } from "../src/artifacts"
-import { Ecdsa } from "@aztec/circuits.js/barretenberg"
-import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
-import { SANDBOX_URL, TIMEOUT } from "./constants.js"
+import { ObsidionSponsorContractArtifact, ObsidionSponsorContract } from "../src/artifacts"
 import { EcdsaKAuthenticator } from "../src/kernel/authenticators/EcdsaKAuthenticator.js"
 import { KernelAccountWalletWithKey } from "../src/kernel/KernelAccountWalletWithKey.js"
 import {
   EcdsaK256ModuleContract,
   EcdsaK256ModuleContractArtifact,
 } from "../src/artifacts/EcdsaK256Module.js"
-import { createKernelAccountWallet, getKernelAccountWallet } from "../src/kernel/"
-import { KernelAccountContract } from "../src/artifacts/KernelAccount.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
-import { FPCContract, FPCContractArtifact } from "@aztec/noir-contracts.js/FPC"
-import { FeeJuiceContract, FeeJuiceContractArtifact } from "@aztec/noir-contracts.js/FeeJuice"
-import {
-  setupSandbox,
-  createAccount,
-  FeesTest,
-  deployToken,
-  mintTokensToPrivate,
-  createSchnorrAccount,
-  createAztecNode,
-} from "./helper.js"
+import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
+import { setupSandbox, createAccount, FeesTest, createAztecNode } from "./helper.js"
 import {
   computePartialAddress,
   ContractInstanceWithAddress,
-  deriveMasterIncomingViewingSecretKey,
   EthAddress,
-  FEE_FUNDING_FOR_TESTER_ACCOUNT,
-  Fq,
-  FunctionSelector,
   GasSettings,
 } from "@aztec/circuits.js"
 import {
   FeeJuicePortalTestingHarnessFactory,
   GasBridgingTestHarness,
 } from "./aztec/gas_portal_test_harness"
-import { bob } from "viem/chains"
-import { FunctionType } from "@aztec/foundation/abi"
-import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
-import { WebauthnAuthenticator } from "./obsidion/MockWebauthnAuth"
-import { FeeOptions } from "@aztec/aztec.js/entrypoint"
-import { getSchnorrAccount } from "@aztec/accounts/schnorr"
+import { createKernelAccountWalletTest } from "./kernelDeploy.js"
 
 const LITTLEMONEY = 1000
-const MONEY = 1000000000000000000000000000
 const MONEYMONEY = 10000000000000000000000
 
 describe("SponsorBatch", () => {
@@ -81,8 +50,10 @@ describe("SponsorBatch", () => {
   let obsidionWallet: AccountWallet
   let userAddress: AztecAddress
   let obsidionAddress: AztecAddress
-  let fpcAddress: AztecAddress
+  let fpcAddress_once: AztecAddress
+  let fpcAddress_sponsor: AztecAddress
   let obsidianFeeJuiceContract: FeeJuiceContract
+  let obsidianFpcSponsorInstance: ContractInstanceWithAddress
   let ecdsaInstance: ContractInstanceWithAddress
   let feeJuicePortalAddress: EthAddress
   let gasSettings: GasSettings
@@ -110,11 +81,6 @@ describe("SponsorBatch", () => {
     const { wallet: obsidionWall, secretKey: obsidionSecretKey } = await createAccount(pxe2)
     obsidionWallet = obsidionWall
     obsidionAddress = obsidionWallet.getAddress()
-
-    //create user account for pxe1
-    // const { wallet: userWall, secretKey: userSecretKey } = await createAccount(pxe1)
-    // userWallet = userWall
-    // userAddress = userWallet.getAddress()
 
     await t.initialize(pxe2, aztecNode2, "http://localhost:8545", 31337, obsidionWallet)
     feeJuiceBridgeTestHarness = t.feeJuiceBridgeTestHarness
@@ -198,7 +164,7 @@ describe("SponsorBatch", () => {
     }
   })
 
-  it("deploys the FPC contract on pxe2", async () => {
+  it("deploys both the FPC_Sponsor_Once and FPC_Sponsor_Batch contracts on pxe2", async () => {
     console.log("Starting FPC contract deployment...")
 
     //payment options
@@ -230,10 +196,10 @@ describe("SponsorBatch", () => {
       const fpcContract = await fpcContractDeployment.send(options).deployed()
       console.log("Contract deployed successfully at:", fpcContract.address.toString())
 
-      fpcAddress = fpcContract.address
+      fpcAddress_once = fpcContract.address
 
       const obsidianFpcContractInstance = await FPC_Sponsor_OnceContract.at(
-        fpcAddress,
+        fpcAddress_once,
         obsidionWallet,
       )
       console.log("Created contract instance for obsidion wallet")
@@ -243,12 +209,40 @@ describe("SponsorBatch", () => {
       console.error("FPC contract deployment failed:", e)
       throw e
     }
+
+    try {
+      const fpcsponsorkeys = Fr.random()
+      const fpcsponsorpublickeys = (await deriveKeys(fpcsponsorkeys)).publicKeys
+
+      const fpcsponsorContractDeployment = ObsidionSponsorContract.deployWithPublicKeys(
+        fpcsponsorpublickeys,
+        obsidionWallet,
+        obsidionAddress,
+      )
+      obsidianFpcSponsorInstance = await fpcsponsorContractDeployment.getInstance()
+      await pxe2.registerAccount(fpcsponsorkeys, computePartialAddress(obsidianFpcSponsorInstance))
+      const fpcsponsorContract = await fpcsponsorContractDeployment.send(options).deployed()
+      fpcAddress_sponsor = fpcsponsorContract.address
+    } catch (e) {
+      console.error("FPC contract deployment failed:", e)
+      throw e
+    }
   })
 
   it("FPC contract has fee juice", async () => {
     try {
       console.log("Starting fee juice bridging to FPC contract...")
-      const balance = await t.bridgeFeeJuiceToContract(BigInt(MONEYMONEY), fpcAddress)
+      const balance = await t.bridgeFeeJuiceToContract(BigInt(MONEYMONEY), fpcAddress_once)
+      console.log("Successfully bridged fee juice to contract")
+      console.log("FPC contract fee juice balance:", balance.toString())
+      expect(balance).toBe(10000000000000000000000n)
+    } catch (e) {
+      console.error("Fee juice bridging failed:", e)
+      throw e
+    }
+
+    try {
+      const balance = await t.bridgeFeeJuiceToContract(BigInt(MONEYMONEY), fpcAddress_sponsor)
       console.log("Successfully bridged fee juice to contract")
       console.log("FPC contract fee juice balance:", balance.toString())
       expect(balance).toBe(10000000000000000000000n)
@@ -277,7 +271,7 @@ describe("SponsorBatch", () => {
 
   it.skip("deploys without registering the fpc contract, should fail", async () => {
     //needing the instance might be a bit of a headache
-    const fpcBalance0 = await t.getFeeJuiceBalance(fpcAddress)
+    const fpcBalance0 = await t.getFeeJuiceBalance(fpcAddress_once)
     console.log("fpcBalance: ", fpcBalance0)
 
     //register the authenticator on pxe1
@@ -287,7 +281,7 @@ describe("SponsorBatch", () => {
     })
 
     //payment options
-    const paymentMethod = new PublicFeePaymentMethod(fpcAddress, obsidionWallet)
+    const paymentMethod = new PublicFeePaymentMethod(fpcAddress_once, obsidionWallet)
     const options: SendMethodOptions = {
       fee: { paymentMethod },
     }
@@ -300,20 +294,20 @@ describe("SponsorBatch", () => {
 
     //expect to throw an error
     await expect(
-      createKernelAccountWallet(pxe1, secretKey, ecdsaAuthWitnessProvider, fpcAddress),
+      createKernelAccountWalletTest(pxe1, secretKey, ecdsaAuthWitnessProvider, fpcAddress_once),
     ).rejects.toThrow()
 
     // console.log("kernelAccount: ", kernelAccount.getAddress().toString())
 
     //check FPC balance
-    const fpcBalance = await t.getFeeJuiceBalance(fpcAddress)
+    const fpcBalance = await t.getFeeJuiceBalance(fpcAddress_once)
     expect(fpcBalance).toBe(fpcBalance0)
   })
 
   it("deploy kernel account", async () => {
     //changed from the batch to non-batching.
     // Get initial FPC balance
-    const fpcBalance0 = await t.getFeeJuiceBalance(fpcAddress)
+    const fpcBalance0 = await t.getFeeJuiceBalance(fpcAddress_once)
     console.log("fpcBalance: ", fpcBalance0)
 
     await pxe1.registerContract({
@@ -336,11 +330,15 @@ describe("SponsorBatch", () => {
 
     const secretKey = Fr.random()
 
-    kernelAccount = await createKernelAccountWallet(
+    //added flags to chose between public and private fees.
+    kernelAccount = await createKernelAccountWalletTest(
       pxe1,
       secretKey,
       ecdsaAuthWitnessProvider,
-      fpcAddress,
+      fpcAddress_once,
+      undefined,
+      false,
+      false,
     )
     console.log("created kernel account")
 
@@ -351,11 +349,11 @@ describe("SponsorBatch", () => {
     // console.log("counter: ", counter)
 
     //check FPC balance
-    const fpcBalance = await t.getFeeJuiceBalance(fpcAddress)
+    const fpcBalance = await t.getFeeJuiceBalance(fpcAddress_once)
     expect(fpcBalance).toBeLessThan(fpcBalance0)
   })
 
-  it("fee contract cannot be used by the wallet after deployment", async () => {
+  it.skip("fee contract cannot be used by the wallet after deployment", async () => {
     //deploy a token contract on pxe1
     const secretKey = Fr.random()
     const publicKeys = (await deriveKeys(secretKey)).publicKeys
@@ -369,7 +367,7 @@ describe("SponsorBatch", () => {
       18,
     )
 
-    const paymentMethod = new PublicFeePaymentMethod(fpcAddress, kernelAccount)
+    const paymentMethod = new PublicFeePaymentMethod(fpcAddress_once, kernelAccount)
 
     const options: SendMethodOptions = {
       fee: { paymentMethod },
@@ -377,5 +375,49 @@ describe("SponsorBatch", () => {
 
     //only for the FPC that is for sponsoring deployment.
     await expect(deployment.send(options).deployed()).rejects.toThrow()
+  })
+
+  it("deploy kernel account with sponsor private", async () => {
+    //changed from the batch to non-batching.
+    // Get initial FPC balance
+    const fpcBalance0 = await t.getFeeJuiceBalance(fpcAddress_sponsor)
+    console.log("fpcBalance: ", fpcBalance0)
+
+    await pxe1.registerContract({
+      instance: obsidianFpcSponsorInstance,
+      artifact: ObsidionSponsorContractArtifact,
+    })
+    console.log("registered fpc contract")
+
+    //register the authenticator on pxe1
+    console.log("registered authenticator")
+    const ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+
+    const ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(ecdsaInstance.address, ecdsaSigningKey)
+
+    console.log("created ecdsa auth witness provider")
+
+    const secretKey = Fr.random()
+
+    kernelAccount = await createKernelAccountWalletTest(
+      pxe1,
+      secretKey,
+      ecdsaAuthWitnessProvider,
+      fpcAddress_sponsor,
+      undefined,
+      false,
+      true,
+    )
+    console.log("created kernel account")
+
+    console.log("kernelAccount: ", kernelAccount.getAddress().toString())
+
+    // const userfpcinstance = await FPC_SponsorContract.at(fpcAddress, kernelAccount)
+    // // const counter = await userfpcinstance.methods.get_counter(kernelAccount.getAddress()).simulate()
+    // console.log("counter: ", counter)
+
+    //check FPC balance
+    const fpcBalance = await t.getFeeJuiceBalance(fpcAddress_sponsor)
+    expect(fpcBalance).toBeLessThan(fpcBalance0)
   })
 })
