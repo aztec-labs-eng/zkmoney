@@ -69,8 +69,8 @@ export class KernelAccountWalletWithKey extends AccountWallet {
     }
   }
 
-  public async approveHash(messageHash: Fr) {
-    const kernelAccountContract = await KernelAccountContract.at(this.getAddress(), this)
-    return kernelAccountContract.methods.approve_msg_hash(messageHash).request()
-  }
+  // public async approveHash(messageHash: Fr) {
+  //   const kernelAccountContract = await KernelAccountContract.at(this.getAddress(), this)
+  //   return kernelAccountContract.methods.approve_msg_hash(messageHash).request()
+  // }
 }

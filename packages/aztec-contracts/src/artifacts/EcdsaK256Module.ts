@@ -109,21 +109,27 @@ export class EcdsaK256ModuleContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'public_keys'> {
+  public static get storage(): ContractStorageLayout<'public_keys' | 'pubkey_index'> {
       return {
         public_keys: {
       slot: new Fr(1n),
+    },
+pubkey_index: {
+      slot: new Fr(2n),
     }
-      } as ContractStorageLayout<'public_keys'>;
+      } as ContractStorageLayout<'public_keys' | 'pubkey_index'>;
     }
     
 
-  public static get notes(): ContractNotes<'EcdsaPublicKeyNote'> {
+  public static get notes(): ContractNotes<'EcdsaPublicKeyNote' | 'ValueNote'> {
     return {
       EcdsaPublicKeyNote: {
           id: new NoteSelector(0),
+        },
+ValueNote: {
+          id: new NoteSelector(1),
         }
-    } as ContractNotes<'EcdsaPublicKeyNote'>;
+    } as ContractNotes<'EcdsaPublicKeyNote' | 'ValueNote'>;
   }
   
 
@@ -133,6 +139,9 @@ export class EcdsaK256ModuleContract extends ContractBase {
     /** compute_note_hash_and_optionally_a_nullifier(contract_address: struct, nonce: field, storage_slot: field, note_type_id: field, compute_nullifier: boolean, serialized_note: array) */
     compute_note_hash_and_optionally_a_nullifier: ((contract_address: AztecAddressLike, nonce: FieldLike, storage_slot: FieldLike, note_type_id: FieldLike, compute_nullifier: boolean, serialized_note: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
+    /** get_current_pubkey_index(account: struct) */
+    get_current_pubkey_index: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** install(keys: array) */
     install: ((keys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
@@ -141,6 +150,9 @@ export class EcdsaK256ModuleContract extends ContractBase {
 
     /** process_log(log_plaintext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
     process_log: ((log_plaintext: { storage: FieldLike[], len: (bigint | number) }, tx_hash: FieldLike, unique_note_hashes_in_tx: { storage: FieldLike[], len: (bigint | number) }, first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** public_dispatch(selector: field) */
+    public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** rotate(outer_hash: field) */
     rotate: ((outer_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

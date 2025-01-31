@@ -1,5 +1,6 @@
 use dep::aztec::macros::aztec;
-mod authenticator_note;
+// mod authenticator_note;
+// use dep::authenticator_interface::Authenticator;
 
 // VERSION=0.72.1 aztec-nargo compile
 // rm codegenCache.json && VERSION=0.72.1 aztec codegen ./ -o ../../src/artifacts
@@ -14,46 +15,55 @@ global AUTH_TYPE_UNINSTALL: Field = 2;
 // witness[1] = authenticator_address
 // witness[2..] = authenticator_signature
 
+global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 5;
+
 #[aztec]
 contract KernelAccount {
     use dep::aztec::{
-        encrypted_logs::encrypted_note_emission::encode_and_encrypt_note,
-        macros::{functions::{initializer, noinitcheck, private, view}, storage::storage},
-        note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
+        // encrypted_logs::encrypted_note_emission::encode_and_encrypt_note,
+        macros::{functions::{initializer, noinitcheck, private, public, view, internal}, storage::storage},
+        // note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
         oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{AztecAddress, Map, PrivateContext, PrivateMutable, PrivateImmutable},
-        state_vars::storage::Storage::get_storage_slot,
+        // prelude::{AztecAddress, Map, PrivateContext, SharedMutable, PrivateImmutable},
+         prelude::{AztecAddress, Map, PrivateContext, PrivateImmutable},
+        // protocol_types::abis::function_selector::FunctionSelector,
     };
 
     use dep::authwit::{
-        auth::{compute_authwit_message_hash, IS_VALID_SELECTOR},
+        // auth::{compute_authwit_message_hash, IS_VALID_SELECTOR},
         account::AccountActions,
         auth_witness::get_auth_witness,
         entrypoint::{app::AppPayload, fee::FeePayload},
     };
 
-    use dep::value_note::value_note::ValueNote;
-
-    use crate::authenticator_note::{AuthenticatorNote, INSTALL_KEYS_LEN};
-    use crate::{MAX_WITNESS_LEN, AUTH_TYPE_NULL, AUTH_TYPE_ROTATE, AUTH_TYPE_UNINSTALL};
+    // use dep::authenticator_interface::{Authenticator, INSTALL_KEYS_LEN};
+    use crate::{CHANGE_AUTHORIZED_DELAY_BLOCKS, MAX_WITNESS_LEN, AUTH_TYPE_NULL, AUTH_TYPE_ROTATE, AUTH_TYPE_UNINSTALL};
 
     #[storage]
     struct Storage<Context> {
-        authenticators: Map<AztecAddress, PrivateMutable<AuthenticatorNote, Context>, Context>,
-        approved_msg_hashes: Map<Field, PrivateImmutable<ValueNote, Context>, Context>,
+        // authenticator_enabled: Map<AztecAddress, SharedMutable<bool, CHANGE_AUTHORIZED_DELAY_BLOCKS, Context>, Context>,
     }
 
-    // 80017
     #[private]
     #[initializer]
     fn constructor(
         authenticator_address: AztecAddress,
-        signing_pubkeys: [Field; INSTALL_KEYS_LEN]
+        // signing_pubkeys: [Field; INSTALL_KEYS_LEN]
+        signing_pubkeys: [Field; 500]
     ) {
         debug_log("constructor...");
-        let this = context.this_address();
+        // Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
+        debug_log("install done");
+        // KernelAccount::at(context.this_address())._enable_authenticator(authenticator_address).enqueue(&mut context);
+        KernelAccount::at(context.this_address())._enable_authenticator(AztecAddress::zero()).enqueue(&mut context);
+        debug_log("enable authenticator done");
+    }
 
-        _install_authenticator(&mut context, this, authenticator_address, signing_pubkeys);
+    #[private]
+    #[view]
+    fn verify_private_authwit(inner_hash: Field) -> Field {
+        let actions = AccountActions::init(&mut context, is_valid_impl);
+        actions.verify_private_authwit(inner_hash)
     }
 
     #[private]
@@ -66,35 +76,6 @@ contract KernelAccount {
         debug_log("actions entrypoint done");
 
         // TODO: add cancel/nonce logic
-    }
-
-    #[private]
-    #[view]
-    fn verify_private_authwit(inner_hash: Field) -> Field {
-        let message_hash = compute_authwit_message_hash(
-            context.msg_sender(),
-            context.chain_id(),
-            context.version(),
-            inner_hash,
-        );
-
-        let this = context.this_address();
-        let approved_msg_hash = storage.approved_msg_hashes.at(message_hash).get_note();
-        
-        assert(approved_msg_hash.value == 1, "msg hash not approved");
-        IS_VALID_SELECTOR
-    }
-
-    #[private]
-    fn approve_msg_hash(msg_hash: Field) {
-        let this = context.this_address();
-        assert(context.msg_sender() == this, "only the owner can approve msg hashes");
-
-        let mut approved_msg_hash = ValueNote::new(1, this);
-
-        storage.approved_msg_hashes.at(msg_hash).initialize(&mut approved_msg_hash).emit(
-            encode_and_encrypt_note(&mut context, this, this),
-        );
     }
 
     #[contract_library_method]
@@ -112,74 +93,45 @@ contract KernelAccount {
 
         let this = context.this_address();
 
-        // gate count: 76250
-        if ((auth_type == AUTH_TYPE_NULL) | (auth_type == AUTH_TYPE_ROTATE)) {
-            let authenticator_note_emission = storage.authenticators.at(AztecAddress::from_field(witness[1])).get_note();
-            authenticator_note_emission.emit(
-                encode_and_encrypt_note(context, this, this),
-            );
-            let mut authenticator = authenticator_note_emission.note;
+        // if ((auth_type == AUTH_TYPE_NULL) | (auth_type == AUTH_TYPE_ROTATE) | (auth_type == AUTH_TYPE_UNINSTALL)) {
+        //     let authenticator_address = AztecAddress::from_field(witness[1]);
+        //     let is_enabled = storage.authenticator_enabled.at(authenticator_address).get_current_value();
+        //     assert(is_enabled, "authenticator not installed");
 
-            assert(authenticator.enabled, "authenticator not installed");
-            if (auth_type == AUTH_TYPE_NULL) {
-                verification = authenticator.validate(context, outer_hash);
-            } else {
-                authenticator.rotate(context, outer_hash);
-            } 
-
-        } else if (auth_type == AUTH_TYPE_UNINSTALL) {
-            let authenticator_address = AztecAddress::from_field(witness[1]);
-            let mut authenticator = storage.authenticators.at(authenticator_address).get_note().note;
-            assert(authenticator.enabled, "authenticator not installed");
-            authenticator.enabled = false;
-
-            authenticator.uninstall(context, outer_hash);
-
-            storage.authenticators.at(authenticator_address).replace(&mut authenticator).emit(
-                encode_and_encrypt_note(context, this, this),
-            );
-        } else {
-            debug_log_format("auth_type is not valid: {}", [auth_type]);
-            verification = false;
-        }
+        //     if (auth_type == AUTH_TYPE_NULL) {
+        //         verification = Authenticator::at(authenticator_address).validate(outer_hash).call(context);
+        //     } else if (auth_type == AUTH_TYPE_ROTATE) {
+        //         Authenticator::at(authenticator_address).rotate(outer_hash).call(context);
+        //     } else {
+        //         Authenticator::at(authenticator_address).uninstall(outer_hash).call(context);
+        //         KernelAccount::at(context.this_address())._disable_authenticator(authenticator_address).enqueue(context);
+        //     }
+        // } else {
+        //     debug_log_format("auth_type is not valid: {}", [auth_type]);
+        //     verification = false;
+        // }
 
         debug_log_format("verification: {}", [verification as Field]);
         verification
     }
 
-    // 78413
-    #[private]
-    fn install_authenticator(
-        authenticator_address: AztecAddress,
-        signing_pubkeys: [Field; INSTALL_KEYS_LEN]
-    ) {
-        debug_log("install_authenticator...");
-
-        let this = context.this_address();
-        assert(context.msg_sender() == this, "only the owner can install authenticators");
-
-        _install_authenticator(&mut context, this, authenticator_address, signing_pubkeys);
+    #[public]
+    #[internal]
+    fn _enable_authenticator(authenticator: AztecAddress) {
+        debug_log("[KernelAccount] _enable_authenticator...");
+        // storage.authenticator_enabled.at(authenticator).schedule_value_change(true);
+        debug_log("[KernelAccount] _enable_authenticator done");
     }
 
-    #[contract_library_method]
-    fn _install_authenticator(
-        context: &mut PrivateContext,
-        this_address: AztecAddress,
-        authenticator_address: AztecAddress,
-        signing_pubkeys: [Field; INSTALL_KEYS_LEN]
-    ) {
-        let storage = Storage::init(context);
+    // #[public]
+    // #[internal]
+    // fn _disable_authenticator(authenticator: AztecAddress) {
+    //     debug_log("[KernelAccount] _disable_authenticator...");
+    //     storage.authenticator_enabled.at(authenticator).schedule_value_change(false);
+    // }
 
-        let mut authenticator = AuthenticatorNote::new(authenticator_address, true, this_address);
-        storage.authenticators.at(authenticator_address).initialize(&mut authenticator).emit(
-            encode_and_encrypt_note(context, this_address, this_address),
-        );
-
-        authenticator.install(context, signing_pubkeys);
-    }
-
-    unconstrained fn is_authenticator_installed(authenticator: AztecAddress) -> pub bool {
-        storage.authenticators.at(authenticator).view_note().enabled
-    }
+    // unconstrained fn is_authenticator_enabled(authenticator: AztecAddress) -> pub bool {
+    //     storage.authenticator_enabled.at(authenticator).get_current_value()
+    // }
 }
 
