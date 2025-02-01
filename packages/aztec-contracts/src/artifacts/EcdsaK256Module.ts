@@ -121,15 +121,12 @@ pubkey_index: {
     }
     
 
-  public static get notes(): ContractNotes<'EcdsaPublicKeyNote' | 'ValueNote'> {
+  public static get notes(): ContractNotes<'EcdsaPublicKeyNote'> {
     return {
       EcdsaPublicKeyNote: {
           id: new NoteSelector(0),
-        },
-ValueNote: {
-          id: new NoteSelector(1),
         }
-    } as ContractNotes<'EcdsaPublicKeyNote' | 'ValueNote'>;
+    } as ContractNotes<'EcdsaPublicKeyNote'>;
   }
   
 
@@ -154,14 +151,14 @@ ValueNote: {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** rotate(outer_hash: field) */
-    rotate: ((outer_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** rotate(pub_key_x: array, pub_key_y: array) */
+    rotate: ((pub_key_x: (bigint | number)[], pub_key_y: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** sync_notes() */
     sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** uninstall(outer_hash: field) */
-    uninstall: ((outer_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** uninstall() */
+    uninstall: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** validate(outer_hash: field) */
     validate: ((outer_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

@@ -1,14 +1,13 @@
-import { AuthWitness } from "@aztec/circuit-types"
+import { AuthWitness, TxStatus } from "@aztec/circuit-types"
 import { Ecdsa } from "@aztec/circuits.js/barretenberg"
 import { Fr } from "@aztec/foundation/fields"
 import { AztecAddress } from "@aztec/circuits.js"
-import { padDeploymentArgs, padWitness, Witness } from "../utils/padder.js"
+import { padDeploymentArgs, padWitness, Witness, AUTH_TYPE } from "../utils/index.js"
 import { KernelAuthenticatorInterface } from "./interfaces.js"
-import { AUTH_ACTION_TYPE, AUTH_TYPE } from "../utils/constants.js"
+import { EcdsaK256ModuleContract } from "../../artifacts/EcdsaK256Module.js"
+import { KernelAccountWalletWithKey } from "../KernelAccountWalletWithKey.js"
 
 export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
-  private currentAuthActionType: AUTH_ACTION_TYPE = AUTH_ACTION_TYPE.NULL
-  private pendingAuthKey: Buffer | null = null
   constructor(private address: AztecAddress, private authKey: Buffer) {}
 
   getAddress(): AztecAddress {
@@ -35,57 +34,35 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
     console.log("[ECDSA K256] createAuthWit...")
     console.log("messageHash: ", messageHash.toString())
 
-    const signature = await this.createSignature(messageHash)
-
-    let witness: Witness = []
-
-    if (this.currentAuthActionType === AUTH_ACTION_TYPE.ROTATE) {
-      console.log("rotating...")
-      if (!this.pendingAuthKey) {
-        throw new Error("Pending signing private key is not set")
-      }
-
-      const newKey = await new Ecdsa().computePublicKey(this.pendingAuthKey)
-      witness = padWitness([
-        new Fr(AUTH_ACTION_TYPE.ROTATE),
-        this.address.toField(),
-        ...signature,
-        ...newKey,
-      ])
-
-      this.setAuthActionType(AUTH_ACTION_TYPE.NULL)
-      this.authKey = this.pendingAuthKey
-      this.pendingAuthKey = null
-    } else if (this.currentAuthActionType === AUTH_ACTION_TYPE.UNINSTALL) {
-      console.log("uninstalling...")
-
-      witness = padWitness([
-        new Fr(AUTH_ACTION_TYPE.UNINSTALL),
-        this.address.toField(),
-        ...signature,
-      ])
-
-      this.setAuthActionType(AUTH_ACTION_TYPE.NULL)
-      this.authKey = Buffer.from("")
-    } else if (this.currentAuthActionType === AUTH_ACTION_TYPE.NULL) {
-      witness = padWitness([new Fr(AUTH_ACTION_TYPE.NULL), this.address.toField(), ...signature])
-    } else {
-      throw new Error("Invalid auth action type")
-    }
+    const signature = await new Ecdsa().constructSignature(messageHash.toBuffer(), this.authKey)
+    const witness: Witness = padWitness([this.address.toField(), ...signature.r, ...signature.s])
 
     return Promise.resolve(new AuthWitness(messageHash, witness))
   }
 
-  setAuthActionType(authActionType: AUTH_ACTION_TYPE) {
-    this.currentAuthActionType = authActionType
+  async rotate(wallet: KernelAccountWalletWithKey, newAuthKey: Buffer) {
+    const signingPubKeys = await new Ecdsa().computePublicKey(newAuthKey)
+    const signingPubKeysX = Array.from(signingPubKeys.subarray(0, 32), (byte) => BigInt(byte))
+    const signingPubKeysY = Array.from(signingPubKeys.subarray(32, 64), (byte) => BigInt(byte))
+
+    const ecdsaK256Module = await EcdsaK256ModuleContract.at(this.address, wallet)
+    try {
+      const tx = await ecdsaK256Module.methods
+        .rotate(signingPubKeysX, signingPubKeysY)
+        .send()
+        .wait()
+      console.log("Rotation tx: ", tx.txHash.toString())
+      if (tx.status === TxStatus.SUCCESS) {
+        this.authKey = newAuthKey
+      } else {
+        throw new Error("Rotation failed")
+      }
+    } catch (error) {
+      console.error("Error rotating auth key: ", error)
+    }
   }
 
-  setPendingAuthKey(pendingAuthKey: Buffer) {
-    this.pendingAuthKey = pendingAuthKey
-  }
-
-  private async createSignature(messageHash: Fr) {
-    const signature = await new Ecdsa().constructSignature(messageHash.toBuffer(), this.authKey)
-    return [...signature.r, ...signature.s]
+  uninstall() {
+    this.authKey = Buffer.from("")
   }
 }

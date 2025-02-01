@@ -12,6 +12,7 @@ export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider 
   getDeploymentArgs(): Promise<any[] | undefined>
   getAddress(): AztecAddress
   getAuthenticator(): KernelAuthenticatorInterface
+  setAuthenticator(authenticator: KernelAuthenticatorInterface): void
 }
 
 export class KernelAccountContractClass extends DefaultAccountContract {

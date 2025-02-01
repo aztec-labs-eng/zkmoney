@@ -109,7 +109,14 @@ export class KernelAccountContract extends ContractBase {
   }
   
 
-  
+  public static get storage(): ContractStorageLayout<'authenticator_enabled'> {
+      return {
+        authenticator_enabled: {
+      slot: new Fr(1n),
+    }
+      } as ContractStorageLayout<'authenticator_enabled'>;
+    }
+    
 
   public static get notes(): ContractNotes<'ValueNote'> {
     return {
@@ -132,6 +139,12 @@ export class KernelAccountContract extends ContractBase {
     /** entrypoint(app_payload: struct, fee_payload: struct, cancellable: boolean) */
     entrypoint: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike }, fee_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike, is_fee_payer: boolean }, cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
+    /** install_authenticator(authenticator_address: struct, signing_pubkeys: array) */
+    install_authenticator: ((authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** is_authenticator_enabled(authenticator: struct) */
+    is_authenticator_enabled: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** process_log(log_plaintext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
     process_log: ((log_plaintext: { storage: FieldLike[], len: (bigint | number) }, tx_hash: FieldLike, unique_note_hashes_in_tx: { storage: FieldLike[], len: (bigint | number) }, first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
@@ -140,6 +153,9 @@ export class KernelAccountContract extends ContractBase {
 
     /** sync_notes() */
     sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** uninstall_authenticator(authenticator_address: struct) */
+    uninstall_authenticator: ((authenticator_address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** verify_private_authwit(inner_hash: field) */
     verify_private_authwit: ((inner_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

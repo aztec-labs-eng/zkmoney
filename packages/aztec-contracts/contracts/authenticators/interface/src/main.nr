@@ -14,10 +14,7 @@ contract Authenticator {
     fn install(keys: [Field; INSTALL_KEYS_LEN]) {}
 
     #[private]
-    fn uninstall(outer_hash: Field) {}
-
-    #[private]
-    fn rotate(outer_hash: Field) {}
+    fn uninstall() {}
 
     #[private]
     fn validate(outer_hash: Field) -> bool {}

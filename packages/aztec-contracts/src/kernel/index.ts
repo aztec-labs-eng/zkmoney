@@ -1,11 +1,12 @@
 import { Fr, PXE, AccountManager, AztecAddress } from "@aztec/aztec.js"
 import { type Salt } from "@aztec/aztec.js/account"
-
+import { DeployAccountMethod } from "./utils/deploy_account_method.js"
 import { KernelAccountContractClass } from "./KernelAccountContractClass.js"
 import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
 import { KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
 import { KernelAuthenticatorInterface, WebAuthnAuthenticator } from "./authenticators/index.js"
+import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 
 export * from "./authenticators/index.js"
 export {
@@ -28,10 +29,11 @@ export async function createKernelAccountWallet(
   authWitnessProvider: KernelAuthenticatorInterface,
   salt?: Salt,
 ): Promise<KernelAccountWalletWithKey> {
+  const kernelAccountContractClass = new KernelAccountContractClass(authWitnessProvider)
   const accountManager = await AccountManager.create(
     pxe,
     secretKey,
-    new KernelAccountContractClass(authWitnessProvider),
+    kernelAccountContractClass,
     salt,
   )
 
@@ -48,7 +50,15 @@ export async function createKernelAccountWallet(
   )
   console.log("KernelAccountWalletWithKey instanciated: ", kernelAccount.getAddress().toString())
 
-  const deployTx = await accountManager.deploy().wait()
+  await accountManager.register()
+
+  const deployMethod = await getAccountDeployMethod(pxe, authWitnessProvider, accountManager)
+  const deployTx = await deployMethod
+    .send({
+      contractAddressSalt: salt ? new Fr(salt) : Fr.random(),
+      universalDeploy: true,
+    })
+    .wait()
   console.log("deployTx: ", deployTx.txHash.toString())
 
   return kernelAccount
@@ -101,4 +111,24 @@ export async function computeAztecAddress(pxe: PXE, secretKey: Fr, salt?: Salt) 
   )
 
   return kernelAccount.getAddress()
+}
+
+const getAccountDeployMethod = async (
+  pxe: PXE,
+  authWitnessProvider: KernelAuthenticatorInterface,
+  accountManager: AccountManager,
+) => {
+  const deployer = (await getDeployedTestAccountsWallets(pxe))[0]!
+
+  const kernelAccountDeployMethod = new DeployAccountMethod(
+    authWitnessProvider,
+    accountManager.getInstance().publicKeys,
+    deployer,
+    KernelAccountContractArtifact,
+    (await authWitnessProvider.getDeploymentArgs()) ?? [],
+    "constructor",
+    "entrypoint",
+  )
+
+  return kernelAccountDeployMethod
 }

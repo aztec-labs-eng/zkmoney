@@ -109,12 +109,15 @@ export class WebauthnModuleContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'public_keys'> {
+  public static get storage(): ContractStorageLayout<'public_keys' | 'pubkey_index'> {
       return {
         public_keys: {
       slot: new Fr(1n),
+    },
+pubkey_index: {
+      slot: new Fr(2n),
     }
-      } as ContractStorageLayout<'public_keys'>;
+      } as ContractStorageLayout<'public_keys' | 'pubkey_index'>;
     }
     
 
@@ -142,14 +145,17 @@ export class WebauthnModuleContract extends ContractBase {
     /** process_log(log_plaintext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
     process_log: ((log_plaintext: { storage: FieldLike[], len: (bigint | number) }, tx_hash: FieldLike, unique_note_hashes_in_tx: { storage: FieldLike[], len: (bigint | number) }, first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** rotate(outer_hash: field) */
-    rotate: ((outer_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** public_dispatch(selector: field) */
+    public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** rotate(pub_key_x: array, pub_key_y: array) */
+    rotate: ((pub_key_x: (bigint | number)[], pub_key_y: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** sync_notes() */
     sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** uninstall(outer_hash: field) */
-    uninstall: ((outer_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** uninstall() */
+    uninstall: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** validate(outer_hash: field) */
     validate: ((outer_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

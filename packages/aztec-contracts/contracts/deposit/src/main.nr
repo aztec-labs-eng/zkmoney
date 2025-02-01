@@ -2,36 +2,22 @@ use dep::aztec::macros::aztec;
 
 #[aztec]
 contract Deposit {
-    use dep::aztec::prelude::{AztecAddress};
-    use dep::token::Token;
-
-    use dep::aztec::macros::{
-        functions::{initializer, private, public, internal},
+    use dep::aztec::{
+        encrypted_logs::encrypted_note_emission::encode_and_encrypt_note,
+        prelude::{AztecAddress, PrivateContext, PrivateImmutable, PrivateMutable, SharedMutable},
+        macros::{functions::{private, public, internal}, storage::storage},
+        oracle::debug_log::{debug_log, debug_log_format},
     };
 
-    use dep::aztec::oracle::debug_log::{debug_log, debug_log_format};
+    use dep::token::Token;
+    use dep::value_note::value_note::ValueNote;
 
-    // Constructs the contract.
-    #[private]
-    #[initializer]
-    fn constructor() {
-        Deposit::at(context.this_address())._enable_authenticator(AztecAddress::zero()).enqueue(&mut context);
+    #[storage]
+    struct Storage<Context> {
+        shared_mutable: SharedMutable<Field, 1, Context>,
+        private_immutable: PrivateImmutable<ValueNote, Context>,
+        private_mutable: PrivateMutable<ValueNote, Context>,
     }
-
-    #[public]
-    #[internal]
-    fn _pub_call(to: AztecAddress) {
-        debug_log("pub_call...");
-    }
-
-    #[public]
-    #[internal]
-    fn _enable_authenticator(authenticator: AztecAddress) {
-        debug_log("[KernelAccount] _enable_authenticator...");
-        // storage.authenticator_enabled.at(authenticator).schedule_value_change(true);
-        debug_log("[KernelAccount] _enable_authenticator done");
-    }
-
 
     #[private]
     fn deposit_private(
@@ -42,4 +28,52 @@ contract Deposit {
     ) {
         Token::at(asset).transfer_in_private(from, context.this_address(), amount, nonce).call(&mut context);
     }
+
+    #[private]
+    fn get_shared_mutable() -> Field {
+        storage.shared_mutable.get_current_value()
+    }
+    
+    #[private]
+    fn get_private_immutable() -> Field {
+        storage.private_immutable.get_note().value
+    }
+
+    #[private]
+    fn get_private_mutable() -> Field {
+        let note_emission = storage.private_mutable.get_note();
+        note_emission.emit(
+            encode_and_encrypt_note(&mut context, AztecAddress::zero(), AztecAddress::zero()),
+        );
+        let note = note_emission.note;
+
+        note.value
+    }
+
+    #[private]
+    fn get_everything() -> [Field; 4] {
+       let shared_mutable = storage.shared_mutable.get_current_value();
+
+        let private_immutable = storage.private_immutable.get_note().value;
+
+        let note_emission = storage.private_mutable.get_note();
+        note_emission.emit(
+            encode_and_encrypt_note(&mut context, AztecAddress::zero(), AztecAddress::zero()),
+        );
+        let private_mutable = note_emission.note.value;
+
+        let mut result = [0; 4];
+        result[0] = shared_mutable;
+        result[1] = private_immutable;
+        result[2] = private_mutable;
+        result[3] = dep::std::hash::poseidon2::Poseidon2::hash([result[0], result[1], result[2]], 3); // 78 lol
+
+        result
+    }
+
+    // everything: 59925
+    // shared_mutable: 4919 (59925 - 55006)
+    // private_immutable: 1418 (59925 - 58507)
+    // private_mutable: 48350 (59925 - 11575)
+
 }

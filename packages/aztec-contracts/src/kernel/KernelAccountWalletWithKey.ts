@@ -1,10 +1,7 @@
-import { AccountWallet, Fr, TxReceipt, type PXE, IntentAction, AuthWitness } from "@aztec/aztec.js"
+import { AccountWallet, Fr, TxReceipt, type PXE, TxStatus } from "@aztec/aztec.js"
 import { Salt } from "@aztec/aztec.js/account"
-import { AUTH_ACTION_TYPE } from "./utils/constants.js"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
-import { sendEmptyTx } from "./utils/helper.js"
 import { KernelAccountInterface } from "./KernelAccount.js"
-import { computeAuthWitMessageHash, IntentInnerHash } from "@aztec/aztec.js/utils"
 import { KernelAccountContract } from "../artifacts/KernelAccount.js"
 
 /**
@@ -40,15 +37,38 @@ export class KernelAccountWalletWithKey extends AccountWallet {
     return (this.account as KernelAccountInterface).getAuthWitnessProvider()
   }
 
+  public async installAuthenticator(
+    authenticator: KernelAuthenticatorInterface,
+    switchToAuthenticator: boolean = false,
+  ): Promise<TxReceipt | undefined> {
+    try {
+      const kernelAccountContract = await KernelAccountContract.at(this.getAddress(), this)
+      const tx = await kernelAccountContract.methods
+        .install_authenticator(
+          authenticator.getAddress(),
+          (await authenticator.getDeploymentArgs()) ?? [],
+        )
+        .send()
+        .wait()
+      console.log("Install tx: ", tx.txHash.toString())
+      if (tx.status === TxStatus.SUCCESS) {
+        if (switchToAuthenticator) {
+          this.getAuthWitnessProvider().setAuthenticator(authenticator)
+        }
+        return tx
+      } else {
+        throw new Error("Install failed")
+      }
+    } catch (error) {
+      console.error("Error installing authenticator in kernel account: ", error)
+      return undefined
+    }
+  }
+
   public async rotateAuthKey(newAuthKey: any): Promise<TxReceipt | undefined> {
     try {
       const authenticator = this.getAuthWitnessProvider().getAuthenticator()
-      authenticator.setAuthActionType(AUTH_ACTION_TYPE.ROTATE)
-      authenticator.setPendingAuthKey(newAuthKey)
-
-      const txReceipt = await sendEmptyTx(this)
-      authenticator.setAuthActionType(AUTH_ACTION_TYPE.NULL)
-      return txReceipt
+      await authenticator.rotate(this, newAuthKey)
     } catch (error) {
       console.error("Error rotating key in kernel account: ", error)
       return undefined
@@ -58,19 +78,21 @@ export class KernelAccountWalletWithKey extends AccountWallet {
   public async uninstallAuthenticator(): Promise<TxReceipt | undefined> {
     try {
       const authenticator = this.getAuthWitnessProvider().getAuthenticator()
-      authenticator.setAuthActionType(AUTH_ACTION_TYPE.UNINSTALL)
-
-      const txReceipt = await sendEmptyTx(this)
-      authenticator.setAuthActionType(AUTH_ACTION_TYPE.NULL)
-      return txReceipt
+      const kernelAccountContract = await KernelAccountContract.at(this.getAddress(), this)
+      const tx = await kernelAccountContract.methods
+        .uninstall_authenticator(authenticator.getAddress())
+        .send()
+        .wait()
+      console.log("Uninstall tx: ", tx.txHash.toString())
+      if (tx.status === TxStatus.SUCCESS) {
+        authenticator.uninstall()
+        return tx
+      } else {
+        throw new Error("Uninstall failed")
+      }
     } catch (error) {
       console.error("Error uninstalling authenticator in kernel account: ", error)
       return undefined
     }
   }
-
-  // public async approveHash(messageHash: Fr) {
-  //   const kernelAccountContract = await KernelAccountContract.at(this.getAddress(), this)
-  //   return kernelAccountContract.methods.approve_msg_hash(messageHash).request()
-  // }
 }

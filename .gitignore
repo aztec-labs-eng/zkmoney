@@ -1,10 +1,11 @@
 node_modules
 .DS_Store
 trash
-contracts/**/*/*.json.bak
+packages/aztec-contracts/contracts/**/*/*.json.bak
 output.json
 test/test.test.ts
 note.md
 dist
 .env
 *storybook.log
+

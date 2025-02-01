@@ -54,6 +54,10 @@ export default defineConfig({
           if (id.includes("webauthn_authenticator-WebauthnModule.json")) {
             return "webauthn-module-artifact" // Creates a separate chunk
           }
+
+          if (id.includes("ecdsa_k256_authenticator-EcdsaK256Module.json")) {
+            return "ecdsa-module-artifact" // Creates a separate chunk
+          }
         },
       },
     },
