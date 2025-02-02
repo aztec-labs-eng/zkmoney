@@ -17,6 +17,7 @@ import {
   PopupMessageSecretKey,
   useBroadCastChannel,
 } from "./useBroadCastChannel"
+import { AddressGetter } from "src/utils/AddressGetter"
 
 export const useAccount = () => {
   // states
@@ -231,21 +232,14 @@ export const useAccount = () => {
         ACCOUNT_ADDRESS_SALT, // TODO: use secret key as salt?
       )
     } else {
-      //this is stored in local storage here. In real world this will be hardcoded.
-      const fpcAddress = AztecAddress.fromString(localStorage.getItem("fpcAddress")!)
-      if (!fpcAddress) {
-        console.error("fpcAddress not found")
-        throw new Error("fpcAddress not found")
-      }
-
       try {
         // Create kernel account
         kernelAccount = await createKernelAccountWallet(
           pxe,
           pendingMasterSecretKey,
           webAuthnAuthenticator,
-          fpcAddress,
           ACCOUNT_ADDRESS_SALT,
+          { fpcAddress: new AddressGetter().getFpcAddress()! },
         )
       } catch (error) {
         console.error("Failed to check fee juice balance:", error)

@@ -10,7 +10,6 @@ import {
   AztecAddress,
   deriveKeys,
   createLogger,
-  PrivateFeePaymentMethod,
   FeeJuicePaymentMethod,
   SendMethodOptions,
   PublicFeePaymentMethod,
@@ -32,11 +31,8 @@ import {
   EthAddress,
   GasSettings,
 } from "@aztec/circuits.js"
-import {
-  FeeJuicePortalTestingHarnessFactory,
-  GasBridgingTestHarness,
-} from "./aztec/gas_portal_test_harness"
-import { createKernelAccountWalletTest } from "./kernelDeploy.js"
+import { GasBridgingTestHarness } from "./aztec/gas_portal_test_harness"
+import { createKernelAccountWallet } from "../src/kernel/index.js"
 
 const LITTLEMONEY = 1000
 const MONEYMONEY = 10000000000000000000000
@@ -294,7 +290,9 @@ describe("SponsorBatch", () => {
 
     //expect to throw an error
     await expect(
-      createKernelAccountWalletTest(pxe1, secretKey, ecdsaAuthWitnessProvider, fpcAddress_once),
+      createKernelAccountWallet(pxe1, secretKey, ecdsaAuthWitnessProvider, undefined, {
+        fpcAddress: fpcAddress_once,
+      }),
     ).rejects.toThrow()
 
     // console.log("kernelAccount: ", kernelAccount.getAddress().toString())
@@ -331,14 +329,14 @@ describe("SponsorBatch", () => {
     const secretKey = Fr.random()
 
     //added flags to chose between public and private fees.
-    kernelAccount = await createKernelAccountWalletTest(
+    kernelAccount = await createKernelAccountWallet(
       pxe1,
       secretKey,
       ecdsaAuthWitnessProvider,
-      fpcAddress_once,
       undefined,
-      false,
-      false,
+      {
+        fpcAddress: fpcAddress_once,
+      },
     )
     console.log("created kernel account")
 
@@ -399,14 +397,15 @@ describe("SponsorBatch", () => {
 
     const secretKey = Fr.random()
 
-    kernelAccount = await createKernelAccountWalletTest(
+    kernelAccount = await createKernelAccountWallet(
       pxe1,
       secretKey,
       ecdsaAuthWitnessProvider,
-      fpcAddress_sponsor,
       undefined,
-      false,
-      true,
+      {
+        fpcAddress: fpcAddress_sponsor,
+        privateFees: true,
+      },
     )
     console.log("created kernel account")
 

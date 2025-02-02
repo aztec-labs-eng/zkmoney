@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { usePXEContext } from "src/contexts"
+import { AddressGetter } from "src/utils/AddressGetter"
 import { createFeeJuiceDeployer } from "src/utils/deployFeeJuice"
-import { getDefaultPXEURL } from "src/utils/constants"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { pxe } = usePXEContext()
@@ -9,48 +9,42 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string>()
 
   //Purpose of this is to initialise the app for local development to deploy the fee juice and and associated accounts to the sandbox/ environment.
-
   // Check if we're in local development
-  const isLocalDev = getDefaultPXEURL().includes("localhost")
-
   useEffect(() => {
     const initialize = async () => {
-      try {
-        if (isLocalDev && pxe) {
-          console.log("Starting app initialization...")
-          
-          const storedFeeJuiceAddress = localStorage.getItem("feeJuiceAddress")
-          const storedObsidianAddress = localStorage.getItem("obsidianAddress")
+      if (!pxe) return
+      const addressGetter = new AddressGetter()
 
-          if (!storedFeeJuiceAddress || !storedObsidianAddress) {
-            console.log("Deploying new FeeJuice contract...")
-            const deployer = await createFeeJuiceDeployer(pxe)
-            const { feeJuiceContract, obsidionAccount } = await deployer.deployAndFundFeeJuice()
-            
-            console.log("Deployment complete, setting contract in context:", {
-              contractAddress: feeJuiceContract.address.toString(),
-              obsidionAddress: obsidionAccount.getAddress().toString(),
-            })
-            
-          } else {
-            console.log("Using existing contract addresses")
-          }
-          setIsInitialized(true)
+      try {
+        // fetch address regardless of whether we're in prod or not
+        // if undefined, initialize everything
+        const storedFpcAddress = addressGetter.getFpcAddress()
+
+        if (!storedFpcAddress) {
+          console.log("Deploying new FeeJuice contract...")
+          const deployer = await createFeeJuiceDeployer(pxe)
+          const { fpcAddress, feeJuiceContract, obsidionAccount } =
+            await deployer.deployAndFundFeeJuice()
+
+          console.log("Deployment complete, setting contract in context:", {
+            fpcAddress: fpcAddress.toString(),
+            contractAddress: feeJuiceContract.address.toString(),
+            obsidionAddress: obsidionAccount.getAddress().toString(),
+          })
+        } else {
+          console.log("Using existing contract addresses")
         }
+        setIsInitialized(true)
       } catch (err) {
         console.error("Initialization failed:", err)
         setError(err instanceof Error ? err.message : "Failed to initialize app")
       }
     }
 
-    if (pxe && !isInitialized) {
+    if (!isInitialized) {
       initialize()
     }
-  }, [pxe, isLocalDev])
-
-  if (!isLocalDev) {
-    return children
-  }
+  }, [pxe, isInitialized])
 
   if (error) {
     return <div>Error initializing app: {error}</div>
@@ -58,9 +52,18 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
   if (!isInitialized) {
     return (
-      <div className="flex items-center justify-center h-screen">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-gray-900" />
-        <p className="mt-4">Initializing Obsidian...</p>
+      <div className="flex items-center justify-center min-h-screen bg-white dark:bg-black">
+        <div className="flex flex-col items-center justify-center space-y-12">
+          <div className="flex flex-col items-center justify-center space-y-4">
+            <h2 className="text-2xl font-bold text-black dark:text-white">
+              Initializing Obsidian...
+            </h2>
+            <p className="text-black dark:text-white text-center">
+              Setting up fee payment infra and bridging Fee Juice. This may take a few minutes...
+            </p>
+          </div>
+          <div className="animate-spin rounded-full h-20 w-20 border-b-2 border-black dark:border-purple-500" />
+        </div>
       </div>
     )
   }

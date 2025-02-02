@@ -5,12 +5,12 @@ import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { CounterContract } from "@aztec/noir-contracts.js/Counter"
 import { SANDBOX_URL, TIMEOUT } from "./constants.js"
 import {
+  createKernelAccountWallet,
   EcdsaKAuthenticator,
   KernelAccountWalletWithKey,
   KernelAuthenticatorInterface,
 } from "../src/kernel/index.js"
 import { KernelAccountContract, EcdsaK256ModuleContract } from "../src/artifacts/index.js"
-import { createKernelAccountWalletTest } from "./kernelDeploy.js"
 
 // pnpm test test/kernel.test.ts
 
@@ -50,14 +50,7 @@ beforeAll(async () => {
   console.log("SALT: ", SALT.toString())
 
   // instantiate and deploy KernelAccount contract
-  kernelAccount = await createKernelAccountWalletTest(
-    pxe,
-    secretKey,
-    ecdsaAuthWitnessProvider,
-    undefined,
-    SALT,
-    false,
-  )
+  kernelAccount = await createKernelAccountWallet(pxe, secretKey, ecdsaAuthWitnessProvider, SALT)
 
   console.log("kernelAccount: ", kernelAccount.getAddress().toString())
 

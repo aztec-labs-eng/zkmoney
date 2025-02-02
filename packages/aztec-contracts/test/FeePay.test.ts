@@ -88,7 +88,7 @@ describe("FeePay", () => {
     await t.initialize(pxe1, aztecNode1, "http://localhost:8545", 31337, aliceWallet)
 
     // Initialize the feeJuiceBridgeTestHarness from the FeesTest instance
-    feeJuiceBridgeTestHarness = t.feeJuiceBridgeTestHarness
+    // feeJuiceBridgeTestHarness = t.feeJuiceBridgeTestHarness
 
     // Get FeeJuice contract info
     const {

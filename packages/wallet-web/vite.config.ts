@@ -57,8 +57,20 @@ export default defineConfig({
             return "kernel-account-artifact" // Creates a separate chunk
           }
 
+          if (id.includes("ecdsa_k256_authenticator-EcdsaK256Module.json")) {
+            return "ecdsa-k256-module-artifact" // Creates a separate chunk
+          }
+
           if (id.includes("webauthn_authenticator-WebauthnModule.json")) {
             return "webauthn-module-artifact" // Creates a separate chunk
+          }
+
+          if (id.includes("fpc_contract-FPC_Sponsor_Once.json")) {
+            return "fpc-contract-artifact" // Creates a separate chunk
+          }
+
+          if (id.includes("obsidion_sponsor-ObsidionSponsor.json")) {
+            return "obsidion-sponsor-artifact" // Creates a separate chunk
           }
         },
       },
