@@ -24,6 +24,7 @@ pub unconstrained fn setup() -> (&mut TestEnvironment, AztecAddress, AztecAddres
     let registry_deploy = env.deploy_self("EmailRegistry").with_private_initializer(initializer);
     let registry_address = registry_deploy.to_address();
 
+
     println("checkpoint 2");
 
     (&mut env, admin, user, registry_address)

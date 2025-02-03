@@ -98,6 +98,8 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   }
 
   const nonce = Fr.random().toString()
+  //TODO: make this meaningful x
+  //could make a block number, check that it is lower. 
 
 
   const handleGoogleSuccess = async (credentialResponse: any) => {

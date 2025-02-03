@@ -16,7 +16,7 @@ contract EmailRegistry {
         macros::{functions::{initializer, internal, private, public, view}, storage::storage},
         oracle::debug_log::{debug_log, debug_log_format},
         prelude::{AztecAddress, Map, PublicImmutable, PublicMutable},
-        protocol_types::{abis::function_selector::FunctionSelector},
+        protocol_types::abis::function_selector::FunctionSelector,
     };
 
     global ZERO_ADDRESS: AztecAddress = AztecAddress::from_field(
@@ -46,7 +46,6 @@ contract EmailRegistry {
         let address = context.msg_sender();
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
-
         verify_jwt(
             jwt.header_and_payload,
             jwt.payload_json,
@@ -63,7 +62,8 @@ contract EmailRegistry {
         context.set_public_teardown_function(
             context.this_address(),
             comptime { FunctionSelector::from_signature("add_email(Field)") },
-            [jwt.email],
+            [jwt.email_hash],
+            //could add the iat and assert block number
         )
     }
 

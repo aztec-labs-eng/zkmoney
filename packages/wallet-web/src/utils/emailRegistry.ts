@@ -43,25 +43,36 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
     " ".charCodeAt(0),
   )
   console.log("payload_json", payload_json)
+
   const sigHex = Base64.toHex(signatureBase64Url)
   console.log("sigHex", sigHex)
+
   const signature_limbs = bnToLimbStrArray(sigHex, Hex.size(sigHex) * 8)
   console.log("signature_limbs", signature_limbs)
+
   const jwtDecoded = decodeJwt(jwt)
   console.log("jwtDecoded", jwtDecoded)
+
   const publicKey = await publicKeyRegistry.getPublicKeyByKid(jwtDecoded.header.kid)
   console.log("publicKey", publicKey)
+
   const { accountId: account_id, salt } = await getAccountIdFromJwt(jwtDecoded)
+
   console.log("account_id", account_id)
   console.log("salt", salt)
+
   const jwt_iat = jwtDecoded.payload.iat
   console.log("jwt_iat", jwt_iat)
+
   const jwt_nonce = toNoirNonce(jwtDecoded.payload.nonce)
   console.log("jwt_nonce", jwt_nonce)
+
   const email1 = jwtDecode<GoogleJwtPayload>(jwt)
   console.log("email1", email1)
+
   const email = email1.email
   console.log("email", email)
+
   const emailField: Fieldable[] = Array.from(Buffer.from(email))
   const emailHash = poseidon2Hash(emailField)
   //hash the email

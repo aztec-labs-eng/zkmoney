@@ -24,7 +24,7 @@ pub struct JWTInput {
     public_key_limbs: [Field; 18],
     public_key_redc_limbs: [Field; 18],
     jwt_nonce: [u8; JWT_NONCE_LEN],
-    email: Field,
+    email_hash: Field,
 }
 
 fn verify_jwt(
@@ -44,7 +44,9 @@ fn verify_jwt(
     public_key_redc_limbs: [Field; 18],
     //
     jwt_nonce: pub [u8; JWT_NONCE_LEN],
+    //TODO: same thing for the email as the nonce
 ) {
+    //have our own jwt registry
     {
         let hash = std::hash::pedersen_hash(public_key_limbs.concat(public_key_redc_limbs));
         assert(
