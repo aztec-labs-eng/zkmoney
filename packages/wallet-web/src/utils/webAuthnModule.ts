@@ -1,9 +1,8 @@
 import { PXE } from "@aztec/circuit-types"
-import { AztecAddress } from "@aztec/circuits.js"
 import { WebauthnModuleContract } from "src/backend"
 import { getTestAccounts } from "src/utils/testAccounts"
-import { getWebauthnModuleAddress, isProd } from "src/utils/getContractAddresses"
 import { getPaymentOptions } from "./paymentOptions"
+import { AddressGetter } from "./AddressGetter"
 
 // This method is only used in test with local sandbox env
 // In prod, e.g. devnet/testnet, address is hardcoded or fetched from our server.
@@ -15,58 +14,33 @@ export const getWebAuthnModule = async (
 ): Promise<WebauthnModuleContract | undefined> => {
   console.debug("getWebAuthnModule...")
 
-  const storedWebAuthnModule = localStorage.getItem(key)
-  console.debug("storedWebAuthnModule: ", storedWebAuthnModule)
+  const addressGetter = new AddressGetter()
+  const webauthnModuleAddress = addressGetter.getWebAuthnModuleAddress()
 
   const deployer = (await getTestAccounts(pxe))[0]
 
-  if (storedWebAuthnModule) {
+  if (webauthnModuleAddress) {
     try {
-      const webauthnModule = await WebauthnModuleContract.at(
-        AztecAddress.fromString(storedWebAuthnModule),
-        deployer,
-      )
-      console.debug("webauthnModule initalized: ", webauthnModule)
-      return webauthnModule
+      return await WebauthnModuleContract.at(webauthnModuleAddress, deployer)
     } catch (error) {
-      // assuming pxe is gone while local storgae is still here
-
-      //need to deploy this too
-      const options = await getPaymentOptions(deployer)
-
-      localStorage.removeItem(key)
-      const webauthnModule = (await WebauthnModuleContract.deploy(deployer).send(options).wait())
-        .contract
-      localStorage.setItem(key, webauthnModule.address.toString())
-      return webauthnModule
+      console.error("Error fetching webauthn module: ", error)
+      if (!addressGetter.getIsProd()) {
+        localStorage.removeItem(key)
+      }
     }
   } else {
-    console.log("sync: ", sync)
     if (sync) return undefined
+    const options = await getPaymentOptions(pxe)
+    try {
+      const webauthnModule = (await WebauthnModuleContract.deploy(deployer).send(options).wait())
+        .contract
 
-    if (isProd()) {
-      // Fetch the address from the server
-      const address = await getWebauthnModuleAddress()
-      console.log("address: ", address)
-
-      if (address) {
-        const webauthnModule = await WebauthnModuleContract.at(
-          AztecAddress.fromString(address),
-          deployer,
-        )
+      if (!addressGetter.getIsProd()) {
         localStorage.setItem(key, webauthnModule.address.toString())
-        return webauthnModule
-      } else {
-        console.error("Error: Address not found in server response.")
       }
-    } else {
-      console.debug("deploying new webauthn module...")
-      const options = await getPaymentOptions(pxe)
-      const webAuthnModule = WebauthnModuleContract.deploy(deployer).send(options)
-      const webauthnModule = (await webAuthnModule.wait()).contract
-      console.debug("webauthnModule deployed: ", webauthnModule.address.toString())
-      localStorage.setItem(key, webauthnModule.address.toString())
       return webauthnModule
+    } catch (error) {
+      console.error("Error deploying webauthn module: ", error)
     }
   }
 }

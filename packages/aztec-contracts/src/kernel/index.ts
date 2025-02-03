@@ -8,7 +8,6 @@ import {
   PublicFeePaymentMethod,
 } from "@aztec/aztec.js"
 import { type Salt } from "@aztec/aztec.js/account"
-import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { KernelAccountContractClass } from "./KernelAccountContractClass.js"
 import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
@@ -24,6 +23,11 @@ export {
   KernelAccount,
 }
 
+type FeeOps = {
+  fpcAddress: AztecAddress
+  privateFees?: boolean
+}
+
 /**
  * Creates an Account that relies on an ECDSA signing key for authentication.
  * @param pxe - An PXE server instance.
@@ -36,15 +40,15 @@ export async function createKernelAccountWallet(
   pxe: PXE,
   secretKey: Fr,
   authWitnessProvider: KernelAuthenticatorInterface,
-  fpcAddress: AztecAddress,
   salt?: Salt,
+  feeOps?: FeeOps,
 ): Promise<KernelAccountWalletWithKey> {
   console.log("Creating kernel account with params:", {
     secretKey: secretKey.toString(),
     authWitnessProvider: {
       type: authWitnessProvider.constructor.name,
     },
-    fpcAddress: fpcAddress.toString(),
+    fpcAddress: feeOps?.fpcAddress?.toString(),
     salt: salt?.toString(),
   })
 
@@ -68,25 +72,31 @@ export async function createKernelAccountWallet(
   )
   console.log("KernelAccountWalletWithKey instanciated: ", kernelAccount.getAddress().toString())
 
-  const fees = await pxe.getCurrentBaseFees()
+  let options: SendMethodOptions | undefined = undefined
 
-  const gasSettings = GasSettings.default({
-    maxFeesPerGas: fees,
-  })
+  if (feeOps) {
+    const fees = await pxe.getCurrentBaseFees()
+    const gasSettings = GasSettings.default({
+      maxFeesPerGas: fees,
+    })
 
-  const paymentMethod = new PrivateFeePaymentMethod(fpcAddress, kernelAccount)
+    const fpcAddress = feeOps.fpcAddress
+    const paymentMethod = feeOps.privateFees
+      ? new PrivateFeePaymentMethod(fpcAddress, kernelAccount)
+      : new PublicFeePaymentMethod(fpcAddress, kernelAccount)
 
-  const options: SendMethodOptions = {
-    skipPublicSimulation: true,
-    fee: { gasSettings, paymentMethod },
+    options = {
+      skipPublicSimulation: true,
+      fee: { gasSettings, paymentMethod },
+    }
+
+    console.log("Deploying with options:", {
+      gasSettings: {
+        maxFeesPerGas: gasSettings.maxFeesPerGas.toString(),
+      },
+      fpcAddress: fpcAddress.toString(),
+    })
   }
-
-  console.log("Deploying with options:", {
-    gasSettings: {
-      maxFeesPerGas: gasSettings.maxFeesPerGas.toString(),
-    },
-    fpcAddress: fpcAddress.toString(),
-  })
 
   try {
     const deployTx = await accountManager.deploy(options).wait()
@@ -100,7 +110,6 @@ export async function createKernelAccountWallet(
     }
     throw error
   }
-  return kernelAccount
 }
 
 /**

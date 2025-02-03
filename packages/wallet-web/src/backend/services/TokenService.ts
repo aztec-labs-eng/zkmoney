@@ -13,6 +13,7 @@ import { formatUnits, parseUnits } from "viem"
 import { Balances } from "src/utils/types.js"
 import { GasSettings } from "@aztec/circuits.js"
 import { getPaymentOptions } from "src/utils/paymentOptions.js"
+import { AddressGetter } from "src/utils/AddressGetter.js"
 
 export type Token = {
   address: string
@@ -277,7 +278,10 @@ export class TokenService {
 
       const mintAmount = this.parseAmount(amount, tokenAddress)
 
-      const fpcAddress = AztecAddress.fromString(localStorage.getItem("fpcAddress")!)
+      const fpcAddress = new AddressGetter().getFpcAddress()
+      if (!fpcAddress) {
+        throw new Error("FPC address not found")
+      }
       const paymentMethod = new FeeJuicePaymentMethod(fpcAddress)
 
       const gasSettings = GasSettings.default({
@@ -371,12 +375,15 @@ export class TokenService {
 
     const TokenContract = await this.importTokenContract()
     const tokenContract = await TokenContract.at(tokenAddress, wallet)
+    const options = await getPaymentOptions(wallet)
 
     // Convert the amount to a number, multiply by 1e9, then convert to BigInt
     const shieldAmount = this.parseAmount(amount, tokenAddress.toString())
 
     try {
-      const shieldTx = tokenContract.methods.transfer_to_private(recipient, shieldAmount).send({})
+      const shieldTx = tokenContract.methods
+        .transfer_to_private(recipient, shieldAmount)
+        .send(options)
 
       // TODO: save pending tx with tx service
       return await shieldTx.wait()
@@ -401,11 +408,12 @@ export class TokenService {
       const TokenContract = await this.importTokenContract()
       const tokenContract = await TokenContract.at(tokenAddress, wallet)
       const unshieldAmount = this.parseAmount(amount, tokenAddress.toString())
+      const options = await getPaymentOptions(wallet)
 
       // Perform the unshield transaction
       const unshieldTx = tokenContract.methods
         .transfer_to_public(wallet.getAddress(), recipient, unshieldAmount, 0)
-        .send({})
+        .send(options)
 
       // TODO: save pending tx with tx service
       return await unshieldTx.wait()
