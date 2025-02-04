@@ -22,17 +22,22 @@ export function ConnectWallet({ accountStorage, onConfirm, onReject }: ConnectWa
   >(null)
 
   useEffect(() => {
-    if (!accountStorage) return
-    const accountAddrs = accountStorage.getAccounts().map((acc, index) => ({
-      id: index,
-      address: CompleteAddress.fromString(acc.address.toString()).address.toString(),
-      name: acc.name,
-    }))
-    setAccounts(accountAddrs)
-    const index = accountStorage.getCurrentIndex()
-    if (index !== undefined) {
-      setSelectedIndex(index)
+    const getAccounts = async () => {
+      if (!accountStorage) return
+      const accountAddrs = await Promise.all(
+        accountStorage.getAccounts().map(async (acc, index) => ({
+          id: index,
+          address: (await CompleteAddress.fromString(acc.address.toString())).address.toString(),
+          name: acc.name,
+        })),
+      )
+      setAccounts(accountAddrs)
+      const index = accountStorage.getCurrentIndex()
+      if (index !== undefined) {
+        setSelectedIndex(index)
+      }
     }
+    getAccounts()
   }, [accountStorage])
 
   return (

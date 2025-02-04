@@ -137,7 +137,7 @@ export class AccountTokenService {
       currentAccount.address.toString(),
     )
 
-    const compAddress = CompleteAddress.fromString(currentAccount.address)
+    const compAddress = await CompleteAddress.fromString(currentAccount.address)
     console.log("[accountTokenService.getBalances] address: ", compAddress.address.toString())
 
     const balances = await this.tokenService.getBalances(compAddress.address, currentAccount.tokens)
@@ -241,7 +241,7 @@ export class AccountTokenService {
 
   async getFaucet(account: AccountState, address: string, amount: string, skipMint: boolean) {
     const testAcc = (await getTestAccounts(this.pxe))[0]
-    const currentAcc = CompleteAddress.fromString(account.address).address
+    const currentAcc = (await CompleteAddress.fromString(account.address)).address
 
     if (!skipMint) {
       await this.tokenService.mintToken(testAcc, address, amount, true)
@@ -270,7 +270,7 @@ export class AccountTokenService {
     try {
       const { TokenContract } = await import("@aztec/noir-contracts.js/Token")
       const tokenContract = await TokenContract.at(AztecAddress.fromString(address), testAcc)
-      return this.pxe.isContractPubliclyDeployed(tokenContract.address)
+      return (await this.pxe.getContractMetadata(tokenContract.address)).isContractPubliclyDeployed
     } catch (e) {
       return false
     }
@@ -284,18 +284,18 @@ const faucetAssets = [
     decimals: 18,
     amount: "3",
   },
-  {
-    name: "Dai Stablecoin",
-    symbol: "DAI",
-    decimals: 18,
-    amount: "1000",
-  },
-  {
-    name: "USD Coin",
-    symbol: "USDC",
-    decimals: 6,
-    amount: "1000",
-  },
+  // {
+  //   name: "Dai Stablecoin",
+  //   symbol: "DAI",
+  //   decimals: 18,
+  //   amount: "1000",
+  // },
+  // {
+  //   name: "USD Coin",
+  //   symbol: "USDC",
+  //   decimals: 6,
+  //   amount: "1000",
+  // },
 ]
 
 export const ASSET_CONSTANTS = {

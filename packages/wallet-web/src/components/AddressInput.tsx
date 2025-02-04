@@ -20,14 +20,19 @@ export const AddressInput: React.FC<{
   const [accounts, setAccounts] = useState<{ address: string; name: string }[]>([])
 
   useEffect(() => {
-    if (!accountStorage) return
+    const loadAccounts = async () => {
+      if (!accountStorage) return
 
-    const loadedAccounts = accountStorage.getAccounts()
-    const accounts = loadedAccounts.map((acc) => ({
-      address: CompleteAddress.fromString(acc.address.toString()).address.toString(),
-      name: acc.name,
-    }))
-    setAccounts(accounts)
+      const loadedAccounts = accountStorage.getAccounts()
+      const accounts = await Promise.all(
+        loadedAccounts.map(async (acc) => ({
+          address: (await CompleteAddress.fromString(acc.address.toString())).address.toString(),
+          name: acc.name,
+        })),
+      )
+      setAccounts(accounts)
+    }
+    loadAccounts()
   }, [accountStorage])
 
   useEffect(() => {

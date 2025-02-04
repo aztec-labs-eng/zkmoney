@@ -51,26 +51,32 @@ export function Account() {
   }, [accountStorage, accountExists, account])
 
   useEffect(() => {
-    if (!accountStorage) return
+    const loadAccount = async () => {
+      if (!accountStorage) return
 
-    const currentAccount = accountStorage.getCurrentAccount()
-    if (!currentAccount) return
+      const currentAccount = accountStorage.getCurrentAccount()
+      if (!currentAccount) return
 
-    const address = CompleteAddress.fromString(currentAccount.address).address.toString()
+      const address = (await CompleteAddress.fromString(currentAccount.address)).address.toString()
 
-    console.log("address in Account.tsx", address)
-    setAccount({
-      name: showWebAuthnModal ? " " : currentAccount.name,
-      address,
-    })
+      console.log("address in Account.tsx", address)
+      setAccount({
+        name: showWebAuthnModal ? " " : currentAccount.name,
+        address,
+      })
+    }
+
+    loadAccount()
 
     // kernelAccount just to reflect account changes
   }, [accountStorage, kernelAccount, showWebAuthnModal])
 
   useEffect(() => {
-    ;(async () => {
+    const _loadAssets = async () => {
       await loadAssets()
-    })()
+    }
+
+    _loadAssets()
   }, [accountTokenService])
 
   useEffect(() => {

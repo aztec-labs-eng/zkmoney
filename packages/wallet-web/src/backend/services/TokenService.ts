@@ -101,7 +101,7 @@ export class TokenService {
       throw new Error("Token name is required")
     }
     const address = AztecAddress.fromString(token.address)
-    const isRegistered = await this.pxe.isContractPubliclyDeployed(address)
+    const isRegistered = (await this.pxe.getContractMetadata(address)).isContractPubliclyDeployed
     const TokenContract = await this.importTokenContract()
     if (isRegistered) {
       const contract = await TokenContract.at(address, wallet)
@@ -137,7 +137,7 @@ export class TokenService {
 
       let contract: TokenContract
 
-      if (await this.pxe.isContractPubliclyDeployed(address)) {
+      if ((await this.pxe.getContractMetadata(address)).isContractPubliclyDeployed) {
         console.log(`Token contract at ${address.toString()} already deployed`)
         await this.registerContract(wallet, address)
         contract = await TokenContract.at(address, wallet)
@@ -320,9 +320,7 @@ export class TokenService {
           sendAmount,
         )
 
-        sendTx = contract.methods
-          .transfer_in_private(wallet.getAddress(), recipient, sendAmount, 0)
-          .send()
+        sendTx = contract.methods.transfer(recipient, sendAmount).send()
       }
 
       return await sendTx.wait()

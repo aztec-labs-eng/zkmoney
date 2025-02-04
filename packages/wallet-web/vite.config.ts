@@ -1,36 +1,44 @@
 import path from "path"
 import { defineConfig } from "vite"
-import { nodePolyfills } from "vite-plugin-node-polyfills"
-import resolve from "vite-plugin-resolve"
-import wasm from "vite-plugin-wasm"
+import { nodePolyfills, PolyfillOptions } from "vite-plugin-node-polyfills"
 import { visualizer } from "rollup-plugin-visualizer"
+import { viteStaticCopy } from "vite-plugin-static-copy"
 
-const aztecVersion = "0.72.1"
+const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
+  return {
+    ...nodePolyfills(options),
+    /* @ts-ignore */
+    resolveId(source: string) {
+      const m = /^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.exec(source)
+      if (m) {
+        return `node_modules/vite-plugin-node-polyfills/shims/${m[1]}/dist/index.cjs`
+      }
+    },
+  }
+}
 
 export default defineConfig({
+  logLevel: "error",
   plugins: [
-    wasm(),
-    process.env.NODE_ENV === "production"
-      ? /** @type {any} */ resolve({
-          "@aztec/bb.js": `export * from "https://unpkg.com/@aztec/bb.js@${aztecVersion}/dest/browser/index.js"`,
-        })
-      : undefined,
-    nodePolyfills({
-      protocolImports: true,
-    }),
+    nodePolyfillsFix({ include: ["buffer", "process", "path", "events"] }),
     visualizer({
       filename: "dist/stats.html",
       open: true,
       gzipSize: true,
       brotliSize: true,
     }),
-  ].filter(Boolean),
+    viteStaticCopy({
+      targets: [
+        {
+          src: "node_modules/@aztec/aztec.js/dest/*.wasm.gz",
+          dest: "./", // or wherever you want
+        },
+      ],
+    }),
+  ],
   resolve: {
     alias: {
-      "fs/promises": "node:fs/promises",
-      "fs": "node:fs",
-      "path": "node:path",
-      "src": path.resolve(__dirname, "src"),
+      src: path.resolve(__dirname, "src"),
     },
   },
   base: "/",
@@ -38,10 +46,12 @@ export default defineConfig({
     exclude: ["@noir-lang/acvm_js", "@noir-lang/noirc_abi", "@aztec/bb-prover"],
   },
   server: {
-    watch: {
-      ignored: ["**/node_modules/**", "**/.git/**"],
+    headers: {
+      "Cross-Origin-Opener-Policy": "same-origin",
+      "Cross-Origin-Embedder-Policy": "require-corp",
     },
   },
+
   build: {
     rollupOptions: {
       output: {

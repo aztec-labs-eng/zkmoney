@@ -109,37 +109,59 @@ export class DepositContract extends ContractBase {
   }
   
 
-  
+  public static get storage(): ContractStorageLayout<'shared_mutable' | 'private_immutable' | 'private_mutable'> {
+      return {
+        shared_mutable: {
+      slot: new Fr(1n),
+    },
+private_immutable: {
+      slot: new Fr(2n),
+    },
+private_mutable: {
+      slot: new Fr(3n),
+    }
+      } as ContractStorageLayout<'shared_mutable' | 'private_immutable' | 'private_mutable'>;
+    }
+    
 
-  public static get notes(): ContractNotes<'UintNote'> {
+  public static get notes(): ContractNotes<'UintNote' | 'ValueNote'> {
     return {
       UintNote: {
           id: new NoteSelector(0),
+        },
+ValueNote: {
+          id: new NoteSelector(1),
         }
-    } as ContractNotes<'UintNote'>;
+    } as ContractNotes<'UintNote' | 'ValueNote'>;
   }
   
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** compute_note_hash_and_optionally_a_nullifier(contract_address: struct, nonce: field, storage_slot: field, note_type_id: field, compute_nullifier: boolean, serialized_note: array) */
-    compute_note_hash_and_optionally_a_nullifier: ((contract_address: AztecAddressLike, nonce: FieldLike, storage_slot: FieldLike, note_type_id: FieldLike, compute_nullifier: boolean, serialized_note: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
-
-    /** constructor() */
-    constructor: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** compute_note_hash_and_optionally_a_nullifier(contract_address: struct, nonce: field, storage_slot: field, note_type_id: field, compute_nullifier: boolean, packed_note_content: array) */
+    compute_note_hash_and_optionally_a_nullifier: ((contract_address: AztecAddressLike, nonce: FieldLike, storage_slot: FieldLike, note_type_id: FieldLike, compute_nullifier: boolean, packed_note_content: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** deposit_private(from: struct, amount: struct, nonce: field, asset: struct) */
     deposit_private: ((from: AztecAddressLike, amount: U128Like, nonce: FieldLike, asset: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** get_everything() */
+    get_everything: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** get_private_immutable() */
+    get_private_immutable: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** get_private_mutable() */
+    get_private_mutable: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** get_shared_mutable() */
+    get_shared_mutable: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** process_log(log_plaintext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
     process_log: ((log_plaintext: { storage: FieldLike[], len: (bigint | number) }, tx_hash: FieldLike, unique_note_hashes_in_tx: { storage: FieldLike[], len: (bigint | number) }, first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** sync_notes() */
     sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
-
-    /** withdraw_private(from: struct, amount: struct, nonce: field, asset: struct) */
-    withdraw_private: ((from: AztecAddressLike, amount: U128Like, nonce: FieldLike, asset: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
   };
 
   

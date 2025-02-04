@@ -22,11 +22,12 @@ export const PXEProvider = ({ children }: { children: ReactNode }) => {
 
   useEffect(() => {
     if (!pxe) return
-    ;(async () => {
+    const getPXEInfo = async () => {
       const pxeInfo = await pxe.getPXEInfo()
       console.log("pxe.getPXEInfo(): ", pxeInfo)
       console.log("pxeURL: ", pxeURL)
-    })()
+    }
+    getPXEInfo()
   }, [pxe])
 
   useEffect(() => {

@@ -7,7 +7,7 @@ import {
   type FunctionArtifact,
   FunctionSelector,
   encodeArguments,
-  getFunctionArtifact,
+  getFunctionArtifactByName,
 } from "@aztec/foundation/abi"
 import {
   computeCombinedPayloadHash,
@@ -43,7 +43,7 @@ export class DeployAccountMethod extends DeployMethod {
     this.#authWitnessProvider = authWitnessProvider
     this.#feePaymentArtifact =
       typeof feePaymentNameOrArtifact === "string"
-        ? getFunctionArtifact(artifact, feePaymentNameOrArtifact)
+        ? getFunctionArtifactByName(artifact, feePaymentNameOrArtifact)
         : feePaymentNameOrArtifact
   }
 
@@ -54,7 +54,7 @@ export class DeployAccountMethod extends DeployMethod {
 
     if (options.fee && this.#feePaymentArtifact) {
       const { address } = await this.getInstance()
-      const emptyAppPayload = EntrypointPayload.fromAppExecution([])
+      const emptyAppPayload = await EntrypointPayload.fromAppExecution([])
       const fee = await this.getDefaultFeeOptions(options.fee)
       const feePayload = await EntrypointPayload.fromFeeOptions(address, fee)
 
@@ -62,7 +62,7 @@ export class DeployAccountMethod extends DeployMethod {
         name: this.#feePaymentArtifact.name,
         to: address,
         args: encodeArguments(this.#feePaymentArtifact, [emptyAppPayload, feePayload, false]),
-        selector: FunctionSelector.fromNameAndParameters(
+        selector: await FunctionSelector.fromNameAndParameters(
           this.#feePaymentArtifact.name,
           this.#feePaymentArtifact.parameters,
         ),
@@ -76,7 +76,7 @@ export class DeployAccountMethod extends DeployMethod {
 
       exec.authWitnesses.push(
         await this.#authWitnessProvider.createAuthWit(
-          computeCombinedPayloadHash(emptyAppPayload, feePayload),
+          await computeCombinedPayloadHash(emptyAppPayload, feePayload),
         ),
       )
 
