@@ -65,7 +65,10 @@ contract EmailRegistry {
 
         let bytes_to_field: [Field; 64] = bytes_to_fields(jwt.email_bytes);
         debug_log_format("bytes_to_field: {}", bytes_to_field);
-        let email_hash = poseidon2::Poseidon2::hash(bytes_to_field, 1);
+        debug_log("bytes_to_field:");
+        // let email_hash = poseidon2::Poseidon2::hash(bytes_to_field, 1);
+        let email_hash = std::hash::pedersen_hash(bytes_to_field);
+
         debug_log_format("email_hash: {}", [email_hash; 1]);
 
         context.set_public_teardown_function(
