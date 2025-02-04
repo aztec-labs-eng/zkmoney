@@ -284,18 +284,18 @@ const faucetAssets = [
     decimals: 18,
     amount: "3",
   },
-  // {
-  //   name: "Dai Stablecoin",
-  //   symbol: "DAI",
-  //   decimals: 18,
-  //   amount: "1000",
-  // },
-  // {
-  //   name: "USD Coin",
-  //   symbol: "USDC",
-  //   decimals: 6,
-  //   amount: "1000",
-  // },
+  {
+    name: "Dai Stablecoin",
+    symbol: "DAI",
+    decimals: 18,
+    amount: "1000",
+  },
+  {
+    name: "USD Coin",
+    symbol: "USDC",
+    decimals: 6,
+    amount: "1000",
+  },
 ]
 
 export const ASSET_CONSTANTS = {
