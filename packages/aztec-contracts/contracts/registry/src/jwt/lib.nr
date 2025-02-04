@@ -175,3 +175,22 @@ pub fn bytes_to_fields<let N: u32>(bytes: [u8; N]) -> [Field; N] {
     }
     fields
 }
+
+unconstrained fn parse_block_number(nonce_bytes: [u8; 64]) -> u64 {
+    let mut num: u64 = 0;
+    let mut parsing = false;
+
+    for i in 0..64 {
+        let byte = nonce_bytes[i];
+
+        // ASCII '0'-'9' = 48-57 in decimal
+        if (byte >= 48) & (byte <= 57) {
+            num = num * 10 + (byte - 48) as u64;
+            parsing = true;
+        } else if parsing {
+            break;
+        }
+    }
+
+    num
+}

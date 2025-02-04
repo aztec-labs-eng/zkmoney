@@ -70,6 +70,7 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
   console.log("jwt_iat", jwt_iat)
 
   const jwt_nonce = blockNumberToNoirNonce(jwtDecoded.payload.nonce)
+  console.log("jwtDecoded.payload.nonce", jwtDecoded.payload.nonce)
   console.log("jwt_nonce", jwt_nonce)
 
   const email = jwtDecoded.payload.email
@@ -220,6 +221,12 @@ export const getEmailRegistry = async (
   }
 }
 
+export function paddedByte32(bytes: Uint8Array): Uint8Array {
+  const fixedArray = new Uint8Array(32) // Initializes 64-byte array filled with zeros
+  fixedArray.set(bytes.slice(0, 32)) // Truncate if necessary
+  return fixedArray
+}
+
 /**
  * Converts an email string into a fixed 64-byte Uint8Array.
  * Pads with zeros if shorter, truncates if longer.
@@ -237,100 +244,3 @@ export function emailToFixedByteArray(email: string): Uint8Array {
 export function bytesToFields(bytes: Uint8Array): bigint[] {
   return Array.from(bytes, (byte) => BigInt(byte))
 }
-
-//0x08e455b6e98092bc22731dcdb66ecca6ad4201b0365ecc60559ebb062977c801
-
-// //13
-// 1
-// :
-// 239
-// 2
-// :
-// 22
-// 3
-// :
-// 88
-// 4
-// :
-// 167
-// 5
-// :
-// 191
-// 6
-// :
-// 231
-// 7
-// :
-// 205
-// 8
-// :
-// 23
-// 9
-// :
-// 125
-// 10
-// :
-// 95
-// 11
-// :
-// 220
-// 12
-// :
-// 96
-// 13
-// :
-// 31
-// 14
-// :
-// 225
-// 15
-// :
-// 247
-// 16
-// :
-// 5
-// 17
-// :
-// 96
-// 18
-// :
-// 53
-// 19
-// :
-// 123
-// 20
-// :
-// 24
-// 21
-// :
-// 18
-// 22
-// :
-// 150
-// 23
-// :
-// 242
-// 24
-// :
-// 197
-// 25
-// :
-// 181
-// 26
-// :
-// 133
-// 27
-// :
-// 145
-// 28
-// :
-// 185
-// 29
-// :
-// 72
-// 30
-// :
-// 86
-// 31
-// :
-// 164

@@ -46,7 +46,6 @@ export function CreateEntry(
       const emailHash = await pedersenHash(emailFields)
       console.log("emailHash: ", emailHash)
 
-      // const yes = Fr.fromString("0x08e455b6e98092bc22731dcdb66ecca6ad4201b0365ecc60559ebb062977c801")
       // Query the registry
       const associatedAddress : AztecAddress = await emailRegistry.methods
         .get_associated_address(emailHash)

@@ -69,7 +69,10 @@ export async function pedersenHash(input: (bigint | Fr)[], index = 0) {
 }
 
 export function blockNumberToNoirNonce(blockNumber: string | number | bigint): number[] {
-  const blockStr = typeof blockNumber === "string" ? blockNumber : blockNumber.toString()
+  console.log("blockNumberToNoirNonce", blockNumber)
+  const blockStr =
+    typeof blockNumber === "string" ? blockNumber.replace("0x", "") : blockNumber.toString()
+  console.log("length", blockStr.length)
   const nonceBytes = Array.from(Bytes.fromString(blockStr))
   return utils.arrayPadEnd(nonceBytes, JWT_NONCE_LEN, 0)
 }

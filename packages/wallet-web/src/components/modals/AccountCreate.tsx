@@ -10,6 +10,7 @@ import { getEmailRegistry, prepareJwtFromGoogle, registerEmail } from "src/utils
 import { EmailRegistryContract } from "@obsidion/kernel"
 import { PublicKeyRegistry } from "src/utils/zklogin/PublicKeyRegistry.js"
 import { Fr } from "@aztec/bb.js"
+// import { pedersenHash } from "@aztec/foundation/crypto"
 
 
 // TODO: add option "use existing passkey" in account create flow...?
@@ -121,9 +122,10 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       console.warn("PXE not initialized")
       return undefined
     }
-    const nonce = await pxe.getBlockNumber()
-    console.log("Block number received:", nonce)
-    return nonce?.toString()
+    const blockNumber = await pxe.getBlockNumber()
+    
+    // Convert to numeric string and pad with zeros if needed
+    return blockNumber.toString()
   }
 
 
@@ -228,7 +230,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
 
     if (showEmailFlow) {
       getNonce().then(nonce => {
-        setNonce(nonce?.toString())
+        setNonce(nonce)
       })
       return (
         <div className="flex flex-col items-center space-y-4 text-center">
