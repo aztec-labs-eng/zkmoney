@@ -139,7 +139,7 @@ emails: {
     get_associated_address: ((email_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** new_add_email(jwt: struct) */
-    new_add_email: ((jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: FieldLike[], account_id: FieldLike, salt: FieldLike, jwt_iat: (bigint | number), public_key_hash: FieldLike, public_key_limbs: FieldLike[], public_key_redc_limbs: FieldLike[], jwt_nonce: (bigint | number)[], email: FieldLike }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    new_add_email: ((jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: FieldLike[], jwt_iat: (bigint | number), public_key_hash: FieldLike, public_key_limbs: FieldLike[], public_key_redc_limbs: FieldLike[], jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** process_log(log_plaintext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
     process_log: ((log_plaintext: { storage: FieldLike[], len: (bigint | number) }, tx_hash: FieldLike, unique_note_hashes_in_tx: { storage: FieldLike[], len: (bigint | number) }, first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

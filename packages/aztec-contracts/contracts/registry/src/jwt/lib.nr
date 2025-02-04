@@ -15,6 +15,7 @@ global JWT_AUD_MAX_LEN: u32 = 256;
 // Note: keep in sync with JS
 global JWT_NONCE_LEN: u32 = 64; // 32 bytes
 // Add this with the other constants
+global EMAIL_LEN: u32 = 64;
 
 pub fn assert_verify_jwt<let HeaderAndPayloadMaxLen: u32, let PayloadJsonMaxLen: u32, let PayloadJsonBase64MaxLen: u32>(
     header_and_payload: BoundedVec<u8, HeaderAndPayloadMaxLen>,
@@ -39,23 +40,32 @@ pub fn assert_verify_jwt<let HeaderAndPayloadMaxLen: u32, let PayloadJsonMaxLen:
 
 pub fn assert_verify_jwt_payload<let N: u32>(
     payload_json_padded: [u8; N],
-    account_id: Field,
-    salt: Field,
+    // account_id: Field,
+    // salt: Field,
     expected_jwt_iat: u64,
     expected_jwt_nonce: [u8; JWT_NONCE_LEN],
+    expected_email_bytes: [u8; EMAIL_LEN],
 ) {
     // TODO(security): haystack size should be based on N
     assert(N <= 1024, "payload_json length must be less than 1024");
     let haystack: string_search::StringBody1024 =
         string_search::StringBody::new(payload_json_padded, payload_json_padded.len());
 
+    // {
+    //     // verify "account_id"
+    //     let jwt_sub: [u8; JWT_SUB_MAX_LEN] = extract_jwt_payload_field_str(haystack, "sub");
+    //     let jwt_aud: [u8; JWT_AUD_MAX_LEN] = extract_jwt_payload_field_str(haystack, "aud");
+    //     let data = nodash::pack_bytes(jwt_sub).concat(nodash::pack_bytes(jwt_aud)).concat([salt]);
+    //     let hash = std::hash::pedersen_hash(data);
+    //     assert(hash == account_id, f"account_id mismatch: expected {account_id}, got {hash}");
+    // }
     {
-        // verify "account_id"
-        let jwt_sub: [u8; JWT_SUB_MAX_LEN] = extract_jwt_payload_field_str(haystack, "sub");
-        let jwt_aud: [u8; JWT_AUD_MAX_LEN] = extract_jwt_payload_field_str(haystack, "aud");
-        let data = nodash::pack_bytes(jwt_sub).concat(nodash::pack_bytes(jwt_aud)).concat([salt]);
-        let hash = std::hash::pedersen_hash(data);
-        assert(hash == account_id, f"account_id mismatch: expected {account_id}, got {hash}");
+        //verify email
+        let email_bytes: [u8; EMAIL_LEN] = extract_jwt_payload_field_str(haystack, "email");
+        assert(
+            email_bytes == expected_email_bytes,
+            f"email mismatch: expected {expected_email_bytes}, got {email_bytes}",
+        );
     }
 
     {
@@ -158,3 +168,10 @@ unconstrained fn find_dot<let N: u32>(input: [u8; N]) -> u32 {
     result
 }
 
+pub fn bytes_to_fields<let N: u32>(bytes: [u8; N]) -> [Field; N] {
+    let mut fields = [0 as Field; N];
+    for i in 0..N {
+        fields[i] = bytes[i] as Field;
+    }
+    fields
+}

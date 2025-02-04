@@ -9,7 +9,14 @@ import { jwtDecode } from "jwt-decode"
 import { Base64, Bytes, Hex } from "ox"
 import { bnToLimbStrArray } from "@mach-34/noir-bignum-paramgen"
 import { utils } from "@shield-labs/utils"
-import { pedersenHash, noirPackBytes, toBoundedVec, splitJwt, decodeJwt } from "./zklogin/utils.js"
+import {
+  pedersenHash,
+  noirPackBytes,
+  toBoundedVec,
+  splitJwt,
+  decodeJwt,
+  blockNumberToNoirNonce,
+} from "./zklogin/utils.js"
 import { PublicKeyRegistry } from "./zklogin/PublicKeyRegistry.js"
 import { poseidon2Hash } from "@aztec/foundation/crypto"
 
@@ -18,6 +25,7 @@ const JWT_PAYLOAD_JSON_MAX_LEN = 768
 const JWT_PAYLOAD_MAX_LEN = Math.ceil(JWT_PAYLOAD_JSON_MAX_LEN / 3) * 4
 const JWT_SUB_MAX_LEN = 64
 const JWT_AUD_MAX_LEN = 256
+const EMAIL_LEN = 64
 
 interface GoogleJwtPayload {
   email: string
@@ -27,9 +35,6 @@ interface GoogleJwtPayload {
 
 export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: PublicKeyRegistry) {
   const [headerBase64Url, payloadBase64Url, signatureBase64Url] = splitJwt(jwt)
-  console.log("headerBase64Url", headerBase64Url)
-  console.log("payloadBase64Url", payloadBase64Url)
-  console.log("signatureBase64Url", signatureBase64Url)
 
   const header_and_payload = toBoundedVec(
     Array.from(Bytes.fromString(`${headerBase64Url}.${payloadBase64Url}`)),
@@ -64,35 +69,100 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
   const jwt_iat = jwtDecoded.payload.iat
   console.log("jwt_iat", jwt_iat)
 
-  const jwt_nonce = toNoirNonce(jwtDecoded.payload.nonce)
+  const jwt_nonce = blockNumberToNoirNonce(jwtDecoded.payload.nonce)
   console.log("jwt_nonce", jwt_nonce)
 
-  const email1 = jwtDecode<GoogleJwtPayload>(jwt)
-  console.log("email1", email1)
-
-  const email = email1.email
+  const email = jwtDecoded.payload.email
   console.log("email", email)
 
-  const emailField: Fieldable[] = Array.from(Buffer.from(email))
-  const emailHash = poseidon2Hash(emailField)
+  const emailBytes = emailToFixedByteArray(email)
+  console.log("emailBytes", emailBytes)
+
+  // const emailField: Fieldable[] = Array.from(Buffer.from(email))
+  // const emailHash = poseidon2Hash(emailField)
   //hash the email
   //can anyone just stick in this input?
   const input = {
     header_and_payload,
     payload_json,
     signature_limbs,
-    account_id,
-    salt,
-    jwt_iat,
-    jwt_nonce,
+    // account_id,
+    // salt,
+    jwt_iat, //im not sure if this is useful for us. does the chain have any concept of the time?
     public_key_limbs: publicKey.limbs.public_key_limbs,
     public_key_redc_limbs: publicKey.limbs.public_key_redc_limbs,
     public_key_hash: publicKey.hash,
-    email: emailHash,
+    jwt_nonce,
+    email_bytes: emailBytes,
   }
 
   return input
 }
+//this will be the call that the user makes to register their email.
+//can make the type for the credentialResponse.
+
+//using the aztec posiedon for now.
+//acc not sure how the pop up happens.
+
+export const registerEmail = async (
+  emailRegistry: EmailRegistryContract,
+  account: KernelAccountWalletWithKey | AccountWallet,
+  // decodedCredential: any,
+  input: any, //TODO: add the type
+) => {
+  const storedEmailRegistry = localStorage.getItem("email_registry")
+  if (!storedEmailRegistry) return
+
+  // const email = decodedCredential.email
+  // const emailField: Fieldable[] = Array.from(Buffer.from(email))
+  // const emailHash = poseidon2Hash(emailField)
+
+  const nonce = Fr.random()
+
+  const sendOptions: SendMethodOptions = {
+    fee: {
+      gasSettings: GasSettings.default({
+        maxFeesPerGas: await account.getCurrentBaseFees(),
+      }),
+    },
+    nonce: nonce,
+    cancellable: true,
+  }
+
+  const call = emailRegistry.withWallet(account).methods.new_add_email(input)
+  const tx = call.send({ ...sendOptions })
+  const txHash = await tx.getTxHash()
+
+  // Return the request for the user to sign
+  return {
+    txHash,
+  }
+}
+
+//he hashes the aud and the sud together with no salt to get an account id.
+//i do not see this being useful.
+//for us this should be the hashed email?
+//this does not seem to be neede.
+
+const getAccountIdFromJwt = async (jwtDecoded: any) => {
+  const { Fr } = await import("@aztec/bb.js")
+  const salt = Fr.ZERO
+  const accountId = (
+    await pedersenHash([
+      ...noirPackBytes(
+        utils.arrayPadEnd(Array.from(Bytes.fromString(jwtDecoded.payload.sub)), JWT_SUB_MAX_LEN, 0),
+      ),
+      ...noirPackBytes(
+        utils.arrayPadEnd(Array.from(Bytes.fromString(jwtDecoded.payload.aud)), JWT_AUD_MAX_LEN, 0),
+      ),
+      salt,
+    ])
+  ).toString() as `0x${string}`
+
+  return { accountId, salt: salt.toString() as `0x${string}` }
+}
+
+const toNoirNonce = (nonce: string) => Array.from(Bytes.fromString(nonce))
 
 export const getEmailRegistry = async (
   pxe: PXE,
@@ -150,63 +220,117 @@ export const getEmailRegistry = async (
   }
 }
 
-//this will be the call that the user makes to register their email.
-//can make the type for the credentialResponse.
+/**
+ * Converts an email string into a fixed 64-byte Uint8Array.
+ * Pads with zeros if shorter, truncates if longer.
+ */
+export function emailToFixedByteArray(email: string): Uint8Array {
+  const encoder = new TextEncoder() // UTF-8 encoder
+  const encoded = encoder.encode(email) // Encode the email (e.g., 23 bytes for "niallcheetham@gmail.com")
+  const fixedArray = new Uint8Array(EMAIL_LEN) // Initializes 64-byte array filled with zeros
 
-//using the aztec posiedon for now.
-//acc not sure how the pop up happens.
-
-export const registerEmail = async (
-  emailRegistry: EmailRegistryContract,
-  account: KernelAccountWalletWithKey | AccountWallet,
-  // decodedCredential: any,
-  input: any, //TODO: add the type
-) => {
-  const storedEmailRegistry = localStorage.getItem("email_registry")
-  if (!storedEmailRegistry) return
-
-  // const email = decodedCredential.email
-  // const emailField: Fieldable[] = Array.from(Buffer.from(email))
-  // const emailHash = poseidon2Hash(emailField)
-
-  const nonce = Fr.random()
-
-  const sendOptions: SendMethodOptions = {
-    fee: {
-      gasSettings: GasSettings.default({
-        maxFeesPerGas: await account.getCurrentBaseFees(),
-      }),
-    },
-    nonce: nonce,
-    cancellable: true,
-  }
-
-  const call = emailRegistry.withWallet(account).methods.new_add_email(input)
-  const tx = call.send({ ...sendOptions })
-  const txHash = await tx.getTxHash()
-
-  // Return the request for the user to sign
-  return {
-    txHash,
-  }
+  // Copy the encoded email into the fixed array
+  fixedArray.set(encoded.slice(0, EMAIL_LEN)) // Truncate if necessary
+  return fixedArray
 }
 
-const getAccountIdFromJwt = async (jwtDecoded: any) => {
-  const { Fr } = await import("@aztec/bb.js")
-  const salt = Fr.ZERO
-  const accountId = (
-    await pedersenHash([
-      ...noirPackBytes(
-        utils.arrayPadEnd(Array.from(Bytes.fromString(jwtDecoded.payload.sub)), JWT_SUB_MAX_LEN, 0),
-      ),
-      ...noirPackBytes(
-        utils.arrayPadEnd(Array.from(Bytes.fromString(jwtDecoded.payload.aud)), JWT_AUD_MAX_LEN, 0),
-      ),
-      salt,
-    ])
-  ).toString() as `0x${string}`
-
-  return { accountId, salt: salt.toString() as `0x${string}` }
+export function bytesToFields(bytes: Uint8Array): bigint[] {
+  return Array.from(bytes, (byte) => BigInt(byte))
 }
 
-const toNoirNonce = (nonce: string) => Array.from(Bytes.fromString(nonce))
+//0x08e455b6e98092bc22731dcdb66ecca6ad4201b0365ecc60559ebb062977c801
+
+// //13
+// 1
+// :
+// 239
+// 2
+// :
+// 22
+// 3
+// :
+// 88
+// 4
+// :
+// 167
+// 5
+// :
+// 191
+// 6
+// :
+// 231
+// 7
+// :
+// 205
+// 8
+// :
+// 23
+// 9
+// :
+// 125
+// 10
+// :
+// 95
+// 11
+// :
+// 220
+// 12
+// :
+// 96
+// 13
+// :
+// 31
+// 14
+// :
+// 225
+// 15
+// :
+// 247
+// 16
+// :
+// 5
+// 17
+// :
+// 96
+// 18
+// :
+// 53
+// 19
+// :
+// 123
+// 20
+// :
+// 24
+// 21
+// :
+// 18
+// 22
+// :
+// 150
+// 23
+// :
+// 242
+// 24
+// :
+// 197
+// 25
+// :
+// 181
+// 26
+// :
+// 133
+// 27
+// :
+// 145
+// 28
+// :
+// 185
+// 29
+// :
+// 72
+// 30
+// :
+// 86
+// 31
+// :
+// 164

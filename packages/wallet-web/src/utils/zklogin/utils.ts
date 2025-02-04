@@ -1,10 +1,11 @@
 import type { Fr } from "@aztec/bb.js"
 import { utils } from "@shield-labs/utils"
-import { Base64 } from "ox"
+import { Base64, Bytes } from "ox"
 import { assert } from "ts-essentials"
 import { z } from "zod"
 
 export const HOSTED_SERVICE_URL = "https://zklogin.shield-labs.xyz"
+const JWT_NONCE_LEN = 64
 
 export function decodeJwt(jwt: string) {
   const [headerBase64Url, payloadBase64Url] = splitJwt(jwt)
@@ -19,6 +20,7 @@ export function decodeJwt(jwt: string) {
     iss: z.string(),
     iat: z.number(),
     nonce: z.string(),
+    email: z.string(),
   })
   return {
     header: HeaderSchema.parse(header),
@@ -64,4 +66,10 @@ export async function pedersenHash(input: (bigint | Fr)[], index = 0) {
   const api = BarretenbergSync.getSingleton()
   const inputFields = input.map((x) => (typeof x === "bigint" ? new Fr(x) : x))
   return api.pedersenHash(inputFields, index)
+}
+
+export function blockNumberToNoirNonce(blockNumber: string | number | bigint): number[] {
+  const blockStr = typeof blockNumber === "string" ? blockNumber : blockNumber.toString()
+  const nonceBytes = Array.from(Bytes.fromString(blockStr))
+  return utils.arrayPadEnd(nonceBytes, JWT_NONCE_LEN, 0)
 }

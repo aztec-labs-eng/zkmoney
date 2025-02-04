@@ -1,10 +1,10 @@
 import { X, Search } from "lucide-react"
 import { useState } from "react"
-import { getEmailRegistry } from "src/utils/emailRegistry"
+import { bytesToFields, emailToFixedByteArray, getEmailRegistry } from "src/utils/emailRegistry"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { poseidon2Hash } from "@aztec/foundation/crypto"
 import { usePXEContext } from "src/contexts"
-import { AztecAddress } from "@aztec/circuits.js"
+import { AztecAddress, Fr } from "@aztec/circuits.js"
 
 interface CreateEntryModalProps {
   opened: boolean
@@ -38,12 +38,17 @@ export function CreateEntry(
       }
 
       // Hash the email using the same method as in the contract
-      const emailField = Array.from(Buffer.from(email))
-      const emailHash = poseidon2Hash(emailField)
+      const emailBytes = emailToFixedByteArray(email)
+      console.log("emailBytes: ", emailBytes)
+      const emailFields = bytesToFields(emailBytes)
+      console.log("emailFields: ", emailFields)
+      const emailHash = poseidon2Hash(emailFields)
+      console.log("emailHash: ", emailHash)
 
+      const yes = Fr.fromString("0x08e455b6e98092bc22731dcdb66ecca6ad4201b0365ecc60559ebb062977c801")
       // Query the registry
       const associatedAddress : AztecAddress = await emailRegistry.methods
-        .get_associated_address(emailHash)
+        .get_associated_address(yes)
         .simulate()
 
       if (associatedAddress) {

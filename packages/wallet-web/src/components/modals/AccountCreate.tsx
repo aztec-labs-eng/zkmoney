@@ -33,6 +33,22 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
 
   const buttonRef = useRef<HTMLButtonElement>(null)
 
+  const [nonce, setNonce] = useState<string | undefined>()
+  const [isNonceLoading, setIsNonceLoading] = useState(true)
+
+  useEffect(() => {
+    console.log("Fetching nonce...")
+    setIsNonceLoading(true)
+    getNonce().then(nonce => {
+      console.log("Nonce received:", nonce)
+      setNonce(nonce)
+      setIsNonceLoading(false)
+    }).catch(err => {
+      console.error("Error fetching nonce:", err)
+      setIsNonceLoading(false)
+      setError("Failed to get nonce for authentication")
+    })
+  }, [])
 
   useEffect(() => {
     // Remove focus from the button when step changes
@@ -97,9 +113,18 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     }
   }
 
-  const nonce = Fr.random().toString()
-  //TODO: make this meaningful x
-  //could make a block number, check that it is lower. 
+
+  //Nonce for the jwt will be the blocknumber that is checked.
+  const getNonce = async () => {
+    console.log("Getting block number from PXE...")
+    if (!pxe) {
+      console.warn("PXE not initialized")
+      return undefined
+    }
+    const nonce = await pxe.getBlockNumber()
+    console.log("Block number received:", nonce)
+    return nonce?.toString()
+  }
 
 
   const handleGoogleSuccess = async (credentialResponse: any) => {
@@ -202,6 +227,9 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     }
 
     if (showEmailFlow) {
+      getNonce().then(nonce => {
+        setNonce(nonce?.toString())
+      })
       return (
         <div className="flex flex-col items-center space-y-4 text-center">
           <Mail className="h-12 w-12 text-purple-500 dark:text-blue-500" />
@@ -218,18 +246,22 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
             </div>
           )}
           <div className="mt-6">
-            {isLoading ? (
+            {isLoading || isNonceLoading ? (
               <div className="flex items-center justify-center">
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Adding Email...
+                {isNonceLoading ? "Preparing Authentication..." : "Adding Email..."}
               </div>
-            ) : (
+            ) : nonce ? (
               <GoogleLogin
                 onSuccess={handleGoogleSuccess}
                 onError={handleGoogleError}
                 useOneTap
                 nonce={nonce}
               />
+            ) : (
+              <div className="text-red-600 dark:text-red-400">
+                Unable to initialize Google login. Please try again.
+              </div>
             )}
           </div>
         </div>
