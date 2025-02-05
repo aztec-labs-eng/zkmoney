@@ -16,7 +16,7 @@ contract EmailRegistry {
     use dep::aztec::{
         macros::{functions::{initializer, internal, private, public, view}, storage::storage},
         oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{AztecAddress, Map, PublicImmutable, PublicMutable},
+        prelude::{AztecAddress, Map, PublicImmutable, PublicMutable, SharedMutable},
         protocol_types::abis::function_selector::FunctionSelector,
     };
     use std::hash::poseidon2;
@@ -30,12 +30,13 @@ contract EmailRegistry {
     global JWT_PAYLOAD_MAX_LEN: u32 =
         comptime { nodash::div_ceil(JWT_PAYLOAD_JSON_MAX_LEN, 3) * 4 };
     global JWT_NONCE_LEN: u32 = 64;
+    global SCHEDULED_DELAY_CHANGE: u32 = 1;
 
     #[storage]
     struct Storage<Context> {
         admin: PublicImmutable<AztecAddress, Context>,
         emails: Map<Field, PublicMutable<AztecAddress, Context>, Context>,
-        // google_public_key_hash: PublicMutable<Field, Context>,
+        google_public_key_hash: SharedMutable<Field, SCHEDULED_DELAY_CHANGE, Context>,
     }
 
     #[public]
@@ -46,10 +47,10 @@ contract EmailRegistry {
 
     #[public]
     fn update_google_public_key_hash(google_public_key_hash: Field) {
-        const admin = storage.admin.read();
+        let admin = storage.admin.read();
         assert(context.msg_sender() == admin, "only admin can update the google public key hash");
-        
-        storage.google_public_key_hash.write(google_public_key_hash);
+
+        storage.google_public_key_hash.schedule_value_change(google_public_key_hash);
     }
 
     #[private]
@@ -57,19 +58,29 @@ contract EmailRegistry {
         let address = context.msg_sender();
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
+        //get the google public key hash from storage
+        let google_public_key_hash = storage.google_public_key_hash.get_current_value();
+
+        let hash = std::hash::pedersen_hash(jwt.public_key_limbs.concat(jwt.public_key_redc_limbs));
+        // let hash = poseidon2::Poseidon2::hash(jwt.public_key_limbs.concat(jwt.public_key_redc_limbs), 1);
+
+        assert(
+            hash == google_public_key_hash,
+            f"public key hash mismatch: expected {google_public_key_hash}, got {hash}",
+        );
+
         verify_jwt(
             jwt.header_and_payload,
             jwt.payload_json,
             jwt.signature_limbs,
             jwt.jwt_iat,
-            jwt.public_key_hash,
             jwt.public_key_limbs,
             jwt.public_key_redc_limbs,
             jwt.jwt_nonce,
             jwt.email_bytes,
         );
 
-        let email_bytes_to_field: [Field; 64] = bytes_to_fields(jwt.email_bytes);
+        let email_bytes_to_field: [Field; 64] = unsafe { bytes_to_fields(jwt.email_bytes) };
 
         // TODO: Why does pedersen work and poseidon2 not?
         // let email_hash = poseidon2::Poseidon2::hash(bytes_to_field, 1);

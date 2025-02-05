@@ -15,8 +15,8 @@ import {
   splitJwt,
   decodeJwt,
   blockNumberToNoirNonce,
-} from "./utils.js"
-import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
+} from "./utilstest.js"
+import { PublicKeyRegistry } from "./PublicKeyRegistrytest.js"
 import { poseidon2Hash } from "@aztec/foundation/crypto"
 import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
 
@@ -26,6 +26,7 @@ const JWT_PAYLOAD_MAX_LEN = Math.ceil(JWT_PAYLOAD_JSON_MAX_LEN / 3) * 4
 const JWT_SUB_MAX_LEN = 64
 const JWT_AUD_MAX_LEN = 256
 const EMAIL_LEN = 64
+const JWT_ISS_MAX_LEN = 32
 
 interface GoogleJwtPayload {
   email: string
@@ -34,50 +35,34 @@ interface GoogleJwtPayload {
 }
 
 export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: PublicKeyRegistry) {
-  console.log("jwt", jwt)
   const [headerBase64Url, payloadBase64Url, signatureBase64Url] = splitJwt(jwt)
 
   const header_and_payload = toBoundedVec(
     Array.from(Bytes.fromString(`${headerBase64Url}.${payloadBase64Url}`)),
     JWT_HEADER_MAX_LEN + 1 + JWT_PAYLOAD_MAX_LEN,
   )
-  console.log("header_and_payload", header_and_payload)
 
   const payload_json = utils.arrayPadEnd(
     Array.from(Base64.toBytes(payloadBase64Url)),
     JWT_PAYLOAD_JSON_MAX_LEN,
     " ".charCodeAt(0),
   )
-  console.log("payload_json", payload_json)
 
   const sigHex = Base64.toHex(signatureBase64Url)
-  console.log("sigHex", sigHex)
 
   const signature_limbs = bnToLimbStrArray(sigHex, Hex.size(sigHex) * 8)
-  console.log("signature_limbs", signature_limbs)
 
   const jwtDecoded = decodeJwt(jwt)
-  console.log("jwtDecoded", jwtDecoded)
 
   const publicKey = await publicKeyRegistry.getPublicKeyByKid(jwtDecoded.header.kid)
-  console.log("publicKey", publicKey)
 
   const jwt_iat = jwtDecoded.payload.iat
-  console.log("jwt_iat", jwt_iat)
 
   const jwt_nonce = blockNumberToNoirNonce(jwtDecoded.payload.nonce)
-  console.log("jwtDecoded.payload.nonce", jwtDecoded.payload.nonce)
-  console.log("jwt_nonce", jwt_nonce)
 
   const email = jwtDecoded.payload.email
-  console.log("email", email)
-
-  //   const aud = jwtDecoded.payload.aud
-  //   const aud_bytes = utils.arrayPadEnd(Array.from(Bytes.fromString(aud)), JWT_AUD_MAX_LEN, 0)
-  //   console.log("aud_bytes", aud_bytes)
 
   const emailBytes = emailToFixedByteArray(email)
-  console.log("emailBytes", emailBytes)
 
   const input = {
     header_and_payload,
@@ -89,7 +74,6 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
     public_key_hash: publicKey.hash,
     jwt_nonce,
     email_bytes: emailBytes,
-    // aud_bytes,
   }
 
   return input
@@ -107,6 +91,34 @@ export const registerEmail = async (
   input: any, //TODO: add the type
   emailRegistryAddress: AztecAddress,
 ) => {
+  const sendOptions = await getSendOptions(account)
+  const call = emailRegistry.withWallet(account).methods.new_add_email(input)
+  const tx = call.send({ ...sendOptions })
+  const txHash = await tx.getTxHash()
+
+  // Return the request for the user to sign
+  return {
+    txHash,
+  }
+}
+
+export const addGooglePublicKeyHash = async (
+  emailRegistry: EmailRegistryContract,
+  deployer: AccountWallet,
+  googlePublicKeyHash: any,
+) => {
+  const sendOptions = await getSendOptions(deployer)
+  const call = emailRegistry
+    .withWallet(deployer)
+    .methods.update_google_public_key_hash(googlePublicKeyHash)
+  const tx = call.send({ ...sendOptions })
+  const txHash = await tx.getTxHash()
+  return {
+    txHash,
+  }
+}
+
+export const getSendOptions = async (account: AccountWallet) => {
   const nonce = Fr.random()
 
   const sendOptions: SendMethodOptions = {
@@ -120,40 +132,32 @@ export const registerEmail = async (
     cancellable: true,
   }
 
-  const call = emailRegistry.withWallet(account).methods.new_add_email(input)
-  const tx = call.send({ ...sendOptions })
-  const txHash = await tx.getTxHash()
-
-  // Return the request for the user to sign
-  return {
-    txHash,
-  }
+  return sendOptions
 }
-
 //he hashes the aud and the sud together with no salt to get an account id.
 //i do not see this being useful.
 //for us this should be the hashed email?
 //this does not seem to be neede.
 
-const getAccountIdFromJwt = async (jwtDecoded: any) => {
-  const { Fr } = await import("@aztec/bb.js")
-  const salt = Fr.ZERO
-  const accountId = (
-    await pedersenHash([
-      ...noirPackBytes(
-        utils.arrayPadEnd(Array.from(Bytes.fromString(jwtDecoded.payload.sub)), JWT_SUB_MAX_LEN, 0),
-      ),
-      ...noirPackBytes(
-        utils.arrayPadEnd(Array.from(Bytes.fromString(jwtDecoded.payload.aud)), JWT_AUD_MAX_LEN, 0),
-      ),
-      salt,
-    ])
-  ).toString() as `0x${string}`
+// const getAccountIdFromJwt = async (jwtDecoded: any) => {
+//   const { Fr } = await import("@aztec/bb.js")
+//   const salt = Fr.ZERO
+//   const accountId = (
+//     await pedersenHash([
+//       ...noirPackBytes(
+//         utils.arrayPadEnd(Array.from(Bytes.fromString(jwtDecoded.payload.sub)), JWT_SUB_MAX_LEN, 0),
+//       ),
+//       ...noirPackBytes(
+//         utils.arrayPadEnd(Array.from(Bytes.fromString(jwtDecoded.payload.aud)), JWT_AUD_MAX_LEN, 0),
+//       ),
+//       salt,
+//     ])
+//   ).toString() as `0x${string}`
 
-  return { accountId, salt: salt.toString() as `0x${string}` }
-}
+//   return { accountId, salt: salt.toString() as `0x${string}` }
+// }
 
-const toNoirNonce = (nonce: string) => Array.from(Bytes.fromString(nonce))
+// const toNoirNonce = (nonce: string) => Array.from(Bytes.fromString(nonce))
 
 export function paddedByte32(bytes: Uint8Array): Uint8Array {
   const fixedArray = new Uint8Array(32) // Initializes 64-byte array filled with zeros

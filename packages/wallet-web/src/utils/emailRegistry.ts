@@ -26,6 +26,7 @@ const JWT_PAYLOAD_MAX_LEN = Math.ceil(JWT_PAYLOAD_JSON_MAX_LEN / 3) * 4
 const JWT_SUB_MAX_LEN = 64
 const JWT_AUD_MAX_LEN = 128
 const EMAIL_LEN = 64
+const JWT_ISS_MAX_LEN = 32
 
 interface GoogleJwtPayload {
   email: string
@@ -58,6 +59,12 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
 
   const jwtDecoded = decodeJwt(jwt)
   console.log("jwtDecoded", jwtDecoded)
+
+  const iss = jwtDecoded.payload.iss
+  console.log("iss", iss)
+
+  const issBytes = utils.arrayPadEnd(Array.from(Bytes.fromString(iss)), JWT_ISS_MAX_LEN, 0)
+  console.log("issBytes", issBytes)
 
   const publicKey = await publicKeyRegistry.getPublicKeyByKid(jwtDecoded.header.kid)
   console.log("publicKey", publicKey)

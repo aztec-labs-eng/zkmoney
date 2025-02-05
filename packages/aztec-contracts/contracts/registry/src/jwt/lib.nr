@@ -14,6 +14,7 @@ global JWT_NONCE_LEN: u32 = 64; // 32 bytes
 // Add this with the other constants
 global EMAIL_LEN: u32 = 64;
 global JWT_AUD_MAX_LEN: u32 = 128;
+global JWT_ISS_MAX_LEN: u32 = 32;
 
 global AUD_BYTES: [u8; JWT_AUD_MAX_LEN] = [
     // "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
@@ -24,6 +25,13 @@ global AUD_BYTES: [u8; JWT_AUD_MAX_LEN] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0,
 ];
+
+global GOOGLE_ISS_BYTES: [u8; JWT_ISS_MAX_LEN] = [
+    104, 116, 116, 112, 115, 58, 47, 47, 97, 99, 99, 111, 117, 110, 116, 115, 46, 103, 111, 111,
+    103, 108, 101, 46, 99, 111, 109, 0, 0, 0, 0, 0,
+];
+
+//TODO: global APPLE_ISS_BYTES
 
 pub fn assert_verify_jwt<let HeaderAndPayloadMaxLen: u32, let PayloadJsonMaxLen: u32, let PayloadJsonBase64MaxLen: u32>(
     header_and_payload: BoundedVec<u8, HeaderAndPayloadMaxLen>,
@@ -56,6 +64,12 @@ pub fn assert_verify_jwt_payload<let N: u32>(
     assert(N <= 1024, "payload_json length must be less than 1024");
     let haystack: string_search::StringBody1024 =
         string_search::StringBody::new(payload_json_padded, payload_json_padded.len());
+
+    //another option is to assert the iss domain to make sure that it comes from google or apple.
+    {
+        let iss_bytes: [u8; JWT_ISS_MAX_LEN] = extract_jwt_payload_field_str(haystack, "iss");
+        assert(iss_bytes == GOOGLE_ISS_BYTES, "iss mismatch");
+    }
 
     //assert the aud is ours, just to make it permissioned from us in the contract
     //we can have this option where it is hardcoded or we can allow other people to use it
@@ -174,7 +188,7 @@ unconstrained fn find_dot<let N: u32>(input: [u8; N]) -> u32 {
     result
 }
 
-pub fn bytes_to_fields<let N: u32>(bytes: [u8; N]) -> [Field; N] {
+unconstrained pub fn bytes_to_fields<let N: u32>(bytes: [u8; N]) -> [Field; N] {
     let mut fields = [0 as Field; N];
     for i in 0..N {
         fields[i] = bytes[i] as Field;

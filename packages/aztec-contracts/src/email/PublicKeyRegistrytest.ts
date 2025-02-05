@@ -3,7 +3,7 @@ import { utils } from "@shield-labs/utils"
 import ky from "ky"
 import { Base64, Bytes, Hash, Hex } from "ox"
 import { z } from "zod"
-import { decodeJwt, HOSTED_SERVICE_URL, pedersenHash } from "./utils.js"
+import { decodeJwt, HOSTED_SERVICE_URL, pedersenHash } from "./utilstest.js"
 
 export class PublicKeyRegistry {
   constructor(private apiUrl = HOSTED_SERVICE_URL) {}

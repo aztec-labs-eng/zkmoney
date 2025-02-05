@@ -27,7 +27,6 @@ fn verify_jwt(
     jwt_iat: pub u64,
     //
     // pass public key hash instead of public keys to save gas
-    public_key_hash: pub Field,
     public_key_limbs: [Field; 18],
     public_key_redc_limbs: [Field; 18],
     //
@@ -35,14 +34,6 @@ fn verify_jwt(
     email_bytes: pub [u8; EMAIL_LEN],
     // aud_bytes: pub [u8; JWT_AUD_MAX_LEN],
 ) {
-    //have our own jwt registry
-    {
-        let hash = std::hash::pedersen_hash(public_key_limbs.concat(public_key_redc_limbs));
-        assert(
-            hash == public_key_hash,
-            f"public key hash mismatch: expected {public_key_hash}, got {hash}",
-        );
-    }
 
     assert_verify_jwt::<JWT_HEADER_MAX_LEN + 1 + JWT_PAYLOAD_MAX_LEN, JWT_PAYLOAD_JSON_MAX_LEN, JWT_PAYLOAD_MAX_LEN>(
         header_and_payload,

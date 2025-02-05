@@ -109,15 +109,18 @@ export class EmailRegistryContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'admin' | 'emails'> {
+  public static get storage(): ContractStorageLayout<'admin' | 'emails' | 'google_public_key_hash'> {
       return {
         admin: {
       slot: new Fr(1n),
     },
 emails: {
       slot: new Fr(2n),
+    },
+google_public_key_hash: {
+      slot: new Fr(3n),
     }
-      } as ContractStorageLayout<'admin' | 'emails'>;
+      } as ContractStorageLayout<'admin' | 'emails' | 'google_public_key_hash'>;
     }
     
 
@@ -149,6 +152,9 @@ emails: {
 
     /** sync_notes() */
     sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** update_google_public_key_hash(google_public_key_hash: field) */
+    update_google_public_key_hash: ((google_public_key_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
   };
 
   

@@ -24,7 +24,7 @@ import {
   GasBridgingTestHarness,
 } from "./aztec/gas_portal_test_harness"
 import { waitForPXE } from "@aztec/aztec.js"
-import { computePartialAddress, deriveKeys } from "@aztec/circuits.js"
+import { AVM_MSM_DYN_L2_GAS, computePartialAddress, deriveKeys } from "@aztec/circuits.js"
 import { createL1Clients } from "@aztec/ethereum"
 import { getSchnorrAccount } from "@aztec/accounts/schnorr"
 import {
@@ -346,4 +346,13 @@ export async function deployRegistry(pxe: PXE, deployer: AccountWalletWithSecret
   const emailRegistryAddress = emailRegistry.address
   const nonce = 6
   return { emailRegistry, emailRegistryAddress, nonce }
+}
+
+export async function advanceBlockBy2(pxe: PXE) {
+  try {
+    const marvin = await createAccount(pxe)
+    const darrel = await createAccount(pxe)
+  } catch (error) {
+    console.log("error", error)
+  }
 }
