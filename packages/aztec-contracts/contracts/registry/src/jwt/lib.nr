@@ -10,12 +10,20 @@ use std::hash::poseidon2;
 // TODO(security): if sub is too long, account is lost
 global JWT_SUB_MAX_LEN: u32 = 64; // UUID is 36 chars but we add some buffer to be safe
 // Note: keep in sync with JS
-// TODO(security): if aud is too long, account is lost
-global JWT_AUD_MAX_LEN: u32 = 256;
-// Note: keep in sync with JS
 global JWT_NONCE_LEN: u32 = 64; // 32 bytes
 // Add this with the other constants
 global EMAIL_LEN: u32 = 64;
+global JWT_AUD_MAX_LEN: u32 = 128;
+
+global AUD_BYTES: [u8; JWT_AUD_MAX_LEN] = [
+    // "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
+    49, 48, 51, 52, 48, 56, 53, 53, 51, 56, 48, 53, 49, 45, 104, 108, 117, 51, 100, 100, 54, 108,
+    48, 103, 103, 117, 111, 115, 53, 50, 112, 106, 106, 107, 110, 115, 50, 104, 48, 114, 106, 111,
+    116, 104, 113, 105, 46, 97, 112, 112, 115, 46, 103, 111, 111, 103, 108, 101, 117, 115, 101, 114,
+    99, 111, 110, 116, 101, 110, 116, 46, 99, 111, 109, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,
+];
 
 pub fn assert_verify_jwt<let HeaderAndPayloadMaxLen: u32, let PayloadJsonMaxLen: u32, let PayloadJsonBase64MaxLen: u32>(
     header_and_payload: BoundedVec<u8, HeaderAndPayloadMaxLen>,
@@ -48,6 +56,13 @@ pub fn assert_verify_jwt_payload<let N: u32>(
     assert(N <= 1024, "payload_json length must be less than 1024");
     let haystack: string_search::StringBody1024 =
         string_search::StringBody::new(payload_json_padded, payload_json_padded.len());
+
+    //assert the aud is ours, just to make it permissioned from us in the contract
+    //we can have this option where it is hardcoded or we can allow other people to use it
+    {
+        let check_aud_bytes: [u8; JWT_AUD_MAX_LEN] = extract_jwt_payload_field_str(haystack, "aud");
+        assert(check_aud_bytes == AUD_BYTES, "aud mismatch");
+    }
 
     {
         //verify email

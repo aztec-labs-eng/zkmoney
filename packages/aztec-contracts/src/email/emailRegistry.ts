@@ -72,6 +72,10 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
   const email = jwtDecoded.payload.email
   console.log("email", email)
 
+  //   const aud = jwtDecoded.payload.aud
+  //   const aud_bytes = utils.arrayPadEnd(Array.from(Bytes.fromString(aud)), JWT_AUD_MAX_LEN, 0)
+  //   console.log("aud_bytes", aud_bytes)
+
   const emailBytes = emailToFixedByteArray(email)
   console.log("emailBytes", emailBytes)
 
@@ -85,6 +89,7 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
     public_key_hash: publicKey.hash,
     jwt_nonce,
     email_bytes: emailBytes,
+    // aud_bytes,
   }
 
   return input

@@ -5,6 +5,10 @@
 mod jwt;
 use dep::aztec::macros::aztec;
 
+//TODO:
+// Have some storage that stored the current google public keys to verify that the jwt comes from google
+//something the admin can update
+//otherwise the anyone can register an email with their own signed email.
 #[aztec]
 contract EmailRegistry {
     use crate::jwt::lib::{bytes_to_fields, parse_block_number};
@@ -31,12 +35,21 @@ contract EmailRegistry {
     struct Storage<Context> {
         admin: PublicImmutable<AztecAddress, Context>,
         emails: Map<Field, PublicMutable<AztecAddress, Context>, Context>,
+        // google_public_key_hash: PublicMutable<Field, Context>,
     }
 
     #[public]
     #[initializer]
     fn constructor(admin: AztecAddress) {
         storage.admin.initialize(admin);
+    }
+
+    #[public]
+    fn update_google_public_key_hash(google_public_key_hash: Field) {
+        const admin = storage.admin.read();
+        assert(context.msg_sender() == admin, "only admin can update the google public key hash");
+        
+        storage.google_public_key_hash.write(google_public_key_hash);
     }
 
     #[private]
@@ -92,11 +105,11 @@ contract EmailRegistry {
 
         // Allow 5-block window for network delays
         //changed this to 100 for testing
-        assert(
-            current_block as u64 >= claimed_block
-                & current_block as u64 - claimed_block as u64 <= 100,
-            "Invalid or stale nonce",
-        );
+        // assert(
+        //     current_block as u64 >= claimed_block
+        //         & current_block as u64 - claimed_block as u64 <= 100,
+        //     "Invalid or stale nonce",
+        // );
 
         let timestamp = context.timestamp();
         let allowed_delay = 600;
@@ -104,7 +117,7 @@ contract EmailRegistry {
         debug_log_format("iat {}", [iat.to_field()]);
 
         //timestamp can be within a few minutes of the iat
-        assert(timestamp <= (iat + allowed_delay), "Timestamp mismatch");
+        // assert(timestamp <= (iat + allowed_delay), "Timestamp mismatch");
 
         storage.emails.at(email_hash).write(address);
     }

@@ -24,7 +24,7 @@ const JWT_HEADER_MAX_LEN = 256
 const JWT_PAYLOAD_JSON_MAX_LEN = 768
 const JWT_PAYLOAD_MAX_LEN = Math.ceil(JWT_PAYLOAD_JSON_MAX_LEN / 3) * 4
 const JWT_SUB_MAX_LEN = 64
-const JWT_AUD_MAX_LEN = 256
+const JWT_AUD_MAX_LEN = 128
 const EMAIL_LEN = 64
 
 interface GoogleJwtPayload {
@@ -80,6 +80,11 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
   const emailBytes = emailToFixedByteArray(email)
   console.log("emailBytes", emailBytes)
 
+  //TODO:: clean this up
+  // const aud = jwtDecoded.payload.aud
+  // const aud_bytes = utils.arrayPadEnd(Array.from(Bytes.fromString(aud)), JWT_AUD_MAX_LEN, 0)
+  // console.log("audBytes", aud_bytes)
+
   // const emailField: Fieldable[] = Array.from(Buffer.from(email))
   // const emailHash = poseidon2Hash(emailField)
   //hash the email
@@ -96,6 +101,7 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
     public_key_hash: publicKey.hash,
     jwt_nonce,
     email_bytes: emailBytes,
+    // aud_bytes, should not need
   }
 
   return input
