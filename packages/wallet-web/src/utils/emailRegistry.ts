@@ -34,6 +34,7 @@ interface GoogleJwtPayload {
 }
 
 export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: PublicKeyRegistry) {
+  console.log("jwt", jwt)
   const [headerBase64Url, payloadBase64Url, signatureBase64Url] = splitJwt(jwt)
 
   const header_and_payload = toBoundedVec(

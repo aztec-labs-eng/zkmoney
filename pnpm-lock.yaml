@@ -16,6 +16,9 @@ importers:
       '@aztec/aztec.js':
         specifier: 0.72.1
         version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
+      '@aztec/bb.js':
+        specifier: 0.72.1
+        version: 0.72.1
       '@aztec/circuit-types':
         specifier: 0.72.1
         version: 0.72.1(typescript@5.0.4)
@@ -40,15 +43,75 @@ importers:
       '@aztec/protocol-contracts':
         specifier: 0.72.1
         version: 0.72.1(typescript@5.0.4)
+      '@mach-34/noir-bignum-paramgen':
+        specifier: 1.1.2
+        version: 1.1.2
+      '@noble/curves':
+        specifier: ^1.7.0
+        version: 1.8.1
+      '@obsidion-wallet-web':
+        specifier: workspace:*
+        version: link:../wallet-web
+      '@obsidion/kernel':
+        specifier: workspace:*
+        version: 'link:'
+      '@react-oauth/google':
+        specifier: ^0.12.1
+        version: 0.12.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@shield-labs/utils':
+        specifier: 0.1.0
+        version: 0.1.0(typescript@5.0.4)
       '@shield-labs/zklogin':
         specifier: 0.6.1
         version: 0.6.1(typescript@5.0.4)
+      '@types/lodash-es':
+        specifier: ^4.17.12
+        version: 4.17.12
       '@zkpassport/poseidon2':
         specifier: 0.5.2
         version: 0.5.2
+      autoprefixer:
+        specifier: ^10.4.20
+        version: 10.4.20(postcss@8.5.1)
+      classnames:
+        specifier: ^2.5.1
+        version: 2.5.1
+      firebase:
+        specifier: ^10.14.1
+        version: 10.14.1
+      jwt-decode:
+        specifier: ^4.0.0
+        version: 4.0.0
       ky:
         specifier: ^1.7.4
         version: 1.7.4
+      lodash-es:
+        specifier: ^4.17.21
+        version: 4.17.21
+      lucide-react:
+        specifier: ^0.454.0
+        version: 0.454.0(react@18.3.1)
+      numeral:
+        specifier: ^2.0.6
+        version: 2.0.6
+      ox:
+        specifier: ^0.6.5
+        version: 0.6.8(typescript@5.0.4)(zod@3.24.1)
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.2.0
+        version: 18.3.1(react@18.3.1)
+      react-router-dom:
+        specifier: ^6.22.3
+        version: 6.28.2(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      tailwindcss:
+        specifier: ^3.4.14
+        version: 3.4.17(ts-node@10.9.1(@swc/core@1.10.9)(@types/node@18.19.74)(typescript@5.0.4))
+      ts-essentials:
+        specifier: ^10.0.2
+        version: 10.0.4(typescript@5.0.4)
       ts-node:
         specifier: 10.9.1
         version: 10.9.1(@swc/core@1.10.9)(@types/node@18.19.74)(typescript@5.0.4)
@@ -61,9 +124,15 @@ importers:
       viem:
         specifier: ^2.21.36
         version: 2.21.54(typescript@5.0.4)(zod@3.24.1)
+      vite-plugin-wasm:
+        specifier: ^3.3.0
+        version: 3.4.1(vite@5.4.14(@types/node@18.19.74)(sugarss@4.0.1(postcss@8.5.1)))
       vitest:
         specifier: ^2.1.5
         version: 2.1.8(@types/node@18.19.74)(sugarss@4.0.1(postcss@8.5.1))
+      zod:
+        specifier: ^3.24.1
+        version: 3.24.1
     devDependencies:
       '@types/node':
         specifier: ^18.19.67
@@ -97,7 +166,7 @@ importers:
         version: 7.16.1(@mantine/core@7.16.1(@mantine/hooks@7.16.1(react@18.3.1))(@types/react@18.3.18)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mantine/hooks@7.16.1(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@obsidion/wallet-sdk':
         specifier: github:olehmisar/aztec-wallet-sdk#module
-        version: '@shieldswap/wallet-sdk@https://codeload.github.com/olehmisar/aztec-wallet-sdk/tar.gz/1e56574110a225368f041a83495f9a0132463fc5(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.1)'
+        version: '@shieldswap/wallet-sdk@https://codeload.github.com/olehmisar/aztec-wallet-sdk/tar.gz/1e56574110a225368f041a83495f9a0132463fc5(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)'
       '@tabler/icons-react':
         specifier: ^2.47.0
         version: 2.47.0(react@18.3.1)
@@ -7225,7 +7294,7 @@ snapshots:
       - supports-color
       - typescript
 
-  '@shieldswap/wallet-sdk@https://codeload.github.com/olehmisar/aztec-wallet-sdk/tar.gz/1e56574110a225368f041a83495f9a0132463fc5(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.1)':
+  '@shieldswap/wallet-sdk@https://codeload.github.com/olehmisar/aztec-wallet-sdk/tar.gz/1e56574110a225368f041a83495f9a0132463fc5(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)':
     dependencies:
       '@aztec/aztec.js': 0.72.1(typescript@5.0.4)(zod@3.24.1)
       '@aztec/circuit-types': 0.72.1(typescript@5.0.4)
@@ -10727,6 +10796,14 @@ snapshots:
       camelcase-css: 2.0.1
       postcss: 8.5.1
 
+  postcss-load-config@4.0.2(postcss@8.5.1)(ts-node@10.9.1(@swc/core@1.10.9)(@types/node@18.19.74)(typescript@5.0.4)):
+    dependencies:
+      lilconfig: 3.1.3
+      yaml: 2.7.0
+    optionalDependencies:
+      postcss: 8.5.1
+      ts-node: 10.9.1(@swc/core@1.10.9)(@types/node@18.19.74)(typescript@5.0.4)
+
   postcss-load-config@4.0.2(postcss@8.5.1)(ts-node@10.9.2(@swc/core@1.10.9)(@types/node@22.10.9)(typescript@5.0.4)):
     dependencies:
       lilconfig: 3.1.3
@@ -11458,6 +11535,33 @@ snapshots:
     dependencies:
       react: 18.3.1
 
+  tailwindcss@3.4.17(ts-node@10.9.1(@swc/core@1.10.9)(@types/node@18.19.74)(typescript@5.0.4)):
+    dependencies:
+      '@alloc/quick-lru': 5.2.0
+      arg: 5.0.2
+      chokidar: 3.6.0
+      didyoumean: 1.2.2
+      dlv: 1.1.3
+      fast-glob: 3.3.3
+      glob-parent: 6.0.2
+      is-glob: 4.0.3
+      jiti: 1.21.7
+      lilconfig: 3.1.3
+      micromatch: 4.0.8
+      normalize-path: 3.0.0
+      object-hash: 3.0.0
+      picocolors: 1.1.1
+      postcss: 8.5.1
+      postcss-import: 15.1.0(postcss@8.5.1)
+      postcss-js: 4.0.1(postcss@8.5.1)
+      postcss-load-config: 4.0.2(postcss@8.5.1)(ts-node@10.9.1(@swc/core@1.10.9)(@types/node@18.19.74)(typescript@5.0.4))
+      postcss-nested: 6.2.0(postcss@8.5.1)
+      postcss-selector-parser: 6.1.2
+      resolve: 1.22.10
+      sucrase: 3.35.0
+    transitivePeerDependencies:
+      - ts-node
+
   tailwindcss@3.4.17(ts-node@10.9.2(@swc/core@1.10.9)(@types/node@22.10.9)(typescript@5.0.4)):
     dependencies:
       '@alloc/quick-lru': 5.2.0
@@ -11917,6 +12021,10 @@ snapshots:
   vite-plugin-resolve@2.5.2:
     dependencies:
       lib-esm: 0.4.2
+
+  vite-plugin-wasm@3.4.1(vite@5.4.14(@types/node@18.19.74)(sugarss@4.0.1(postcss@8.5.1))):
+    dependencies:
+      vite: 5.4.14(@types/node@18.19.74)(sugarss@4.0.1(postcss@8.5.1))
 
   vite-plugin-wasm@3.4.1(vite@5.4.14(@types/node@22.10.9)(sugarss@4.0.1(postcss@8.5.1))):
     dependencies:

@@ -40,8 +40,6 @@ pub fn assert_verify_jwt<let HeaderAndPayloadMaxLen: u32, let PayloadJsonMaxLen:
 
 pub fn assert_verify_jwt_payload<let N: u32>(
     payload_json_padded: [u8; N],
-    // account_id: Field,
-    // salt: Field,
     expected_jwt_iat: u64,
     expected_jwt_nonce: [u8; JWT_NONCE_LEN],
     expected_email_bytes: [u8; EMAIL_LEN],
@@ -51,14 +49,6 @@ pub fn assert_verify_jwt_payload<let N: u32>(
     let haystack: string_search::StringBody1024 =
         string_search::StringBody::new(payload_json_padded, payload_json_padded.len());
 
-    // {
-    //     // verify "account_id"
-    //     let jwt_sub: [u8; JWT_SUB_MAX_LEN] = extract_jwt_payload_field_str(haystack, "sub");
-    //     let jwt_aud: [u8; JWT_AUD_MAX_LEN] = extract_jwt_payload_field_str(haystack, "aud");
-    //     let data = nodash::pack_bytes(jwt_sub).concat(nodash::pack_bytes(jwt_aud)).concat([salt]);
-    //     let hash = std::hash::pedersen_hash(data);
-    //     assert(hash == account_id, f"account_id mismatch: expected {account_id}, got {hash}");
-    // }
     {
         //verify email
         let email_bytes: [u8; EMAIL_LEN] = extract_jwt_payload_field_str(haystack, "email");
@@ -67,6 +57,7 @@ pub fn assert_verify_jwt_payload<let N: u32>(
             f"email mismatch: expected {expected_email_bytes}, got {email_bytes}",
         );
     }
+    //TODO: does this need to be turned to bytes at all?
 
     {
         // verify "jwt.nonce"

@@ -36,6 +36,7 @@ import {
   type WalletClient,
   getContract,
 } from "viem"
+import { EmailRegistryContract } from "../src/artifacts"
 
 const MNEMONIC = "test test test test test test test test test test test junk"
 
@@ -330,4 +331,19 @@ export class FeesTest {
       throw error
     }
   }
+}
+
+export async function deployRegistry(pxe: PXE, deployer: AccountWalletWithSecretKey) {
+  let emailRegistrySecretKey = Fr.random()
+  let emailRegistryPublicKeys = (await deriveKeys(emailRegistrySecretKey)).publicKeys
+  const emailRegistryDeployment = EmailRegistryContract.deployWithPublicKeys(
+    emailRegistryPublicKeys,
+    deployer,
+    deployer.getAddress(),
+  )
+  const emailRegistry = await emailRegistryDeployment.send().deployed()
+  console.log("emailRegistry", emailRegistry)
+  const emailRegistryAddress = emailRegistry.address
+  const nonce = 6
+  return { emailRegistry, emailRegistryAddress, nonce }
 }
