@@ -2,7 +2,6 @@ import path from "path"
 import { defineConfig } from "vite"
 import { nodePolyfills, PolyfillOptions } from "vite-plugin-node-polyfills"
 import { visualizer } from "rollup-plugin-visualizer"
-import { viteStaticCopy } from "vite-plugin-static-copy"
 
 const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
   return {
@@ -34,14 +33,6 @@ export default defineConfig({
       open: true,
       gzipSize: true,
       brotliSize: true,
-    }),
-    viteStaticCopy({
-      targets: [
-        {
-          src: "node_modules/@aztec/aztec.js/dest/*.wasm.gz",
-          dest: "./",
-        },
-      ],
     }),
   ],
   resolve: {
