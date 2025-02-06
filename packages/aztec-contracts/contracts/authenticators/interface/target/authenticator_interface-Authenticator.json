@@ -4,6 +4,1639 @@
   "name": "Authenticator",
   "functions": [
     {
+      "name": "validate",
+      "is_unconstrained": false,
+      "custom_attributes": [
+        "private"
+      ],
+      "abi": {
+        "error_types": {
+          "5019202896831570965": {
+            "error_kind": "string",
+            "string": "attempt to add with overflow"
+          }
+        },
+        "parameters": [
+          {
+            "name": "inputs",
+            "type": {
+              "fields": [
+                {
+                  "name": "call_context",
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "msg_sender",
+                        "type": {
+                          "fields": [
+                            {
+                              "name": "inner",
+                              "type": {
+                                "kind": "field"
+                              }
+                            }
+                          ],
+                          "kind": "struct",
+                          "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                        }
+                      },
+                      {
+                        "name": "contract_address",
+                        "type": {
+                          "fields": [
+                            {
+                              "name": "inner",
+                              "type": {
+                                "kind": "field"
+                              }
+                            }
+                          ],
+                          "kind": "struct",
+                          "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                        }
+                      },
+                      {
+                        "name": "function_selector",
+                        "type": {
+                          "fields": [
+                            {
+                              "name": "inner",
+                              "type": {
+                                "kind": "integer",
+                                "sign": "unsigned",
+                                "width": 32
+                              }
+                            }
+                          ],
+                          "kind": "struct",
+                          "path": "aztec::protocol_types::abis::function_selector::FunctionSelector"
+                        }
+                      },
+                      {
+                        "name": "is_static_call",
+                        "type": {
+                          "kind": "boolean"
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::abis::call_context::CallContext"
+                  }
+                },
+                {
+                  "name": "historical_header",
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "last_archive",
+                        "type": {
+                          "fields": [
+                            {
+                              "name": "root",
+                              "type": {
+                                "kind": "field"
+                              }
+                            },
+                            {
+                              "name": "next_available_leaf_index",
+                              "type": {
+                                "kind": "integer",
+                                "sign": "unsigned",
+                                "width": 32
+                              }
+                            }
+                          ],
+                          "kind": "struct",
+                          "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
+                        }
+                      },
+                      {
+                        "name": "content_commitment",
+                        "type": {
+                          "fields": [
+                            {
+                              "name": "num_txs",
+                              "type": {
+                                "kind": "field"
+                              }
+                            },
+                            {
+                              "name": "blobs_hash",
+                              "type": {
+                                "kind": "field"
+                              }
+                            },
+                            {
+                              "name": "in_hash",
+                              "type": {
+                                "kind": "field"
+                              }
+                            },
+                            {
+                              "name": "out_hash",
+                              "type": {
+                                "kind": "field"
+                              }
+                            }
+                          ],
+                          "kind": "struct",
+                          "path": "aztec::protocol_types::content_commitment::ContentCommitment"
+                        }
+                      },
+                      {
+                        "name": "state",
+                        "type": {
+                          "fields": [
+                            {
+                              "name": "l1_to_l2_message_tree",
+                              "type": {
+                                "fields": [
+                                  {
+                                    "name": "root",
+                                    "type": {
+                                      "kind": "field"
+                                    }
+                                  },
+                                  {
+                                    "name": "next_available_leaf_index",
+                                    "type": {
+                                      "kind": "integer",
+                                      "sign": "unsigned",
+                                      "width": 32
+                                    }
+                                  }
+                                ],
+                                "kind": "struct",
+                                "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
+                              }
+                            },
+                            {
+                              "name": "partial",
+                              "type": {
+                                "fields": [
+                                  {
+                                    "name": "note_hash_tree",
+                                    "type": {
+                                      "fields": [
+                                        {
+                                          "name": "root",
+                                          "type": {
+                                            "kind": "field"
+                                          }
+                                        },
+                                        {
+                                          "name": "next_available_leaf_index",
+                                          "type": {
+                                            "kind": "integer",
+                                            "sign": "unsigned",
+                                            "width": 32
+                                          }
+                                        }
+                                      ],
+                                      "kind": "struct",
+                                      "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
+                                    }
+                                  },
+                                  {
+                                    "name": "nullifier_tree",
+                                    "type": {
+                                      "fields": [
+                                        {
+                                          "name": "root",
+                                          "type": {
+                                            "kind": "field"
+                                          }
+                                        },
+                                        {
+                                          "name": "next_available_leaf_index",
+                                          "type": {
+                                            "kind": "integer",
+                                            "sign": "unsigned",
+                                            "width": 32
+                                          }
+                                        }
+                                      ],
+                                      "kind": "struct",
+                                      "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
+                                    }
+                                  },
+                                  {
+                                    "name": "public_data_tree",
+                                    "type": {
+                                      "fields": [
+                                        {
+                                          "name": "root",
+                                          "type": {
+                                            "kind": "field"
+                                          }
+                                        },
+                                        {
+                                          "name": "next_available_leaf_index",
+                                          "type": {
+                                            "kind": "integer",
+                                            "sign": "unsigned",
+                                            "width": 32
+                                          }
+                                        }
+                                      ],
+                                      "kind": "struct",
+                                      "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
+                                    }
+                                  }
+                                ],
+                                "kind": "struct",
+                                "path": "aztec::protocol_types::partial_state_reference::PartialStateReference"
+                              }
+                            }
+                          ],
+                          "kind": "struct",
+                          "path": "aztec::protocol_types::state_reference::StateReference"
+                        }
+                      },
+                      {
+                        "name": "global_variables",
+                        "type": {
+                          "fields": [
+                            {
+                              "name": "chain_id",
+                              "type": {
+                                "kind": "field"
+                              }
+                            },
+                            {
+                              "name": "version",
+                              "type": {
+                                "kind": "field"
+                              }
+                            },
+                            {
+                              "name": "block_number",
+                              "type": {
+                                "kind": "field"
+                              }
+                            },
+                            {
+                              "name": "slot_number",
+                              "type": {
+                                "kind": "field"
+                              }
+                            },
+                            {
+                              "name": "timestamp",
+                              "type": {
+                                "kind": "integer",
+                                "sign": "unsigned",
+                                "width": 64
+                              }
+                            },
+                            {
+                              "name": "coinbase",
+                              "type": {
+                                "fields": [
+                                  {
+                                    "name": "inner",
+                                    "type": {
+                                      "kind": "field"
+                                    }
+                                  }
+                                ],
+                                "kind": "struct",
+                                "path": "aztec::protocol_types::address::eth_address::EthAddress"
+                              }
+                            },
+                            {
+                              "name": "fee_recipient",
+                              "type": {
+                                "fields": [
+                                  {
+                                    "name": "inner",
+                                    "type": {
+                                      "kind": "field"
+                                    }
+                                  }
+                                ],
+                                "kind": "struct",
+                                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                              }
+                            },
+                            {
+                              "name": "gas_fees",
+                              "type": {
+                                "fields": [
+                                  {
+                                    "name": "fee_per_da_gas",
+                                    "type": {
+                                      "kind": "field"
+                                    }
+                                  },
+                                  {
+                                    "name": "fee_per_l2_gas",
+                                    "type": {
+                                      "kind": "field"
+                                    }
+                                  }
+                                ],
+                                "kind": "struct",
+                                "path": "aztec::protocol_types::abis::gas_fees::GasFees"
+                              }
+                            }
+                          ],
+                          "kind": "struct",
+                          "path": "aztec::protocol_types::abis::global_variables::GlobalVariables"
+                        }
+                      },
+                      {
+                        "name": "total_fees",
+                        "type": {
+                          "kind": "field"
+                        }
+                      },
+                      {
+                        "name": "total_mana_used",
+                        "type": {
+                          "kind": "field"
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::block_header::BlockHeader"
+                  }
+                },
+                {
+                  "name": "tx_context",
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "chain_id",
+                        "type": {
+                          "kind": "field"
+                        }
+                      },
+                      {
+                        "name": "version",
+                        "type": {
+                          "kind": "field"
+                        }
+                      },
+                      {
+                        "name": "gas_settings",
+                        "type": {
+                          "fields": [
+                            {
+                              "name": "gas_limits",
+                              "type": {
+                                "fields": [
+                                  {
+                                    "name": "da_gas",
+                                    "type": {
+                                      "kind": "integer",
+                                      "sign": "unsigned",
+                                      "width": 32
+                                    }
+                                  },
+                                  {
+                                    "name": "l2_gas",
+                                    "type": {
+                                      "kind": "integer",
+                                      "sign": "unsigned",
+                                      "width": 32
+                                    }
+                                  }
+                                ],
+                                "kind": "struct",
+                                "path": "aztec::protocol_types::abis::gas::Gas"
+                              }
+                            },
+                            {
+                              "name": "teardown_gas_limits",
+                              "type": {
+                                "fields": [
+                                  {
+                                    "name": "da_gas",
+                                    "type": {
+                                      "kind": "integer",
+                                      "sign": "unsigned",
+                                      "width": 32
+                                    }
+                                  },
+                                  {
+                                    "name": "l2_gas",
+                                    "type": {
+                                      "kind": "integer",
+                                      "sign": "unsigned",
+                                      "width": 32
+                                    }
+                                  }
+                                ],
+                                "kind": "struct",
+                                "path": "aztec::protocol_types::abis::gas::Gas"
+                              }
+                            },
+                            {
+                              "name": "max_fees_per_gas",
+                              "type": {
+                                "fields": [
+                                  {
+                                    "name": "fee_per_da_gas",
+                                    "type": {
+                                      "kind": "field"
+                                    }
+                                  },
+                                  {
+                                    "name": "fee_per_l2_gas",
+                                    "type": {
+                                      "kind": "field"
+                                    }
+                                  }
+                                ],
+                                "kind": "struct",
+                                "path": "aztec::protocol_types::abis::gas_fees::GasFees"
+                              }
+                            },
+                            {
+                              "name": "max_priority_fees_per_gas",
+                              "type": {
+                                "fields": [
+                                  {
+                                    "name": "fee_per_da_gas",
+                                    "type": {
+                                      "kind": "field"
+                                    }
+                                  },
+                                  {
+                                    "name": "fee_per_l2_gas",
+                                    "type": {
+                                      "kind": "field"
+                                    }
+                                  }
+                                ],
+                                "kind": "struct",
+                                "path": "aztec::protocol_types::abis::gas_fees::GasFees"
+                              }
+                            }
+                          ],
+                          "kind": "struct",
+                          "path": "aztec::protocol_types::abis::gas_settings::GasSettings"
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::transaction::tx_context::TxContext"
+                  }
+                },
+                {
+                  "name": "start_side_effect_counter",
+                  "type": {
+                    "kind": "integer",
+                    "sign": "unsigned",
+                    "width": 32
+                  }
+                }
+              ],
+              "kind": "struct",
+              "path": "aztec::context::inputs::private_context_inputs::PrivateContextInputs"
+            },
+            "visibility": "private"
+          },
+          {
+            "name": "outer_hash",
+            "type": {
+              "kind": "field"
+            },
+            "visibility": "private"
+          }
+        ],
+        "return_type": {
+          "abi_type": {
+            "fields": [
+              {
+                "name": "call_context",
+                "type": {
+                  "fields": [
+                    {
+                      "name": "msg_sender",
+                      "type": {
+                        "fields": [
+                          {
+                            "name": "inner",
+                            "type": {
+                              "kind": "field"
+                            }
+                          }
+                        ],
+                        "kind": "struct",
+                        "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                      }
+                    },
+                    {
+                      "name": "contract_address",
+                      "type": {
+                        "fields": [
+                          {
+                            "name": "inner",
+                            "type": {
+                              "kind": "field"
+                            }
+                          }
+                        ],
+                        "kind": "struct",
+                        "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                      }
+                    },
+                    {
+                      "name": "function_selector",
+                      "type": {
+                        "fields": [
+                          {
+                            "name": "inner",
+                            "type": {
+                              "kind": "integer",
+                              "sign": "unsigned",
+                              "width": 32
+                            }
+                          }
+                        ],
+                        "kind": "struct",
+                        "path": "aztec::protocol_types::abis::function_selector::FunctionSelector"
+                      }
+                    },
+                    {
+                      "name": "is_static_call",
+                      "type": {
+                        "kind": "boolean"
+                      }
+                    }
+                  ],
+                  "kind": "struct",
+                  "path": "aztec::protocol_types::abis::call_context::CallContext"
+                }
+              },
+              {
+                "name": "args_hash",
+                "type": {
+                  "kind": "field"
+                }
+              },
+              {
+                "name": "returns_hash",
+                "type": {
+                  "kind": "field"
+                }
+              },
+              {
+                "name": "min_revertible_side_effect_counter",
+                "type": {
+                  "kind": "integer",
+                  "sign": "unsigned",
+                  "width": 32
+                }
+              },
+              {
+                "name": "is_fee_payer",
+                "type": {
+                  "kind": "boolean"
+                }
+              },
+              {
+                "name": "max_block_number",
+                "type": {
+                  "fields": [
+                    {
+                      "name": "_opt",
+                      "type": {
+                        "fields": [
+                          {
+                            "name": "_is_some",
+                            "type": {
+                              "kind": "boolean"
+                            }
+                          },
+                          {
+                            "name": "_value",
+                            "type": {
+                              "kind": "integer",
+                              "sign": "unsigned",
+                              "width": 32
+                            }
+                          }
+                        ],
+                        "kind": "struct",
+                        "path": "std::option::Option"
+                      }
+                    }
+                  ],
+                  "kind": "struct",
+                  "path": "aztec::protocol_types::abis::max_block_number::MaxBlockNumber"
+                }
+              },
+              {
+                "name": "note_hash_read_requests",
+                "type": {
+                  "kind": "array",
+                  "length": 16,
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "value",
+                        "type": {
+                          "kind": "field"
+                        }
+                      },
+                      {
+                        "name": "counter",
+                        "type": {
+                          "kind": "integer",
+                          "sign": "unsigned",
+                          "width": 32
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::abis::read_request::ReadRequest"
+                  }
+                }
+              },
+              {
+                "name": "nullifier_read_requests",
+                "type": {
+                  "kind": "array",
+                  "length": 16,
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "value",
+                        "type": {
+                          "kind": "field"
+                        }
+                      },
+                      {
+                        "name": "counter",
+                        "type": {
+                          "kind": "integer",
+                          "sign": "unsigned",
+                          "width": 32
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::abis::read_request::ReadRequest"
+                  }
+                }
+              },
+              {
+                "name": "key_validation_requests_and_generators",
+                "type": {
+                  "kind": "array",
+                  "length": 16,
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "request",
+                        "type": {
+                          "fields": [
+                            {
+                              "name": "pk_m",
+                              "type": {
+                                "fields": [
+                                  {
+                                    "name": "x",
+                                    "type": {
+                                      "kind": "field"
+                                    }
+                                  },
+                                  {
+                                    "name": "y",
+                                    "type": {
+                                      "kind": "field"
+                                    }
+                                  },
+                                  {
+                                    "name": "is_infinite",
+                                    "type": {
+                                      "kind": "boolean"
+                                    }
+                                  }
+                                ],
+                                "kind": "struct",
+                                "path": "std::embedded_curve_ops::EmbeddedCurvePoint"
+                              }
+                            },
+                            {
+                              "name": "sk_app",
+                              "type": {
+                                "kind": "field"
+                              }
+                            }
+                          ],
+                          "kind": "struct",
+                          "path": "aztec::protocol_types::abis::validation_requests::key_validation_request::KeyValidationRequest"
+                        }
+                      },
+                      {
+                        "name": "sk_app_generator",
+                        "type": {
+                          "kind": "field"
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::abis::validation_requests::key_validation_request_and_generator::KeyValidationRequestAndGenerator"
+                  }
+                }
+              },
+              {
+                "name": "note_hashes",
+                "type": {
+                  "kind": "array",
+                  "length": 16,
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "value",
+                        "type": {
+                          "kind": "field"
+                        }
+                      },
+                      {
+                        "name": "counter",
+                        "type": {
+                          "kind": "integer",
+                          "sign": "unsigned",
+                          "width": 32
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::abis::note_hash::NoteHash"
+                  }
+                }
+              },
+              {
+                "name": "nullifiers",
+                "type": {
+                  "kind": "array",
+                  "length": 16,
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "value",
+                        "type": {
+                          "kind": "field"
+                        }
+                      },
+                      {
+                        "name": "counter",
+                        "type": {
+                          "kind": "integer",
+                          "sign": "unsigned",
+                          "width": 32
+                        }
+                      },
+                      {
+                        "name": "note_hash",
+                        "type": {
+                          "kind": "field"
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::abis::nullifier::Nullifier"
+                  }
+                }
+              },
+              {
+                "name": "private_call_requests",
+                "type": {
+                  "kind": "array",
+                  "length": 5,
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "call_context",
+                        "type": {
+                          "fields": [
+                            {
+                              "name": "msg_sender",
+                              "type": {
+                                "fields": [
+                                  {
+                                    "name": "inner",
+                                    "type": {
+                                      "kind": "field"
+                                    }
+                                  }
+                                ],
+                                "kind": "struct",
+                                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                              }
+                            },
+                            {
+                              "name": "contract_address",
+                              "type": {
+                                "fields": [
+                                  {
+                                    "name": "inner",
+                                    "type": {
+                                      "kind": "field"
+                                    }
+                                  }
+                                ],
+                                "kind": "struct",
+                                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                              }
+                            },
+                            {
+                              "name": "function_selector",
+                              "type": {
+                                "fields": [
+                                  {
+                                    "name": "inner",
+                                    "type": {
+                                      "kind": "integer",
+                                      "sign": "unsigned",
+                                      "width": 32
+                                    }
+                                  }
+                                ],
+                                "kind": "struct",
+                                "path": "aztec::protocol_types::abis::function_selector::FunctionSelector"
+                              }
+                            },
+                            {
+                              "name": "is_static_call",
+                              "type": {
+                                "kind": "boolean"
+                              }
+                            }
+                          ],
+                          "kind": "struct",
+                          "path": "aztec::protocol_types::abis::call_context::CallContext"
+                        }
+                      },
+                      {
+                        "name": "args_hash",
+                        "type": {
+                          "kind": "field"
+                        }
+                      },
+                      {
+                        "name": "returns_hash",
+                        "type": {
+                          "kind": "field"
+                        }
+                      },
+                      {
+                        "name": "start_side_effect_counter",
+                        "type": {
+                          "kind": "integer",
+                          "sign": "unsigned",
+                          "width": 32
+                        }
+                      },
+                      {
+                        "name": "end_side_effect_counter",
+                        "type": {
+                          "kind": "integer",
+                          "sign": "unsigned",
+                          "width": 32
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::abis::private_call_request::PrivateCallRequest"
+                  }
+                }
+              },
+              {
+                "name": "public_call_requests",
+                "type": {
+                  "kind": "array",
+                  "length": 16,
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "inner",
+                        "type": {
+                          "fields": [
+                            {
+                              "name": "msg_sender",
+                              "type": {
+                                "fields": [
+                                  {
+                                    "name": "inner",
+                                    "type": {
+                                      "kind": "field"
+                                    }
+                                  }
+                                ],
+                                "kind": "struct",
+                                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                              }
+                            },
+                            {
+                              "name": "contract_address",
+                              "type": {
+                                "fields": [
+                                  {
+                                    "name": "inner",
+                                    "type": {
+                                      "kind": "field"
+                                    }
+                                  }
+                                ],
+                                "kind": "struct",
+                                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                              }
+                            },
+                            {
+                              "name": "function_selector",
+                              "type": {
+                                "fields": [
+                                  {
+                                    "name": "inner",
+                                    "type": {
+                                      "kind": "integer",
+                                      "sign": "unsigned",
+                                      "width": 32
+                                    }
+                                  }
+                                ],
+                                "kind": "struct",
+                                "path": "aztec::protocol_types::abis::function_selector::FunctionSelector"
+                              }
+                            },
+                            {
+                              "name": "is_static_call",
+                              "type": {
+                                "kind": "boolean"
+                              }
+                            },
+                            {
+                              "name": "args_hash",
+                              "type": {
+                                "kind": "field"
+                              }
+                            }
+                          ],
+                          "kind": "struct",
+                          "path": "aztec::protocol_types::abis::public_call_request::PublicCallRequest"
+                        }
+                      },
+                      {
+                        "name": "counter",
+                        "type": {
+                          "kind": "integer",
+                          "sign": "unsigned",
+                          "width": 32
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::abis::side_effect::counted::Counted"
+                  }
+                }
+              },
+              {
+                "name": "public_teardown_call_request",
+                "type": {
+                  "fields": [
+                    {
+                      "name": "msg_sender",
+                      "type": {
+                        "fields": [
+                          {
+                            "name": "inner",
+                            "type": {
+                              "kind": "field"
+                            }
+                          }
+                        ],
+                        "kind": "struct",
+                        "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                      }
+                    },
+                    {
+                      "name": "contract_address",
+                      "type": {
+                        "fields": [
+                          {
+                            "name": "inner",
+                            "type": {
+                              "kind": "field"
+                            }
+                          }
+                        ],
+                        "kind": "struct",
+                        "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                      }
+                    },
+                    {
+                      "name": "function_selector",
+                      "type": {
+                        "fields": [
+                          {
+                            "name": "inner",
+                            "type": {
+                              "kind": "integer",
+                              "sign": "unsigned",
+                              "width": 32
+                            }
+                          }
+                        ],
+                        "kind": "struct",
+                        "path": "aztec::protocol_types::abis::function_selector::FunctionSelector"
+                      }
+                    },
+                    {
+                      "name": "is_static_call",
+                      "type": {
+                        "kind": "boolean"
+                      }
+                    },
+                    {
+                      "name": "args_hash",
+                      "type": {
+                        "kind": "field"
+                      }
+                    }
+                  ],
+                  "kind": "struct",
+                  "path": "aztec::protocol_types::abis::public_call_request::PublicCallRequest"
+                }
+              },
+              {
+                "name": "l2_to_l1_msgs",
+                "type": {
+                  "kind": "array",
+                  "length": 2,
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "recipient",
+                        "type": {
+                          "fields": [
+                            {
+                              "name": "inner",
+                              "type": {
+                                "kind": "field"
+                              }
+                            }
+                          ],
+                          "kind": "struct",
+                          "path": "aztec::protocol_types::address::eth_address::EthAddress"
+                        }
+                      },
+                      {
+                        "name": "content",
+                        "type": {
+                          "kind": "field"
+                        }
+                      },
+                      {
+                        "name": "counter",
+                        "type": {
+                          "kind": "integer",
+                          "sign": "unsigned",
+                          "width": 32
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::messaging::l2_to_l1_message::L2ToL1Message"
+                  }
+                }
+              },
+              {
+                "name": "private_logs",
+                "type": {
+                  "kind": "array",
+                  "length": 16,
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "log",
+                        "type": {
+                          "fields": [
+                            {
+                              "name": "fields",
+                              "type": {
+                                "kind": "array",
+                                "length": 18,
+                                "type": {
+                                  "kind": "field"
+                                }
+                              }
+                            }
+                          ],
+                          "kind": "struct",
+                          "path": "aztec::protocol_types::abis::log::Log"
+                        }
+                      },
+                      {
+                        "name": "note_hash_counter",
+                        "type": {
+                          "kind": "integer",
+                          "sign": "unsigned",
+                          "width": 32
+                        }
+                      },
+                      {
+                        "name": "counter",
+                        "type": {
+                          "kind": "integer",
+                          "sign": "unsigned",
+                          "width": 32
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::abis::private_log::PrivateLogData"
+                  }
+                }
+              },
+              {
+                "name": "contract_class_logs_hashes",
+                "type": {
+                  "kind": "array",
+                  "length": 1,
+                  "type": {
+                    "fields": [
+                      {
+                        "name": "value",
+                        "type": {
+                          "kind": "field"
+                        }
+                      },
+                      {
+                        "name": "counter",
+                        "type": {
+                          "kind": "integer",
+                          "sign": "unsigned",
+                          "width": 32
+                        }
+                      },
+                      {
+                        "name": "length",
+                        "type": {
+                          "kind": "field"
+                        }
+                      }
+                    ],
+                    "kind": "struct",
+                    "path": "aztec::protocol_types::abis::log_hash::LogHash"
+                  }
+                }
+              },
+              {
+                "name": "start_side_effect_counter",
+                "type": {
+                  "kind": "integer",
+                  "sign": "unsigned",
+                  "width": 32
+                }
+              },
+              {
+                "name": "end_side_effect_counter",
+                "type": {
+                  "kind": "integer",
+                  "sign": "unsigned",
+                  "width": 32
+                }
+              },
+              {
+                "name": "historical_header",
+                "type": {
+                  "fields": [
+                    {
+                      "name": "last_archive",
+                      "type": {
+                        "fields": [
+                          {
+                            "name": "root",
+                            "type": {
+                              "kind": "field"
+                            }
+                          },
+                          {
+                            "name": "next_available_leaf_index",
+                            "type": {
+                              "kind": "integer",
+                              "sign": "unsigned",
+                              "width": 32
+                            }
+                          }
+                        ],
+                        "kind": "struct",
+                        "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
+                      }
+                    },
+                    {
+                      "name": "content_commitment",
+                      "type": {
+                        "fields": [
+                          {
+                            "name": "num_txs",
+                            "type": {
+                              "kind": "field"
+                            }
+                          },
+                          {
+                            "name": "blobs_hash",
+                            "type": {
+                              "kind": "field"
+                            }
+                          },
+                          {
+                            "name": "in_hash",
+                            "type": {
+                              "kind": "field"
+                            }
+                          },
+                          {
+                            "name": "out_hash",
+                            "type": {
+                              "kind": "field"
+                            }
+                          }
+                        ],
+                        "kind": "struct",
+                        "path": "aztec::protocol_types::content_commitment::ContentCommitment"
+                      }
+                    },
+                    {
+                      "name": "state",
+                      "type": {
+                        "fields": [
+                          {
+                            "name": "l1_to_l2_message_tree",
+                            "type": {
+                              "fields": [
+                                {
+                                  "name": "root",
+                                  "type": {
+                                    "kind": "field"
+                                  }
+                                },
+                                {
+                                  "name": "next_available_leaf_index",
+                                  "type": {
+                                    "kind": "integer",
+                                    "sign": "unsigned",
+                                    "width": 32
+                                  }
+                                }
+                              ],
+                              "kind": "struct",
+                              "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
+                            }
+                          },
+                          {
+                            "name": "partial",
+                            "type": {
+                              "fields": [
+                                {
+                                  "name": "note_hash_tree",
+                                  "type": {
+                                    "fields": [
+                                      {
+                                        "name": "root",
+                                        "type": {
+                                          "kind": "field"
+                                        }
+                                      },
+                                      {
+                                        "name": "next_available_leaf_index",
+                                        "type": {
+                                          "kind": "integer",
+                                          "sign": "unsigned",
+                                          "width": 32
+                                        }
+                                      }
+                                    ],
+                                    "kind": "struct",
+                                    "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
+                                  }
+                                },
+                                {
+                                  "name": "nullifier_tree",
+                                  "type": {
+                                    "fields": [
+                                      {
+                                        "name": "root",
+                                        "type": {
+                                          "kind": "field"
+                                        }
+                                      },
+                                      {
+                                        "name": "next_available_leaf_index",
+                                        "type": {
+                                          "kind": "integer",
+                                          "sign": "unsigned",
+                                          "width": 32
+                                        }
+                                      }
+                                    ],
+                                    "kind": "struct",
+                                    "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
+                                  }
+                                },
+                                {
+                                  "name": "public_data_tree",
+                                  "type": {
+                                    "fields": [
+                                      {
+                                        "name": "root",
+                                        "type": {
+                                          "kind": "field"
+                                        }
+                                      },
+                                      {
+                                        "name": "next_available_leaf_index",
+                                        "type": {
+                                          "kind": "integer",
+                                          "sign": "unsigned",
+                                          "width": 32
+                                        }
+                                      }
+                                    ],
+                                    "kind": "struct",
+                                    "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
+                                  }
+                                }
+                              ],
+                              "kind": "struct",
+                              "path": "aztec::protocol_types::partial_state_reference::PartialStateReference"
+                            }
+                          }
+                        ],
+                        "kind": "struct",
+                        "path": "aztec::protocol_types::state_reference::StateReference"
+                      }
+                    },
+                    {
+                      "name": "global_variables",
+                      "type": {
+                        "fields": [
+                          {
+                            "name": "chain_id",
+                            "type": {
+                              "kind": "field"
+                            }
+                          },
+                          {
+                            "name": "version",
+                            "type": {
+                              "kind": "field"
+                            }
+                          },
+                          {
+                            "name": "block_number",
+                            "type": {
+                              "kind": "field"
+                            }
+                          },
+                          {
+                            "name": "slot_number",
+                            "type": {
+                              "kind": "field"
+                            }
+                          },
+                          {
+                            "name": "timestamp",
+                            "type": {
+                              "kind": "integer",
+                              "sign": "unsigned",
+                              "width": 64
+                            }
+                          },
+                          {
+                            "name": "coinbase",
+                            "type": {
+                              "fields": [
+                                {
+                                  "name": "inner",
+                                  "type": {
+                                    "kind": "field"
+                                  }
+                                }
+                              ],
+                              "kind": "struct",
+                              "path": "aztec::protocol_types::address::eth_address::EthAddress"
+                            }
+                          },
+                          {
+                            "name": "fee_recipient",
+                            "type": {
+                              "fields": [
+                                {
+                                  "name": "inner",
+                                  "type": {
+                                    "kind": "field"
+                                  }
+                                }
+                              ],
+                              "kind": "struct",
+                              "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                            }
+                          },
+                          {
+                            "name": "gas_fees",
+                            "type": {
+                              "fields": [
+                                {
+                                  "name": "fee_per_da_gas",
+                                  "type": {
+                                    "kind": "field"
+                                  }
+                                },
+                                {
+                                  "name": "fee_per_l2_gas",
+                                  "type": {
+                                    "kind": "field"
+                                  }
+                                }
+                              ],
+                              "kind": "struct",
+                              "path": "aztec::protocol_types::abis::gas_fees::GasFees"
+                            }
+                          }
+                        ],
+                        "kind": "struct",
+                        "path": "aztec::protocol_types::abis::global_variables::GlobalVariables"
+                      }
+                    },
+                    {
+                      "name": "total_fees",
+                      "type": {
+                        "kind": "field"
+                      }
+                    },
+                    {
+                      "name": "total_mana_used",
+                      "type": {
+                        "kind": "field"
+                      }
+                    }
+                  ],
+                  "kind": "struct",
+                  "path": "aztec::protocol_types::block_header::BlockHeader"
+                }
+              },
+              {
+                "name": "tx_context",
+                "type": {
+                  "fields": [
+                    {
+                      "name": "chain_id",
+                      "type": {
+                        "kind": "field"
+                      }
+                    },
+                    {
+                      "name": "version",
+                      "type": {
+                        "kind": "field"
+                      }
+                    },
+                    {
+                      "name": "gas_settings",
+                      "type": {
+                        "fields": [
+                          {
+                            "name": "gas_limits",
+                            "type": {
+                              "fields": [
+                                {
+                                  "name": "da_gas",
+                                  "type": {
+                                    "kind": "integer",
+                                    "sign": "unsigned",
+                                    "width": 32
+                                  }
+                                },
+                                {
+                                  "name": "l2_gas",
+                                  "type": {
+                                    "kind": "integer",
+                                    "sign": "unsigned",
+                                    "width": 32
+                                  }
+                                }
+                              ],
+                              "kind": "struct",
+                              "path": "aztec::protocol_types::abis::gas::Gas"
+                            }
+                          },
+                          {
+                            "name": "teardown_gas_limits",
+                            "type": {
+                              "fields": [
+                                {
+                                  "name": "da_gas",
+                                  "type": {
+                                    "kind": "integer",
+                                    "sign": "unsigned",
+                                    "width": 32
+                                  }
+                                },
+                                {
+                                  "name": "l2_gas",
+                                  "type": {
+                                    "kind": "integer",
+                                    "sign": "unsigned",
+                                    "width": 32
+                                  }
+                                }
+                              ],
+                              "kind": "struct",
+                              "path": "aztec::protocol_types::abis::gas::Gas"
+                            }
+                          },
+                          {
+                            "name": "max_fees_per_gas",
+                            "type": {
+                              "fields": [
+                                {
+                                  "name": "fee_per_da_gas",
+                                  "type": {
+                                    "kind": "field"
+                                  }
+                                },
+                                {
+                                  "name": "fee_per_l2_gas",
+                                  "type": {
+                                    "kind": "field"
+                                  }
+                                }
+                              ],
+                              "kind": "struct",
+                              "path": "aztec::protocol_types::abis::gas_fees::GasFees"
+                            }
+                          },
+                          {
+                            "name": "max_priority_fees_per_gas",
+                            "type": {
+                              "fields": [
+                                {
+                                  "name": "fee_per_da_gas",
+                                  "type": {
+                                    "kind": "field"
+                                  }
+                                },
+                                {
+                                  "name": "fee_per_l2_gas",
+                                  "type": {
+                                    "kind": "field"
+                                  }
+                                }
+                              ],
+                              "kind": "struct",
+                              "path": "aztec::protocol_types::abis::gas_fees::GasFees"
+                            }
+                          }
+                        ],
+                        "kind": "struct",
+                        "path": "aztec::protocol_types::abis::gas_settings::GasSettings"
+                      }
+                    }
+                  ],
+                  "kind": "struct",
+                  "path": "aztec::protocol_types::transaction::tx_context::TxContext"
+                }
+              }
+            ],
+            "kind": "struct",
+            "path": "aztec::protocol_types::abis::private_circuit_public_inputs::PrivateCircuitPublicInputs"
+          },
+          "visibility": "databus"
+        }
+      },
+      "bytecode": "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",
+      "debug_symbols": "7ZTBjoMgEIbfhbMHGUZAX2WzaVCxISFoUDfZmH33RSO2TbWXpjdv8898/DP5D0yk1uV4vRjXtD0pviZi20oNpnVBTYSypdd3ys2yH5QfSEE5h4RoV8+lgL+ENMZqUvBQPsEAXKwwgMw3WPI9OEe5wiwF+hqmHFm23YF484ZM7JlT4PESitmNFrjnzjiL5kjTB/o7IRTPZA6Syc5kDpLhZzIHyYi3k8E0jzBSkBss0mWB/OiCIEpvrDXXy/3/Gdo/yhtVWr3KZnTV3XT47eIkvu98W+l69Hp2WmbB/h8=",
+      "brillig_names": [],
+      "verification_key": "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"
+    },
+    {
+      "name": "sync_notes",
+      "is_unconstrained": true,
+      "custom_attributes": [],
+      "abi": {
+        "error_types": {
+          "17843811134343075018": {
+            "error_kind": "string",
+            "string": "Stack too deep"
+          }
+        },
+        "parameters": [],
+        "return_type": null
+      },
+      "bytecode": "H4sIAAAAAAAA/7WTyw7CIBBFqcUo0sTEx39MU0y7dOHafyCtLHVRN+766dZkJkyI0QVwEzJMgMNcHoXwKjBKESGCHDEqjAs2Xs7tjDnEqVbBvin5HRijvvhLWH+jkFnk4QPxM50/rJBzmTyfe6F913PTrF8J/z5y+af7y+l//8OzRq9bzCvh/8P4uvfXx/M2ij/SbJGc0ptoOwAqvkT+EvmhJBvn8w+Yb4Svj6KMqNO1tnaNdfZkh8H0dhfwP+KH/QbzqHp4zgQAAA==",
+      "debug_symbols": "bY/RCoMwDEX/Jc99aCobtL8iQ6pGKZRWah0M8d8Xh0i3+XLJDSeX3BV6apexcWGIM5h6BR87m10M7NZNQJuc925syjXIXbD68PNkw27nbFMGg7oSQKEHoyTy/eA8gbmrTfyjEqU6YJ6VPnGs9DWv8eQVyi/+sbF92uRs6+l4flhCV3TJr4l+ak0pdtQvifaCRTfWGm9CSY7l6Dc=",
+      "brillig_names": [
+        "sync_notes"
+      ]
+    },
+    {
       "name": "compute_note_hash_and_optionally_a_nullifier",
       "is_unconstrained": true,
       "custom_attributes": [],
@@ -91,26 +1724,6 @@
       "debug_symbols": "tdfBaoQwEMbxd5lzDk5izMZXKWWJGpdAiBK1UMR3b1yW7dI9lu8iRMafF//g7DT4brtdQxqnhdqPneLUuzVMqZz2Q1CXQ4zhdn29TdV5sfo+v8wuncdldXmllq0S5NNAray4PD+G6Klt5CHeRo18TBrzHNTy+BRkGxxtcPQFR1sYzVUFtBloS6CtgHYNtDXQboC2AdoXoA3skoFdMrBLBnbJwC4Z2CUDu2Rglwzskv/b5XOyfBZvuAXiskLijMQlEldIvEbiGok3SNwgcWShElmoQhaqYIUe5fTlcnBd9I/9a9xS/7KOrd+z/7OZzXnq/bBlf+5ov+vZGaPSotb3/5RyYFULVra8pLzoBw==",
       "brillig_names": [
         "compute_note_hash_and_optionally_a_nullifier"
-      ]
-    },
-    {
-      "name": "sync_notes",
-      "is_unconstrained": true,
-      "custom_attributes": [],
-      "abi": {
-        "error_types": {
-          "17843811134343075018": {
-            "error_kind": "string",
-            "string": "Stack too deep"
-          }
-        },
-        "parameters": [],
-        "return_type": null
-      },
-      "bytecode": "H4sIAAAAAAAA/7WTyw7CIBBFqcUo0sTEx39MU0y7dOHafyCtLHVRN+766dZkJkyI0QVwEzJMgMNcHoXwKjBKESGCHDEqjAs2Xs7tjDnEqVbBvin5HRijvvhLWH+jkFnk4QPxM50/rJBzmTyfe6F913PTrF8J/z5y+af7y+l//8OzRq9bzCvh/8P4uvfXx/M2ij/SbJGc0ptoOwAqvkT+EvmhJBvn8w+Yb4Svj6KMqNO1tnaNdfZkh8H0dhfwP+KH/QbzqHp4zgQAAA==",
-      "debug_symbols": "bY/RCoMwDEX/Jc99aCobtL8iQ6pGKZRWah0M8d8Xh0i3+XLJDSeX3BV6apexcWGIM5h6BR87m10M7NZNQJuc925syjXIXbD68PNkw27nbFMGg7oSQKEHoyTy/eA8gbmrTfyjEqU6YJ6VPnGs9DWv8eQVyi/+sbF92uRs6+l4flhCV3TJr4l+ak0pdtQvifaCRTfWGm9CSY7l6Dc=",
-      "brillig_names": [
-        "sync_notes"
       ]
     },
     {
@@ -1729,1619 +3342,6 @@
       "debug_symbols": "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",
       "brillig_names": [],
       "verification_key": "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"
-    },
-    {
-      "name": "validate",
-      "is_unconstrained": false,
-      "custom_attributes": [
-        "private"
-      ],
-      "abi": {
-        "error_types": {
-          "5019202896831570965": {
-            "error_kind": "string",
-            "string": "attempt to add with overflow"
-          }
-        },
-        "parameters": [
-          {
-            "name": "inputs",
-            "type": {
-              "fields": [
-                {
-                  "name": "call_context",
-                  "type": {
-                    "fields": [
-                      {
-                        "name": "msg_sender",
-                        "type": {
-                          "fields": [
-                            {
-                              "name": "inner",
-                              "type": {
-                                "kind": "field"
-                              }
-                            }
-                          ],
-                          "kind": "struct",
-                          "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-                        }
-                      },
-                      {
-                        "name": "contract_address",
-                        "type": {
-                          "fields": [
-                            {
-                              "name": "inner",
-                              "type": {
-                                "kind": "field"
-                              }
-                            }
-                          ],
-                          "kind": "struct",
-                          "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-                        }
-                      },
-                      {
-                        "name": "function_selector",
-                        "type": {
-                          "fields": [
-                            {
-                              "name": "inner",
-                              "type": {
-                                "kind": "integer",
-                                "sign": "unsigned",
-                                "width": 32
-                              }
-                            }
-                          ],
-                          "kind": "struct",
-                          "path": "aztec::protocol_types::abis::function_selector::FunctionSelector"
-                        }
-                      },
-                      {
-                        "name": "is_static_call",
-                        "type": {
-                          "kind": "boolean"
-                        }
-                      }
-                    ],
-                    "kind": "struct",
-                    "path": "aztec::protocol_types::abis::call_context::CallContext"
-                  }
-                },
-                {
-                  "name": "historical_header",
-                  "type": {
-                    "fields": [
-                      {
-                        "name": "last_archive",
-                        "type": {
-                          "fields": [
-                            {
-                              "name": "root",
-                              "type": {
-                                "kind": "field"
-                              }
-                            },
-                            {
-                              "name": "next_available_leaf_index",
-                              "type": {
-                                "kind": "integer",
-                                "sign": "unsigned",
-                                "width": 32
-                              }
-                            }
-                          ],
-                          "kind": "struct",
-                          "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
-                        }
-                      },
-                      {
-                        "name": "content_commitment",
-                        "type": {
-                          "fields": [
-                            {
-                              "name": "num_txs",
-                              "type": {
-                                "kind": "field"
-                              }
-                            },
-                            {
-                              "name": "blobs_hash",
-                              "type": {
-                                "kind": "field"
-                              }
-                            },
-                            {
-                              "name": "in_hash",
-                              "type": {
-                                "kind": "field"
-                              }
-                            },
-                            {
-                              "name": "out_hash",
-                              "type": {
-                                "kind": "field"
-                              }
-                            }
-                          ],
-                          "kind": "struct",
-                          "path": "aztec::protocol_types::content_commitment::ContentCommitment"
-                        }
-                      },
-                      {
-                        "name": "state",
-                        "type": {
-                          "fields": [
-                            {
-                              "name": "l1_to_l2_message_tree",
-                              "type": {
-                                "fields": [
-                                  {
-                                    "name": "root",
-                                    "type": {
-                                      "kind": "field"
-                                    }
-                                  },
-                                  {
-                                    "name": "next_available_leaf_index",
-                                    "type": {
-                                      "kind": "integer",
-                                      "sign": "unsigned",
-                                      "width": 32
-                                    }
-                                  }
-                                ],
-                                "kind": "struct",
-                                "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
-                              }
-                            },
-                            {
-                              "name": "partial",
-                              "type": {
-                                "fields": [
-                                  {
-                                    "name": "note_hash_tree",
-                                    "type": {
-                                      "fields": [
-                                        {
-                                          "name": "root",
-                                          "type": {
-                                            "kind": "field"
-                                          }
-                                        },
-                                        {
-                                          "name": "next_available_leaf_index",
-                                          "type": {
-                                            "kind": "integer",
-                                            "sign": "unsigned",
-                                            "width": 32
-                                          }
-                                        }
-                                      ],
-                                      "kind": "struct",
-                                      "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
-                                    }
-                                  },
-                                  {
-                                    "name": "nullifier_tree",
-                                    "type": {
-                                      "fields": [
-                                        {
-                                          "name": "root",
-                                          "type": {
-                                            "kind": "field"
-                                          }
-                                        },
-                                        {
-                                          "name": "next_available_leaf_index",
-                                          "type": {
-                                            "kind": "integer",
-                                            "sign": "unsigned",
-                                            "width": 32
-                                          }
-                                        }
-                                      ],
-                                      "kind": "struct",
-                                      "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
-                                    }
-                                  },
-                                  {
-                                    "name": "public_data_tree",
-                                    "type": {
-                                      "fields": [
-                                        {
-                                          "name": "root",
-                                          "type": {
-                                            "kind": "field"
-                                          }
-                                        },
-                                        {
-                                          "name": "next_available_leaf_index",
-                                          "type": {
-                                            "kind": "integer",
-                                            "sign": "unsigned",
-                                            "width": 32
-                                          }
-                                        }
-                                      ],
-                                      "kind": "struct",
-                                      "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
-                                    }
-                                  }
-                                ],
-                                "kind": "struct",
-                                "path": "aztec::protocol_types::partial_state_reference::PartialStateReference"
-                              }
-                            }
-                          ],
-                          "kind": "struct",
-                          "path": "aztec::protocol_types::state_reference::StateReference"
-                        }
-                      },
-                      {
-                        "name": "global_variables",
-                        "type": {
-                          "fields": [
-                            {
-                              "name": "chain_id",
-                              "type": {
-                                "kind": "field"
-                              }
-                            },
-                            {
-                              "name": "version",
-                              "type": {
-                                "kind": "field"
-                              }
-                            },
-                            {
-                              "name": "block_number",
-                              "type": {
-                                "kind": "field"
-                              }
-                            },
-                            {
-                              "name": "slot_number",
-                              "type": {
-                                "kind": "field"
-                              }
-                            },
-                            {
-                              "name": "timestamp",
-                              "type": {
-                                "kind": "integer",
-                                "sign": "unsigned",
-                                "width": 64
-                              }
-                            },
-                            {
-                              "name": "coinbase",
-                              "type": {
-                                "fields": [
-                                  {
-                                    "name": "inner",
-                                    "type": {
-                                      "kind": "field"
-                                    }
-                                  }
-                                ],
-                                "kind": "struct",
-                                "path": "aztec::protocol_types::address::eth_address::EthAddress"
-                              }
-                            },
-                            {
-                              "name": "fee_recipient",
-                              "type": {
-                                "fields": [
-                                  {
-                                    "name": "inner",
-                                    "type": {
-                                      "kind": "field"
-                                    }
-                                  }
-                                ],
-                                "kind": "struct",
-                                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-                              }
-                            },
-                            {
-                              "name": "gas_fees",
-                              "type": {
-                                "fields": [
-                                  {
-                                    "name": "fee_per_da_gas",
-                                    "type": {
-                                      "kind": "field"
-                                    }
-                                  },
-                                  {
-                                    "name": "fee_per_l2_gas",
-                                    "type": {
-                                      "kind": "field"
-                                    }
-                                  }
-                                ],
-                                "kind": "struct",
-                                "path": "aztec::protocol_types::abis::gas_fees::GasFees"
-                              }
-                            }
-                          ],
-                          "kind": "struct",
-                          "path": "aztec::protocol_types::abis::global_variables::GlobalVariables"
-                        }
-                      },
-                      {
-                        "name": "total_fees",
-                        "type": {
-                          "kind": "field"
-                        }
-                      },
-                      {
-                        "name": "total_mana_used",
-                        "type": {
-                          "kind": "field"
-                        }
-                      }
-                    ],
-                    "kind": "struct",
-                    "path": "aztec::protocol_types::block_header::BlockHeader"
-                  }
-                },
-                {
-                  "name": "tx_context",
-                  "type": {
-                    "fields": [
-                      {
-                        "name": "chain_id",
-                        "type": {
-                          "kind": "field"
-                        }
-                      },
-                      {
-                        "name": "version",
-                        "type": {
-                          "kind": "field"
-                        }
-                      },
-                      {
-                        "name": "gas_settings",
-                        "type": {
-                          "fields": [
-                            {
-                              "name": "gas_limits",
-                              "type": {
-                                "fields": [
-                                  {
-                                    "name": "da_gas",
-                                    "type": {
-                                      "kind": "integer",
-                                      "sign": "unsigned",
-                                      "width": 32
-                                    }
-                                  },
-                                  {
-                                    "name": "l2_gas",
-                                    "type": {
-                                      "kind": "integer",
-                                      "sign": "unsigned",
-                                      "width": 32
-                                    }
-                                  }
-                                ],
-                                "kind": "struct",
-                                "path": "aztec::protocol_types::abis::gas::Gas"
-                              }
-                            },
-                            {
-                              "name": "teardown_gas_limits",
-                              "type": {
-                                "fields": [
-                                  {
-                                    "name": "da_gas",
-                                    "type": {
-                                      "kind": "integer",
-                                      "sign": "unsigned",
-                                      "width": 32
-                                    }
-                                  },
-                                  {
-                                    "name": "l2_gas",
-                                    "type": {
-                                      "kind": "integer",
-                                      "sign": "unsigned",
-                                      "width": 32
-                                    }
-                                  }
-                                ],
-                                "kind": "struct",
-                                "path": "aztec::protocol_types::abis::gas::Gas"
-                              }
-                            },
-                            {
-                              "name": "max_fees_per_gas",
-                              "type": {
-                                "fields": [
-                                  {
-                                    "name": "fee_per_da_gas",
-                                    "type": {
-                                      "kind": "field"
-                                    }
-                                  },
-                                  {
-                                    "name": "fee_per_l2_gas",
-                                    "type": {
-                                      "kind": "field"
-                                    }
-                                  }
-                                ],
-                                "kind": "struct",
-                                "path": "aztec::protocol_types::abis::gas_fees::GasFees"
-                              }
-                            },
-                            {
-                              "name": "max_priority_fees_per_gas",
-                              "type": {
-                                "fields": [
-                                  {
-                                    "name": "fee_per_da_gas",
-                                    "type": {
-                                      "kind": "field"
-                                    }
-                                  },
-                                  {
-                                    "name": "fee_per_l2_gas",
-                                    "type": {
-                                      "kind": "field"
-                                    }
-                                  }
-                                ],
-                                "kind": "struct",
-                                "path": "aztec::protocol_types::abis::gas_fees::GasFees"
-                              }
-                            }
-                          ],
-                          "kind": "struct",
-                          "path": "aztec::protocol_types::abis::gas_settings::GasSettings"
-                        }
-                      }
-                    ],
-                    "kind": "struct",
-                    "path": "aztec::protocol_types::transaction::tx_context::TxContext"
-                  }
-                },
-                {
-                  "name": "start_side_effect_counter",
-                  "type": {
-                    "kind": "integer",
-                    "sign": "unsigned",
-                    "width": 32
-                  }
-                }
-              ],
-              "kind": "struct",
-              "path": "aztec::context::inputs::private_context_inputs::PrivateContextInputs"
-            },
-            "visibility": "private"
-          },
-          {
-            "name": "outer_hash",
-            "type": {
-              "kind": "field"
-            },
-            "visibility": "private"
-          }
-        ],
-        "return_type": {
-          "abi_type": {
-            "fields": [
-              {
-                "name": "call_context",
-                "type": {
-                  "fields": [
-                    {
-                      "name": "msg_sender",
-                      "type": {
-                        "fields": [
-                          {
-                            "name": "inner",
-                            "type": {
-                              "kind": "field"
-                            }
-                          }
-                        ],
-                        "kind": "struct",
-                        "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-                      }
-                    },
-                    {
-                      "name": "contract_address",
-                      "type": {
-                        "fields": [
-                          {
-                            "name": "inner",
-                            "type": {
-                              "kind": "field"
-                            }
-                          }
-                        ],
-                        "kind": "struct",
-                        "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-                      }
-                    },
-                    {
-                      "name": "function_selector",
-                      "type": {
-                        "fields": [
-                          {
-                            "name": "inner",
-                            "type": {
-                              "kind": "integer",
-                              "sign": "unsigned",
-                              "width": 32
-                            }
-                          }
-                        ],
-                        "kind": "struct",
-                        "path": "aztec::protocol_types::abis::function_selector::FunctionSelector"
-                      }
-                    },
-                    {
-                      "name": "is_static_call",
-                      "type": {
-                        "kind": "boolean"
-                      }
-                    }
-                  ],
-                  "kind": "struct",
-                  "path": "aztec::protocol_types::abis::call_context::CallContext"
-                }
-              },
-              {
-                "name": "args_hash",
-                "type": {
-                  "kind": "field"
-                }
-              },
-              {
-                "name": "returns_hash",
-                "type": {
-                  "kind": "field"
-                }
-              },
-              {
-                "name": "min_revertible_side_effect_counter",
-                "type": {
-                  "kind": "integer",
-                  "sign": "unsigned",
-                  "width": 32
-                }
-              },
-              {
-                "name": "is_fee_payer",
-                "type": {
-                  "kind": "boolean"
-                }
-              },
-              {
-                "name": "max_block_number",
-                "type": {
-                  "fields": [
-                    {
-                      "name": "_opt",
-                      "type": {
-                        "fields": [
-                          {
-                            "name": "_is_some",
-                            "type": {
-                              "kind": "boolean"
-                            }
-                          },
-                          {
-                            "name": "_value",
-                            "type": {
-                              "kind": "integer",
-                              "sign": "unsigned",
-                              "width": 32
-                            }
-                          }
-                        ],
-                        "kind": "struct",
-                        "path": "std::option::Option"
-                      }
-                    }
-                  ],
-                  "kind": "struct",
-                  "path": "aztec::protocol_types::abis::max_block_number::MaxBlockNumber"
-                }
-              },
-              {
-                "name": "note_hash_read_requests",
-                "type": {
-                  "kind": "array",
-                  "length": 16,
-                  "type": {
-                    "fields": [
-                      {
-                        "name": "value",
-                        "type": {
-                          "kind": "field"
-                        }
-                      },
-                      {
-                        "name": "counter",
-                        "type": {
-                          "kind": "integer",
-                          "sign": "unsigned",
-                          "width": 32
-                        }
-                      }
-                    ],
-                    "kind": "struct",
-                    "path": "aztec::protocol_types::abis::read_request::ReadRequest"
-                  }
-                }
-              },
-              {
-                "name": "nullifier_read_requests",
-                "type": {
-                  "kind": "array",
-                  "length": 16,
-                  "type": {
-                    "fields": [
-                      {
-                        "name": "value",
-                        "type": {
-                          "kind": "field"
-                        }
-                      },
-                      {
-                        "name": "counter",
-                        "type": {
-                          "kind": "integer",
-                          "sign": "unsigned",
-                          "width": 32
-                        }
-                      }
-                    ],
-                    "kind": "struct",
-                    "path": "aztec::protocol_types::abis::read_request::ReadRequest"
-                  }
-                }
-              },
-              {
-                "name": "key_validation_requests_and_generators",
-                "type": {
-                  "kind": "array",
-                  "length": 16,
-                  "type": {
-                    "fields": [
-                      {
-                        "name": "request",
-                        "type": {
-                          "fields": [
-                            {
-                              "name": "pk_m",
-                              "type": {
-                                "fields": [
-                                  {
-                                    "name": "x",
-                                    "type": {
-                                      "kind": "field"
-                                    }
-                                  },
-                                  {
-                                    "name": "y",
-                                    "type": {
-                                      "kind": "field"
-                                    }
-                                  },
-                                  {
-                                    "name": "is_infinite",
-                                    "type": {
-                                      "kind": "boolean"
-                                    }
-                                  }
-                                ],
-                                "kind": "struct",
-                                "path": "std::embedded_curve_ops::EmbeddedCurvePoint"
-                              }
-                            },
-                            {
-                              "name": "sk_app",
-                              "type": {
-                                "kind": "field"
-                              }
-                            }
-                          ],
-                          "kind": "struct",
-                          "path": "aztec::protocol_types::abis::validation_requests::key_validation_request::KeyValidationRequest"
-                        }
-                      },
-                      {
-                        "name": "sk_app_generator",
-                        "type": {
-                          "kind": "field"
-                        }
-                      }
-                    ],
-                    "kind": "struct",
-                    "path": "aztec::protocol_types::abis::validation_requests::key_validation_request_and_generator::KeyValidationRequestAndGenerator"
-                  }
-                }
-              },
-              {
-                "name": "note_hashes",
-                "type": {
-                  "kind": "array",
-                  "length": 16,
-                  "type": {
-                    "fields": [
-                      {
-                        "name": "value",
-                        "type": {
-                          "kind": "field"
-                        }
-                      },
-                      {
-                        "name": "counter",
-                        "type": {
-                          "kind": "integer",
-                          "sign": "unsigned",
-                          "width": 32
-                        }
-                      }
-                    ],
-                    "kind": "struct",
-                    "path": "aztec::protocol_types::abis::note_hash::NoteHash"
-                  }
-                }
-              },
-              {
-                "name": "nullifiers",
-                "type": {
-                  "kind": "array",
-                  "length": 16,
-                  "type": {
-                    "fields": [
-                      {
-                        "name": "value",
-                        "type": {
-                          "kind": "field"
-                        }
-                      },
-                      {
-                        "name": "counter",
-                        "type": {
-                          "kind": "integer",
-                          "sign": "unsigned",
-                          "width": 32
-                        }
-                      },
-                      {
-                        "name": "note_hash",
-                        "type": {
-                          "kind": "field"
-                        }
-                      }
-                    ],
-                    "kind": "struct",
-                    "path": "aztec::protocol_types::abis::nullifier::Nullifier"
-                  }
-                }
-              },
-              {
-                "name": "private_call_requests",
-                "type": {
-                  "kind": "array",
-                  "length": 5,
-                  "type": {
-                    "fields": [
-                      {
-                        "name": "call_context",
-                        "type": {
-                          "fields": [
-                            {
-                              "name": "msg_sender",
-                              "type": {
-                                "fields": [
-                                  {
-                                    "name": "inner",
-                                    "type": {
-                                      "kind": "field"
-                                    }
-                                  }
-                                ],
-                                "kind": "struct",
-                                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-                              }
-                            },
-                            {
-                              "name": "contract_address",
-                              "type": {
-                                "fields": [
-                                  {
-                                    "name": "inner",
-                                    "type": {
-                                      "kind": "field"
-                                    }
-                                  }
-                                ],
-                                "kind": "struct",
-                                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-                              }
-                            },
-                            {
-                              "name": "function_selector",
-                              "type": {
-                                "fields": [
-                                  {
-                                    "name": "inner",
-                                    "type": {
-                                      "kind": "integer",
-                                      "sign": "unsigned",
-                                      "width": 32
-                                    }
-                                  }
-                                ],
-                                "kind": "struct",
-                                "path": "aztec::protocol_types::abis::function_selector::FunctionSelector"
-                              }
-                            },
-                            {
-                              "name": "is_static_call",
-                              "type": {
-                                "kind": "boolean"
-                              }
-                            }
-                          ],
-                          "kind": "struct",
-                          "path": "aztec::protocol_types::abis::call_context::CallContext"
-                        }
-                      },
-                      {
-                        "name": "args_hash",
-                        "type": {
-                          "kind": "field"
-                        }
-                      },
-                      {
-                        "name": "returns_hash",
-                        "type": {
-                          "kind": "field"
-                        }
-                      },
-                      {
-                        "name": "start_side_effect_counter",
-                        "type": {
-                          "kind": "integer",
-                          "sign": "unsigned",
-                          "width": 32
-                        }
-                      },
-                      {
-                        "name": "end_side_effect_counter",
-                        "type": {
-                          "kind": "integer",
-                          "sign": "unsigned",
-                          "width": 32
-                        }
-                      }
-                    ],
-                    "kind": "struct",
-                    "path": "aztec::protocol_types::abis::private_call_request::PrivateCallRequest"
-                  }
-                }
-              },
-              {
-                "name": "public_call_requests",
-                "type": {
-                  "kind": "array",
-                  "length": 16,
-                  "type": {
-                    "fields": [
-                      {
-                        "name": "inner",
-                        "type": {
-                          "fields": [
-                            {
-                              "name": "msg_sender",
-                              "type": {
-                                "fields": [
-                                  {
-                                    "name": "inner",
-                                    "type": {
-                                      "kind": "field"
-                                    }
-                                  }
-                                ],
-                                "kind": "struct",
-                                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-                              }
-                            },
-                            {
-                              "name": "contract_address",
-                              "type": {
-                                "fields": [
-                                  {
-                                    "name": "inner",
-                                    "type": {
-                                      "kind": "field"
-                                    }
-                                  }
-                                ],
-                                "kind": "struct",
-                                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-                              }
-                            },
-                            {
-                              "name": "function_selector",
-                              "type": {
-                                "fields": [
-                                  {
-                                    "name": "inner",
-                                    "type": {
-                                      "kind": "integer",
-                                      "sign": "unsigned",
-                                      "width": 32
-                                    }
-                                  }
-                                ],
-                                "kind": "struct",
-                                "path": "aztec::protocol_types::abis::function_selector::FunctionSelector"
-                              }
-                            },
-                            {
-                              "name": "is_static_call",
-                              "type": {
-                                "kind": "boolean"
-                              }
-                            },
-                            {
-                              "name": "args_hash",
-                              "type": {
-                                "kind": "field"
-                              }
-                            }
-                          ],
-                          "kind": "struct",
-                          "path": "aztec::protocol_types::abis::public_call_request::PublicCallRequest"
-                        }
-                      },
-                      {
-                        "name": "counter",
-                        "type": {
-                          "kind": "integer",
-                          "sign": "unsigned",
-                          "width": 32
-                        }
-                      }
-                    ],
-                    "kind": "struct",
-                    "path": "aztec::protocol_types::abis::side_effect::counted::Counted"
-                  }
-                }
-              },
-              {
-                "name": "public_teardown_call_request",
-                "type": {
-                  "fields": [
-                    {
-                      "name": "msg_sender",
-                      "type": {
-                        "fields": [
-                          {
-                            "name": "inner",
-                            "type": {
-                              "kind": "field"
-                            }
-                          }
-                        ],
-                        "kind": "struct",
-                        "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-                      }
-                    },
-                    {
-                      "name": "contract_address",
-                      "type": {
-                        "fields": [
-                          {
-                            "name": "inner",
-                            "type": {
-                              "kind": "field"
-                            }
-                          }
-                        ],
-                        "kind": "struct",
-                        "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-                      }
-                    },
-                    {
-                      "name": "function_selector",
-                      "type": {
-                        "fields": [
-                          {
-                            "name": "inner",
-                            "type": {
-                              "kind": "integer",
-                              "sign": "unsigned",
-                              "width": 32
-                            }
-                          }
-                        ],
-                        "kind": "struct",
-                        "path": "aztec::protocol_types::abis::function_selector::FunctionSelector"
-                      }
-                    },
-                    {
-                      "name": "is_static_call",
-                      "type": {
-                        "kind": "boolean"
-                      }
-                    },
-                    {
-                      "name": "args_hash",
-                      "type": {
-                        "kind": "field"
-                      }
-                    }
-                  ],
-                  "kind": "struct",
-                  "path": "aztec::protocol_types::abis::public_call_request::PublicCallRequest"
-                }
-              },
-              {
-                "name": "l2_to_l1_msgs",
-                "type": {
-                  "kind": "array",
-                  "length": 2,
-                  "type": {
-                    "fields": [
-                      {
-                        "name": "recipient",
-                        "type": {
-                          "fields": [
-                            {
-                              "name": "inner",
-                              "type": {
-                                "kind": "field"
-                              }
-                            }
-                          ],
-                          "kind": "struct",
-                          "path": "aztec::protocol_types::address::eth_address::EthAddress"
-                        }
-                      },
-                      {
-                        "name": "content",
-                        "type": {
-                          "kind": "field"
-                        }
-                      },
-                      {
-                        "name": "counter",
-                        "type": {
-                          "kind": "integer",
-                          "sign": "unsigned",
-                          "width": 32
-                        }
-                      }
-                    ],
-                    "kind": "struct",
-                    "path": "aztec::protocol_types::messaging::l2_to_l1_message::L2ToL1Message"
-                  }
-                }
-              },
-              {
-                "name": "private_logs",
-                "type": {
-                  "kind": "array",
-                  "length": 16,
-                  "type": {
-                    "fields": [
-                      {
-                        "name": "log",
-                        "type": {
-                          "fields": [
-                            {
-                              "name": "fields",
-                              "type": {
-                                "kind": "array",
-                                "length": 18,
-                                "type": {
-                                  "kind": "field"
-                                }
-                              }
-                            }
-                          ],
-                          "kind": "struct",
-                          "path": "aztec::protocol_types::abis::log::Log"
-                        }
-                      },
-                      {
-                        "name": "note_hash_counter",
-                        "type": {
-                          "kind": "integer",
-                          "sign": "unsigned",
-                          "width": 32
-                        }
-                      },
-                      {
-                        "name": "counter",
-                        "type": {
-                          "kind": "integer",
-                          "sign": "unsigned",
-                          "width": 32
-                        }
-                      }
-                    ],
-                    "kind": "struct",
-                    "path": "aztec::protocol_types::abis::private_log::PrivateLogData"
-                  }
-                }
-              },
-              {
-                "name": "contract_class_logs_hashes",
-                "type": {
-                  "kind": "array",
-                  "length": 1,
-                  "type": {
-                    "fields": [
-                      {
-                        "name": "value",
-                        "type": {
-                          "kind": "field"
-                        }
-                      },
-                      {
-                        "name": "counter",
-                        "type": {
-                          "kind": "integer",
-                          "sign": "unsigned",
-                          "width": 32
-                        }
-                      },
-                      {
-                        "name": "length",
-                        "type": {
-                          "kind": "field"
-                        }
-                      }
-                    ],
-                    "kind": "struct",
-                    "path": "aztec::protocol_types::abis::log_hash::LogHash"
-                  }
-                }
-              },
-              {
-                "name": "start_side_effect_counter",
-                "type": {
-                  "kind": "integer",
-                  "sign": "unsigned",
-                  "width": 32
-                }
-              },
-              {
-                "name": "end_side_effect_counter",
-                "type": {
-                  "kind": "integer",
-                  "sign": "unsigned",
-                  "width": 32
-                }
-              },
-              {
-                "name": "historical_header",
-                "type": {
-                  "fields": [
-                    {
-                      "name": "last_archive",
-                      "type": {
-                        "fields": [
-                          {
-                            "name": "root",
-                            "type": {
-                              "kind": "field"
-                            }
-                          },
-                          {
-                            "name": "next_available_leaf_index",
-                            "type": {
-                              "kind": "integer",
-                              "sign": "unsigned",
-                              "width": 32
-                            }
-                          }
-                        ],
-                        "kind": "struct",
-                        "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
-                      }
-                    },
-                    {
-                      "name": "content_commitment",
-                      "type": {
-                        "fields": [
-                          {
-                            "name": "num_txs",
-                            "type": {
-                              "kind": "field"
-                            }
-                          },
-                          {
-                            "name": "blobs_hash",
-                            "type": {
-                              "kind": "field"
-                            }
-                          },
-                          {
-                            "name": "in_hash",
-                            "type": {
-                              "kind": "field"
-                            }
-                          },
-                          {
-                            "name": "out_hash",
-                            "type": {
-                              "kind": "field"
-                            }
-                          }
-                        ],
-                        "kind": "struct",
-                        "path": "aztec::protocol_types::content_commitment::ContentCommitment"
-                      }
-                    },
-                    {
-                      "name": "state",
-                      "type": {
-                        "fields": [
-                          {
-                            "name": "l1_to_l2_message_tree",
-                            "type": {
-                              "fields": [
-                                {
-                                  "name": "root",
-                                  "type": {
-                                    "kind": "field"
-                                  }
-                                },
-                                {
-                                  "name": "next_available_leaf_index",
-                                  "type": {
-                                    "kind": "integer",
-                                    "sign": "unsigned",
-                                    "width": 32
-                                  }
-                                }
-                              ],
-                              "kind": "struct",
-                              "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
-                            }
-                          },
-                          {
-                            "name": "partial",
-                            "type": {
-                              "fields": [
-                                {
-                                  "name": "note_hash_tree",
-                                  "type": {
-                                    "fields": [
-                                      {
-                                        "name": "root",
-                                        "type": {
-                                          "kind": "field"
-                                        }
-                                      },
-                                      {
-                                        "name": "next_available_leaf_index",
-                                        "type": {
-                                          "kind": "integer",
-                                          "sign": "unsigned",
-                                          "width": 32
-                                        }
-                                      }
-                                    ],
-                                    "kind": "struct",
-                                    "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
-                                  }
-                                },
-                                {
-                                  "name": "nullifier_tree",
-                                  "type": {
-                                    "fields": [
-                                      {
-                                        "name": "root",
-                                        "type": {
-                                          "kind": "field"
-                                        }
-                                      },
-                                      {
-                                        "name": "next_available_leaf_index",
-                                        "type": {
-                                          "kind": "integer",
-                                          "sign": "unsigned",
-                                          "width": 32
-                                        }
-                                      }
-                                    ],
-                                    "kind": "struct",
-                                    "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
-                                  }
-                                },
-                                {
-                                  "name": "public_data_tree",
-                                  "type": {
-                                    "fields": [
-                                      {
-                                        "name": "root",
-                                        "type": {
-                                          "kind": "field"
-                                        }
-                                      },
-                                      {
-                                        "name": "next_available_leaf_index",
-                                        "type": {
-                                          "kind": "integer",
-                                          "sign": "unsigned",
-                                          "width": 32
-                                        }
-                                      }
-                                    ],
-                                    "kind": "struct",
-                                    "path": "aztec::protocol_types::abis::append_only_tree_snapshot::AppendOnlyTreeSnapshot"
-                                  }
-                                }
-                              ],
-                              "kind": "struct",
-                              "path": "aztec::protocol_types::partial_state_reference::PartialStateReference"
-                            }
-                          }
-                        ],
-                        "kind": "struct",
-                        "path": "aztec::protocol_types::state_reference::StateReference"
-                      }
-                    },
-                    {
-                      "name": "global_variables",
-                      "type": {
-                        "fields": [
-                          {
-                            "name": "chain_id",
-                            "type": {
-                              "kind": "field"
-                            }
-                          },
-                          {
-                            "name": "version",
-                            "type": {
-                              "kind": "field"
-                            }
-                          },
-                          {
-                            "name": "block_number",
-                            "type": {
-                              "kind": "field"
-                            }
-                          },
-                          {
-                            "name": "slot_number",
-                            "type": {
-                              "kind": "field"
-                            }
-                          },
-                          {
-                            "name": "timestamp",
-                            "type": {
-                              "kind": "integer",
-                              "sign": "unsigned",
-                              "width": 64
-                            }
-                          },
-                          {
-                            "name": "coinbase",
-                            "type": {
-                              "fields": [
-                                {
-                                  "name": "inner",
-                                  "type": {
-                                    "kind": "field"
-                                  }
-                                }
-                              ],
-                              "kind": "struct",
-                              "path": "aztec::protocol_types::address::eth_address::EthAddress"
-                            }
-                          },
-                          {
-                            "name": "fee_recipient",
-                            "type": {
-                              "fields": [
-                                {
-                                  "name": "inner",
-                                  "type": {
-                                    "kind": "field"
-                                  }
-                                }
-                              ],
-                              "kind": "struct",
-                              "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-                            }
-                          },
-                          {
-                            "name": "gas_fees",
-                            "type": {
-                              "fields": [
-                                {
-                                  "name": "fee_per_da_gas",
-                                  "type": {
-                                    "kind": "field"
-                                  }
-                                },
-                                {
-                                  "name": "fee_per_l2_gas",
-                                  "type": {
-                                    "kind": "field"
-                                  }
-                                }
-                              ],
-                              "kind": "struct",
-                              "path": "aztec::protocol_types::abis::gas_fees::GasFees"
-                            }
-                          }
-                        ],
-                        "kind": "struct",
-                        "path": "aztec::protocol_types::abis::global_variables::GlobalVariables"
-                      }
-                    },
-                    {
-                      "name": "total_fees",
-                      "type": {
-                        "kind": "field"
-                      }
-                    },
-                    {
-                      "name": "total_mana_used",
-                      "type": {
-                        "kind": "field"
-                      }
-                    }
-                  ],
-                  "kind": "struct",
-                  "path": "aztec::protocol_types::block_header::BlockHeader"
-                }
-              },
-              {
-                "name": "tx_context",
-                "type": {
-                  "fields": [
-                    {
-                      "name": "chain_id",
-                      "type": {
-                        "kind": "field"
-                      }
-                    },
-                    {
-                      "name": "version",
-                      "type": {
-                        "kind": "field"
-                      }
-                    },
-                    {
-                      "name": "gas_settings",
-                      "type": {
-                        "fields": [
-                          {
-                            "name": "gas_limits",
-                            "type": {
-                              "fields": [
-                                {
-                                  "name": "da_gas",
-                                  "type": {
-                                    "kind": "integer",
-                                    "sign": "unsigned",
-                                    "width": 32
-                                  }
-                                },
-                                {
-                                  "name": "l2_gas",
-                                  "type": {
-                                    "kind": "integer",
-                                    "sign": "unsigned",
-                                    "width": 32
-                                  }
-                                }
-                              ],
-                              "kind": "struct",
-                              "path": "aztec::protocol_types::abis::gas::Gas"
-                            }
-                          },
-                          {
-                            "name": "teardown_gas_limits",
-                            "type": {
-                              "fields": [
-                                {
-                                  "name": "da_gas",
-                                  "type": {
-                                    "kind": "integer",
-                                    "sign": "unsigned",
-                                    "width": 32
-                                  }
-                                },
-                                {
-                                  "name": "l2_gas",
-                                  "type": {
-                                    "kind": "integer",
-                                    "sign": "unsigned",
-                                    "width": 32
-                                  }
-                                }
-                              ],
-                              "kind": "struct",
-                              "path": "aztec::protocol_types::abis::gas::Gas"
-                            }
-                          },
-                          {
-                            "name": "max_fees_per_gas",
-                            "type": {
-                              "fields": [
-                                {
-                                  "name": "fee_per_da_gas",
-                                  "type": {
-                                    "kind": "field"
-                                  }
-                                },
-                                {
-                                  "name": "fee_per_l2_gas",
-                                  "type": {
-                                    "kind": "field"
-                                  }
-                                }
-                              ],
-                              "kind": "struct",
-                              "path": "aztec::protocol_types::abis::gas_fees::GasFees"
-                            }
-                          },
-                          {
-                            "name": "max_priority_fees_per_gas",
-                            "type": {
-                              "fields": [
-                                {
-                                  "name": "fee_per_da_gas",
-                                  "type": {
-                                    "kind": "field"
-                                  }
-                                },
-                                {
-                                  "name": "fee_per_l2_gas",
-                                  "type": {
-                                    "kind": "field"
-                                  }
-                                }
-                              ],
-                              "kind": "struct",
-                              "path": "aztec::protocol_types::abis::gas_fees::GasFees"
-                            }
-                          }
-                        ],
-                        "kind": "struct",
-                        "path": "aztec::protocol_types::abis::gas_settings::GasSettings"
-                      }
-                    }
-                  ],
-                  "kind": "struct",
-                  "path": "aztec::protocol_types::transaction::tx_context::TxContext"
-                }
-              }
-            ],
-            "kind": "struct",
-            "path": "aztec::protocol_types::abis::private_circuit_public_inputs::PrivateCircuitPublicInputs"
-          },
-          "visibility": "databus"
-        }
-      },
-      "bytecode": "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",
-      "debug_symbols": "7ZTBjoMgEIbfhbMHGUZAX2WzaVCxISFoUDfZmH33RSO2TbWXpjdv8898/DP5D0yk1uV4vRjXtD0pviZi20oNpnVBTYSypdd3ys2yH5QfSEE5h4RoV8+lgL+ENMZqUvBQPsEAXKwwgMw3WPI9OEe5wiwF+hqmHFm23YF484ZM7JlT4PESitmNFrjnzjiL5kjTB/o7IRTPZA6Syc5kDpLhZzIHyYi3k8E0jzBSkBss0mWB/OiCIEpvrDXXy/3/Gdo/yhtVWr3KZnTV3XT47eIkvu98W+l69Hp2WmbB/h8=",
-      "brillig_names": [],
-      "verification_key": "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"
     },
     {
       "name": "process_log",
@@ -5071,6 +5071,20 @@
             {
               "name": "parameters",
               "type": {
+                "fields": [],
+                "kind": "struct",
+                "path": "Authenticator::uninstall_parameters"
+              }
+            }
+          ],
+          "kind": "struct",
+          "path": "Authenticator::uninstall_abi"
+        },
+        {
+          "fields": [
+            {
+              "name": "parameters",
+              "type": {
                 "fields": [
                   {
                     "name": "outer_hash",
@@ -5092,20 +5106,6 @@
           ],
           "kind": "struct",
           "path": "Authenticator::validate_abi"
-        },
-        {
-          "fields": [
-            {
-              "name": "parameters",
-              "type": {
-                "fields": [],
-                "kind": "struct",
-                "path": "Authenticator::uninstall_parameters"
-              }
-            }
-          ],
-          "kind": "struct",
-          "path": "Authenticator::uninstall_abi"
         },
         {
           "fields": [

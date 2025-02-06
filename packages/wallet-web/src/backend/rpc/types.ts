@@ -1,5 +1,5 @@
 import type { AbiType } from "@aztec/foundation/abi"
-import { KernelAccountWalletWithKey } from "../kernel"
+import { KernelAccountWalletWithKey } from "../index"
 import { AccountStorage } from "../services"
 
 export type SerializedFunctionCall = {

@@ -6,8 +6,9 @@
   "type": "module",
   "scripts": {
     "lint:eslint": "eslint . --cache --ext js,ts",
-    "dev": "vite",
-    "build": "NODE_OPTIONS=--max-old-space-size=8192 vite build",
+    "dev": "pnpm run build:kernel && vite",
+    "build": "pnpm run build:kernel && NODE_OPTIONS=--max-old-space-size=8192 vite build",
+    "build:kernel": "cd ../aztec-contracts && pnpm build && cd ../wallet-web",
     "preview": "vite preview",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build"

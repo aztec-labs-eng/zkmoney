@@ -17,6 +17,13 @@ const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
   }
 }
 
+const chunkMappings: { pattern: string; chunkName: string }[] = [
+  { pattern: "kernel_account-KernelAccount.json", chunkName: "kernel-account-artifact" },
+  { pattern: "webauthn_authenticator-WebauthnModule.json", chunkName: "webauthn-module-artifact" },
+  { pattern: "ecdsa_k256_authenticator-EcdsaK256Module.json", chunkName: "ecdsa-module-artifact" },
+  { pattern: "FeeJuice.json", chunkName: "fee-juice-artifact" },
+]
+
 export default defineConfig({
   logLevel: "error",
   plugins: [
@@ -31,7 +38,7 @@ export default defineConfig({
       targets: [
         {
           src: "node_modules/@aztec/aztec.js/dest/*.wasm.gz",
-          dest: "./", // or wherever you want
+          dest: "./",
         },
       ],
     }),
@@ -57,17 +64,8 @@ export default defineConfig({
       output: {
         // split chunks to improve performance at run-time
         manualChunks: (id) => {
-          if (id.includes("kernel_account-KernelAccount.json")) {
-            return "kernel-account-artifact" // Creates a separate chunk
-          }
-
-          if (id.includes("webauthn_authenticator-WebauthnModule.json")) {
-            return "webauthn-module-artifact" // Creates a separate chunk
-          }
-
-          if (id.includes("ecdsa_k256_authenticator-EcdsaK256Module.json")) {
-            return "ecdsa-module-artifact" // Creates a separate chunk
-          }
+          const mapping = chunkMappings.find((mapping) => id.includes(mapping.pattern))
+          return mapping ? mapping.chunkName : undefined
         },
       },
     },

@@ -47,18 +47,18 @@ export async function decodeFunctionCall(pxe: PXE, fc: SerializedFunctionCall) {
   const selector = FunctionSelector.fromString(fc.selector)
   const args = fc.args.map((x) => Fr.fromHexString(x))
 
-  const instance = await pxe.getContractInstance(to)
+  const instance = (await pxe.getContractMetadata(to)).contractInstance
   if (!instance) {
     // TODO(security): can leak privacy by fingerprinting what contracts are added to user's PXE
     throw new Error(`no contract instance found for ${to}`)
   }
-  const contractArtifact = await pxe.getContractArtifact(instance.contractClassId)
+  const contractArtifact = (await pxe.getContractClassMetadata(instance.contractClassId)).artifact
   if (!contractArtifact) {
     // TODO(security): can leak privacy by fingerprinting what contracts are added to user's PXE
     throw new Error(`no contract artifact found for ${to}`)
   }
-  const artifact = contractArtifact.functions.find((f) =>
-    FunctionSelector.fromNameAndParameters(f.name, f.parameters).equals(selector),
+  const artifact = contractArtifact.functions.find(async (f) =>
+    (await FunctionSelector.fromNameAndParameters(f.name, f.parameters)).equals(selector),
   )
   if (!artifact) {
     // TODO(security): can leak privacy by fingerprinting what contracts are added to user's PXE

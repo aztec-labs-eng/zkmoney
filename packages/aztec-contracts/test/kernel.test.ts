@@ -85,24 +85,24 @@ describe("E2E Batcher setup", () => {
 
     console.log("public_keys: ", public_keys)
 
-    const contractInstance = await pxe.getContractInstance(kernelAccount.getAddress())
-    if (!contractInstance) return
-    const isClassPubliclyRegistered = await pxe.isContractClassPubliclyRegistered(
-      contractInstance.contractClassId,
-    )
-    console.log("isClassPubliclyRegistered: ", isClassPubliclyRegistered)
-    expect(isClassPubliclyRegistered).toBe(true)
+    const contractMetadata = await pxe.getContractMetadata(kernelAccount.getAddress())
+    if (contractMetadata.contractInstance && contractMetadata.contractInstance.contractClassId) {
+      const contractClassMetadata = await pxe.getContractClassMetadata(
+        contractMetadata.contractInstance.contractClassId,
+      )
 
-    const isContractPubliclyDeployed = await pxe.isContractPubliclyDeployed(
-      kernelAccount.getAddress(),
-    )
-    console.log("isContractPubliclyDeployed: ", isContractPubliclyDeployed)
-    expect(isContractPubliclyDeployed).toBe(true)
+      console.log(
+        "contractClassMetadata: ",
+        contractClassMetadata.isContractClassPubliclyRegistered,
+      )
+      expect(contractClassMetadata.isContractClassPubliclyRegistered).toBe(true)
+    }
 
-    // is it fine that a contract is never initialized?
-    const isContractInitialized = await pxe.isContractInitialized(kernelAccount.getAddress())
-    console.log("isContractInitialized: ", isContractInitialized)
-    expect(isContractInitialized).toBe(true)
+    console.log("isContractPubliclyDeployed: ", contractMetadata.isContractPubliclyDeployed)
+    expect(contractMetadata.isContractPubliclyDeployed).toBe(true)
+
+    console.log("isContractInitialized: ", contractMetadata.isContractInitialized)
+    expect(contractMetadata.isContractInitialized).toBe(true)
   })
 
   it("transact with ecdsa authenticator", async () => {
