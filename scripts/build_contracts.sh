@@ -36,10 +36,10 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   ARTIFACTS_DIR="$REPO_ROOT/packages/aztec-contracts/src/artifacts"
 
 
-  # Compile the Noir contract (generates a 'target' folder with .abi)
+  # Compile the Noir contract
   aztec-nargo compile --silence-warnings
 
-  # 3) Remove codegenCache.json if it exists
+  # 3) Remove codegenCache.json if it exists, MIGHT BE BUGGIN
   if [ -f codegenCache.json ]; then
     rm codegenCache.json
   fi
@@ -47,9 +47,8 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   # 4) Generate artifacts using aztec codegen
   aztec codegen ./ -o $ARTIFACTS_DIR
 
-  # Return to the repo root (or wherever you started)
   cd - > /dev/null
-done
+done  
 
 
 echo "All done!"

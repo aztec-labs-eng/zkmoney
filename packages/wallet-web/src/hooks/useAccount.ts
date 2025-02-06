@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Fr } from "@aztec/aztec.js"
+import { AztecAddress, Fr } from "@aztec/aztec.js"
 import {
   AccountStorage,
   SIGN_KEY_TYPE,
@@ -17,6 +17,7 @@ import {
   PopupMessageSecretKey,
   useBroadCastChannel,
 } from "./useBroadCastChannel"
+import { AddressGetter } from "src/utils/AddressGetter"
 
 export const useAccount = () => {
   // states
@@ -76,8 +77,6 @@ export const useAccount = () => {
 
     return () => clearInterval(intervalId)
   }, [kernelAccount, accountExists, accountStorage, masterSecretKey, webAuthnService])
-
-  //// Internal functions ////
 
   const updateKernelAccount = async () => {
     console.log("updateKernelAccount...")
@@ -233,12 +232,19 @@ export const useAccount = () => {
         ACCOUNT_ADDRESS_SALT, // TODO: use secret key as salt?
       )
     } else {
-      kernelAccount = await createKernelAccountWallet(
-        pxe,
-        pendingMasterSecretKey,
-        webAuthnAuthenticator,
-        ACCOUNT_ADDRESS_SALT, // TODO: use secret key as salt?
-      )
+      try {
+        // Create kernel account
+        kernelAccount = await createKernelAccountWallet(
+          pxe,
+          pendingMasterSecretKey,
+          webAuthnAuthenticator,
+          ACCOUNT_ADDRESS_SALT,
+          { fpcAddress: new AddressGetter().getFpcAddress()! },
+        )
+      } catch (error) {
+        console.error("Failed to check fee juice balance:", error)
+        throw error
+      }
     }
 
     console.log("kernelAccount in createAccount: ", kernelAccount?.getAddress().toString())

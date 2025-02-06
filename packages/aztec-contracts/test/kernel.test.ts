@@ -5,8 +5,8 @@ import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { CounterContract } from "@aztec/noir-contracts.js/Counter"
 import { SANDBOX_URL, TIMEOUT } from "./constants.js"
 import {
-  EcdsaKAuthenticator,
   createKernelAccountWallet,
+  EcdsaKAuthenticator,
   KernelAccountWalletWithKey,
   KernelAuthenticatorInterface,
 } from "../src/kernel/index.js"
