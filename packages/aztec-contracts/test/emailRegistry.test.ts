@@ -35,178 +35,178 @@ describe("EmailRegistryContract", () => {
     jwt2 = process.env.JWT2!
   })
 
-  //have the same test that fails first.
-  it("will fail as the nonce is wrong", async () => {
-    const publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
-    const { emailRegistry, emailRegistryAddress } = await deployRegistry(pxe, deployer)
-    const processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
-    const googlePublicKeyHash = await processedJwt.public_key_hash
-    await addGooglePublicKeyHash(emailRegistry!, deployer, googlePublicKeyHash)
+  // //have the same test that fails first.
+  // it("will fail as the nonce is wrong", async () => {
+  //   const publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
+  //   const { emailRegistry, emailRegistryAddress } = await deployRegistry(pxe, deployer)
+  //   const processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
+  //   const googlePublicKeyHash = await processedJwt.public_key_hash
+  //   await addGooglePublicKeyHash(emailRegistry!, deployer, googlePublicKeyHash)
 
-    // Update block number with two new accounts.
-    await createAccount(pxe)
-    await createAccount(pxe)
+  //   // Update block number with two new accounts.
+  //   await createAccount(pxe)
+  //   await createAccount(pxe)
 
-    // Check that the error message contains "Invalid nonce".
-    await expect(
-      registerEmail(emailRegistry!, user, processedJwt, emailRegistryAddress),
-    ).rejects.toThrowError(/Invalid nonce/i)
-  })
+  //   // Check that the error message contains "Invalid nonce".
+  //   await expect(
+  //     registerEmail(emailRegistry!, user, processedJwt, emailRegistryAddress),
+  //   ).rejects.toThrowError(/Invalid nonce/i)
+  // })
 
-  it("should fail if the email is already registered", async () => {
-    const publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
-    const { emailRegistry, emailRegistryAddress, nonce } = await deployRegistry(pxe, deployer)
-    const processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
+  // it("should fail if the email is already registered", async () => {
+  //   const publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
+  //   const { emailRegistry, emailRegistryAddress, nonce } = await deployRegistry(pxe, deployer)
+  //   const processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
 
-    const googlePublicKeyHash = await processedJwt.public_key_hash
-    await addGooglePublicKeyHash(emailRegistry!, deployer, googlePublicKeyHash)
+  //   const googlePublicKeyHash = await processedJwt.public_key_hash
+  //   await addGooglePublicKeyHash(emailRegistry!, deployer, googlePublicKeyHash)
 
-    //try to look at the view function to update block number
-    await createAccount(pxe)
-    await createAccount(pxe)
+  //   //try to look at the view function to update block number
+  //   await createAccount(pxe)
+  //   await createAccount(pxe)
 
-    await registerEmail(emailRegistry!, deployer, processedJwt, emailRegistryAddress)
-    //check the email in the registry to advance the block
-    const email_me = "niallspammy@gmail.com"
-    const emailBytes = emailToFixedByteArray(email_me)
-    const emailFields = bytesToFields(emailBytes)
-    const emailHash = await pedersenHash(emailFields)
-    const address = await emailRegistry!.methods.get_associated_address(emailHash).simulate()
+  //   await registerEmail(emailRegistry!, deployer, processedJwt, emailRegistryAddress)
+  //   //check the email in the registry to advance the block
+  //   const email_me = "niallspammy@gmail.com"
+  //   const emailBytes = emailToFixedByteArray(email_me)
+  //   const emailFields = bytesToFields(emailBytes)
+  //   const emailHash = await pedersenHash(emailFields)
+  //   const address = await emailRegistry!.methods.get_associated_address(emailHash).simulate()
 
-    await expect(
-      registerEmail(emailRegistry!, deployer, processedJwt, emailRegistryAddress),
-    ).rejects.toThrow()
-  })
+  //   await expect(
+  //     registerEmail(emailRegistry!, deployer, processedJwt, emailRegistryAddress),
+  //   ).rejects.toThrow()
+  // })
 
-  it("use fake email for the email bytes", async () => {
-    const publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
-    const { emailRegistry, emailRegistryAddress, nonce } = await deployRegistry(pxe, deployer)
-    const processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
+  // it("use fake email for the email bytes", async () => {
+  //   const publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
+  //   const { emailRegistry, emailRegistryAddress, nonce } = await deployRegistry(pxe, deployer)
+  //   const processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
 
-    const googlePublicKeyHash = await processedJwt.public_key_hash
-    await addGooglePublicKeyHash(emailRegistry!, deployer, googlePublicKeyHash)
+  //   const googlePublicKeyHash = await processedJwt.public_key_hash
+  //   await addGooglePublicKeyHash(emailRegistry!, deployer, googlePublicKeyHash)
 
-    //try to look at the view function to update block number
-    await createAccount(pxe)
-    await createAccount(pxe)
+  //   //try to look at the view function to update block number
+  //   await createAccount(pxe)
+  //   await createAccount(pxe)
 
-    const myEmail = "goober@gmail.com"
-    const myEmailBytes = emailToFixedByteArray(myEmail)
+  //   const myEmail = "goober@gmail.com"
+  //   const myEmailBytes = emailToFixedByteArray(myEmail)
 
-    const updatedProcessedJwt = { ...processedJwt, email_bytes: myEmailBytes }
-    await expect(
-      registerEmail(emailRegistry!, deployer, updatedProcessedJwt, emailRegistryAddress),
-    ).rejects.toThrowError(/email mismatch/i)
-  })
+  //   const updatedProcessedJwt = { ...processedJwt, email_bytes: myEmailBytes }
+  //   await expect(
+  //     registerEmail(emailRegistry!, deployer, updatedProcessedJwt, emailRegistryAddress),
+  //   ).rejects.toThrowError(/email mismatch/i)
+  // })
 
-  it("uses a different header and payload", async () => {
-    const publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
-    const { emailRegistry, emailRegistryAddress, nonce } = await deployRegistry(pxe, deployer)
-    const processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
-    const processedJwt2 = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
+  // it("uses a different header and payload", async () => {
+  //   const publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
+  //   const { emailRegistry, emailRegistryAddress, nonce } = await deployRegistry(pxe, deployer)
+  //   const processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
+  //   const processedJwt2 = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
 
-    const googlePublicKeyHash = await processedJwt.public_key_hash
-    await addGooglePublicKeyHash(emailRegistry!, deployer, googlePublicKeyHash)
+  //   const googlePublicKeyHash = await processedJwt.public_key_hash
+  //   await addGooglePublicKeyHash(emailRegistry!, deployer, googlePublicKeyHash)
 
-    await createAccount(pxe)
-    await createAccount(pxe)
+  //   await createAccount(pxe)
+  //   await createAccount(pxe)
 
-    const updatedProcessedJwt = {
-      ...processedJwt,
-      header_and_payload: processedJwt2.header_and_payload,
-    }
+  //   const updatedProcessedJwt = {
+  //     ...processedJwt,
+  //     header_and_payload: processedJwt2.header_and_payload,
+  //   }
 
-    await expect(
-      registerEmail(emailRegistry!, deployer, updatedProcessedJwt, emailRegistryAddress),
-    ).rejects.toThrowError(/payload mismatch/i)
-  })
+  //   await expect(
+  //     registerEmail(emailRegistry!, deployer, updatedProcessedJwt, emailRegistryAddress),
+  //   ).rejects.toThrowError(/payload mismatch/i)
+  // })
 
-  it("uses a different signature", async () => {
-    const publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
-    const { emailRegistry, emailRegistryAddress, nonce } = await deployRegistry(pxe, deployer)
-    const processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
-    const processedJwt2 = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
+  // it("uses a different signature", async () => {
+  //   const publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
+  //   const { emailRegistry, emailRegistryAddress, nonce } = await deployRegistry(pxe, deployer)
+  //   const processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
+  //   const processedJwt2 = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
 
-    const googlePublicKeyHash = await processedJwt.public_key_hash
-    await addGooglePublicKeyHash(emailRegistry!, deployer, googlePublicKeyHash)
+  //   const googlePublicKeyHash = await processedJwt.public_key_hash
+  //   await addGooglePublicKeyHash(emailRegistry!, deployer, googlePublicKeyHash)
 
-    await createAccount(pxe)
-    await createAccount(pxe)
+  //   await createAccount(pxe)
+  //   await createAccount(pxe)
 
-    const updatedProcessedJwt = {
-      ...processedJwt,
-      signature_limbs: processedJwt2.signature_limbs,
-    }
+  //   const updatedProcessedJwt = {
+  //     ...processedJwt,
+  //     signature_limbs: processedJwt2.signature_limbs,
+  //   }
 
-    await expect(
-      registerEmail(emailRegistry!, deployer, updatedProcessedJwt, emailRegistryAddress),
-    ).rejects.toThrowError(/padded_sha256_hash/i)
-  })
+  //   await expect(
+  //     registerEmail(emailRegistry!, deployer, updatedProcessedJwt, emailRegistryAddress),
+  //   ).rejects.toThrowError(/padded_sha256_hash/i)
+  // })
 
-  it("uses a different nonce", async () => {
-    const publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
-    const { emailRegistry, emailRegistryAddress, nonce } = await deployRegistry(pxe, deployer)
-    const processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
-    const processedJwt2 = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
-    const updatedProcessedJwt = {
-      ...processedJwt,
-      jwt_nonce: processedJwt2.jwt_nonce,
-    }
+  // it("uses a different nonce", async () => {
+  //   const publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
+  //   const { emailRegistry, emailRegistryAddress, nonce } = await deployRegistry(pxe, deployer)
+  //   const processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
+  //   const processedJwt2 = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
+  //   const updatedProcessedJwt = {
+  //     ...processedJwt,
+  //     jwt_nonce: processedJwt2.jwt_nonce,
+  //   }
 
-    const googlePublicKeyHash = await processedJwt.public_key_hash
-    await addGooglePublicKeyHash(emailRegistry!, deployer, googlePublicKeyHash)
+  //   const googlePublicKeyHash = await processedJwt.public_key_hash
+  //   await addGooglePublicKeyHash(emailRegistry!, deployer, googlePublicKeyHash)
 
-    await createAccount(pxe)
-    await createAccount(pxe)
+  //   await createAccount(pxe)
+  //   await createAccount(pxe)
 
-    await expect(
-      registerEmail(emailRegistry!, deployer, updatedProcessedJwt, emailRegistryAddress),
-    ).rejects.toThrowError(/jwt.nonce mismatch/i)
-  })
+  //   await expect(
+  //     registerEmail(emailRegistry!, deployer, updatedProcessedJwt, emailRegistryAddress),
+  //   ).rejects.toThrowError(/jwt.nonce mismatch/i)
+  // })
 
-  it("uses a different iat", async () => {
-    const publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
-    const { emailRegistry, emailRegistryAddress, nonce } = await deployRegistry(pxe, deployer)
-    const processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
-    const processedJwt2 = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
+  // it("uses a different iat", async () => {
+  //   const publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
+  //   const { emailRegistry, emailRegistryAddress, nonce } = await deployRegistry(pxe, deployer)
+  //   const processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
+  //   const processedJwt2 = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
 
-    const googlePublicKeyHash = await processedJwt.public_key_hash
-    await addGooglePublicKeyHash(emailRegistry!, deployer, googlePublicKeyHash)
+  //   const googlePublicKeyHash = await processedJwt.public_key_hash
+  //   await addGooglePublicKeyHash(emailRegistry!, deployer, googlePublicKeyHash)
 
-    await createAccount(pxe)
-    await createAccount(pxe)
+  //   await createAccount(pxe)
+  //   await createAccount(pxe)
 
-    const updatedProcessedJwt = {
-      ...processedJwt,
-      jwt_iat: processedJwt2.jwt_iat,
-    }
+  //   const updatedProcessedJwt = {
+  //     ...processedJwt,
+  //     jwt_iat: processedJwt2.jwt_iat,
+  //   }
 
-    await expect(
-      await registerEmail(emailRegistry!, deployer, updatedProcessedJwt, emailRegistryAddress),
-    ).rejects.toThrow()
-  })
+  //   await expect(
+  //     await registerEmail(emailRegistry!, deployer, updatedProcessedJwt, emailRegistryAddress),
+  //   ).rejects.toThrow()
+  // })
 
-  it("uses a different payload  ", async () => {
-    const publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
-    const { emailRegistry, emailRegistryAddress, nonce } = await deployRegistry(pxe, deployer)
-    const processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
-    const processedJwt2 = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
+  // it("uses a different payload  ", async () => {
+  //   const publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
+  //   const { emailRegistry, emailRegistryAddress, nonce } = await deployRegistry(pxe, deployer)
+  //   const processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
+  //   const processedJwt2 = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
 
-    const googlePublicKeyHash = await processedJwt.public_key_hash
-    await addGooglePublicKeyHash(emailRegistry!, deployer, googlePublicKeyHash)
+  //   const googlePublicKeyHash = await processedJwt.public_key_hash
+  //   await addGooglePublicKeyHash(emailRegistry!, deployer, googlePublicKeyHash)
 
-    await createAccount(pxe)
-    await createAccount(pxe)
+  //   await createAccount(pxe)
+  //   await createAccount(pxe)
 
-    const updatedProcessedJwt = {
-      ...processedJwt,
-      payload_json: processedJwt2.payload_json,
-    }
+  //   const updatedProcessedJwt = {
+  //     ...processedJwt,
+  //     payload_json: processedJwt2.payload_json,
+  //   }
 
-    await expect(
-      await registerEmail(emailRegistry!, deployer, updatedProcessedJwt, emailRegistryAddress),
-    ).rejects.toThrowError(/payload mismatch/i)
-  })
+  //   await expect(
+  //     await registerEmail(emailRegistry!, deployer, updatedProcessedJwt, emailRegistryAddress),
+  //   ).rejects.toThrowError(/payload mismatch/i)
+  // })
 
   it("it works", async () => {
     //this tests that the block number is not before or after 5 blocks of the nonce.

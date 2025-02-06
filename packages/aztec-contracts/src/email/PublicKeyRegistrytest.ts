@@ -4,6 +4,12 @@ import ky from "ky"
 import { Base64, Bytes, Hash, Hex } from "ox"
 import { z } from "zod"
 import { decodeJwt, HOSTED_SERVICE_URL, pedersenHash } from "./utilstest.js"
+import {
+  poseidon2Hash,
+  poseidon2HashBytes,
+  poseidon2HashWithSeparator,
+} from "@aztec/foundation/crypto"
+import { Fr } from "@aztec/bb.js"
 
 export class PublicKeyRegistry {
   constructor(private apiUrl = HOSTED_SERVICE_URL) {}
@@ -93,3 +99,21 @@ async function getPublicKeyHash(publicKey: {
     )
   ).toString() as `0x${string}`
 }
+
+// export async function getPublicKeyHash(publicKey: {
+//   public_key_limbs: string[]
+//   public_key_redc_limbs: string[]
+// }): Promise<`0x${string}`> {
+//   // Convert all the limb strings into bigints.
+//   const limbs: bigint[] = [...publicKey.public_key_limbs, ...publicKey.public_key_redc_limbs].map(
+//     (x) => BigInt(x),
+//   )
+//   // const inputFields = limbs.map((x) => (typeof x === "bigint" ? new Fr(x) : x))
+
+//   // Compute the Poseidon2 hash. The `poseidon2Hash` method will internally
+//   // convert BigInt values to field elements (Fr) as necessary.
+//   const hash = poseidon2HashWithSeparator(limbs, 1)
+
+//   // Convert the resulting field element into a hexadecimal string.
+//   return hash.toString() as `0x${string}`
+// }

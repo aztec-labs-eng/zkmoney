@@ -41,12 +41,14 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
     Array.from(Bytes.fromString(`${headerBase64Url}.${payloadBase64Url}`)),
     JWT_HEADER_MAX_LEN + 1 + JWT_PAYLOAD_MAX_LEN,
   )
+  //convert into fixed size arrays
 
   const payload_json = utils.arrayPadEnd(
     Array.from(Base64.toBytes(payloadBase64Url)),
     JWT_PAYLOAD_JSON_MAX_LEN,
     " ".charCodeAt(0),
   )
+  //ensures the length and pads the remaning bytes with 0
 
   const sigHex = Base64.toHex(signatureBase64Url)
 
@@ -68,7 +70,7 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
     header_and_payload,
     payload_json,
     signature_limbs,
-    jwt_iat, //im not sure if this is useful for us. does the chain have any concept of the time?
+    jwt_iat, //issued at
     public_key_limbs: publicKey.limbs.public_key_limbs,
     public_key_redc_limbs: publicKey.limbs.public_key_redc_limbs,
     public_key_hash: publicKey.hash,
@@ -171,7 +173,7 @@ export function paddedByte32(bytes: Uint8Array): Uint8Array {
  */
 export function emailToFixedByteArray(email: string): Uint8Array {
   const encoder = new TextEncoder() // UTF-8 encoder
-  const encoded = encoder.encode(email) // Encode the email (e.g., 23 bytes for "niallcheetham@gmail.com")
+  const encoded = encoder.encode(email) // Encode the email
   const fixedArray = new Uint8Array(EMAIL_LEN) // Initializes 64-byte array filled with zeros
 
   // Copy the encoded email into the fixed array
