@@ -165,7 +165,7 @@ export class FeeJuiceDeployer {
     const feeTokenL1 = l1ContractAddresses.feeJuiceAddress
 
     // Setup L1 clients
-    const rpcUrl = "http://localhost:8545" //needs to be dynamic, based on prod environment
+    const rpcUrl = localStorage.getItem("eth_rpc_url") || "http://localhost:8545" //needs to be dynamic, based on prod environment
     const walletClient = this.getL1WalletClient(rpcUrl)
     const publicClient = createPublicClient({
       chain: foundry,
