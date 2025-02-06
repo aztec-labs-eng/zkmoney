@@ -186,7 +186,7 @@ describe("SponsorBatch", () => {
       fpcContractInstance = await fpcContractDeployment.getInstance()
       console.log("Got contract instance")
 
-      await pxe2.registerAccount(fpckeys, computePartialAddress(fpcContractInstance))
+      await pxe2.registerAccount(fpckeys, await computePartialAddress(fpcContractInstance))
       console.log("Registered account with PXE")
 
       const fpcContract = await fpcContractDeployment.send(options).deployed()
@@ -216,7 +216,7 @@ describe("SponsorBatch", () => {
         obsidionAddress,
       )
       obsidianFpcSponsorInstance = await fpcsponsorContractDeployment.getInstance()
-      await pxe2.registerAccount(fpcsponsorkeys, computePartialAddress(obsidianFpcSponsorInstance))
+      await pxe2.registerAccount(fpcsponsorkeys, await computePartialAddress(obsidianFpcSponsorInstance))
       const fpcsponsorContract = await fpcsponsorContractDeployment.send(options).deployed()
       fpcAddress_sponsor = fpcsponsorContract.address
     } catch (e) {

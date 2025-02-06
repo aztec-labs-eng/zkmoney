@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { AztecAddress, Fr } from "@aztec/aztec.js"
+import { Fr } from "@aztec/aztec.js"
 import {
   AccountStorage,
   SIGN_KEY_TYPE,
@@ -7,7 +7,6 @@ import {
   TransactionService,
   KernelAccountWalletWithKey,
   getKernelAccountWallet,
-  computeAztecAddress,
 } from "src/backend"
 import { usePXEContext } from "src/contexts"
 import { useWebAuthn } from "./index"
@@ -182,9 +181,9 @@ export const useAccount = () => {
         console.error("pxe not found")
         throw new Error("pxe not found")
       }
-      const address = await computeAztecAddress(pxe, secretKey, ACCOUNT_ADDRESS_SALT)
-      const first2Bytes = address.toString().slice(0, 6)
-      await createWebAuthn(secretKey.toString(), first2Bytes)
+      // const address = await computeAztecAddress(pxe, secretKey, ACCOUNT_ADDRESS_SALT)
+      // const first2Bytes = address.toString().slice(0, 6)
+      await createWebAuthn(secretKey.toString(), latestIndex.toString())
     }
 
     if (!secretKey) {

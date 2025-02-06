@@ -3,8 +3,8 @@ use dep::sha256;
 mod utils;
 mod base64;
 
-// VERSION=0.72.1 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.72.1 aztec codegen ./ -o ../../../src/artifacts
+// VERSION=0.73.0 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.73.0 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 1;

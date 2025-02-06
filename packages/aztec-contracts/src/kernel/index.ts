@@ -8,12 +8,11 @@ import {
   PublicFeePaymentMethod,
 } from "@aztec/aztec.js"
 import { type Salt } from "@aztec/aztec.js/account"
-import { DeployAccountMethod } from "./utils/deploy_account_method.js"
 import { KernelAccountContractClass } from "./KernelAccountContractClass.js"
 import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
-import { KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
-import { KernelAuthenticatorInterface, WebAuthnAuthenticator } from "./authenticators/index.js"
+import { KernelAccountContract, KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
+import { KernelAuthenticatorInterface } from "./authenticators/index.js"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { GasSettings } from "@aztec/circuits.js"
 
@@ -45,6 +44,8 @@ export async function createKernelAccountWallet(
   salt?: Salt,
   feeOps?: FeeOps,
 ): Promise<KernelAccountWalletWithKey> {
+  const SALT = salt ? new Fr(salt) : Fr.random()
+
   const kernelAccountContractClass = new KernelAccountContractClass(authWitnessProvider)
   console.log("Creating kernel account with params:", {
     secretKey: secretKey.toString(),
@@ -52,14 +53,14 @@ export async function createKernelAccountWallet(
       type: authWitnessProvider.constructor.name,
     },
     fpcAddress: feeOps?.fpcAddress?.toString(),
-    salt: salt?.toString(),
+    salt: SALT?.toString(),
   })
 
   const accountManager = await AccountManager.create(
     pxe,
     secretKey,
     kernelAccountContractClass,
-    salt,
+    SALT,
   )
 
   // Instanciate KernelAccountWalletWithKey
@@ -71,13 +72,15 @@ export async function createKernelAccountWallet(
       await pxe.getNodeInfo(),
     ),
     secretKey,
-    salt,
+    SALT,
   )
   console.log("KernelAccountWalletWithKey instanciated: ", kernelAccount.getAddress().toString())
 
   await accountManager.register()
 
   let options: SendMethodOptions | undefined = undefined
+
+  const deployer = (await getDeployedTestAccountsWallets(pxe))[0]!
 
   if (feeOps) {
     const fees = await pxe.getCurrentBaseFees()
@@ -87,8 +90,8 @@ export async function createKernelAccountWallet(
 
     const fpcAddress = feeOps.fpcAddress
     const paymentMethod = feeOps.privateFees
-      ? new PrivateFeePaymentMethod(fpcAddress, kernelAccount)
-      : new PublicFeePaymentMethod(fpcAddress, kernelAccount)
+      ? new PrivateFeePaymentMethod(fpcAddress, deployer)
+      : new PublicFeePaymentMethod(fpcAddress, deployer)
 
     options = {
       skipPublicSimulation: true,
@@ -104,11 +107,16 @@ export async function createKernelAccountWallet(
   }
 
   try {
-    const deployMethod = await getAccountDeployMethod(pxe, authWitnessProvider, accountManager)
-    const deployTx = await deployMethod
+    const args = (await authWitnessProvider.getDeploymentArgs()) ?? []
+    const deployTx = await KernelAccountContract.deployWithPublicKeys(
+      accountManager.getInstance().publicKeys,
+      deployer,
+      args[0],
+      args[1],
+    )
       .send({
         ...options,
-        contractAddressSalt: salt ? new Fr(salt) : Fr.random(),
+        contractAddressSalt: SALT,
         universalDeploy: true,
       })
       .wait()
@@ -154,41 +162,4 @@ export async function getKernelAccountWallet(
     secretKey,
     salt,
   )
-}
-
-export async function computeAztecAddress(pxe: PXE, secretKey: Fr, salt?: Salt) {
-  const dummyAuthenticator = new WebAuthnAuthenticator(
-    AztecAddress.ZERO,
-    "credentialId",
-    Buffer.from(""),
-  )
-
-  const kernelAccount = await getKernelAccountWallet(pxe, secretKey, dummyAuthenticator, salt)
-
-  console.log(
-    "kernelAccount address in computeAztecAddress: ",
-    kernelAccount.getAddress().toString(),
-  )
-
-  return kernelAccount.getAddress()
-}
-
-const getAccountDeployMethod = async (
-  pxe: PXE,
-  authWitnessProvider: KernelAuthenticatorInterface,
-  accountManager: AccountManager,
-) => {
-  const deployer = (await getDeployedTestAccountsWallets(pxe))[0]!
-
-  const kernelAccountDeployMethod = new DeployAccountMethod(
-    authWitnessProvider,
-    accountManager.getInstance().publicKeys,
-    deployer,
-    KernelAccountContractArtifact,
-    (await authWitnessProvider.getDeploymentArgs()) ?? [],
-    "constructor",
-    "entrypoint",
-  )
-
-  return kernelAccountDeployMethod
 }
