@@ -42,7 +42,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
     initiWebAuthnService()
   }, [accountStorage, webAuthnService, pxe])
 
-  const createWebAuthn = async (secretKey: string, first2Bytes: string) => {
+  const createWebAuthn = async (secretKey: string, index: string) => {
     console.log("createWebAuthn...")
     if (!pxe) {
       console.error("pxe not found")
@@ -67,7 +67,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
     console.log("createAccountContract...")
     const webAuthnAuthenticator = await _webAuthnService.createWebAuthnAuthenticator(
       secretKey,
-      first2Bytes,
+      index,
     )
 
     console.log("3")

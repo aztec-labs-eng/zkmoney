@@ -1,7 +1,5 @@
 import { RequestAccountsParams } from "src/backend"
 
-import { AccountStorage } from "src/backend"
-
 export async function requestAccounts(params: RequestAccountsParams): Promise<string[]> {
   const { accountStorage } = params
   const currentAccount = accountStorage.getCurrentAccount()

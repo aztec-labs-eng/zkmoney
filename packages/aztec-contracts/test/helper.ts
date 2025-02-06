@@ -117,7 +117,7 @@ export async function deployToken(
   )
   const artifact = TokenContractArtifact
   const tokenInstance = await deployment.getInstance()
-  await pxe.registerAccount(secretKey, computePartialAddress(tokenInstance))
+  await pxe.registerAccount(secretKey, await computePartialAddress(tokenInstance))
   const contract = await deployment.send().deployed()
 
   if (initialAdminBalance > 0n) {

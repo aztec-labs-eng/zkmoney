@@ -1,16 +1,12 @@
-import { AuthWitness } from "@aztec/circuit-types"
+import { AuthWitness, TxStatus } from "@aztec/circuit-types"
 import { Fr } from "@aztec/foundation/fields"
 import { AztecAddress } from "@aztec/circuits.js"
-import {
-  padDeploymentArgs,
-  padWitness,
-  AUTH_TYPE,
-  AUTH_ACTION_TYPE,
-  Witness,
-} from "../utils/index.js"
+import { padDeploymentArgs, padWitness, AUTH_TYPE, Witness } from "../utils/index.js"
 import * as viem from "viem"
 import * as viemAa from "viem/account-abstraction"
 import { KernelAuthenticatorInterface } from "./interfaces.js"
+import { KernelAccountWalletWithKey } from "../index.js"
+import { WebauthnModuleContract } from "../../artifacts/WebauthnModule.js"
 
 type WebauthnData = {
   credentialId: string
@@ -18,8 +14,6 @@ type WebauthnData = {
 }
 
 export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
-  private currentAuthActionType: AUTH_ACTION_TYPE = AUTH_ACTION_TYPE.NULL
-  private pendingAuthKey: WebauthnData | null = null
   private authKey: WebauthnData | null = null
   constructor(private address: AztecAddress, credentialId: string, publicKey: Buffer) {
     this.authKey = {
@@ -52,59 +46,6 @@ export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
     console.log("[WebAuthn] createAuthWit...")
     console.log("messageHash: ", messageHash.toString())
 
-    let witness: Witness = []
-
-    if (this.currentAuthActionType === AUTH_ACTION_TYPE.ROTATE) {
-      console.log("rotating...")
-      if (!this.pendingAuthKey) {
-        throw new Error("Pending auth key is not set")
-      }
-
-      const signature = await this.createSignature(messageHash)
-
-      witness = padWitness([
-        new Fr(AUTH_ACTION_TYPE.ROTATE),
-        this.address.toField(),
-        ...signature,
-        ...this.pendingAuthKey.publicKey,
-      ])
-
-      this.setAuthActionType(AUTH_ACTION_TYPE.NULL)
-      this.authKey = this.pendingAuthKey
-      this.pendingAuthKey = null
-    } else if (this.currentAuthActionType === AUTH_ACTION_TYPE.UNINSTALL) {
-      console.log("uninstalling...")
-
-      const signature = await this.createSignature(messageHash)
-
-      witness = padWitness([
-        new Fr(AUTH_ACTION_TYPE.UNINSTALL),
-        this.address.toField(),
-        ...signature,
-      ])
-
-      this.setAuthActionType(AUTH_ACTION_TYPE.NULL)
-      this.authKey = null
-    } else if (this.currentAuthActionType === AUTH_ACTION_TYPE.NULL) {
-      const signature = await this.createSignature(messageHash)
-      witness = padWitness([new Fr(AUTH_ACTION_TYPE.NULL), this.address.toField(), ...signature])
-    } else {
-      throw new Error("Invalid auth action type")
-    }
-
-    console.log("padded witness in createAuthWit: ", witness)
-    return Promise.resolve(new AuthWitness(messageHash, witness))
-  }
-
-  setAuthActionType(authActionType: AUTH_ACTION_TYPE) {
-    this.currentAuthActionType = authActionType
-  }
-
-  setPendingAuthKey(pendingAuthKey: WebauthnData) {
-    this.pendingAuthKey = pendingAuthKey
-  }
-
-  private async createSignature(messageHash: Fr) {
     const authKey = this.getAuthKey()
 
     const webauthnParams = {
@@ -131,29 +72,58 @@ export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
       challengeIndex,
     }
 
-    const result: Fr[] = []
+    const webauthnInput: Fr[] = []
     let lenEach = 0
     for (const value of signature.signature) {
-      result.push(new Fr(value))
+      webauthnInput.push(new Fr(value))
       lenEach++
     }
     console.log("sig len: ", lenEach)
     lenEach = 0
 
     for (const value of signature.authenticatorData) {
-      result.push(new Fr(value))
+      webauthnInput.push(new Fr(value))
       lenEach++
     }
     console.log("authdata len: ", lenEach)
     lenEach = 0
 
+    webauthnInput.push(new Fr(signature.clientDataJSON.length))
+
     for (const value of signature.clientDataJSON) {
-      result.push(new Fr(value))
+      webauthnInput.push(new Fr(value))
       lenEach++
     }
     console.log("clientdata len: ", lenEach)
+    console.log("webauthnInput in createAuthWit: ", webauthnInput)
 
-    console.log("signature in createAuthWit: ", result)
-    return result
+    const witness: Witness = padWitness([this.address.toField(), ...webauthnInput])
+
+    console.log("padded witness in createAuthWit: ", witness)
+    return Promise.resolve(new AuthWitness(messageHash, witness))
+  }
+
+  async rotate(wallet: KernelAccountWalletWithKey, newAuthKey: WebauthnData) {
+    const signingPubKeysX = Array.from(newAuthKey.publicKey.subarray(0, 32), (byte) => BigInt(byte))
+    const signingPubKeysY = Array.from(newAuthKey.publicKey.subarray(32, 64), (byte) =>
+      BigInt(byte),
+    )
+
+    const webauthnModule = await WebauthnModuleContract.at(this.address, wallet)
+    try {
+      const tx = await webauthnModule.methods.rotate(signingPubKeysX, signingPubKeysY).send().wait()
+      console.log("Rotation tx: ", tx.txHash.toString())
+      if (tx.status === TxStatus.SUCCESS) {
+        this.authKey = newAuthKey
+      } else {
+        throw new Error("Rotation failed")
+      }
+    } catch (error) {
+      console.error("Error rotating auth key: ", error)
+    }
+  }
+
+  uninstall() {
+    this.authKey = null
   }
 }

@@ -7,11 +7,10 @@
     ],
     "scripts": {
         "bump": "pnpm update-versions && pnpm install && pnpm build-contracts",
-        "update-versions": "scripts/update_versions.sh --oldVersion 0.72.1 --newVersion 0.72.1",
+        "update-versions": "scripts/update_versions.sh --oldVersion 0.73.0 --newVersion 0.73.0",
         "build-contracts": "scripts/build_contracts.sh",
-        "preview:wallet-web": "pnpm build:wallet-web && pnpm --filter ./packages/wallet-web preview",
-        "build:wallet-web": "pnpm build:kernel && pnpm --filter ./packages/wallet-web build",
-        "build:kernel": "pnpm --filter ./packages/aztec-contracts build"
+        "preview:wallet-web": "pnpm --filter ./packages/wallet-web preview",
+        "build:wallet-web": "pnpm --filter ./packages/wallet-web build"
     },
     "engines": {
         "node": ">=18.0.0"

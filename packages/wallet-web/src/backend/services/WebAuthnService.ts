@@ -63,10 +63,10 @@ export class WebAuthnService {
 
   public async createWebAuthnAuthenticator(
     secretKey: string,
-    addressFirst2Bytes: string,
+    addressIndex: string,
   ): Promise<WebAuthnAuthenticator | undefined> {
     // Create new WebAuthn account
-    const webauthnCredential = await this.createNewWebauthnCredential(secretKey, addressFirst2Bytes)
+    const webauthnCredential = await this.createNewWebauthnCredential(secretKey, addressIndex)
 
     if (webauthnCredential.userId !== "") {
       return new WebAuthnAuthenticator(
@@ -79,13 +79,14 @@ export class WebAuthnService {
 
   private async createNewWebauthnCredential(
     secretKey: string,
-    addressFirst2Bytes: string,
+    addressIndex: string,
   ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }> {
     console.log("createNewWebauthnCredential...: ")
 
     console.log("getRPID(): ", await getRPID())
 
-    const username = "Obsidion Wallet:" + "Testnet:" + getFormattedDate() + ":" + addressFirst2Bytes
+    const network = "Sandbox" // TODO: add "Testnet:CHAIN_ID"
+    const username = "Obsidion Wallet:" + network + ":" + getFormattedDate() + ":" + addressIndex
 
     const credential: P256Credential = await createWebAuthnCredential({
       user: {
