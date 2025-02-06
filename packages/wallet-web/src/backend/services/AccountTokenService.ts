@@ -1,9 +1,10 @@
 import { CompleteAddress, PXE } from "@aztec/aztec.js"
 import { AztecAddress } from "@aztec/circuits.js"
 import { daiLogo, ethLogo, usdcLogo } from "src/assets"
-import { getTokenAddresses, isProd, getTestAccounts } from "src/utils"
+import { getTestAccounts } from "src/utils"
 import { AccountState, AccountStorage } from "./AccountStorage"
 import { Token, TokenService } from "./TokenService"
+import { AddressGetter } from "src/utils/AddressGetter"
 
 const BALANCE_STORAGE_KEY = "obsidion_balances_"
 
@@ -196,9 +197,10 @@ export class AccountTokenService {
     console.log("tokens in deployAndFaucet: ", tokens)
 
     if (tokens.length === 0) {
-      if (isProd()) {
+      const addressGetter = new AddressGetter()
+      if (addressGetter.getIsProd()) {
         // Fetch the address from the server
-        const fetchedTokenAddresses = await getTokenAddresses()
+        const fetchedTokenAddresses = addressGetter.getTokenAddresses()
         console.log("fetchedTokenAddresses: ", fetchedTokenAddresses)
         if (fetchedTokenAddresses) {
           for (const [symbol, address] of Object.entries(fetchedTokenAddresses)) {

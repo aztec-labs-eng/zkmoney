@@ -1,0 +1,310 @@
+import {
+  AztecAddress,
+  createPXEClient,
+  deriveMasterIncomingViewingSecretKey,
+  Fr,
+  GrumpkinScalar,
+  PXE,
+  Schnorr,
+  Logger,
+  type Wallet,
+  createLogger,
+  EthAddress,
+  AztecNode,
+  L1FeeJuicePortalManager,
+  AccountWallet,
+  createAztecNodeClient,
+} from "@aztec/aztec.js"
+import { beforeAll, it, describe, expect } from "vitest"
+import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
+import { AccountManager, AccountWalletWithSecretKey } from "@aztec/aztec.js"
+import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
+import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
+import {
+  FeeJuicePortalTestingHarnessFactory,
+  GasBridgingTestHarness,
+} from "./aztec/gas_portal_test_harness"
+import { waitForPXE } from "@aztec/aztec.js"
+import { computePartialAddress, deriveKeys } from "@aztec/circuits.js"
+import { createL1Clients } from "@aztec/ethereum"
+import { getSchnorrAccount } from "@aztec/accounts/schnorr"
+import {
+  type Account,
+  type Chain,
+  type HttpTransport,
+  type PublicClient,
+  type WalletClient,
+} from "viem"
+
+const MNEMONIC = "test test test test test test test test test test test junk"
+
+export const compBigIntArrayAndBuffer = (bgArray: bigint[], buffer: Buffer) => {
+  const strArray1 = bgArray.map((bigint) => bigint.toString())
+  const strArray2 = Array.from(buffer).map((value) => value.toString())
+
+  console.log("strArray1: ", strArray1)
+  console.log("strArray2: ", strArray2)
+
+  let result = true
+  for (let i = 0; i < strArray1.length; i++) {
+    if (strArray1[i] != strArray2[i]) {
+      result = false
+    }
+  }
+
+  return result
+}
+
+//make the PXE URL dynamic for multiple PXEs running on the same machine
+//can make the node instance later
+export const setupSandbox = async (pxeUrl: string): Promise<PXE> => {
+  const pxe = createPXEClient(pxeUrl)
+  // const aztecNode = await createAztecNodeClient(PXE_URL)
+  await waitForPXE(pxe)
+  return pxe
+}
+
+export const createAztecNode = async (pxeUrl: string): Promise<AztecNode> => {
+  const aztecNode = await createAztecNodeClient(pxeUrl)
+  return aztecNode
+}
+
+export const createAccount = async (pxe: PXE) => {
+  // Generate a new secret key for each wallet
+  const secretKey = Fr.random()
+  const encryptionPrivateKey = deriveMasterIncomingViewingSecretKey(secretKey)
+  const accountContract = new SingleKeyAccountContract(encryptionPrivateKey)
+
+  // Create a new AccountManager instance
+  const account = await AccountManager.create(pxe, secretKey, accountContract)
+
+  // Register the account and get the wallet
+  const wallet = await account.register() // Returns AccountWalletWithSecretKey
+
+  console.log("registered account")
+  return { wallet, secretKey }
+}
+
+export const createSchnorrAccount = async (pxe: PXE) => {
+  const secretKey = Fr.random()
+  const signingPrivateKey = GrumpkinScalar.random()
+  const wallet = (await getSchnorrAccount(pxe, secretKey, signingPrivateKey)).waitSetup()
+
+  return { wallet, secretKey }
+}
+
+//token utils
+
+export async function deployToken(
+  adminWallet: Wallet,
+  initialAdminBalance: bigint,
+  logger: Logger,
+  name: string,
+  symbol: string,
+  decimals: number,
+  pxe: PXE,
+) {
+  logger.info(`Deploying Token contract...`)
+  const secretKey = Fr.random()
+  const publicKeys = (await deriveKeys(secretKey)).publicKeys
+  const deployment = TokenContract.deployWithPublicKeys(
+    publicKeys,
+    adminWallet,
+    adminWallet.getAddress(),
+    name,
+    symbol,
+    decimals,
+  )
+  const artifact = TokenContractArtifact
+  const tokenInstance = await deployment.getInstance()
+  await pxe.registerAccount(secretKey, computePartialAddress(tokenInstance))
+  const contract = await deployment.send().deployed()
+
+  if (initialAdminBalance > 0n) {
+    // Minter is minting to herself so contract as minter is the same as contract as recipient
+    await mintTokensToPrivate(contract, adminWallet, adminWallet.getAddress(), initialAdminBalance)
+  }
+
+  logger.info("L2 contract deployed")
+
+  return { contract, instance: tokenInstance, artifact }
+}
+
+export async function mintTokensToPrivate(
+  token: TokenContract,
+  minterWallet: Wallet,
+  recipient: AztecAddress,
+  amount: bigint,
+) {
+  const tokenAsMinter = await TokenContract.at(token.address, minterWallet)
+  const from = minterWallet.getAddress() // we are setting from to minter here because of TODO(#9887)
+  await tokenAsMinter.methods.mint_to_private(from, recipient, amount).send().wait()
+}
+
+export async function expectTokenBalance(
+  wallet: Wallet,
+  token: TokenContract,
+  owner: AztecAddress,
+  expectedBalance: bigint,
+  logger: Logger,
+) {
+  // Then check the balance
+  const contractWithWallet = await TokenContract.at(token.address, wallet)
+  const balance = await contractWithWallet.methods
+    .balance_of_private(owner)
+    .simulate({ from: owner })
+  logger.info(`Account ${owner} balance: ${balance}`)
+  expect(balance).toBe(expectedBalance)
+}
+
+export class FeesTest {
+  public feeJuiceBridgeTestHarness!: GasBridgingTestHarness
+  public feeJuiceContract!: FeeJuiceContract
+  public logger: Logger
+  public coinbase!: EthAddress
+  public pxe!: PXE
+  public publicClient!: PublicClient<HttpTransport, Chain>
+  public walletClient!: WalletClient<HttpTransport, Chain, Account>
+  public feeJuiceAddress!: AztecAddress
+  public aliceWallet!: AccountWallet
+  public aztecNode!: AztecNode
+  public sequencerAddress!: AztecAddress
+  public aliceAddress!: AztecAddress
+
+  constructor() {
+    this.logger = createLogger(`fee_test`)
+  }
+
+  async initialize(
+    pxe: PXE,
+    _aztecNode: AztecNode,
+    l1RpcUrl: string,
+    _chainId: number,
+    aliceWallet: AccountWallet,
+  ) {
+    this.pxe = pxe
+    this.aliceWallet = aliceWallet
+    // Create L1 clients
+    const { publicClient, walletClient } = createL1Clients(l1RpcUrl, MNEMONIC)
+    this.publicClient = publicClient
+    this.walletClient = walletClient
+
+    // Get protocol contract addresses from PXE
+    const { protocolContractAddresses } = await this.pxe.getPXEInfo()
+    this.feeJuiceAddress = protocolContractAddresses.feeJuice
+
+    this.feeJuiceBridgeTestHarness = await FeeJuicePortalTestingHarnessFactory.create({
+      aztecNode: this.aztecNode,
+      pxeService: pxe,
+      publicClient: publicClient,
+      walletClient: walletClient,
+      wallet: this.aliceWallet,
+      logger: this.logger,
+    })
+
+    // Initialize FeeJuice contract instance with the wallet
+    this.feeJuiceContract = await FeeJuiceContract.at(this.feeJuiceAddress, this.aliceWallet)
+  }
+
+  async bridgeFeeJuiceOnL1(
+    amount: bigint,
+    recipient: AztecAddress,
+    mint = false,
+    wait = false,
+    interval = 5000,
+  ) {
+    // Create portal manager for L1 interactions
+    const portal = await L1FeeJuicePortalManager.new(
+      this.pxe,
+      this.publicClient,
+      this.walletClient,
+      this.logger,
+    )
+
+    // Bridge tokens from L1 to L2
+    const { claimAmount, claimSecret, messageHash, messageLeafIndex } =
+      await portal.bridgeTokensPublic(recipient, amount, mint)
+
+    console.log(
+      mint
+        ? `Minted ${claimAmount} fee juice on L1 and pushed to L2 portal`
+        : `Bridged ${claimAmount} fee juice to L2 portal`,
+    )
+
+    console.log(
+      `claimAmount=${claimAmount}, claimSecret=${claimSecret}, messageHash=${messageHash}, messageLeafIndex=${messageLeafIndex}`,
+    )
+
+    console.log(`Note: You need to wait for two L2 blocks before pulling them from the L2 side`)
+
+    if (wait) {
+      console.log(`Polling every ${interval / 1000}s for L1->L2 message inclusion...`)
+      await this.waitForMessageInclusion(messageHash, claimSecret, interval)
+    }
+
+    return { claimAmount, claimSecret, messageLeafIndex }
+  }
+
+  private async waitForMessageInclusion(messageHash: string, claimSecret: Fr, interval: number) {
+    let witness
+    while (!witness) {
+      // Wait for the specified interval
+      await new Promise((resolve) => setTimeout(resolve, interval))
+
+      try {
+        witness = await this.pxe.getL1ToL2MembershipWitness(
+          this.feeJuiceAddress,
+          Fr.fromHexString(messageHash),
+          claimSecret,
+        )
+      } catch (err) {
+        console.log(`Error getting witness: ${err}`)
+      }
+
+      if (!witness) {
+        console.log(`No L1->L2 message found, checking again in ${interval / 1000}s...`)
+      }
+    }
+
+    console.log(`Message included on L2. You can now consume it on L2.`)
+  }
+
+  async bridgeFeeJuiceToContract(amount: bigint, contractAddress: AztecAddress) {
+    this.logger.info(`Bridging ${amount} fee juice to contract ${contractAddress}...`)
+
+    try {
+      const { claimAmount, claimSecret, messageLeafIndex } = await this.bridgeFeeJuiceOnL1(
+        amount,
+        contractAddress,
+        true,
+        true,
+        5000,
+      )
+
+      this.logger.info("Bridge complete, forcing block creation...")
+      await this.feeJuiceContract.methods.check_balance(0n).send().wait()
+      await this.feeJuiceContract.methods.check_balance(0n).send().wait()
+
+      this.logger.info("Claiming tokens...")
+      await this.feeJuiceContract.methods
+        .claim(contractAddress, claimAmount, claimSecret, messageLeafIndex)
+        .send()
+        .wait()
+
+      const balance = await this.feeJuiceContract.methods
+        .balance_of_public(contractAddress)
+        .simulate()
+
+      this.logger.info(`Bridging complete. Contract balance: ${balance}`)
+      return balance
+    } catch (error) {
+      this.logger.error("Error bridging fee juice:", error)
+      throw error
+    }
+  }
+
+  async getFeeJuiceBalance(address: AztecAddress) {
+    const balance = await this.feeJuiceContract.methods.balance_of_public(address).simulate()
+    return balance
+  }
+}

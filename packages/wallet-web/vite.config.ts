@@ -22,6 +22,8 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "webauthn_authenticator-WebauthnModule.json", chunkName: "webauthn-module-artifact" },
   { pattern: "ecdsa_k256_authenticator-EcdsaK256Module.json", chunkName: "ecdsa-module-artifact" },
   { pattern: "FeeJuice.json", chunkName: "fee-juice-artifact" },
+  { pattern: "fpc_contract-FPC_Sponsor_Once.json", chunkName: "fpc-contract-artifact"},
+  { pattern: "obsidion_sponsor-ObsidionSponsor.json", chunkName: "obsidion-sponsor-artifact"}
 ]
 
 export default defineConfig({

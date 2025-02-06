@@ -6,8 +6,8 @@ import { CounterContract } from "@aztec/noir-contracts.js/Counter"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { SANDBOX_URL, TIMEOUT } from "./constants.js"
 import {
-  EcdsaKAuthenticator,
   createKernelAccountWallet,
+  EcdsaKAuthenticator,
   KernelAccountWalletWithKey,
   KernelAuthenticatorInterface,
 } from "../src/kernel/index.js"

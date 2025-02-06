@@ -171,6 +171,11 @@
       ],
       "abi": {
         "error_types": {
+          "11091894166229312484": {
+            "error_kind": "fmtstring",
+            "item_types": [],
+            "length": 20
+          },
           "14514982005979867414": {
             "error_kind": "string",
             "string": "attempt to bit-shift with overflow"
@@ -190,6 +195,10 @@
           "16761564377371454734": {
             "error_kind": "string",
             "string": "Array index out of bounds"
+          },
+          "1705275289401561847": {
+            "error_kind": "string",
+            "string": "Mismatch note header storage slot."
           },
           "17843811134343075018": {
             "error_kind": "string",
@@ -218,6 +227,10 @@
           "6485997221020871071": {
             "error_kind": "string",
             "string": "call to assert_max_bit_size"
+          },
+          "6869395374906889440": {
+            "error_kind": "string",
+            "string": "Mismatch note header contract address."
           },
           "7233212735005103307": {
             "error_kind": "string",
@@ -715,13 +728,9 @@
             "visibility": "private"
           },
           {
-            "name": "keys",
+            "name": "outer_hash",
             "type": {
-              "kind": "array",
-              "length": 500,
-              "type": {
-                "kind": "field"
-              }
+              "kind": "field"
             },
             "visibility": "private"
           }
@@ -7628,9 +7637,13 @@
               "type": {
                 "fields": [
                   {
-                    "name": "outer_hash",
+                    "name": "keys",
                     "type": {
-                      "kind": "field"
+                      "kind": "array",
+                      "length": 500,
+                      "type": {
+                        "kind": "field"
+                      }
                     }
                   }
                 ],
@@ -7669,23 +7682,19 @@
               "type": {
                 "fields": [
                   {
-                    "name": "keys",
+                    "name": "outer_hash",
                     "type": {
-                      "kind": "array",
-                      "length": 500,
-                      "type": {
-                        "kind": "field"
-                      }
+                      "kind": "field"
                     }
                   }
                 ],
                 "kind": "struct",
-                "path": "EcdsaK256Module::install_parameters"
+                "path": "EcdsaK256Module::uninstall_parameters"
               }
             }
           ],
           "kind": "struct",
-          "path": "EcdsaK256Module::install_abi"
+          "path": "EcdsaK256Module::uninstall_abi"
         },
         {
           "fields": [

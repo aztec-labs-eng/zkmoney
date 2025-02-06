@@ -1,10 +1,19 @@
-import { AccountWallet, Fr, AztecAddress } from "@aztec/aztec.js"
+import {
+  AccountWallet,
+  Fr,
+  AztecAddress,
+  FeeJuicePaymentMethod,
+  SendMethodOptions,
+} from "@aztec/aztec.js"
 import { type TokenContract } from "@aztec/noir-contracts.js/Token"
 import { PXE } from "@aztec/circuit-types"
 import { getTestAccounts } from "src/utils/testAccounts.js"
 import { TransactionService } from "./TransactionService.js"
 import { formatUnits, parseUnits } from "viem"
 import { Balances } from "src/utils/types.js"
+import { GasSettings } from "@aztec/circuits.js"
+import { getPaymentOptions } from "src/utils/paymentOptions.js"
+import { AddressGetter } from "src/utils/AddressGetter.js"
 
 export type Token = {
   address: string
@@ -111,6 +120,7 @@ export class TokenService {
     // If the contract doesn't exist, deploy a new one
     console.log(`Deploying new token contract for ${token.name} (${token.symbol})`)
     console.log("Wallet address:", wallet.getAddress().toString())
+    const options = await getPaymentOptions(wallet)
 
     try {
       console.log("Creating deploy object...")
@@ -123,10 +133,13 @@ export class TokenService {
       )
       console.log("Deploy object created successfully")
 
+      //retreive the fpc from local storage
+
       console.log("Creating deploy options...")
       const deployOpts = {
         contractAddressSalt: new Fr(BigInt(Math.floor(Math.random() * Number.MAX_SAFE_INTEGER))),
         universalDeploy: true,
+        ...options,
       }
       console.log("Deploy options created:", deployOpts)
 
@@ -265,13 +278,27 @@ export class TokenService {
 
       const mintAmount = this.parseAmount(amount, tokenAddress)
 
+      const fpcAddress = new AddressGetter().getFpcAddress()
+      if (!fpcAddress) {
+        throw new Error("FPC address not found")
+      }
+      const paymentMethod = new FeeJuicePaymentMethod(fpcAddress)
+
+      const gasSettings = GasSettings.default({
+        maxFeesPerGas: await wallet.getCurrentBaseFees(),
+      })
+
+      const options: SendMethodOptions = {
+        fee: { paymentMethod, gasSettings },
+      }
+
       let mintTx
       if (isPublic) {
-        mintTx = contract.methods.mint_to_public(wallet.getAddress(), mintAmount).send()
+        mintTx = contract.methods.mint_to_public(wallet.getAddress(), mintAmount).send(options)
       } else {
         mintTx = contract.methods
           .mint_to_private(wallet.getAddress(), wallet.getAddress(), mintAmount)
-          .send()
+          .send(options)
       }
 
       await mintTx.wait()
@@ -298,6 +325,7 @@ export class TokenService {
       const TokenContract = await this.importTokenContract()
       const contract = await TokenContract.at(tokenAddress, wallet)
       const sendAmount = this.parseAmount(amount, tokenAddress.toString())
+      const options = await getPaymentOptions(wallet)
 
       // TODO: save pending tx with tx service
       let sendTx
@@ -311,7 +339,7 @@ export class TokenService {
 
         sendTx = contract.methods
           .transfer_in_public(wallet.getAddress(), recipient, sendAmount, 0)
-          .send()
+          .send(options)
       } else {
         console.log(
           "send private:",
@@ -320,7 +348,7 @@ export class TokenService {
           sendAmount,
         )
 
-        sendTx = contract.methods.transfer(recipient, sendAmount).send()
+        sendTx = contract.methods.transfer(recipient, sendAmount).send(options)
       }
 
       return await sendTx.wait()
@@ -345,12 +373,15 @@ export class TokenService {
 
     const TokenContract = await this.importTokenContract()
     const tokenContract = await TokenContract.at(tokenAddress, wallet)
+    const options = await getPaymentOptions(wallet)
 
     // Convert the amount to a number, multiply by 1e9, then convert to BigInt
     const shieldAmount = this.parseAmount(amount, tokenAddress.toString())
 
     try {
-      const shieldTx = tokenContract.methods.transfer_to_private(recipient, shieldAmount).send({})
+      const shieldTx = tokenContract.methods
+        .transfer_to_private(recipient, shieldAmount)
+        .send(options)
 
       // TODO: save pending tx with tx service
       return await shieldTx.wait()
@@ -375,11 +406,12 @@ export class TokenService {
       const TokenContract = await this.importTokenContract()
       const tokenContract = await TokenContract.at(tokenAddress, wallet)
       const unshieldAmount = this.parseAmount(amount, tokenAddress.toString())
+      const options = await getPaymentOptions(wallet)
 
       // Perform the unshield transaction
       const unshieldTx = tokenContract.methods
         .transfer_to_public(wallet.getAddress(), recipient, unshieldAmount, 0)
-        .send({})
+        .send(options)
 
       // TODO: save pending tx with tx service
       return await unshieldTx.wait()
