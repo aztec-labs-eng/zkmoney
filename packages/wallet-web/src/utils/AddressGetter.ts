@@ -13,7 +13,7 @@ type DeployedContractAddresses = {
 }
 
 export class AddressGetter {
-  private isProd: boolean
+  private isProd: boolean = false
   constructor() {
     const pxeURL = localStorage.getItem("obsidion_pxe_url") || getDefaultPXEURL()
     console.log("[AddressGetter] pxeURL: ", pxeURL)
@@ -21,8 +21,6 @@ export class AddressGetter {
     if (pxeURL === "https://pxe.obsidion.xyz") {
       this.isProd = true
     }
-
-    this.isProd = false
   }
 
   getIsProd() {
