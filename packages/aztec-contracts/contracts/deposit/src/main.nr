@@ -7,6 +7,8 @@ contract Deposit {
         prelude::{AztecAddress, PrivateContext, PrivateImmutable, PrivateMutable, SharedMutable},
         macros::{functions::{private, public, internal}, storage::storage},
         oracle::debug_log::{debug_log, debug_log_format},
+        note::note_getter::get_note,
+        state_vars::storage::Storage::get_storage_slot,
     };
 
     use dep::token::Token;
@@ -49,6 +51,15 @@ contract Deposit {
 
         note.value
     }
+
+    #[private]
+    fn get_private_mutable_no_emit() -> Field {
+        let storage_slot = storage.private_mutable.storage_slot;    
+        let mut (authenticator_note, note_hash_for_read_request):(ValueNote, Field) = get_note(&mut context, storage_slot);
+
+        note_hash_for_read_request
+    }
+
 
     #[private]
     fn get_everything() -> [Field; 4] {
