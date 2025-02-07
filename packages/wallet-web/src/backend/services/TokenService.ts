@@ -137,7 +137,7 @@ export class TokenService {
 
       console.log("Creating deploy options...")
       const deployOpts = {
-        contractAddressSalt: new Fr(BigInt(Math.floor(Math.random() * Number.MAX_SAFE_INTEGER))),
+        contractAddressSalt: Fr.random(),
         universalDeploy: true,
         ...options,
       }
