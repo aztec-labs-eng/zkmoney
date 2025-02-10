@@ -50,6 +50,9 @@ export function WalletPopup() {
             await handleFetchSecretKey()
             setActiveComponent("ConfirmTx")
             break
+          case "aztec_call":
+            await handleFetchSecretKey()
+            break
           default:
             setActiveComponent(null)
             break
@@ -76,6 +79,20 @@ export function WalletPopup() {
     await handleSendSecretKey(secretKey)
     setActiveComponent("ConnectWallet")
   }
+
+  /// to support aztec-wallet-sdk/main
+  useEffect(() => {
+    console.log(
+      "useEffect in WalletPopup for simulate: ",
+      rpcService,
+      currentRequest,
+      kernelAccount,
+    )
+    if (!rpcService || !currentRequest || !kernelAccount) return
+
+    // Handler for queue updates
+    handleConfirm({ account: kernelAccount })
+  }, [rpcService, currentRequest, kernelAccount])
 
   // 1 have generic param for extraParams handleConfirm, e.g. ReuqestAccountParam, SendTxParam, etc...
   // 2 create executeMethod param that takes a. accStorage, request, extraParams
