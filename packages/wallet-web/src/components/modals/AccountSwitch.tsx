@@ -31,7 +31,7 @@ export function AccountSwitch({ opened, onClose, onSwitch }: AccountSwitchProps)
       const loadedAccounts = accountStorage.getAccounts()
       const accounts = await Promise.all(
         loadedAccounts.map(async (acc) => ({
-          address: (await CompleteAddress.fromString(acc.address.toString())).toString(),
+          address: (await CompleteAddress.fromString(acc.completeAddress)).toString(),
           name: acc.name,
         })),
       )

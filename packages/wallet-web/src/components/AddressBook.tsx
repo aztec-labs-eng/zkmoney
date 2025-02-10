@@ -9,7 +9,8 @@ import {
   X,
   Check,
 } from "lucide-react"
-import { AddressBookService, AddressEntry } from "src/backend"
+import { AddressBookService } from "src/backend"
+import { AddressEntry } from "src/types"
 import { shortenAddress } from "src/utils"
 import { AztecAddress } from "@aztec/aztec.js"
 import { CreateEntry } from "./modals/CreateEntry"

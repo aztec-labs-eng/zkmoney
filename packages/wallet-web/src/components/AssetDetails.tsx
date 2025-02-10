@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react"
 import { ArrowDownIcon, ArrowUpIcon, Loader2, XIcon } from "lucide-react"
-import { FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
-import { TokenAction, TokenInTxService } from "src/backend"
+import { AztecAddress, FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
 import { shortenAddress } from "src/utils"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import { CopyIconButton, AddressInput } from "."
 import cn from "classnames"
+import { TokenAction, TokenInTxService } from "src/types"
 
 type SendTokenInput = {
   sendType: "public" | "private"

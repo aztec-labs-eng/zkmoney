@@ -5,9 +5,9 @@ export async function requestAccounts(params: RequestAccountsParams): Promise<st
   const currentAccount = accountStorage.getCurrentAccount()
   console.log("currentAccount in requestAccounts: ", currentAccount)
 
-  if (currentAccount?.address === undefined) {
+  if (currentAccount?.completeAddress === undefined) {
     throw new Error("No accounts found")
   }
 
-  return [currentAccount.address.toString()]
+  return [currentAccount.completeAddress.toString()]
 }

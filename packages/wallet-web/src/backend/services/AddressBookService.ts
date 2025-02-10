@@ -1,31 +1,25 @@
-export interface AddressEntry {
-  name: string;
-  address: string;
-}
+import { AddressEntry } from "src/types"
 
 export class AddressBookService {
-  private static STORAGE_KEY = "addressBook";
+  private static STORAGE_KEY = "addressBook"
   // Mapping where key is address and value is an array of AddressEntry
-  private addressMap: Record<string, AddressEntry[]> = {};
+  private addressMap: Record<string, AddressEntry[]> = {}
 
   constructor() {
-    this.loadFromStorage();
+    this.loadFromStorage()
   }
 
   private loadFromStorage(): void {
-    const stored = localStorage.getItem(AddressBookService.STORAGE_KEY);
+    const stored = localStorage.getItem(AddressBookService.STORAGE_KEY)
     if (stored) {
-      this.addressMap = JSON.parse(stored);
+      this.addressMap = JSON.parse(stored)
     } else {
-      this.addressMap = {};
+      this.addressMap = {}
     }
   }
 
   private saveToStorage(): void {
-    localStorage.setItem(
-      AddressBookService.STORAGE_KEY,
-      JSON.stringify(this.addressMap)
-    );
+    localStorage.setItem(AddressBookService.STORAGE_KEY, JSON.stringify(this.addressMap))
   }
 
   /**
@@ -34,7 +28,7 @@ export class AddressBookService {
    * @returns An array of AddressEntry for the given address.
    */
   public getEntries(address: string): AddressEntry[] {
-    return this.addressMap[address] || [];
+    return this.addressMap[address] || []
   }
 
   /**
@@ -43,27 +37,25 @@ export class AddressBookService {
    */
   public addEntry(address: string, entry: AddressEntry): void {
     if (!this.addressMap[address]) {
-      this.addressMap[address] = [];
+      this.addressMap[address] = []
     }
-    this.addressMap[address].push(entry);
-    this.saveToStorage();
+    this.addressMap[address].push(entry)
+    this.saveToStorage()
   }
 
   public addEntries(address: string, entries: AddressEntry[]): void {
     if (!this.addressMap[address]) {
-      this.addressMap[address] = [];
+      this.addressMap[address] = []
     }
-    this.addressMap[address].push(...entries);
-    this.saveToStorage();
+    this.addressMap[address].push(...entries)
+    this.saveToStorage()
   }
 
   public modifyEntry(addressKey: string, entry: AddressEntry): void {
-    const entries = this.addressMap[addressKey];
+    const entries = this.addressMap[addressKey]
     if (entries) {
-      this.addressMap[addressKey] = entries.map((e) =>
-        e.address === entry.address ? entry : e
-      );
-      this.saveToStorage();
+      this.addressMap[addressKey] = entries.map((e) => (e.address === entry.address ? entry : e))
+      this.saveToStorage()
     }
   }
 
@@ -73,21 +65,19 @@ export class AddressBookService {
    * @param name (Optional) The name of the specific entry to remove.
    */
   public removeEntry(addressKey: string, address: string): void {
-    const entries = this.addressMap[addressKey];
+    const entries = this.addressMap[addressKey]
     if (entries) {
-      this.addressMap[addressKey] = entries.filter(
-        (entry) => entry.address !== address
-      );
+      this.addressMap[addressKey] = entries.filter((entry) => entry.address !== address)
       if (this.addressMap[addressKey].length === 0) {
-        delete this.addressMap[addressKey];
+        delete this.addressMap[addressKey]
       }
     }
 
-    this.saveToStorage();
+    this.saveToStorage()
   }
 
   public removeAllEntries(address: string): void {
-    delete this.addressMap[address];
-    this.saveToStorage();
+    delete this.addressMap[address]
+    this.saveToStorage()
   }
 }

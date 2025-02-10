@@ -10,17 +10,10 @@ import { PXE } from "@aztec/circuit-types"
 import { getTestAccounts } from "src/utils/testAccounts.js"
 import { TransactionService } from "./TransactionService.js"
 import { formatUnits, parseUnits } from "viem"
-import { Balances } from "src/utils/types.js"
+import { Balances, Token } from "src/types"
 import { GasSettings } from "@aztec/circuits.js"
 import { getPaymentOptions } from "src/utils/paymentOptions.js"
 import { AddressGetter } from "src/utils/AddressGetter.js"
-
-export type Token = {
-  address: string
-  name: string
-  symbol: string
-  decimals: number
-}
 
 // TODO: add bridge service...?
 // TODO: recieve txs and token add / balance updates should be done between obsidion accounts
@@ -214,7 +207,7 @@ export class TokenService {
 
     const TokenContract = await this.importTokenContract()
 
-    const balances: Balances = {}
+    const balances: Balances = new Map()
     for (const address of tokenAddresses) {
       console.log("[tokenService.getBalances] address: ", address)
       if (address && this.tokens.has(address)) {
@@ -258,9 +251,12 @@ export class TokenService {
           publicBalance = 0
         }
 
-        balances[token.address] = { privateBalance, publicBalance }
+        balances.set(token.address, {
+          privateBalance: privateBalance,
+          publicBalance: publicBalance,
+        })
       } else {
-        balances[address] = { privateBalance: 0, publicBalance: 0 }
+        balances.set(address, { privateBalance: 0, publicBalance: 0 })
       }
     }
 

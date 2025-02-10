@@ -1,62 +1,35 @@
-import { AccountStorage } from "./AccountStorage";
-
-export type TokenAction =
-  | "send"
-  | "shield"
-  | "unshield"
-  | "redeem"
-  | "mint"
-  | "burn"
-  | "";
-
-export type TransactionStatus = "pending" | "success" | "failed";
-
-export type Transaction = {
-  action: TokenAction;
-  token: TokenInTxService | null;
-  from?: string;
-  to?: string;
-  timestamp: number;
-  status: TransactionStatus;
-  txHash: string;
-};
-
-export type TokenInTxService = {
-  address: string;
-  name: string;
-  symbol: string;
-  decimals: number;
-  logo: string;
-  amount: number;
-  price: number;
-};
+import { Transaction } from "src/types"
+import { AccountStorage } from "./AccountStorage"
+import { TransactionStatus } from "src/types"
+import { TokenInTxService } from "src/types"
+import { TokenAction } from "src/types"
 
 export class TransactionService {
   constructor(public accountStorage: AccountStorage) {
-    this.accountStorage = accountStorage;
+    this.accountStorage = accountStorage
   }
 
   async getTransactions() {
-    const currentAccount = this.accountStorage.getCurrentAccount();
+    const currentAccount = this.accountStorage.getCurrentAccount()
     if (!currentAccount) {
-      throw new Error("No account selected");
+      throw new Error("No account selected")
     }
-    return currentAccount.transactions;
+    return currentAccount.transactions
   }
 
   private _addTransaction(transaction: Transaction) {
-    const currentAccount = this.accountStorage.getCurrentAccount();
+    const currentAccount = this.accountStorage.getCurrentAccount()
     if (!currentAccount) {
-      throw new Error("No account selected");
+      throw new Error("No account selected")
     }
 
-    currentAccount.transactions.push(transaction);
-    this.accountStorage.saveAccounts();
+    currentAccount.transactions.push(transaction)
+    this.accountStorage.saveAccounts()
   }
 
   public addNonTokenTransaction(transaction: Transaction) {
     if (transaction.token || transaction.action !== "") {
-      throw new Error("Use addTokenTransaction");
+      throw new Error("Use addTokenTransaction")
     }
     this._addTransaction({
       action: "",
@@ -64,7 +37,7 @@ export class TransactionService {
       timestamp: Date.now(),
       status: transaction.status,
       txHash: transaction.txHash,
-    });
+    })
   }
 
   public addTokenTransaction(
@@ -72,14 +45,14 @@ export class TransactionService {
     token: TokenInTxService | null,
     status: TransactionStatus,
     txHash: string,
-    recipient?: string
+    recipient?: string,
   ) {
     if (!token) {
-      throw new Error("Token must be provided");
+      throw new Error("Token must be provided")
     }
 
     if (action === "") {
-      throw new Error("Action must be token related");
+      throw new Error("Action must be token related")
     }
 
     this._addTransaction({
@@ -89,15 +62,15 @@ export class TransactionService {
       status,
       txHash: "0x" + txHash,
       to: recipient,
-    });
+    })
   }
 
   async clearTransactions() {
-    const currentAccount = this.accountStorage.getCurrentAccount();
+    const currentAccount = this.accountStorage.getCurrentAccount()
     if (!currentAccount) {
-      throw new Error("No account selected");
+      throw new Error("No account selected")
     }
-    currentAccount.transactions = [];
-    this.accountStorage.saveAccounts();
+    currentAccount.transactions = []
+    this.accountStorage.saveAccounts()
   }
 }

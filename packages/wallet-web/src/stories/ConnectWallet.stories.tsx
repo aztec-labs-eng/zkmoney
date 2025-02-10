@@ -1,7 +1,8 @@
 import { CompleteAddress } from "@aztec/circuits.js"
 import type { Meta, StoryObj } from "@storybook/react"
-import { AccountState, AccountStorage, SIGN_KEY_TYPE } from "src/backend"
+import { AccountStorage } from "src/backend"
 import { ConnectWallet } from "src/components"
+import { AccountState, SIGN_KEY_TYPE } from "src/types"
 
 const meta = {
   title: "Popups/ConnectWallet",
@@ -37,7 +38,7 @@ mockAccountStorage.getAccounts().forEach(() => {
 async function generateRandomAccount(): Promise<AccountState> {
   return {
     name: "Test Account",
-    address: (await CompleteAddress.random()).toString(),
+    completeAddress: (await CompleteAddress.random()).toString(),
     signKeyConfig: {
       type: SIGN_KEY_TYPE.WEB_AUTHN,
       webauthnData: {

@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react"
-import { AztecAddress, Fr } from "@aztec/aztec.js"
+import { Fr } from "@aztec/aztec.js"
 import {
   AccountStorage,
-  SIGN_KEY_TYPE,
   createKernelAccountWallet,
   TransactionService,
   KernelAccountWalletWithKey,
@@ -17,6 +16,8 @@ import {
   useBroadCastChannel,
 } from "./useBroadCastChannel"
 import { AddressGetter } from "src/utils/AddressGetter"
+import { isDefined } from "src/utils"
+import { SIGN_KEY_TYPE } from "src/types"
 
 export const useAccount = () => {
   // states
@@ -103,13 +104,7 @@ export const useAccount = () => {
     console.log("getAccountContract...")
     console.log("secretKey in getAccountContract: ", secretKey.toString())
     const currentAccount = accountStorage.getCurrentAccount()
-    if (!currentAccount) {
-      console.error("currentAccount not found")
-      return
-    }
-
-    if (!pxe) {
-      console.error("pxe not found")
+    if (!isDefined(currentAccount, "currentAccount") || !isDefined(pxe, "pxe")) {
       return
     }
 
@@ -150,7 +145,7 @@ export const useAccount = () => {
 
       // TODO: don't remove this as it's gonna be necessary in prod.
       const compAddress = kernelAccount?.getCompleteAddress().toString()
-      if (compAddress !== currentAccount.address) {
+      if (compAddress !== currentAccount.completeAddress) {
         console.error("Address mismatch")
         throw new Error("Address mismatch")
       }
@@ -253,7 +248,7 @@ export const useAccount = () => {
 
       accountStorage.addAccount({
         name: accountName,
-        address: kernelAccount.getCompleteAddress().toString(),
+        completeAddress: kernelAccount.getCompleteAddress().toString(),
         signKeyConfig: {
           type: SIGN_KEY_TYPE.WEB_AUTHN,
           webauthnData: {

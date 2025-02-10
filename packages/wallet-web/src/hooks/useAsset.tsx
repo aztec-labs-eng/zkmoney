@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
-import { AccountTokenService, ASSET_CONSTANTS, Token, TokenService } from "src/backend"
+import { AccountTokenService, ASSET_CONSTANTS, TokenService } from "src/backend"
 import { useTokenAction } from "./useTokenAction"
-import { Asset, Balances } from "src/utils/types"
+import { Asset, Balances, Token } from "src/types"
 import { useAccountContext, usePXEContext } from "src/contexts"
 
 export const useAsset = () => {
@@ -55,7 +55,7 @@ export const useAsset = () => {
     console.log("getAssets assets: ", assets)
     if (!accountTokenService) return
 
-    let balances: Balances = {}
+    let balances: Balances = new Map()
 
     if (isLocal) {
       console.log("getAssets (local)...")
@@ -69,7 +69,7 @@ export const useAsset = () => {
     const updatedAssets = tokens.map((token) => {
       const constAssetParams = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
 
-      const tokenBalances = balances[token.address] ?? {
+      const tokenBalances = balances.get(token.address) ?? {
         privateBalance: 0,
         publicBalance: 0,
       }

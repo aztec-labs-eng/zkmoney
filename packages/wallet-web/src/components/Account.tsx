@@ -10,20 +10,9 @@ import {
   Pencil,
 } from "lucide-react"
 import { AccountSwitch, AccountCreate, AccountRename } from "./modals"
-import { CompleteAddress } from "@aztec/aztec.js"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import numeral from "numeral"
-
-type TotalBalanceValues = {
-  totalCryptoUSD: number
-  totalPublicUSD: number
-  totalPrivateUSD: number
-}
-
-type Account = {
-  name: string
-  address: string
-}
+import { TotalBalanceValues, Account } from "src/types"
 
 export function Account() {
   const { showWebAuthnModal, kernelAccount, accountExists, accountStorage, recoverSecretKey } =
@@ -57,12 +46,12 @@ export function Account() {
       const currentAccount = accountStorage.getCurrentAccount()
       if (!currentAccount) return
 
-      const address = (await CompleteAddress.fromString(currentAccount.address)).address.toString()
+      const address = currentAccount.completeAddress
 
       console.log("address in Account.tsx", address)
       setAccount({
         name: showWebAuthnModal ? " " : currentAccount.name,
-        address,
+        completeAddress: address,
       })
     }
 

@@ -12,7 +12,7 @@ import {
 import { AddTokenModal } from "./modals/AddToken"
 import { useAssetContext } from "src/contexts/useAssetContext"
 import numeral from "numeral"
-import { Asset } from "src/utils/types"
+import { Asset } from "src/types"
 import { useUIConfigContext } from "src/contexts"
 
 const ITEMS_PER_PAGE = 10

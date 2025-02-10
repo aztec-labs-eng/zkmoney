@@ -1,15 +1,15 @@
-import { CompleteAddress, PXE } from "@aztec/aztec.js"
-import { AztecAddress } from "@aztec/circuits.js"
+import { PXE } from "@aztec/aztec.js"
+import { AztecAddress, CompleteAddress } from "@aztec/circuits.js"
 import { daiLogo, ethLogo, usdcLogo } from "src/assets"
 import { getTestAccounts } from "src/utils"
-import { AccountState, AccountStorage } from "./AccountStorage"
-import { Token, TokenService } from "./TokenService"
+import { AccountStorage } from "./AccountStorage"
+import { TokenService } from "./TokenService"
 import { AddressGetter } from "src/utils/AddressGetter"
+import { AccountState, Balance, Balances, Token } from "src/types"
 
 const BALANCE_STORAGE_KEY = "obsidion_balances_"
 
 type SerializedBalance = { privateBalance: string; publicBalance: string }
-type Balance = { privateBalance: number; publicBalance: number }
 
 export class BalanceStorage {
   private balances: Map<string, Balance> = new Map()
@@ -80,7 +80,7 @@ export class AccountTokenService {
     this.tokenService = tokenService
 
     this.balanceStorage = new BalanceStorage(
-      this.accountStorage.getCurrentAccount()?.address.toString() || "",
+      this.accountStorage.getCurrentAccount()?.completeAddress.toString() || "",
     )
   }
 
@@ -95,7 +95,12 @@ export class AccountTokenService {
       throw new Error("No account selected")
     }
     currentAccount.tokens.push(address)
-    this.tokenService.addToken({ address, name, symbol, decimals })
+    this.tokenService.addToken({
+      address,
+      name,
+      symbol,
+      decimals,
+    })
     this.accountStorage.saveAccounts()
   }
 
@@ -135,10 +140,10 @@ export class AccountTokenService {
 
     console.log(
       "[accountTokenService.getBalances] currentAccount: ",
-      currentAccount.address.toString(),
+      currentAccount.completeAddress.toString(),
     )
 
-    const compAddress = await CompleteAddress.fromString(currentAccount.address)
+    const compAddress = await CompleteAddress.fromString(currentAccount.completeAddress)
     console.log("[accountTokenService.getBalances] address: ", compAddress.address.toString())
 
     const balances = await this.tokenService.getBalances(compAddress.address, currentAccount.tokens)
@@ -162,17 +167,12 @@ export class AccountTokenService {
     // 		publicBalance: bigint;
     // 	};
     // } = {};
-    const balances: {
-      [address: string]: {
-        privateBalance: number
-        publicBalance: number
-      }
-    } = {}
+    const balances: Balances = new Map()
 
     currentAccount.tokens.forEach((token) => {
       const balance = this.balanceStorage.getBalance(token)
       if (balance) {
-        balances[token] = balance
+        balances.set(token, balance)
       }
     })
 
@@ -243,7 +243,7 @@ export class AccountTokenService {
 
   async getFaucet(account: AccountState, address: string, amount: string, skipMint: boolean) {
     const testAcc = (await getTestAccounts(this.pxe))[0]
-    const currentAcc = (await CompleteAddress.fromString(account.address)).address
+    const currentAcc = (await CompleteAddress.fromString(account.completeAddress)).address
 
     if (!skipMint) {
       await this.tokenService.mintToken(testAcc, address, amount, true)
