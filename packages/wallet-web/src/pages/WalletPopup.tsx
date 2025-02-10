@@ -184,7 +184,6 @@ export function WalletPopup() {
           <>
             {activeComponent == "ConnectWallet" ? (
               <ConnectWallet
-                currentRequest={currentRequest}
                 accountStorage={accountStorage}
                 onConfirm={handleConfirm}
                 onReject={handleReject}

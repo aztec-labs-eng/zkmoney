@@ -25,28 +25,32 @@ export function AccountSwitch({ opened, onClose, onSwitch }: AccountSwitchProps)
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
 
   useEffect(() => {
-    if (!accountStorage) return
+    ;(async () => {
+      if (!accountStorage) return
 
-    const loadedAccounts = accountStorage.getAccounts()
-    const accounts = loadedAccounts.map((acc) => ({
-      address: CompleteAddress.fromString(acc.address.toString()).toString(),
-      name: acc.name,
-    }))
-    setAccounts(accounts)
-    const index = accountStorage.getCurrentIndex()
-    setCurrentIndex(index)
-    setSelectedIndex(index)
+      const loadedAccounts = accountStorage.getAccounts()
+      const accounts = await Promise.all(
+        loadedAccounts.map(async (acc) => ({
+          address: (await CompleteAddress.fromString(acc.address.toString())).toString(),
+          name: acc.name,
+        })),
+      )
+      setAccounts(accounts)
+      const index = accountStorage.getCurrentIndex()
+      setCurrentIndex(index)
+      setSelectedIndex(index)
+    })()
   }, [opened, accountStorage])
 
   const handleConfirm = async () => {
     if (selectedIndex !== undefined && selectedIndex !== currentIndex) {
       if (onSwitch) {
-        await onSwitch(selectedIndex);
+        await onSwitch(selectedIndex)
       } else {
-        await switchAccount(selectedIndex);
-        loadAssets();
+        await switchAccount(selectedIndex)
+        loadAssets()
       }
-      onClose();
+      onClose()
     }
   }
 
