@@ -6,6 +6,7 @@ import { padDeploymentArgs, padWitness, Witness, AUTH_TYPE } from "../utils/inde
 import { KernelAuthenticatorInterface } from "./interfaces.js"
 import { EcdsaK256ModuleContract } from "../../artifacts/EcdsaK256Module.js"
 import { KernelAccountWalletWithKey } from "../KernelAccountWalletWithKey.js"
+import { assert } from "ts-essentials"
 
 export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
   constructor(private address: AztecAddress, private authKey: Buffer) {}
@@ -15,6 +16,7 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
   }
 
   getAuthKey(): Buffer {
+    assert(this.authKey, "Auth key is not set")
     return this.authKey
   }
 
@@ -23,9 +25,6 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
   }
 
   async getDeploymentArgs() {
-    if (!this.authKey) {
-      throw new Error("Auth key is not set")
-    }
     const signingPublicKey = await new Ecdsa().computePublicKey(this.authKey)
     return [this.address, padDeploymentArgs(signingPublicKey)]
   }

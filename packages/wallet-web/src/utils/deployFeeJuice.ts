@@ -31,6 +31,7 @@ import {
 } from "viem"
 import { foundry } from "viem/chains"
 import { mnemonicToAccount } from "viem/accounts"
+import { assert } from "ts-essentials"
 
 //everything is done on one pxe for now.
 
@@ -121,9 +122,7 @@ export class FeeJuiceDeployer {
   }
 
   async getFeeJuiceBalance(address: AztecAddress) {
-    if (!this.feeJuiceContract) {
-      throw new Error("FeeJuice contract not initialized")
-    }
+    assert(this.feeJuiceContract, "FeeJuice contract not initialized")
     const balance = await this.feeJuiceContract.methods.balance_of_public(address).simulate()
     return balance
   }
@@ -154,9 +153,7 @@ export class FeeJuiceDeployer {
   }
 
   private async fundObsdionAccount() {
-    if (!this.obsidionAccount) {
-      throw new Error("Obsidion account not initialized")
-    }
+    assert(this.obsidionAccount, "Obsidion account not initialized")
 
     // Get contract addresses
     const { protocolContractAddresses, l1ContractAddresses } = await this.pxe.getNodeInfo()
@@ -228,9 +225,7 @@ export class FeeJuiceDeployer {
   }
 
   private async deployObsidionSponsor() {
-    if (!this.obsidionAccount) {
-      throw new Error("Obsidion account not initialized")
-    }
+    assert(this.obsidionAccount, "Obsidion account not initialized")
 
     const fpcKeys = Fr.random()
     const fpcPublicKeys = (await deriveKeys(fpcKeys)).publicKeys
@@ -259,9 +254,7 @@ export class FeeJuiceDeployer {
     portalManager: L1FeeJuicePortalManager,
     amount: bigint,
   ) {
-    if (!this.feeJuiceContract) {
-      throw new Error("FeeJuice contract not initialized")
-    }
+    assert(this.feeJuiceContract, "FeeJuice contract not initialized")
 
     try {
       const { claimAmount, claimSecret, messageLeafIndex } = await this.bridgeFeeJuiceOnL1(
@@ -350,9 +343,7 @@ export class FeeJuiceDeployer {
 
   // Use this method to get the initialized contract instance
   getFeeJuiceContract() {
-    if (!this.feeJuiceContract) {
-      throw new Error("FeeJuice contract not initialized")
-    }
+    assert(this.feeJuiceContract, "FeeJuice contract not initialized")
     return this.feeJuiceContract
   }
 }

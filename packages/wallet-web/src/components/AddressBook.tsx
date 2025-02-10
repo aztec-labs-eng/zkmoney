@@ -15,6 +15,7 @@ import { AztecAddress } from "@aztec/aztec.js"
 import { CreateEntry } from "./modals/CreateEntry"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { CopyIconButton } from "./CopyIconButton"
+import { assert } from "ts-essentials"
 
 export function AddressBook() {
   const { kernelAccount } = useAccountContext()
@@ -74,20 +75,20 @@ export function AddressBook() {
   }
 
   const handleCreateEntry = (name: string, address: string) => {
-    if (!walletAddress) return
-    if (name && address) {
-      const aztecAddress = AztecAddress.fromString(address)
-
-      if (!aztecAddress) {
-        throw new Error("Invalid Aztec Address")
-      }
-
-      const newEntry: AddressEntry = { name, address }
-      addressBookService.addEntry(walletAddress.toString(), newEntry)
-      setAddresses(addressBookService.getEntries(walletAddress.toString()))
-    } else {
-      throw new Error("Invalid entry")
+    console.log("handleCreateEntry...")
+    if (!walletAddress) {
+      assert(false, "Wallet is not found")
+      return
     }
+
+    assert(name && address, "Name and Address cannot be empty.")
+
+    const aztecAddress = AztecAddress.fromString(address)
+    assert(aztecAddress, "Invalid Aztec Address")
+
+    const newEntry: AddressEntry = { name, address }
+    addressBookService.addEntry(walletAddress.toString(), newEntry)
+    setAddresses(addressBookService.getEntries(walletAddress.toString()))
   }
 
   const handleRemoveAddress = (address: string) => {
@@ -111,9 +112,7 @@ export function AddressBook() {
 
     try {
       const aztecAddress = AztecAddress.fromString(updatedEntry.address)
-      if (!aztecAddress) {
-        throw new Error("Invalid Aztec Address")
-      }
+      assert(aztecAddress, "Invalid Aztec Address")
 
       addressBookService.modifyEntry(walletAddress.toString(), updatedEntry)
       setAddresses(addressBookService.getEntries(walletAddress.toString()))
@@ -122,7 +121,7 @@ export function AddressBook() {
       setEditedAddress("")
     } catch (error) {
       console.error(error)
-      alert("Failed to modify entry. Please check the address format.")
+      alert("Failed to modify entry" + error)
     }
   }
 

@@ -44,6 +44,9 @@ importers:
       '@aztec/protocol-contracts':
         specifier: 0.75.0
         version: 0.75.0(typescript@5.0.4)
+      ts-essentials:
+        specifier: ^10.0.4
+        version: 10.0.4(typescript@5.0.4)
       ts-node:
         specifier: 10.9.1
         version: 10.9.1(@swc/core@1.10.14)(@types/node@18.19.75)(typescript@5.0.4)
@@ -75,6 +78,9 @@ importers:
       '@aztec/aztec.js':
         specifier: 0.75.0
         version: 0.75.0(typescript@5.0.4)(zod@3.24.1)
+      '@aztec/circuit-types':
+        specifier: 0.75.0
+        version: 0.75.0(typescript@5.0.4)
       '@aztec/circuits.js':
         specifier: 0.75.0
         version: 0.75.0(typescript@5.0.4)
@@ -178,6 +184,9 @@ importers:
       react-toastify:
         specifier: ^10.0.4
         version: 10.0.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      ts-essentials:
+        specifier: ^9.4.1
+        version: 9.4.2(typescript@5.0.4)
       ts-node:
         specifier: ^10.9.1
         version: 10.9.1(@swc/core@1.10.14)(@types/node@22.13.1)(typescript@5.0.4)

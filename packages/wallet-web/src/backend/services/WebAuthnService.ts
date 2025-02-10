@@ -16,6 +16,7 @@ import {
 } from "webauthn-p256"
 import { getRPID } from "src/utils/constants"
 import { AccountStorage } from "./AccountStorage"
+import { assert } from "ts-essentials"
 
 export class WebAuthnService {
   private webauthnAuthenticatorContract: WebauthnModuleContract
@@ -34,9 +35,7 @@ export class WebAuthnService {
 
     const webauthnCredential = this.accountStorage.getCurrentAccount()?.signKeyConfig.webauthnData
 
-    if (!webauthnCredential) {
-      throw new Error("No webauthn data found for current account")
-    }
+    assert(webauthnCredential, "No webauthn data found for current account")
 
     return new WebAuthnAuthenticator(
       this.webauthnAuthenticatorContract.address,
@@ -162,9 +161,7 @@ export class WebAuthnService {
     const secondPair = await this.guessPublicKeys(credentialId)
     const inter = intersection(firstPair.publicKeys, secondPair.publicKeys)
 
-    if (inter.length !== 1) {
-      throw new Error("Failed to recover public key: length ${inter.length}")
-    }
+    assert(inter.length === 1, `Failed to recover public key: length ${inter.length}`)
 
     const publicKey = inter[0]
     return {
@@ -208,7 +205,7 @@ export async function sign(
   const options = getCredentialSignRequestOptions(rest)
   try {
     const credential = (await getFn(options)) as PublicKeyCredential
-    if (!credential) throw new Error("credential request failed.")
+    assert(credential, "credential request failed.")
     const response = credential.response as AuthenticatorAssertionResponse
     console.log("response.userHandle: ", response.userHandle)
     console.log("response.userHandle hex: ", arrayBufferToHex(response.userHandle!))

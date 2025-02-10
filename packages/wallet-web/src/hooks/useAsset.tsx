@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { AccountTokenService, ASSET_CONSTANTS, Token, TokenService } from "src/backend"
 import { useTokenAction } from "./useTokenAction"
-import { Asset, Balances } from "src/utils/types"
+import { Asset, Balances } from "src/types"
 import { useAccountContext, usePXEContext } from "src/contexts"
 
 export const useAsset = () => {

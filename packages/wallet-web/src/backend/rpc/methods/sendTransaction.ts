@@ -3,6 +3,7 @@ import { RpcRequestMap, SendTransactionParams, ExtraParams, decodeFunctionCall }
 import { SentTx } from "@aztec/aztec.js"
 import { IntentAction } from "node_modules/@aztec/aztec.js/dest/utils/authwit"
 import { getPaymentOptions } from "src/utils/paymentOptions"
+import { FeeOptions } from "@aztec/aztec.js/entrypoint"
 
 export async function sendTransaction(
   [requestParam]: Parameters<RpcRequestMap["aztec_sendTransaction"]>,
@@ -30,7 +31,7 @@ export async function sendTransaction(
   // sign the tx
   const txRequest = await account.createTxExecutionRequest({
     calls: calls,
-    fee: { options },
+    fee: options.fee as FeeOptions,
   })
 
   const simulatedTx = await account.simulateTx(

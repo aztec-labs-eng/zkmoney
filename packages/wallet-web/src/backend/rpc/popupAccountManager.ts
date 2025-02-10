@@ -11,6 +11,7 @@ import { ACCOUNT_ADDRESS_SALT, getWebAuthnModule } from "src/utils"
 import { usePXEContext } from "src/contexts"
 import { Fr } from "@aztec/circuits.js"
 import { getSecretKeyFromLocalStorage, isStoreSecretKeyToLocalStorage } from "src/hooks"
+import { assert } from "ts-essentials"
 
 // TODO: when VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE = true and user tiggers popup
 // even though the main site is not opened, the secret key should be restored calling webauthn.
@@ -26,24 +27,15 @@ export const popupAccountManager = () => {
   const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
 
   const recoverKernelAccount = async (secretKey: string) => {
-    if (!pxe) {
-      throw new Error("PXE not found")
-    }
-
-    if (!secretKey) {
-      throw new Error("Secret key not found")
-    }
+    assert(pxe, "PXE not found")
+    assert(secretKey, "Secret key not found")
 
     const webAuthnModule = await getWebAuthnModule(pxe)
-    if (!webAuthnModule) {
-      throw new Error("WebAuthn module not found")
-    }
+    assert(webAuthnModule, "WebAuthn module not found")
 
     const webAuthnService = new WebAuthnService(webAuthnModule, accountStorage)
     const webAuthnAuthenticator = await webAuthnService.getWebAuthnAuthenticator()
-    if (!webAuthnAuthenticator) {
-      throw new Error("WebAuthn authenticator not found")
-    }
+    assert(webAuthnAuthenticator, "webAuthnAuthenticator not found")
 
     const account = await getKernelAccountWallet(
       pxe,
@@ -51,6 +43,8 @@ export const popupAccountManager = () => {
       webAuthnAuthenticator,
       ACCOUNT_ADDRESS_SALT,
     )
+
+    console.log("kernel account recovered: ", account.getAddress().toString())
 
     setKernelAccount(account)
   }
@@ -81,17 +75,15 @@ export const popupAccountManager = () => {
     // In test where VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE = true,
     // just fetch it from local storage
     if (isStoreSecretKeyToLocalStorage()) {
-      if (!pxe) {
-        throw new Error("PXE not found")
-      }
+      assert(pxe, "PXE not found")
 
       const credentialId =
         accountStorage.getCurrentAccount()?.signKeyConfig.webauthnData.credentialId
       console.log("credentialId: ", credentialId)
-      if (!credentialId) {
-        throw new Error("No credential id found")
-      }
+      assert(credentialId, "No credential id found")
+
       const secretKey = getSecretKeyFromLocalStorage(credentialId)
+      console.log("secretKey: ", secretKey)
       if (secretKey) {
         await recoverKernelAccount(secretKey)
         return
@@ -138,12 +130,11 @@ export const popupAccountManager = () => {
           console.warn("Unhandled message type in BroadcastChannel:", message.type)
           break
       }
+    }
 
-      channelRef.current?.addEventListener("message", handleMessage)
-      // Cleanup function to remove the event listener
-      return () => {
-        channelRef.current?.removeEventListener("message", handleMessage)
-      }
+    channelRef.current?.addEventListener("message", handleMessage)
+    return () => {
+      channelRef.current?.removeEventListener("message", handleMessage)
     }
   }, [pxe, accountStorage, channelRef])
 
