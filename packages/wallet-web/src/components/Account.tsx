@@ -121,18 +121,14 @@ export function Account() {
             {account ? (
               <div className="flex flex-col sm:flex-row sm:gap-2 sm:justify-between">
                 <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-1 group">
+                  <button
+                    onClick={() => setAccountRenameModalOpen(true)}
+                    className="flex items-center gap-1 hover:bg-gray-100/10 transition-colors duration-200 rounded-lg p-1"
+                  >
                     <h2 className="text-md font-semibold text-white/50 whitespace-nowrap">
                       {account.name}
                     </h2>
-                    <button
-                      className="p-1 text-gray-200 hover:text-gray-700 rounded-lg hover:bg-gray-100 transition-colors duration-200 opacity-0 group-hover:opacity-100"
-                      aria-label="Rename Account"
-                      onClick={() => setAccountRenameModalOpen(true)}
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                  </div>
+                  </button>
                   <p className="text-xl font-semibold text-white">
                     {numeral(totalBalanceValue?.totalCryptoUSD).format("$0,0.00")}
                   </p>

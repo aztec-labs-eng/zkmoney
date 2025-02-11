@@ -308,6 +308,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   }
 
   const handleCloseAndReset = () => {
+    updateSelectedAction(undefined)
     handleReset()
     onClose()
   }
