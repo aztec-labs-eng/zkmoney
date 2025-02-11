@@ -1,4 +1,4 @@
-import { AccountWallet, NoFeePaymentMethod, SendMethodOptions } from "@aztec/aztec.js"
+import { AccountWallet, FieldLike, NoFeePaymentMethod, SendMethodOptions } from "@aztec/aztec.js"
 import { KernelAccountWalletWithKey } from "src/backend"
 import { PXE } from "@aztec/circuit-types"
 import { AztecAddress, deriveKeys, Fr, GasSettings } from "@aztec/circuits.js"
@@ -203,7 +203,7 @@ export const registerEmail = async (
     }
 
     console.log("Preparing contract call...")
-    const call = emailRegistry.withWallet(account).methods.new_add_email(input)
+    const call = emailRegistry.withWallet(account).methods.add_email(input)
     console.log("Sending transaction...")
     const tx = call.send({ ...sendOptions })
     const txHash = await tx.getTxHash()
@@ -339,4 +339,77 @@ export function emailToFixedByteArray(email: string): Uint8Array {
 
 export function bytesToFields(bytes: Uint8Array): bigint[] {
   return Array.from(bytes, (byte) => BigInt(byte))
+}
+
+export const changeEmail = async (
+  emailRegistry: EmailRegistryContract,
+  account: KernelAccountWalletWithKey | AccountWallet,
+  currentEmail: string,
+  input: any, // TODO: add type
+) => {
+  const storedEmailRegistry = localStorage.getItem(storageKey.emailRegistry)
+  if (!storedEmailRegistry) {
+    console.error("Email registry contract address not found in localStorage")
+    throw new Error("Email registry not initialized")
+  }
+
+  const emailBytes = emailToFixedByteArray(currentEmail)
+  console.log("old emailBytes: ", emailBytes)
+  const emailFields = bytesToFields(emailBytes)
+  console.log("old emailFields: ", emailFields)
+  const oldEmailHashFr = await pedersenHash(emailFields)
+  console.log("oldEmailHashFr: ", oldEmailHashFr)
+
+  // Convert Fr to Field type expected by the contract
+  const oldEmailHash = Fr.fromString(oldEmailHashFr.toString())
+
+  try {
+    console.log("Starting email change...")
+    const nonce = Fr.random()
+
+    const sendOptions: SendMethodOptions = {
+      fee: {
+        gasSettings: GasSettings.default({
+          maxFeesPerGas: await account.getCurrentBaseFees(),
+        }),
+      },
+      nonce: nonce,
+      cancellable: true,
+    }
+
+    console.log("Preparing contract call...")
+    const call = emailRegistry.withWallet(account).methods.change_email(oldEmailHash, input)
+
+    console.log("Sending transaction...")
+    const tx = call.send({ ...sendOptions })
+    const txHash = await tx.getTxHash()
+    console.log("Transaction hash:", txHash)
+
+    // Wait for transaction to be included in a block
+    console.log("Waiting for transaction confirmation...")
+    await tx.wait()
+    console.log("Transaction confirmed")
+
+    // Update email in local registry after successful transaction
+    const walletAddress = account.getAddress().toString()
+    const decoder = new TextDecoder()
+    const nullIndex = input.email_bytes.indexOf(0)
+    const cleanBytes = nullIndex === -1 ? input.email_bytes : input.email_bytes.slice(0, nullIndex)
+    const email = decoder.decode(cleanBytes)
+    console.log("Updating email in registry...")
+
+    try {
+      saveEmailToRegistry(walletAddress, email)
+      console.log("Email updated successfully")
+    } catch (storageError) {
+      console.error("Failed to update email in local storage:", storageError)
+    }
+
+    return {
+      txHash,
+    }
+  } catch (error) {
+    console.error("Email change failed:", error)
+    throw new Error(error instanceof Error ? error.message : "Email change failed")
+  }
 }

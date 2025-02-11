@@ -54,7 +54,7 @@ contract EmailRegistry {
     }
 
     #[private]
-    fn new_add_email(jwt: JWTInput) {
+    fn add_email(jwt: JWTInput) {
         let address = context.msg_sender();
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
@@ -80,29 +80,20 @@ contract EmailRegistry {
             jwt.email_bytes,
         );
 
-        let email_bytes_to_field: [Field; 64] = unsafe { bytes_to_fields(jwt.email_bytes) };
+        let email_bytes_to_field: [Field; 64] = bytes_to_fields(jwt.email_bytes);
 
         // TODO: Why does pedersen work and poseidon2 not?
         // let email_hash = poseidon2::Poseidon2::hash(bytes_to_field, 1);
         let email_hash = std::hash::pedersen_hash(email_bytes_to_field);
 
-        //TODO: find out the difference between enqueue and teardown
-        // context.set_public_teardown_function(
-        //     context.this_address(),
-        //     comptime { FunctionSelector::from_signature("add_email(Field,Field)") },
-        //     [email_hash, nonce_hash],
-        //     //could add the iat and assert block number
-        //     //maybe enqueue is a better option, can put in non homegenous inputs
-        // )
-
         EmailRegistry::at(context.this_address())
-            .add_email(email_hash, jwt.jwt_nonce, jwt.jwt_iat)
+            .add_email_pub(email_hash, jwt.jwt_nonce, jwt.jwt_iat)
             .enqueue(&mut context);
     }
 
     #[public]
     #[internal]
-    fn add_email(email_hash: Field, nonce: [u8; JWT_NONCE_LEN], iat: u64) {
+    fn add_email_pub(email_hash: Field, nonce: [u8; JWT_NONCE_LEN], iat: u64) {
         let address = context.msg_sender();
 
         let existing_address: AztecAddress = storage.emails.at(email_hash).read();
@@ -111,8 +102,8 @@ contract EmailRegistry {
             assert(false, "Email already exists");
         }
 
-        let claimed_block = unsafe { parse_block_number(nonce) };
-        let current_block = context.block_number();
+        // let claimed_block = unsafe { parse_block_number(nonce) };
+        // let current_block = context.block_number();
 
         // Allow 5-block window for network delays
         //changed this to 100 for testing
@@ -131,6 +122,68 @@ contract EmailRegistry {
         // assert(timestamp <= (iat + allowed_delay), "Timestamp mismatch");
 
         storage.emails.at(email_hash).write(address);
+    }
+
+    #[private]
+    fn change_email(old_email_hash: Field, jwt: JWTInput) {
+        //Assert that the msg.sender is valid.
+        let address = context.msg_sender();
+        assert(address != ZERO_ADDRESS, "cannot be zero address");
+
+        //verify the new email
+        let google_public_key_hash = storage.google_public_key_hash.get_current_value();
+
+        // let hash = std::hash::pedersen_hash(jwt.public_key_limbs.concat(jwt.public_key_redc_limbs));
+        let hash =
+            poseidon2::Poseidon2::hash(jwt.public_key_limbs.concat(jwt.public_key_redc_limbs), 1);
+
+        // assert(
+        //     hash == google_public_key_hash,
+        //     f"public key hash mismatch: expected {google_public_key_hash}, got {hash}",
+        // );
+
+        verify_jwt(
+            jwt.header_and_payload,
+            jwt.payload_json,
+            jwt.signature_limbs,
+            jwt.jwt_iat,
+            jwt.public_key_limbs,
+            jwt.public_key_redc_limbs,
+            jwt.jwt_nonce,
+            jwt.email_bytes,
+        );
+
+        let email_bytes_to_field: [Field; 64] = bytes_to_fields(jwt.email_bytes);
+
+        let new_email_hash = std::hash::pedersen_hash(email_bytes_to_field);
+
+        //enquue public call for ownership of old email to remove
+        EmailRegistry::at(context.this_address())
+            .change_email_pub(old_email_hash, new_email_hash, jwt.jwt_iat)
+            .enqueue(&mut context);
+    }
+
+    #[public]
+    #[internal]
+    fn change_email_pub(old_email_hash: Field, new_email_hash: Field, iat: u64) {
+        let existing_address: AztecAddress = storage.emails.at(old_email_hash).read();
+        assert(existing_address == context.msg_sender(), "not the owner of the old email");
+
+        let new_existing_address: AztecAddress = storage.emails.at(new_email_hash).read();
+        if (new_existing_address != ZERO_ADDRESS) {
+            assert(false, "new email already exists");
+        }
+
+        let timestamp = context.timestamp();
+        let allowed_delay = 600;
+        debug_log_format("timestamp {}", [timestamp.to_field()]);
+        debug_log_format("iat {}", [iat.to_field()]);
+
+        //timestamp can be within a few minutes of the iat
+        // assert(timestamp <= (iat + allowed_delay), "Timestamp mismatch");
+
+        storage.emails.at(old_email_hash).write(ZERO_ADDRESS);
+        storage.emails.at(new_email_hash).write(context.msg_sender());
     }
 
     #[view]

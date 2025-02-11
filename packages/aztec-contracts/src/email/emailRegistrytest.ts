@@ -97,7 +97,7 @@ export const registerEmail = async (
   console.log("\n=== Registering Email ===")
   console.log("Input public key hash:", input.public_key_hash)
   const sendOptions = await getSendOptions(account)
-  const call = emailRegistry.withWallet(account).methods.new_add_email(input)
+  const call = emailRegistry.withWallet(account).methods.add_email(input)
   const tx = call.send({ ...sendOptions })
   const txHash = await tx.getTxHash()
   return {

@@ -185,7 +185,12 @@ export function General() {
           </div>
         </div>
       </div>
-      <AddEmail opened={showEmailModal} onClose={handleEmailModalClose} />
+      <AddEmail 
+        opened={showEmailModal} 
+        onClose={handleEmailModalClose} 
+        currentEmail={registeredEmail}
+        selectedAddress={selectedAccountIndex !== undefined ? accounts[selectedAccountIndex]?.address : undefined}
+      />
     </>
   )
 }

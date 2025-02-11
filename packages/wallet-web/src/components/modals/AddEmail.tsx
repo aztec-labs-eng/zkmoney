@@ -3,17 +3,20 @@ import { Loader2, Mail, Info } from "lucide-react"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { useAccountContext } from "src/contexts"
 import { jwtDecode } from "jwt-decode"
-import { getEmailRegistry, prepareJwtFromGoogle, registerEmail } from "src/utils/emailRegistry"
+import { getEmailRegistry, prepareJwtFromGoogle, registerEmail, changeEmail, emailToFixedByteArray, bytesToFields } from "src/utils/emailRegistry"
 import { EmailRegistryContract } from "@obsidion/kernel"
 import { usePXEContext } from "src/contexts"
 import { PublicKeyRegistry } from "src/utils/zklogin/PublicKeyRegistry.js"
+import { pedersenHash } from "@aztec/foundation/crypto"
 
 interface AddEmailProps {
   opened: boolean
   onClose: () => void
+  currentEmail?: string | null
+  selectedAddress?: string
 }
 
-export function AddEmail({ opened, onClose }: AddEmailProps) {
+export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: AddEmailProps) {
   const { kernelAccount } = useAccountContext()
   const { pxe } = usePXEContext()
   const [loading, setLoading] = useState(false)
@@ -21,6 +24,8 @@ export function AddEmail({ opened, onClose }: AddEmailProps) {
   const [emailAdded, setEmailAdded] = useState(false)
   const [emailRegistry, setEmailRegistry] = useState<EmailRegistryContract | undefined>()
   const [nonce, setNonce] = useState("")
+
+  const isChangingEmail = !!currentEmail
 
   useEffect(() => {
     const getNonce = async () => {
@@ -85,19 +90,28 @@ export function AddEmail({ opened, onClose }: AddEmailProps) {
       const publicKeyRegistry = new PublicKeyRegistry()
       const input = await prepareJwtFromGoogle(credentialResponse.credential, publicKeyRegistry)
       console.log("input", input)
-      const result = await registerEmail(emailRegistry, kernelAccount, input)
+
+      let result
+      if (isChangingEmail && currentEmail) {
+        // Hash the current email using the same process as in CreateEntry
+        
+        
+        result = await changeEmail(emailRegistry, kernelAccount, currentEmail, input)
+      } else {
+        result = await registerEmail(emailRegistry, kernelAccount, input)
+      }
       
       if (!result) {
-        throw new Error("Email registration failed")
+        throw new Error(isChangingEmail ? "Email change failed" : "Email registration failed")
       }
       
       const { txHash } = result
       console.log("txHash", txHash)
-      console.log("Email registration transaction completed")
+      console.log(isChangingEmail ? "Email change transaction completed" : "Email registration transaction completed")
       setEmailAdded(true)
     } catch (err) {
-      console.error("Failed to add email:", err)
-      setError("Failed to add email. Please try again.")
+      console.error(isChangingEmail ? "Failed to change email:" : "Failed to add email:", err)
+      setError(isChangingEmail ? "Failed to change email. Please try again." : "Failed to add email. Please try again.")
     } finally {
       setLoading(false)
     }
@@ -114,7 +128,7 @@ export function AddEmail({ opened, onClose }: AddEmailProps) {
       <div className="w-full max-w-[600px] rounded-lg bg-white dark:bg-gray-900 p-6 text-gray-900 dark:text-white shadow-xl">
         <div className="mb-6 flex items-center justify-between">
           <h2 className="text-2xl font-bold text-gray-800 dark:text-gray-200">
-            {emailAdded ? "Email Added" : "Add Email to Registry"}
+            {emailAdded ? "Email Updated" : isChangingEmail ? "Change Email" : "Add Email to Registry"}
           </h2>
           <button
             onClick={handleClose}
@@ -135,10 +149,12 @@ export function AddEmail({ opened, onClose }: AddEmailProps) {
           <div className="flex flex-col items-center space-y-4 text-center">
             <Mail className="h-12 w-12 text-purple-500 dark:text-blue-500" />
             <h3 className="text-xl font-bold text-gray-800 dark:text-gray-200">
-              Email Successfully Added
+              {isChangingEmail ? "Email Successfully Changed" : "Email Successfully Added"}
             </h3>
             <p className="text-gray-600 dark:text-gray-400">
-              Your email has been successfully added to your account!
+              {isChangingEmail 
+                ? "Your email has been successfully updated!"
+                : "Your email has been successfully added to your account!"}
             </p>
             <button
               onClick={handleClose}
@@ -151,21 +167,23 @@ export function AddEmail({ opened, onClose }: AddEmailProps) {
           <div className="flex flex-col items-center space-y-4 text-center">
             <Mail className="h-12 w-12 text-purple-500 dark:text-blue-500" />
             <h3 className="text-xl font-bold text-gray-800 dark:text-gray-200">
-              Add Email to Registry
+              {isChangingEmail ? "Change Email in Registry" : "Add Email to Registry"}
             </h3>
             <p className="text-gray-600 dark:text-gray-400">
-              Add your email to your Aztec account using Google login.
-              This will allow others to find and send assets to you using your email address.
+              {isChangingEmail 
+                ? "Update your email using Google login. Your old email will be replaced with the new one."
+                : "Add your email to your Aztec account using Google login. This will allow others to find and send assets to you using your email address."}
             </p>
             <div className="flex items-center space-x-2">
               <div className="relative group">
                 <Info className="h-4 w-4 text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-400 cursor-help" />
                 <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-64 p-2 bg-gray-900 dark:bg-gray-700 text-white text-xs rounded-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 shadow-lg">
                   <div className="text-left space-y-1">
-                    <p>By adding your email:</p>
+                    <p>By {isChangingEmail ? "changing" : "adding"} your email:</p>
                     <ul className="list-disc pl-4">
                       <li>You'll need to verify via Google Sign-in</li>
                       <li>Your email will be hashed before storage</li>
+                      {isChangingEmail && <li>Your old email will be removed</li>}
                     </ul>
                   </div>
                   <div className="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-full w-2 h-2 border-8 border-transparent border-t-gray-900 dark:border-t-gray-700"></div>
@@ -181,7 +199,7 @@ export function AddEmail({ opened, onClose }: AddEmailProps) {
               {loading ? (
                 <div className="flex items-center justify-center">
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Adding Email...
+                  {isChangingEmail ? "Changing Email..." : "Adding Email..."}
                 </div>
               ) : (
                 <GoogleLogin
