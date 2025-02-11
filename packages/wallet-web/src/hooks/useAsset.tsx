@@ -55,7 +55,7 @@ export const useAsset = () => {
     console.log("getAssets assets: ", assets)
     if (!accountTokenService) return
 
-    let balances: Balances = new Map()
+    let balances: Balances = {}
 
     if (isLocal) {
       console.log("getAssets (local)...")
@@ -69,7 +69,7 @@ export const useAsset = () => {
     const updatedAssets = tokens.map((token) => {
       const constAssetParams = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
 
-      const tokenBalances = balances.get(token.address) ?? {
+      const tokenBalances = balances[token.address] ?? {
         privateBalance: 0,
         publicBalance: 0,
       }

@@ -207,7 +207,7 @@ export class TokenService {
 
     const TokenContract = await this.importTokenContract()
 
-    const balances: Balances = new Map()
+    const balances: Balances = {}
     for (const address of tokenAddresses) {
       console.log("[tokenService.getBalances] address: ", address)
       if (address && this.tokens.has(address)) {
@@ -251,12 +251,12 @@ export class TokenService {
           publicBalance = 0
         }
 
-        balances.set(token.address, {
+        balances[token.address] = {
           privateBalance: privateBalance,
           publicBalance: publicBalance,
-        })
+        }
       } else {
-        balances.set(address, { privateBalance: 0, publicBalance: 0 })
+        balances[address] = { privateBalance: 0, publicBalance: 0 }
       }
     }
 

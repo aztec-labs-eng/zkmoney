@@ -3,7 +3,7 @@ export type Balance = {
   publicBalance: number
 }
 
-export type Balances = Map<string, Balance>
+export type Balances = { [key: string]: Balance }
 
 export type TotalBalanceValues = {
   totalCryptoUSD: number

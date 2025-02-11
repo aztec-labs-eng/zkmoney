@@ -47,7 +47,6 @@ export class BalanceStorage {
         },
       ]),
     )
-
     localStorage.setItem(
       BALANCE_STORAGE_KEY + this.accountAddress,
       JSON.stringify(serializedBalances),
@@ -147,7 +146,6 @@ export class AccountTokenService {
     console.log("[accountTokenService.getBalances] address: ", compAddress.address.toString())
 
     const balances = await this.tokenService.getBalances(compAddress.address, currentAccount.tokens)
-
     for (const [token, balance] of Object.entries(balances)) {
       this.balanceStorage.updateBalance(token, balance)
     }
@@ -167,12 +165,12 @@ export class AccountTokenService {
     // 		publicBalance: bigint;
     // 	};
     // } = {};
-    const balances: Balances = new Map()
+    const balances: Balances = {}
 
     currentAccount.tokens.forEach((token) => {
       const balance = this.balanceStorage.getBalance(token)
       if (balance) {
-        balances.set(token, balance)
+        balances[token] = balance
       }
     })
 
