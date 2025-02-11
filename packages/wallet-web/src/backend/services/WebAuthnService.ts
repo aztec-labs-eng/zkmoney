@@ -227,7 +227,7 @@ export async function sign(
         typeIndex,
         userVerificationRequired: options.publicKey!.userVerification === "required",
       },
-      raw: credential,
+      raw: credential as globalThis.PublicKeyCredential,
       userHandle: "0x" + arrayBufferToHex(response.userHandle!),
     }
   } catch (error) {

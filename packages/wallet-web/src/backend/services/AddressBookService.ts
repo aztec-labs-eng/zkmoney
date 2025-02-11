@@ -1,9 +1,5 @@
+import { AddressEntry } from "src/types"
 import { assert } from "ts-essentials"
-
-export interface AddressEntry {
-  name: string
-  address: string
-}
 
 export class AddressBookService {
   private static STORAGE_KEY = "addressBook"

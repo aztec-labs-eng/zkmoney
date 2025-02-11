@@ -1,10 +1,9 @@
-import { useEffect, useState } from "react"
 import { CompleteAddress } from "@aztec/circuits.js"
-import { RpcQueueRequest, AccountStorage, RequestAccountsParams } from "src/backend"
+import { useEffect, useState } from "react"
+import { AccountStorage, RequestAccountsParams } from "src/backend"
 import { shortenAddressSm } from "src/utils"
 
 type ConnectWalletProps = {
-  currentRequest: RpcQueueRequest
   accountStorage: AccountStorage
   onConfirm: (extraParams: RequestAccountsParams) => void
   onReject: () => void
@@ -27,7 +26,7 @@ export function ConnectWallet({ accountStorage, onConfirm, onReject }: ConnectWa
       const accountAddrs = await Promise.all(
         accountStorage.getAccounts().map(async (acc, index) => ({
           id: index,
-          address: (await CompleteAddress.fromString(acc.address.toString())).address.toString(),
+          address: (await CompleteAddress.fromString(acc.completeAddress)).toString(),
           name: acc.name,
         })),
       )

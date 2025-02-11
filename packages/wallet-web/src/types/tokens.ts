@@ -1,0 +1,32 @@
+export type Token = {
+  address: string
+  name: string
+  symbol: string
+  decimals: number
+}
+
+export type Asset = {
+  name: string
+  symbol: string
+  address: string
+  decimals: number
+  balance: number
+  publicBalance: number
+  privateBalance: number
+  price: number
+  change: number
+  changeAmount: number
+  logo: string
+}
+
+export type TokenInTxService = {
+  address: string
+  name: string
+  symbol: string
+  decimals: number
+  logo: string
+  amount: number
+  price: number
+}
+
+export type TokenAction = "send" | "shield" | "unshield" | "redeem" | "mint" | "burn" | ""

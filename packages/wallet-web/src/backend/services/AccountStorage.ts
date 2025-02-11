@@ -1,32 +1,5 @@
+import { AccountState, SIGN_KEY_TYPE, WebAuthnData } from "src/types"
 import { assert } from "ts-essentials"
-import { Transaction } from "./TransactionService"
-
-export enum SIGN_KEY_TYPE {
-  WEB_AUTHN = 1,
-  ECDSA_K256 = 2,
-  SCHNORR = 3,
-  MULTISIG = 4,
-}
-
-type WebAuthnData = {
-  credentialId: string
-  pubkey: string
-}
-
-type SignKeyConfig = {
-  type: SIGN_KEY_TYPE
-  webauthnData: WebAuthnData
-  ecdsaKey: string
-  schnorrKey: string
-}
-
-export type AccountState = {
-  name: string
-  address: string
-  signKeyConfig: SignKeyConfig
-  tokens: string[]
-  transactions: Transaction[]
-}
 
 const STORAGE_KEY_PREFIX = "obsidion_wallet_"
 
