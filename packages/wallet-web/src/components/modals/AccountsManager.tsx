@@ -9,7 +9,7 @@ type AccountsManagerProps = {
   onClose: () => void
   onSwitch?: (index: number) => Promise<void>
   onAddAccount?: () => void
-  onDeleteAccount?: (index: number) => Promise<void>
+  onDeleteAccount?: (accountCompleteAddress: string) => Promise<void>
 }
 
 // TODO: add secret/signing key type to account
@@ -112,9 +112,24 @@ export function AccountsManager({
                 </div>
                 {onDeleteAccount && index !== currentIndex && (
                   <button
-                    onClick={(e) => {
+                    onClick={async (e) => {
                       e.preventDefault()
-                      onDeleteAccount(index)
+                      if (
+                        window.confirm(
+                          "Are you sure you want to delete this account? This action cannot be undone.",
+                        )
+                      ) {
+                        const accountCompleteAddress =
+                          accountStorage?.getAccount(index)?.completeAddress
+                        if (accountCompleteAddress) {
+                          onDeleteAccount(accountCompleteAddress)
+                          await accountStorage?.removeAccount(index)
+                          setAccounts((prev) =>
+                            prev.filter((x) => x.address !== accountCompleteAddress),
+                          )
+                          loadAssets()
+                        }
+                      }
                     }}
                     className="p-2 text-gray-400 hover:text-red-500 dark:text-gray-500 dark:hover:text-red-400 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
                     aria-label="Delete account"

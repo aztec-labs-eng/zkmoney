@@ -234,16 +234,7 @@ export function Account() {
         opened={accountSwitchModalOpen}
         onClose={() => setAccountSwitchModalOpen(false)}
         onAddAccount={() => setAccountCreateModalOpen(true)}
-        onDeleteAccount={async (index) => {
-          if (
-            window.confirm(
-              "Are you sure you want to delete this account? This action cannot be undone.",
-            )
-          ) {
-            //await accountStorage?.deleteAccount(index)
-            loadAssets()
-          }
-        }}
+        onDeleteAccount={async (accountCompleteAddress) => {}}
       />
       <AccountCreate
         opened={accountCreateModalOpen}
