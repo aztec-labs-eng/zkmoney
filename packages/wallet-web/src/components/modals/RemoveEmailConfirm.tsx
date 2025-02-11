@@ -3,7 +3,7 @@ import { Loader2, AlertTriangle } from "lucide-react"
 import { useAccountContext } from "src/contexts"
 import { getEmailRegistry, emailToFixedByteArray, bytesToFields, removeEmailFromRegistry } from "src/utils/emailRegistry"
 import { usePXEContext } from "src/contexts"
-import { pedersenHash } from "src/utils/zklogin/utils.js"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { Fr } from "@aztec/circuits.js"
 
 interface RemoveEmailConfirmProps {
@@ -39,7 +39,7 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
       console.log("emailBytes: ", emailBytes)
       const emailFields = bytesToFields(emailBytes)
       console.log("emailFields: ", emailFields)
-      const emailHashFr = await pedersenHash(emailFields)
+      const emailHashFr = poseidon2Hash(emailFields)
       console.log("emailHashFr: ", emailHashFr)
       
       // Convert Fr to Field type expected by the contract

@@ -60,14 +60,6 @@ export function noirPackBytes(arr: number[]) {
     return asField
   }
 }
-
-export async function pedersenHash(input: (bigint | Fr)[], index = 0) {
-  const { Fr, BarretenbergSync } = await import("@aztec/bb.js")
-  const api = BarretenbergSync.getSingleton()
-  const inputFields = input.map((x) => (typeof x === "bigint" ? new Fr(x) : x))
-  return api.pedersenHash(inputFields, index)
-}
-
 export function blockNumberToNoirNonce(blockNumber: string | number | bigint): number[] {
   console.log("blockNumberToNoirNonce", blockNumber)
   const blockStr =

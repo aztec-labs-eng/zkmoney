@@ -26,5 +26,5 @@
   },
 
   "include": ["src", "src/**/*.json"],
-  "exclude": ["node_modules", "trash"]
+  "exclude": ["node_modules", "trash", "**/*.svelte", "**/*.svelte-*", "**/.svelte*"]
 }

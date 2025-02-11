@@ -1,9 +1,10 @@
 import { bnToLimbStrArray, bnToRedcLimbStrArray } from "@mach-34/noir-bignum-paramgen"
 import { utils } from "@shield-labs/utils"
-import { decodeJwt, HOSTED_SERVICE_URL, pedersenHash } from "./utils.js"
+import { decodeJwt, HOSTED_SERVICE_URL } from "./utils.js"
 import ky from "ky"
 import { Base64, Bytes, Hash, Hex } from "ox"
 import { z } from "zod"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
 
 export class PublicKeyRegistry {
   constructor(private apiUrl = HOSTED_SERVICE_URL) {}
@@ -82,14 +83,18 @@ export class PublicKeyRegistry {
   }
 }
 
-async function getPublicKeyHash(publicKey: {
+export async function getPublicKeyHash(publicKey: {
   public_key_limbs: string[]
   public_key_redc_limbs: string[]
-}) {
-  // TODO(perf): change pedersen to poseidon2
-  return (
-    await pedersenHash(
-      [...publicKey.public_key_limbs, ...publicKey.public_key_redc_limbs].map((x) => BigInt(x)),
-    )
-  ).toString() as `0x${string}`
+}): Promise<`0x${string}`> {
+  const limbs: bigint[] = [...publicKey.public_key_limbs, ...publicKey.public_key_redc_limbs].map(
+    (x) => BigInt(x),
+  )
+
+  const hash = await poseidon2Hash(limbs)
+  const hexString = ("0x" + hash.toString(16).padStart(64, "0")) as `0x${string}`
+
+  console.log("Resulting hash:", hexString)
+
+  return hexString
 }

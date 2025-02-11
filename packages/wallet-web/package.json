@@ -24,6 +24,7 @@
     "@mach-34/noir-bignum-paramgen": "^1.1.2",
     "@noble/curves": "^1.7.0",
     "@obsidion/kernel": "workspace:*",
+    "@zkpassport/poseidon2": "^0.6.0",
     "@react-oauth/google": "^0.12.1",
     "@shield-labs/utils": "0.1.0",
     "@types/lodash-es": "^4.17.12",

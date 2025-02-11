@@ -3,14 +3,10 @@ import { utils } from "@shield-labs/utils"
 import ky from "ky"
 import { Base64, Bytes, Hash, Hex } from "ox"
 import { z } from "zod"
-import { decodeJwt, HOSTED_SERVICE_URL, pedersenHash } from "./utilstest.js"
-import {
-  poseidon2Hash,
-  poseidon2HashBytes,
-  poseidon2HashWithSeparator,
-} from "@aztec/foundation/crypto"
+import { decodeJwt, HOSTED_SERVICE_URL } from "./utilstest.js"
 import { Fr } from "@aztec/bb.js"
 import { FieldLike } from "@aztec/aztec.js"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
 
 export class PublicKeyRegistry {
   constructor(private apiUrl = HOSTED_SERVICE_URL) {}
@@ -89,51 +85,18 @@ export class PublicKeyRegistry {
   }
 }
 
-async function getPublicKeyHash(publicKey: {
+export async function getPublicKeyHash(publicKey: {
   public_key_limbs: string[]
   public_key_redc_limbs: string[]
-}) {
-  // TODO(perf): change pedersen to poseidon2
-  return (
-    await pedersenHash(
-      [...publicKey.public_key_limbs, ...publicKey.public_key_redc_limbs].map((x) => BigInt(x)),
-    )
-  ).toString() as `0x${string}`
-}
+}): Promise<`0x${string}`> {
+  const limbs: bigint[] = [...publicKey.public_key_limbs, ...publicKey.public_key_redc_limbs].map(
+    (x) => BigInt(x),
+  )
 
-// export async function getPublicKeyHash(publicKey: {
-//   public_key_limbs: string[]
-//   public_key_redc_limbs: string[]
-// }): Promise<`0x${string}`> {
-//   const limbs: bigint[] = [...publicKey.public_key_limbs, ...publicKey.public_key_redc_limbs].map(
-//     (x) => BigInt(x),
-//   )
+  const hash = poseidon2Hash(limbs)
+  const hexString = ("0x" + hash.toString().padStart(64, "0")) as `0x${string}`
 
-//   const hash = poseidon2Hash(limbs)
-//   const hexString = ("0x" + hash.toString().padStart(64, "0")) as `0x${string}`
+  console.log("Resulting hash:", hexString)
 
-//   console.log("Resulting hash:", hexString)
-
-//   return hexString
-// }
-
-export async function something() {
-  const yup = poseidon2Hash([3n, 4n])
-  // Convert the bigint output to Fr format
-  // const fr = new Fr(yup)
-  // console.log("yup", fr)
-
-  const yup2 = await pedersenHash([3n, 4n])
-  console.log("yup2", yup2)
-}
-
-export async function something2() {
-  const yup = poseidon2Hash([1n])
-  const yup2 = yup as FieldLike
-  // Convert to hex string
-  const hexString = "0x" + yup2.toString().padStart(64, "0")
-
-  console.log("yup", yup)
-  console.log("yup2", yup2)
-  console.log("hex", hexString)
+  return hexString
 }

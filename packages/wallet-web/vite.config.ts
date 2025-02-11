@@ -36,6 +36,7 @@ export default defineConfig({
   base: "/",
   optimizeDeps: {
     exclude: ["@noir-lang/acvm_js", "@noir-lang/noirc_abi", "@aztec/bb-prover"],
+    include: ["@zkpassport/poseidon2"],
   },
   server: {
     watch: {

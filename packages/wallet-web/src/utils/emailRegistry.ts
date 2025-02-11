@@ -10,7 +10,6 @@ import { Base64, Bytes, Hex } from "ox"
 import { bnToLimbStrArray } from "@mach-34/noir-bignum-paramgen"
 import { utils } from "@shield-labs/utils"
 import {
-  pedersenHash,
   noirPackBytes,
   toBoundedVec,
   splitJwt,
@@ -18,7 +17,8 @@ import {
   blockNumberToNoirNonce,
 } from "./zklogin/utils.js"
 import { PublicKeyRegistry } from "./zklogin/PublicKeyRegistry.js"
-import { poseidon2Hash } from "@aztec/foundation/crypto"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { createAccount } from "@aztec/accounts/testing"
 
 const JWT_HEADER_MAX_LEN = 256
 const JWT_PAYLOAD_JSON_MAX_LEN = 768
@@ -138,11 +138,9 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
 
   const publicKey = await publicKeyRegistry.getPublicKeyByKid(jwtDecoded.header.kid)
   console.log("publicKey", publicKey)
-
-  const { accountId: account_id, salt } = await getAccountIdFromJwt(jwtDecoded)
-
-  console.log("account_id", account_id)
-  console.log("salt", salt)
+  console.log("publicKey.limbs.publickeylimbs", publicKey.limbs.public_key_limbs)
+  console.log("publicKey.limbs.publickeyredc", publicKey.limbs.public_key_redc_limbs)
+  console.log("publicKey.hash", publicKey.hash)
 
   const jwt_iat = jwtDecoded.payload.iat
   console.log("jwt_iat", jwt_iat)
@@ -245,31 +243,6 @@ export const registerEmail = async (
   }
 }
 
-//he hashes the aud and the sud together with no salt to get an account id.
-//i do not see this being useful.
-//for us this should be the hashed email?
-//this does not seem to be neede.
-
-const getAccountIdFromJwt = async (jwtDecoded: any) => {
-  const { Fr } = await import("@aztec/bb.js")
-  const salt = Fr.ZERO
-  const accountId = (
-    await pedersenHash([
-      ...noirPackBytes(
-        utils.arrayPadEnd(Array.from(Bytes.fromString(jwtDecoded.payload.sub)), JWT_SUB_MAX_LEN, 0),
-      ),
-      ...noirPackBytes(
-        utils.arrayPadEnd(Array.from(Bytes.fromString(jwtDecoded.payload.aud)), JWT_AUD_MAX_LEN, 0),
-      ),
-      salt,
-    ])
-  ).toString() as `0x${string}`
-
-  return { accountId, salt: salt.toString() as `0x${string}` }
-}
-
-const toNoirNonce = (nonce: string) => Array.from(Bytes.fromString(nonce))
-
 export const getEmailRegistry = async (
   pxe: PXE,
   sync?: boolean,
@@ -315,7 +288,44 @@ export const getEmailRegistry = async (
     const emailRegistry = await emailRegistryDeployment.send().deployed()
     console.log("Successfully deployed new email registry at:", emailRegistry.address.toString())
 
+    //initialise the public key registry and update contract with Google's keys
+    const publicKeyRegistry = new PublicKeyRegistry()
+    console.log("Fetching Google public keys...")
+
+    // Get all keys from Google's endpoint
+    const response = await fetch("https://www.googleapis.com/oauth2/v3/certs")
+    const { keys } = await response.json()
+    console.log("Found Google keys:", keys)
+
+    // Get the first key's kid
+    const firstKey = keys[0]
+    console.log("Using key with kid:", firstKey.kid)
+
+    const publicKeys = await publicKeyRegistry.getPublicKeyByKid(firstKey.kid)
+    console.log("Found public key:", publicKeys)
+
+    // The limbs are already computed in the PublicKeyRegistry class
+    console.log("Public key limbs:", publicKeys.limbs.public_key_limbs)
+    console.log("Public key redc limbs:", publicKeys.limbs.public_key_redc_limbs)
+    console.log("Public key hash:", publicKeys.hash)
+
+    // Update the contract with the key hash
+    console.log("Updating contract with key hash:", publicKeys.hash)
+    const hashField = Fr.fromString(publicKeys.hash)
+    const tx = await emailRegistry
+      .withWallet(deployer)
+      .methods.update_google_public_key_hash(hashField)
+      .send()
+    await tx.wait()
+    console.log("Successfully updated contract with key hash")
+
     localStorage.setItem(storageKey.emailRegistry, emailRegistry.address.toString())
+
+    //send two dummy transactions to update the shared mutable
+
+    await createAccount(pxe)
+    await createAccount(pxe)
+
     return emailRegistry
   } catch (error) {
     console.error("Failed to initialize email registry:", error)
@@ -363,7 +373,7 @@ export const changeEmail = async (
   console.log("old emailBytes: ", emailBytes)
   const emailFields = bytesToFields(emailBytes)
   console.log("old emailFields: ", emailFields)
-  const oldEmailHashFr = await pedersenHash(emailFields)
+  const oldEmailHashFr = poseidon2Hash(emailFields)
   console.log("oldEmailHashFr: ", oldEmailHashFr)
 
   // Convert Fr to Field type expected by the contract

@@ -8,31 +8,14 @@ import { jwtDecode } from "jwt-decode"
 import { Base64, Bytes, Hex } from "ox"
 import { bnToLimbStrArray } from "@mach-34/noir-bignum-paramgen"
 import { utils } from "@shield-labs/utils"
-import {
-  pedersenHash,
-  noirPackBytes,
-  toBoundedVec,
-  splitJwt,
-  decodeJwt,
-  blockNumberToNoirNonce,
-} from "./utilstest.js"
+import { toBoundedVec, splitJwt, decodeJwt, blockNumberToNoirNonce } from "./utilstest.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistrytest.js"
-import { poseidon2Hash } from "@aztec/foundation/crypto"
 import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
 
 const JWT_HEADER_MAX_LEN = 256
 const JWT_PAYLOAD_JSON_MAX_LEN = 768
 const JWT_PAYLOAD_MAX_LEN = Math.ceil(JWT_PAYLOAD_JSON_MAX_LEN / 3) * 4
-const JWT_SUB_MAX_LEN = 64
-const JWT_AUD_MAX_LEN = 256
 const EMAIL_LEN = 64
-const JWT_ISS_MAX_LEN = 32
-
-interface GoogleJwtPayload {
-  email: string
-  sub: string
-  aud: string
-}
 
 export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: PublicKeyRegistry) {
   console.log("\n=== Preparing JWT ===")
@@ -139,30 +122,6 @@ export const getSendOptions = async (account: AccountWallet) => {
 
   return sendOptions
 }
-//he hashes the aud and the sud together with no salt to get an account id.
-//i do not see this being useful.
-//for us this should be the hashed email?
-//this does not seem to be neede.
-
-// const getAccountIdFromJwt = async (jwtDecoded: any) => {
-//   const { Fr } = await import("@aztec/bb.js")
-//   const salt = Fr.ZERO
-//   const accountId = (
-//     await pedersenHash([
-//       ...noirPackBytes(
-//         utils.arrayPadEnd(Array.from(Bytes.fromString(jwtDecoded.payload.sub)), JWT_SUB_MAX_LEN, 0),
-//       ),
-//       ...noirPackBytes(
-//         utils.arrayPadEnd(Array.from(Bytes.fromString(jwtDecoded.payload.aud)), JWT_AUD_MAX_LEN, 0),
-//       ),
-//       salt,
-//     ])
-//   ).toString() as `0x${string}`
-
-//   return { accountId, salt: salt.toString() as `0x${string}` }
-// }
-
-// const toNoirNonce = (nonce: string) => Array.from(Bytes.fromString(nonce))
 
 export function paddedByte32(bytes: Uint8Array): Uint8Array {
   const fixedArray = new Uint8Array(32) // Initializes 64-byte array filled with zeros
