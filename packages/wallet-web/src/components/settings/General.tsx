@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react"
-import { ChevronDown, ToggleLeft, ToggleRight } from "lucide-react"
+import { ChevronDown, ToggleLeft, ToggleRight, Trash2 } from "lucide-react"
 import { useUIConfigContext } from "src/contexts"
 import { AddEmail } from "../modals/AddEmail"
+import { RemoveEmailConfirm } from "../modals/RemoveEmailConfirm"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { getRegisteredEmail } from "src/utils/emailRegistry"
 import { CompleteAddress } from "@aztec/aztec.js"
@@ -21,6 +22,7 @@ export function General() {
   const [isLoadingEmail, setIsLoadingEmail] = useState(true)
   const [accounts, setAccounts] = useState<AccountOption[]>([])
   const [selectedAccountIndex, setSelectedAccountIndex] = useState<number | undefined>()
+  const [showRemoveEmailModal, setShowRemoveEmailModal] = useState(false)
 
   // Load available accounts
   useEffect(() => {
@@ -68,6 +70,33 @@ export function General() {
 
   const handleEmailModalClose = () => {
     setShowEmailModal(false)
+  }
+
+  const handleRemoveEmailModalClose = () => {
+    setShowRemoveEmailModal(false)
+    // Refresh email state after removal
+    loadEmail()
+  }
+
+  const loadEmail = async () => {
+    if (selectedAccountIndex === undefined || !accounts.length) {
+      setRegisteredEmail(null)
+      setIsLoadingEmail(false)
+      return
+    }
+
+    setIsLoadingEmail(true)
+    try {
+      const selectedAccount = accounts.find(acc => acc.index === selectedAccountIndex)
+      if (selectedAccount) {
+        const email = getRegisteredEmail(selectedAccount.address)
+        setRegisteredEmail(email)
+      }
+    } catch (error) {
+      console.error('Error loading registered email:', error)
+    } finally {
+      setIsLoadingEmail(false)
+    }
   }
 
   return (
@@ -180,6 +209,16 @@ export function General() {
                 >
                   {registeredEmail ? "Change Email" : "Add Email"}
                 </button>
+                {registeredEmail && (
+                  <button
+                    onClick={() => setShowRemoveEmailModal(true)}
+                    disabled={isLoadingEmail || selectedAccountIndex === undefined}
+                    className="flex items-center font-medium gap-2 px-4 py-2 bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/50 rounded-lg cursor-pointer transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Remove
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -191,6 +230,13 @@ export function General() {
         currentEmail={registeredEmail}
         selectedAddress={selectedAccountIndex !== undefined ? accounts[selectedAccountIndex]?.address : undefined}
       />
+      {registeredEmail && (
+        <RemoveEmailConfirm
+          opened={showRemoveEmailModal}
+          onClose={handleRemoveEmailModalClose}
+          email={registeredEmail}
+        />
+      )}
     </>
   )
 }

@@ -7,7 +7,6 @@ import { getEmailRegistry, prepareJwtFromGoogle, registerEmail, changeEmail, ema
 import { EmailRegistryContract } from "@obsidion/kernel"
 import { usePXEContext } from "src/contexts"
 import { PublicKeyRegistry } from "src/utils/zklogin/PublicKeyRegistry.js"
-import { pedersenHash } from "@aztec/foundation/crypto"
 
 interface AddEmailProps {
   opened: boolean

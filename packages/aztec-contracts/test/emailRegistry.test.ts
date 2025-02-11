@@ -11,7 +11,7 @@ import {
   registerEmail,
 } from "../src/email/emailRegistrytest.js"
 import { PublicKeyRegistry, something, something2 } from "../src/email/PublicKeyRegistrytest.js"
-import { pedersenHash } from "@aztec/foundation/crypto"
+import { pedersenHash } from "../src/email/utilstest.js"
 import { advanceBlockBy2, deployRegistry } from "./helper.js"
 import dotenv from "dotenv"
 dotenv.config()

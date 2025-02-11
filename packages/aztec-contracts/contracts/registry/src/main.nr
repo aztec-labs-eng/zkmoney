@@ -87,14 +87,27 @@ contract EmailRegistry {
         let email_hash = std::hash::pedersen_hash(email_bytes_to_field);
 
         EmailRegistry::at(context.this_address())
-            .add_email_pub(email_hash, jwt.jwt_nonce, jwt.jwt_iat)
+            .add_email_pub(email_hash, jwt.jwt_nonce, jwt.jwt_iat, address)
             .enqueue(&mut context);
     }
 
     #[public]
     #[internal]
-    fn add_email_pub(email_hash: Field, nonce: [u8; JWT_NONCE_LEN], iat: u64) {
-        let address = context.msg_sender();
+    fn add_email_pub(
+        email_hash: Field,
+        nonce: [u8; JWT_NONCE_LEN],
+        iat: u64,
+        address: AztecAddress,
+    ) {
+        // let address = context.msg_sender();
+        debug_log_format("address that should be added {}", [address.to_field()]);
+        let contract_bug = context.msg_sender();
+        debug_log_format("contract bug {}", [contract_bug.to_field()]);
+
+        let contract_address = context.this_address();
+        debug_log_format("contract address {}", [contract_address.to_field()]);
+        //there is a problem here, the msg.sender is the contract address
+        //this needs to be solved
 
         let existing_address: AztecAddress = storage.emails.at(email_hash).read();
 
@@ -159,15 +172,20 @@ contract EmailRegistry {
 
         //enquue public call for ownership of old email to remove
         EmailRegistry::at(context.this_address())
-            .change_email_pub(old_email_hash, new_email_hash, jwt.jwt_iat)
+            .change_email_pub(old_email_hash, new_email_hash, jwt.jwt_iat, address)
             .enqueue(&mut context);
     }
 
     #[public]
     #[internal]
-    fn change_email_pub(old_email_hash: Field, new_email_hash: Field, iat: u64) {
+    fn change_email_pub(
+        old_email_hash: Field,
+        new_email_hash: Field,
+        iat: u64,
+        address: AztecAddress,
+    ) {
         let existing_address: AztecAddress = storage.emails.at(old_email_hash).read();
-        assert(existing_address == context.msg_sender(), "not the owner of the old email");
+        assert(existing_address == address, "not the owner of the old email");
 
         let new_existing_address: AztecAddress = storage.emails.at(new_email_hash).read();
         if (new_existing_address != ZERO_ADDRESS) {
@@ -183,7 +201,19 @@ contract EmailRegistry {
         // assert(timestamp <= (iat + allowed_delay), "Timestamp mismatch");
 
         storage.emails.at(old_email_hash).write(ZERO_ADDRESS);
-        storage.emails.at(new_email_hash).write(context.msg_sender());
+        storage.emails.at(new_email_hash).write(address);
+    }
+
+    #[public]
+    fn remove_email(email_hash: Field) {
+        assert(context.msg_sender() != ZERO_ADDRESS, "cannot be zero address");
+        debug_log_format("address {}", [context.msg_sender().to_field()]);
+
+        let current_address = storage.emails.at(email_hash).read();
+        debug_log_format("current_address {}", [current_address.to_field()]);
+        assert(current_address == context.msg_sender(), "not the owner of the email");
+
+        storage.emails.at(email_hash).write(ZERO_ADDRESS);
     }
 
     #[view]

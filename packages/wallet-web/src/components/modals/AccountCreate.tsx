@@ -10,7 +10,6 @@ import { getEmailRegistry, prepareJwtFromGoogle, registerEmail } from "src/utils
 import { EmailRegistryContract } from "@obsidion/kernel"
 import { PublicKeyRegistry } from "src/utils/zklogin/PublicKeyRegistry.js"
 import { Fr } from "@aztec/bb.js"
-// import { pedersenHash } from "@aztec/foundation/crypto"
 
 
 // TODO: add option "use existing passkey" in account create flow...?

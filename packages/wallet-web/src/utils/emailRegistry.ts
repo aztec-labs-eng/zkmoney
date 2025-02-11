@@ -190,8 +190,9 @@ export const registerEmail = async (
 
   try {
     console.log("Starting email registration...")
-    const nonce = Fr.random()
+    console.log("Account address:", account.getAddress().toString())
 
+    const nonce = Fr.random()
     const sendOptions: SendMethodOptions = {
       fee: {
         gasSettings: GasSettings.default({
@@ -204,8 +205,13 @@ export const registerEmail = async (
 
     console.log("Preparing contract call...")
     const call = emailRegistry.withWallet(account).methods.add_email(input)
+    console.log("Contract call details:", {
+      from: account.getAddress().toString(),
+      to: emailRegistry.address.toString(),
+    })
+
     console.log("Sending transaction...")
-    const tx = call.send({ ...sendOptions })
+    const tx = await call.send({ ...sendOptions })
     const txHash = await tx.getTxHash()
     console.log("Transaction hash:", txHash)
 
@@ -365,8 +371,9 @@ export const changeEmail = async (
 
   try {
     console.log("Starting email change...")
-    const nonce = Fr.random()
+    console.log("Account address:", account.getAddress().toString())
 
+    const nonce = Fr.random()
     const sendOptions: SendMethodOptions = {
       fee: {
         gasSettings: GasSettings.default({
@@ -379,9 +386,13 @@ export const changeEmail = async (
 
     console.log("Preparing contract call...")
     const call = emailRegistry.withWallet(account).methods.change_email(oldEmailHash, input)
+    console.log("Contract call details:", {
+      from: account.getAddress().toString(),
+      to: emailRegistry.address.toString(),
+    })
 
     console.log("Sending transaction...")
-    const tx = call.send({ ...sendOptions })
+    const tx = await call.send({ ...sendOptions })
     const txHash = await tx.getTxHash()
     console.log("Transaction hash:", txHash)
 
@@ -412,4 +423,16 @@ export const changeEmail = async (
     console.error("Email change failed:", error)
     throw new Error(error instanceof Error ? error.message : "Email change failed")
   }
+}
+
+/**
+ * Removes an email entry from the registry for a given wallet address
+ */
+export function removeEmailFromRegistry(walletAddress: string) {
+  const stored = localStorage.getItem(storageKey.emailAccounts)
+  if (!stored) return
+
+  let emailAccounts: EmailEntry[] = JSON.parse(stored)
+  emailAccounts = emailAccounts.filter((entry) => entry.address !== walletAddress)
+  localStorage.setItem(storageKey.emailAccounts, JSON.stringify(emailAccounts))
 }
