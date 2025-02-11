@@ -1,13 +1,15 @@
 import { useState, useEffect } from "react"
 import { CompleteAddress } from "@aztec/aztec.js"
 import { shortenAddress } from "src/utils"
-import { X } from "lucide-react"
+import { X, Trash2 } from "lucide-react"
 import { useAccountContext, useAssetContext } from "src/contexts"
 
-type AccountSwitchProps = {
+type AccountsManagerProps = {
   opened: boolean
   onClose: () => void
   onSwitch?: (index: number) => Promise<void>
+  onAddAccount?: () => void
+  onDeleteAccount?: (index: number) => Promise<void>
 }
 
 // TODO: add secret/signing key type to account
@@ -16,7 +18,13 @@ type Account = {
   name: string
 }
 
-export function AccountSwitch({ opened, onClose, onSwitch }: AccountSwitchProps) {
+export function AccountsManager({
+  opened,
+  onClose,
+  onSwitch,
+  onAddAccount,
+  onDeleteAccount,
+}: AccountsManagerProps) {
   const { accountStorage, switchAccount } = useAccountContext()
   const { loadAssets } = useAssetContext()
 
@@ -60,7 +68,7 @@ export function AccountSwitch({ opened, onClose, onSwitch }: AccountSwitchProps)
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
       <div className="w-full max-w-[600px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800">
         <div className="mb-6 flex items-center justify-between">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white">Switch Account</h2>
+          <h2 className="text-xl font-bold text-gray-900 dark:text-white">Accounts Manager</h2>
           <button
             onClick={onClose}
             className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
@@ -89,7 +97,7 @@ export function AccountSwitch({ opened, onClose, onSwitch }: AccountSwitchProps)
                   onChange={() => setSelectedIndex(index)}
                   className="h-5 w-5 text-purple-600 dark:text-blue-400"
                 />
-                <div className="flex flex-col">
+                <div className="flex flex-col flex-grow">
                   <p className="text-gray-900 dark:text-gray-100">
                     <span className="font-semibold">{accounts.name}</span>
                     {index === currentIndex && (
@@ -102,8 +110,33 @@ export function AccountSwitch({ opened, onClose, onSwitch }: AccountSwitchProps)
                     {shortenAddress(accounts.address)}
                   </p>
                 </div>
+                {onDeleteAccount && index !== currentIndex && (
+                  <button
+                    onClick={(e) => {
+                      e.preventDefault()
+                      onDeleteAccount(index)
+                    }}
+                    className="p-2 text-gray-400 hover:text-red-500 dark:text-gray-500 dark:hover:text-red-400 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                    aria-label="Delete account"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
               </label>
             ))}
+
+            <button
+              onClick={() => {
+                if (onAddAccount) {
+                  onAddAccount()
+                }
+                onClose()
+              }}
+              className="w-full flex items-center justify-center space-x-2 rounded-md border-2 border-dashed border-gray-300 dark:border-gray-600 p-3 hover:border-purple-300 dark:hover:border-blue-500 hover:bg-purple-50 dark:hover:bg-blue-900/50 transition-colors"
+            >
+              <span className="text-2xl text-gray-400 dark:text-gray-500">+</span>
+              <span className="text-gray-600 dark:text-gray-300">Add New Account</span>
+            </button>
           </div>
         )}
 
@@ -121,7 +154,7 @@ export function AccountSwitch({ opened, onClose, onSwitch }: AccountSwitchProps)
             disabled={selectedIndex === currentIndex || selectedIndex === null}
             className="text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap px-4 py-2 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            Confirm
+            Switch Account
           </button>
         </div>
       </div>
