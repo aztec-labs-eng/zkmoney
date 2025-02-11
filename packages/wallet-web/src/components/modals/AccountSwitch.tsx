@@ -89,16 +89,19 @@ export function AccountSwitch({ opened, onClose, onSwitch }: AccountSwitchProps)
                   onChange={() => setSelectedIndex(index)}
                   className="h-5 w-5 text-purple-600 dark:text-blue-400"
                 />
-                <span className="text-gray-900 dark:text-gray-100">
-                  {accounts.name}
-                  {":"}
-                </span>
-                <span className="text-gray-900 dark:text-gray-100">
-                  {shortenAddress(accounts.address)}
-                </span>
-                {index === currentIndex && (
-                  <span className="ml-auto text-sm text-gray-500 dark:text-gray-400">Current</span>
-                )}
+                <div className="flex flex-col">
+                  <p className="text-gray-900 dark:text-gray-100">
+                    <span className="font-semibold">{accounts.name}</span>
+                    {index === currentIndex && (
+                      <span className="ml-2 text-sm text-purple-600 dark:text-blue-400 font-semibold">
+                        Current
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-gray-500 dark:text-gray-100/50">
+                    {shortenAddress(accounts.address)}
+                  </p>
+                </div>
               </label>
             ))}
           </div>
