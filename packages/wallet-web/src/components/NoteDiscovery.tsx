@@ -3,9 +3,7 @@
 import React, { useEffect, useState, useCallback } from "react"
 import { useAssetContext, useAccountContext, usePXEContext } from "src/contexts"
 import { useAdvancedSettingsContext } from "src/contexts/AdvancedSettingsContext"
-import { AccountSwitch } from "./modals/AccountSwitch"
-import { AztecAddress, CompleteAddress } from "@aztec/circuits.js"
-import { NotesFilter } from "@aztec/circuit-types"
+import { AztecAddress, CompleteAddress, NotesFilter } from "@aztec/circuits.js"
 import { UniqueNote } from "@aztec/aztec.js"
 import { useNotePolling } from "../hooks/useNotePolling"
 import { NoteCard } from "./NoteDiscovery/NoteCard"
@@ -235,11 +233,6 @@ export function NoteDiscovery() {
             ))}
       </div>
 
-      <AccountSwitch
-        opened={accountSwitchModalOpen}
-        onClose={() => setAccountSwitchModalOpen(false)}
-        onSwitch={handleSwitchAccount}
-      />
     </div>
   )
 }
