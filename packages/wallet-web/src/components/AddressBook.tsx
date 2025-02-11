@@ -19,7 +19,7 @@ import { CopyIconButton } from "./CopyIconButton"
 
 export function AddressBook() {
   const { kernelAccount } = useAccountContext()
-  const walletAddress = kernelAccount?.getAddress.toString()
+  const walletAddress = kernelAccount?.getAddress().toString()
   const [searchTerm, setSearchTerm] = useState("")
   const [addresses, setAddresses] = useState<AddressEntry[]>([])
   const [addressBookService] = useState(() => new AddressBookService())
