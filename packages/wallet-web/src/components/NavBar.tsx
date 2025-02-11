@@ -1,9 +1,9 @@
 import { useEffect } from "react"
-import { Asset } from "src/utils/types"
+import { Asset } from "src/types"
 import { Settings, LayoutGrid, Book, Home, History, Info } from "lucide-react"
 import { ArrowLeft } from "lucide-react"
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
-import { useUIConfigContext} from "src/contexts"
+import { useUIConfigContext } from "src/contexts"
 import cn from "classnames"
 import { useAdvancedSettingsContext } from "src/contexts/AdvancedSettingsContext"
 

@@ -12,3 +12,7 @@ export function isDefined<T>(value: T, name: string): value is NonNullable<T> {
   }
   return true
 }
+
+export function isCompleteAddress(address: string): boolean {
+  return address.startsWith("0x") && address.length === 642
+}
