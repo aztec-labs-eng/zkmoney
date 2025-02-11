@@ -235,6 +235,12 @@ export class AccountTokenService {
     } else {
       for (let i = 0; i < tokens.length; i++) {
         await this.getFaucet(currentAccount, tokens[i].address, faucetAssets[i].amount, false)
+        await this.addToken(
+          tokens[i].address,
+          faucetAssets[i].name,
+          faucetAssets[i].symbol,
+          faucetAssets[i].decimals,
+        )
       }
     }
   }
