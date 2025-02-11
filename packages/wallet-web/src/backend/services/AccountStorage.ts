@@ -1,5 +1,5 @@
-import { AztecAddress, CompleteAddress } from "@aztec/circuits.js"
 import { AccountState, SIGN_KEY_TYPE, WebAuthnData } from "src/types"
+import { assert } from "ts-essentials"
 
 const STORAGE_KEY_PREFIX = "obsidion_wallet_"
 
@@ -149,33 +149,25 @@ export class AccountStorage {
 
   getSignKeyTypeForCurrentAccount(): SIGN_KEY_TYPE {
     const currentAccount = this.getCurrentAccount()
-    if (!currentAccount) {
-      throw new Error("No account selected")
-    }
+    assert(currentAccount, "No account selected")
     return currentAccount.signKeyConfig.type
   }
 
   getTokens(): string[] {
     const currentAccount = this.getCurrentAccount()
-    if (!currentAccount) {
-      throw new Error("No account selected")
-    }
+    assert(currentAccount && currentAccount.tokens, "No tokens found")
     return currentAccount.tokens
   }
 
   getAccountName(): string {
     const currentAccount = this.getCurrentAccount()
-    if (!currentAccount) {
-      throw new Error("No account selected")
-    }
+    assert(currentAccount, "No account selected")
     return currentAccount.name
   }
 
   getWebAuthnDataForCurrentAccount(): WebAuthnData | undefined {
     const currentAccount = this.getCurrentAccount()
-    if (!currentAccount) {
-      return undefined
-    }
+    if (!currentAccount) return undefined
     return currentAccount.signKeyConfig.webauthnData
   }
 }

@@ -7,6 +7,7 @@ import * as viemAa from "viem/account-abstraction"
 import { KernelAuthenticatorInterface } from "./interfaces.js"
 import { KernelAccountWalletWithKey } from "../index.js"
 import { WebauthnModuleContract } from "../../artifacts/WebauthnModule.js"
+import { assert } from "ts-essentials"
 
 type WebauthnData = {
   credentialId: string
@@ -27,9 +28,7 @@ export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
   }
 
   getAuthKey(): WebauthnData {
-    if (!this.authKey) {
-      throw new Error("Auth key is not set")
-    }
+    assert(this.authKey, "Auth key is not set")
     return this.authKey
   }
 

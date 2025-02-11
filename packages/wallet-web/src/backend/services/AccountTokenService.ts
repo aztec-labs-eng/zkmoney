@@ -4,8 +4,9 @@ import { daiLogo, ethLogo, usdcLogo } from "src/assets"
 import { getTestAccounts } from "src/utils"
 import { AccountStorage } from "./AccountStorage"
 import { TokenService } from "./TokenService"
-import { AddressGetter } from "src/utils/AddressGetter"
+import { assert } from "ts-essentials"
 import { AccountState, Balance, Balances, Token } from "src/types"
+import { AddressGetter } from "src/utils/AddressGetter"
 
 const BALANCE_STORAGE_KEY = "obsidion_balances_"
 
@@ -85,14 +86,11 @@ export class AccountTokenService {
 
   async addToken(address: string, name: string, symbol: string, decimals: number) {
     const isValid = await this.isValidTokenContract(address)
-    if (!isValid) {
-      throw new Error("Invalid token contract")
-    }
+    assert(isValid, "Invalid token contract")
 
     const currentAccount = this.accountStorage.getCurrentAccount()
-    if (!currentAccount) {
-      throw new Error("No account selected")
-    }
+    assert(currentAccount, "No account selected")
+
     currentAccount.tokens.push(address)
     this.tokenService.addToken({
       address,
@@ -105,9 +103,7 @@ export class AccountTokenService {
 
   removeToken(tokenAddress: string) {
     const currentAccount = this.accountStorage.getCurrentAccount()
-    if (!currentAccount) {
-      throw new Error("No account selected")
-    }
+    assert(currentAccount, "No account selected")
     currentAccount.tokens = currentAccount.tokens.filter((token) => token !== tokenAddress)
 
     this.accountStorage.saveAccounts()
@@ -116,9 +112,7 @@ export class AccountTokenService {
   public getCurrentAccountTokens(): Token[] {
     console.log("getCurrentAccountTokens...")
     const currentAccount = this.accountStorage.getCurrentAccount()
-    if (!currentAccount) {
-      throw new Error("No account selected")
-    }
+    assert(currentAccount, "No account selected")
 
     const tokens = this.tokenService.getTokens()
     console.log("tokens in getCurrentAccountTokens: ", tokens)
@@ -133,9 +127,7 @@ export class AccountTokenService {
   async getAccountBalances() {
     console.log("[accountTokenService.getBalances]...")
     const currentAccount = this.accountStorage.getCurrentAccount()
-    if (!currentAccount) {
-      throw new Error("No account selected")
-    }
+    assert(currentAccount, "No account selected")
 
     console.log(
       "[accountTokenService.getBalances] currentAccount: ",
@@ -156,9 +148,8 @@ export class AccountTokenService {
   async getAccountBalancesFromLocalStorage() {
     console.log("[accountTokenService.getBalancesFromLocalStorage]...")
     const currentAccount = this.accountStorage.getCurrentAccount()
-    if (!currentAccount) {
-      throw new Error("No account selected")
-    }
+    assert(currentAccount, "No account selected")
+
     // const balances: {
     // 	[address: string]: {
     // 		privateBalance: bigint;
@@ -182,14 +173,10 @@ export class AccountTokenService {
   async deployAndFaucet() {
     console.log("deployAndFaucet...")
     const currentAccount = this.accountStorage.getCurrentAccount()
-    if (!currentAccount) {
-      throw new Error("No account selected")
-    }
+    assert(currentAccount, "No account selected")
 
     const id = currentAccount.tokens.length
-    if (id >= faucetAssets.length) {
-      throw new Error("No more tokens to deploy")
-    }
+    assert(id < faucetAssets.length, "No more tokens to deploy")
 
     const tokens = this.tokenService.getTokens()
     console.log("tokens in deployAndFaucet: ", tokens)

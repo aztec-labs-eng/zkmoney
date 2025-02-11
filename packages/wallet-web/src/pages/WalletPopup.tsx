@@ -6,37 +6,27 @@ import { ConnectWallet, ConfirmTx, Login } from "src/components"
 
 type ActiveComponent = "ConnectWallet" | "ConfirmTx" | "Login" | null
 
-const LOCAL_STORAGE_KEY = "obsidion_popup_component"
-
 export function WalletPopup() {
   const [rpcService, setRpcService] = useState<RpcService | null>(null)
-  const [activeComponent, setActiveComponent] = useState<ActiveComponent>(() => {
-    // Load from local storage on initial mount
-    const stored = localStorage.getItem(LOCAL_STORAGE_KEY)
-    console.log("stored activeComponent: ", stored)
-    return stored ? (JSON.parse(stored) as ActiveComponent) : null
-  })
+  const [activeComponent, setActiveComponent] = useState<ActiveComponent>(null)
   const [currentRequest, setCurrentRequest] = useState<RpcQueueRequest | null>(null)
   const { accountStorage, kernelAccount, handleSendSecretKey, handleFetchSecretKey } =
     popupAccountManager()
 
   console.log("currentRequest", currentRequest)
-  console.log("rpcService.queue.length:", rpcService?.queue.length)
+  console.log("rpcService.queue:", rpcService?.queue)
   console.log("rpcService: ", rpcService)
   console.log("activeComponent: ", activeComponent)
 
   useEffect(() => {
     const rpcServiceInstance = new RpcService()
     setRpcService(rpcServiceInstance)
-
-    return () => {
-      rpcServiceInstance.destroy()
-      setRpcService(null)
-    }
+    console.log("init rpcServiceInstance")
   }, [])
 
   useEffect(() => {
-    if (!rpcService) return
+    console.log("useEffect in WalletPopup: ", rpcService, accountStorage)
+    if (!rpcService || !accountStorage) return
 
     // Handler for queue updates
     const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
@@ -48,24 +38,26 @@ export function WalletPopup() {
         // check if acc exists
         const accLen = accountStorage.getAccounts().length
         if (accLen == 0) {
-          saveActiveComponent("Login")
+          setActiveComponent("Login")
           return
         }
 
         switch (latestRequest.rpcRequest.method) {
           case "aztec_requestAccounts":
-            saveActiveComponent("ConnectWallet")
+            setActiveComponent("ConnectWallet")
             break
           case "aztec_sendTransaction":
             await handleFetchSecretKey()
-            saveActiveComponent("ConfirmTx")
+            setActiveComponent("ConfirmTx")
+            break
+          case "aztec_call":
+            await handleFetchSecretKey()
             break
           default:
-            saveActiveComponent(null)
+            setActiveComponent(null)
             break
         }
       } else {
-        saveActiveComponent(null)
         setCurrentRequest(null)
       }
     }
@@ -80,22 +72,33 @@ export function WalletPopup() {
     return () => {
       rpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [rpcService])
+  }, [rpcService, accountStorage])
 
-  const saveActiveComponent = (component: ActiveComponent) => {
-    setActiveComponent(component)
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(component))
-  }
   const handleLogin = async (secretKey: string) => {
     console.log("handleLogin...")
     await handleSendSecretKey(secretKey)
-    saveActiveComponent("ConnectWallet")
+    setActiveComponent("ConnectWallet")
   }
+
+  /// to support aztec-wallet-sdk/main
+  useEffect(() => {
+    console.log(
+      "useEffect in WalletPopup for simulate: ",
+      rpcService,
+      currentRequest,
+      kernelAccount,
+    )
+    if (!rpcService || !currentRequest || !kernelAccount) return
+
+    // Handler for queue updates
+    handleConfirm({ account: kernelAccount })
+  }, [rpcService, currentRequest, kernelAccount])
 
   // 1 have generic param for extraParams handleConfirm, e.g. ReuqestAccountParam, SendTxParam, etc...
   // 2 create executeMethod param that takes a. accStorage, request, extraParams
 
   const handleConfirm = async (extraParams?: ExtraParams) => {
+    console.log("handleConfirm...")
     if (!rpcService || !currentRequest) return
 
     const method: string = currentRequest.rpcRequest.method
@@ -147,7 +150,6 @@ export function WalletPopup() {
       currentRequest.promise.reject(error)
     } finally {
       rpcService.removeFromQueue(currentRequest.id)
-      localStorage.removeItem(LOCAL_STORAGE_KEY)
     }
   }
 

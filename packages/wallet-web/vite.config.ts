@@ -35,7 +35,7 @@ export default defineConfig({
           "@aztec/bb.js": `export * from "https://unpkg.com/@aztec/bb.js@${aztecVersion}/dest/browser/index.js"`,
         })
       : undefined,
-    nodePolyfillsFix({ include: ["buffer", "process", "path", "events"] }),
+    nodePolyfillsFix({ protocolImports: true }),
     visualizer({
       filename: "dist/stats.html",
       open: true,
@@ -53,10 +53,10 @@ export default defineConfig({
     exclude: ["@noir-lang/acvm_js", "@noir-lang/noirc_abi", "@aztec/bb-prover"],
   },
   server: {
-    headers: {
-      "Cross-Origin-Opener-Policy": "same-origin",
-      "Cross-Origin-Embedder-Policy": "require-corp",
-    },
+    // headers: {
+    //   "Cross-Origin-Opener-Policy": "same-origin",
+    //   "Cross-Origin-Embedder-Policy": "require-corp",
+    // },
     port: 5173,
   },
 

@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from "react"
+import { assert } from "ts-essentials"
 
 //i have this as a context, could use a tool such as useGlobalState to make this cleaner to manage.
 
@@ -30,8 +31,6 @@ export function AdvancedSettingsProvider({ children }: { children: React.ReactNo
 
 export function useAdvancedSettingsContext() {
   const context = useContext(AdvancedSettingsContext)
-  if (context === undefined) {
-    throw new Error("useAdvancedSettingsContext must be used within a AdvancedSettingsProvider")
-  }
+  assert(context, "useAdvancedSettingsContext must be used within a AdvancedSettingsProvider")
   return context
-} 
+}

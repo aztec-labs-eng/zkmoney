@@ -18,6 +18,7 @@ import {
 import { AddressGetter } from "src/utils/AddressGetter"
 import { isDefined } from "src/utils"
 import { SIGN_KEY_TYPE } from "src/types"
+import { assert } from "ts-essentials"
 
 export const useAccount = () => {
   // states
@@ -129,7 +130,7 @@ export const useAccount = () => {
       // NOT SUPPORTED YET
     }
 
-    if (!authenticator) throw new Error("Invalid account type")
+    assert(authenticator, "authenticator not found")
 
     try {
       const kernelAccount = await getKernelAccountWallet(
@@ -145,10 +146,7 @@ export const useAccount = () => {
 
       // TODO: don't remove this as it's gonna be necessary in prod.
       const compAddress = kernelAccount?.getCompleteAddress().toString()
-      if (compAddress !== currentAccount.completeAddress) {
-        console.error("Address mismatch")
-        throw new Error("Address mismatch")
-      }
+      assert(compAddress === currentAccount.completeAddress, "Address mismatch")
 
       return kernelAccount
     } catch (error) {
@@ -172,24 +170,16 @@ export const useAccount = () => {
       // so that user don't import the wrong account.
     } else {
       secretKey = Fr.random()
-      if (!pxe) {
-        console.error("pxe not found")
-        throw new Error("pxe not found")
-      }
+      assert(pxe, "pxe not found")
       // const address = await computeAztecAddress(pxe, secretKey, ACCOUNT_ADDRESS_SALT)
       // const first2Bytes = address.toString().slice(0, 6)
       await createWebAuthn(secretKey.toString(), latestIndex.toString())
     }
 
-    if (!secretKey) {
-      console.error("secretKey not found")
-      throw new Error("secretKey not found")
-    }
-
+    assert(secretKey, "secretKey not found")
     setPendingMasterSecretKey(secretKey)
   }
 
-  // TODO: should allow for using dif	f web3auth cred for new accs
   const createAccount = async (isImport: boolean) => {
     console.log("createAccount...")
     const latestIndex = accountStorage.getTotalAccountLen()
@@ -202,20 +192,9 @@ export const useAccount = () => {
       accountName = "Account " + (latestIndex + 1)
     }
 
-    if (!pxe) {
-      console.error("pxe not found")
-      throw new Error("pxe not found")
-    }
-
-    if (!pendingMasterSecretKey) {
-      console.error("pendingMasterSecretKey not found")
-      throw new Error("pendingMasterSecretKey not found")
-    }
-
-    if (!webAuthnAuthenticator) {
-      console.error("Failed to create WebAuthn authenticator")
-      throw new Error("Failed to create WebAuthn authenticator")
-    }
+    assert(pxe, "pxe not found")
+    assert(pendingMasterSecretKey, "pendingMasterSecretKey not found")
+    assert(webAuthnAuthenticator, "webAuthnAuthenticator not found")
 
     let kernelAccount
     if (isImport) {

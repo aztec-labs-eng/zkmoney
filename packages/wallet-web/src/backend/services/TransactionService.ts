@@ -3,6 +3,7 @@ import { AccountStorage } from "./AccountStorage"
 import { TransactionStatus } from "src/types"
 import { TokenInTxService } from "src/types"
 import { TokenAction } from "src/types"
+import { assert } from "ts-essentials"
 
 export class TransactionService {
   constructor(public accountStorage: AccountStorage) {
@@ -11,26 +12,20 @@ export class TransactionService {
 
   async getTransactions() {
     const currentAccount = this.accountStorage.getCurrentAccount()
-    if (!currentAccount) {
-      throw new Error("No account selected")
-    }
+    assert(currentAccount, "No account selected")
     return currentAccount.transactions
   }
 
   private _addTransaction(transaction: Transaction) {
     const currentAccount = this.accountStorage.getCurrentAccount()
-    if (!currentAccount) {
-      throw new Error("No account selected")
-    }
+    assert(currentAccount, "No account selected")
 
     currentAccount.transactions.push(transaction)
     this.accountStorage.saveAccounts()
   }
 
   public addNonTokenTransaction(transaction: Transaction) {
-    if (transaction.token || transaction.action !== "") {
-      throw new Error("Use addTokenTransaction")
-    }
+    assert(!transaction.token && transaction.action !== "", "Use addTokenTransaction")
     this._addTransaction({
       action: "",
       token: null,
@@ -47,13 +42,8 @@ export class TransactionService {
     txHash: string,
     recipient?: string,
   ) {
-    if (!token) {
-      throw new Error("Token must be provided")
-    }
-
-    if (action === "") {
-      throw new Error("Action must be token related")
-    }
+    assert(token, "Token must be provided")
+    assert(action !== "", "Action must be token related")
 
     this._addTransaction({
       action,
@@ -67,9 +57,7 @@ export class TransactionService {
 
   async clearTransactions() {
     const currentAccount = this.accountStorage.getCurrentAccount()
-    if (!currentAccount) {
-      throw new Error("No account selected")
-    }
+    assert(currentAccount, "No account selected")
     currentAccount.transactions = []
     this.accountStorage.saveAccounts()
   }

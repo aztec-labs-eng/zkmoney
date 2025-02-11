@@ -1,4 +1,5 @@
 import { AddressEntry } from "src/types"
+import { assert } from "ts-essentials"
 
 export class AddressBookService {
   private static STORAGE_KEY = "addressBook"
@@ -36,6 +37,7 @@ export class AddressBookService {
    * @param entry The AddressEntry to add.
    */
   public addEntry(address: string, entry: AddressEntry): void {
+    this.validateDuplicateEntry(address, entry)
     if (!this.addressMap[address]) {
       this.addressMap[address] = []
     }
@@ -47,16 +49,33 @@ export class AddressBookService {
     if (!this.addressMap[address]) {
       this.addressMap[address] = []
     }
+
+    entries.forEach((entry) => {
+      this.validateDuplicateEntry(address, entry)
+    })
+
     this.addressMap[address].push(...entries)
     this.saveToStorage()
   }
 
   public modifyEntry(addressKey: string, entry: AddressEntry): void {
     const entries = this.addressMap[addressKey]
+
+    this.validateDuplicateEntry(addressKey, entry)
     if (entries) {
       this.addressMap[addressKey] = entries.map((e) => (e.address === entry.address ? entry : e))
       this.saveToStorage()
     }
+  }
+
+  private validateDuplicateEntry(addressKey: string, entry: AddressEntry) {
+    const entries = this.addressMap[addressKey] || []
+
+    const duplicateName = entries.find((e) => e.name === entry.name)
+    assert(!duplicateName, "name already exists")
+
+    const duplicateAddress = entries.find((e) => e.address === entry.address)
+    assert(!duplicateAddress, "address already exists")
   }
 
   /**

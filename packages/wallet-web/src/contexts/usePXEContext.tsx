@@ -2,6 +2,7 @@ import { PXE } from "@aztec/circuit-types"
 import { createPXEClient } from "@aztec/aztec.js"
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 import { getDefaultPXEURL } from "src/utils"
+import { assert } from "ts-essentials"
 
 interface PXEContextProps {
   pxe: PXE | null
@@ -63,8 +64,6 @@ export const PXEProvider = ({ children }: { children: ReactNode }) => {
 
 export const usePXEContext = () => {
   const context = useContext(PXEContext)
-  if (!context) {
-    throw new Error("usePXEContext must be used within a PXEProvider")
-  }
+  assert(context, "usePXEContext must be used within a PXEProvider")
   return context
 }

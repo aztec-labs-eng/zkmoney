@@ -14,6 +14,7 @@ import { Balances, Token } from "src/types"
 import { GasSettings } from "@aztec/circuits.js"
 import { getPaymentOptions } from "src/utils/paymentOptions.js"
 import { AddressGetter } from "src/utils/AddressGetter.js"
+import { assert } from "ts-essentials"
 
 // TODO: add bridge service...?
 // TODO: recieve txs and token add / balance updates should be done between obsidion accounts
@@ -63,9 +64,7 @@ export class TokenService {
   }
 
   public addToken(token: Token) {
-    if (!token.name) {
-      throw new Error("Token name is required")
-    }
+    assert(token.name, "Token name is required")
     const existingTokenIndex = this.tokens.has(token.address)
     if (!existingTokenIndex) {
       this.tokens.set(token.address, token)
@@ -99,9 +98,7 @@ export class TokenService {
     const accountAddress = wallet.getAddress()
     console.log("Account address:", accountAddress.toString())
 
-    if (!token.name) {
-      throw new Error("Token name is required")
-    }
+    assert(token.name, "Token name is required")
     const address = AztecAddress.fromString(token.address)
     const isRegistered = (await this.pxe.getContractMetadata(address)).isContractPubliclyDeployed
     const TokenContract = await this.importTokenContract()
@@ -201,9 +198,7 @@ export class TokenService {
 
   async getBalances(userAddress: AztecAddress, tokenAddresses: string[]): Promise<Balances> {
     console.log("[tokenService.getBalances]...")
-    if (!this.currentWallet) {
-      throw new Error("No wallet set. Please call setupTokens first.")
-    }
+    assert(this.currentWallet, "No wallet set. Please call setupTokens first.")
 
     const TokenContract = await this.importTokenContract()
 
@@ -264,9 +259,7 @@ export class TokenService {
   }
 
   async mintToken(wallet: AccountWallet, tokenAddress: string, amount: string, isPublic: boolean) {
-    if (!wallet) {
-      throw new Error("No wallet available. Please create an account first.")
-    }
+    assert(wallet, "No wallet available. Please create an account first.")
 
     try {
       const TokenContract = await this.importTokenContract()
@@ -275,9 +268,8 @@ export class TokenService {
       const mintAmount = this.parseAmount(amount, tokenAddress)
 
       const fpcAddress = new AddressGetter().getFpcAddress()
-      if (!fpcAddress) {
-        throw new Error("FPC address not found")
-      }
+      assert(fpcAddress, "FPC address not found")
+
       const paymentMethod = new FeeJuicePaymentMethod(fpcAddress)
 
       const gasSettings = GasSettings.default({
@@ -313,9 +305,7 @@ export class TokenService {
     sender?: AccountWallet,
   ) {
     const wallet = sender ?? this.currentWallet
-    if (!wallet) {
-      throw new Error("No sender wallet available. Please create an account first.")
-    }
+    assert(wallet, "No sender wallet available. Please create an account first.")
 
     try {
       const TokenContract = await this.importTokenContract()
@@ -363,9 +353,7 @@ export class TokenService {
     sender?: AccountWallet,
   ) {
     const wallet = sender ?? this.currentWallet
-    if (!wallet) {
-      throw new Error("No wallet set. Please call setupTokens first.")
-    }
+    assert(wallet, "No wallet set. Please call setupTokens first.")
 
     const TokenContract = await this.importTokenContract()
     const tokenContract = await TokenContract.at(tokenAddress, wallet)
@@ -394,9 +382,7 @@ export class TokenService {
     sender?: AccountWallet,
   ) {
     const wallet = sender ?? this.currentWallet
-    if (!wallet) {
-      throw new Error("No wallet set. Please call setupTokens first.")
-    }
+    assert(wallet, "No wallet set. Please call setupTokens first.")
 
     try {
       const TokenContract = await this.importTokenContract()
@@ -430,9 +416,7 @@ export class TokenService {
 
   parseAmount(amount: string, address: string): bigint {
     const token = this.tokens.get(address)
-    if (!token) {
-      throw new Error("No token found for address: " + address)
-    }
+    assert(token, "No token found for address: " + address)
 
     if (token.decimals === 0) {
       console.log("decimals 0 for address: ", address)
