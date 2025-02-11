@@ -154,6 +154,9 @@ ValueNote: {
     /** get_private_mutable() */
     get_private_mutable: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
+    /** get_private_mutable_no_emit() */
+    get_private_mutable_no_emit: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** get_shared_mutable() */
     get_shared_mutable: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
