@@ -10,6 +10,7 @@ import {
   poseidon2HashWithSeparator,
 } from "@aztec/foundation/crypto"
 import { Fr } from "@aztec/bb.js"
+import { FieldLike } from "@aztec/aztec.js"
 
 export class PublicKeyRegistry {
   constructor(private apiUrl = HOSTED_SERVICE_URL) {}
@@ -55,11 +56,11 @@ export class PublicKeyRegistry {
 
   async getPublicKeys() {
     const urls = ["https://www.googleapis.com/oauth2/v3/certs"]
-    const keys = await Promise.all(urls.map(async (url) => this.#getPublicKeysByUrl(url)))
+    const keys = await Promise.all(urls.map(async (url) => this.getPublicKeysByUrl(url)))
     return keys.flat()
   }
 
-  async #getPublicKeysByUrl(url: string) {
+  async getPublicKeysByUrl(url: string) {
     const authProviderId = Bytes.toHex(Hash.keccak256(Bytes.fromString(url)))
     const res = z
       .object({
@@ -104,16 +105,35 @@ async function getPublicKeyHash(publicKey: {
 //   public_key_limbs: string[]
 //   public_key_redc_limbs: string[]
 // }): Promise<`0x${string}`> {
-//   // Convert all the limb strings into bigints.
 //   const limbs: bigint[] = [...publicKey.public_key_limbs, ...publicKey.public_key_redc_limbs].map(
 //     (x) => BigInt(x),
 //   )
-//   // const inputFields = limbs.map((x) => (typeof x === "bigint" ? new Fr(x) : x))
 
-//   // Compute the Poseidon2 hash. The `poseidon2Hash` method will internally
-//   // convert BigInt values to field elements (Fr) as necessary.
-//   const hash = poseidon2HashWithSeparator(limbs, 1)
+//   const hash = poseidon2Hash(limbs)
+//   const hexString = ("0x" + hash.toString().padStart(64, "0")) as `0x${string}`
 
-//   // Convert the resulting field element into a hexadecimal string.
-//   return hash.toString() as `0x${string}`
+//   console.log("Resulting hash:", hexString)
+
+//   return hexString
 // }
+
+export async function something() {
+  const yup = poseidon2Hash([3n, 4n])
+  // Convert the bigint output to Fr format
+  // const fr = new Fr(yup)
+  // console.log("yup", fr)
+
+  const yup2 = await pedersenHash([3n, 4n])
+  console.log("yup2", yup2)
+}
+
+export async function something2() {
+  const yup = poseidon2Hash([1n])
+  const yup2 = yup as FieldLike
+  // Convert to hex string
+  const hexString = "0x" + yup2.toString().padStart(64, "0")
+
+  console.log("yup", yup)
+  console.log("yup2", yup2)
+  console.log("hex", hexString)
+}

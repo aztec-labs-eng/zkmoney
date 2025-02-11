@@ -18,7 +18,7 @@ export function NavBar({
   saveSelectedAsset: (asset: Asset | undefined) => void
 }) {
   const { isMobile, isDarkMode, selectedPage, updateSelectedPage } = useUIConfigContext()
-  const { showNotes, showGetInfo } = useAdvancedSettingsContext()
+  const { showNotes, showPXEInfo } = useAdvancedSettingsContext()
   useEffect(() => {
     setIsSidebarOpen(!isMobile)
   }, [isMobile])
@@ -105,13 +105,13 @@ export function NavBar({
                 Note Discovery
               </button>
             )}
-            {showGetInfo && (
+            {showPXEInfo && (
               <button
                 onClick={() => handleSidebarItemClick("getinfo")}
                 className={getButtonClass("getinfo")}
               >
                 <Info className="w-5 h-5 mr-3" />
-                Get Info
+                PXE Info
               </button>
             )}  
             <button

@@ -1,27 +1,35 @@
-//this will be similar to the account create modal. For adding email to the registry.
-
 import { useState, useEffect } from "react"
-import { Loader2, Mail } from "lucide-react"
-import { GoogleLogin } from "@react-oauth/google"
+import { Loader2, Mail, Info } from "lucide-react"
+import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { useAccountContext } from "src/contexts"
 import { jwtDecode } from "jwt-decode"
-import { getEmailRegistry, registerEmail } from "src/utils/emailRegistry"
+import { getEmailRegistry, prepareJwtFromGoogle, registerEmail } from "src/utils/emailRegistry"
 import { EmailRegistryContract } from "@obsidion/kernel"
 import { usePXEContext } from "src/contexts"
-import { GasSettings } from "@aztec/circuits.js"
-import { NoFeePaymentMethod } from "@aztec/aztec.js"
+import { PublicKeyRegistry } from "src/utils/zklogin/PublicKeyRegistry.js"
 
-//need to deploy the registry contract for the demo
-//in the real version, this will be able to be hardcoded.
+interface AddEmailProps {
+  opened: boolean
+  onClose: () => void
+}
 
-
-export function AddEmail({ opened, onClose }: { opened: boolean; onClose: () => void }) {
-  const [isLoading, setIsLoading] = useState(false)
+export function AddEmail({ opened, onClose }: AddEmailProps) {
+  const { kernelAccount } = useAccountContext()
+  const { pxe } = usePXEContext()
+  const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [emailAdded, setEmailAdded] = useState(false)
-  const { accountExists, kernelAccount } = useAccountContext()
   const [emailRegistry, setEmailRegistry] = useState<EmailRegistryContract | undefined>()
-  const { pxe } = usePXEContext()
+  const [nonce, setNonce] = useState("")
+
+  useEffect(() => {
+    const getNonce = async () => {
+      if (!pxe) return
+      const blockNumber = await pxe.getBlockNumber()
+      setNonce(blockNumber.toString())
+    }
+    getNonce()
+  }, [pxe])
 
   // Initialize email registry when modal opens
   useEffect(() => {
@@ -29,14 +37,14 @@ export function AddEmail({ opened, onClose }: { opened: boolean; onClose: () => 
       if (!opened || !pxe) return
       
       try {
-        setIsLoading(true)
+        setLoading(true)
         const registry = await getEmailRegistry(pxe)
         setEmailRegistry(registry)
       } catch (err) {
         console.error("Failed to initialize email registry:", err)
         setError("Failed to initialize email registry. Please try again.")
       } finally {
-        setIsLoading(false)
+        setLoading(false)
       }
     }
 
@@ -44,7 +52,7 @@ export function AddEmail({ opened, onClose }: { opened: boolean; onClose: () => 
   }, [opened, pxe])
 
   useEffect(() => {
-    let timer: NodeJS.Timeout
+    let timer: ReturnType<typeof setTimeout>
     if (emailAdded) {
       timer = setTimeout(() => {
         handleClose()
@@ -59,28 +67,25 @@ export function AddEmail({ opened, onClose }: { opened: boolean; onClose: () => 
     onClose()
   }
 
-  const handleGoogleSuccess = async (credentialResponse: any) => {
+  const handleGoogleSuccess = async (credentialResponse: CredentialResponse) => {
     if (!emailRegistry || !kernelAccount || !pxe) {
-        console.log("emailRegistry", emailRegistry)
-        console.log("kernelAccount", kernelAccount)
-        console.log("pxe", pxe)
       setError("Email registry not initialized")
       return
     }
 
-    setIsLoading(true)
+    if (!credentialResponse.credential) {
+      setError("No credential received from Google")
+      return
+    }
+
+    setLoading(true)
     setError(null)
     try {
-      console.log("Google credential:", credentialResponse)
-      const decodedCredential = jwtDecode(credentialResponse.credential)
-      console.log("Decoded Google credential:", decodedCredential)
-      
-      // Register email and get transaction request
-      const result = await registerEmail(
-        emailRegistry,
-        kernelAccount,
-        decodedCredential
-      )
+      console.log("credentialResponse", credentialResponse)
+      const publicKeyRegistry = new PublicKeyRegistry()
+      const input = await prepareJwtFromGoogle(credentialResponse.credential, publicKeyRegistry)
+      console.log("input", input)
+      const result = await registerEmail(emailRegistry, kernelAccount, input)
       
       if (!result) {
         throw new Error("Email registration failed")
@@ -88,14 +93,13 @@ export function AddEmail({ opened, onClose }: { opened: boolean; onClose: () => 
       
       const { txHash } = result
       console.log("txHash", txHash)
-      //do we want to broadcast this to the user?
       console.log("Email registration transaction completed")
       setEmailAdded(true)
     } catch (err) {
       console.error("Failed to add email:", err)
       setError("Failed to add email. Please try again.")
     } finally {
-      setIsLoading(false)
+      setLoading(false)
     }
   }
 
@@ -110,7 +114,7 @@ export function AddEmail({ opened, onClose }: { opened: boolean; onClose: () => 
       <div className="w-full max-w-[600px] rounded-lg bg-white dark:bg-gray-900 p-6 text-gray-900 dark:text-white shadow-xl">
         <div className="mb-6 flex items-center justify-between">
           <h2 className="text-2xl font-bold text-gray-800 dark:text-gray-200">
-            {emailAdded ? "Email Added" : "Add Email"}
+            {emailAdded ? "Email Added" : "Add Email to Registry"}
           </h2>
           <button
             onClick={handleClose}
@@ -144,26 +148,38 @@ export function AddEmail({ opened, onClose }: { opened: boolean; onClose: () => 
             </button>
           </div>
         ) : (
-          <>
-            <div className="space-y-6">
-              <div className="flex flex-col space-y-4 items-center justify-center mb-4 p-4">
-                <p className="text-sm text-center dark:text-white">
-                  Add your email to your Aztec account using Google login.
-                  <br />
-                  This will allow others to find and send assets to you using your email address.
-                </p>
-              </div>
-
-              {error && (
-                <div className="mt-4 rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200">
-                  {error}
+          <div className="flex flex-col items-center space-y-4 text-center">
+            <Mail className="h-12 w-12 text-purple-500 dark:text-blue-500" />
+            <h3 className="text-xl font-bold text-gray-800 dark:text-gray-200">
+              Add Email to Registry
+            </h3>
+            <p className="text-gray-600 dark:text-gray-400">
+              Add your email to your Aztec account using Google login.
+              This will allow others to find and send assets to you using your email address.
+            </p>
+            <div className="flex items-center space-x-2">
+              <div className="relative group">
+                <Info className="h-4 w-4 text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-400 cursor-help" />
+                <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-64 p-2 bg-gray-900 dark:bg-gray-700 text-white text-xs rounded-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 shadow-lg">
+                  <div className="text-left space-y-1">
+                    <p>By adding your email:</p>
+                    <ul className="list-disc pl-4">
+                      <li>You'll need to verify via Google Sign-in</li>
+                      <li>Your email will be hashed before storage</li>
+                    </ul>
+                  </div>
+                  <div className="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-full w-2 h-2 border-8 border-transparent border-t-gray-900 dark:border-t-gray-700"></div>
                 </div>
-              )}
+              </div>
             </div>
-
-            <div className="flex flex-col items-center justify-center mt-6">
-              {isLoading ? (
-                <div className="flex items-center justify-center w-full px-4 py-2 rounded-md bg-purple-100 dark:bg-blue-600/30 text-purple-400 dark:text-blue-300">
+            {error && (
+              <div className="mt-4 rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200">
+                {error}
+              </div>
+            )}
+            <div className="mt-6">
+              {loading ? (
+                <div className="flex items-center justify-center">
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   Adding Email...
                 </div>
@@ -172,10 +188,11 @@ export function AddEmail({ opened, onClose }: { opened: boolean; onClose: () => 
                   onSuccess={handleGoogleSuccess}
                   onError={handleGoogleError}
                   useOneTap
+                  nonce={nonce}
                 />
               )}
             </div>
-          </>
+          </div>
         )}
       </div>
     </div>

@@ -35,48 +35,50 @@ interface GoogleJwtPayload {
 }
 
 export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: PublicKeyRegistry) {
+  console.log("\n=== Preparing JWT ===")
   const [headerBase64Url, payloadBase64Url, signatureBase64Url] = splitJwt(jwt)
 
   const header_and_payload = toBoundedVec(
     Array.from(Bytes.fromString(`${headerBase64Url}.${payloadBase64Url}`)),
     JWT_HEADER_MAX_LEN + 1 + JWT_PAYLOAD_MAX_LEN,
   )
-  //convert into fixed size arrays
 
   const payload_json = utils.arrayPadEnd(
     Array.from(Base64.toBytes(payloadBase64Url)),
     JWT_PAYLOAD_JSON_MAX_LEN,
     " ".charCodeAt(0),
   )
-  //ensures the length and pads the remaning bytes with 0
 
   const sigHex = Base64.toHex(signatureBase64Url)
-
   const signature_limbs = bnToLimbStrArray(sigHex, Hex.size(sigHex) * 8)
 
   const jwtDecoded = decodeJwt(jwt)
+  console.log("JWT kid:", jwtDecoded.header.kid)
 
   const publicKey = await publicKeyRegistry.getPublicKeyByKid(jwtDecoded.header.kid)
+  console.log("Found public key with kid:", publicKey.kid)
+  console.log("Public key hash:", publicKey.hash)
 
   const jwt_iat = jwtDecoded.payload.iat
-
   const jwt_nonce = blockNumberToNoirNonce(jwtDecoded.payload.nonce)
-
   const email = jwtDecoded.payload.email
-
   const emailBytes = emailToFixedByteArray(email)
 
   const input = {
     header_and_payload,
     payload_json,
     signature_limbs,
-    jwt_iat, //issued at
+    jwt_iat,
     public_key_limbs: publicKey.limbs.public_key_limbs,
     public_key_redc_limbs: publicKey.limbs.public_key_redc_limbs,
     public_key_hash: publicKey.hash,
     jwt_nonce,
     email_bytes: emailBytes,
   }
+
+  console.log("=== JWT Preparation Complete ===")
+  console.log("Public key hash in input:", input.public_key_hash)
+  console.log("===============================\n")
 
   return input
 }
@@ -89,16 +91,15 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
 export const registerEmail = async (
   emailRegistry: EmailRegistryContract,
   account: KernelAccountWalletWithKey | AccountWallet,
-  // decodedCredential: any,
-  input: any, //TODO: add the type
+  input: any,
   emailRegistryAddress: AztecAddress,
 ) => {
+  console.log("\n=== Registering Email ===")
+  console.log("Input public key hash:", input.public_key_hash)
   const sendOptions = await getSendOptions(account)
   const call = emailRegistry.withWallet(account).methods.new_add_email(input)
   const tx = call.send({ ...sendOptions })
   const txHash = await tx.getTxHash()
-
-  // Return the request for the user to sign
   return {
     txHash,
   }
@@ -109,6 +110,8 @@ export const addGooglePublicKeyHash = async (
   deployer: AccountWallet,
   googlePublicKeyHash: any,
 ) => {
+  console.log("\n=== Adding Google Public Key Hash to Contract ===")
+  console.log("Hash being registered:", googlePublicKeyHash)
   const sendOptions = await getSendOptions(deployer)
   const call = emailRegistry
     .withWallet(deployer)

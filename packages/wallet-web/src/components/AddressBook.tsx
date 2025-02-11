@@ -158,7 +158,16 @@ export function AddressBook() {
 
   return (
     <div className="p-6">
-      <h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-200 mb-6">Contacts</h1>
+      <div className="flex justify-between items-center mb-6">
+        <h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">Contacts</h1>
+        <button
+          onClick={() => setShowEmailModal(true)}
+          className="flex items-center font-medium gap-2 px-4 py-2 bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
+        >
+          <Plus className="w-4 h-4" />
+          Add email
+        </button>
+      </div>
 
       <div className="flex flex-col sm:flex-row gap-4 mb-6">
         <div className="relative flex-1">

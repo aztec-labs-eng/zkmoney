@@ -59,7 +59,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   }, [step])
 
   useEffect(() => {
-    let timer: NodeJS.Timeout
+    let timer: ReturnType<typeof setTimeout>
     if (accountCreated) {
       timer = setTimeout(() => {
         handleClose()
@@ -330,6 +330,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
             <p className="text-gray-600 dark:text-gray-400">
               Would you like to add your email to the registry? This will allow others to find and send assets to you using your email address.
               Your actual email address will not be stored, a representation of it will be stored instead.
+              This is not required and can be done later and changed in the settings menu,
             </p>
             <div className="flex items-center space-x-2 mt-4">
               <div className="flex items-center space-x-2">

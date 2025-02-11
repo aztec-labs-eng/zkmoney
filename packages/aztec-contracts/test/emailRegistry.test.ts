@@ -10,7 +10,7 @@ import {
   prepareJwtFromGoogle,
   registerEmail,
 } from "../src/email/emailRegistrytest.js"
-import { PublicKeyRegistry } from "../src/email/PublicKeyRegistrytest.js"
+import { PublicKeyRegistry, something, something2 } from "../src/email/PublicKeyRegistrytest.js"
 import { pedersenHash } from "@aztec/foundation/crypto"
 import { advanceBlockBy2, deployRegistry } from "./helper.js"
 import dotenv from "dotenv"
@@ -233,5 +233,9 @@ describe("EmailRegistryContract", () => {
     const result = await registerEmail(emailRegistry!, deployer, processedJwt, emailRegistryAddress)
     console.log("result", result)
     expect(result).toBeDefined()
+  })
+
+  it.skip("something", async () => {
+    await something2()
   })
 })

@@ -28,6 +28,70 @@ const JWT_AUD_MAX_LEN = 128
 const EMAIL_LEN = 64
 const JWT_ISS_MAX_LEN = 32
 
+const STORAGE_KEY_PREFIX = "obsidion_wallet_"
+
+const storageKey = {
+  emailRegistry: `${STORAGE_KEY_PREFIX}email_registry`,
+  emailAccounts: `${STORAGE_KEY_PREFIX}email_accounts`,
+}
+
+interface EmailEntry {
+  email: string
+  address: string
+  timestamp: number
+}
+
+/**
+ * Adds or updates an email entry in the email accounts registry
+ */
+function saveEmailToRegistry(address: string, email: string) {
+  let emailAccounts: EmailEntry[] = []
+  const stored = localStorage.getItem(storageKey.emailAccounts)
+
+  if (stored) {
+    emailAccounts = JSON.parse(stored)
+    // Update existing entry if address exists
+    const existingIndex = emailAccounts.findIndex((entry) => entry.address === address)
+    if (existingIndex !== -1) {
+      emailAccounts[existingIndex] = {
+        email,
+        address,
+        timestamp: Date.now(),
+      }
+    } else {
+      // Add new entry
+      emailAccounts.push({
+        email,
+        address,
+        timestamp: Date.now(),
+      })
+    }
+  } else {
+    // Create first entry
+    emailAccounts = [
+      {
+        email,
+        address,
+        timestamp: Date.now(),
+      },
+    ]
+  }
+
+  localStorage.setItem(storageKey.emailAccounts, JSON.stringify(emailAccounts))
+}
+
+/**
+ * Gets the registered email for a given wallet address from the registry
+ */
+export function getRegisteredEmail(walletAddress: string): string | null {
+  const stored = localStorage.getItem(storageKey.emailAccounts)
+  if (!stored) return null
+
+  const emailAccounts: EmailEntry[] = JSON.parse(stored)
+  const entry = emailAccounts.find((entry) => entry.address === walletAddress)
+  return entry?.email || null
+}
+
 interface GoogleJwtPayload {
   email: string
   sub: string
@@ -66,6 +130,12 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
   const issBytes = utils.arrayPadEnd(Array.from(Bytes.fromString(iss)), JWT_ISS_MAX_LEN, 0)
   console.log("issBytes", issBytes)
 
+  const aud = jwtDecoded.payload.aud
+  console.log("aud", aud)
+
+  // const aud_bytes = utils.arrayPadEnd(Array.from(Bytes.fromString(aud)), JWT_AUD_MAX_LEN, 0)
+  // console.log("aud_bytes", aud_bytes)
+
   const publicKey = await publicKeyRegistry.getPublicKeyByKid(jwtDecoded.header.kid)
   console.log("publicKey", publicKey)
 
@@ -83,32 +153,20 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
 
   const email = jwtDecoded.payload.email
   console.log("email", email)
-
   const emailBytes = emailToFixedByteArray(email)
   console.log("emailBytes", emailBytes)
 
-  //TODO:: clean this up
-  // const aud = jwtDecoded.payload.aud
-  // const aud_bytes = utils.arrayPadEnd(Array.from(Bytes.fromString(aud)), JWT_AUD_MAX_LEN, 0)
-  // console.log("audBytes", aud_bytes)
-
-  // const emailField: Fieldable[] = Array.from(Buffer.from(email))
-  // const emailHash = poseidon2Hash(emailField)
-  //hash the email
-  //can anyone just stick in this input?
   const input = {
     header_and_payload,
     payload_json,
     signature_limbs,
-    // account_id,
-    // salt,
-    jwt_iat, //im not sure if this is useful for us. does the chain have any concept of the time?
+    jwt_iat,
     public_key_limbs: publicKey.limbs.public_key_limbs,
     public_key_redc_limbs: publicKey.limbs.public_key_redc_limbs,
     public_key_hash: publicKey.hash,
     jwt_nonce,
     email_bytes: emailBytes,
-    // aud_bytes, should not need
+    // aud_bytes,
   }
 
   return input
@@ -122,35 +180,62 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
 export const registerEmail = async (
   emailRegistry: EmailRegistryContract,
   account: KernelAccountWalletWithKey | AccountWallet,
-  // decodedCredential: any,
   input: any, //TODO: add the type
 ) => {
-  const storedEmailRegistry = localStorage.getItem("email_registry")
-  if (!storedEmailRegistry) return
-
-  // const email = decodedCredential.email
-  // const emailField: Fieldable[] = Array.from(Buffer.from(email))
-  // const emailHash = poseidon2Hash(emailField)
-
-  const nonce = Fr.random()
-
-  const sendOptions: SendMethodOptions = {
-    fee: {
-      gasSettings: GasSettings.default({
-        maxFeesPerGas: await account.getCurrentBaseFees(),
-      }),
-    },
-    nonce: nonce,
-    cancellable: true,
+  const storedEmailRegistry = localStorage.getItem(storageKey.emailRegistry)
+  if (!storedEmailRegistry) {
+    console.error("Email registry contract address not found in localStorage")
+    throw new Error("Email registry not initialized")
   }
 
-  const call = emailRegistry.withWallet(account).methods.new_add_email(input)
-  const tx = call.send({ ...sendOptions })
-  const txHash = await tx.getTxHash()
+  try {
+    console.log("Starting email registration...")
+    const nonce = Fr.random()
 
-  // Return the request for the user to sign
-  return {
-    txHash,
+    const sendOptions: SendMethodOptions = {
+      fee: {
+        gasSettings: GasSettings.default({
+          maxFeesPerGas: await account.getCurrentBaseFees(),
+        }),
+      },
+      nonce: nonce,
+      cancellable: true,
+    }
+
+    console.log("Preparing contract call...")
+    const call = emailRegistry.withWallet(account).methods.new_add_email(input)
+    console.log("Sending transaction...")
+    const tx = call.send({ ...sendOptions })
+    const txHash = await tx.getTxHash()
+    console.log("Transaction hash:", txHash)
+
+    // Wait for transaction to be included in a block
+    console.log("Waiting for transaction confirmation...")
+    await tx.wait()
+    console.log("Transaction confirmed")
+
+    // Only store email in registry after successful transaction
+    const walletAddress = account.getAddress().toString()
+    const decoder = new TextDecoder()
+    const nullIndex = input.email_bytes.indexOf(0)
+    const cleanBytes = nullIndex === -1 ? input.email_bytes : input.email_bytes.slice(0, nullIndex)
+    const email = decoder.decode(cleanBytes)
+    console.log("Storing email in registry...")
+
+    try {
+      saveEmailToRegistry(walletAddress, email)
+      console.log("Email stored successfully")
+    } catch (storageError) {
+      console.error("Failed to store email in local storage:", storageError)
+      // Don't throw here as the blockchain transaction was successful
+    }
+
+    return {
+      txHash,
+    }
+  } catch (error) {
+    console.error("Email registration failed:", error)
+    throw new Error(error instanceof Error ? error.message : "Email registration failed")
   }
 }
 
@@ -183,42 +268,36 @@ export const getEmailRegistry = async (
   pxe: PXE,
   sync?: boolean,
 ): Promise<EmailRegistryContract | undefined> => {
-  const storedEmailRegistry = localStorage.getItem("email_registry")
-  console.debug("storedEmailRegistry: ", storedEmailRegistry)
+  console.log("Initializing email registry...")
+  const storedEmailRegistry = localStorage.getItem(storageKey.emailRegistry)
+  console.log("Stored email registry address:", storedEmailRegistry)
 
-  const deployer = (await getTestAccounts(pxe))[0]
-  console.debug("deployer: ", await deployer.getPXEInfo())
+  try {
+    const deployer = (await getTestAccounts(pxe))[0]
+    console.log("Got deployer account:", await deployer.getPXEInfo())
 
-  if (storedEmailRegistry) {
-    try {
-      const emailRegistry = await EmailRegistryContract.at(
-        AztecAddress.fromString(storedEmailRegistry),
-        deployer,
-      )
-      console.debug("emailRegistry initalized: ", emailRegistry)
-      return emailRegistry
-    } catch (error) {
-      //assuming pxe is gone while local storgae is still here
-      localStorage.removeItem("email_registry")
-      let emailRegistrySecretKey = Fr.random()
-      let emailRegistryPublicKeys = (await deriveKeys(emailRegistrySecretKey)).publicKeys
-      const emailRegistryDeployment = EmailRegistryContract.deployWithPublicKeys(
-        emailRegistryPublicKeys,
-        deployer,
-        deployer.getAddress(),
-      )
-      const emailRegistry = await emailRegistryDeployment.send().deployed()
-      console.log("deployed email registry")
-
-      localStorage.setItem("email_registry", emailRegistry.address.toString())
-      return emailRegistry
+    if (storedEmailRegistry) {
+      try {
+        console.log("Attempting to connect to existing email registry...")
+        const emailRegistry = await EmailRegistryContract.at(
+          AztecAddress.fromString(storedEmailRegistry),
+          deployer,
+        )
+        console.log("Successfully connected to existing email registry")
+        return emailRegistry
+      } catch (error) {
+        console.error("Failed to connect to existing email registry:", error)
+        console.log("Removing invalid email registry address from storage")
+        localStorage.removeItem(storageKey.emailRegistry)
+      }
     }
-  } else {
-    console.log("sync: ", sync)
-    if (sync) return undefined
-    console.debug("deploying new email registry...")
-    console.debug("deployer: ", deployer.getAddress().toString())
 
+    if (sync) {
+      console.log("Sync mode enabled, skipping deployment")
+      return undefined
+    }
+
+    console.log("Deploying new email registry contract...")
     let emailRegistrySecretKey = Fr.random()
     let emailRegistryPublicKeys = (await deriveKeys(emailRegistrySecretKey)).publicKeys
     const emailRegistryDeployment = EmailRegistryContract.deployWithPublicKeys(
@@ -228,10 +307,13 @@ export const getEmailRegistry = async (
     )
 
     const emailRegistry = await emailRegistryDeployment.send().deployed()
-    console.log("deployed email registry")
+    console.log("Successfully deployed new email registry at:", emailRegistry.address.toString())
 
-    localStorage.setItem("email_registry", emailRegistry.address.toString())
+    localStorage.setItem(storageKey.emailRegistry, emailRegistry.address.toString())
     return emailRegistry
+  } catch (error) {
+    console.error("Failed to initialize email registry:", error)
+    throw new Error("Failed to initialize email registry")
   }
 }
 

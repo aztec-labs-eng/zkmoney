@@ -5,8 +5,8 @@ import React, { createContext, useContext, useState, useEffect } from "react"
 interface AdvancedSettingsContextType {
   showNotes: boolean
   setShowNotes: (show: boolean) => void
-  showGetInfo: boolean
-  setShowGetInfo: (show: boolean) => void
+  showPXEInfo: boolean
+  setShowPXEInfo: (show: boolean) => void
 }
 
 const AdvancedSettingsContext = createContext<AdvancedSettingsContextType | undefined>(undefined)
@@ -18,8 +18,8 @@ export function AdvancedSettingsProvider({ children }: { children: React.ReactNo
     return saved ? JSON.parse(saved) : false
   })
 
-  const [showGetInfo, setShowGetInfo] = useState(() => {
-    const saved = localStorage.getItem("showGetInfo")
+  const [showPXEInfo, setShowPXEInfo] = useState(() => {
+    const saved = localStorage.getItem("showPXEInfo")
     return saved ? JSON.parse(saved) : false
   })
 
@@ -29,11 +29,11 @@ export function AdvancedSettingsProvider({ children }: { children: React.ReactNo
   }, [showNotes])
 
   useEffect(() => {
-    localStorage.setItem("showGetInfo", JSON.stringify(showGetInfo))
-  }, [showGetInfo])
+    localStorage.setItem("showPXEInfo", JSON.stringify(showPXEInfo))
+  }, [showPXEInfo])
 
   return (
-    <AdvancedSettingsContext.Provider value={{ showNotes, setShowNotes, showGetInfo, setShowGetInfo }}>
+    <AdvancedSettingsContext.Provider value={{ showNotes, setShowNotes, showPXEInfo, setShowPXEInfo }}>
       {children}
     </AdvancedSettingsContext.Provider>
   )
