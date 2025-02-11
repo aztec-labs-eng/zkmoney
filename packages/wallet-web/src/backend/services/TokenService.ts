@@ -1,17 +1,20 @@
-import { AccountWallet, Fr, AztecAddress } from "@aztec/aztec.js"
+import {
+  AccountWallet,
+  Fr,
+  AztecAddress,
+  FeeJuicePaymentMethod,
+  SendMethodOptions,
+} from "@aztec/aztec.js"
 import { type TokenContract } from "@aztec/noir-contracts.js/Token"
 import { PXE } from "@aztec/circuit-types"
 import { getTestAccounts } from "src/utils/testAccounts.js"
 import { TransactionService } from "./TransactionService.js"
 import { formatUnits, parseUnits } from "viem"
-import { Balances } from "src/utils/types.js"
-
-export type Token = {
-  address: string
-  name: string
-  symbol: string
-  decimals: number
-}
+import { Balances, Token } from "src/types"
+import { GasSettings } from "@aztec/circuits.js"
+import { getPaymentOptions } from "src/utils/paymentOptions.js"
+import { AddressGetter } from "src/utils/AddressGetter.js"
+import { assert } from "ts-essentials"
 
 // TODO: add bridge service...?
 // TODO: recieve txs and token add / balance updates should be done between obsidion accounts
@@ -61,9 +64,7 @@ export class TokenService {
   }
 
   public addToken(token: Token) {
-    if (!token.name) {
-      throw new Error("Token name is required")
-    }
+    assert(token.name, "Token name is required")
     const existingTokenIndex = this.tokens.has(token.address)
     if (!existingTokenIndex) {
       this.tokens.set(token.address, token)
@@ -97,11 +98,9 @@ export class TokenService {
     const accountAddress = wallet.getAddress()
     console.log("Account address:", accountAddress.toString())
 
-    if (!token.name) {
-      throw new Error("Token name is required")
-    }
+    assert(token.name, "Token name is required")
     const address = AztecAddress.fromString(token.address)
-    const isRegistered = await this.pxe.isContractPubliclyDeployed(address)
+    const isRegistered = (await this.pxe.getContractMetadata(address)).isContractPubliclyDeployed
     const TokenContract = await this.importTokenContract()
     if (isRegistered) {
       const contract = await TokenContract.at(address, wallet)
@@ -111,6 +110,7 @@ export class TokenService {
     // If the contract doesn't exist, deploy a new one
     console.log(`Deploying new token contract for ${token.name} (${token.symbol})`)
     console.log("Wallet address:", wallet.getAddress().toString())
+    const options = await getPaymentOptions(wallet)
 
     try {
       console.log("Creating deploy object...")
@@ -123,10 +123,13 @@ export class TokenService {
       )
       console.log("Deploy object created successfully")
 
+      //retreive the fpc from local storage
+
       console.log("Creating deploy options...")
       const deployOpts = {
-        contractAddressSalt: new Fr(BigInt(Math.floor(Math.random() * Number.MAX_SAFE_INTEGER))),
+        contractAddressSalt: Fr.random(),
         universalDeploy: true,
+        ...options,
       }
       console.log("Deploy options created:", deployOpts)
 
@@ -137,7 +140,7 @@ export class TokenService {
 
       let contract: TokenContract
 
-      if (await this.pxe.isContractPubliclyDeployed(address)) {
+      if ((await this.pxe.getContractMetadata(address)).isContractPubliclyDeployed) {
         console.log(`Token contract at ${address.toString()} already deployed`)
         await this.registerContract(wallet, address)
         contract = await TokenContract.at(address, wallet)
@@ -195,9 +198,7 @@ export class TokenService {
 
   async getBalances(userAddress: AztecAddress, tokenAddresses: string[]): Promise<Balances> {
     console.log("[tokenService.getBalances]...")
-    if (!this.currentWallet) {
-      throw new Error("No wallet set. Please call setupTokens first.")
-    }
+    assert(this.currentWallet, "No wallet set. Please call setupTokens first.")
 
     const TokenContract = await this.importTokenContract()
 
@@ -245,7 +246,10 @@ export class TokenService {
           publicBalance = 0
         }
 
-        balances[token.address] = { privateBalance, publicBalance }
+        balances[token.address] = {
+          privateBalance: privateBalance,
+          publicBalance: publicBalance,
+        }
       } else {
         balances[address] = { privateBalance: 0, publicBalance: 0 }
       }
@@ -255,9 +259,7 @@ export class TokenService {
   }
 
   async mintToken(wallet: AccountWallet, tokenAddress: string, amount: string, isPublic: boolean) {
-    if (!wallet) {
-      throw new Error("No wallet available. Please create an account first.")
-    }
+    assert(wallet, "No wallet available. Please create an account first.")
 
     try {
       const TokenContract = await this.importTokenContract()
@@ -265,13 +267,26 @@ export class TokenService {
 
       const mintAmount = this.parseAmount(amount, tokenAddress)
 
+      const fpcAddress = new AddressGetter().getFpcAddress()
+      assert(fpcAddress, "FPC address not found")
+
+      const paymentMethod = new FeeJuicePaymentMethod(fpcAddress)
+
+      const gasSettings = GasSettings.default({
+        maxFeesPerGas: await wallet.getCurrentBaseFees(),
+      })
+
+      const options: SendMethodOptions = {
+        fee: { paymentMethod, gasSettings },
+      }
+
       let mintTx
       if (isPublic) {
-        mintTx = contract.methods.mint_to_public(wallet.getAddress(), mintAmount).send()
+        mintTx = contract.methods.mint_to_public(wallet.getAddress(), mintAmount).send(options)
       } else {
         mintTx = contract.methods
           .mint_to_private(wallet.getAddress(), wallet.getAddress(), mintAmount)
-          .send()
+          .send(options)
       }
 
       await mintTx.wait()
@@ -290,14 +305,13 @@ export class TokenService {
     sender?: AccountWallet,
   ) {
     const wallet = sender ?? this.currentWallet
-    if (!wallet) {
-      throw new Error("No sender wallet available. Please create an account first.")
-    }
+    assert(wallet, "No sender wallet available. Please create an account first.")
 
     try {
       const TokenContract = await this.importTokenContract()
       const contract = await TokenContract.at(tokenAddress, wallet)
       const sendAmount = this.parseAmount(amount, tokenAddress.toString())
+      const options = await getPaymentOptions(wallet)
 
       // TODO: save pending tx with tx service
       let sendTx
@@ -311,7 +325,7 @@ export class TokenService {
 
         sendTx = contract.methods
           .transfer_in_public(wallet.getAddress(), recipient, sendAmount, 0)
-          .send()
+          .send(options)
       } else {
         console.log(
           "send private:",
@@ -320,9 +334,7 @@ export class TokenService {
           sendAmount,
         )
 
-        sendTx = contract.methods
-          .transfer_in_private(wallet.getAddress(), recipient, sendAmount, 0)
-          .send()
+        sendTx = contract.methods.transfer(recipient, sendAmount).send(options)
       }
 
       return await sendTx.wait()
@@ -341,18 +353,19 @@ export class TokenService {
     sender?: AccountWallet,
   ) {
     const wallet = sender ?? this.currentWallet
-    if (!wallet) {
-      throw new Error("No wallet set. Please call setupTokens first.")
-    }
+    assert(wallet, "No wallet set. Please call setupTokens first.")
 
     const TokenContract = await this.importTokenContract()
     const tokenContract = await TokenContract.at(tokenAddress, wallet)
+    const options = await getPaymentOptions(wallet)
 
     // Convert the amount to a number, multiply by 1e9, then convert to BigInt
     const shieldAmount = this.parseAmount(amount, tokenAddress.toString())
 
     try {
-      const shieldTx = tokenContract.methods.transfer_to_private(recipient, shieldAmount).send({})
+      const shieldTx = tokenContract.methods
+        .transfer_to_private(recipient, shieldAmount)
+        .send(options)
 
       // TODO: save pending tx with tx service
       return await shieldTx.wait()
@@ -369,19 +382,18 @@ export class TokenService {
     sender?: AccountWallet,
   ) {
     const wallet = sender ?? this.currentWallet
-    if (!wallet) {
-      throw new Error("No wallet set. Please call setupTokens first.")
-    }
+    assert(wallet, "No wallet set. Please call setupTokens first.")
 
     try {
       const TokenContract = await this.importTokenContract()
       const tokenContract = await TokenContract.at(tokenAddress, wallet)
       const unshieldAmount = this.parseAmount(amount, tokenAddress.toString())
+      const options = await getPaymentOptions(wallet)
 
       // Perform the unshield transaction
       const unshieldTx = tokenContract.methods
         .transfer_to_public(wallet.getAddress(), recipient, unshieldAmount, 0)
-        .send({})
+        .send(options)
 
       // TODO: save pending tx with tx service
       return await unshieldTx.wait()
@@ -404,9 +416,7 @@ export class TokenService {
 
   parseAmount(amount: string, address: string): bigint {
     const token = this.tokens.get(address)
-    if (!token) {
-      throw new Error("No token found for address: " + address)
-    }
+    assert(token, "No token found for address: " + address)
 
     if (token.decimals === 0) {
       console.log("decimals 0 for address: ", address)

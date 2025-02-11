@@ -12,7 +12,7 @@ const protocols = [
     category: "DeFi",
     description: "Decentralized exchange that allows you to trade assets privately.",
     logo: shieldSwapLogo,
-    url: "https://app.shieldswap.org?wallet=http://localhost:5173/",
+    url: `https://app.shieldswap.org?wallet=${window.location.origin}`,
   },
   {
     name: "Z-Imburse",

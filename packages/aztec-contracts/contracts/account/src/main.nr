@@ -1,28 +1,26 @@
 use dep::aztec::macros::aztec;
-mod authenticator_note;
 
-// VERSION=0.72.1 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.72.1 aztec codegen ./ -o ../../src/artifacts
+// VERSION=0.75.0 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.75.0 aztec codegen ./ -o ../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
-global AUTH_TYPE_NULL: Field = 0;
-global AUTH_TYPE_ROTATE: Field = 1;
-global AUTH_TYPE_UNINSTALL: Field = 2;
 
 // witness format:
-// witness[0] = auth_type
-// witness[1] = authenticator_address
-// witness[2..] = authenticator_signature
+// witness[0] = authenticator_address
+// witness[1..] = authenticator_signature
+
+// the number of blocks required for the change to be reflected.
+// given increasing the chance of leakage whether the authenticator is enabled or not is consiedered fine,
+// we set this to 1 block, the minimum possible value.
+global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 1;
 
 #[aztec]
 contract KernelAccount {
     use dep::aztec::{
-        encrypted_logs::encrypted_note_emission::encode_and_encrypt_note,
-        macros::{functions::{initializer, noinitcheck, private, view}, storage::storage},
+        macros::{functions::{initializer, noinitcheck, private, public, view, internal}, storage::storage},
         note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
         oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{AztecAddress, Map, PrivateContext, PrivateMutable},
-        state_vars::storage::Storage::get_storage_slot,
+        prelude::{AztecAddress, Map, PrivateContext, SharedMutable},
     };
 
     use dep::authwit::{
@@ -31,130 +29,109 @@ contract KernelAccount {
         entrypoint::{app::AppPayload, fee::FeePayload},
     };
 
-    use crate::authenticator_note::{AuthenticatorNote, INSTALL_KEYS_LEN};
-    use crate::{MAX_WITNESS_LEN, AUTH_TYPE_NULL, AUTH_TYPE_ROTATE, AUTH_TYPE_UNINSTALL};
+    use dep::authenticator_interface::{Authenticator, INSTALL_KEYS_LEN};
+    use crate::{CHANGE_AUTHORIZED_DELAY_BLOCKS, MAX_WITNESS_LEN};
 
     #[storage]
     struct Storage<Context> {
-        authenticators: Map<AztecAddress, PrivateMutable<AuthenticatorNote, Context>, Context>,
+        authenticator_enabled: Map<AztecAddress, SharedMutable<bool, CHANGE_AUTHORIZED_DELAY_BLOCKS, Context>, Context>,
     }
 
-    // 80017
     #[private]
     #[initializer]
     fn constructor(
         authenticator_address: AztecAddress,
         signing_pubkeys: [Field; INSTALL_KEYS_LEN]
     ) {
-        debug_log("constructor...");
-        let this = context.this_address();
-        // assert(context.msg_sender() == this, "only the owner can install authenticators");
-
-        _install_authenticator(&mut context, this, authenticator_address, signing_pubkeys);
+        debug_log("[KernelAccount] constructor...");
+        Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
+        KernelAccount::at(context.this_address())._enable_authenticator(authenticator_address).enqueue(&mut context);
+        debug_log("[KernelAccount] enable authenticator done");
     }
 
     #[private]
-    fn entrypoint(app_payload: AppPayload, fee_payload: FeePayload, cancellable: bool) {
-        debug_log("entrypoint...");
-        let actions = AccountActions::init(&mut context, is_valid_impl);
-        debug_log("actions initialized");
-       
-        actions.entrypoint(app_payload, fee_payload, cancellable);
-        debug_log("actions entrypoint done");
-
-        // TODO: add cancel/nonce logic
-    }
-
-    #[private]
-    #[noinitcheck]
+    #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
         let actions = AccountActions::init(&mut context, is_valid_impl);
         actions.verify_private_authwit(inner_hash)
     }
 
+    #[private]
+    fn entrypoint(app_payload: AppPayload, fee_payload: FeePayload, cancellable: bool) {
+        debug_log("[KernelAccount] entrypoint...");
+        let actions = AccountActions::init(&mut context, is_valid_impl);
+        debug_log("[KernelAccount] actions initialized");
+       
+        actions.entrypoint(app_payload, fee_payload, cancellable);
+        debug_log("[KernelAccount] actions entrypoint done");
+
+        // TODO: add cancel/nonce logic
+    }
+
     #[contract_library_method]
     fn is_valid_impl(context: &mut PrivateContext, outer_hash: Field) -> bool {
-        debug_log("is_valid_impl...");
+        debug_log("[KernelAccount] is_valid_impl...");
 
         let storage = Storage::init(context);
-
-        let mut verification = true;
 
         // Load auth witness
         let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
-        let auth_type = witness[0]; // 0 = null, 1 = rotate, 2 = uninstall
-        debug_log_format("auth_type: {}", [auth_type]);
 
-        let this = context.this_address();
-
-        // gate count: 76250
-        if ((auth_type == AUTH_TYPE_NULL) | (auth_type == AUTH_TYPE_ROTATE)) {
-            let authenticator_note_emission = storage.authenticators.at(AztecAddress::from_field(witness[1])).get_note();
-            authenticator_note_emission.emit(
-                encode_and_encrypt_note(context, this, this),
-            );
-            let mut authenticator = authenticator_note_emission.note;
-
-            assert(authenticator.enabled, "authenticator not installed");
-            if (auth_type == AUTH_TYPE_NULL) {
-                verification = authenticator.validate(context, outer_hash);
-            } else {
-                authenticator.rotate(context, outer_hash);
-            } 
-
-        } else if (auth_type == AUTH_TYPE_UNINSTALL) {
-            let authenticator_address = AztecAddress::from_field(witness[1]);
-            let mut authenticator = storage.authenticators.at(authenticator_address).get_note().note;
-            assert(authenticator.enabled, "authenticator not installed");
-            authenticator.enabled = false;
-
-            authenticator.uninstall(context, outer_hash);
-
-            storage.authenticators.at(authenticator_address).replace(&mut authenticator).emit(
-                encode_and_encrypt_note(context, this, this),
-            );
-        } else {
-            debug_log_format("auth_type is not valid: {}", [auth_type]);
-            verification = false;
-        }
-
+        let authenticator_address = AztecAddress::from_field(witness[0]);
+        let is_enabled = storage.authenticator_enabled.at(authenticator_address).get_current_value();
+        assert(is_enabled, "authenticator not installed");
+        
+        let verification = Authenticator::at(authenticator_address).validate(outer_hash).call(context);
         debug_log_format("verification: {}", [verification as Field]);
+
         verification
     }
 
-    // 78413
+    // used when
+    // 1. install a different authenticator
+    // 2. install the same authenticator after uninstalling
+    //   only works if another authenticator is installed and 
+    //   authwit generation/validation has be performed with another authenticator
     #[private]
-    fn install_authenticator(
-        authenticator_address: AztecAddress,
-        signing_pubkeys: [Field; INSTALL_KEYS_LEN]
-    ) {
-        debug_log("install_authenticator...");
+    fn install_authenticator(authenticator_address: AztecAddress, signing_pubkeys: [Field; INSTALL_KEYS_LEN]) {
+        debug_log("[KernelAccount] install_authenticator...");
+        assert(context.msg_sender() == context.this_address(), "only kernel account can install authenticator");
+       
+        let is_enabled = storage.authenticator_enabled.at(authenticator_address).get_current_value();
+        assert(!is_enabled, "authenticator already installed");
 
-        let this = context.this_address();
-        assert(context.msg_sender() == this, "only the owner can install authenticators");
-
-        _install_authenticator(&mut context, this, authenticator_address, signing_pubkeys);
+        Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
+        KernelAccount::at(context.this_address())._enable_authenticator(authenticator_address).enqueue(&mut context);
     }
 
-    #[contract_library_method]
-    fn _install_authenticator(
-        context: &mut PrivateContext,
-        this_address: AztecAddress,
-        authenticator_address: AztecAddress,
-        signing_pubkeys: [Field; INSTALL_KEYS_LEN]
-    ) {
-        let storage = Storage::init(context);
+    #[private]
+    fn uninstall_authenticator(authenticator_address: AztecAddress) {
+        debug_log("[KernelAccount] uninstall_authenticator...");
+        assert(context.msg_sender() == context.this_address(), "only kernel account can uninstall authenticator");
+       
+        let is_enabled = storage.authenticator_enabled.at(authenticator_address).get_current_value();
+        assert(is_enabled, "authenticator not installed");
 
-        let mut authenticator = AuthenticatorNote::new(authenticator_address, true, this_address);
-        storage.authenticators.at(authenticator_address).initialize(&mut authenticator).emit(
-            encode_and_encrypt_note(context, this_address, this_address),
-        );
-
-        authenticator.install(context, signing_pubkeys);
+        Authenticator::at(authenticator_address).uninstall().call(&mut context);
+        KernelAccount::at(context.this_address())._disable_authenticator(authenticator_address).enqueue(&mut context);
     }
 
-    unconstrained fn is_authenticator_installed(authenticator: AztecAddress) -> pub bool {
-        storage.authenticators.at(authenticator).view_note().enabled
+    #[public]
+    #[internal]
+    fn _enable_authenticator(authenticator: AztecAddress) {
+        debug_log("[KernelAccount] _enable_authenticator...");
+        storage.authenticator_enabled.at(authenticator).schedule_value_change(true);
+    }
+
+    #[public]
+    #[internal]
+    fn _disable_authenticator(authenticator: AztecAddress) {
+        debug_log("[KernelAccount] _disable_authenticator...");
+        storage.authenticator_enabled.at(authenticator).schedule_value_change(false);
+    }
+
+    unconstrained fn is_authenticator_enabled(authenticator: AztecAddress) -> pub bool {
+        storage.authenticator_enabled.at(authenticator).get_current_value()
     }
 }
 

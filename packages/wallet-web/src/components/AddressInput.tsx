@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react"
 import { AutocompleteInput } from "./AutocompleteInput"
-import { AddressBookService, AddressEntry } from "src/backend"
+import { AddressBookService } from "src/backend"
+import { AddressEntry } from "src/types"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { CompleteAddress } from "@aztec/circuits.js"
 
@@ -19,33 +20,39 @@ export const AddressInput: React.FC<{
 
   const [accounts, setAccounts] = useState<{ address: string; name: string }[]>([])
 
-  useEffect(() => {
-    if (!accountStorage) return
+  const fetchSuggestions = () => {
+    const addressBookService = new AddressBookService()
+    const entries: AddressEntry[] = addressBookService.getEntries(walletAddress as string)
+    setSuggestions([
+      ...accounts.map((acc) => ({
+        label: acc.name,
+        value: acc.address,
+      })),
+      ...entries.map((entry) => ({
+        label: entry.name,
+        value: entry.address,
+      })),
+    ])
+  }
 
-    const loadedAccounts = accountStorage.getAccounts()
-    const accounts = loadedAccounts.map((acc) => ({
-      address: CompleteAddress.fromString(acc.address.toString()).address.toString(),
-      name: acc.name,
-    }))
-    setAccounts(accounts)
+  useEffect(() => {
+    const loadAccounts = async () => {
+      if (!accountStorage) return
+
+      const loadedAccounts = accountStorage.getAccounts()
+      const accounts = await Promise.all(
+        loadedAccounts.map(async (acc) => ({
+          address: (await CompleteAddress.fromString(acc.completeAddress)).toString(),
+          name: acc.name,
+        })),
+      )
+      setAccounts(accounts)
+      fetchSuggestions()
+    }
+    loadAccounts()
   }, [accountStorage])
 
   useEffect(() => {
-    const fetchSuggestions = () => {
-      const addressBookService = new AddressBookService()
-      const entries: AddressEntry[] = addressBookService.getEntries(walletAddress as string)
-      setSuggestions([
-        ...accounts.map((acc) => ({
-          label: acc.name,
-          value: acc.address,
-        })),
-        ...entries.map((entry) => ({
-          label: entry.name,
-          value: entry.address,
-        })),
-      ])
-    }
-
     fetchSuggestions()
   }, [accounts])
 

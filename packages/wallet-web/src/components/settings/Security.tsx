@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { Coins, Eye, Key, ShieldCheck } from "lucide-react"
 import { useAccountContext } from "src/contexts"
 import { RevealKey } from "../modals/RevealKey"
-import { SIGN_KEY_TYPE } from "src/backend"
+import { SIGN_KEY_TYPE } from "src/types"
 
 export function Security() {
   const { accountStorage } = useAccountContext()

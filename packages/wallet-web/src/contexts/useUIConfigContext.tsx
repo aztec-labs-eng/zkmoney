@@ -1,4 +1,5 @@
 import { createContext, useContext, ReactNode, useState, useEffect } from "react"
+import { assert } from "ts-essentials"
 
 export type Action = "send" | "receive"
 export type Theme = "light" | "dark"
@@ -120,8 +121,6 @@ export const UIConfigProvider = ({ children }: { children: ReactNode }) => {
 
 export const useUIConfigContext = () => {
   const context = useContext(UIConfigContext)
-  if (!context) {
-    throw new Error("useUIConfigContext must be used within a UIConfigProvider")
-  }
+  assert(context, "useUIConfigContext must be used within a UIConfigProvider")
   return context
 }

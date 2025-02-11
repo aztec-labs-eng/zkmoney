@@ -15,10 +15,11 @@ import {
   AccountWallet,
   createAztecNodeClient,
 } from "@aztec/aztec.js"
+import { beforeAll, it, describe, expect } from "vitest"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 import { AccountManager, AccountWalletWithSecretKey } from "@aztec/aztec.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
+import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 import {
   FeeJuicePortalTestingHarnessFactory,
   GasBridgingTestHarness,
@@ -30,11 +31,9 @@ import { getSchnorrAccount } from "@aztec/accounts/schnorr"
 import {
   type Account,
   type Chain,
-  type Hex,
   type HttpTransport,
   type PublicClient,
   type WalletClient,
-  getContract,
 } from "viem"
 
 const MNEMONIC = "test test test test test test test test test test test junk"
@@ -56,12 +55,18 @@ export const compBigIntArrayAndBuffer = (bgArray: bigint[], buffer: Buffer) => {
   return result
 }
 
-export const setupSandbox = async () => {
-  const { PXE_URL = "http://localhost:8080" } = process.env
-  const pxe = createPXEClient(PXE_URL)
-  const aztecNode = await createAztecNodeClient(PXE_URL)
+//make the PXE URL dynamic for multiple PXEs running on the same machine
+//can make the node instance later
+export const setupSandbox = async (pxeUrl: string): Promise<PXE> => {
+  const pxe = createPXEClient(pxeUrl)
+  // const aztecNode = await createAztecNodeClient(PXE_URL)
   await waitForPXE(pxe)
-  return { pxe, aztecNode }
+  return pxe
+}
+
+export const createAztecNode = async (pxeUrl: string): Promise<AztecNode> => {
+  const aztecNode = await createAztecNodeClient(pxeUrl)
+  return aztecNode
 }
 
 export const createAccount = async (pxe: PXE) => {
@@ -71,10 +76,11 @@ export const createAccount = async (pxe: PXE) => {
   const accountContract = new SingleKeyAccountContract(encryptionPrivateKey)
 
   // Create a new AccountManager instance
-  const account = new AccountManager(pxe, secretKey, accountContract)
+  const account = await AccountManager.create(pxe, secretKey, accountContract)
 
   // Register the account and get the wallet
   const wallet = await account.register() // Returns AccountWalletWithSecretKey
+
   console.log("registered account")
   return { wallet, secretKey }
 }
@@ -82,7 +88,8 @@ export const createAccount = async (pxe: PXE) => {
 export const createSchnorrAccount = async (pxe: PXE) => {
   const secretKey = Fr.random()
   const signingPrivateKey = GrumpkinScalar.random()
-  const wallet = await getSchnorrAccount(pxe, secretKey, signingPrivateKey).waitSetup()
+  const wallet = (await getSchnorrAccount(pxe, secretKey, signingPrivateKey)).waitSetup()
+
   return { wallet, secretKey }
 }
 
@@ -99,9 +106,7 @@ export async function deployToken(
 ) {
   logger.info(`Deploying Token contract...`)
   const secretKey = Fr.random()
-  console.log("secretKey", secretKey)
-  const publicKeys = deriveKeys(secretKey).publicKeys
-  console.log("publicKeys", publicKeys)
+  const publicKeys = (await deriveKeys(secretKey)).publicKeys
   const deployment = TokenContract.deployWithPublicKeys(
     publicKeys,
     adminWallet,
@@ -110,13 +115,10 @@ export async function deployToken(
     symbol,
     decimals,
   )
-  console.log("deployment", deployment)
-  const tokenInstance = deployment.getInstance()
-  console.log("tokenInstance", tokenInstance)
-  await pxe.registerAccount(secretKey, computePartialAddress(tokenInstance))
-  console.log("registered account")
+  const artifact = TokenContractArtifact
+  const tokenInstance = await deployment.getInstance()
+  await pxe.registerAccount(secretKey, await computePartialAddress(tokenInstance))
   const contract = await deployment.send().deployed()
-  console.log("contract", contract)
 
   if (initialAdminBalance > 0n) {
     // Minter is minting to herself so contract as minter is the same as contract as recipient
@@ -125,7 +127,7 @@ export async function deployToken(
 
   logger.info("L2 contract deployed")
 
-  return contract
+  return { contract, instance: tokenInstance, artifact }
 }
 
 export async function mintTokensToPrivate(
@@ -204,16 +206,6 @@ export class FeesTest {
     this.feeJuiceContract = await FeeJuiceContract.at(this.feeJuiceAddress, this.aliceWallet)
   }
 
-  public async initializeSequencer(pxe: PXE) {
-    // Use Alice's address as the sequencer (same as main repo tests)
-    this.sequencerAddress = this.aliceAddress
-
-    // Set the sequencer address in node config
-    await this.aztecNode.setConfig({
-      feeRecipient: this.sequencerAddress,
-    })
-  }
-
   async bridgeFeeJuiceOnL1(
     amount: bigint,
     recipient: AztecAddress,
@@ -277,29 +269,42 @@ export class FeesTest {
     console.log(`Message included on L2. You can now consume it on L2.`)
   }
 
-  //   async mintAndBridgeFeeJuice(address: AztecAddress, amount: bigint) {
-  //     const claim = await this.feeJuiceBridgeTestHarness.prepareTokensOnL1(amount, address)
-  //     const { claimSecret: secret, messageLeafIndex: index } = claim
-  //     await this.feeJuiceContract.methods.claim(address, amount, secret, index).send().wait()
-  //   }
+  async bridgeFeeJuiceToContract(amount: bigint, contractAddress: AztecAddress) {
+    this.logger.info(`Bridging ${amount} fee juice to contract ${contractAddress}...`)
 
-  async getGasBalance() {}
+    try {
+      const { claimAmount, claimSecret, messageLeafIndex } = await this.bridgeFeeJuiceOnL1(
+        amount,
+        contractAddress,
+        true,
+        true,
+        5000,
+      )
 
-  //   async fundL1Account() {
-  //     // Get accounts from the L1 node
-  //     const accounts = await this.publicClient.getAddresses()
-  //     const fundingAccount = accounts[0] // Usually the first account has funds in test environment
+      this.logger.info("Bridge complete, forcing block creation...")
+      await this.feeJuiceContract.methods.check_balance(0n).send().wait()
+      await this.feeJuiceContract.methods.check_balance(0n).send().wait()
 
-  //     // Get the address we need to fund
-  //     const addressToFund = await this.walletClient.getAddress()
+      this.logger.info("Claiming tokens...")
+      await this.feeJuiceContract.methods
+        .claim(contractAddress, claimAmount, claimSecret, messageLeafIndex)
+        .send()
+        .wait()
 
-  //     // Send 1 ETH to cover gas costs
-  //     await this.walletClient.sendTransaction({
-  //       account: fundingAccount,
-  //       to: addressToFund,
-  //       value: 1000000000000000000n, // 1 ETH
-  //     })
+      const balance = await this.feeJuiceContract.methods
+        .balance_of_public(contractAddress)
+        .simulate()
 
-  //     this.logger.info(`Funded L1 account ${addressToFund} with 1 ETH`)
-  //   }
+      this.logger.info(`Bridging complete. Contract balance: ${balance}`)
+      return balance
+    } catch (error) {
+      this.logger.error("Error bridging fee juice:", error)
+      throw error
+    }
+  }
+
+  async getFeeJuiceBalance(address: AztecAddress) {
+    const balance = await this.feeJuiceContract.methods.balance_of_public(address).simulate()
+    return balance
+  }
 }

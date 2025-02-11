@@ -30,8 +30,3 @@ export interface NoteStore {
   tokenPrice?: number
   tokenLogo?: string
 }
-
-export type Account = {
-  name: string
-  address: string
-}

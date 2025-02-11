@@ -35,21 +35,21 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import FPCContractArtifactJson from '../../contracts/fee_paying_contract/target/fpc_contract-FPC.json' assert { type: 'json' };
-export const FPCContractArtifact = loadContractArtifact(FPCContractArtifactJson as NoirCompiledContract);
+import FPC_Sponsor_OnceContractArtifactJson from '../../contracts/FPC_Sponsor_Once/target/fpc_contract-FPC_Sponsor_Once.json' assert { type: 'json' };
+export const FPC_Sponsor_OnceContractArtifact = loadContractArtifact(FPC_Sponsor_OnceContractArtifactJson as NoirCompiledContract);
 
 
 
 /**
- * Type-safe interface for contract FPC;
+ * Type-safe interface for contract FPC_Sponsor_Once;
  */
-export class FPCContract extends ContractBase {
+export class FPC_Sponsor_OnceContract extends ContractBase {
   
   private constructor(
     instance: ContractInstanceWithAddress,
     wallet: Wallet,
   ) {
-    super(instance, FPCContractArtifact, wallet);
+    super(instance, FPC_Sponsor_OnceContractArtifact, wallet);
   }
   
 
@@ -64,36 +64,36 @@ export class FPCContract extends ContractBase {
     address: AztecAddress,
     wallet: Wallet,
   ) {
-    return Contract.at(address, FPCContract.artifact, wallet) as Promise<FPCContract>;
+    return Contract.at(address, FPC_Sponsor_OnceContract.artifact, wallet) as Promise<FPC_Sponsor_OnceContract>;
   }
 
   
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, accepted_asset: AztecAddressLike, admin: AztecAddressLike) {
-    return new DeployMethod<FPCContract>(PublicKeys.default(), wallet, FPCContractArtifact, FPCContract.at, Array.from(arguments).slice(1));
+  public static deploy(wallet: Wallet, admin: AztecAddressLike) {
+    return new DeployMethod<FPC_Sponsor_OnceContract>(PublicKeys.default(), wallet, FPC_Sponsor_OnceContractArtifact, FPC_Sponsor_OnceContract.at, Array.from(arguments).slice(1));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, accepted_asset: AztecAddressLike, admin: AztecAddressLike) {
-    return new DeployMethod<FPCContract>(publicKeys, wallet, FPCContractArtifact, FPCContract.at, Array.from(arguments).slice(2));
+  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, admin: AztecAddressLike) {
+    return new DeployMethod<FPC_Sponsor_OnceContract>(publicKeys, wallet, FPC_Sponsor_OnceContractArtifact, FPC_Sponsor_OnceContract.at, Array.from(arguments).slice(2));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
-  public static deployWithOpts<M extends keyof FPCContract['methods']>(
+  public static deployWithOpts<M extends keyof FPC_Sponsor_OnceContract['methods']>(
     opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet },
-    ...args: Parameters<FPCContract['methods'][M]>
+    ...args: Parameters<FPC_Sponsor_OnceContract['methods'][M]>
   ) {
-    return new DeployMethod<FPCContract>(
+    return new DeployMethod<FPC_Sponsor_OnceContract>(
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
-      FPCContractArtifact,
-      FPCContract.at,
+      FPC_Sponsor_OnceContractArtifact,
+      FPC_Sponsor_OnceContract.at,
       Array.from(arguments).slice(1),
       opts.method ?? 'constructor',
     );
@@ -105,26 +105,22 @@ export class FPCContract extends ContractBase {
    * Returns this contract's artifact.
    */
   public static get artifact(): ContractArtifact {
-    return FPCContractArtifact;
+    return FPC_Sponsor_OnceContractArtifact;
   }
   
 
-  public static get storage(): ContractStorageLayout<'config'> {
+  public static get storage(): ContractStorageLayout<'admin' | 'counter'> {
       return {
-        config: {
+        admin: {
       slot: new Fr(1n),
+    },
+counter: {
+      slot: new Fr(2n),
     }
-      } as ContractStorageLayout<'config'>;
+      } as ContractStorageLayout<'admin' | 'counter'>;
     }
     
 
-  public static get notes(): ContractNotes<'UintNote'> {
-    return {
-      UintNote: {
-          id: new NoteSelector(0),
-        }
-    } as ContractNotes<'UintNote'>;
-  }
   
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
@@ -133,8 +129,8 @@ export class FPCContract extends ContractBase {
     /** compute_note_hash_and_optionally_a_nullifier(contract_address: struct, nonce: field, storage_slot: field, note_type_id: field, compute_nullifier: boolean, serialized_note: array) */
     compute_note_hash_and_optionally_a_nullifier: ((contract_address: AztecAddressLike, nonce: FieldLike, storage_slot: FieldLike, note_type_id: FieldLike, compute_nullifier: boolean, serialized_note: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** constructor(accepted_asset: struct, admin: struct) */
-    constructor: ((accepted_asset: AztecAddressLike, admin: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** constructor(admin: struct) */
+    constructor: ((admin: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** fee_entrypoint_private(max_fee: struct, nonce: field) */
     fee_entrypoint_private: ((max_fee: U128Like, nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
@@ -145,14 +141,14 @@ export class FPCContract extends ContractBase {
     /** get_accepted_asset() */
     get_accepted_asset: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
+    /** get_counter(payer: struct) */
+    get_counter: ((payer: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** process_log(log_plaintext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
     process_log: ((log_plaintext: { storage: FieldLike[], len: (bigint | number) }, tx_hash: FieldLike, unique_note_hashes_in_tx: { storage: FieldLike[], len: (bigint | number) }, first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
-
-    /** pull_funds(to: struct) */
-    pull_funds: ((to: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** sync_notes() */
     sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
