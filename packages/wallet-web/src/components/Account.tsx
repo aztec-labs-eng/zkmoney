@@ -10,6 +10,8 @@ import {
   Pencil,
   WalletCards,
   Loader2,
+  ArrowDownLeft,
+  ArrowUpRight,
 } from "lucide-react"
 import { AccountsManager, AccountCreate, AccountRename } from "./modals"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
@@ -19,7 +21,8 @@ import { TotalBalanceValues, Account } from "src/types"
 export function Account() {
   const { showWebAuthnModal, kernelAccount, accountExists, accountStorage, recoverSecretKey } =
     useAccountContext()
-  const { assets, loadAssets, accountTokenService, assetsLoading } = useAssetContext()
+  const { assets, loadAssets, accountTokenService, assetsLoading, saveSelectedAsset } =
+    useAssetContext()
 
   const [totalBalanceValue, setTotalBalanceValue] = useState<TotalBalanceValues | null>(null)
 
@@ -171,21 +174,44 @@ export function Account() {
                     <p className="text-[3rem] leading-[3rem] sm:text-[4rem] sm:leading-[4rem] font-light text-white">
                       {numeral(totalBalanceValue?.totalCryptoUSD).format("$0,0.00")}
                     </p>
-                    <div className="flex gap-2">
-                      <div className="group relative">
-                        <button
-                          className="py-2 px-2 text-primary/80 dark:text-blue-900 flex items-center gap-2 rounded-lg bg-gray-100 hover:bg-gray-300 transition-colors duration-200"
-                          aria-label="Add Account"
-                          onClick={() => {
-                            updateSelectedAction("receive")
-                          }}
-                        >
-                          <ArrowDown className="w-6 h-6 sm:w-8 sm:h-8" />
-                        </button>
-                        <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                          Receive funds
-                        </span>
+                    <div className="flex gap-2 sm:gap-4">
+                      <div className="flex gap-2">
+                        <div className="group relative">
+                          <button
+                            className="py-2 px-2 text-primary/80 dark:text-blue-900 flex items-center gap-2 rounded-lg bg-gray-100 hover:bg-gray-300 transition-colors duration-200"
+                            aria-label="Receive funds"
+                            onClick={() => {
+                              updateSelectedAction("receive")
+                            }}
+                          >
+                            <ArrowDownLeft className="w-6 h-6 sm:w-8 sm:h-8" />
+                          </button>
+                          <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                            Receive funds
+                          </span>
+                        </div>
                       </div>
+                      {assets && assets.length > 0 && (
+                        <div className="flex gap-2">
+                          <div className="group relative">
+                            <button
+                              className="py-2 px-2 text-primary/80 dark:text-blue-900 flex items-center gap-2 rounded-lg bg-gray-100 hover:bg-gray-300 transition-colors duration-200"
+                              aria-label="Send funds"
+                              onClick={() => {
+                                updateSelectedAction("send")
+                                if (assets) {
+                                  saveSelectedAsset(assets[0])
+                                }
+                              }}
+                            >
+                              <ArrowUpRight className="w-6 h-6 sm:w-8 sm:h-8" />
+                            </button>
+                            <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                              Send funds
+                            </span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

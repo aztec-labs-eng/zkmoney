@@ -48,34 +48,25 @@ export function Main() {
           <div className="flex flex-col h-full">
             {/* Content */}
 
-          {!selectedPage && <Home />}
-          {selectedPage === "transactions" && <Transactions />}
-          {selectedPage === "apps" && <DappExplorer />}
-          {selectedPage === "addressbook" && <AddressBook />}
-          {selectedPage === "settings" && <Settings />}
-          {selectedPage === "getinfo" && <GetInfo />} 
-        </div>
-        <Footer isDarkMode={isDarkMode} />
+            {!selectedPage && <Home />}
+            {selectedPage === "transactions" && <Transactions />}
+            {selectedPage === "apps" && <DappExplorer />}
+            {selectedPage === "addressbook" && <AddressBook />}
+            {selectedPage === "settings" && <Settings />}
+            {selectedPage === "getinfo" && <GetInfo />}
+          </div>
+          <Footer isDarkMode={isDarkMode} />
 
           {(selectedAsset || selectedAction === "receive") && (
-            <>
-              <div
-                className="fixed inset-0 bg-black bg-opacity-25 transition-opacity"
-                onClick={() => {
-                  saveSelectedAsset(undefined)
-                  updateSelectedAction(undefined)
-                }}
-              />
-              <AssetDetails
-                onClose={() => {
-                  saveSelectedAsset(undefined)
-                  updateSelectedAction(undefined)
-                }}
-              />
-            </>
+            <AssetDetails
+              onClose={() => {
+                saveSelectedAsset(undefined)
+                updateSelectedAction(undefined)
+              }}
+            />
           )}
         </div>
       </div>
-     </InitializeApp>
+    </InitializeApp>
   )
 }

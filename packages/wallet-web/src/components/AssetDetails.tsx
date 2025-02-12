@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { ArrowDownIcon, ArrowUpIcon, Loader2, XIcon } from "lucide-react"
+import { ArrowDownIcon, ArrowUpIcon, Loader2, XIcon, ChevronDown } from "lucide-react"
 import { AztecAddress, CompleteAddress, FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
 import { shortenAddress } from "src/utils"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
@@ -10,6 +10,8 @@ import { KernelAccountWalletWithKey } from "@obsidion/kernel"
 import Loader from "./animated/Loader"
 import Error from "./animated/Error"
 import Valid from "./animated/Valid"
+import { AssetDropdown } from "./AssetDropdown"
+import { Shield, GlobeIcon } from "lucide-react"
 
 function ReceiveComponent({
   kernelAccount,
@@ -19,32 +21,43 @@ function ReceiveComponent({
   onClose: () => void
 }) {
   return (
-    <div className="fixed inset-y-0 right-0 w-full sm:w-[400px] bg-white dark:bg-gray-900 shadow-xl transform transition-transform duration-300 ease-in-out overflow-y-auto">
-      <div className="h-full flex flex-col p-6">
-        <div className="flex justify-between items-center mb-6">
-          <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">Receive Asset</h2>
+    <>
+      <div
+        className="fixed inset-0 bg-black bg-opacity-25 transition-opacity"
+        onClick={() => {
+          onClose()
+        }}
+      />
+      <div className="fixed inset-y-0 right-0 w-full sm:w-[400px] bg-white dark:bg-gray-900 shadow-xl transform transition-transform duration-300 ease-in-out overflow-y-auto">
+        <div className="h-full flex flex-col p-6">
+          <div className="flex justify-between items-center mb-6">
+            <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
+              Receive Asset
+            </h2>
 
-          <button
-            onClick={onClose}
-            className="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
-            aria-label="Close"
-          >
-            <XIcon className="w-6 h-6" />
-          </button>
-        </div>
-        <p className="mt-2 mb-4 text-gray-500 dark:text-gray-400">
-          This is the address of your Obsidion Account. Deposit funds by copying the address below.
-        </p>
-        <div className="space-y-6">
-          <div className="flex items-center justify-between p-3 bg-gray-100 dark:bg-gray-700 rounded-md">
-            <p className="text-sm text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-all">
-              {kernelAccount && kernelAccount.getAddress().toString()}
-            </p>
-            <CopyIconButton text={kernelAccount?.getAddress().toString() ?? ""} size={5} />
+            <button
+              onClick={onClose}
+              className="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+              aria-label="Close"
+            >
+              <XIcon className="w-6 h-6" />
+            </button>
+          </div>
+          <p className="mt-2 mb-4 text-gray-500 dark:text-gray-400">
+            This is the address of your Obsidion Account. Deposit funds by copying the address
+            below.
+          </p>
+          <div className="space-y-6">
+            <div className="flex items-center justify-between p-3 bg-gray-100 dark:bg-gray-700 rounded-md">
+              <p className="text-sm text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-all">
+                {kernelAccount && kernelAccount.getAddress().toString()}
+              </p>
+              <CopyIconButton text={kernelAccount?.getAddress().toString() ?? ""} size={5} />
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    </>
   )
 }
 
@@ -69,14 +82,21 @@ function SendComponent({
   isShieldOrUnshield: boolean
   selectedAsset: Asset
 }) {
+  const amountValue = parseFloat(amount) || 0
+  const dollarValue = (amountValue * selectedAsset.price).toFixed(2)
+
   return (
     <div className="space-y-4">
-      <div className="w-full max-w-md mx-auto">
-        <div className="flex p-1 space-x-1 bg-gray-100 dark:bg-gray-700 rounded-lg">
-          <button
-            onClick={() => setSendType("private")}
-            disabled={isLoading}
-            className={`
+      <div className="flex flex-col gap-2">
+        <p className="text-sm font-bold text-gray-500 dark:text-gray-400">
+          What type of transaction?
+        </p>
+        <div className="w-full max-w-md mx-auto">
+          <div className="flex p-1 space-x-1 bg-gray-100 dark:bg-gray-700 rounded-lg">
+            <button
+              onClick={() => setSendType("private")}
+              disabled={isLoading}
+              className={`
         flex-1 px-3 py-1 text-sm font-medium rounded-md transition-colors
         ${
           sendType === "private"
@@ -84,37 +104,49 @@ function SendComponent({
             : "text-gray-500 dark:text-gray-300 hover:text-gray-700 dark:hover:text-gray-100"
         }
       `}
-          >
-            Private
-          </button>
-          <button
-            onClick={() => setSendType("public")}
-            disabled={isLoading}
-            className={cn(
-              "flex-1 px-3 py-1 text-sm font-medium rounded-md transition-colors",
-              sendType === "public"
-                ? "bg-white dark:bg-gray-600 text-gray-900 dark:text-white shadow-sm"
-                : "text-gray-500 dark:text-gray-300 hover:text-gray-700 dark:hover:text-gray-100",
-            )}
-          >
-            Public
-          </button>
+            >
+              Private
+            </button>
+            <button
+              onClick={() => setSendType("public")}
+              disabled={isLoading}
+              className={cn(
+                "flex-1 px-3 py-1 text-sm font-medium rounded-md transition-colors",
+                sendType === "public"
+                  ? "bg-white dark:bg-gray-600 text-gray-900 dark:text-white shadow-sm"
+                  : "text-gray-500 dark:text-gray-300 hover:text-gray-700 dark:hover:text-gray-100",
+              )}
+            >
+              Public
+            </button>
+          </div>
         </div>
       </div>
-      <AddressInput
-        value={recipient}
-        onChange={setRecipient}
-        disabled={isLoading}
-        placeholder="Recipient"
-      />
-      <input
-        type="text"
-        placeholder="Amount"
-        value={amount}
-        onChange={handleAmountChange}
-        disabled={isLoading}
-        className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500"
-      />
+      <div className="flex flex-col gap-2">
+        <p className="text-sm font-bold text-gray-500 dark:text-gray-400">Recipient</p>
+        <AddressInput
+          value={recipient}
+          onChange={setRecipient}
+          disabled={isLoading}
+          placeholder="e.g. Account 1"
+        />
+      </div>
+      <div className="flex flex-col gap-2">
+        <p className="text-sm font-bold text-gray-500 dark:text-gray-400">Amount</p>
+        <div className="space-y-1">
+          <input
+            type="text"
+            placeholder="e.g. 10"
+            value={amount}
+            onChange={handleAmountChange}
+            disabled={isLoading}
+            className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500"
+          />
+          {amount && (
+            <p className="text-xs text-gray-500 dark:text-gray-400 pl-1">≈ ${dollarValue}</p>
+          )}
+        </div>
+      </div>
       {isShieldOrUnshield && selectedAsset && (
         <div className="text-sm text-center text-green-500 dark:text-green-400">
           By specifying the current account as the recipient <br />
@@ -136,7 +168,8 @@ type SendTokenInput = {
 export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { selectedAction, updateSelectedAction } = useUIConfigContext()
   const { kernelAccount, transactionService } = useAccountContext()
-  const { loadAssets, selectedAsset, useTokenActionHook } = useAssetContext()
+  const { loadAssets, selectedAsset, useTokenActionHook, saveSelectedAsset, assets } =
+    useAssetContext()
 
   const {
     sendTxHash,
@@ -309,6 +342,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
   const handleCloseAndReset = () => {
     updateSelectedAction(undefined)
+    saveSelectedAsset(undefined)
     handleReset()
     onClose()
   }
@@ -321,210 +355,258 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="fixed inset-y-0 right-0 w-full sm:w-[400px] bg-white dark:bg-gray-900 shadow-xl transform transition-transform duration-300 ease-in-out overflow-y-auto">
-      <div className="h-full flex flex-col p-6">
-        <div className="flex justify-between items-center mb-6">
-          <div className="flex items-center gap-2">
-            <span className="text-xl">
-              <img src={selectedAsset.logo} alt="logo" className="w-6 h-6" />
-            </span>
-            <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
-              {selectedAsset.name}
-            </h2>
+    <>
+      <div
+        className="fixed inset-0 bg-black bg-opacity-25 transition-opacity"
+        onClick={() => {
+          handleCloseAndReset()
+        }}
+      />
+      <div className="fixed inset-y-0 right-0 w-full sm:w-[400px] bg-white dark:bg-gray-900 shadow-xl transform transition-transform duration-300 ease-in-out overflow-y-auto">
+        <div className="h-full flex flex-col p-6">
+          <div className="flex justify-between items-center mb-6">
+            <p className="text-xl font-semibold text-gray-900 dark:text-gray-100">Send Asset</p>
+            <button
+              onClick={handleCloseAndReset}
+              className="ml-4 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
+              aria-label="Close"
+            >
+              <XIcon className="w-6 h-6" />
+            </button>
           </div>
-          <button
-            onClick={handleCloseAndReset}
-            className="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
-            aria-label="Close"
-          >
-            <XIcon className="w-6 h-6" />
-          </button>
-        </div>
 
-        <div className="space-y-1 mb-6">
-          <div className="text-3xl font-bold text-gray-900 dark:text-gray-100">
-            ${selectedAsset.price.toFixed(2)}
-          </div>
-          <div
-            className={cn(
-              "text-md flex items-center",
-              selectedAsset.change >= 0
-                ? "text-green-500 dark:text-green-400"
-                : "text-red-500 dark:text-red-400",
-            )}
-          >
-            {selectedAsset.change >= 0 ? (
-              <ArrowUpIcon className="w-4 h-4 mr-1" />
-            ) : (
-              <ArrowDownIcon className="w-4 h-4 mr-1" />
-            )}
-            ${selectedAsset.changeAmount.toFixed(2)} ({selectedAsset.change.toFixed(2)}%)
-          </div>
-        </div>
-
-        {!isLoading && !sendTxHash && !error && (
-          <div className="border-t border-gray-200 dark:border-gray-700 pt-4">
-            <SendComponent
-              sendType={sendType}
-              setSendType={setSendType}
-              isLoading={isLoading}
-              recipient={recipient}
-              setRecipient={setRecipient}
-              amount={amount}
-              handleAmountChange={handleAmountChange}
-              isShieldOrUnshield={isShieldOrUnshield}
+          <div className="flex flex-col gap-2 mb-1">
+            <p className="text-sm font-bold text-gray-500 dark:text-gray-400">Pick an asset</p>
+            <AssetDropdown
               selectedAsset={selectedAsset}
+              assets={assets}
+              onAssetSelect={saveSelectedAsset}
             />
           </div>
-        )}
 
-        {isLoading && (
-          <div className="flex-col items-center justify-center gap-10 my-auto w-full">
-            <Loader className="w-[150px] h-[150px] mx-auto" />
-            <p className="text-md text-gray-500 dark:text-gray-400 text-center">
-              Sending Transaction...
-            </p>
-          </div>
-        )}
-
-        {!isLoading && error && (
-          <div className="flex-col items-center justify-center gap-10 my-auto w-full">
-            <Error className="w-[150px] h-[150px] mx-auto" />
-            <p className="text-md text-gray-500 dark:text-gray-400 text-center">{error}</p>
-          </div>
-        )}
-
-        {!isLoading && !error && sendTxHash && (
-          <div className="flex-col items-center justify-center gap-4 my-auto w-full">
-            <Valid className="w-[150px] h-[150px] mx-auto" />
-            <p className="text-md text-gray-500 dark:text-gray-400 mt-10 text-center">
-              Transaction Sent!
-            </p>
-            <div className="my-2 text-sm text-center text-gray-500 dark:text-gray-400 underline">
-              {shortenAddress("0x" + sendTxHash)}
+          <div className="space-y-1 mb-4 flex items-center justify-between">
+            <div className="text-xs font-light text-gray-500 dark:text-gray-400">
+              ${selectedAsset.price.toFixed(2)}
+            </div>
+            <div
+              className={cn(
+                "text-xs flex items-center",
+                selectedAsset.change >= 0
+                  ? "text-green-500 dark:text-green-400"
+                  : "text-red-500 dark:text-red-400",
+              )}
+            >
+              {selectedAsset.change >= 0 ? (
+                <ArrowUpIcon className="w-3 h-3 mr-[2px]" />
+              ) : (
+                <ArrowDownIcon className="w-3 h-3 mr-[2px]" />
+              )}
+              ${selectedAsset.changeAmount.toFixed(2)} ({selectedAsset.change.toFixed(2)}%)
             </div>
           </div>
-        )}
 
-        <div className="mt-auto">
-          {selectedAction && selectedAction !== "receive" && (
-            <>
-              {!isLoading && !sendTxHash && !error && (
-                <div className="flex justify-end gap-2 mb-4">
-                  <button
-                    onClick={handleCloseAndReset}
-                    className={`
-                    flex-1 py-2 px-4 rounded-xl font-medium transition-colors
-                    ${
-                      isLoading
-                        ? "bg-gray-300 dark:bg-gray-600 text-gray-500 dark:text-gray-400 cursor-not-allowed"
-                        : "bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600"
-                    }
-                  `}
-                  >
-                    Back
-                  </button>
-                  <button
-                    onClick={handleConfirm}
-                    className={`
-                    flex-1 py-2 px-4 rounded-xl font-medium text-white transition-colors
-                    ${
-                      isLoading
-                        ? "bg-purple-300 dark:bg-blue-300 cursor-not-allowed"
-                        : "bg-purple-500 hover:bg-purple-600 dark:bg-blue-500 dark:hover:bg-blue-600"
-                    }
-                  `}
-                  >
-                    Confirm
-                  </button>
-                </div>
-              )}
-              {!isLoading && !!sendTxHash && !error && (
-                <div className="flex justify-end gap-2 mb-4">
-                  <button
-                    onClick={handleReset}
-                    className={`
-                    flex-1 py-2 px-4 rounded-xl font-medium transition-colors
-                    ${
-                      isLoading
-                        ? "bg-gray-300 dark:bg-gray-600 text-gray-500 dark:text-gray-400 cursor-not-allowed"
-                        : "bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600"
-                    }
-                  `}
-                  >
-                    New Transaction
-                  </button>
-                  <button
-                    onClick={handleCloseAndReset}
-                    className={`
-                    flex-1 py-2 px-4 rounded-xl font-medium text-white transition-colors
-                    ${
-                      isLoading
-                        ? "bg-purple-300 dark:bg-blue-300 cursor-not-allowed"
-                        : "bg-purple-500 hover:bg-purple-600 dark:bg-blue-500 dark:hover:bg-blue-600"
-                    }
-                  `}
-                  >
-                    Close
-                  </button>
-                </div>
-              )}
-              {!isLoading && !sendTxHash && !!error && (
-                <div className="flex justify-end gap-2 mb-4">
-                  <button
-                    onClick={handleReset}
-                    className={`
-                    flex-1 py-2 px-4 rounded-xl font-medium transition-colors
-                    ${
-                      isLoading
-                        ? "bg-gray-300 dark:bg-gray-600 text-gray-500 dark:text-gray-400 cursor-not-allowed"
-                        : "bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600"
-                    }
-                  `}
-                  >
-                    Try again
-                  </button>
-                  <button
-                    onClick={handleCloseAndReset}
-                    className={`
-                    flex-1 py-2 px-4 rounded-xl font-medium text-white transition-colors
-                    ${
-                      isLoading
-                        ? "bg-purple-300 dark:bg-blue-300 cursor-not-allowed"
-                        : "bg-purple-500 hover:bg-purple-600 dark:bg-blue-500 dark:hover:bg-blue-600"
-                    }
-                  `}
-                  >
-                    Close
-                  </button>
-                </div>
-              )}
-            </>
-          )}
           {!isLoading && !sendTxHash && !error && (
-            <div className="border-t border-gray-200 dark:border-gray-700 pt-4">
-              <div className="flex justify-between items-center">
-                <div className="text-sm text-gray-600 dark:text-gray-400">Balance</div>
-                <div className="text-sm text-gray-900 dark:text-gray-100">
-                  ${(selectedAsset.balance * selectedAsset.price).toFixed(2)}
+            <div className="mb-8">
+              <p className="text-sm font-bold text-gray-500 dark:text-gray-400 mb-1">Balances</p>
+              <div className="flex flex-col gap-3">
+                <div className="flex gap-2 justify-between">
+                  <div className="flex gap-2 items-center justify-between w-full">
+                    <p className="text-sm text-primary/80 font-semibold dark:text-white">
+                      ${(selectedAsset.balance * selectedAsset.price).toFixed(2)}
+                    </p>
+                    <p className="text-[10px] text-gray-400">
+                      {selectedAsset.balance.toFixed(2)} {selectedAsset.symbol}
+                    </p>
+                  </div>
                 </div>
-              </div>
-              <div className="flex justify-between items-center mt-1">
-                <div className="text-xs text-gray-500 dark:text-gray-400">Private</div>
-                <div className="text-xs text-gray-500 dark:text-gray-400">
-                  ${(selectedAsset.privateBalance * selectedAsset.price).toFixed(2)}
-                </div>
-              </div>
-              <div className="flex justify-between items-center">
-                <div className="text-xs text-gray-500 dark:text-gray-400">Public</div>
-                <div className="text-xs text-gray-500 dark:text-gray-400">
-                  ${(selectedAsset.publicBalance * selectedAsset.price).toFixed(2)}
+
+                <div className="w-full rounded-lg gap-2 flex">
+                  {selectedAsset.privateBalance > 0 && (
+                    <div
+                      style={{
+                        width: `${(
+                          ((selectedAsset.privateBalance * selectedAsset.price) /
+                            (selectedAsset.balance * selectedAsset.price || 1)) *
+                          100
+                        ).toFixed(2)}%`,
+                        minWidth: "fit-content",
+                      }}
+                      className="bg-primary/80 dark:bg-blue-900 h-full rounded-lg flex items-center justify-between px-3 py-2 gap-2 font-semibold shadow-md"
+                    >
+                      <div className="flex flex-col">
+                        <p className="text-white text-sm">
+                          ${(selectedAsset.privateBalance * selectedAsset.price).toFixed(2)}
+                        </p>
+                        <p className="text-[10px] text-white/50">
+                          {selectedAsset.privateBalance.toFixed(2)} {selectedAsset.symbol}
+                        </p>
+                      </div>
+                      <Shield className="w-3 h-3 text-white flex-shrink-0" />
+                    </div>
+                  )}
+                  {selectedAsset.publicBalance > 0 && (
+                    <div
+                      className="h-full flex-1 rounded-lg bg-[#F9F5FD] dark:bg-gray-700 flex items-center justify-between px-3 py-2 gap-2 font-semibold"
+                      style={{ minWidth: "fit-content" }}
+                    >
+                      <GlobeIcon className="w-3 h-3 text-primary/80 dark:text-white flex-shrink-0" />
+                      <div className="flex flex-col">
+                        <p className="text-primary/80 dark:text-white text-sm">
+                          ${(selectedAsset.publicBalance * selectedAsset.price).toFixed(2)}
+                        </p>
+                        <p className="text-[10px] text-primary/50 dark:text-white/50">
+                          {selectedAsset.publicBalance.toFixed(2)} {selectedAsset.symbol}
+                        </p>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
           )}
+
+          {!isLoading && !sendTxHash && !error && (
+            <div className="">
+              <SendComponent
+                sendType={sendType}
+                setSendType={setSendType}
+                isLoading={isLoading}
+                recipient={recipient}
+                setRecipient={setRecipient}
+                amount={amount}
+                handleAmountChange={handleAmountChange}
+                isShieldOrUnshield={isShieldOrUnshield}
+                selectedAsset={selectedAsset}
+              />
+            </div>
+          )}
+
+          {isLoading && (
+            <div className="flex-col items-center justify-center gap-10 my-auto w-full">
+              <Loader className="w-[150px] h-[150px] mx-auto" />
+              <p className="text-md text-gray-500 dark:text-gray-400 text-center">
+                Sending Transaction...
+              </p>
+            </div>
+          )}
+
+          {!isLoading && error && (
+            <div className="flex-col items-center justify-center gap-10 my-auto w-full">
+              <Error className="w-[150px] h-[150px] mx-auto" />
+              <p className="text-md text-gray-500 dark:text-gray-400 text-center">{error}</p>
+            </div>
+          )}
+
+          {!isLoading && !error && sendTxHash && (
+            <div className="flex-col items-center justify-center gap-4 my-auto w-full">
+              <Valid className="w-[150px] h-[150px] mx-auto" />
+              <p className="text-md text-gray-500 dark:text-gray-400 mt-10 text-center">
+                Transaction Sent!
+              </p>
+              <div className="my-2 text-sm text-center text-gray-500 dark:text-gray-400 underline">
+                {shortenAddress("0x" + sendTxHash)}
+              </div>
+            </div>
+          )}
+
+          <div className="mt-auto">
+            {selectedAction && selectedAction !== "receive" && (
+              <>
+                {!isLoading && !sendTxHash && !error && (
+                  <div className="flex justify-end gap-2">
+                    <button
+                      onClick={handleCloseAndReset}
+                      className={`
+                    flex-1 py-2 px-4 rounded-xl font-medium transition-colors
+                    ${
+                      isLoading
+                        ? "bg-gray-300 dark:bg-gray-600 text-gray-500 dark:text-gray-400 cursor-not-allowed"
+                        : "bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600"
+                    }
+                  `}
+                    >
+                      Close
+                    </button>
+                    <button
+                      onClick={handleConfirm}
+                      className={`
+                    flex-1 py-2 px-4 rounded-xl font-medium text-white transition-colors
+                    ${
+                      isLoading
+                        ? "bg-purple-300 dark:bg-blue-300 cursor-not-allowed"
+                        : "bg-purple-500 hover:bg-purple-600 dark:bg-blue-500 dark:hover:bg-blue-600"
+                    }
+                  `}
+                    >
+                      Confirm
+                    </button>
+                  </div>
+                )}
+                {!isLoading && !!sendTxHash && !error && (
+                  <div className="flex justify-end gap-2">
+                    <button
+                      onClick={handleReset}
+                      className={`
+                    flex-1 py-2 px-4 rounded-xl font-medium transition-colors
+                    ${
+                      isLoading
+                        ? "bg-gray-300 dark:bg-gray-600 text-gray-500 dark:text-gray-400 cursor-not-allowed"
+                        : "bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600"
+                    }
+                  `}
+                    >
+                      New Transaction
+                    </button>
+                    <button
+                      onClick={handleCloseAndReset}
+                      className={`
+                    flex-1 py-2 px-4 rounded-xl font-medium text-white transition-colors
+                    ${
+                      isLoading
+                        ? "bg-purple-300 dark:bg-blue-300 cursor-not-allowed"
+                        : "bg-purple-500 hover:bg-purple-600 dark:bg-blue-500 dark:hover:bg-blue-600"
+                    }
+                  `}
+                    >
+                      Close
+                    </button>
+                  </div>
+                )}
+                {!isLoading && !sendTxHash && !!error && (
+                  <div className="flex justify-end gap-2">
+                    <button
+                      onClick={handleReset}
+                      className={`
+                    flex-1 py-2 px-4 rounded-xl font-medium transition-colors
+                    ${
+                      isLoading
+                        ? "bg-gray-300 dark:bg-gray-600 text-gray-500 dark:text-gray-400 cursor-not-allowed"
+                        : "bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600"
+                    }
+                  `}
+                    >
+                      Try again
+                    </button>
+                    <button
+                      onClick={handleCloseAndReset}
+                      className={`
+                    flex-1 py-2 px-4 rounded-xl font-medium text-white transition-colors
+                    ${
+                      isLoading
+                        ? "bg-purple-300 dark:bg-blue-300 cursor-not-allowed"
+                        : "bg-purple-500 hover:bg-purple-600 dark:bg-blue-500 dark:hover:bg-blue-600"
+                    }
+                  `}
+                    >
+                      Close
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </div>
       </div>
-    </div>
+    </>
   )
 }
