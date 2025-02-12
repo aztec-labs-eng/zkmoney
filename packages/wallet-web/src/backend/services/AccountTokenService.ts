@@ -1,4 +1,4 @@
-import { PXE } from "@aztec/aztec.js"
+import { AccountWallet, PXE } from "@aztec/aztec.js"
 import { AztecAddress, CompleteAddress } from "@aztec/circuits.js"
 import { daiLogo, ethLogo, usdcLogo } from "src/assets"
 import { getTestAccounts } from "src/utils"
@@ -13,19 +13,13 @@ const BALANCE_STORAGE_KEY = "obsidion_balances_"
 type SerializedBalance = { privateBalance: string; publicBalance: string }
 
 export class BalanceStorage {
-  private balances: Map<string, Balance> = new Map()
-
-  constructor(private accountAddress: string) {
-    this.loadBalances()
-  }
-
-  private loadBalances() {
-    const balances = localStorage.getItem(BALANCE_STORAGE_KEY + this.accountAddress)
+  private static loadBalances(accountCompleteAddress: string) {
+    const balances = localStorage.getItem(BALANCE_STORAGE_KEY + accountCompleteAddress)
 
     if (balances) {
       const parsedBalances: { [key: string]: SerializedBalance } = JSON.parse(balances)
       // Convert serialized balances back to BigInt
-      this.balances = new Map<string, Balance>(
+      return new Map<string, Balance>(
         Object.entries(parsedBalances).map(([token, serializedBalance]) => [
           token,
           {
@@ -37,10 +31,10 @@ export class BalanceStorage {
     }
   }
 
-  private saveBalances() {
+  private static saveBalances(accountCompleteAddress: string, balances: Map<string, Balance>) {
     // Convert BigInt balances to strings for serialization
     const serializedBalances: { [key: string]: SerializedBalance } = Object.fromEntries(
-      Array.from(this.balances.entries()).map(([token, balance]) => [
+      Array.from(balances.entries()).map(([token, balance]) => [
         token,
         {
           privateBalance: balance.privateBalance.toString(),
@@ -49,46 +43,52 @@ export class BalanceStorage {
       ]),
     )
     localStorage.setItem(
-      BALANCE_STORAGE_KEY + this.accountAddress,
+      BALANCE_STORAGE_KEY + accountCompleteAddress,
       JSON.stringify(serializedBalances),
     )
   }
 
-  updateBalance(token: string, balance: Balance) {
-    this.balances.set(token, balance)
-    this.saveBalances()
+  public static updateBalance(accountCompleteAddress: string, token: string, balance: Balance) {
+    const balances = this.loadBalances(accountCompleteAddress)
+    if (!balances) {
+      throw new Error("No balances found")
+    }
+    balances.set(token, balance)
+    this.saveBalances(accountCompleteAddress, balances)
   }
 
-  removeBalance(token: string) {
-    this.balances.delete(token)
-    this.saveBalances()
+  public static removeBalance(accountCompleteAddress: string, token: string) {
+    const balances = this.loadBalances(accountCompleteAddress)
+    if (!balances) {
+      throw new Error("No balances found")
+    }
+    balances.delete(token)
+    this.saveBalances(accountCompleteAddress, balances)
   }
 
-  getBalance(token: string): Balance | undefined {
-    return this.balances.get(token)
+  public static getBalance(accountCompleteAddress: string, token: string): Balance | undefined {
+    const balances = this.loadBalances(accountCompleteAddress)
+    if (!balances) {
+      throw new Error("No balances found")
+    }
+    return balances.get(token)
   }
 }
 
 export class AccountTokenService {
-  public balanceStorage: BalanceStorage
-  constructor(
-    public accountStorage: AccountStorage,
-    public tokenService: TokenService,
-    private pxe: PXE,
-  ) {
-    this.accountStorage = accountStorage
-    this.tokenService = tokenService
+  private tokenService: TokenService
 
-    this.balanceStorage = new BalanceStorage(
-      this.accountStorage.getCurrentAccount()?.completeAddress.toString() || "",
-    )
+  constructor(private pxe: PXE, private wallet: AccountWallet) {
+    this.pxe = pxe
+    this.wallet = wallet
+    this.tokenService = new TokenService(pxe, wallet)
   }
 
-  async addToken(address: string, name: string, symbol: string, decimals: number) {
+  public async addToken(address: string, name: string, symbol: string, decimals: number) {
     const isValid = await this.isValidTokenContract(address)
     assert(isValid, "Invalid token contract")
 
-    const currentAccount = this.accountStorage.getCurrentAccount()
+    const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
 
     currentAccount.tokens.push(address)
@@ -98,20 +98,20 @@ export class AccountTokenService {
       symbol,
       decimals,
     })
-    this.accountStorage.saveAccounts()
+    AccountStorage.refreshAccounts()
   }
 
-  removeToken(tokenAddress: string) {
-    const currentAccount = this.accountStorage.getCurrentAccount()
+  public removeToken(tokenAddress: string) {
+    const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
     currentAccount.tokens = currentAccount.tokens.filter((token) => token !== tokenAddress)
 
-    this.accountStorage.saveAccounts()
+    AccountStorage.refreshAccounts()
   }
 
   public getCurrentAccountTokens(): Token[] {
     console.log("getCurrentAccountTokens...")
-    const currentAccount = this.accountStorage.getCurrentAccount()
+    const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
 
     const tokens = this.tokenService.getTokens()
@@ -124,9 +124,9 @@ export class AccountTokenService {
     return currentAccoountTokens
   }
 
-  async getAccountBalances() {
+  public async getAccountBalances() {
     console.log("[accountTokenService.getBalances]...")
-    const currentAccount = this.accountStorage.getCurrentAccount()
+    const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
 
     console.log(
@@ -139,15 +139,15 @@ export class AccountTokenService {
 
     const balances = await this.tokenService.getBalances(compAddress.address, currentAccount.tokens)
     for (const [token, balance] of Object.entries(balances)) {
-      this.balanceStorage.updateBalance(token, balance)
+      BalanceStorage.updateBalance(currentAccount.completeAddress, token, balance)
     }
 
     return balances
   }
 
-  async getAccountBalancesFromLocalStorage() {
+  public async getAccountBalancesFromLocalStorage() {
     console.log("[accountTokenService.getBalancesFromLocalStorage]...")
-    const currentAccount = this.accountStorage.getCurrentAccount()
+    const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
 
     // const balances: {
@@ -159,7 +159,7 @@ export class AccountTokenService {
     const balances: Balances = {}
 
     currentAccount.tokens.forEach((token) => {
-      const balance = this.balanceStorage.getBalance(token)
+      const balance = BalanceStorage.getBalance(currentAccount.completeAddress, token)
       if (balance) {
         balances[token] = balance
       }
@@ -170,9 +170,9 @@ export class AccountTokenService {
     return balances
   }
 
-  async deployAndFaucet() {
+  public async deployAndFaucet() {
     console.log("deployAndFaucet...")
-    const currentAccount = this.accountStorage.getCurrentAccount()
+    const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
 
     const id = currentAccount.tokens.length
@@ -232,7 +232,12 @@ export class AccountTokenService {
     }
   }
 
-  async getFaucet(account: AccountState, address: string, amount: string, skipMint: boolean) {
+  public async getFaucet(
+    account: AccountState,
+    address: string,
+    amount: string,
+    skipMint: boolean,
+  ) {
     const testAcc = (await getTestAccounts(this.pxe))[0]
     const currentAcc = (await CompleteAddress.fromString(account.completeAddress)).address
 
@@ -257,7 +262,7 @@ export class AccountTokenService {
     )
   }
 
-  async isValidTokenContract(address: string) {
+  public async isValidTokenContract(address: string) {
     const testAcc = (await getTestAccounts(this.pxe))[0]
 
     try {

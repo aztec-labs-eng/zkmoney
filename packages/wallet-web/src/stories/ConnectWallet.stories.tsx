@@ -27,12 +27,10 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-const mockAccountStorage = new AccountStorage()
-
 // Delete all accounts
-mockAccountStorage.getAccounts().forEach(() => {
-  const total = mockAccountStorage.getTotalAccountLen()
-  mockAccountStorage.removeAccount(total - 1)
+AccountStorage.getAccounts().forEach(() => {
+  const total = AccountStorage.getTotalAccountLen()
+  AccountStorage.removeAccount(total - 1)
 })
 
 async function generateRandomAccount(): Promise<AccountState> {
@@ -53,13 +51,12 @@ async function generateRandomAccount(): Promise<AccountState> {
   }
 }
 
-mockAccountStorage.addAccount(await generateRandomAccount())
-mockAccountStorage.addAccount(await generateRandomAccount())
-mockAccountStorage.addAccount(await generateRandomAccount())
+AccountStorage.addAccount(await generateRandomAccount())
+AccountStorage.addAccount(await generateRandomAccount())
+AccountStorage.addAccount(await generateRandomAccount())
 
 export const Default: Story = {
   args: {
-    accountStorage: mockAccountStorage,
     onConfirm: async () => new Promise((resolve) => setTimeout(resolve, 2000)),
     onReject: async () => new Promise((resolve) => setTimeout(resolve, 2000)),
   },

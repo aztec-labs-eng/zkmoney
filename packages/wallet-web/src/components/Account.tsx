@@ -17,10 +17,10 @@ import { AccountsManager, AccountCreate, AccountRename } from "./modals"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import numeral from "numeral"
 import { TotalBalanceValues, Account } from "src/types"
+import { AccountStorage } from "src/backend"
 
 export function Account() {
-  const { showWebAuthnModal, kernelAccount, accountExists, accountStorage, recoverSecretKey } =
-    useAccountContext()
+  const { showWebAuthnModal, kernelAccount, accountExists, recoverSecretKey } = useAccountContext()
   const { assets, loadAssets, accountTokenService, assetsLoading, saveSelectedAsset } =
     useAssetContext()
 
@@ -39,16 +39,16 @@ export function Account() {
   const [accountRenameModalOpen, setAccountRenameModalOpen] = useState<boolean>(false)
 
   useEffect(() => {
-    if (accountExists === false && accountStorage && !account) {
+    if (accountExists === false && kernelAccount && !account) {
       setAccountCreateModalOpen(true)
     }
-  }, [accountStorage, accountExists, account])
+  }, [accountExists, kernelAccount, account])
 
   useEffect(() => {
     const loadAccount = async () => {
-      if (!accountStorage) return
+      if (!kernelAccount) return
 
-      const currentAccount = accountStorage.getCurrentAccount()
+      const currentAccount = AccountStorage.getCurrentAccount()
       if (!currentAccount) return
 
       const address = currentAccount.completeAddress
@@ -63,7 +63,7 @@ export function Account() {
     loadAccount()
 
     // kernelAccount just to reflect account changes
-  }, [accountStorage, kernelAccount, showWebAuthnModal])
+  }, [kernelAccount, showWebAuthnModal])
 
   useEffect(() => {
     const _loadAssets = async () => {
@@ -110,11 +110,11 @@ export function Account() {
   }, [totalBalanceValue])
 
   const handleRename = async (newName: string) => {
-    if (!accountStorage) return
-    const currentIndex = accountStorage.getCurrentIndex()
+    if (!kernelAccount) return
+    const currentIndex = AccountStorage.getCurrentIndex()
     if (currentIndex === undefined) return
 
-    accountStorage.setAccountName(currentIndex, newName)
+    AccountStorage.setAccountName(currentIndex, newName)
     setAccount((prev) => (prev ? { ...prev, name: newName } : null))
   }
 

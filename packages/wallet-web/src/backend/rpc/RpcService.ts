@@ -1,6 +1,6 @@
 import { EventEmitter } from "events" // Import EventEmitter
 import { requestAccounts, sendTransaction, simulateTransaction } from "./methods"
-import { ExtraParams, RequestAccountsParams, RpcRequestMap } from "./types"
+import { ExtraParams, RpcRequestMap } from "./types"
 
 export class RpcService extends EventEmitter {
   // Extend EventEmitter
@@ -21,7 +21,7 @@ export class RpcService extends EventEmitter {
   ): Promise<any> {
     switch (method) {
       case "aztec_requestAccounts":
-        return await requestAccounts(extraParams as RequestAccountsParams)
+        return await requestAccounts()
       case "aztec_sendTransaction":
         return await sendTransaction(
           requestParam as Parameters<RpcRequestMap["aztec_sendTransaction"]>,

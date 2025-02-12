@@ -1,15 +1,14 @@
 import { CompleteAddress } from "@aztec/circuits.js"
 import { useEffect, useState } from "react"
-import { AccountStorage, RequestAccountsParams } from "src/backend"
+import { AccountStorage } from "src/backend"
 import { shortenAddressSm } from "src/utils"
 
 type ConnectWalletProps = {
-  accountStorage: AccountStorage
-  onConfirm: (extraParams: RequestAccountsParams) => void
+  onConfirm: () => void
   onReject: () => void
 }
 
-export function ConnectWallet({ accountStorage, onConfirm, onReject }: ConnectWalletProps) {
+export function ConnectWallet({ onConfirm, onReject }: ConnectWalletProps) {
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
   const [accounts, setAccounts] = useState<
     | {
@@ -22,22 +21,21 @@ export function ConnectWallet({ accountStorage, onConfirm, onReject }: ConnectWa
 
   useEffect(() => {
     const getAccounts = async () => {
-      if (!accountStorage) return
       const accountAddrs = await Promise.all(
-        accountStorage.getAccounts().map(async (acc, index) => ({
+        AccountStorage.getAccounts().map(async (acc, index) => ({
           id: index,
           address: (await CompleteAddress.fromString(acc.completeAddress)).toString(),
           name: acc.name,
         })),
       )
       setAccounts(accountAddrs)
-      const index = accountStorage.getCurrentIndex()
+      const index = AccountStorage.getCurrentIndex()
       if (index !== undefined) {
         setSelectedIndex(index)
       }
     }
     getAccounts()
-  }, [accountStorage])
+  }, [])
 
   return (
     <>
@@ -81,8 +79,8 @@ export function ConnectWallet({ accountStorage, onConfirm, onReject }: ConnectWa
         </button>
         <button
           onClick={() => {
-            accountStorage.setCurrentIndex(selectedIndex)
-            onConfirm({ accountStorage: accountStorage })
+            AccountStorage.setCurrentIndex(selectedIndex)
+            onConfirm()
           }}
           className="px-12 py-3 text-lg font-normal bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
         >

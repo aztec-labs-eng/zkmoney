@@ -29,9 +29,8 @@ export const useAccount = () => {
   const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
 
   // services
-  const accountStorageRef = useRef<AccountStorage>(new AccountStorage())
-  const accountStorage = accountStorageRef.current
-  const [transactionService, setTransactionService] = useState<TransactionService | null>(null)
+  //const accountStorageRef = useRef<AccountStorage>(new AccountStorage())
+  //const accountStorage = accountStorageRef.current
 
   // hooks
   const { pxe } = usePXEContext()
@@ -42,33 +41,21 @@ export const useAccount = () => {
     initiWebAuthnService,
     createWebAuthn,
     recoverWebAuthn,
-  } = useWebAuthn(accountStorage)
+  } = useWebAuthn()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
 
   console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString())
   console.log("kernelAccount in useAccount: ", kernelAccount?.getAddress().toString())
 
   useEffect(() => {
-    const initializeAccountTransactionService = () => {
-      if (!accountStorage) return
-      const _accountTransactionService = new TransactionService(accountStorage)
-      setTransactionService(_accountTransactionService)
-    }
-
-    initializeAccountTransactionService()
-  }, [accountStorage])
-
-  useEffect(() => {
-    if (accountStorage) {
-      updateKernelAccount()
-    }
-  }, [accountStorage, masterSecretKey, webAuthnService, pxe])
+    updateKernelAccount()
+  }, [masterSecretKey, webAuthnService, pxe])
 
   // keep calling updateKernelAccount when kernelAccount is undefined and accountExists is true
   useEffect(() => {
     const intervalId = setInterval(() => {
       const _updateKernelAccount = async () => {
-        if (kernelAccount === undefined && accountExists && accountStorage) {
+        if (kernelAccount === undefined && accountExists) {
           console.log("Attempting to initialize account...")
           await updateKernelAccount()
         }
@@ -77,13 +64,13 @@ export const useAccount = () => {
     }, 5000)
 
     return () => clearInterval(intervalId)
-  }, [kernelAccount, accountExists, accountStorage, masterSecretKey, webAuthnService])
+  }, [kernelAccount, accountExists, masterSecretKey, webAuthnService])
 
   const updateKernelAccount = async () => {
     console.log("updateKernelAccount...")
     console.log("[updateKernelAccount] masterSecretKey: ", masterSecretKey?.toString())
 
-    const totalAccountLen = accountStorage.getTotalAccountLen()
+    const totalAccountLen = AccountStorage.getTotalAccountLen()
 
     if (masterSecretKey) {
       console.log("loading kernelAccount...")
@@ -104,7 +91,7 @@ export const useAccount = () => {
   const getAccountContract = async (secretKey: Fr) => {
     console.log("getAccountContract...")
     console.log("secretKey in getAccountContract: ", secretKey.toString())
-    const currentAccount = accountStorage.getCurrentAccount()
+    const currentAccount = AccountStorage.getCurrentAccount()
     if (!isDefined(currentAccount, "currentAccount") || !isDefined(pxe, "pxe")) {
       return
     }
@@ -157,7 +144,7 @@ export const useAccount = () => {
 
   //// External functions ////
   const createSecretKey = async (isImport: boolean) => {
-    const latestIndex = accountStorage.getTotalAccountLen()
+    const latestIndex = AccountStorage.getTotalAccountLen()
     console.log("latestIndex in createSecretKey: ", latestIndex)
 
     let secretKey
@@ -182,7 +169,7 @@ export const useAccount = () => {
 
   const createAccount = async (isImport: boolean) => {
     console.log("createAccount...")
-    const latestIndex = accountStorage.getTotalAccountLen()
+    const latestIndex = AccountStorage.getTotalAccountLen()
     console.log("latestIndex in createAccount: ", latestIndex)
 
     let accountName
@@ -225,7 +212,7 @@ export const useAccount = () => {
     if (kernelAccount) {
       const authKey = webAuthnAuthenticator.getAuthKey()
 
-      accountStorage.addAccount({
+      AccountStorage.addAccount({
         name: accountName,
         completeAddress: kernelAccount.getCompleteAddress().toString(),
         signKeyConfig: {
@@ -241,7 +228,7 @@ export const useAccount = () => {
         transactions: [],
       })
 
-      accountStorage.setCurrentIndex(latestIndex)
+      AccountStorage.setCurrentIndex(latestIndex)
 
       setMasterSecretKey(pendingMasterSecretKey)
       setKernelAccount(kernelAccount)
@@ -261,7 +248,7 @@ export const useAccount = () => {
     console.log("switchAccount...")
     console.log("_index in switchAccount: ", _index)
 
-    const currentIndex = accountStorage.getCurrentIndex()
+    const currentIndex = AccountStorage.getCurrentIndex()
     console.log("currentIndex in switchAccount: ", currentIndex)
 
     if (currentIndex === _index) {
@@ -272,9 +259,9 @@ export const useAccount = () => {
     }
 
     // this change should come first. otherwise, the secret key will be different in the following processes
-    accountStorage.setCurrentIndex(_index)
+    AccountStorage.setCurrentIndex(_index)
 
-    const webAuthnData = accountStorage.getWebAuthnDataForCurrentAccount()
+    const webAuthnData = AccountStorage.getWebAuthnDataForCurrentAccount()
     if (!webAuthnData) return
     const masterSecretKey = await recoverWebAuthn(false, webAuthnData.credentialId)
 
@@ -304,7 +291,7 @@ export const useAccount = () => {
     let masterSecretKey
     if (!masterSecretKey) {
       // if secret key is not found in account storage, try to recover it from webauthn
-      const webAuthnData = accountStorage.getWebAuthnDataForCurrentAccount()
+      const webAuthnData = AccountStorage.getWebAuthnDataForCurrentAccount()
       if (webAuthnData) {
         masterSecretKey = await recoverWebAuthn(false, webAuthnData.credentialId)
       }
@@ -336,7 +323,7 @@ export const useAccount = () => {
         console.log("message.payload in useAccount: ", payload)
         if (payload && payload.secretKey !== "" && accountExists === false) {
           try {
-            await accountStorage.reloadAccountStorage()
+            AccountStorage.refreshAccounts()
             setMasterSecretKey(Fr.fromString(payload.secretKey))
           } catch (error) {
             console.error("Error handling LOAD_REQ_FROM_POPUP:", error)
@@ -379,8 +366,6 @@ export const useAccount = () => {
     masterSecretKey,
     accountExists,
     kernelAccount,
-    accountStorage,
-    transactionService,
     createAccount,
     removeAccount,
     switchAccount,

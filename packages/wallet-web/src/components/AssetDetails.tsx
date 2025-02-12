@@ -12,6 +12,7 @@ import Error from "./animated/Error"
 import Valid from "./animated/Valid"
 import { AssetDropdown } from "./AssetDropdown"
 import { Shield, GlobeIcon } from "lucide-react"
+import { TransactionService } from "src/backend"
 
 function ReceiveComponent({
   kernelAccount,
@@ -167,7 +168,7 @@ type SendTokenInput = {
 
 export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { selectedAction, updateSelectedAction } = useUIConfigContext()
-  const { kernelAccount, transactionService } = useAccountContext()
+  const { kernelAccount } = useAccountContext()
   const { loadAssets, selectedAsset, useTokenActionHook, saveSelectedAsset, assets } =
     useAssetContext()
 
@@ -254,11 +255,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
   const handleConfirm = async () => {
     console.log(recipient)
-    if (!transactionService) {
-      setError("Account transaction service not found")
-      return
-    }
-
     if (!selectedAsset) {
       setError("No asset selected")
       return
@@ -302,7 +298,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
     // add token transaction to account storage
     // TODO: this should be done in token service
-    transactionService.addTokenTransaction(
+    TransactionService.addTokenTransaction(
       selectedAction as TokenAction,
       {
         address: selectedAsset.address,
@@ -375,94 +371,96 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
             </button>
           </div>
 
-          <div className="flex flex-col gap-2 mb-1">
-            <p className="text-sm font-bold text-gray-500 dark:text-gray-400">Pick an asset</p>
-            <AssetDropdown
-              selectedAsset={selectedAsset}
-              assets={assets}
-              onAssetSelect={saveSelectedAsset}
-            />
-          </div>
-
-          <div className="space-y-1 mb-4 flex items-center justify-between">
-            <div className="text-xs font-light text-gray-500 dark:text-gray-400">
-              ${selectedAsset.price.toFixed(2)}
-            </div>
-            <div
-              className={cn(
-                "text-xs flex items-center",
-                selectedAsset.change >= 0
-                  ? "text-green-500 dark:text-green-400"
-                  : "text-red-500 dark:text-red-400",
-              )}
-            >
-              {selectedAsset.change >= 0 ? (
-                <ArrowUpIcon className="w-3 h-3 mr-[2px]" />
-              ) : (
-                <ArrowDownIcon className="w-3 h-3 mr-[2px]" />
-              )}
-              ${selectedAsset.changeAmount.toFixed(2)} ({selectedAsset.change.toFixed(2)}%)
-            </div>
-          </div>
-
           {!isLoading && !sendTxHash && !error && (
-            <div className="mb-8">
-              <p className="text-sm font-bold text-gray-500 dark:text-gray-400 mb-1">Balances</p>
-              <div className="flex flex-col gap-3">
-                <div className="flex gap-2 justify-between">
-                  <div className="flex gap-2 items-center justify-between w-full">
-                    <p className="text-sm text-primary/80 font-semibold dark:text-white">
-                      {selectedAsset.balance.toFixed(2)} {selectedAsset.symbol}
-                    </p>
-                    <p className="text-[10px] text-gray-400">
-                      ${(selectedAsset.balance * selectedAsset.price).toFixed(2)}
-                    </p>
-                  </div>
-                </div>
+            <>
+              <div className="flex flex-col gap-2 mb-1">
+                <p className="text-sm font-bold text-gray-500 dark:text-gray-400">Pick an asset</p>
+                <AssetDropdown
+                  selectedAsset={selectedAsset}
+                  assets={assets}
+                  onAssetSelect={saveSelectedAsset}
+                />
+              </div>
 
-                <div className="w-full rounded-lg gap-2 flex">
-                  {selectedAsset.privateBalance > 0 && (
-                    <div
-                      style={{
-                        width: `${(
-                          ((selectedAsset.privateBalance * selectedAsset.price) /
-                            (selectedAsset.balance * selectedAsset.price || 1)) *
-                          100
-                        ).toFixed(2)}%`,
-                        minWidth: "fit-content",
-                      }}
-                      className="bg-primary/80 dark:bg-blue-900 h-full rounded-lg flex items-center justify-between px-3 py-2 gap-2 font-semibold shadow-md"
-                    >
-                      <div className="flex flex-col">
-                        <p className="text-white text-sm">
-                          ${(selectedAsset.privateBalance * selectedAsset.price).toFixed(2)}
-                        </p>
-                        <p className="text-[10px] text-white/50">
-                          {selectedAsset.privateBalance.toFixed(2)} {selectedAsset.symbol}
-                        </p>
-                      </div>
-                      <Shield className="w-3 h-3 text-white flex-shrink-0" />
-                    </div>
+              <div className="space-y-1 mb-4 flex items-center justify-between">
+                <div className="text-xs font-light text-gray-500 dark:text-gray-400">
+                  ${selectedAsset.price.toFixed(2)}
+                </div>
+                <div
+                  className={cn(
+                    "text-xs flex items-center",
+                    selectedAsset.change >= 0
+                      ? "text-green-500 dark:text-green-400"
+                      : "text-red-500 dark:text-red-400",
                   )}
-                  {selectedAsset.publicBalance > 0 && (
-                    <div
-                      className="h-full flex-1 rounded-lg bg-[#F9F5FD] dark:bg-gray-700 flex items-center justify-between px-3 py-2 gap-2 font-semibold"
-                      style={{ minWidth: "fit-content" }}
-                    >
-                      <GlobeIcon className="w-3 h-3 text-primary/80 dark:text-white flex-shrink-0" />
-                      <div className="flex flex-col">
-                        <p className="text-primary/80 dark:text-white text-sm">
-                          ${(selectedAsset.publicBalance * selectedAsset.price).toFixed(2)}
-                        </p>
-                        <p className="text-[10px] text-primary/50 dark:text-white/50">
-                          {selectedAsset.publicBalance.toFixed(2)} {selectedAsset.symbol}
-                        </p>
-                      </div>
-                    </div>
+                >
+                  {selectedAsset.change >= 0 ? (
+                    <ArrowUpIcon className="w-3 h-3 mr-[2px]" />
+                  ) : (
+                    <ArrowDownIcon className="w-3 h-3 mr-[2px]" />
                   )}
+                  ${selectedAsset.changeAmount.toFixed(2)} ({selectedAsset.change.toFixed(2)}%)
                 </div>
               </div>
-            </div>
+
+              <div className="mb-8">
+                <p className="text-sm font-bold text-gray-500 dark:text-gray-400 mb-1">Balances</p>
+                <div className="flex flex-col gap-3">
+                  <div className="flex gap-2 justify-between">
+                    <div className="flex gap-2 items-center justify-between w-full">
+                      <p className="text-sm text-primary/80 font-semibold dark:text-white">
+                        {selectedAsset.balance.toFixed(2)} {selectedAsset.symbol}
+                      </p>
+                      <p className="text-[10px] text-gray-400">
+                        ${(selectedAsset.balance * selectedAsset.price).toFixed(2)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="w-full rounded-lg gap-2 flex">
+                    {selectedAsset.privateBalance > 0 && (
+                      <div
+                        style={{
+                          width: `${(
+                            ((selectedAsset.privateBalance * selectedAsset.price) /
+                              (selectedAsset.balance * selectedAsset.price || 1)) *
+                            100
+                          ).toFixed(2)}%`,
+                          minWidth: "fit-content",
+                        }}
+                        className="bg-primary/80 dark:bg-blue-900 h-full rounded-lg flex items-center justify-between px-3 py-2 gap-2 font-semibold shadow-md"
+                      >
+                        <div className="flex flex-col">
+                          <p className="text-white text-sm">
+                            ${(selectedAsset.privateBalance * selectedAsset.price).toFixed(2)}
+                          </p>
+                          <p className="text-[10px] text-white/50">
+                            {selectedAsset.privateBalance.toFixed(2)} {selectedAsset.symbol}
+                          </p>
+                        </div>
+                        <Shield className="w-3 h-3 text-white flex-shrink-0" />
+                      </div>
+                    )}
+                    {selectedAsset.publicBalance > 0 && (
+                      <div
+                        className="h-full flex-1 rounded-lg bg-[#F9F5FD] dark:bg-gray-700 flex items-center justify-between px-3 py-2 gap-2 font-semibold"
+                        style={{ minWidth: "fit-content" }}
+                      >
+                        <GlobeIcon className="w-3 h-3 text-primary/80 dark:text-white flex-shrink-0" />
+                        <div className="flex flex-col">
+                          <p className="text-primary/80 dark:text-white text-sm">
+                            ${(selectedAsset.publicBalance * selectedAsset.price).toFixed(2)}
+                          </p>
+                          <p className="text-[10px] text-primary/50 dark:text-white/50">
+                            {selectedAsset.publicBalance.toFixed(2)} {selectedAsset.symbol}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </>
           )}
 
           {!isLoading && !sendTxHash && !error && (

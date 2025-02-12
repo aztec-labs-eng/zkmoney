@@ -1,9 +1,8 @@
-import { RequestAccountsParams } from "src/backend"
+import { AccountStorage } from "src/backend"
 import { assert } from "ts-essentials"
 
-export async function requestAccounts(params: RequestAccountsParams): Promise<string[]> {
-  const { accountStorage } = params
-  const currentAccount = accountStorage.getCurrentAccount()
+export async function requestAccounts(): Promise<string[]> {
+  const currentAccount = AccountStorage.getCurrentAccount()
   console.log("currentAccount in requestAccounts: ", currentAccount)
 
   assert(currentAccount && currentAccount.completeAddress, "No accounts found")

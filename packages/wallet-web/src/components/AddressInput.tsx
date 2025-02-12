@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react"
 import { AutocompleteInput } from "./AutocompleteInput"
-import { AddressBookService } from "src/backend"
+import { AccountStorage, AddressBookService } from "src/backend"
 import { AddressEntry } from "src/types"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { CompleteAddress } from "@aztec/circuits.js"
@@ -15,8 +15,6 @@ export const AddressInput: React.FC<{
 
   const { kernelAccount } = useAccountContext()
   const walletAddress = kernelAccount?.getAddress().toString()
-
-  const { accountStorage } = useAccountContext()
 
   const [accounts, setAccounts] = useState<{ address: string; name: string }[]>([])
 
@@ -37,9 +35,9 @@ export const AddressInput: React.FC<{
 
   useEffect(() => {
     const loadAccounts = async () => {
-      if (!accountStorage) return
+      if (!kernelAccount) return
 
-      const loadedAccounts = accountStorage.getAccounts()
+      const loadedAccounts = AccountStorage.getAccounts()
       const accounts = await Promise.all(
         loadedAccounts.map(async (acc) => ({
           address: (await CompleteAddress.fromString(acc.completeAddress)).toString(),
@@ -50,7 +48,7 @@ export const AddressInput: React.FC<{
       fetchSuggestions()
     }
     loadAccounts()
-  }, [accountStorage])
+  }, [kernelAccount])
 
   useEffect(() => {
     fetchSuggestions()

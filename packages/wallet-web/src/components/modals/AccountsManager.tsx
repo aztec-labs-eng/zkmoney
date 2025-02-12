@@ -3,6 +3,7 @@ import { CompleteAddress } from "@aztec/aztec.js"
 import { shortenAddress } from "src/utils"
 import { X, Trash2 } from "lucide-react"
 import { useAccountContext, useAssetContext } from "src/contexts"
+import { AccountStorage } from "src/backend"
 
 type AccountsManagerProps = {
   opened: boolean
@@ -25,7 +26,7 @@ export function AccountsManager({
   onAddAccount,
   onDeleteAccount,
 }: AccountsManagerProps) {
-  const { accountStorage, switchAccount } = useAccountContext()
+  const { kernelAccount, switchAccount } = useAccountContext()
   const { loadAssets } = useAssetContext()
 
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -34,9 +35,9 @@ export function AccountsManager({
 
   useEffect(() => {
     ;(async () => {
-      if (!accountStorage) return
+      if (!kernelAccount) return
 
-      const loadedAccounts = accountStorage.getAccounts()
+      const loadedAccounts = AccountStorage.getAccounts()
       const accounts = await Promise.all(
         loadedAccounts.map(async (acc) => ({
           address: (await CompleteAddress.fromString(acc.completeAddress)).toString(),
@@ -44,11 +45,11 @@ export function AccountsManager({
         })),
       )
       setAccounts(accounts)
-      const index = accountStorage.getCurrentIndex()
+      const index = AccountStorage.getCurrentIndex()
       setCurrentIndex(index)
       setSelectedIndex(index)
     })()
-  }, [opened, accountStorage])
+  }, [opened, kernelAccount])
 
   const handleConfirm = async () => {
     if (selectedIndex !== undefined && selectedIndex !== currentIndex) {
@@ -120,10 +121,10 @@ export function AccountsManager({
                         )
                       ) {
                         const accountCompleteAddress =
-                          accountStorage?.getAccount(index)?.completeAddress
+                          AccountStorage.getAccount(index)?.completeAddress
                         if (accountCompleteAddress) {
                           onDeleteAccount(accountCompleteAddress)
-                          await accountStorage?.removeAccount(index)
+                          await AccountStorage.removeAccount(index)
                           setAccounts((prev) =>
                             prev.filter((x) => x.address !== accountCompleteAddress),
                           )

@@ -8,7 +8,6 @@ import {
 import { type TokenContract } from "@aztec/noir-contracts.js/Token"
 import { PXE } from "@aztec/circuit-types"
 import { getTestAccounts } from "src/utils/testAccounts.js"
-import { TransactionService } from "./TransactionService.js"
 import { formatUnits, parseUnits } from "viem"
 import { Balances, Token } from "src/types"
 import { GasSettings } from "@aztec/circuits.js"
@@ -21,28 +20,20 @@ import { assert } from "ts-essentials"
 
 const TOKENS_LOCAL_STORAGE_KEY = "obsidion_tokens"
 export class TokenService {
-  private currentWallet: AccountWallet | null = null
-  private tokens: Map<string, Token> = new Map()
-
-  constructor(
-    private pxe: PXE, // private uiManager: UIManager,
-    wallet: AccountWallet, // private accountService: AccountService,
-    private transactionService: TransactionService,
-  ) {
-    this.currentWallet = wallet
-    this.loadTokensFromLocalStorage()
-    this.ensureUniqueTokens()
+  constructor(private pxe: PXE, private currentWallet: AccountWallet) {
+    this.pxe = pxe
+    this.currentWallet = currentWallet
   }
 
   private async importTokenContract() {
     return (await import("@aztec/noir-contracts.js/Token")).TokenContract
   }
 
-  private saveTokensToLocalStorage() {
-    console.log("Saving tokens to localStorage:", this.tokens)
-    if (this.tokens) {
+  private saveTokensToLocalStorage(tokens: Map<string, Token>) {
+    console.log("Saving tokens to localStorage:", tokens)
+    if (tokens) {
       // Convert the Map to an array of [key, value] pairs
-      const tokensArray = Array.from(this.tokens.entries())
+      const tokensArray = Array.from(tokens.entries())
       localStorage.setItem(TOKENS_LOCAL_STORAGE_KEY, JSON.stringify(tokensArray))
     } else {
       // Handle the case where tokens is null
@@ -55,39 +46,43 @@ export class TokenService {
       const storedTokens = localStorage.getItem(TOKENS_LOCAL_STORAGE_KEY)
       if (storedTokens) {
         const tokensArray: [string, Token][] = JSON.parse(storedTokens)
-        this.tokens = new Map(tokensArray)
+        return new Map(tokensArray)
       }
     } catch (error) {
       console.error("Error loading tokens from localStorage:", error)
-      this.tokens = new Map<string, Token>()
+      return new Map<string, Token>()
     }
   }
 
   public addToken(token: Token) {
+    const tokens = this.loadTokensFromLocalStorage()
+    assert(tokens, "No tokens found")
     assert(token.name, "Token name is required")
-    const existingTokenIndex = this.tokens.has(token.address)
+    const existingTokenIndex = tokens.has(token.address)
     if (!existingTokenIndex) {
-      this.tokens.set(token.address, token)
+      tokens.set(token.address, token)
     } else {
       // Update the existing token if needed
-      this.tokens.set(token.address, token)
+      tokens.set(token.address, token)
     }
-    this.saveTokensToLocalStorage()
+    this.saveTokensToLocalStorage(this.ensureUniqueTokens(tokens))
   }
 
   public removeToken(tokenAddress: string) {
-    this.tokens.delete(tokenAddress)
-    this.saveTokensToLocalStorage()
+    const tokens = this.loadTokensFromLocalStorage()
+    assert(tokens, "No tokens found")
+    tokens.delete(tokenAddress)
+    this.saveTokensToLocalStorage(tokens)
   }
 
   // TODO: is it effective?
-  private ensureUniqueTokens() {
-    const uniqueTokens = Array.from(this.tokens.values())
+  private ensureUniqueTokens(tokens: Map<string, Token>) {
+    const uniqueTokens = Array.from(tokens.values())
 
-    if (uniqueTokens.length !== this.tokens.size) {
-      this.tokens = new Map(uniqueTokens.map((token) => [token.address, token]))
-      this.saveTokensToLocalStorage()
+    if (uniqueTokens.length !== tokens.size) {
+      tokens = new Map(uniqueTokens.map((token) => [token.address, token]))
     }
+    return tokens
   }
 
   async setupToken(
@@ -158,7 +153,6 @@ export class TokenService {
 
       // this.registeredContracts.set(key, address.toString());
       this.addToken(token)
-      this.saveTokensToLocalStorage()
 
       return { contract, address }
     } catch (error) {
@@ -196,17 +190,19 @@ export class TokenService {
     }
   }
 
-  async getBalances(userAddress: AztecAddress, tokenAddresses: string[]): Promise<Balances> {
+  public async getBalances(userAddress: AztecAddress, tokenAddresses: string[]): Promise<Balances> {
     console.log("[tokenService.getBalances]...")
-    assert(this.currentWallet, "No wallet set. Please call setupTokens first.")
+    assert(this.pxe, "No pxe set. Please call setupTokens first.")
 
     const TokenContract = await this.importTokenContract()
 
     const balances: Balances = {}
+    const tokens = this.loadTokensFromLocalStorage()
+    assert(tokens, "No tokens found")
     for (const address of tokenAddresses) {
       console.log("[tokenService.getBalances] address: ", address)
-      if (address && this.tokens.has(address)) {
-        const token = this.tokens.get(address)!
+      if (address && tokens.has(address)) {
+        const token = tokens.get(address)!
         console.log("[tokenService.getBalances] token: ", token)
         const tokenContract = await TokenContract.at(
           AztecAddress.fromString(token.address),
@@ -297,7 +293,7 @@ export class TokenService {
     }
   }
 
-  async sendToken(
+  public async sendToken(
     tokenAddress: AztecAddress,
     recipient: AztecAddress,
     amount: string,
@@ -346,7 +342,7 @@ export class TokenService {
     }
   }
 
-  async shieldToken(
+  public async shieldToken(
     tokenAddress: AztecAddress,
     recipient: AztecAddress,
     amount: string,
@@ -375,7 +371,7 @@ export class TokenService {
     }
   }
 
-  async unshieldToken(
+  public async unshieldToken(
     tokenAddress: AztecAddress,
     recipient: AztecAddress,
     amount: string,
@@ -404,18 +400,20 @@ export class TokenService {
     }
   }
 
-  resetTokens() {
-    this.tokens.clear()
-    this.currentWallet = null
+  public resetTokens() {
     localStorage.removeItem(TOKENS_LOCAL_STORAGE_KEY)
   }
 
   public getTokens(): Token[] {
-    return Array.from(this.tokens.values())
+    const tokens = this.loadTokensFromLocalStorage()
+    assert(tokens, "No tokens found")
+    return Array.from(tokens.values())
   }
 
-  parseAmount(amount: string, address: string): bigint {
-    const token = this.tokens.get(address)
+  public parseAmount(amount: string, address: string): bigint {
+    const tokens = this.loadTokensFromLocalStorage()
+    assert(tokens, "No tokens found")
+    const token = tokens.get(address)
     assert(token, "No token found for address: " + address)
 
     if (token.decimals === 0) {

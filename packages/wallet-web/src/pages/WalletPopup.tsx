@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react"
 import { obsidionLogoDark3 } from "src/assets"
-import { RpcQueueRequest, rpcError, rpcResult, RpcService, ExtraParams } from "src/backend"
+import {
+  RpcQueueRequest,
+  rpcError,
+  rpcResult,
+  RpcService,
+  ExtraParams,
+  AccountStorage,
+} from "src/backend"
 import { popupAccountManager } from "src/backend/rpc/popupAccountManager"
 import { ConnectWallet, ConfirmTx, Login } from "src/components"
 
@@ -10,8 +17,7 @@ export function WalletPopup() {
   const [rpcService, setRpcService] = useState<RpcService | null>(null)
   const [activeComponent, setActiveComponent] = useState<ActiveComponent>(null)
   const [currentRequest, setCurrentRequest] = useState<RpcQueueRequest | null>(null)
-  const { accountStorage, kernelAccount, handleSendSecretKey, handleFetchSecretKey } =
-    popupAccountManager()
+  const { kernelAccount, handleSendSecretKey, handleFetchSecretKey } = popupAccountManager()
 
   console.log("currentRequest", currentRequest)
   console.log("rpcService.queue:", rpcService?.queue)
@@ -25,8 +31,8 @@ export function WalletPopup() {
   }, [])
 
   useEffect(() => {
-    console.log("useEffect in WalletPopup: ", rpcService, accountStorage)
-    if (!rpcService || !accountStorage) return
+    console.log("useEffect in WalletPopup: ", rpcService)
+    if (!rpcService) return
 
     // Handler for queue updates
     const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
@@ -36,7 +42,7 @@ export function WalletPopup() {
         setCurrentRequest(latestRequest)
 
         // check if acc exists
-        const accLen = accountStorage.getAccounts().length
+        const accLen = AccountStorage.getAccounts().length
         if (accLen == 0) {
           setActiveComponent("Login")
           return
@@ -72,7 +78,7 @@ export function WalletPopup() {
     return () => {
       rpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [rpcService, accountStorage])
+  }, [rpcService])
 
   const handleLogin = async (secretKey: string) => {
     console.log("handleLogin...")
@@ -185,11 +191,7 @@ export function WalletPopup() {
         {activeComponent && currentRequest && (
           <>
             {activeComponent == "ConnectWallet" ? (
-              <ConnectWallet
-                accountStorage={accountStorage}
-                onConfirm={handleConfirm}
-                onReject={handleReject}
-              />
+              <ConnectWallet onConfirm={handleConfirm} onReject={handleReject} />
             ) : activeComponent == "ConfirmTx" ? (
               <ConfirmTx
                 params={currentRequest.rpcRequest.params}

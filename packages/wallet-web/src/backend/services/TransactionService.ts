@@ -6,25 +6,21 @@ import { TokenAction } from "src/types"
 import { assert } from "ts-essentials"
 
 export class TransactionService {
-  constructor(public accountStorage: AccountStorage) {
-    this.accountStorage = accountStorage
-  }
-
-  async getTransactions() {
-    const currentAccount = this.accountStorage.getCurrentAccount()
+  public static async getTransactions() {
+    const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
     return currentAccount.transactions
   }
 
-  private _addTransaction(transaction: Transaction) {
-    const currentAccount = this.accountStorage.getCurrentAccount()
+  private static _addTransaction(transaction: Transaction) {
+    const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
 
     currentAccount.transactions.push(transaction)
-    this.accountStorage.saveAccounts()
+    AccountStorage.refreshAccounts()
   }
 
-  public addNonTokenTransaction(transaction: Transaction) {
+  public static addNonTokenTransaction(transaction: Transaction) {
     assert(!transaction.token && transaction.action !== "", "Use addTokenTransaction")
     this._addTransaction({
       action: "",
@@ -35,7 +31,7 @@ export class TransactionService {
     })
   }
 
-  public addTokenTransaction(
+  public static addTokenTransaction(
     action: TokenAction,
     token: TokenInTxService | null,
     status: TransactionStatus,
@@ -55,10 +51,10 @@ export class TransactionService {
     })
   }
 
-  async clearTransactions() {
-    const currentAccount = this.accountStorage.getCurrentAccount()
+  public static clearTransactions() {
+    const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
     currentAccount.transactions = []
-    this.accountStorage.saveAccounts()
+    AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
   }
 }
