@@ -1,5 +1,6 @@
 import { KernelAccountWalletWithKey } from "../index"
 import { AccountStorage } from "../services"
+import { WCService } from "../services/WCService"
 
 export type SerializedFunctionCall = {
   /** `AztecAddress` of the contract */
@@ -89,6 +90,8 @@ export interface TypedEip1193Provider {
 export type ExtraParams = RequestAccountsParams | SendTransactionParams | SimulateTxParams
 
 export type RequestAccountsParams = {
+  reownUri: string
+  wcService: WCService
   accountStorage: AccountStorage
 }
 

@@ -1,6 +1,8 @@
 import { EventEmitter } from "events" // Import EventEmitter
 import { requestAccounts, sendTransaction, simulateTransaction } from "./methods"
-import { ExtraParams, RequestAccountsParams, RpcRequestMap } from "./types"
+import { ExtraParams, RpcEventsMap, RpcRequestMap } from "./types"
+
+type MethodKey = keyof typeof RpcService.prototype.methodsMap
 
 export class RpcService extends EventEmitter {
   // Extend EventEmitter
@@ -19,22 +21,32 @@ export class RpcService extends EventEmitter {
     requestParam: unknown,
     extraParams: ExtraParams,
   ): Promise<any> {
-    switch (method) {
-      case "aztec_requestAccounts":
-        return await requestAccounts(extraParams as RequestAccountsParams)
-      case "aztec_sendTransaction":
-        return await sendTransaction(
-          requestParam as Parameters<RpcRequestMap["aztec_sendTransaction"]>,
-          extraParams,
-        )
-      case "aztec_call":
-        return await simulateTransaction(
-          requestParam as Parameters<RpcRequestMap["aztec_call"]>,
-          extraParams,
-        )
-      default:
-        throw new Error(`Unsupported method: ${method}`)
+    const methodFunction = this.methodsMap[method as MethodKey]
+    if (methodFunction) {
+      return await methodFunction(requestParam, extraParams)
+    } else {
+      throw new Error(`Unsupported method: ${method}`)
     }
+  }
+
+  methodsMap = {
+    aztec_requestAccounts: (requestParam: unknown, extraParams: ExtraParams) =>
+      requestAccounts(extraParams),
+    aztec_sendTransaction: (requestParam: unknown, extraParams: ExtraParams) =>
+      sendTransaction(
+        requestParam as Parameters<RpcRequestMap["aztec_sendTransaction"]>,
+        extraParams,
+      ),
+    aztec_call: (requestParam: unknown, extraParams: ExtraParams) =>
+      simulateTransaction(requestParam as Parameters<RpcRequestMap["aztec_call"]>, extraParams),
+  }
+
+  get supportedMethods() {
+    return Object.keys(this.methodsMap)
+  }
+
+  get supportedEvents() {
+    return Object.keys(this.eventsMap)
   }
 
   //private onMessage = async (event: MessageEvent<MessageEventData>) => {
@@ -67,15 +79,19 @@ export class RpcService extends EventEmitter {
       return
     }
 
-    const rpcRequest = event.data?.data
-    if (!rpcRequest || rpcRequest?.jsonrpc !== "2.0") {
-      console.warn("invalid rpcRequest", rpcRequest)
-      return
-    }
-
     // event.data.data.id = event.data.requestId;
+    if (this.isPopupRequest(event.data.requestId, event.source)) {
+      console.log("isPopupRequest...")
+      await this.addRequest(event.data.requestId, event.origin, event.data?.data, event.source)
+    }
+  }
 
-    await this.addRequest(event.data.requestId, event.origin, event.data?.data, event.source)
+  public isPopupRequest(
+    requestId: string | undefined | null,
+    source: MessageEventSource | undefined | null,
+  ) {
+    console.log("isPopupRequest...", requestId, source)
+    return requestId && source
   }
 
   async addRequest(
@@ -149,6 +165,29 @@ export class RpcService extends EventEmitter {
     window.removeEventListener("message", this.onMessage)
     this.removeAllListeners() // Remove all event listeners
   }
+
+  eventSubscribers = new Set<OnEventCallback>()
+
+  onEvent(cb: OnEventCallback) {
+    this.eventSubscribers.add(cb)
+    return () => {
+      this.eventSubscribers.delete(cb)
+    }
+  }
+
+  eventsMap = {
+    accountsChanged: (address: string) => {
+      return {
+        name: "accountsChanged",
+        data: [address],
+      }
+    },
+  } satisfies {
+    [K in keyof RpcEventsMap]: (...args: RpcEventsMap[K]) => {
+      name: K
+      data: RpcEventsMap[K]
+    }
+  }
 }
 
 export interface RpcQueueRequest {
@@ -173,6 +212,11 @@ export function promiseWithResolvers<T>(): {
   })
   return ret
 }
+
+type OnEventCallback = <K extends keyof RpcEventsMap = keyof RpcEventsMap>(event: {
+  name: K
+  data: RpcEventsMap[K]
+}) => void
 
 type RpcRequest = Readonly<{
   id: unknown
