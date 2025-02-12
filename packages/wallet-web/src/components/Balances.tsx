@@ -12,7 +12,7 @@ import {
 import { AddTokenModal } from "./modals/AddToken"
 import { useAssetContext } from "src/contexts/useAssetContext"
 import numeral from "numeral"
-import { Asset } from "src/utils/types"
+import { Asset } from "src/types"
 import { useUIConfigContext } from "src/contexts"
 
 const ITEMS_PER_PAGE = 10
@@ -93,21 +93,6 @@ export function Balance() {
         <div className="flex gap-4 items-center mb-1">
           <p className="text-xl font-semibold text-gray-800 dark:text-white">Assets</p>
           <div className="flex items-center gap-2">
-            <div className="group relative">
-              <button
-                onClick={handleGetAssets}
-                className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
-              >
-                {assetsLoading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <RefreshCcw className="w-4 h-4" />
-                )}
-              </button>
-              <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                {assetsLoading ? "Updating Balance" : "Refresh"}
-              </span>
-            </div>
             <div className="group relative">
               <button
                 onClick={handleFaucet}

@@ -10,18 +10,11 @@ import { PXE } from "@aztec/circuit-types"
 import { getTestAccounts } from "src/utils/testAccounts.js"
 import { TransactionService } from "./TransactionService.js"
 import { formatUnits, parseUnits } from "viem"
-import { Balances } from "src/types"
+import { Balances, Token } from "src/types"
 import { GasSettings } from "@aztec/circuits.js"
 import { getPaymentOptions } from "src/utils/paymentOptions.js"
 import { AddressGetter } from "src/utils/AddressGetter.js"
 import { assert } from "ts-essentials"
-
-export type Token = {
-  address: string
-  name: string
-  symbol: string
-  decimals: number
-}
 
 // TODO: add bridge service...?
 // TODO: recieve txs and token add / balance updates should be done between obsidion accounts
@@ -253,7 +246,10 @@ export class TokenService {
           publicBalance = 0
         }
 
-        balances[token.address] = { privateBalance, publicBalance }
+        balances[token.address] = {
+          privateBalance: privateBalance,
+          publicBalance: publicBalance,
+        }
       } else {
         balances[address] = { privateBalance: 0, publicBalance: 0 }
       }

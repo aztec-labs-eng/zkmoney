@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
-import { AccountTokenService, ASSET_CONSTANTS, Token, TokenService } from "src/backend"
+import { AccountTokenService, ASSET_CONSTANTS, TokenService } from "src/backend"
 import { useTokenAction } from "./useTokenAction"
-import { Asset, Balances } from "src/types"
+import { Asset, Balances, Token } from "src/types"
 import { useAccountContext, usePXEContext } from "src/contexts"
 
 export const useAsset = () => {
@@ -19,6 +19,12 @@ export const useAsset = () => {
     const storedAsset = localStorage.getItem("obsidion_selected_asset")
     return storedAsset ? JSON.parse(storedAsset) : undefined
   })
+
+  const checkIsSameAccount = (accountCompleteAddress: string | undefined) => {
+    if (!accountStorage || !accountCompleteAddress) return false
+    const currentAccount = accountStorage.getCurrentAccount()
+    return currentAccount?.completeAddress === accountCompleteAddress
+  }
 
   const saveSelectedAsset = (asset: Asset | undefined) => {
     if (typeof window === "undefined") return
@@ -50,7 +56,11 @@ export const useAsset = () => {
     initializeAccountTokenService()
   }, [pxe, accountStorage, kernelAccount, transactionService, tokenService, accountTokenService])
 
-  const getAssets = async (tokens: Token[], isLocal: boolean = false) => {
+  const getAssets = async (
+    tokens: Token[],
+    accountCompleteAddress: string | undefined,
+    isLocal: boolean = false,
+  ) => {
     console.log("getAssets...")
     console.log("getAssets assets: ", assets)
     if (!accountTokenService) return
@@ -66,6 +76,11 @@ export const useAsset = () => {
       balances = await accountTokenService.getAccountBalances()
       console.log("balances in getAssets (rollup): ", balances)
     }
+    if (!checkIsSameAccount(accountCompleteAddress)) {
+      console.log("Not the same account. accountCompleteAddress: ", accountCompleteAddress)
+      return
+    }
+
     const updatedAssets = tokens.map((token) => {
       const constAssetParams = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
 
@@ -82,6 +97,11 @@ export const useAsset = () => {
       }
     })
 
+    if (!checkIsSameAccount(accountCompleteAddress)) {
+      console.log("Not the same account. accountCompleteAddress: ", accountCompleteAddress)
+      return
+    }
+
     setAssets(updatedAssets)
 
     const _selectedAsset = updatedAssets.find((asset) => asset.address === selectedAsset?.address)
@@ -97,9 +117,16 @@ export const useAsset = () => {
     if (!accountTokenService) return
     console.log("accountTokenService exists")
     setAssetsLoading(true)
+    const accountCompleteAddress = accountStorage?.getCurrentAccount()?.completeAddress
 
     const currentTokens = accountTokenService.getCurrentAccountTokens()
     console.log("currentTokens in loadAssets: ", currentTokens)
+
+    if (!checkIsSameAccount(accountCompleteAddress)) {
+      console.log("Not the same account. accountCompleteAddress: ", accountCompleteAddress)
+      setAssetsLoading(false)
+      return
+    }
 
     if (currentTokens.length === 0) {
       console.log("No tokens found. len: ", currentTokens.length)
@@ -109,10 +136,10 @@ export const useAsset = () => {
     }
 
     if (skipLocal) {
-      await getAssets(currentTokens) // from rollup
+      await getAssets(currentTokens, accountCompleteAddress) // from rollup
     } else {
-      await getAssets(currentTokens, !skipLocal) // from local stroage
-      await getAssets(currentTokens)
+      await getAssets(currentTokens, accountCompleteAddress, !skipLocal) // from local stroage
+      await getAssets(currentTokens, accountCompleteAddress)
     }
 
     setAssetsLoading(false)

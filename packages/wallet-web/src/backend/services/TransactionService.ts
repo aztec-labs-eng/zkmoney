@@ -1,29 +1,9 @@
-import { assert } from "ts-essentials"
+import { Transaction } from "src/types"
 import { AccountStorage } from "./AccountStorage"
-
-export type TokenAction = "send" | "shield" | "unshield" | "redeem" | "mint" | "burn" | ""
-
-export type TransactionStatus = "pending" | "success" | "failed"
-
-export type Transaction = {
-  action: TokenAction
-  token: TokenInTxService | null
-  from?: string
-  to?: string
-  timestamp: number
-  status: TransactionStatus
-  txHash: string
-}
-
-export type TokenInTxService = {
-  address: string
-  name: string
-  symbol: string
-  decimals: number
-  logo: string
-  amount: number
-  price: number
-}
+import { TransactionStatus } from "src/types"
+import { TokenInTxService } from "src/types"
+import { TokenAction } from "src/types"
+import { assert } from "ts-essentials"
 
 export class TransactionService {
   constructor(public accountStorage: AccountStorage) {

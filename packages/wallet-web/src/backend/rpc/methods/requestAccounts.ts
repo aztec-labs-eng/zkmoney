@@ -6,7 +6,7 @@ export async function requestAccounts(extraParams: ExtraParams): Promise<string[
   const currentAccount = accountStorage.getCurrentAccount()
   console.log("currentAccount in requestAccounts: ", currentAccount)
 
-  assert(currentAccount && currentAccount.address, "No accounts found")
+  assert(currentAccount && currentAccount.completeAddress, "No accounts found")
 
   console.log("reownUri in requestAccounts: ", reownUri)
   const wc = await wcService.getWeb3Wallet()
@@ -14,5 +14,5 @@ export async function requestAccounts(extraParams: ExtraParams): Promise<string[
   await wc.pair({ uri: reownUri })
   await new Promise((resolve) => setTimeout(resolve, 2000))
 
-  return [currentAccount.address.toString()]
+  return [currentAccount.completeAddress.toString()]
 }

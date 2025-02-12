@@ -1,4 +1,4 @@
-export * from "./AccountSwitch"
+export * from "./AccountsManager"
 export * from "./AccountCreate"
 export * from "./AccountRename"
 export * from "./UnlockWithPasskey"
