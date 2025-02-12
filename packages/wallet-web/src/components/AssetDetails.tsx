@@ -412,10 +412,10 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                 <div className="flex gap-2 justify-between">
                   <div className="flex gap-2 items-center justify-between w-full">
                     <p className="text-sm text-primary/80 font-semibold dark:text-white">
-                      ${(selectedAsset.balance * selectedAsset.price).toFixed(2)}
+                      {selectedAsset.balance.toFixed(2)} {selectedAsset.symbol}
                     </p>
                     <p className="text-[10px] text-gray-400">
-                      {selectedAsset.balance.toFixed(2)} {selectedAsset.symbol}
+                      ${(selectedAsset.balance * selectedAsset.price).toFixed(2)}
                     </p>
                   </div>
                 </div>
