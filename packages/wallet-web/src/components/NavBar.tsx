@@ -1,6 +1,6 @@
 import { useEffect } from "react"
 import { Asset } from "src/types"
-import { Settings, LayoutGrid, Book, Home, History, Info } from "lucide-react"
+import { Settings, LayoutGrid, Book, Home, History, Info, NotebookPen } from "lucide-react"
 import { ArrowLeft } from "lucide-react"
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
 import { useUIConfigContext} from "src/contexts"
@@ -100,7 +100,7 @@ export function NavBar({
               onClick={() => handleSidebarItemClick("note_discovery")}
               className={getButtonClass("note_discovery")}
             >
-              <Book className="w-5 h-5 mr-3" />
+              <NotebookPen className="w-5 h-5 mr-3" />
               Note Discovery
               </button>
             )}
