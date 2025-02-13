@@ -1,6 +1,7 @@
 import { CompleteAddress } from "@aztec/circuits.js"
 import type { Meta, StoryObj } from "@storybook/react"
-import { AccountStorage } from "src/backend"
+import { AccountStorage, RpcService } from "src/backend"
+import { WCService } from "src/backend/services/WCService"
 import { ConnectWallet } from "src/components"
 import { AccountState, SIGN_KEY_TYPE } from "src/types"
 
@@ -57,6 +58,9 @@ AccountStorage.addAccount(await generateRandomAccount())
 
 export const Default: Story = {
   args: {
+    reownUri: "https://reown.io",
+    wcService: new WCService(new RpcService()),
+    onConnected: async () => new Promise((resolve) => setTimeout(resolve, 2000)),
     onConfirm: async () => new Promise((resolve) => setTimeout(resolve, 2000)),
     onReject: async () => new Promise((resolve) => setTimeout(resolve, 2000)),
   },

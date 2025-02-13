@@ -87,7 +87,7 @@ export interface TypedEip1193Provider {
   ): Promise<ReturnType<RpcRequestMap[M]>>
 }
 
-export type ExtraParams = SendTransactionParams | SimulateTxParams
+export type ExtraParams = SendTransactionParams | SimulateTxParams | RequestAccountsParams
 
 export type RequestAccountsParams = {
   reownUri: string

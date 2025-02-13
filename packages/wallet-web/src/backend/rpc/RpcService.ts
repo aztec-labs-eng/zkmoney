@@ -30,7 +30,8 @@ export class RpcService extends EventEmitter {
   }
 
   methodsMap = {
-    aztec_requestAccounts: (requestParam: unknown, extraParams: ExtraParams) => requestAccounts(),
+    aztec_requestAccounts: (requestParam: unknown, extraParams: ExtraParams) =>
+      requestAccounts(extraParams),
     aztec_sendTransaction: (requestParam: unknown, extraParams: ExtraParams) =>
       sendTransaction(
         requestParam as Parameters<RpcRequestMap["aztec_sendTransaction"]>,

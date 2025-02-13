@@ -8,7 +8,6 @@ import { Loader2 } from "lucide-react"
 type ConnectWalletProps = {
   reownUri: string | null
   wcService: WCService
-  accountStorage: AccountStorage
   onConnected: () => Promise<void>
   onConfirm: (extraParams: RequestAccountsParams) => void
   onReject: () => void
@@ -17,7 +16,6 @@ type ConnectWalletProps = {
 export function ConnectWallet({
   reownUri,
   wcService,
-  accountStorage,
   onConnected,
   onConfirm,
   onReject,
