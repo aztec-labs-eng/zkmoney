@@ -79,7 +79,6 @@ export const useAsset = () => {
             name: token.name,
             symbol: token.symbol,
             decimals: token.decimals,
-            logo: token.logo,
           })
           allTokens.add(JSON.stringify(token))
         }

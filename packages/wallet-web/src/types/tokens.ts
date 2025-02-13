@@ -3,7 +3,6 @@ export type Token = {
   name: string
   symbol: string
   decimals: number
-  logo: string
 }
 
 export type Asset = {

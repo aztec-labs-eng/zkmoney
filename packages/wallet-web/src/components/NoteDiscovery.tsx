@@ -255,86 +255,141 @@ export function NoteDiscovery() {
   }
 
   return (
-    <div id="note-discovery-container" className="w-full max-w-7xl mx-auto px-4 py-6 bg-white dark:bg-gray-900">
-      <div className="flex justify-between items-center mb-6">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Assets</h1>
-          {kernelAccount && (
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              Account: {kernelAccount.getAddress().toString().slice(0, 6)}...{kernelAccount.getAddress().toString().slice(-4)}
-            </p>
-          )}
+    <div id="note-discovery-container" className="w-full min-h-screen px-4 py-6 bg-white dark:bg-gray-900">
+      <div className="max-w-7xl mx-auto">
+        <div className="flex justify-between items-center mb-6">
+          <div className="flex flex-col gap-1">
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Assets</h1>
+            {kernelAccount && (
+              <p className="text-sm text-gray-500 dark:text-gray-400">
+                Account: {kernelAccount.getAddress().toString().slice(0, 6)}...{kernelAccount.getAddress().toString().slice(-4)}
+              </p>
+            )}
+          </div>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Notes</h1>
+          <div className="flex gap-2">
+            <button
+              onClick={() => setAccountSwitchModalOpen(true)}
+              className="px-4 py-2 bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-lg transition-colors"
+            >
+              Switch Account
+            </button>
+          </div>
         </div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Notes</h1>
-        <div className="flex gap-2">
-          <button
-            onClick={() => setAccountSwitchModalOpen(true)}
-            className="px-4 py-2 bg-gray-800 text-white rounded-md hover:bg-gray-900 transition-colors"
-          >
-            Switch Account
-          </button>
-        </div>
-      </div>
 
-      <AccountsManager
-        opened={accountSwitchModalOpen}
-        onClose={() => setAccountSwitchModalOpen(false)}
-        onSwitch={handleSwitchAccount}
-        onAddAccount={() => {
-          setAccountSwitchModalOpen(false)
-          setAccountCreateModalOpen(true)
-        }}
-        onDeleteAccount={async () => {}}
-      />
+        <AccountsManager
+          opened={accountSwitchModalOpen}
+          onClose={() => setAccountSwitchModalOpen(false)}
+          onSwitch={handleSwitchAccount}
+          onAddAccount={() => {
+            setAccountSwitchModalOpen(false)
+            setAccountCreateModalOpen(true)
+          }}
+          onDeleteAccount={async () => {}}
+        />
 
-      <AccountCreate
-        opened={accountCreateModalOpen}
-        onClose={() => setAccountCreateModalOpen(false)}
-      />
+        <AccountCreate
+          opened={accountCreateModalOpen}
+          onClose={() => setAccountCreateModalOpen(false)}
+        />
 
-      <button
-        onClick={handleRefresh}
-        disabled={isLoading}
-        className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-50 transition-colors duration-200 flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed mb-6"
-      >
-        <svg
-          className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`}
-          xmlns="http://www.w3.org/2000/svg"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
+        <button
+          onClick={handleRefresh}
+          disabled={isLoading}
+          className={`
+            px-4 py-2 rounded-lg font-medium transition-all duration-200 ease-in-out
+            flex items-center gap-2 mb-6
+            ${
+              isLoading
+                ? "bg-purple-100 dark:bg-blue-600/30 text-purple-400 dark:text-blue-300 cursor-not-allowed"
+                : "text-purple-600 bg-purple-50 hover:bg-purple-100 dark:text-white dark:bg-blue-600 dark:hover:bg-blue-700"
+            }
+          `}
         >
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-        </svg>
-        Refresh Notes
-      </button>
+          <svg
+            className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`}
+            xmlns="http://www.w3.org/2000/svg"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          Refresh Notes
+        </button>
 
-      {notes.length === 0 && !isLoading ? (
-        <div className="text-center py-8 text-gray-600 dark:text-gray-400">
-          No notes found. Click refresh to check for new notes.
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {isLoading
-            ? Array(3).fill(0).map((_, i) => (
-                <div key={i} className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-4 border border-gray-200 dark:border-gray-700">
-                  <div className="animate-pulse flex space-x-4">
-                    <div className="rounded-full bg-gray-300 dark:bg-gray-700 h-12 w-12"></div>
-                    <div className="flex-1 space-y-4 py-1">
-                      <div className="h-4 bg-gray-300 dark:bg-gray-700 rounded w-3/4"></div>
-                      <div className="space-y-2">
-                        <div className="h-4 bg-gray-300 dark:bg-gray-700 rounded"></div>
-                        <div className="h-4 bg-gray-300 dark:bg-gray-700 rounded w-5/6"></div>
+        {notes.length === 0 && !isLoading ? (
+          <div className="text-center py-8 text-gray-600 dark:text-gray-400">
+            No notes found. Click refresh to check for new notes.
+          </div>
+        ) : (
+          <div className="space-y-8">
+            {/* Known Notes Section */}
+            <div>
+              <h2 className="text-xl font-semibold text-gray-800 dark:text-white mb-4">Known Notes</h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {isLoading
+                  ? Array(3).fill(0).map((_, i) => (
+                      <div key={i} className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-4 border border-gray-200 dark:border-gray-700">
+                        <div className="animate-pulse flex space-x-4">
+                          <div className="rounded-full bg-gray-300 dark:bg-gray-700 h-12 w-12"></div>
+                          <div className="flex-1 space-y-4 py-1">
+                            <div className="h-4 bg-gray-300 dark:bg-gray-700 rounded w-3/4"></div>
+                            <div className="space-y-2">
+                              <div className="h-4 bg-gray-300 dark:bg-gray-700 rounded"></div>
+                              <div className="h-4 bg-gray-300 dark:bg-gray-700 rounded w-5/6"></div>
+                            </div>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  </div>
+                    ))
+                  : notes
+                      .filter(note => note.tokenName !== "Unknown Token")
+                      .map((note, index) => (
+                        <NoteCard key={index} note={note} />
+                      ))}
+              </div>
+              {!isLoading && notes.filter(note => note.tokenName !== "Unknown Token").length === 0 && (
+                <div className="text-center py-4 text-gray-600 dark:text-gray-400">
+                  No known notes found.
                 </div>
-              ))
-            : notes.map((note, index) => (
-                <NoteCard key={index} note={note} />
-              ))}
-        </div>
-      )}
+              )}
+            </div>
+
+            {/* Unknown Notes Section */}
+            <div>
+              <h2 className="text-xl font-semibold text-gray-800 dark:text-white mb-4">Unknown Notes</h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {isLoading
+                  ? Array(3).fill(0).map((_, i) => (
+                      <div key={i} className="bg-white dark:bg-gray-800 rounded-lg shadow-md p-4 border border-gray-200 dark:border-gray-700">
+                        <div className="animate-pulse flex space-x-4">
+                          <div className="rounded-full bg-gray-300 dark:bg-gray-700 h-12 w-12"></div>
+                          <div className="flex-1 space-y-4 py-1">
+                            <div className="h-4 bg-gray-300 dark:bg-gray-700 rounded w-3/4"></div>
+                            <div className="space-y-2">
+                              <div className="h-4 bg-gray-300 dark:bg-gray-700 rounded"></div>
+                              <div className="h-4 bg-gray-300 dark:bg-gray-700 rounded w-5/6"></div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  : notes
+                      .filter(note => note.tokenName === "Unknown Token")
+                      .map((note, index) => (
+                        <NoteCard key={index} note={note} />
+                      ))}
+              </div>
+              {!isLoading && notes.filter(note => note.tokenName === "Unknown Token").length === 0 && (
+                <div className="text-center py-4 text-gray-600 dark:text-gray-400">
+                  No unknown notes found.
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
