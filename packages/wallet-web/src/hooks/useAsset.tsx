@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react"
-import { AccountTokenService, ASSET_CONSTANTS, TokenService } from "src/backend"
+import { AccountStorage, AccountTokenService, ASSET_CONSTANTS, TokenService } from "src/backend"
 import { useTokenAction } from "./useTokenAction"
 import { Asset, Balances, Token } from "src/types"
 import { useAccountContext, usePXEContext } from "src/contexts"
 
 export const useAsset = () => {
   const { pxe } = usePXEContext()
-  const { kernelAccount, accountStorage, transactionService } = useAccountContext()
+  const { kernelAccount } = useAccountContext()
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
   const [accountTokenService, setAccountTokenService] = useState<AccountTokenService | null>(null)
@@ -22,8 +22,8 @@ export const useAsset = () => {
   })
 
   const checkIsSameAccount = (accountCompleteAddress: string | undefined) => {
-    if (!accountStorage || !accountCompleteAddress) return false
-    const currentAccount = accountStorage.getCurrentAccount()
+    if (!accountCompleteAddress) return false
+    const currentAccount = AccountStorage.getCurrentAccount()
     return currentAccount?.completeAddress === accountCompleteAddress
   }
 
@@ -43,14 +43,14 @@ export const useAsset = () => {
   // Initialize services and load global tokens
   useEffect(() => {
     const initializeTokenService = () => {
-      if (!pxe || !kernelAccount || !transactionService || tokenService) return
-      const _tokenService = new TokenService(pxe, kernelAccount, transactionService)
+      if (!pxe || !kernelAccount || tokenService) return
+      const _tokenService = new TokenService(pxe, kernelAccount)
       setTokenService(_tokenService)
     }
 
     const initializeAccountTokenService = () => {
-      if (!accountStorage || !tokenService || !pxe || accountTokenService) return
-      const _accountTokenService = new AccountTokenService(accountStorage, tokenService, pxe)
+      if (!tokenService || !pxe || accountTokenService || !kernelAccount) return
+      const _accountTokenService = new AccountTokenService(pxe, kernelAccount)
       setAccountTokenService(_accountTokenService)
     }
 

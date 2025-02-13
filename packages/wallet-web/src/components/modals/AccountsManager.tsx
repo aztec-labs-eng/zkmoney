@@ -3,6 +3,7 @@ import { CompleteAddress } from "@aztec/aztec.js"
 import { shortenAddress } from "src/utils"
 import { X, Trash2 } from "lucide-react"
 import { useAccountContext, useAssetContext } from "src/contexts"
+import { AccountStorage } from "src/backend"
 
 type AccountsManagerProps = {
   opened: boolean
@@ -25,7 +26,7 @@ export function AccountsManager({
   onAddAccount,
   onDeleteAccount,
 }: AccountsManagerProps) {
-  const { accountStorage, switchAccount } = useAccountContext()
+  const { kernelAccount, switchAccount } = useAccountContext()
   const { loadAssets } = useAssetContext()
 
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -34,21 +35,21 @@ export function AccountsManager({
 
   useEffect(() => {
     ;(async () => {
-      if (!accountStorage) return
+      if (!kernelAccount) return
 
-      const loadedAccounts = accountStorage.getAccounts()
+      const loadedAccounts = AccountStorage.getAccounts()
       const accounts = await Promise.all(
         loadedAccounts.map(async (acc) => ({
-          address: (await CompleteAddress.fromString(acc.completeAddress)).toString(),
+          address: (await CompleteAddress.fromString(acc.completeAddress)).address.toString(),
           name: acc.name,
         })),
       )
       setAccounts(accounts)
-      const index = accountStorage.getCurrentIndex()
+      const index = AccountStorage.getCurrentIndex()
       setCurrentIndex(index)
       setSelectedIndex(index)
     })()
-  }, [opened, accountStorage])
+  }, [opened, kernelAccount])
 
   const handleConfirm = async () => {
     if (selectedIndex !== undefined && selectedIndex !== currentIndex) {
@@ -82,9 +83,9 @@ export function AccountsManager({
           <p className="text-gray-500 dark:text-gray-400">No accounts available.</p>
         ) : (
           <div className="space-y-2">
-            {accounts.map((accounts, index) => (
+            {accounts.map((account, index) => (
               <label
-                key={accounts.address}
+                key={account.address}
                 className={`flex cursor-pointer items-center space-x-3 rounded-md border-2 border-transparent p-3 ${
                   index === selectedIndex
                     ? "border-purple-300 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/50"
@@ -99,7 +100,7 @@ export function AccountsManager({
                 />
                 <div className="flex flex-col flex-grow">
                   <p className="text-gray-900 dark:text-gray-100">
-                    <span className="font-semibold">{accounts.name}</span>
+                    <span className="font-semibold">{account.name}</span>
                     {index === currentIndex && (
                       <span className="ml-2 text-sm text-purple-600 dark:text-blue-400 font-semibold">
                         Current
@@ -107,7 +108,7 @@ export function AccountsManager({
                     )}
                   </p>
                   <p className="text-gray-500 dark:text-gray-100/50">
-                    {shortenAddress(accounts.address)}
+                    {shortenAddress(account.address)}
                   </p>
                 </div>
                 {onDeleteAccount && index !== currentIndex && (
@@ -120,10 +121,10 @@ export function AccountsManager({
                         )
                       ) {
                         const accountCompleteAddress =
-                          accountStorage?.getAccount(index)?.completeAddress
+                          AccountStorage.getAccount(index)?.completeAddress
                         if (accountCompleteAddress) {
                           onDeleteAccount(accountCompleteAddress)
-                          await accountStorage?.removeAccount(index)
+                          await AccountStorage.removeAccount(index)
                           setAccounts((prev) =>
                             prev.filter((x) => x.address !== accountCompleteAddress),
                           )

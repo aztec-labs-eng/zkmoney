@@ -19,6 +19,7 @@ import { AddressGetter } from "src/utils/AddressGetter"
 import { isDefined } from "src/utils"
 import { SIGN_KEY_TYPE } from "src/types"
 import { assert } from "ts-essentials"
+import { useWC } from "./useWC"
 
 export const useAccount = () => {
   // states
@@ -29,9 +30,8 @@ export const useAccount = () => {
   const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
 
   // services
-  const accountStorageRef = useRef<AccountStorage>(new AccountStorage())
-  const accountStorage = accountStorageRef.current
-  const [transactionService, setTransactionService] = useState<TransactionService | null>(null)
+  //const accountStorageRef = useRef<AccountStorage>(new AccountStorage())
+  //const accountStorage = accountStorageRef.current
 
   // hooks
   const { pxe } = usePXEContext()
@@ -42,33 +42,24 @@ export const useAccount = () => {
     initiWebAuthnService,
     createWebAuthn,
     recoverWebAuthn,
-  } = useWebAuthn(accountStorage)
+  } = useWebAuthn()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
+  const { wcService, reloadWC } = useWC(kernelAccount)
+
+  console.log("wcService in useAccount: ", wcService)
 
   console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString())
   console.log("kernelAccount in useAccount: ", kernelAccount?.getAddress().toString())
 
   useEffect(() => {
-    const initializeAccountTransactionService = () => {
-      if (!accountStorage) return
-      const _accountTransactionService = new TransactionService(accountStorage)
-      setTransactionService(_accountTransactionService)
-    }
-
-    initializeAccountTransactionService()
-  }, [accountStorage])
-
-  useEffect(() => {
-    if (accountStorage) {
-      updateKernelAccount()
-    }
-  }, [accountStorage, masterSecretKey, webAuthnService, pxe])
+    updateKernelAccount()
+  }, [masterSecretKey, webAuthnService, pxe])
 
   // keep calling updateKernelAccount when kernelAccount is undefined and accountExists is true
   useEffect(() => {
     const intervalId = setInterval(() => {
       const _updateKernelAccount = async () => {
-        if (kernelAccount === undefined && accountExists && accountStorage) {
+        if (kernelAccount === undefined && accountExists) {
           console.log("Attempting to initialize account...")
           await updateKernelAccount()
         }
@@ -77,13 +68,13 @@ export const useAccount = () => {
     }, 5000)
 
     return () => clearInterval(intervalId)
-  }, [kernelAccount, accountExists, accountStorage, masterSecretKey, webAuthnService])
+  }, [kernelAccount, accountExists, masterSecretKey, webAuthnService])
 
   const updateKernelAccount = async () => {
     console.log("updateKernelAccount...")
     console.log("[updateKernelAccount] masterSecretKey: ", masterSecretKey?.toString())
 
-    const totalAccountLen = accountStorage.getTotalAccountLen()
+    const totalAccountLen = AccountStorage.getTotalAccountLen()
 
     if (masterSecretKey) {
       console.log("loading kernelAccount...")
@@ -104,7 +95,7 @@ export const useAccount = () => {
   const getAccountContract = async (secretKey: Fr) => {
     console.log("getAccountContract...")
     console.log("secretKey in getAccountContract: ", secretKey.toString())
-    const currentAccount = accountStorage.getCurrentAccount()
+    const currentAccount = AccountStorage.getCurrentAccount()
     if (!isDefined(currentAccount, "currentAccount") || !isDefined(pxe, "pxe")) {
       return
     }
@@ -157,7 +148,7 @@ export const useAccount = () => {
 
   //// External functions ////
   const createSecretKey = async (isImport: boolean) => {
-    const latestIndex = accountStorage.getTotalAccountLen()
+    const latestIndex = AccountStorage.getTotalAccountLen()
     console.log("latestIndex in createSecretKey: ", latestIndex)
 
     let secretKey
@@ -182,7 +173,7 @@ export const useAccount = () => {
 
   const createAccount = async (isImport: boolean) => {
     console.log("createAccount...")
-    const latestIndex = accountStorage.getTotalAccountLen()
+    const latestIndex = AccountStorage.getTotalAccountLen()
     console.log("latestIndex in createAccount: ", latestIndex)
 
     let accountName
@@ -225,7 +216,7 @@ export const useAccount = () => {
     if (kernelAccount) {
       const authKey = webAuthnAuthenticator.getAuthKey()
 
-      accountStorage.addAccount({
+      AccountStorage.addAccount({
         name: accountName,
         completeAddress: kernelAccount.getCompleteAddress().toString(),
         signKeyConfig: {
@@ -241,7 +232,7 @@ export const useAccount = () => {
         transactions: [],
       })
 
-      accountStorage.setCurrentIndex(latestIndex)
+      AccountStorage.setCurrentIndex(latestIndex)
 
       setMasterSecretKey(pendingMasterSecretKey)
       setKernelAccount(kernelAccount)
@@ -261,7 +252,7 @@ export const useAccount = () => {
     console.log("switchAccount...")
     console.log("_index in switchAccount: ", _index)
 
-    const currentIndex = accountStorage.getCurrentIndex()
+    const currentIndex = AccountStorage.getCurrentIndex()
     console.log("currentIndex in switchAccount: ", currentIndex)
 
     if (currentIndex === _index) {
@@ -272,9 +263,9 @@ export const useAccount = () => {
     }
 
     // this change should come first. otherwise, the secret key will be different in the following processes
-    accountStorage.setCurrentIndex(_index)
+    AccountStorage.setCurrentIndex(_index)
 
-    const webAuthnData = accountStorage.getWebAuthnDataForCurrentAccount()
+    const webAuthnData = AccountStorage.getWebAuthnDataForCurrentAccount()
     if (!webAuthnData) return
     const masterSecretKey = await recoverWebAuthn(false, webAuthnData.credentialId)
 
@@ -304,7 +295,7 @@ export const useAccount = () => {
     let masterSecretKey
     if (!masterSecretKey) {
       // if secret key is not found in account storage, try to recover it from webauthn
-      const webAuthnData = accountStorage.getWebAuthnDataForCurrentAccount()
+      const webAuthnData = AccountStorage.getWebAuthnDataForCurrentAccount()
       if (webAuthnData) {
         masterSecretKey = await recoverWebAuthn(false, webAuthnData.credentialId)
       }
@@ -317,70 +308,78 @@ export const useAccount = () => {
 
   // When popup newly creates an account, this event listener is triggered
   // and reloads the account storage in the original page
+  useEffect(() => {
+    const handleMessage = async (event: MessageEvent) => {
+      console.log("Received event in useAccount: ", event)
+      const isValid = await validateEvent(event)
+      if (!isValid) {
+        console.warn("Invalid message event in useAccount")
+        return
+      }
 
-  const handleMessage = async (event: MessageEvent) => {
-    console.log("Received event in useAccount: ", event)
-    const isValid = await validateEvent(event)
-    if (!isValid) {
-      console.warn("Invalid message event in useAccount")
-      return
-    }
+      const message: PopupMessageSecretKey = event.data
+      console.log("message in useAccount: ", message)
 
-    const message: PopupMessageSecretKey = event.data
-    console.log("message in useAccount: ", message)
-
-    // Handle specific message types
-    switch (message.type) {
-      case POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP:
-        const payload = message.payload
-        console.log("message.payload in useAccount: ", payload)
-        if (payload && payload.secretKey !== "" && accountExists === false) {
-          try {
-            await accountStorage.reloadAccountStorage()
-            setMasterSecretKey(Fr.fromString(payload.secretKey))
-          } catch (error) {
-            console.error("Error handling LOAD_REQ_FROM_POPUP:", error)
+      // Handle specific message types
+      switch (message.type) {
+        case POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP:
+          const payload = message.payload
+          console.log("message.payload in useAccount: ", payload)
+          if (payload && payload.secretKey !== "" && accountExists === false) {
+            try {
+              await AccountStorage.refreshAccounts()
+              setMasterSecretKey(Fr.fromString(payload.secretKey))
+            } catch (error) {
+              console.error("Error handling LOAD_REQ_FROM_POPUP:", error)
+            }
+          } else {
+            console.warn("secret key is invalid or accountExists is true", payload, accountExists)
           }
-        } else {
-          console.warn("secret key is invalid or accountExists is true", payload, accountExists)
-        }
-        break
+          break
 
-      case POPUP_MESSAGE_TYPES.FETCH_KEY_REQ_POPUP:
-        console.log("Received FETCH_KEY_REQ_POPUP request")
-        if (masterSecretKey) {
-          sendMessage({
-            from: "original",
-            type: POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
-            payload: { secretKey: masterSecretKey.toString() },
-          } as PopupMessageSecretKey)
-          console.log("Sent FETCH_KEY_RES_POPUP with masterSecretKey")
-        } else {
-          console.warn("masterSecretKey is undefined")
-          sendMessage({
-            from: "original",
-            type: POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
-            payload: null,
-          } as PopupMessageSecretKey)
-        }
-        break
-      // Handle other message types if necessary
-      default:
-        console.warn("Unhandled message type in BroadcastChannel:", message.type)
+        case POPUP_MESSAGE_TYPES.FETCH_KEY_REQ_POPUP:
+          console.log("Received FETCH_KEY_REQ_POPUP request")
+          if (masterSecretKey) {
+            sendMessage({
+              from: "original",
+              type: POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
+              payload: { secretKey: masterSecretKey.toString() },
+            } as PopupMessageSecretKey)
+            console.log("Sent FETCH_KEY_RES_POPUP with masterSecretKey")
+          } else {
+            console.warn("masterSecretKey is undefined")
+            sendMessage({
+              from: "original",
+              type: POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
+              payload: null,
+            } as PopupMessageSecretKey)
+          }
+          break
+        case POPUP_MESSAGE_TYPES.WC_LOAD_REQ:
+          if (!kernelAccount) {
+            console.warn("kernelAccount not found")
+            return
+          }
+          await reloadWC(kernelAccount)
+          break
+        // Handle other message types if necessary
+        default:
+          console.warn("Unhandled message type in BroadcastChannel:", message.type)
+      }
     }
+    channelRef.current?.addEventListener("message", handleMessage)
 
-    channelRef.current?.removeEventListener("message", handleMessage)
-  }
-
-  channelRef.current?.addEventListener("message", handleMessage)
+    // Cleanup function to remove the event listener
+    return () => {
+      channelRef.current?.removeEventListener("message", handleMessage)
+    }
+  }, [accountExists, masterSecretKey, kernelAccount])
 
   return {
     showWebAuthnModal,
     masterSecretKey,
     accountExists,
     kernelAccount,
-    accountStorage,
-    transactionService,
     createAccount,
     removeAccount,
     switchAccount,

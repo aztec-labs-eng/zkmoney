@@ -171,15 +171,13 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                     </p>
                   ) : (
                     <div className="flex flex-col space-y-4 items-center justify-center mb-4 p-4">
+                      <img src={obsidionLogoDark3} alt="Obsidion Logo" className="w-10 h-10" />
                       {!accountExists && (
-                        <>
-                          <img src={obsidionLogoDark3} alt="Obsidion Logo" className="w-10 h-10" />
-                          <p className="text-sm text-center dark:text-white">
-                            <strong className="text-lg block mb-1 text-gray-800 dark:text-gray-200">
-                              Welcome to Obsidion Wallet!
-                            </strong>
-                          </p>
-                        </>
+                        <p className="text-sm text-center dark:text-white">
+                          <strong className="text-lg block mb-1 text-gray-800 dark:text-gray-200">
+                            Welcome to Obsidion Wallet!
+                          </strong>
+                        </p>
                       )}
                       <p className="text-sm text-center dark:text-white">
                         Create a passkey credential and deploy a new Aztec account. <br />

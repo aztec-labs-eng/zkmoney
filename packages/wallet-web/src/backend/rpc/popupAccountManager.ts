@@ -33,7 +33,7 @@ export const popupAccountManager = () => {
     const webAuthnModule = await getWebAuthnModule(pxe)
     assert(webAuthnModule, "WebAuthn module not found")
 
-    const webAuthnService = new WebAuthnService(webAuthnModule, accountStorage)
+    const webAuthnService = new WebAuthnService(webAuthnModule)
     const webAuthnAuthenticator = await webAuthnService.getWebAuthnAuthenticator()
     assert(webAuthnAuthenticator, "webAuthnAuthenticator not found")
 
@@ -66,7 +66,7 @@ export const popupAccountManager = () => {
     console.log("message in handleLogin: ", message)
     sendMessage(message)
 
-    await accountStorage.reloadAccountStorage()
+    AccountStorage.refreshAccounts()
   }
 
   const handleFetchSecretKey = async () => {
@@ -78,7 +78,7 @@ export const popupAccountManager = () => {
       assert(pxe, "PXE not found")
 
       const credentialId =
-        accountStorage.getCurrentAccount()?.signKeyConfig.webauthnData.credentialId
+        AccountStorage.getCurrentAccount()?.signKeyConfig.webauthnData.credentialId
       console.log("credentialId: ", credentialId)
       assert(credentialId, "No credential id found")
 
@@ -125,6 +125,9 @@ export const popupAccountManager = () => {
           } else {
             console.warn("secret key is invalid", payload)
           }
+          break
+        case POPUP_MESSAGE_TYPES.WC_LOAD_REQ:
+          console.log("WC_LOAD_REQ received and ignored")
           break
         default:
           console.warn("Unhandled message type in BroadcastChannel:", message.type)

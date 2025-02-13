@@ -20,20 +20,15 @@ import { assert } from "ts-essentials"
 
 export class WebAuthnService {
   private webauthnAuthenticatorContract: WebauthnModuleContract
-  private accountStorage: AccountStorage
 
-  constructor(
-    webauthnAuthenticatorContract: WebauthnModuleContract,
-    accountStorage: AccountStorage,
-  ) {
+  constructor(webauthnAuthenticatorContract: WebauthnModuleContract) {
     this.webauthnAuthenticatorContract = webauthnAuthenticatorContract
-    this.accountStorage = accountStorage
   }
 
   public async getWebAuthnAuthenticator(): Promise<WebAuthnAuthenticator | undefined> {
     console.log("getWebAuthnAuthenticator...: ")
 
-    const webauthnCredential = this.accountStorage.getCurrentAccount()?.signKeyConfig.webauthnData
+    const webauthnCredential = AccountStorage.getCurrentAccount()?.signKeyConfig.webauthnData
 
     assert(webauthnCredential, "No webauthn data found for current account")
 

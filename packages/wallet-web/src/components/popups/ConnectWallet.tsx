@@ -2,14 +2,24 @@ import { CompleteAddress } from "@aztec/circuits.js"
 import { useEffect, useState } from "react"
 import { AccountStorage, RequestAccountsParams } from "src/backend"
 import { shortenAddressSm } from "src/utils"
+import { WCService } from "src/backend/services/WCService"
+import { Loader2 } from "lucide-react"
 
 type ConnectWalletProps = {
-  accountStorage: AccountStorage
+  reownUri: string | null
+  wcService: WCService
+  onConnected: () => Promise<void>
   onConfirm: (extraParams: RequestAccountsParams) => void
   onReject: () => void
 }
 
-export function ConnectWallet({ accountStorage, onConfirm, onReject }: ConnectWalletProps) {
+export function ConnectWallet({
+  reownUri,
+  wcService,
+  onConnected,
+  onConfirm,
+  onReject,
+}: ConnectWalletProps) {
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
   const [accounts, setAccounts] = useState<
     | {
@@ -19,25 +29,41 @@ export function ConnectWallet({ accountStorage, onConfirm, onReject }: ConnectWa
       }[]
     | null
   >(null)
+  const [isLoading, setIsLoading] = useState(false)
 
   useEffect(() => {
     const getAccounts = async () => {
-      if (!accountStorage) return
       const accountAddrs = await Promise.all(
-        accountStorage.getAccounts().map(async (acc, index) => ({
+        AccountStorage.getAccounts().map(async (acc, index) => ({
           id: index,
           address: (await CompleteAddress.fromString(acc.completeAddress)).toString(),
           name: acc.name,
         })),
       )
       setAccounts(accountAddrs)
-      const index = accountStorage.getCurrentIndex()
+      const index = AccountStorage.getCurrentIndex()
       if (index !== undefined) {
         setSelectedIndex(index)
       }
     }
     getAccounts()
-  }, [accountStorage])
+  }, [])
+
+  const handleConfirm = async () => {
+    setIsLoading(true)
+    AccountStorage.setCurrentIndex(selectedIndex)
+
+    if (!reownUri) {
+      throw new Error("Reown URI is required")
+    }
+
+    await onConfirm({
+      wcService: wcService,
+      reownUri: reownUri,
+    })
+    await onConnected()
+    setIsLoading(false)
+  }
 
   return (
     <>
@@ -72,22 +98,28 @@ export function ConnectWallet({ accountStorage, onConfirm, onReject }: ConnectWa
           ))}
         </div>
       )}
-      <div className="absolute bottom-8 left-8 right-8 flex justify-between">
-        <button
-          onClick={onReject}
-          className="px-12 py-3 text-lg font-normal bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-lg transition-colors"
-        >
-          Reject
-        </button>
-        <button
-          onClick={() => {
-            accountStorage.setCurrentIndex(selectedIndex)
-            onConfirm({ accountStorage: accountStorage })
-          }}
-          className="px-12 py-3 text-lg font-normal bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
-        >
-          Confirm
-        </button>
+      <div className="absolute bottom-8 left-8 right-8">
+        {!isLoading ? (
+          <div className="flex justify-between">
+            <button
+              onClick={onReject}
+              className="px-12 py-3 text-lg font-normal bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-lg transition-colors"
+            >
+              Reject
+            </button>
+            <button
+              onClick={handleConfirm}
+              className="px-12 py-3 text-lg font-normal bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
+            >
+              Confirm
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-center gap-2 mb-2">
+            <Loader2 className="w-5 h-4 animate-spin text-gray-800 dark:text-gray-200" />
+            <p className="text-md text-gray-500 dark:text-gray-400">Connecting...</p>
+          </div>
+        )}
       </div>
     </>
   )
