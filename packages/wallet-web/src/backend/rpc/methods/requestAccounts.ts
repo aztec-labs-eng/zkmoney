@@ -14,5 +14,5 @@ export async function requestAccounts(extraParams: ExtraParams): Promise<string[
   await wc.pair({ uri: reownUri })
   await new Promise((resolve) => setTimeout(resolve, 2000))
 
-  return [currentAccount.completeAddress.toString()]
+  return [currentAccount.completeAddress]
 }
