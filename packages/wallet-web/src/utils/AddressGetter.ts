@@ -28,7 +28,7 @@ export class AddressGetter {
   }
 
   private hardcodedProdAddresses: DeployedContractAddresses = {
-    webauthnModule: "0x0a01ff6e79b8c6b3a878ce5186bb852e6bd60d4a5711f297972ff1291c630bb9",
+    webauthnModule: "0x0a95886d8ad2138fc586c65c0683ca060686497d750c9af65e9f88c186a6a5ab",
     tokens: {
       ETH: "0x1cfea6e75cbed882324f58382668d2592bcd51ad7a88cbb31be54ef80492e255",
       DAI: "0x245eebb3bc50a6010b4b3783f3efb9534ec6216e269976cf5d1cccdf2ec6f700",
