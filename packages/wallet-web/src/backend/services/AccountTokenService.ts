@@ -49,10 +49,7 @@ export class BalanceStorage {
   }
 
   public static updateBalance(accountCompleteAddress: string, token: string, balance: Balance) {
-    const balances = this.loadBalances(accountCompleteAddress)
-    if (!balances) {
-      throw new Error("No balances found")
-    }
+    const balances = this.loadBalances(accountCompleteAddress) ?? new Map<string, Balance>()
     balances.set(token, balance)
     this.saveBalances(accountCompleteAddress, balances)
   }
@@ -67,10 +64,7 @@ export class BalanceStorage {
   }
 
   public static getBalance(accountCompleteAddress: string, token: string): Balance | undefined {
-    const balances = this.loadBalances(accountCompleteAddress)
-    if (!balances) {
-      throw new Error("No balances found")
-    }
+    const balances = this.loadBalances(accountCompleteAddress) ?? new Map<string, Balance>()
     return balances.get(token)
   }
 }
@@ -92,21 +86,20 @@ export class AccountTokenService {
     assert(currentAccount, "No account selected")
 
     currentAccount.tokens.push(address)
+    AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
     this.tokenService.addToken({
       address,
       name,
       symbol,
       decimals,
     })
-    AccountStorage.refreshAccounts()
   }
 
   public removeToken(tokenAddress: string) {
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
     currentAccount.tokens = currentAccount.tokens.filter((token) => token !== tokenAddress)
-
-    AccountStorage.refreshAccounts()
+    AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
   }
 
   public getCurrentAccountTokens(): Token[] {
@@ -116,12 +109,12 @@ export class AccountTokenService {
 
     const tokens = this.tokenService.getTokens()
     console.log("tokens in getCurrentAccountTokens: ", tokens)
-    const currentAccoountTokens = tokens.filter((token) =>
+    const currentAccountTokens = tokens.filter((token) =>
       currentAccount.tokens.includes(token.address),
     )
-    console.log("currentAccoountTokens in getCurrentAccountTokens: ", currentAccoountTokens)
+    console.log("currentAccountTokens in getCurrentAccountTokens: ", currentAccountTokens)
 
-    return currentAccoountTokens
+    return currentAccountTokens
   }
 
   public async getAccountBalances() {

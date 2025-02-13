@@ -50,13 +50,12 @@ export class TokenService {
       }
     } catch (error) {
       console.error("Error loading tokens from localStorage:", error)
-      return new Map<string, Token>()
     }
+    return new Map<string, Token>()
   }
 
   public addToken(token: Token) {
-    const tokens = this.loadTokensFromLocalStorage()
-    assert(tokens, "No tokens found")
+    const tokens = this.loadTokensFromLocalStorage() ?? new Map<string, Token>()
     assert(token.name, "Token name is required")
     const existingTokenIndex = tokens.has(token.address)
     if (!existingTokenIndex) {

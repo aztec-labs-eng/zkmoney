@@ -12,6 +12,8 @@ import {
   Loader2,
   ArrowDownLeft,
   ArrowUpRight,
+  View,
+  Eye,
 } from "lucide-react"
 import { AccountsManager, AccountCreate, AccountRename } from "./modals"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
@@ -39,7 +41,7 @@ export function Account() {
   const [accountRenameModalOpen, setAccountRenameModalOpen] = useState<boolean>(false)
 
   useEffect(() => {
-    if (accountExists === false && kernelAccount && !account) {
+    if (accountExists === false && !account) {
       setAccountCreateModalOpen(true)
     }
   }, [accountExists, kernelAccount, account])
@@ -147,7 +149,7 @@ export function Account() {
                           aria-label="Switch Account"
                           onClick={() => setAccountSwitchModalOpen(true)}
                         >
-                          <WalletCards className="w-5 h-5" />
+                          <Eye className="w-5 h-5" />
                         </button>
                         <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
                           View Accounts

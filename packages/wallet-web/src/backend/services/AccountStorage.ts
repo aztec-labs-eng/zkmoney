@@ -32,7 +32,7 @@ export class AccountStorage {
 
   public static addAccount(accountState: AccountState) {
     const accountsLen = this.getTotalAccountLen()
-    const newIndex = accountsLen === 0 ? 0 : accountsLen
+    const newIndex = accountsLen
     const accountsMap = this.getAccountMap()
     accountsMap.set(newIndex, accountState)
     if (newIndex === 0 && this.getCurrentIndex() === undefined) {

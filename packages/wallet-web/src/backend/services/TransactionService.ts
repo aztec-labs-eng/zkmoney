@@ -17,7 +17,7 @@ export class TransactionService {
     assert(currentAccount, "No account selected")
 
     currentAccount.transactions.push(transaction)
-    AccountStorage.refreshAccounts()
+    AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
   }
 
   public static addNonTokenTransaction(transaction: Transaction) {
