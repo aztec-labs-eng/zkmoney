@@ -115,10 +115,10 @@ export class EmailRegistryContract extends ContractBase {
       slot: new Fr(1n),
     },
 emails: {
-      slot: new Fr(2n),
+      slot: new Fr(3n),
     },
 google_public_key_hash: {
-      slot: new Fr(3n),
+      slot: new Fr(4n),
     }
       } as ContractStorageLayout<'admin' | 'emails' | 'google_public_key_hash'>;
     }
@@ -135,8 +135,8 @@ google_public_key_hash: {
     /** change_email(old_email_hash: field, jwt: struct) */
     change_email: ((old_email_hash: FieldLike, jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: FieldLike[], jwt_iat: (bigint | number), public_key_hash: FieldLike, public_key_limbs: FieldLike[], public_key_redc_limbs: FieldLike[], jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** compute_note_hash_and_optionally_a_nullifier(contract_address: struct, nonce: field, storage_slot: field, note_type_id: field, compute_nullifier: boolean, serialized_note: array) */
-    compute_note_hash_and_optionally_a_nullifier: ((contract_address: AztecAddressLike, nonce: FieldLike, storage_slot: FieldLike, note_type_id: FieldLike, compute_nullifier: boolean, serialized_note: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** compute_note_hash_and_optionally_a_nullifier(contract_address: struct, nonce: field, storage_slot: field, note_type_id: field, compute_nullifier: boolean, packed_note_content: array) */
+    compute_note_hash_and_optionally_a_nullifier: ((contract_address: AztecAddressLike, nonce: FieldLike, storage_slot: FieldLike, note_type_id: FieldLike, compute_nullifier: boolean, packed_note_content: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** constructor(admin: struct) */
     constructor: ((admin: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
