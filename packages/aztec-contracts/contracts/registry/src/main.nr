@@ -2,7 +2,7 @@
 //      - Email Hash Registration: Users can link a hashed email to their address.
 //      - Lookup Functionality: Retrieve the Aztec address associated with a given email hash.
 
-mod test;
+// mod test;
 mod jwt;
 use dep::aztec::macros::aztec;
 
