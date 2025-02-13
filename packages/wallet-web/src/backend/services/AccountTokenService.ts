@@ -131,7 +131,7 @@ export class AccountTokenService {
 
     console.log(
       "[accountTokenService.getBalances] currentAccount: ",
-      currentAccount.completeAddress.toString(),
+      currentAccount.completeAddress,
     )
 
     const compAddress = await CompleteAddress.fromString(currentAccount.completeAddress)

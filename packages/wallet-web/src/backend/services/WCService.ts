@@ -83,7 +83,7 @@ export class WCService {
     web3wallet.on("session_proposal", async (proposal) => {
       const handleSessionProposal = async () => {
         console.log("session_proposal", proposal)
-        const account = this.accountStorage.getCurrentAccount()?.address
+        const account = this.accountStorage.getCurrentAccount()?.completeAddress
         try {
           const namespaces = buildApprovedNamespaces({
             proposal: proposal.params,
@@ -92,7 +92,7 @@ export class WCService {
                 chains: [CHAIN_ID],
                 methods: ["aztec_accounts", "aztec_call"],
                 events: this.rpcService.supportedEvents,
-                accounts: [CAIP.address(account!.toString())],
+                accounts: [account ? CAIP.address(account) : ""],
               },
             },
           })
