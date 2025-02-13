@@ -72,6 +72,7 @@ function SendComponent({
   handleAmountChange,
   isShieldOrUnshield,
   selectedAsset,
+  amountError,
 }: {
   sendType: "public" | "private"
   setSendType: (sendType: "public" | "private") => void
@@ -82,6 +83,7 @@ function SendComponent({
   handleAmountChange: (e: React.ChangeEvent<HTMLInputElement>) => void
   isShieldOrUnshield: boolean
   selectedAsset: Asset
+  amountError: string | undefined
 }) {
   const amountValue = parseFloat(amount) || 0
   const dollarValue = (amountValue * selectedAsset.price).toFixed(2)
@@ -141,10 +143,18 @@ function SendComponent({
             value={amount}
             onChange={handleAmountChange}
             disabled={isLoading}
-            className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500"
+            className={cn(
+              "w-full p-2 border rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:border-purple-500 dark:focus:border-blue-500",
+              amountError
+                ? "border-red-500 dark:border-red-500 focus:ring-red-500 dark:focus:ring-red-500"
+                : "border-gray-300 dark:border-gray-600 focus:ring-purple-500 dark:focus:ring-blue-500",
+            )}
           />
-          {amount && (
+          {amount && !amountError && (
             <p className="text-xs text-gray-500 dark:text-gray-400 pl-1">≈ ${dollarValue}</p>
+          )}
+          {amountError && (
+            <p className="text-xs text-red-500 dark:text-red-400 pl-1">{amountError}</p>
           )}
         </div>
       </div>
@@ -186,6 +196,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   const [isShieldOrUnshield, setIsShieldOrUnshield] = useState<boolean>(false)
   const [sendType, setSendType] = useState<"public" | "private">("private")
   const [amount, setAmount] = useState<string>("")
+  const [amountError, setAmountError] = useState<string>()
   const [recipient, setRecipient] = useState<{ label: string; value: string }>({
     label: "",
     value: "",
@@ -202,6 +213,26 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       }
     }
   }, [])
+
+  useEffect(() => {
+    if (!selectedAsset || !amount) {
+      setAmountError(undefined)
+      return
+    }
+
+    const parsedAmount = parseFloat(amount)
+    if (isNaN(parsedAmount)) {
+      return
+    }
+
+    const availableBalance =
+      sendType === "private" ? selectedAsset.privateBalance : selectedAsset.publicBalance
+    if (parsedAmount > availableBalance) {
+      setAmountError(`Insufficient ${sendType} balance`)
+    } else {
+      setAmountError(undefined)
+    }
+  }, [amount, sendType, selectedAsset])
 
   useEffect(() => {
     if (sendType !== undefined || recipient !== undefined || amount !== undefined) {
@@ -257,6 +288,10 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     console.log(recipient)
     if (!selectedAsset) {
       setError("No asset selected")
+      return
+    }
+
+    if (amountError) {
       return
     }
 
@@ -428,9 +463,20 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                           ).toFixed(2)}%`,
                           minWidth: "fit-content",
                         }}
-                        className="bg-primary/80 dark:bg-blue-900 h-full rounded-lg flex items-center justify-between px-3 py-2 gap-2 font-semibold shadow-md"
+                        className="bg-primary/80 dark:bg-blue-900 h-full rounded-lg flex items-center justify-between px-3 py-2 gap-2 font-semibold shadow-md relative overflow-hidden"
                       >
-                        <div className="flex flex-col">
+                        {sendType === "private" && amount && (
+                          <div
+                            className="absolute inset-0 bg-white dark:bg-black opacity-40 transition-[width] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                (parseFloat(amount) / selectedAsset.privateBalance) * 100,
+                              )}%`,
+                            }}
+                          />
+                        )}
+                        <div className="flex flex-col relative z-10">
                           <p className="text-white text-sm">
                             ${(selectedAsset.privateBalance * selectedAsset.price).toFixed(2)}
                           </p>
@@ -438,16 +484,27 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                             {selectedAsset.privateBalance.toFixed(2)} {selectedAsset.symbol}
                           </p>
                         </div>
-                        <Shield className="w-3 h-3 text-white flex-shrink-0" />
+                        <Shield className="w-3 h-3 text-white flex-shrink-0 relative z-10" />
                       </div>
                     )}
                     {selectedAsset.publicBalance > 0 && (
                       <div
-                        className="h-full flex-1 rounded-lg bg-[#F9F5FD] dark:bg-gray-700 flex items-center justify-between px-3 py-2 gap-2 font-semibold"
+                        className="h-full flex-1 rounded-lg bg-[#F9F5FD] dark:bg-gray-700 flex items-center justify-between px-3 py-2 gap-2 font-semibold relative overflow-hidden"
                         style={{ minWidth: "fit-content" }}
                       >
-                        <GlobeIcon className="w-3 h-3 text-primary/80 dark:text-white flex-shrink-0" />
-                        <div className="flex flex-col">
+                        {sendType === "public" && amount && (
+                          <div
+                            className="absolute inset-0 bg-primary/80 dark:bg-gray-100 opacity-40 transition-[width] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                (parseFloat(amount) / selectedAsset.publicBalance) * 100,
+                              )}%`,
+                            }}
+                          />
+                        )}
+                        <GlobeIcon className="w-3 h-3 text-primary/80 dark:text-white flex-shrink-0 relative z-10" />
+                        <div className="flex flex-col relative z-10">
                           <p className="text-primary/80 dark:text-white text-sm">
                             ${(selectedAsset.publicBalance * selectedAsset.price).toFixed(2)}
                           </p>
@@ -475,6 +532,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                 handleAmountChange={handleAmountChange}
                 isShieldOrUnshield={isShieldOrUnshield}
                 selectedAsset={selectedAsset}
+                amountError={amountError}
               />
             </div>
           )}
@@ -527,11 +585,12 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                     </button>
                     <button
                       onClick={handleConfirm}
+                      disabled={!amount || !!amountError || !recipient.value}
                       className={`
                     flex-1 py-2 px-4 rounded-xl font-medium text-white transition-colors
                     ${
-                      isLoading
-                        ? "bg-purple-300 dark:bg-blue-300 cursor-not-allowed"
+                      isLoading || !amount || !!amountError || !recipient.value
+                        ? "bg-purple-300 dark:bg-blue-500 dark:opacity-50 cursor-not-allowed"
                         : "bg-purple-500 hover:bg-purple-600 dark:bg-blue-500 dark:hover:bg-blue-600"
                     }
                   `}
