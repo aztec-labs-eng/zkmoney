@@ -104,11 +104,14 @@ export const useAsset = () => {
 
     setAssets(updatedAssets)
 
-    const _selectedAsset = updatedAssets.find((asset) => asset.address === selectedAsset?.address)
+    const storedAsset = localStorage.getItem("obsidion_selected_asset")
+    if (storedAsset) {
+      const storedAssetObj = JSON.parse(storedAsset)
+      const _selectedAsset = updatedAssets.find((asset) => asset.address === storedAssetObj.address)
 
-    if (_selectedAsset) {
-      // setSelectedAsset(_selectedAsset)
-      saveSelectedAsset(_selectedAsset)
+      if (_selectedAsset) {
+        saveSelectedAsset(_selectedAsset)
+      }
     }
   }
 
