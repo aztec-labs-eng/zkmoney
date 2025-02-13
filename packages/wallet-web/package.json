@@ -17,11 +17,13 @@
   "dependencies": {
     "@aztec/accounts": "0.76.1",
     "@aztec/aztec.js": "0.76.1",
+    "@aztec/bb.js": "0.76.4-devnet-test",
     "@aztec/circuit-types": "0.76.1",
     "@aztec/circuits.js": "0.76.1",
     "@aztec/entrypoints": "0.76.1",
     "@aztec/foundation": "0.76.1",
     "@aztec/noir-contracts.js": "0.76.1",
+    "@mach-34/noir-bignum-paramgen": "^1.1.2",
     "@noble/curves": "^1.7.0",
     "@obsidion/kernel": "workspace:*",
     "@react-oauth/google": "^0.12.1",
