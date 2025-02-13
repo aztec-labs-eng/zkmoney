@@ -11,11 +11,11 @@ import {
   Footer,
   UnlockWithPasskey,
   NoteDiscovery,
+  InitializeApp,
 } from "src/components"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import cn from "classnames"
 import GetInfo from "src/components/GetInfo"
-import { InitializeApp } from "src/components/InitializeApp"
 
 export function Main() {
   const { showWebAuthnModal } = useAccountContext()
