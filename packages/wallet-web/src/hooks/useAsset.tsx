@@ -10,6 +10,7 @@ export const useAsset = () => {
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
   const [accountTokenService, setAccountTokenService] = useState<AccountTokenService | null>(null)
+  const [globalTokens, setGlobalTokens] = useState<Token[]>([])
 
   const useTokenActionHook = useTokenAction(tokenService!)
 
@@ -39,6 +40,7 @@ export const useAsset = () => {
 
   const [assetsLoading, setAssetsLoading] = useState(false)
 
+  // Initialize services and load global tokens
   useEffect(() => {
     const initializeTokenService = () => {
       if (!pxe || !kernelAccount || !transactionService || tokenService) return
@@ -56,93 +58,128 @@ export const useAsset = () => {
     initializeAccountTokenService()
   }, [pxe, accountStorage, kernelAccount, transactionService, tokenService, accountTokenService])
 
+  // Keep track of all tokens across accounts
+  useEffect(() => {
+    if (!accountTokenService || !tokenService) return
+
+    const allAccounts = accountStorage?.getAccounts() || []
+    const allTokens = new Set<string>()
+    
+    // Store original index
+    const originalIndex = accountStorage?.getCurrentIndex()
+    
+    // First collect all tokens from all accounts
+    allAccounts.forEach((account) => {
+      account.tokens.forEach((tokenAddress) => {
+        const token = tokenService.getTokens().find(t => t.address === tokenAddress)
+        if (token) {
+          // Add token info to global token service if not already present
+          tokenService.addToken({
+            address: token.address,
+            name: token.name,
+            symbol: token.symbol,
+            decimals: token.decimals,
+            logo: token.logo,
+          })
+          allTokens.add(JSON.stringify(token))
+        }
+      })
+    })
+
+    // Restore original index
+    if (originalIndex !== undefined) {
+      accountStorage?.setCurrentIndex(originalIndex)
+    }
+
+    const tokens = Array.from(allTokens).map(tokenStr => {
+      const token = JSON.parse(tokenStr)
+      const constAssetParams = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
+      return {
+        ...token,
+        ...constAssetParams,
+      }
+    })
+    setGlobalTokens(tokens)
+  }, [accountTokenService, accountStorage, tokenService])
+
   const getAssets = async (
-    tokens: Token[],
     accountCompleteAddress: string | undefined,
     isLocal: boolean = false,
   ) => {
-    console.log("getAssets...")
-    console.log("getAssets assets: ", assets)
-    if (!accountTokenService) return
+    if (!accountTokenService || !tokenService) return
+
+    // Single account check at the start
+    if (!checkIsSameAccount(accountCompleteAddress)) {
+      console.log("Not the same account. accountCompleteAddress:", accountCompleteAddress)
+      return
+    }
 
     let balances: Balances = {}
-
-    if (isLocal) {
-      console.log("getAssets (local)...")
-      balances = await accountTokenService.getAccountBalancesFromLocalStorage()
-      console.log("balances in getAssets (local): ", balances)
-    } else {
-      console.log("getAssets (rollup)...")
-      balances = await accountTokenService.getAccountBalances()
-      console.log("balances in getAssets (rollup): ", balances)
-    }
-    if (!checkIsSameAccount(accountCompleteAddress)) {
-      console.log("Not the same account. accountCompleteAddress: ", accountCompleteAddress)
-      return
-    }
-
-    const updatedAssets = tokens.map((token) => {
-      const constAssetParams = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
-
-      const tokenBalances = balances[token.address] ?? {
-        privateBalance: 0,
-        publicBalance: 0,
+    try {
+      if (isLocal) {
+        balances = await accountTokenService.getAccountBalancesFromLocalStorage()
+      } else {
+        balances = await accountTokenService.getAccountBalances()
       }
-      return {
-        ...constAssetParams,
-        ...token,
-        balance: tokenBalances.privateBalance + tokenBalances.publicBalance,
-        publicBalance: tokenBalances.publicBalance,
-        privateBalance: tokenBalances.privateBalance,
+
+      // Get current account's token addresses
+      const currentAccount = accountStorage?.getCurrentAccount()
+      if (!currentAccount) return
+
+      // Map through current account's tokens and get their balances
+      const updatedAssets = currentAccount.tokens.map((tokenAddress) => {
+        const token = tokenService.getTokens().find(t => t.address === tokenAddress)
+        if (!token) return null
+
+        const constAssetParams = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
+        const tokenBalances = balances[tokenAddress] ?? {
+          privateBalance: 0,
+          publicBalance: 0,
+        }
+
+        return {
+          ...constAssetParams,
+          ...token,
+          balance: tokenBalances.privateBalance + tokenBalances.publicBalance,
+          publicBalance: tokenBalances.publicBalance,
+          privateBalance: tokenBalances.privateBalance,
+        }
+      }).filter((asset): asset is Asset => asset !== null)
+
+      console.log("Updated assets:", updatedAssets)
+      setAssets(updatedAssets)
+
+      const _selectedAsset = updatedAssets.find(
+        (asset) => asset.address === selectedAsset?.address
+      )
+      if (_selectedAsset) {
+        saveSelectedAsset(_selectedAsset)
       }
-    })
-
-    if (!checkIsSameAccount(accountCompleteAddress)) {
-      console.log("Not the same account. accountCompleteAddress: ", accountCompleteAddress)
-      return
-    }
-
-    setAssets(updatedAssets)
-
-    const _selectedAsset = updatedAssets.find((asset) => asset.address === selectedAsset?.address)
-
-    if (_selectedAsset) {
-      // setSelectedAsset(_selectedAsset)
-      saveSelectedAsset(_selectedAsset)
+    } catch (error) {
+      console.error("Error loading assets:", error)
+      setAssets([])
     }
   }
 
   const loadAssets = async (skipLocal: boolean = false) => {
-    console.log("loadAssets...")
     if (!accountTokenService) return
-    console.log("accountTokenService exists")
+    
     setAssetsLoading(true)
     const accountCompleteAddress = accountStorage?.getCurrentAccount()?.completeAddress
-
-    const currentTokens = accountTokenService.getCurrentAccountTokens()
-    console.log("currentTokens in loadAssets: ", currentTokens)
-
-    if (!checkIsSameAccount(accountCompleteAddress)) {
-      console.log("Not the same account. accountCompleteAddress: ", accountCompleteAddress)
-      setAssetsLoading(false)
-      return
-    }
-
-    if (currentTokens.length === 0) {
-      console.log("No tokens found. len: ", currentTokens.length)
+    
+    try {
+      if (skipLocal) {
+        await getAssets(accountCompleteAddress)
+      } else {
+        await getAssets(accountCompleteAddress, true)
+        await getAssets(accountCompleteAddress)
+      }
+    } catch (error) {
+      console.error("Error in loadAssets:", error)
       setAssets([])
+    } finally {
       setAssetsLoading(false)
-      return
     }
-
-    if (skipLocal) {
-      await getAssets(currentTokens, accountCompleteAddress) // from rollup
-    } else {
-      await getAssets(currentTokens, accountCompleteAddress, !skipLocal) // from local stroage
-      await getAssets(currentTokens, accountCompleteAddress)
-    }
-
-    setAssetsLoading(false)
   }
 
   return {
@@ -156,6 +193,7 @@ export const useAsset = () => {
     saveSelectedAsset,
     loadAssets,
     assetsLoading,
+    globalTokens,
 
     useTokenActionHook,
   }
