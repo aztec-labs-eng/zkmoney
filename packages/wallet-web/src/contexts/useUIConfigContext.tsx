@@ -1,7 +1,7 @@
 import { createContext, useContext, ReactNode, useState, useEffect } from "react"
 import { assert } from "ts-essentials"
 
-export type Action = "send" | "receive"
+export type Action = "send"
 export type Theme = "light" | "dark"
 
 interface UIConfig {
