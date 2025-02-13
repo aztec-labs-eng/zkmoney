@@ -126,6 +126,9 @@ export const popupAccountManager = () => {
             console.warn("secret key is invalid", payload)
           }
           break
+        case POPUP_MESSAGE_TYPES.WC_LOAD_REQ:
+          console.log("WC_LOAD_REQ received and ignored")
+          break
         default:
           console.warn("Unhandled message type in BroadcastChannel:", message.type)
           break
