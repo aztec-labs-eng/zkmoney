@@ -1,7 +1,9 @@
-import { AztecAddress, GasSettings } from "@aztec/circuits.js"
+import { AztecAddress } from "@aztec/circuits.js"
 import { RpcRequestMap, SendTransactionParams, ExtraParams, decodeFunctionCall } from "src/backend"
-import { NoFeePaymentMethod, SentTx } from "@aztec/aztec.js"
+import { SentTx } from "@aztec/aztec.js"
 import { IntentAction } from "node_modules/@aztec/aztec.js/dest/utils/authwit"
+import { getPaymentOptions } from "src/utils/paymentOptions"
+import { FeeOptions } from "@aztec/aztec.js/entrypoint"
 
 export async function sendTransaction(
   [requestParam]: Parameters<RpcRequestMap["aztec_sendTransaction"]>,
@@ -24,15 +26,12 @@ export async function sendTransaction(
     await account.createAuthWit(authWitRequest)
   }
 
+  const options = await getPaymentOptions(account)
+
   // sign the tx
   const txRequest = await account.createTxExecutionRequest({
     calls: calls,
-    fee: {
-      paymentMethod: new NoFeePaymentMethod(),
-      gasSettings: GasSettings.default({
-        maxFeesPerGas: await account.getCurrentBaseFees(),
-      }),
-    },
+    fee: options.fee as FeeOptions,
   })
 
   const simulatedTx = await account.simulateTx(

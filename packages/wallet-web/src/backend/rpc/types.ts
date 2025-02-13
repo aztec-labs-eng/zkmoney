@@ -1,15 +1,15 @@
-import type { AbiType } from "@aztec/foundation/abi"
-import { KernelAccountWalletWithKey } from "../kernel"
+import { KernelAccountWalletWithKey } from "../index"
 import { AccountStorage } from "../services"
+import { WCService } from "../services/WCService"
 
 export type SerializedFunctionCall = {
-  selector: string
-  name: string
-  type: string
-  isStatic: boolean
+  /** `AztecAddress` of the contract */
   to: string
+  // TODO: replace selector and args with encoded `data` similar to Ethereum?
+  /** `FunctionSelector` of the contract method */
+  selector: string
+  /** `Fr[]` */
   args: string[]
-  returnTypes: AbiType[]
 }
 
 export type RpcRequestMap = {
@@ -87,10 +87,11 @@ export interface TypedEip1193Provider {
   ): Promise<ReturnType<RpcRequestMap[M]>>
 }
 
-export type ExtraParams = RequestAccountsParams | SendTransactionParams | SimulateTxParams
+export type ExtraParams = SendTransactionParams | SimulateTxParams | RequestAccountsParams
 
 export type RequestAccountsParams = {
-  accountStorage: AccountStorage
+  reownUri: string
+  wcService: WCService
 }
 
 export type SendTransactionParams = {

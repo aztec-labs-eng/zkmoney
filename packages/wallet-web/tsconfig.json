@@ -2,8 +2,8 @@
   "compilerOptions": {
     "outDir": "dist",
     "tsBuildInfoFile": ".tsbuildinfo",
-    "target": "es2020",
-    "lib": ["esnext", "dom", "DOM.Iterable"],
+    "target": "ES2022",
+    "lib": ["ES2022", "dom", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "strict": true,

@@ -1,5 +1,6 @@
 import { Fr } from "@aztec/circuits.js"
 import { MAX_INSTALL_KEYS_LEN, MAX_WITNESS_LEN } from "./constants.js"
+import { assert } from "ts-essentials"
 
 export type Witness = (Fr | number)[]
 
@@ -33,9 +34,10 @@ export function padDeploymentArgs(args: Buffer | Fr[]): Fr[] {
   }
 
   const argsLength = fieldArray.length
-  if (argsLength > MAX_INSTALL_KEYS_LEN) {
-    throw new Error(`Length ${argsLength} exceeds MAX_INSTALL_KEYS_LEN (${MAX_INSTALL_KEYS_LEN})`)
-  }
+  assert(
+    argsLength <= MAX_INSTALL_KEYS_LEN,
+    `Length ${argsLength} exceeds MAX_INSTALL_KEYS_LEN (${MAX_INSTALL_KEYS_LEN})`,
+  )
 
   fieldArray = padFrArray(fieldArray, MAX_WITNESS_LEN)
   console.log("len after padded: ", fieldArray.length)

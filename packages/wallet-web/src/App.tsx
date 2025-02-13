@@ -1,50 +1,46 @@
-import { BrowserRouter, Route, Routes } from "react-router-dom";
-import { Main } from "./pages/Main";
-import "./index.css";
-import { WalletPopup } from "./pages/WalletPopup";
-import { UIConfigProvider, AccountProvider, AssetProvider } from "src/contexts";
-import { AdvancedSettingsProvider } from "src/contexts/AdvancedSettingsContext";
-import { GoogleOAuthProvider } from "@react-oauth/google";
-import { PXEProvider } from "./contexts/usePXEContext";
-
-const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+import { BrowserRouter, Route, Routes } from "react-router-dom"
+import { Main } from "./pages/Main"
+import "./index.css"
+import { WalletPopup } from "./pages/WalletPopup"
+import { AccountProvider, AssetProvider, PXEProvider, UIConfigProvider } from "src/contexts"
+import { AdvancedSettingsProvider } from "./contexts/AdvancedSettingsContext"
 
 const App = () => {
   return (
-    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <UIConfigProvider>
-        <AdvancedSettingsProvider>
+    <>
+      <AdvancedSettingsProvider>
+        <UIConfigProvider>
           <PXEProvider>
-            <GoogleOAuthProvider clientId={CLIENT_ID}>
-              <Routes>
-                <Route
-                  path="/"
-                  element={
-                    <>
-                      <AccountProvider>
-                        <AssetProvider>
-                          <Main />
-                        </AssetProvider>
-                      </AccountProvider>
-                    </>
-                  }
-                />
-                <Route
-                  path="/sign"
-                  element={
-                    <>
-                      <WalletPopup />
-                    </>
-                  }
-                />
-                <Route path="*" element={<div>404 Not Found</div>} />
-              </Routes>
-            </GoogleOAuthProvider>
+            <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+            <Routes>
+              <Route
+                path="/"
+                element={
+                  <>
+                    <AccountProvider>
+                      <AssetProvider>
+                        <Main />
+                      </AssetProvider>
+                    </AccountProvider>
+                  </>
+                }
+              />
+              <Route
+                path="/sign"
+                element={
+                  <>
+                    <WalletPopup />
+                  </>
+                }
+              />
+              <Route path="*" element={<div>404 Not Found</div>} />
+            </Routes>
+          </BrowserRouter>
           </PXEProvider>
-        </AdvancedSettingsProvider>
-      </UIConfigProvider>
-    </BrowserRouter>
-  );
-};
+        </UIConfigProvider>
+      </AdvancedSettingsProvider>
+    </>
+  )
+}
 
 export default App;

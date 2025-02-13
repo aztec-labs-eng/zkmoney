@@ -1,9 +1,8 @@
-import { SentTx, TxReceipt } from "@aztec/aztec.js"
+import { AccountWallet, SentTx, TxReceipt } from "@aztec/aztec.js"
 import { NoFeePaymentMethod } from "@aztec/aztec.js"
-import { KernelAccountWalletWithKey } from "../KernelAccountWalletWithKey.js"
-import { GasSettings } from "@aztec/circuits.js"
+import { Fr, GasSettings } from "@aztec/circuits.js"
 
-export const sendEmptyTx = async (wallet: KernelAccountWalletWithKey): Promise<TxReceipt> => {
+export const sendEmptyTx = async (wallet: AccountWallet): Promise<TxReceipt> => {
   const txRequest = await wallet.createTxExecutionRequest({
     calls: [],
     fee: {
@@ -12,6 +11,7 @@ export const sendEmptyTx = async (wallet: KernelAccountWalletWithKey): Promise<T
         maxFeesPerGas: await wallet.getCurrentBaseFees(),
       }),
     },
+    nonce: Fr.random(),
   })
 
   const simulatedTx = await wallet.simulateTx(

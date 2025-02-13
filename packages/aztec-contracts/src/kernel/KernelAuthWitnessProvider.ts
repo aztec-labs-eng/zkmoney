@@ -26,4 +26,8 @@ export class KernelAuthWitnessProvider implements KernelAuthWitnessProviderInter
     console.log("[KernelAuthWitnessProvider] createAuthWit...")
     return this.authenticator.createAuthWit(messageHash)
   }
+
+  public setAuthenticator(authenticator: KernelAuthenticatorInterface) {
+    this.authenticator = authenticator
+  }
 }

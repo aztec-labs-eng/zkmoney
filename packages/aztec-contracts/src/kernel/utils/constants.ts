@@ -11,8 +11,3 @@ export enum AUTH_TYPE {
   SCHNORR = 3,
   MULTISIG = 4,
 }
-export enum AUTH_ACTION_TYPE {
-  NULL = 0,
-  ROTATE = 1,
-  UNINSTALL = 2,
-}

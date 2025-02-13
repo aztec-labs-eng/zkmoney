@@ -4,10 +4,9 @@ import { usePXEContext } from "src/contexts"
 import { useState } from "react"
 import { WebAuthnAuthenticator } from "src/backend"
 import { WebAuthnService } from "src/backend/services/WebAuthnService"
-import { AccountStorage } from "src/backend/services/AccountStorage"
 import { Fr } from "@aztec/foundation/fields"
 
-export const useWebAuthn = (accountStorage: AccountStorage) => {
+export const useWebAuthn = () => {
   const { pxe } = usePXEContext()
   const [webAuthnService, setWebAuthnService] = useState<WebAuthnService | null>(null)
   const [webAuthnAuthenticator, setWebAuthnAuthenticator] = useState<WebAuthnAuthenticator | null>(
@@ -19,7 +18,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
   const [showWebAuthnModal, setShowWebAuthnModal] = useState<boolean>(false)
 
   const initiWebAuthnService = async (): Promise<WebAuthnService | undefined> => {
-    if (webAuthnService || !accountStorage || !pxe) return
+    if (webAuthnService || !pxe) return
     console.log("initializeWebAuthnService...")
     try {
       const webAuthnModule = await getWebAuthnModule(pxe, true)
@@ -28,7 +27,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
         return
       }
 
-      const service = new WebAuthnService(webAuthnModule, accountStorage)
+      const service = new WebAuthnService(webAuthnModule)
       setWebAuthnService(service)
       console.log("WebAuthnService initialized.")
       return service
@@ -40,9 +39,9 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
 
   useEffect(() => {
     initiWebAuthnService()
-  }, [accountStorage, webAuthnService, pxe])
+  }, [webAuthnService, pxe])
 
-  const createWebAuthn = async (secretKey: string, first2Bytes: string) => {
+  const createWebAuthn = async (secretKey: string, index: string) => {
     console.log("createWebAuthn...")
     if (!pxe) {
       console.error("pxe not found")
@@ -56,7 +55,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
         console.log("webAuthnModule not found")
         return
       }
-      _webAuthnService = new WebAuthnService(webAuthnModule, accountStorage)
+      _webAuthnService = new WebAuthnService(webAuthnModule)
       setWebAuthnService(_webAuthnService)
     } else {
       _webAuthnService = webAuthnService
@@ -67,7 +66,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
     console.log("createAccountContract...")
     const webAuthnAuthenticator = await _webAuthnService.createWebAuthnAuthenticator(
       secretKey,
-      first2Bytes,
+      index,
     )
 
     console.log("3")
@@ -116,7 +115,7 @@ export const useWebAuthn = (accountStorage: AccountStorage) => {
         console.log("webAuthnModule not found")
         return
       }
-      _webAuthnService = new WebAuthnService(webAuthnModule, accountStorage)
+      _webAuthnService = new WebAuthnService(webAuthnModule)
       setWebAuthnService(_webAuthnService)
     } else {
       _webAuthnService = webAuthnService

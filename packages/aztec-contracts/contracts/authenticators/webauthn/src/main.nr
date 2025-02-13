@@ -3,10 +3,13 @@ use dep::sha256;
 mod utils;
 mod base64;
 
-// VERSION=0.72.1 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.72.1 aztec codegen ./ -o ../../../src/artifacts
+// VERSION=0.75.0 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.75.0 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
+global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 1;
+global PUBKEY_MAX_INDEX: Field = 1000;
+
 global SIGNATURE_LEN: u32 = 64;
 global AUTHENTICATOR_DATA_LEN: u32 = 37;
 global MAX_CLIENT_DATA_JSON_LEN: u32 = 256;
@@ -15,13 +18,13 @@ global CHALLENGE_LEN: u32 = 43;
 #[aztec]
 contract WebauthnModule {
     use dep::aztec::{
-        encrypted_logs::encrypted_note_emission::encode_and_encrypt_note,
+        encrypted_logs::log_assembly_strategies::default_aes128::note::encode_and_encrypt_note,
         keys::getters::get_public_keys,
-        macros::{functions::{initializer, noinitcheck, private, view}, storage::storage},
+        macros::{functions::{initializer, noinitcheck, private, public, view, internal}, storage::storage},
         oracle::debug_log::{debug_log, debug_log_format},
         prelude::{
             AztecAddress, FunctionSelector, Map, NoteGetterOptions, NoteHeader, PrivateContext,
-            PrivateMutable,
+            PrivateMutable, SharedMutable, PrivateImmutable,
         },
         state_vars::storage::Storage::get_storage_slot,
     };
@@ -31,8 +34,8 @@ contract WebauthnModule {
     use dep::sha256::{sha256, sha256_var};
 
     use crate::{
-        AUTHENTICATOR_DATA_LEN, CHALLENGE_LEN, MAX_CLIENT_DATA_JSON_LEN, MAX_WITNESS_LEN,
-        SIGNATURE_LEN,
+        MAX_WITNESS_LEN, CHANGE_AUTHORIZED_DELAY_BLOCKS, PUBKEY_MAX_INDEX,
+        AUTHENTICATOR_DATA_LEN, CHALLENGE_LEN, MAX_CLIENT_DATA_JSON_LEN, SIGNATURE_LEN
     };
     use crate::base64::base64_encode_url_safe_no_pad;
     use crate::utils::concat;
@@ -43,119 +46,128 @@ contract WebauthnModule {
 
     #[storage]
     struct Storage<Context> {
-        public_keys: Map<AztecAddress, PrivateMutable<EcdsaPublicKeyNote, Context>, Context>,
+        public_keys: Map<AztecAddress, Map<Field, PrivateImmutable<EcdsaPublicKeyNote, Context>, Context>, Context>,
+        pubkey_index: Map<AztecAddress, SharedMutable<Field, CHANGE_AUTHORIZED_DELAY_BLOCKS, Context>, Context>,
     }
 
     #[private]
     fn install(keys: [Field; MAX_WITNESS_LEN]) {
         debug_log("[WebAuthnModule] install...");
-
-        debug_log_format("keys {}", keys);
         let sender = context.msg_sender();
 
+        debug_log_format("keys {}", keys);
+
+        let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
+        debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
+
+        if (pubkey_index as u32 > PUBKEY_MAX_INDEX as u32) {
+            // if this module is uninstalled already, the index was set to 1000 + the last pubkey index,
+            // so, we need to find the previous index first by doing PUBKEY_MAX_INDEX - pubkey_index
+            let prev_index = pubkey_index - PUBKEY_MAX_INDEX;
+            pubkey_index = prev_index + 1;
+        } else if (pubkey_index == 0) {
+            // if this module is installed for the first time where pubkey_index is 0,
+            // the index is set to 1
+            pubkey_index = 1;
+        } else {
+           assert(false, "invalid pubkey_index");
+        }
+
+        debug_log_format("pubkey_index after: {}", [pubkey_index as Field]);
+
+        // extract the public key from the witness and construct the note
         let (pub_key_x, pub_key_y) = extract_pubkeys_32(keys);
 
-        // TODO: assert if already initialized
-        let mut pub_key_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
-        storage.public_keys.at(sender).initialize(&mut pub_key_note).emit(encode_and_encrypt_note(
-            &mut context,
-            sender,
-            sender,
-        ));
+        let mut pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
+
+        // initialize the public key in the storage
+        storage.public_keys.at(sender).at(pubkey_index).initialize(&mut pubkey_note).emit(
+            encode_and_encrypt_note(&mut context, sender, sender),
+        );
+
+        // update the pubkey_index in the storage
+        WebauthnModule::at(context.this_address())._update_pubkey_index(sender, pubkey_index).enqueue(&mut context);
+
+        debug_log("[WebAuthnModule] install done");
     }
 
     #[private]
-    fn uninstall(outer_hash: Field) {
+    fn uninstall() {
         debug_log("[WebAuthnModule] uninstall...");
+        // Load public key from storage
         let sender = context.msg_sender();
+        debug_log_format("sender: {}", [sender.to_field()]);
 
-        // make sure this reverts when not initialized
-        let mut public_key: EcdsaPublicKeyNote = storage.public_keys.at(sender).get_note().note;
-        // Load auth witness
-        let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
+        let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
+        debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
+        assert(pubkey_index as u32 > 0, "module is not installed");
+        assert(pubkey_index as u32 < PUBKEY_MAX_INDEX as u32, "this module has been uninstalled");
+        pubkey_index = pubkey_index + PUBKEY_MAX_INDEX;
 
-        let ret = validate_signature(public_key, outer_hash, witness);
-        debug_log_format("ret: {}", [ret as Field]);
-
-        assert(ret, "verification failed in uninstall");
-
-        public_key.x = [0; 32];
-        public_key.y = [0; 32];
-
-        storage.public_keys.at(sender).replace(&mut public_key).emit(encode_and_encrypt_note(
-            &mut context,
-            sender,
-            sender,
-        ));
+        WebauthnModule::at(context.this_address())._update_pubkey_index(sender, pubkey_index).enqueue(&mut context);
 
         debug_log("[WebAuthnModule] uninstall done");
     }
 
     #[private]
-    fn rotate(outer_hash: Field) {
+    fn rotate(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) {
         debug_log("[WebAuthnModule] rotate...");
         // Load public key from storage
         let sender = context.msg_sender();
         debug_log_format("sender: {}", [sender.to_field()]);
 
-        let mut public_key: EcdsaPublicKeyNote = storage.public_keys.at(sender).get_note().note;
+        let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
+        assert(pubkey_index as u32 > 0, "module is not installed");
+        assert(pubkey_index as u32 < PUBKEY_MAX_INDEX as u32, "this module has been uninstalled");
+        pubkey_index = pubkey_index + 1;
 
-        // Load auth witness
-        let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
+        // extract the public key from the witness and construct the note
+        let mut pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
 
-        let ret = validate_signature(public_key, outer_hash, witness);
-        debug_log_format("ret: {}", [ret as Field]);
+        // initialize the public key in the storage
+        storage.public_keys.at(sender).at(pubkey_index).initialize(&mut pubkey_note).emit(
+            encode_and_encrypt_note(&mut context, sender, sender),
+        );
 
-        assert(ret, "verification failed in rotate");
-
-        // rotation
-        let (x, y) = parse_witness_to_key_webauthn(witness);
-        public_key.x = x;
-        public_key.y = y;
-
-        storage.public_keys.at(sender).replace(&mut public_key).emit(encode_and_encrypt_note(
-            &mut context,
-            sender,
-            sender,
-        ));
+        // update the pubkey_index in the storage
+        WebauthnModule::at(context.this_address())._update_pubkey_index(sender, pubkey_index).enqueue(&mut context);
 
         debug_log("[WebAuthnModule] rotate done");
     }
 
-    // 179123
     #[private]
     fn validate(outer_hash: Field) -> bool {
         debug_log("[WebAuthnModule] validate...");
 
         // Load public key from storage
         let sender = context.msg_sender();
+        debug_log_format("sender: {}", [sender.to_field()]);
+
+        let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
+
+        assert(pubkey_index as u32 > 0, "module is not installed");
+        assert(pubkey_index as u32 < PUBKEY_MAX_INDEX as u32, "this module has been uninstalled");
 
         // Load auth witness
         let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
+        assert(witness[0] == context.this_address().to_field(), "invalid module address");
 
-        let public_key_note_emission = storage.public_keys.at(sender).get_note();
-        public_key_note_emission.emit(encode_and_encrypt_note(&mut context, sender, sender));
-        let mut public_key: EcdsaPublicKeyNote = public_key_note_emission.note;
+        let public_key = storage.public_keys.at(sender).at(pubkey_index).get_note();
 
         validate_signature(public_key, outer_hash, witness)
     }
 
-    #[contract_library_method]
-    fn validate_signature(
-        public_key: EcdsaPublicKeyNote,
-        outer_hash: Field,
-        witness: [Field; MAX_WITNESS_LEN],
-    ) -> bool {
+    #[contract_library_method] 
+    fn validate_signature(public_key: EcdsaPublicKeyNote, outer_hash: Field, witness: [Field; MAX_WITNESS_LEN]) -> bool {
+        debug_log("[WebAuthnModule] validate_signature...");
+
         let outer_hash_bytes: [u8; 32] = outer_hash.to_be_bytes();
-        debug_log_format(
-            "outer_hash_bytes {}",
-            u8_32_to_field_array(outer_hash_bytes),
-        );
+        debug_log_format("outer_hash_bytes {}", u8_32_to_field_array(outer_hash_bytes));
 
         let mut signature: [u8; SIGNATURE_LEN] = [0; SIGNATURE_LEN];
         let mut authenticator_data: [u8; AUTHENTICATOR_DATA_LEN] = [0; AUTHENTICATOR_DATA_LEN];
         let mut client_data_json: [u8; MAX_CLIENT_DATA_JSON_LEN] = [0; MAX_CLIENT_DATA_JSON_LEN];
-        let base_index: u32 = 2;
+        let base_index: u32 = 1;
 
         for i in 0..SIGNATURE_LEN {
             signature[i] = witness[i + base_index] as u8;
@@ -167,31 +179,23 @@ contract WebauthnModule {
         }
         // debug_log_format("authenticator_data {}", authenticator_data);
 
-        let mut client_data_json_len = 0;
-        let mut ended = false;
-        for i in 0..MAX_CLIENT_DATA_JSON_LEN {
-            let index = i + (SIGNATURE_LEN + AUTHENTICATOR_DATA_LEN + base_index);
-            let value = witness[index];
+        let CLIENT_DATA_JSON_BASE_INDEX: u32 = base_index + SIGNATURE_LEN + AUTHENTICATOR_DATA_LEN + 1;
+        let client_data_json_len: u32 = witness[CLIENT_DATA_JSON_BASE_INDEX - 1] as u32;
 
-            if !ended {
-                if value != 0 {
-                    client_data_json[i] = value as u8;
-                } else {
-                    client_data_json_len = i;
-                    ended = true;
-                }
+        for i in 0..MAX_CLIENT_DATA_JSON_LEN {
+            let value = witness[i + CLIENT_DATA_JSON_BASE_INDEX] as u8;
+
+            if (i < client_data_json_len) {
+                client_data_json[i] = value;
             }
         }
 
         debug_log_format("client_data_json_len {}", [client_data_json_len as Field]);
 
         // verify challenge (outer hash) matches the one in the client_data_json
-        let challenge_base64: [u8; CHALLENGE_LEN] =
-            base64_encode_url_safe_no_pad(outer_hash_bytes, [0; CHALLENGE_LEN]);
-        debug_log_format(
-            "challenge_base64 {}",
-            u8_43_to_field_array(challenge_base64),
-        );
+        let challenge_base64: [u8; CHALLENGE_LEN] = base64_encode_url_safe_no_pad(outer_hash_bytes, [0; CHALLENGE_LEN]);
+        debug_log_format("challenge_base64 {}", u8_43_to_field_array(challenge_base64));
+
         for i in 0..43 {
             assert(challenge_base64[i] == client_data_json[36 + i]);
         }
@@ -205,8 +209,8 @@ contract WebauthnModule {
             client_data_json_vec.storage(),
             client_data_json_vec.len() as u64,
         );
-        let concatenated: BoundedVec<u8, 37 + 32> =
-            concat(authenticator_data_vec, client_data_json_hash);
+
+        let concatenated: BoundedVec<u8, 37 + 32> = concat(authenticator_data_vec, client_data_json_hash);
 
         let hashed_data = sha256_var(concatenated.storage(), concatenated.len() as u64);
 
@@ -219,16 +223,32 @@ contract WebauthnModule {
             hashed_data,
         );
         debug_log_format("ret {}", [ret as Field]);
-        ret
+        
+        ret 
+    }
+
+    #[public]
+    #[internal]
+    fn _update_pubkey_index(account: AztecAddress, pubkey_index: Field) {
+        debug_log("[WebAuthnModule] _update_pubkey_index...");
+        debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
+        storage.pubkey_index.at(account).schedule_value_change(pubkey_index);
     }
 
     unconstrained fn is_installed(account: AztecAddress) -> pub bool {
-        storage.public_keys.at(account).is_initialized()
+        let index = storage.pubkey_index.at(account).get_current_value();
+        (index as u32 > 0) & (index as u32 < PUBKEY_MAX_INDEX as u32)
     }
 
-    unconstrained fn view_public_keys(account: AztecAddress) -> pub [u8; 64] {
-        let note = storage.public_keys.at(account).view_note();
-        concat_u8_32(note.x, note.y)
+    unconstrained fn view_public_keys(account: AztecAddress) -> pub EcdsaPublicKeyNote {
+        debug_log("[WebAuthnModule] view_public_keys...");
+        let pubkey_index = storage.pubkey_index.at(account).get_current_value();
+        if ((pubkey_index as u32 > 0) & (pubkey_index as u32 < PUBKEY_MAX_INDEX as u32)) {
+            let index = storage.pubkey_index.at(account).get_current_value();
+            storage.public_keys.at(account).at(index).view_note()
+        } else {
+            EcdsaPublicKeyNote::new([0; 32], [0; 32], account)
+        }
     }
 
 }

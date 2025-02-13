@@ -1,4 +1,4 @@
-import { Transaction } from "src/backend/services"
+import { Transaction } from "src/types"
 
 export const dummyTransactions: Transaction[] = [
   {

@@ -1,210 +1,149 @@
-import { Transaction } from "./TransactionService";
+import { AccountState, SIGN_KEY_TYPE, WebAuthnData } from "src/types"
+import { assert } from "ts-essentials"
 
-export enum SIGN_KEY_TYPE {
-	WEB_AUTHN = 1,
-	ECDSA_K256 = 2,
-	SCHNORR = 3,
-	MULTISIG = 4,
-}
-
-type WebAuthnData = {
-	credentialId: string;
-	pubkey: string;
-};
-
-type SignKeyConfig = {
-	type: SIGN_KEY_TYPE;
-	webauthnData: WebAuthnData;
-	ecdsaKey: string;
-	schnorrKey: string;
-};
-
-export type AccountState = {
-	name: string;
-	address: string;
-	signKeyConfig: SignKeyConfig;
-	tokens: string[];
-	transactions: Transaction[];
-};
-
-const STORAGE_KEY_PREFIX = "obsidion_wallet_";
+const STORAGE_KEY_PREFIX = "obsidion_wallet_"
 
 const storageKey = {
-	accounts: `${STORAGE_KEY_PREFIX}accounts`,
-	currentIndex: `${STORAGE_KEY_PREFIX}current_index`,
-	encKeyConfig: `${STORAGE_KEY_PREFIX}enc_key_config`,
-};
+  accounts: `${STORAGE_KEY_PREFIX}accounts`,
+  currentIndex: `${STORAGE_KEY_PREFIX}current_index`,
+  encKeyConfig: `${STORAGE_KEY_PREFIX}enc_key_config`,
+}
 
 export class AccountStorage {
-	private accounts: Map<number, AccountState> = new Map();
-	private totalAccounts: number = 0;
-	private currentIndex: number | undefined = undefined;
+  private static saveAccounts(accounts: Map<number, AccountState>) {
+    const accountsArray = Array.from(accounts.entries())
+    localStorage.setItem(storageKey.accounts, JSON.stringify(accountsArray))
+  }
 
-	constructor() {
-		this.loadCurrentIndex();
-		this.loadAccounts();
+  public static refreshAccounts() {
+    const accountsMap = this.getAccountMap()
+    this.saveAccounts(accountsMap)
+  }
 
-		if (this.currentIndex === undefined && this.totalAccounts > 0) {
-			this.currentIndex = this.totalAccounts - 1;
-			this.saveCurrentIndex();
-		}
-	}
+  public static updateAccount(completeAddress: string, accountState: AccountState) {
+    const accounts = this.getAccounts()
+    const accountIndex = accounts.findIndex(
+      (account) => account.completeAddress === completeAddress,
+    )
+    assert(accountIndex !== -1, "Account not found")
+    accounts[accountIndex] = accountState
+    this.saveAccounts(new Map(accounts.map((account, index) => [index, account])))
+  }
 
-	public async reloadAccountStorage() {
-		this.loadCurrentIndex();
-		this.loadAccounts();
+  public static addAccount(accountState: AccountState) {
+    const accountsLen = this.getTotalAccountLen()
+    const newIndex = accountsLen
+    const accountsMap = this.getAccountMap()
+    accountsMap.set(newIndex, accountState)
+    if (newIndex === 0 && this.getCurrentIndex() === undefined) {
+      this.setCurrentIndex(newIndex)
+    }
+    this.saveAccounts(accountsMap)
+  }
 
-		if (this.currentIndex === undefined && this.totalAccounts > 0) {
-			this.currentIndex = this.totalAccounts - 1;
-			this.saveCurrentIndex();
-		}
-	}
+  public static removeAccount(index: number) {
+    const accountsMap = this.getAccountMap()
+    if (!accountsMap.has(index)) {
+      console.error("Account index does not exist")
+      return
+    }
+    accountsMap.delete(index)
+    const accountsLen = this.getTotalAccountLen()
+    if (accountsLen === 0) {
+      this.setCurrentIndex(undefined)
+    } else if (this.getCurrentIndex() === index) {
+      this.setCurrentIndex(0)
+    }
+    const currentIndex = this.getCurrentIndex()
+    if (currentIndex === index) {
+      this.setCurrentIndex(accountsLen > 0 ? 0 : undefined)
+    } else if (currentIndex !== undefined && currentIndex > index) {
+      this.setCurrentIndex(currentIndex - 1)
+    }
+    this.saveAccounts(accountsMap)
+  }
 
-	private loadCurrentIndex() {
-		const storedIndex = localStorage.getItem(storageKey.currentIndex);
-		this.currentIndex = storedIndex ? parseInt(storedIndex, 10) : undefined;
-	}
+  public static setAccountName(index: number, name: string) {
+    const accountsMap = this.getAccountMap()
+    const account = this.getAccount(index)
+    if (account) {
+      account.name = name
+      accountsMap.set(index, account)
+      this.saveAccounts(accountsMap)
+    }
+  }
 
-	private loadAccounts() {
-		const accounts = localStorage.getItem(storageKey.accounts);
-		if (accounts) {
-			const accountsArray: [number, AccountState][] = JSON.parse(accounts);
-			this.accounts = new Map<number, AccountState>(accountsArray);
-			this.totalAccounts = this.accounts.size;
+  public static getCurrentIndex(): number | undefined {
+    const storedIndex = localStorage.getItem(storageKey.currentIndex)
+    return storedIndex ? parseInt(storedIndex, 10) : undefined
+  }
 
-			this.saveAccounts();
-		} else {
-			this.accounts = new Map();
-			this.totalAccounts = 0;
-		}
-	}
+  public static setCurrentIndex(index: number | undefined) {
+    if (index === undefined) {
+      localStorage.removeItem(storageKey.currentIndex)
+    } else {
+      if (index >= 0 && index < this.getTotalAccountLen()) {
+        localStorage.setItem(storageKey.currentIndex, index.toString())
+      } else {
+        console.error("Invalid account index")
+      }
+    }
+  }
 
-	private saveCurrentIndex() {
-		if (this.currentIndex !== undefined) {
-			localStorage.setItem(
-				storageKey.currentIndex,
-				this.currentIndex.toString()
-			);
-		} else {
-			localStorage.removeItem(storageKey.currentIndex);
-		}
-	}
+  public static getAccountMap(): Map<number, AccountState> {
+    const accounts = localStorage.getItem(storageKey.accounts)
+    if (accounts) {
+      const accountsArray: [number, AccountState][] = JSON.parse(accounts)
+      return new Map<number, AccountState>(accountsArray)
+    }
+    return new Map<number, AccountState>()
+  }
 
-	public saveAccounts() {
-		const accountsArray = Array.from(this.accounts.entries());
-		localStorage.setItem(storageKey.accounts, JSON.stringify(accountsArray));
-	}
+  public static getAccounts(): AccountState[] {
+    const accountMap = this.getAccountMap()
+    return Array.from(accountMap.values())
+  }
 
-	setCurrentIndex(index: number | undefined) {
-		if (index === undefined) {
-			this.currentIndex = undefined;
-			this.saveCurrentIndex();
-		} else {
-			if (index >= 0 && index < this.totalAccounts) {
-				this.currentIndex = index;
-				this.saveCurrentIndex();
-			} else {
-				console.error("Invalid account index");
-			}
-		}
-	}
+  public static getAccount(index: number): AccountState | undefined {
+    const accountMap = this.getAccountMap()
+    return accountMap.get(index)
+  }
 
-	addAccount(accountState: AccountState) {
-		const newIndex = this.totalAccounts === 0 ? 0 : this.totalAccounts;
-		this.accounts.set(newIndex, accountState);
-		this.totalAccounts++;
-		if (newIndex === 0 && this.currentIndex === undefined) {
-			this.setCurrentIndex(newIndex);
-		}
-		this.saveAccounts();
-	}
+  public static getCurrentAccount(): AccountState | undefined {
+    const currentIndex = this.getCurrentIndex()
+    if (currentIndex === undefined) {
+      return undefined
+    }
+    const accountMap = this.getAccountMap()
+    return accountMap.get(currentIndex)
+  }
 
-	removeAccount(index: number) {
-		if (!this.accounts.has(index)) {
-			console.error("Account index does not exist");
-			return;
-		}
-		this.accounts.delete(index);
-		this.totalAccounts--;
+  public static getTotalAccountLen(): number {
+    const accountMap = this.getAccountMap()
+    return accountMap.size
+  }
 
-		if (this.currentIndex === index) {
-			this.currentIndex = this.totalAccounts > 0 ? 0 : undefined;
-			this.saveCurrentIndex();
-		} else if (this.currentIndex !== undefined && this.currentIndex > index) {
-			this.currentIndex--;
-			this.saveCurrentIndex();
-		}
-		this.saveAccounts();
-	}
+  public static getSignKeyTypeForCurrentAccount(): SIGN_KEY_TYPE {
+    const currentAccount = this.getCurrentAccount()
+    assert(currentAccount, "No account selected")
+    return currentAccount.signKeyConfig.type
+  }
 
-	setAccountName(index: number, name: string) {
-		const account = this.accounts.get(index);
-		if (account) {
-			account.name = name;
-			this.accounts.set(index, account);
-			this.saveAccounts();
-		}
-	}
+  public static getTokens(): string[] {
+    const currentAccount = this.getCurrentAccount()
+    assert(currentAccount && currentAccount.tokens, "No tokens found")
+    return currentAccount.tokens
+  }
 
-	// getters
-	getCurrentIndex(): number | undefined {
-		if (this.currentIndex === undefined) {
-			// directly fetch from local storage in case currentIndex is not set yet.
-			const storedIndex = localStorage.getItem(storageKey.currentIndex);
-			return storedIndex ? parseInt(storedIndex, 10) : undefined;
-		}
+  public static getAccountName(): string {
+    const currentAccount = this.getCurrentAccount()
+    assert(currentAccount, "No account selected")
+    return currentAccount.name
+  }
 
-		return this.currentIndex;
-	}
-
-	getAccounts(): AccountState[] {
-		return Array.from(this.accounts.values());
-	}
-
-	getAccount(index: number): AccountState | undefined {
-		return this.accounts.get(index);
-	}
-
-	getCurrentAccount(): AccountState | undefined {
-		if (this.currentIndex === undefined) {
-			return undefined;
-		}
-		return this.accounts.get(this.currentIndex);
-	}
-
-	getTotalAccountLen(): number {
-		return this.totalAccounts;
-	}
-
-	getSignKeyTypeForCurrentAccount(): SIGN_KEY_TYPE {
-		const currentAccount = this.getCurrentAccount();
-		if (!currentAccount) {
-			throw new Error("No account selected");
-		}
-		return currentAccount.signKeyConfig.type;
-	}
-
-	getTokens(): string[] {
-		const currentAccount = this.getCurrentAccount();
-		if (!currentAccount) {
-			throw new Error("No account selected");
-		}
-		return currentAccount.tokens;
-	}
-
-	getAccountName(): string {
-		const currentAccount = this.getCurrentAccount();
-		if (!currentAccount) {
-			throw new Error("No account selected");
-		}
-		return currentAccount.name;
-	}
-
-	getWebAuthnDataForCurrentAccount(): WebAuthnData | undefined {
-		const currentAccount = this.getCurrentAccount();
-		if (!currentAccount) {
-			return undefined;
-		}
-		return currentAccount.signKeyConfig.webauthnData;
-	}
+  public static getWebAuthnDataForCurrentAccount(): WebAuthnData | undefined {
+    const currentAccount = this.getCurrentAccount()
+    if (!currentAccount) return undefined
+    return currentAccount.signKeyConfig.webauthnData
+  }
 }

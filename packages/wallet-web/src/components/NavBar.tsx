@@ -1,5 +1,5 @@
 import { useEffect } from "react"
-import { Asset } from "src/utils/types"
+import { Asset } from "src/types"
 import { Settings, LayoutGrid, Book, Home, History, Info } from "lucide-react"
 import { ArrowLeft } from "lucide-react"
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
@@ -7,6 +7,7 @@ import { useUIConfigContext } from "src/contexts"
 import { AdvancedSettings } from "./settings/AdvancedSettings"
 import { useAdvancedSettingsContext } from "src/contexts/AdvancedSettingsContext"
 import cn from "classnames"
+import { useAdvancedSettingsContext } from "src/contexts/AdvancedSettingsContext"
 
 export function NavBar({
   isSidebarOpen,
@@ -18,7 +19,7 @@ export function NavBar({
   saveSelectedAsset: (asset: Asset | undefined) => void
 }) {
   const { isMobile, isDarkMode, selectedPage, updateSelectedPage } = useUIConfigContext()
-  const { showNotes, showPXEInfo } = useAdvancedSettingsContext()
+  const { showGetInfo } = useAdvancedSettingsContext()
   useEffect(() => {
     setIsSidebarOpen(!isMobile)
   }, [isMobile])
@@ -96,16 +97,7 @@ export function NavBar({
               <Book className="w-5 h-5 mr-3" />
               Contacts
             </button>
-            {showNotes && (
-              <button
-                onClick={() => handleSidebarItemClick("note_discovery")}
-                className={getButtonClass("note_discovery")}
-              >
-                <Book className="w-5 h-5 mr-3" />
-                Note Discovery
-              </button>
-            )}
-            {showPXEInfo && (
+            {showGetInfo && (
               <button
                 onClick={() => handleSidebarItemClick("getinfo")}
                 className={getButtonClass("getinfo")}
@@ -113,7 +105,7 @@ export function NavBar({
                 <Info className="w-5 h-5 mr-3" />
                 PXE Info
               </button>
-            )}  
+            )}
             <button
               onClick={() => handleSidebarItemClick("settings")}
               className={getButtonClass("settings")}

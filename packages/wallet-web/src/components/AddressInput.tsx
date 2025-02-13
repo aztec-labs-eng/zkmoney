@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react"
 import { AutocompleteInput } from "./AutocompleteInput"
-import { AddressBookService, AddressEntry } from "src/backend"
+import { AccountStorage, AddressBookService } from "src/backend"
+import { AddressEntry } from "src/types"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { CompleteAddress } from "@aztec/circuits.js"
 
@@ -15,37 +16,41 @@ export const AddressInput: React.FC<{
   const { kernelAccount } = useAccountContext()
   const walletAddress = kernelAccount?.getAddress().toString()
 
-  const { accountStorage } = useAccountContext()
-
   const [accounts, setAccounts] = useState<{ address: string; name: string }[]>([])
 
-  useEffect(() => {
-    if (!accountStorage) return
+  const fetchSuggestions = () => {
+    const addressBookService = new AddressBookService()
+    const entries: AddressEntry[] = addressBookService.getEntries(walletAddress as string)
+    setSuggestions([
+      ...accounts.map((acc) => ({
+        label: acc.name,
+        value: acc.address,
+      })),
+      ...entries.map((entry) => ({
+        label: entry.name,
+        value: entry.address,
+      })),
+    ])
+  }
 
-    const loadedAccounts = accountStorage.getAccounts()
-    const accounts = loadedAccounts.map((acc) => ({
-      address: CompleteAddress.fromString(acc.address.toString()).address.toString(),
-      name: acc.name,
-    }))
-    setAccounts(accounts)
-  }, [accountStorage])
-
   useEffect(() => {
-    const fetchSuggestions = () => {
-      const addressBookService = new AddressBookService()
-      const entries: AddressEntry[] = addressBookService.getEntries(walletAddress as string)
-      setSuggestions([
-        ...accounts.map((acc) => ({
-          label: acc.name,
-          value: acc.address,
+    const loadAccounts = async () => {
+      if (!kernelAccount) return
+
+      const loadedAccounts = AccountStorage.getAccounts()
+      const accounts = await Promise.all(
+        loadedAccounts.map(async (acc) => ({
+          address: (await CompleteAddress.fromString(acc.completeAddress)).toString(),
+          name: acc.name,
         })),
-        ...entries.map((entry) => ({
-          label: entry.name,
-          value: entry.address,
-        })),
-      ])
+      )
+      setAccounts(accounts)
+      fetchSuggestions()
     }
+    loadAccounts()
+  }, [kernelAccount])
 
+  useEffect(() => {
     fetchSuggestions()
   }, [accounts])
 

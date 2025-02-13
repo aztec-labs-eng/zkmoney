@@ -8,120 +8,44 @@ importers:
 
   .:
     dependencies:
-      ox:
-        specifier: ^0.6.9
-        version: 0.6.9(typescript@5.0.4)(zod@3.24.1)
-    devDependencies:
-      '@types/node':
-        specifier: 22.10.9
-        version: 22.10.9
+      viem:
+        specifier: 2.22.8
+        version: 2.22.8(typescript@5.0.4)(zod@3.24.1)
 
   packages/aztec-contracts:
     dependencies:
       '@aztec/accounts':
-        specifier: 0.72.1
-        version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
+        specifier: 0.75.0
+        version: 0.75.0(typescript@5.0.4)(zod@3.24.1)
       '@aztec/aztec.js':
-        specifier: 0.72.1
-        version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
-      '@aztec/bb.js':
-        specifier: 0.72.1
-        version: 0.72.1
+        specifier: 0.75.0
+        version: 0.75.0(typescript@5.0.4)(zod@3.24.1)
       '@aztec/circuit-types':
-        specifier: 0.72.1
-        version: 0.72.1(typescript@5.0.4)
+        specifier: 0.75.0
+        version: 0.75.0(typescript@5.0.4)
       '@aztec/circuits.js':
-        specifier: 0.72.1
-        version: 0.72.1(typescript@5.0.4)
+        specifier: 0.75.0
+        version: 0.75.0(typescript@5.0.4)
       '@aztec/entrypoints':
-        specifier: 0.72.1
-        version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
+        specifier: 0.75.0
+        version: 0.75.0(typescript@5.0.4)(zod@3.24.1)
       '@aztec/ethereum':
-        specifier: 0.72.1
-        version: 0.72.1(typescript@5.0.4)
+        specifier: 0.75.0
+        version: 0.75.0(typescript@5.0.4)
       '@aztec/foundation':
-        specifier: 0.72.1
-        version: 0.72.1
+        specifier: 0.75.0
+        version: 0.75.0
       '@aztec/l1-artifacts':
-        specifier: 0.72.1
-        version: 0.72.1
+        specifier: 0.75.0
+        version: 0.75.0
       '@aztec/noir-contracts.js':
-        specifier: 0.72.1
-        version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
+        specifier: 0.75.0
+        version: 0.75.0(typescript@5.0.4)(zod@3.24.1)
       '@aztec/protocol-contracts':
-        specifier: 0.72.1
-        version: 0.72.1(typescript@5.0.4)
-      '@mach-34/noir-bignum-paramgen':
-        specifier: 1.1.2
-        version: 1.1.2
-      '@noble/curves':
-        specifier: ^1.7.0
-        version: 1.8.1
-      '@obsidion-wallet-web':
-        specifier: workspace:*
-        version: link:../wallet-web
-      '@obsidion/kernel':
-        specifier: workspace:*
-        version: 'link:'
-      '@react-oauth/google':
-        specifier: ^0.12.1
-        version: 0.12.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@shield-labs/utils':
-        specifier: 0.1.0
-        version: 0.1.0(typescript@5.0.4)
-      '@shield-labs/zklogin':
-        specifier: 0.6.1
-        version: 0.6.1(typescript@5.0.4)
-      '@types/bun':
-        specifier: ^1.2.2
-        version: 1.2.2
-      '@types/lodash-es':
-        specifier: ^4.17.12
-        version: 4.17.12
-      '@zkpassport/poseidon2':
-        specifier: ^0.6.0
-        version: 0.6.0
-      autoprefixer:
-        specifier: ^10.4.20
-        version: 10.4.20(postcss@8.5.2)
-      classnames:
-        specifier: ^2.5.1
-        version: 2.5.1
-      firebase:
-        specifier: ^10.14.1
-        version: 10.14.1
-      jwt-decode:
-        specifier: ^4.0.0
-        version: 4.0.0
-      ky:
-        specifier: ^1.7.4
-        version: 1.7.4
-      lodash-es:
-        specifier: ^4.17.21
-        version: 4.17.21
-      lucide-react:
-        specifier: ^0.454.0
-        version: 0.454.0(react@18.3.1)
-      numeral:
-        specifier: ^2.0.6
-        version: 2.0.6
-      ox:
-        specifier: ^0.6.9
-        version: 0.6.9(typescript@5.0.4)(zod@3.24.1)
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
-      react-dom:
-        specifier: ^18.2.0
-        version: 18.3.1(react@18.3.1)
-      react-router-dom:
-        specifier: ^6.22.3
-        version: 6.29.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      tailwindcss:
-        specifier: ^3.4.14
-        version: 3.4.17(ts-node@10.9.1(@swc/core@1.10.15)(@types/node@18.19.75)(typescript@5.0.4))
+        specifier: 0.75.0
+        version: 0.75.0(typescript@5.0.4)
       ts-essentials:
-        specifier: ^10.0.2
+        specifier: ^10.0.4
         version: 10.0.4(typescript@5.0.4)
       ts-node:
         specifier: 10.9.1
@@ -133,39 +57,30 @@ importers:
         specifier: ^5.0.4
         version: 5.0.4
       viem:
-        specifier: ^2.21.36
-        version: 2.23.1(typescript@5.0.4)(zod@3.24.1)
-      vite-plugin-wasm:
-        specifier: ^3.3.0
-        version: 3.4.1(vite@5.4.14(@types/node@18.19.75)(sugarss@4.0.1(postcss@8.5.2)))
+        specifier: 2.22.8
+        version: 2.22.8(typescript@5.0.4)(zod@3.24.1)
       vitest:
         specifier: ^2.1.5
         version: 2.1.9(@types/node@18.19.75)(sugarss@4.0.1(postcss@8.5.2))
-      zod:
-        specifier: ^3.24.1
-        version: 3.24.1
     devDependencies:
       '@types/node':
         specifier: ^18.19.67
         version: 18.19.75
+      patch-packages:
+        specifier: ^1.0.0
+        version: 1.0.0
 
   packages/example-app:
     dependencies:
       '@aztec/accounts':
-        specifier: 0.72.1
-        version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
+        specifier: 0.75.0
+        version: 0.75.0(typescript@5.0.4)(zod@3.24.1)
       '@aztec/aztec.js':
-        specifier: 0.72.1
-        version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
-      '@aztec/circuits.js':
-        specifier: 0.72.1
-        version: 0.72.1(typescript@5.0.4)
-      '@aztec/foundation':
-        specifier: 0.72.1
-        version: 0.72.1
+        specifier: 0.75.0
+        version: 0.75.0(typescript@5.0.4)(zod@3.24.1)
       '@aztec/noir-contracts.js':
-        specifier: 0.72.1
-        version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
+        specifier: 0.75.0
+        version: 0.75.0(typescript@5.0.4)(zod@3.24.1)
       '@mantine/core':
         specifier: ^7.3.2
         version: 7.16.3(@mantine/hooks@7.16.3(react@18.3.1))(@types/react@18.3.18)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -175,18 +90,9 @@ importers:
       '@mantine/notifications':
         specifier: ^7.3.2
         version: 7.16.3(@mantine/core@7.16.3(@mantine/hooks@7.16.3(react@18.3.1))(@types/react@18.3.18)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mantine/hooks@7.16.3(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@obsidion/wallet-sdk':
-        specifier: github:olehmisar/aztec-wallet-sdk#module
-        version: '@shieldswap/wallet-sdk@https://codeload.github.com/olehmisar/aztec-wallet-sdk/tar.gz/1e56574110a225368f041a83495f9a0132463fc5(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.1)'
-      '@tabler/icons-react':
-        specifier: ^2.47.0
-        version: 2.47.0(react@18.3.1)
-      ethers:
-        specifier: ^6.12.2
-        version: 6.13.5
-      firebase:
-        specifier: ^10.14.0
-        version: 10.14.1
+      '@shieldswap/wallet-sdk':
+        specifier: 0.75.0-obsidion.0
+        version: 0.75.0-obsidion.0(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.1)
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -196,9 +102,6 @@ importers:
       react-router-dom:
         specifier: ^6.22.3
         version: 6.29.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      tabler-icons-react:
-        specifier: ^1.56.0
-        version: 1.56.0(react@18.3.1)
       toast:
         specifier: ^0.5.4
         version: 0.5.4(react@18.3.1)
@@ -260,9 +163,12 @@ importers:
       react-toastify:
         specifier: ^10.0.4
         version: 10.0.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      ts-essentials:
+        specifier: ^9.4.1
+        version: 9.4.2(typescript@5.0.4)
       ts-node:
         specifier: ^10.9.1
-        version: 10.9.2(@swc/core@1.10.15)(@types/node@22.13.1)(typescript@5.0.4)
+        version: 10.9.1(@swc/core@1.10.15)(@types/node@22.13.1)(typescript@5.0.4)
       typescript:
         specifier: 5.0.4
         version: 5.0.4
@@ -279,32 +185,26 @@ importers:
   packages/wallet-web:
     dependencies:
       '@aztec/accounts':
-        specifier: 0.72.1
-        version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
+        specifier: 0.75.0
+        version: 0.75.0(typescript@5.0.4)(zod@3.24.1)
       '@aztec/aztec.js':
-        specifier: 0.72.1
-        version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
-      '@aztec/bb.js':
-        specifier: ^0.72.1
-        version: 0.72.1
+        specifier: 0.75.0
+        version: 0.75.0(typescript@5.0.4)(zod@3.24.1)
       '@aztec/circuit-types':
-        specifier: 0.72.1
-        version: 0.72.1(typescript@5.0.4)
+        specifier: 0.75.0
+        version: 0.75.0(typescript@5.0.4)
       '@aztec/circuits.js':
-        specifier: 0.72.1
-        version: 0.72.1(typescript@5.0.4)
+        specifier: 0.75.0
+        version: 0.75.0(typescript@5.0.4)
       '@aztec/entrypoints':
-        specifier: 0.72.1
-        version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
+        specifier: 0.75.0
+        version: 0.75.0(typescript@5.0.4)(zod@3.24.1)
       '@aztec/foundation':
-        specifier: 0.72.1
-        version: 0.72.1
+        specifier: 0.75.0
+        version: 0.75.0
       '@aztec/noir-contracts.js':
-        specifier: 0.72.1
-        version: 0.72.1(typescript@5.0.4)(zod@3.24.1)
-      '@mach-34/noir-bignum-paramgen':
-        specifier: ^1.1.2
-        version: 1.1.2
+        specifier: 0.75.0
+        version: 0.75.0(typescript@5.0.4)(zod@3.24.1)
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.8.1
@@ -320,9 +220,15 @@ importers:
       '@types/lodash-es':
         specifier: ^4.17.12
         version: 4.17.12
-      '@zkpassport/poseidon2':
-        specifier: ^0.6.0
-        version: 0.6.0
+      '@walletconnect/core':
+        specifier: ^2.15.1
+        version: 2.18.0
+      '@walletconnect/utils':
+        specifier: ^2.15.1
+        version: 2.18.0
+      '@walletconnect/web3wallet':
+        specifier: ^1.14.1
+        version: 1.16.1
       autoprefixer:
         specifier: ^10.4.20
         version: 10.4.20(postcss@8.5.2)
@@ -341,6 +247,9 @@ importers:
       lodash-es:
         specifier: ^4.17.21
         version: 4.17.21
+      lottie-react:
+        specifier: ^2.4.1
+        version: 2.4.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       lucide-react:
         specifier: ^0.454.0
         version: 0.454.0(react@18.3.1)
@@ -361,7 +270,7 @@ importers:
         version: 6.29.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       tailwindcss:
         specifier: ^3.4.14
-        version: 3.4.17(ts-node@10.9.2(@swc/core@1.10.15)(@types/node@22.13.1)(typescript@5.0.4))
+        version: 3.4.17(ts-node@10.9.1(@swc/core@1.10.15)(@types/node@22.13.1)(typescript@5.0.4))
       ts-essentials:
         specifier: ^10.0.2
         version: 10.0.4(typescript@5.0.4)
@@ -369,41 +278,38 @@ importers:
         specifier: ^2.8.1
         version: 2.8.1
       viem:
-        specifier: ^2.21.36
-        version: 2.23.1(typescript@5.0.4)(zod@3.24.1)
-      vite-plugin-wasm:
-        specifier: ^3.3.0
-        version: 3.4.1(vite@5.4.14(@types/node@22.13.1)(sugarss@4.0.1(postcss@8.5.2)))
-      zod:
-        specifier: ^3.24.1
-        version: 3.24.1
+        specifier: 2.22.8
+        version: 2.22.8(typescript@5.0.4)(zod@3.24.1)
+      vite-plugin-resolve:
+        specifier: ^2.5.2
+        version: 2.5.2
     devDependencies:
       '@chromatic-com/storybook':
-        specifier: ^3.2.4
+        specifier: ^3.2.3
         version: 3.2.4(react@18.3.1)(storybook@8.5.4(prettier@2.8.8))
       '@storybook/addon-essentials':
-        specifier: ^8.5.0
+        specifier: ^8.4.7
         version: 8.5.4(@types/react@18.3.18)(storybook@8.5.4(prettier@2.8.8))
       '@storybook/addon-interactions':
-        specifier: ^8.5.0
+        specifier: ^8.4.7
         version: 8.5.4(storybook@8.5.4(prettier@2.8.8))
       '@storybook/addon-onboarding':
-        specifier: ^8.5.0
+        specifier: ^8.4.7
         version: 8.5.4(storybook@8.5.4(prettier@2.8.8))
       '@storybook/blocks':
-        specifier: ^8.5.0
+        specifier: ^8.4.7
         version: 8.5.4(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(storybook@8.5.4(prettier@2.8.8))
       '@storybook/react':
-        specifier: ^8.5.0
+        specifier: ^8.4.7
         version: 8.5.4(@storybook/test@8.5.4(storybook@8.5.4(prettier@2.8.8)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(storybook@8.5.4(prettier@2.8.8))(typescript@5.0.4)
       '@storybook/react-vite':
-        specifier: ^8.5.0
+        specifier: ^8.4.7
         version: 8.5.4(@storybook/test@8.5.4(storybook@8.5.4(prettier@2.8.8)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(rollup@4.34.6)(storybook@8.5.4(prettier@2.8.8))(typescript@5.0.4)(vite@5.4.14(@types/node@22.13.1)(sugarss@4.0.1(postcss@8.5.2)))
       '@storybook/test':
-        specifier: ^8.5.0
+        specifier: ^8.4.7
         version: 8.5.4(storybook@8.5.4(prettier@2.8.8))
       '@types/node':
-        specifier: ^22.10.7
+        specifier: ^22.7.5
         version: 22.13.1
       '@types/numeral':
         specifier: ^2.0.5
@@ -420,9 +326,6 @@ importers:
       '@typescript-eslint/parser':
         specifier: ^5.62.0
         version: 5.62.0(eslint@8.57.1)(typescript@5.0.4)
-      '@vitejs/plugin-react-swc':
-        specifier: ^3.7.2
-        version: 3.8.0(vite@5.4.14(@types/node@22.13.1)(sugarss@4.0.1(postcss@8.5.2)))
       eslint:
         specifier: ^8.57.1
         version: 8.57.1
@@ -442,13 +345,13 @@ importers:
         specifier: ^4.6.2
         version: 4.6.2(eslint@8.57.1)
       eslint-plugin-react-refresh:
-        specifier: ^0.4.18
+        specifier: ^0.4.5
         version: 0.4.19(eslint@8.57.1)
       eslint-plugin-storybook:
         specifier: ^0.11.2
         version: 0.11.2(eslint@8.57.1)(typescript@5.0.4)
       postcss:
-        specifier: ^8.5.1
+        specifier: ^8.4.47
         version: 8.5.2
       prettier:
         specifier: ^2.8.8
@@ -457,14 +360,14 @@ importers:
         specifier: ^2.5.8
         version: 2.5.8(prettier@2.8.8)
       rollup-plugin-visualizer:
-        specifier: ^5.14.0
+        specifier: ^5.12.0
         version: 5.14.0(rollup@4.34.6)
       storybook:
-        specifier: ^8.5.0
+        specifier: ^8.4.7
         version: 8.5.4(prettier@2.8.8)
       ts-node:
-        specifier: ^10.9.2
-        version: 10.9.2(@swc/core@1.10.15)(@types/node@22.13.1)(typescript@5.0.4)
+        specifier: ^10.9.1
+        version: 10.9.1(@swc/core@1.10.15)(@types/node@22.13.1)(typescript@5.0.4)
       typescript:
         specifier: 5.0.4
         version: 5.0.4
@@ -474,9 +377,6 @@ importers:
       vite-plugin-node-polyfills:
         specifier: 0.17.0
         version: 0.17.0(rollup@4.34.6)(vite@5.4.14(@types/node@22.13.1)(sugarss@4.0.1(postcss@8.5.2)))
-      vite-plugin-resolve:
-        specifier: ^2.5.2
-        version: 2.5.2
       webauthn-p256:
         specifier: ^0.0.10
         version: 0.0.10
@@ -485,9 +385,6 @@ packages:
 
   '@adobe/css-tools@4.4.1':
     resolution: {integrity: sha512-12WGKBQzjUAI4ayyF4IAtfw2QR/IDoqk6jTddXDhtYTJF9ASmoE1zst7cVtP0aL/F1jUJL5r+JxKXKEgHNbEUQ==}
-
-  '@adraffy/ens-normalize@1.10.1':
-    resolution: {integrity: sha512-96Z2IP3mYmF1Xg2cDm8f1gWGf/HUVedQ3FMifV4kG/PQ4yEP51xDtRAEfhVNt5f/uzpNkZHwWQuUcu6D6K+Ekw==}
 
   '@adraffy/ens-normalize@1.11.0':
     resolution: {integrity: sha512-/3DDPKHqqIqxUULp8yP4zODUY1i+2xvVWsv8A79xGWdCAG+8sb0hRh0Rk2QyOJUnnbyPUAZYcpBuRe3nS2OIUg==}
@@ -500,55 +397,51 @@ packages:
     resolution: {integrity: sha512-30iZtAPgz+LTIYoeivqYo853f02jBYSd5uGnGpkFV0M3xOt9aN73erkgYAmZU43x4VfqcnLxW9Kpg3R5LC4YYw==}
     engines: {node: '>=6.0.0'}
 
-  '@aztec/accounts@0.72.1':
-    resolution: {integrity: sha512-4x0JycbMfLH8e90uKd+a25VP3Q9ch6JhvDJ4t3qvKGjPNIUfCocOxftgDhlavYnVDryBT0NTRMl+vWlDBP/f3A==}
+  '@aztec/accounts@0.75.0':
+    resolution: {integrity: sha512-6raGcrZRZjZVtvWMXbFVN2jZKasjvxUFpWKJmmEDkjDig6L8Epng0xt/2OCtKUSbe/iIUu0WYHoVcTAUlTti8w==}
     engines: {node: '>=18'}
 
-  '@aztec/aztec.js@0.72.1':
-    resolution: {integrity: sha512-8vzBYWcCNWu1To0ctnG+84T8CgkSDqGijbAEoPzQlmYPQ1c2bLEmkZ4fiRkX18swL///wuwXwGwGTw9TMzjGaA==}
+  '@aztec/aztec.js@0.75.0':
+    resolution: {integrity: sha512-CRf2J+UxQH7A3RBbLoAjVrcfKRI4GZqblXDESTxElBwvIfCF/wiEBLakx2nKuwOUsk+4PsRul0xShg4aIciWaA==}
     engines: {node: '>=18'}
 
-  '@aztec/bb.js@0.65.2':
-    resolution: {integrity: sha512-4wOZgB+6nkhJTocOTDlOlO2vs9tpL654EF3sUeNfmWHT+Titvf1ylLIezgO7BYkgMFMGPfKjKpMGujDpyrwAjw==}
+  '@aztec/bb.js@0.75.0':
+    resolution: {integrity: sha512-Kw61Hv75HLmT9pUo+ebKA6vj5Dnb+6ZNkECX6P05RcvmAZKO1hXW2hA+k5JVEVEv/VJf+G+Hjd1Z6ir66DyGCA==}
     hasBin: true
 
-  '@aztec/bb.js@0.72.1':
-    resolution: {integrity: sha512-CyySqBvaA/TJ/e8KksDp6vS44IUMY2LNJbigm4rKc3jJXjj0xc33V6V5DfC9kR0iVGnFFsvm+BlVBxFsCIQaAg==}
-    hasBin: true
-
-  '@aztec/circuit-types@0.72.1':
-    resolution: {integrity: sha512-SEDhI/CPsrqy3dWpkgfGQ6J/HjAYd1unCvl7/HrUmHmc/zsD89XZwjl7UT+4zcsfwsIxEfUKFtPtAuM2buxmgw==}
+  '@aztec/circuit-types@0.75.0':
+    resolution: {integrity: sha512-TVEKeEu+ulovwmLpI+QEMFWcYhQBxdHBzsh0rEUYtenV6np6LLy8kzHp39SDoje9rKdWKCdjruc2mrtGhDOdpQ==}
     engines: {node: '>=18'}
 
-  '@aztec/circuits.js@0.72.1':
-    resolution: {integrity: sha512-rYRfMMV16gHBbDtB3eyE0zNPdvhVma0EJw2mbE1nd0xrWiwUQQoqvcwDjROndWdoK/PRYFqfdJVk7qU8iCJPdw==}
+  '@aztec/circuits.js@0.75.0':
+    resolution: {integrity: sha512-ZVWKp7NSFqIOXfc9/YcBAKniWQgSA/jUleqeDPD6rTXeDq2ElzVmbeduJ+495Uq7qllhvbGI5BNfa7pTgDaBwg==}
     engines: {node: '>=18'}
 
-  '@aztec/entrypoints@0.72.1':
-    resolution: {integrity: sha512-vTwuTO0iKZqUMeGDXs7oefzTTJAR2q/B0qSsNLth9L6/9mU9zAgitnGTR8a2rrUvLy0wO8dYqE4DGySoYFfgYA==}
+  '@aztec/entrypoints@0.75.0':
+    resolution: {integrity: sha512-WHNvdNIwBQ9AZ6XBglEPSOCmqjeTvA899HGtqFCcCfzCRx1DlSFylnJ2tgBLSd1C87JbOduZTVMH3hLZOscAbg==}
     engines: {node: '>=18'}
 
-  '@aztec/ethereum@0.72.1':
-    resolution: {integrity: sha512-z4rmoNZcfonKZk/NDx9iNXoMnYDgvj0lbHIguk9DQh/rkgKUTeSdYXvYR+5/bX9AMpp6VyvqgzqINPA61aWAhw==}
+  '@aztec/ethereum@0.75.0':
+    resolution: {integrity: sha512-bXt7fr+tM2oiFqWpdlAmLIQERe02wx6mkZjrkRZNeMl9g22dTVsEE21qkeMMY+obp0+7nnEXLrvZquumWcPrEQ==}
     engines: {node: '>=18'}
 
-  '@aztec/foundation@0.72.1':
-    resolution: {integrity: sha512-MGZQSy3q0bZXyE13KcoAotF5MV9U0h0cJ4RC9eSjHd7i9vhv1VukwqjPz9EQEK13Wybb0vwEj0FZBbB9DagUTg==}
+  '@aztec/foundation@0.75.0':
+    resolution: {integrity: sha512-ujFlotej4ac4CzA3SqNp2ktTa9+9k6lSlSNTJA9V4JnMybNBiPPq2kEVjrb0w/CK5PrvFgrDNGmneJd9I/okpQ==}
     engines: {node: '>=18'}
 
-  '@aztec/l1-artifacts@0.72.1':
-    resolution: {integrity: sha512-72sPg8YNjmHcMXRXt+htoU++bfFragcLl6FDJ8QBJ1CPIb2FnTsdki3onqIoyZ9aZEWrAMRlO5jrGMPn4uaiEg==}
+  '@aztec/l1-artifacts@0.75.0':
+    resolution: {integrity: sha512-pNSDCumbO82IPZEQhQwewak5x7FHGdaPofe8BIHDEOsUN97E5xUJ3HRL1yJLxTWYBVHtVnLWaeuMdsjJwXDFJQ==}
 
-  '@aztec/noir-contracts.js@0.72.1':
-    resolution: {integrity: sha512-aH9jVG5RWDKsxh2mCwS/1fnh3/+73jozy/KKAC2H4G4B4jlHMsSPV/AlsSkOmggEwBcofH4P1aGW5k6W8SE9OQ==}
+  '@aztec/noir-contracts.js@0.75.0':
+    resolution: {integrity: sha512-2WMzOcAM/pb5lpM+QMNaJUgVcjV37fBuwVZS6Tm23nejgxUgBwrfozLgN8g6Zbiw38lF5ZBqBWmB/bmkT2smcQ==}
     engines: {node: '>=18'}
 
-  '@aztec/protocol-contracts@0.72.1':
-    resolution: {integrity: sha512-Sb3EbbW6RYJ14BmYa1yHxBLYn6B/upoT1u4J9bh59q7E/o1Z/POw5oHt39mMBKUL+YVSpeHb4OVuKT+t/vNZpQ==}
+  '@aztec/protocol-contracts@0.75.0':
+    resolution: {integrity: sha512-JPQC2MzxmmB7+GkwQfORSOBkgWhzW9lguNxPC2mVzwf+y/ehGTFWzaOSQ3DVGkAj3jVg1hiSAWlJ312KhE6LWw==}
     engines: {node: '>=18'}
 
-  '@aztec/types@0.72.1':
-    resolution: {integrity: sha512-/OQwHE6cI5XsS5LCYAiBXEPTVFEEm/fTlFasdpzP547kcneSXHGip/7K8dqdrD8BMgLTAbMkOjv64tJgKSnNDQ==}
+  '@aztec/types@0.75.0':
+    resolution: {integrity: sha512-GiqBi4poIhHz1GI1dGMb10Z2EPDDhnxWFNQdE6+fMhpctiofjU9S9sC1F9BPWxxYnrtva3+iwUZtZ8/qsrahVA==}
     engines: {node: '>=18'}
 
   '@babel/code-frame@7.26.2':
@@ -1303,12 +1196,6 @@ packages:
   '@lit/reactive-element@1.6.3':
     resolution: {integrity: sha512-QuTgnG52Poic7uM1AN5yJ09QMe0O28e10XzSvWDz02TJiiKee4stsiownEIadWm8nYzyDAyT+gKzUoZmiWQtsQ==}
 
-  '@mach-34/noir-bignum-paramgen@1.1.0':
-    resolution: {integrity: sha512-jiD5BzwZEeFPy5Bzro8Bu5JVixG0LT3DhlNwHH2ntuogc56jbejHSGZLhanhwjMMTvIvRKHc3D1sk/eCpWEs6Q==}
-
-  '@mach-34/noir-bignum-paramgen@1.1.2':
-    resolution: {integrity: sha512-9U/PETHR4Yf8/ezyQgXE5Qz+7mo1wlTv2JuxW90uwXEV3pFlfl5c/Sl95vaHP+ldTllZkUdTXjDnGiirbiUn3w==}
-
   '@mantine/core@7.16.3':
     resolution: {integrity: sha512-cxhIpfd2i0Zmk9TKdejYAoIvWouMGhzK3OOX+VRViZ5HEjnTQCGl2h3db56ThqB6NfVPCno6BPbt5lwekTtmuQ==}
     peerDependencies:
@@ -1405,9 +1292,6 @@ packages:
     resolution: {integrity: sha512-rONPWMC7PeExE077uLE4oqWrZ1IvAfz3oH9LibVAcVCopJiA9R62uavnbEzdkVmJYI6M6Zgkbeb07+tWjlq2XA==}
     engines: {node: ^14.21.3 || >=16}
 
-  '@noble/curves@1.2.0':
-    resolution: {integrity: sha512-oYclrNgRaM9SsBUBVbb8M6DTV7ZHRTKugureoYEncY5c65HOmRzvSiTE3y5CYaPYJA/GVkrhXEoF0M3Ya9PMnw==}
-
   '@noble/curves@1.7.0':
     resolution: {integrity: sha512-UTMhXK9SeDhFJVrHeUJ5uZlI6ajXg10O6Ddocf9S6GjbSBVZsJo88HzKwXznNfGpMTRDyJkqMjNDPYgf0qFWnw==}
     engines: {node: ^14.21.3 || >=16}
@@ -1419,10 +1303,6 @@ packages:
   '@noble/curves@1.8.1':
     resolution: {integrity: sha512-warwspo+UYUPep0Q+vtdVB4Ugn8GGQj8iyB3gnRWsztmUHTI3S1nhdiWNsPUGL0vud7JlRRk1XEu7Lq1KGTnMQ==}
     engines: {node: ^14.21.3 || >=16}
-
-  '@noble/hashes@1.3.2':
-    resolution: {integrity: sha512-MVC8EAQp7MvEcm30KWENFjgR+Mkmf+D189XJTkFIlwohU5hcBbn1ZkKq7KVTi2Hme3PMGF390DaL52beVrIihQ==}
-    engines: {node: '>= 16'}
 
   '@noble/hashes@1.6.0':
     resolution: {integrity: sha512-YUULf0Uk4/mAA89w+k3+yUYh6NrEvxZa5T6SY3wlMvE2chHkxFUUIDI8/XW1QSC357iA5pSnqt7XEhvFOqmDyQ==}
@@ -1505,12 +1385,6 @@ packages:
 
   '@protobufjs/utf8@1.1.0':
     resolution: {integrity: sha512-Vvn3zZrhQZkkBE8LSuW3em98c0FwgO4nxzv6OdSxPKJIEKY2bGbHn+mhGIPerzI4twdxaP8/0+06HBpwf345Lw==}
-
-  '@react-oauth/google@0.12.1':
-    resolution: {integrity: sha512-qagsy22t+7UdkYAiT5ZhfM4StXi9PPNvw0zuwNmabrWyMKddczMtBIOARflbaIj+wHiQjnMAsZmzsUYuXeyoSg==}
-    peerDependencies:
-      react: '>=16.8.0'
-      react-dom: '>=16.8.0'
 
   '@remix-run/router@1.22.0':
     resolution: {integrity: sha512-MBOl8MeOzpK0HQQQshKB7pABXbmyHizdTpqnrIseTbsv0nAepwC2ENZa1aaBExNQcpLoXmWthhak8SABLzvGPw==}
@@ -1647,18 +1521,8 @@ packages:
   '@scure/bip39@1.5.4':
     resolution: {integrity: sha512-TFM4ni0vKvCfBpohoh+/lY05i9gRbSwXWngAsF4CABQxoaOHijxuaZ2R6cStDQ5CHtHO9aGJTr4ksVJASRRyMA==}
 
-  '@shield-labs/utils@0.1.0':
-    resolution: {integrity: sha512-o1d6kR9/hEY6L91t6xWhDFVPZrF52l5GewFDQvpxidq8ki7QbDrBfStWJrkz9K4dNS/a+iD1PUbgQx/P3OSiKA==}
-
-  '@shield-labs/zklogin-contracts@0.5.0':
-    resolution: {integrity: sha512-LV6mPprIMKobJSiU5Wn+YfQ4keTkhO8XtfCVc6Cn8vJnnmkxYmzAG3Lx6Gy+EXWrCbjTaBffNtQJDP/ts3KogQ==}
-
-  '@shield-labs/zklogin@0.6.1':
-    resolution: {integrity: sha512-5M8s/ytdk4tf+Tsg4gf9f6P1Av3V9amL99Xx7+IgimWhYM7od26ywgXCGNk8Ne4llYIVrH7ZEaRRgi9TiYjHTw==}
-
-  '@shieldswap/wallet-sdk@https://codeload.github.com/olehmisar/aztec-wallet-sdk/tar.gz/1e56574110a225368f041a83495f9a0132463fc5':
-    resolution: {tarball: https://codeload.github.com/olehmisar/aztec-wallet-sdk/tar.gz/1e56574110a225368f041a83495f9a0132463fc5}
-    version: 0.72.1
+  '@shieldswap/wallet-sdk@0.75.0-obsidion.0':
+    resolution: {integrity: sha512-TpkVBdVXe2CH8qXvy9rZwBGy+5Djy02oxNVeLCn7yzhkNFXdtlDqePnHvb8sxarVpJc3WuguAStBZhX+vXpV9w==}
     peerDependencies:
       react: ^18.0.0
     peerDependenciesMeta:
@@ -1960,14 +1824,6 @@ packages:
   '@swc/types@0.1.17':
     resolution: {integrity: sha512-V5gRru+aD8YVyCOMAjMpWR1Ui577DD5KSJsHP8RAxopAH22jFz6GZd/qxqjO6MJHQhcsjvjOFXyDhyLQUnMveQ==}
 
-  '@tabler/icons-react@2.47.0':
-    resolution: {integrity: sha512-iqly2FvCF/qUbgmvS8E40rVeYY7laltc5GUjRxQj59DuX0x/6CpKHTXt86YlI2whg4czvd/c8Ce8YR08uEku0g==}
-    peerDependencies:
-      react: ^16.5.1 || ^17.0.0 || ^18.0.0
-
-  '@tabler/icons@2.47.0':
-    resolution: {integrity: sha512-4w5evLh+7FUUiA1GucvGj2ReX2TvOjEr4ejXdwL/bsjoSkof6r1gQmzqI+VHrE2CpJpB3al7bCTulOkFa/RcyA==}
-
   '@testing-library/dom@10.4.0':
     resolution: {integrity: sha512-pemlzrSESWbdAloYml3bAJMEfNh1Z7EduzqPKprCH5S341frlpYnUEW0H72dLxa6IsYr+mPno20GiSm+h9dEdQ==}
     engines: {node: '>=18'}
@@ -2070,14 +1926,8 @@ packages:
   '@types/node@18.19.75':
     resolution: {integrity: sha512-UIksWtThob6ZVSyxcOqCLOUNg/dyO1Qvx4McgeuhrEtHTLFTf7BBhEazaE4K806FGTPtzd/2sE90qn4fVr7cyw==}
 
-  '@types/node@22.10.9':
-    resolution: {integrity: sha512-Ir6hwgsKyNESl/gLOcEz3krR4CBGgliDqBQ2ma4wIhEx0w+xnoeTq3tdrNw15kU3SxogDjOgv9sqdtLW8mIHaw==}
-
   '@types/node@22.13.1':
     resolution: {integrity: sha512-jK8uzQlrvXqEU91UxiK5J7pKHyzgnI1Qnl0QDHIgVGuolJhRb9EEl28Cj9b3rGR8B2lhFCtvIm5os8lFnO/1Ew==}
-
-  '@types/node@22.7.5':
-    resolution: {integrity: sha512-jML7s2NAzMWc//QSJ1a3prpk78cOPchGvXJsC3C6R6PSMoooztvRVQEz89gmBTBY1SPMaqo5teB4uNHPdetShQ==}
 
   '@types/numeral@2.0.5':
     resolution: {integrity: sha512-kH8I7OSSwQu9DS9JYdFWbuvhVzvFRoCPCkGxNwoGgaPeDfEPJlcxNvEOypZhQ3XXHsGbfIuYcxcJxKUfJHnRfw==}
@@ -2243,8 +2093,20 @@ packages:
   '@vitest/utils@2.1.9':
     resolution: {integrity: sha512-v0psaMSkNJ3A2NMrUEHFRzJtDPFn+/VWZ5WxImB21T9fjucJRmS7xCS3ppEnARb9y11OAzaD+P2Ps+b+BGX5iQ==}
 
+  '@walletconnect/auth-client@2.1.2':
+    resolution: {integrity: sha512-ubJLn+vGb8sTdBFX6xAh4kjR5idrtS3RBngQWaJJJpEPBQmxMb8pM2q0FIRs8Is4K6jKy+uEhusMV+7ZBmTzjw==}
+    engines: {node: '>=16'}
+
   '@walletconnect/core@2.10.0':
     resolution: {integrity: sha512-Z8pdorfIMueuiBXLdnf7yloiO9JIiobuxN3j0OTal+MYc4q5/2O7d+jdD1DAXbLi1taJx3x60UXT/FPVkjIqIQ==}
+
+  '@walletconnect/core@2.17.1':
+    resolution: {integrity: sha512-SMgJR5hEyEE/tENIuvlEb4aB9tmMXPzQ38Y61VgYBmwAFEhOHtpt8EDfnfRWqEhMyXuBXG4K70Yh8c67Yry+Xw==}
+    engines: {node: '>=18'}
+
+  '@walletconnect/core@2.18.0':
+    resolution: {integrity: sha512-i/olu/IwYtBiWYqyfNUMxq4b6QS5dv+ZVVGmLT2buRwdH6MGETN0Bx3/z6rXJzd1sNd+QL07fxhSFxCekL57tA==}
+    engines: {node: '>=18'}
 
   '@walletconnect/environment@1.0.1':
     resolution: {integrity: sha512-T426LLZtHj8e8rYnKfzsw1aG6+M0BT1ZxayMdv/p8yM0MU+eJDISqNY3/bccxRr4LrF9csq02Rhqt08Ibl0VRg==}
@@ -2258,8 +2120,14 @@ packages:
   '@walletconnect/heartbeat@1.2.2':
     resolution: {integrity: sha512-uASiRmC5MwhuRuf05vq4AT48Pq8RMi876zV8rr8cV969uTOzWdB/k+Lj5yI2PBtB1bGQisGen7MM1GcZlQTBXw==}
 
+  '@walletconnect/jsonrpc-http-connection@1.0.8':
+    resolution: {integrity: sha512-+B7cRuaxijLeFDJUq5hAzNyef3e3tBDIxyaCNmFtjwnod5AGis3RToNqzFU33vpVcxFhofkpE7Cx+5MYejbMGw==}
+
   '@walletconnect/jsonrpc-provider@1.0.13':
     resolution: {integrity: sha512-K73EpThqHnSR26gOyNEL+acEex3P7VWZe6KE12ZwKzAt2H4e5gldZHbjsu2QR9cLeJ8AXuO7kEMOIcRv1QEc7g==}
+
+  '@walletconnect/jsonrpc-provider@1.0.14':
+    resolution: {integrity: sha512-rtsNY1XqHvWj0EtITNeuf8PHMvlCLiS3EjQL+WOkxEOA4KPxsohFnBDeyPYiNm4ZvkQdLnece36opYidmtbmow==}
 
   '@walletconnect/jsonrpc-types@1.0.3':
     resolution: {integrity: sha512-iIQ8hboBl3o5ufmJ8cuduGad0CQm3ZlsHtujv9Eu16xq89q+BG7Nh5VLxxUgmtpnrePgFkTwXirCTkwJH1v+Yw==}
@@ -2272,6 +2140,12 @@ packages:
 
   '@walletconnect/jsonrpc-ws-connection@1.0.13':
     resolution: {integrity: sha512-mfOM7uFH4lGtQxG+XklYuFBj6dwVvseTt5/ahOkkmpcAEgz2umuzu7fTR+h5EmjQBdrmYyEBOWADbeaFNxdySg==}
+
+  '@walletconnect/jsonrpc-ws-connection@1.0.14':
+    resolution: {integrity: sha512-Jsl6fC55AYcbkNVkwNM6Jo+ufsuCQRqViOQ8ZBPH9pRREHH9welbBiszuTLqEJiQcO/6XfFDl6bzCJIkrEi8XA==}
+
+  '@walletconnect/jsonrpc-ws-connection@1.0.16':
+    resolution: {integrity: sha512-G81JmsMqh5nJheE1mPst1W0WfVv0SG3N7JggwLLGnI7iuDZJq8cRJvQwLGKHn5H1WTW7DEPCo00zz5w62AbL3Q==}
 
   '@walletconnect/keyvaluestorage@1.1.1':
     resolution: {integrity: sha512-V7ZQq2+mSxAq7MrRqDxanTzu2RcElfK1PfNYiaVnJgJ7Q7G7hTVwF8voIBx92qsRyGHZihrwNPHuZd1aKkd0rA==}
@@ -2309,29 +2183,45 @@ packages:
     resolution: {integrity: sha512-hbDljDS53kR/It3oXD91UkcOsT6diNnW5+Zzksm0YEfwww5dop/YfNlcdnc8+jKUhWOL/YDPNQCjzsCSNlVzbw==}
     deprecated: Reliability and performance greatly improved - please see https://github.com/WalletConnect/walletconnect-monorepo/releases
 
+  '@walletconnect/sign-client@2.17.1':
+    resolution: {integrity: sha512-6rLw6YNy0smslH9wrFTbNiYrGsL3DrOsS5FcuU4gIN6oh8pGYOFZ5FiSyTTroc5tngOk3/Sd7dlGY9S7O4nveg==}
+
+  '@walletconnect/sign-client@2.18.0':
+    resolution: {integrity: sha512-oUjlRIsbHxMSRif2WvMRdvm6tMsQjMj07rl7YVcKVvZ1gF1/9GcbJPjzL/U87fv8qAQkVhIlbEg2vHaVYf6J/g==}
+
   '@walletconnect/time@1.0.2':
     resolution: {integrity: sha512-uzdd9woDcJ1AaBZRhqy5rNC9laqWGErfc4dxA9a87mPdKOgWMD85mcFo9dIYIts/Jwocfwn07EC6EzclKubk/g==}
 
   '@walletconnect/types@2.10.0':
     resolution: {integrity: sha512-kSTA/WZnbKdEbvbXSW16Ty6dOSzOZCHnGg6JH7q1MuraalD2HuNg00lVVu7QAZ/Rj1Gn9DAkrgP5Wd5a8Xq//Q==}
 
+  '@walletconnect/types@2.17.1':
+    resolution: {integrity: sha512-aiUeBE3EZZTsZBv5Cju3D0PWAsZCMks1g3hzQs9oNtrbuLL6pKKU0/zpKwk4vGywszxPvC3U0tBCku9LLsH/0A==}
+
   '@walletconnect/types@2.18.0':
     resolution: {integrity: sha512-g0jU+6LUuw3E/EPAQfHNK2xK/95IpRfz68tdNAFckLmefZU6kzoE1mIM1SrPJq8rT9kUPp6/APMQE+ReH2OdBA==}
+
+  '@walletconnect/universal-provider@2.18.0':
+    resolution: {integrity: sha512-zF/e1NAipLqYjNNgM+XZTchh94efaxciBmgcDOaLznS97R7S/1bYj5okQCAEDKx9RALhEKqZKoyo9jwn4p3BVA==}
 
   '@walletconnect/utils@2.10.0':
     resolution: {integrity: sha512-9GRyEz/7CJW+G04RvrjPET5k7hOEsB9b3fF9cWDk/iDCxSWpbkU/hv/urRB36C+gvQMAZgIZYX3dHfzJWkY/2g==}
 
+  '@walletconnect/utils@2.17.1':
+    resolution: {integrity: sha512-KL7pPwq7qUC+zcTmvxGqIyYanfHgBQ+PFd0TEblg88jM7EjuDLhjyyjtkhyE/2q7QgR7OanIK7pCpilhWvBsBQ==}
+
   '@walletconnect/utils@2.18.0':
     resolution: {integrity: sha512-6AUXIcjSxTHGRsTtmUP/oqudtwRILrQqrJsH3jS5T28FFDzZt7+On6fR4mXzi64k4nNYeWg1wMCGLEdtxmGbZQ==}
+
+  '@walletconnect/web3wallet@1.16.1':
+    resolution: {integrity: sha512-l6jVoLEh/UtRfvYUDs52fN+LYXsBgx3F9WfErJuCSCFfpbxDKIzM2Y9sI0WI1/5dWN5sh24H1zNCXnQ4JJltZw==}
+    deprecated: Web3Wallet is now Reown WalletKit. Please follow the upgrade guide at https://docs.reown.com/walletkit/upgrade/from-web3wallet-web
 
   '@walletconnect/window-getters@1.0.1':
     resolution: {integrity: sha512-vHp+HqzGxORPAN8gY03qnbTMnhqIwjeRJNOMOAzePRg4xVEEE2WvYsI9G2NMjOknA8hnuYbU3/hwLcKbjhc8+Q==}
 
   '@walletconnect/window-metadata@1.0.1':
     resolution: {integrity: sha512-9koTqyGrM2cqFRW517BPY/iEtUDx2r1+Pwwu5m7sJ7ka79wi3EyqhqcICk/yDmv6jAS1rjKgTKXlEhanYjijcA==}
-
-  '@zkpassport/poseidon2@0.6.0':
-    resolution: {integrity: sha512-5Xm89kdgCZAb1KTcOKMn17XbLQJSiX/2YMDG8aIPuI58ju+OlJeQxklPRHLCbGAh1rhxSp0jw+R2jEHLUA7Tag==}
 
   abitype@1.0.7:
     resolution: {integrity: sha512-ZfYYSktDQUwc2eduYu8C4wOs+RDPmnRYMh7zNfzeMtGGgb0U+6tLGjixUic6mXf5xKKCcgT5Qp6cv39tOARVFw==}
@@ -2382,9 +2272,6 @@ packages:
     resolution: {integrity: sha512-cl669nCJTZBsL97OF4kUQm5g5hC2uihk0NxY3WENAC0TYdILVkAyHymAntgxGkl7K+t0cXIrH5siy5S4XkFycA==}
     engines: {node: '>=0.4.0'}
     hasBin: true
-
-  aes-js@4.0.0-beta.5:
-    resolution: {integrity: sha512-G965FqalsNyrPqgEGON7nIx1e/OVENSgiEIzyC63haUMuvNnwIgIjMs52hlTCKhkBny7A2ORNlfY9Zu+jmGk1Q==}
 
   ajv@6.12.6:
     resolution: {integrity: sha512-j3fVLgvTo527anyYyJOGTYJbG+vnnQYvE0m5mmkc1TK+nxAppkCLMIL0aZ4dblVCNoGShhm+kzE4ZUykBoMg4g==}
@@ -2789,6 +2676,9 @@ packages:
   create-require@1.1.1:
     resolution: {integrity: sha512-dcKFX3jn0MpIaXjisoRvexIJVEKzaq7z2rZKxf+MSr9TkdmHmsU4m2lcLojrj/FHl8mk5VxMmYA+ftRkP/3oKQ==}
 
+  cross-fetch@3.2.0:
+    resolution: {integrity: sha512-Q+xVJLoGOeIMXZmbUK4HYk+69cQH6LudR0Vu/pRm2YlU/hDV9CiS0gKUMaWY5f2NeUH9C1nV3bsTlCo0FsTV1Q==}
+
   cross-spawn@7.0.6:
     resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
     engines: {node: '>= 8'}
@@ -2998,6 +2888,9 @@ packages:
 
   elliptic@6.5.4:
     resolution: {integrity: sha512-iLhC6ULemrljPZb+QutR5TQGB+pdW6KGD5RSegS+8sorOZT+rdQFbsQFJgvN3eRqNALqJer4oQ16YvJHlU8hzQ==}
+
+  elliptic@6.5.7:
+    resolution: {integrity: sha512-ESVCtTwiA+XhY3wyh24QqRGBoP3rEdDUl3EDUUo9tft074fi19IrdpH7hLCMMP3CIj7jb3W96rn8lt/BqIlt5Q==}
 
   elliptic@6.6.1:
     resolution: {integrity: sha512-RaddvvMatK2LJHqFJ+YA4WysVN5Ita9E35botqIYspQ4TkRAlCicdzKOjlyv/1Za5RyTNn7di//eEV0uTAfe3g==}
@@ -3228,10 +3121,6 @@ packages:
   esutils@2.0.3:
     resolution: {integrity: sha512-kVscqXk4OCp68SZ0dkgEKVi6/8ij300KBWTJq32P/dYeWTSwK41WyTxalN1eRmA5Z9UU/LX9D7FWSmV9SAYx6g==}
     engines: {node: '>=0.10.0'}
-
-  ethers@6.13.5:
-    resolution: {integrity: sha512-+knKNieu5EKRThQJWwqaJ10a6HE9sSehGeqWN65//wE7j47ZpFhKAnHB/JJFibwwg61I/koxaPsXbXpD/skNOQ==}
-    engines: {node: '>=14.0.0'}
 
   eventemitter3@4.0.7:
     resolution: {integrity: sha512-8guHBZCwKnFhYdHr2ysuRWErTwhoN2X8XELRlrRwpmfeY2jjuUN4taQMsULKUVo1K4DvZl+0pgfyoysHxvmvEw==}
@@ -3773,6 +3662,9 @@ packages:
     resolution: {integrity: sha512-u4sej9B1LPSxTGKB/HiuzvEQnXH0ECYkSVQU39koSwmFAxhlEAFl9RdTvLv4TOTQUgBS5O3O5fwUxk6byBZ+IQ==}
     engines: {node: '>=10'}
 
+  isomorphic-unfetch@3.1.0:
+    resolution: {integrity: sha512-geDJjpoZ8N0kWexiwkX8F9NkTsXhetLPVbZFQ+JTW239QNOwvB0gniuR1Wc6f0AMTn7/mFGyXvHTifrCp/GH8Q==}
+
   isows@1.0.6:
     resolution: {integrity: sha512-lPHCayd40oW98/I0uvgaHKWCSvkzY27LjWLbtzOm64yQ+G3Q5npjjbdppU65iZXkK1Zt+kH9pfegli0AYfwYYw==}
     peerDependencies:
@@ -3988,6 +3880,15 @@ packages:
     resolution: {integrity: sha512-lyuxPGr/Wfhrlem2CL/UcnUc1zcqKAImBDzukY7Y5F/yQiNdko6+fRLevlw1HgMySw7f611UIY408EtxRSoK3Q==}
     hasBin: true
 
+  lottie-react@2.4.1:
+    resolution: {integrity: sha512-LQrH7jlkigIIv++wIyrOYFLHSKQpEY4zehPicL9bQsrt1rnoKRYCYgpCUe5maqylNtacy58/sQDZTkwMcTRxZw==}
+    peerDependencies:
+      react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+      react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+
+  lottie-web@5.12.2:
+    resolution: {integrity: sha512-uvhvYPC8kGPjXT3MyKMrL3JitEAmDMp30lVkuq/590Mw9ok6pWcFCwXJveo0t5uqYw1UREQHofD+jVpdjBv8wg==}
+
   loupe@3.1.3:
     resolution: {integrity: sha512-kkIp7XSkP78ZxJEsSxW3712C6teJVoeHHwgo9zJ380de7IYyJ2ISlxojcH2pC5OFLewESmnRi/+XCDIEEVyoug==}
 
@@ -4150,6 +4051,15 @@ packages:
   node-fetch-native@1.6.6:
     resolution: {integrity: sha512-8Mc2HhqPdlIfedsuZoc3yioPuzp6b+L5jRCRY1QzuWZh2EGJVQrGppC6V6cF0bLdbW0+O2YpqCA25aF/1lvipQ==}
 
+  node-fetch@2.7.0:
+    resolution: {integrity: sha512-c4FRfUm/dbcWZ7U+1Wq0AwCyFL+3nt2bEw05wfxSz+DWpWsitgmSgYmy2dQdWyKC1694ELPqMs/YzUSNozLt8A==}
+    engines: {node: 4.x || >=6.0.0}
+    peerDependencies:
+      encoding: ^0.1.0
+    peerDependenciesMeta:
+      encoding:
+        optional: true
+
   node-gyp-build-optional-packages@5.2.2:
     resolution: {integrity: sha512-s+w+rBWnpTMwSFbaE0UXsRlg7hU4FjekKU4eyAih5T8nJuNZT1nNsskXpxmeqSK9UzkBl6UgRlnKc8hz8IEqOw==}
     hasBin: true
@@ -4268,24 +4178,8 @@ packages:
     resolution: {integrity: sha512-qFOyK5PjiWZd+QQIh+1jhdb9LpxTF0qs7Pm8o5QHYZ0M3vKqSqzsZaEB6oWlxZ+q2sJBMI/Ktgd2N5ZwQoRHfg==}
     engines: {node: '>= 0.4'}
 
-  ox@0.4.4:
-    resolution: {integrity: sha512-oJPEeCDs9iNiPs6J0rTx+Y0KGeCGyCAA3zo94yZhm8G5WpOxrwUtn2Ie/Y8IyARSqqY/j9JTKA3Fc1xs1DvFnw==}
-    peerDependencies:
-      typescript: '>=5.4.0'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
   ox@0.6.0:
     resolution: {integrity: sha512-blUzTLidvUlshv0O02CnLFqBLidNzPoAZdIth894avUAotTuWziznv6IENv5idRuOSSP3dH8WzcYw84zVdu0Aw==}
-    peerDependencies:
-      typescript: '>=5.4.0'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
-  ox@0.6.7:
-    resolution: {integrity: sha512-17Gk/eFsFRAZ80p5eKqv89a57uXjd3NgIf1CaXojATPBuujVc/fQSVhBeAU9JCRB+k7J50WQAyWTxK19T9GgbA==}
     peerDependencies:
       typescript: '>=5.4.0'
     peerDependenciesMeta:
@@ -4351,6 +4245,9 @@ packages:
   parseurl@1.3.3:
     resolution: {integrity: sha512-CiyeOxFT/JZyN5m0z9PfXw4SCBJ6Sygz1Dpl0wqjlhDEGGBP1GnsUVEL0p63hoG1fcj3fHynXi9NYO4nWOL+qQ==}
     engines: {node: '>= 0.8'}
+
+  patch-packages@1.0.0:
+    resolution: {integrity: sha512-FrcxDw9eXqSvZr0WsMQsoIXHAx/+vmZYBekbH45K2G8e2c9WuEsmpp9+4ySpG9A/u2qA9nHZ/kJns2f1iXFTew==}
 
   path-browserify@1.0.1:
     resolution: {integrity: sha512-b7uo2UCUOYZcnF/3ID0lulOJi/bafxa1xPe7ZPsammBSpjSWQkjNxlt635YGS2MiR9GjvuXCtz2emr3jbsz98g==}
@@ -5116,11 +5013,6 @@ packages:
   tabbable@6.2.0:
     resolution: {integrity: sha512-Cat63mxsVJlzYvN51JmVXIgNoUokrIaT2zLclCXjRd8boZ0004U4KCs/sToJ75C6sdlByWxpYnb5Boif1VSFew==}
 
-  tabler-icons-react@1.56.0:
-    resolution: {integrity: sha512-FOme3w6PJIWDpeXqQ4xjArQqdxzrr9xNy7PSSgWpRzOUQ71RyZ7jt6WThsfyLBz5os78TPJRA8f/0NLjnKcx9A==}
-    peerDependencies:
-      react: '>= 16.8.0'
-
   tailwindcss@3.4.17:
     resolution: {integrity: sha512-w33E2aCvSDP0tW9RZuNXadXlkHXqFzSkQew/aIa2i/Sj8fThxwovwlXHSPXTbAHwEIhBFXAedUhP2tueAKP8Og==}
     engines: {node: '>=14.0.0'}
@@ -5195,6 +5087,9 @@ packages:
     resolution: {integrity: sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==}
     engines: {node: '>=0.6'}
 
+  tr46@0.0.3:
+    resolution: {integrity: sha512-N3WMsuqV66lT30CrXNbEjx4GEwlow3v6rr4mCcv6prnfwhS01rkgyFdjPNBYd9br7LpXV1+Emh01fHnq2Gdgrw==}
+
   ts-api-utils@2.0.1:
     resolution: {integrity: sha512-dnlgjFSVetynI8nzgJ+qF62efpglpWRk8isUEWZGWlJYySCTD6aKvbUDu+zbPeDakk3bg5H4XpitHukgfL1m9w==}
     engines: {node: '>=18.12'}
@@ -5261,9 +5156,6 @@ packages:
 
   tslib@1.14.1:
     resolution: {integrity: sha512-Xni35NKzjgMrwevysHTCArtLDpPvye8zV/0E4EyYn43P7/7qvQwPh9BGkHewbMulVntbigmcT7rdX3BNo9wRJg==}
-
-  tslib@2.7.0:
-    resolution: {integrity: sha512-gLXCKdN1/j47AiHiOkJN69hJmcbGTHI0ImLmbYLHykhgeN0jVGola9yVjFgzCUklsZQMW55o+dW7IXv3RCXDzA==}
 
   tslib@2.8.1:
     resolution: {integrity: sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==}
@@ -5344,15 +5236,15 @@ packages:
   undici-types@5.26.5:
     resolution: {integrity: sha512-JlCMO+ehdEIKqlFxk6IfVoAUVmgz7cU7zD/h9XZ0qzeosSHmUJVOzSQvvYSYWXkFXC+IfLKSIffhv0sVZup6pA==}
 
-  undici-types@6.19.8:
-    resolution: {integrity: sha512-ve2KP6f/JnbPBFyobGHuerC9g1FYGn/F8n1LWTwNxCEzd6IfqTwUQcNXgEtmmQ6DlRrC1hrSrBnCZPokRrDHjw==}
-
   undici-types@6.20.0:
     resolution: {integrity: sha512-Ny6QZ2Nju20vw1SRHe3d9jVu6gJ+4e3+MMpqu7pqE5HT6WsTSlce++GQmK5UXS8mzV8DSYHrQH+Xrf2jVcuKNg==}
 
   undici@6.19.7:
     resolution: {integrity: sha512-HR3W/bMGPSr90i8AAp2C4DM3wChFdJPLrWYpIS++LxS8K+W535qftjt+4MyjNYHeWabMj1nvtmLIi7l++iq91A==}
     engines: {node: '>=18.17'}
+
+  unfetch@4.2.0:
+    resolution: {integrity: sha512-F9p7yYCn6cIW9El1zi0HI6vqpeIvBsr3dSuRO6Xuppb1u5rXpCPmMvLSyECLhybr9isec8Ohl0hPekMVrEinDA==}
 
   universalify@0.1.2:
     resolution: {integrity: sha512-rBJeI5CXAlmy1pV+617WB9J63U6XcazHHF2f2dbJix4XzpUF0RS3Zbj0FGIOCAva5P/d/GBOYaACQ1w+0azUkg==}
@@ -5531,14 +5423,6 @@ packages:
       typescript:
         optional: true
 
-  viem@2.23.1:
-    resolution: {integrity: sha512-c5AyJCTA5LeNI/KCu++vkbqbh7irYjUSHxLIAHPKJ6IEcBNMt8+7sPG7gjMXpqVWnqPMzaW9CA2n+yUsKWttDA==}
-    peerDependencies:
-      typescript: '>=5.0.4'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
-
   vite-node@2.1.9:
     resolution: {integrity: sha512-AM9aQ/IPrW/6ENLQg3AGY4K1N2TGZdR5e4gu/MmmR2xR3Ll1+dib+nook92g4TV3PXVyeyxdWwtaCAiUL0hMxA==}
     engines: {node: ^18.0.0 || >=20.0.0}
@@ -5556,11 +5440,6 @@ packages:
 
   vite-plugin-resolve@2.5.2:
     resolution: {integrity: sha512-8twv20M+KIMxkZzAoF1eAUxxxB56NxKdYjIJ309A/30lZ3GAqgiAeGFjVVlLLEpeAcbAwfl9p7jztsQEw7C3Jg==}
-
-  vite-plugin-wasm@3.4.1:
-    resolution: {integrity: sha512-ja3nSo2UCkVeitltJGkS3pfQHAanHv/DqGatdI39ja6McgABlpsZ5hVgl6wuR8Qx5etY3T5qgDQhOWzc5RReZA==}
-    peerDependencies:
-      vite: ^2 || ^3 || ^4 || ^5 || ^6
 
   vite@5.4.14:
     resolution: {integrity: sha512-EK5cY7Q1D8JNhSaPKVK4pwBFvaTmZxEnoKXLG/U9gmdDcihQGNzFlgIvaxezFR4glP1LsuiedwMBqCXH3wZccA==}
@@ -5624,6 +5503,9 @@ packages:
   webauthn-p256@0.0.10:
     resolution: {integrity: sha512-EeYD+gmIT80YkSIDb2iWq0lq2zbHo1CxHlQTeJ+KkCILWpVy3zASH3ByD4bopzfk0uCwXxLqKGLqp2W4O28VFA==}
 
+  webidl-conversions@3.0.1:
+    resolution: {integrity: sha512-2JAn3z8AR6rjK8Sm8orRC0h/bcl/DqL7tRPdGZ4I1CjdF+EaMLmYxBHyXuKL849eucPFhvBoxMsflfOb8kxaeQ==}
+
   webpack-virtual-modules@0.6.2:
     resolution: {integrity: sha512-66/V2i5hQanC51vBQKPH4aI8NMAcBW59FVBs+rC7eGHupMyfn34q7rZIE+ETlJ+XTevqfUhVVBgSUNSW2flEUQ==}
 
@@ -5634,6 +5516,9 @@ packages:
   websocket-extensions@0.1.4:
     resolution: {integrity: sha512-OqedPIGOfsDlo31UNwYbCFMSaO9m9G/0faIHj5/dZFDMFqPTcx6UwqyOy3COEaEOg/9VsGIpdqn62W5KhoKSpg==}
     engines: {node: '>=0.8.0'}
+
+  whatwg-url@5.0.0:
+    resolution: {integrity: sha512-saE57nupxk6v3HY35+jzBwYa0rKSy0XR8JSxZPwgLr7ys0IBzhGviA1/TUGJLmSVqs8pb9AnvICXEuOHLprYTw==}
 
   which-boxed-primitive@1.1.1:
     resolution: {integrity: sha512-TbX3mj8n0odCBFVlY8AxkqcHASw3L60jIuF8jFP78az3C2YhmGvqbHBpAjTRH2/xqYunrJ9g1jSyjCjpoWzIAA==}
@@ -5689,18 +5574,6 @@ packages:
     peerDependencies:
       bufferutil: ^4.0.1
       utf-8-validate: ^5.0.2
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
-  ws@8.17.1:
-    resolution: {integrity: sha512-6XQFvXTkbfUOZOKKILFG1PDK2NDQs4azKQl26T0YS5CxqWLgXajbPZ+h4gZekJyRqFU8pvnbAbbs/3TgRPy+GQ==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
     peerDependenciesMeta:
       bufferutil:
         optional: true
@@ -5776,8 +5649,6 @@ snapshots:
 
   '@adobe/css-tools@4.4.1': {}
 
-  '@adraffy/ens-normalize@1.10.1': {}
-
   '@adraffy/ens-normalize@1.11.0': {}
 
   '@alloc/quick-lru@5.2.0': {}
@@ -5787,15 +5658,15 @@ snapshots:
       '@jridgewell/gen-mapping': 0.3.8
       '@jridgewell/trace-mapping': 0.3.25
 
-  '@aztec/accounts@0.72.1(typescript@5.0.4)(zod@3.24.1)':
+  '@aztec/accounts@0.75.0(typescript@5.0.4)(zod@3.24.1)':
     dependencies:
-      '@aztec/aztec.js': 0.72.1(typescript@5.0.4)(zod@3.24.1)
-      '@aztec/circuit-types': 0.72.1(typescript@5.0.4)
-      '@aztec/circuits.js': 0.72.1(typescript@5.0.4)
-      '@aztec/entrypoints': 0.72.1(typescript@5.0.4)(zod@3.24.1)
-      '@aztec/ethereum': 0.72.1(typescript@5.0.4)
-      '@aztec/foundation': 0.72.1
-      '@aztec/types': 0.72.1(typescript@5.0.4)
+      '@aztec/aztec.js': 0.75.0(typescript@5.0.4)(zod@3.24.1)
+      '@aztec/circuit-types': 0.75.0(typescript@5.0.4)
+      '@aztec/circuits.js': 0.75.0(typescript@5.0.4)
+      '@aztec/entrypoints': 0.75.0(typescript@5.0.4)(zod@3.24.1)
+      '@aztec/ethereum': 0.75.0(typescript@5.0.4)
+      '@aztec/foundation': 0.75.0
+      '@aztec/types': 0.75.0(typescript@5.0.4)
       tslib: 2.8.1
     transitivePeerDependencies:
       - bufferutil
@@ -5805,15 +5676,15 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/aztec.js@0.72.1(typescript@5.0.4)(zod@3.24.1)':
+  '@aztec/aztec.js@0.75.0(typescript@5.0.4)(zod@3.24.1)':
     dependencies:
-      '@aztec/circuit-types': 0.72.1(typescript@5.0.4)
-      '@aztec/circuits.js': 0.72.1(typescript@5.0.4)
-      '@aztec/ethereum': 0.72.1(typescript@5.0.4)
-      '@aztec/foundation': 0.72.1
-      '@aztec/l1-artifacts': 0.72.1
-      '@aztec/protocol-contracts': 0.72.1(typescript@5.0.4)
-      '@aztec/types': 0.72.1(typescript@5.0.4)
+      '@aztec/circuit-types': 0.75.0(typescript@5.0.4)
+      '@aztec/circuits.js': 0.75.0(typescript@5.0.4)
+      '@aztec/ethereum': 0.75.0(typescript@5.0.4)
+      '@aztec/foundation': 0.75.0
+      '@aztec/l1-artifacts': 0.75.0
+      '@aztec/protocol-contracts': 0.75.0(typescript@5.0.4)
+      '@aztec/types': 0.75.0(typescript@5.0.4)
       axios: 1.7.9
       tslib: 2.8.1
       viem: 2.22.8(typescript@5.0.4)(zod@3.24.1)
@@ -5825,18 +5696,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/bb.js@0.65.2':
-    dependencies:
-      comlink: 4.4.2
-      commander: 10.0.1
-      debug: 4.4.0
-      fflate: 0.8.2
-      pako: 2.1.0
-      tslib: 2.8.1
-    transitivePeerDependencies:
-      - supports-color
-
-  '@aztec/bb.js@0.72.1':
+  '@aztec/bb.js@0.75.0':
     dependencies:
       comlink: 4.4.2
       commander: 12.1.0
@@ -5847,12 +5707,12 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@aztec/circuit-types@0.72.1(typescript@5.0.4)':
+  '@aztec/circuit-types@0.75.0(typescript@5.0.4)':
     dependencies:
-      '@aztec/circuits.js': 0.72.1(typescript@5.0.4)
-      '@aztec/ethereum': 0.72.1(typescript@5.0.4)
-      '@aztec/foundation': 0.72.1
-      '@aztec/types': 0.72.1(typescript@5.0.4)
+      '@aztec/circuits.js': 0.75.0(typescript@5.0.4)
+      '@aztec/ethereum': 0.75.0(typescript@5.0.4)
+      '@aztec/foundation': 0.75.0
+      '@aztec/types': 0.75.0(typescript@5.0.4)
       browserify-cipher: 1.0.1
       lodash.clonedeep: 4.5.0
       lodash.isequal: 4.5.0
@@ -5866,12 +5726,12 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/circuits.js@0.72.1(typescript@5.0.4)':
+  '@aztec/circuits.js@0.75.0(typescript@5.0.4)':
     dependencies:
-      '@aztec/bb.js': 0.72.1
-      '@aztec/ethereum': 0.72.1(typescript@5.0.4)
-      '@aztec/foundation': 0.72.1
-      '@aztec/types': 0.72.1(typescript@5.0.4)
+      '@aztec/bb.js': 0.75.0
+      '@aztec/ethereum': 0.75.0(typescript@5.0.4)
+      '@aztec/foundation': 0.75.0
+      '@aztec/types': 0.75.0(typescript@5.0.4)
       msgpackr: 1.11.2
       tslib: 2.8.1
       zod: 3.24.1
@@ -5882,13 +5742,13 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/entrypoints@0.72.1(typescript@5.0.4)(zod@3.24.1)':
+  '@aztec/entrypoints@0.75.0(typescript@5.0.4)(zod@3.24.1)':
     dependencies:
-      '@aztec/aztec.js': 0.72.1(typescript@5.0.4)(zod@3.24.1)
-      '@aztec/circuit-types': 0.72.1(typescript@5.0.4)
-      '@aztec/circuits.js': 0.72.1(typescript@5.0.4)
-      '@aztec/foundation': 0.72.1
-      '@aztec/protocol-contracts': 0.72.1(typescript@5.0.4)
+      '@aztec/aztec.js': 0.75.0(typescript@5.0.4)(zod@3.24.1)
+      '@aztec/circuit-types': 0.75.0(typescript@5.0.4)
+      '@aztec/circuits.js': 0.75.0(typescript@5.0.4)
+      '@aztec/foundation': 0.75.0
+      '@aztec/protocol-contracts': 0.75.0(typescript@5.0.4)
       tslib: 2.8.1
     transitivePeerDependencies:
       - bufferutil
@@ -5898,10 +5758,10 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/ethereum@0.72.1(typescript@5.0.4)':
+  '@aztec/ethereum@0.75.0(typescript@5.0.4)':
     dependencies:
-      '@aztec/foundation': 0.72.1
-      '@aztec/l1-artifacts': 0.72.1
+      '@aztec/foundation': 0.75.0
+      '@aztec/l1-artifacts': 0.75.0
       '@viem/anvil': 0.0.10
       dotenv: 16.4.7
       tslib: 2.8.1
@@ -5914,9 +5774,9 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/foundation@0.72.1':
+  '@aztec/foundation@0.75.0':
     dependencies:
-      '@aztec/bb.js': 0.72.1
+      '@aztec/bb.js': 0.75.0
       '@koa/cors': 5.0.0
       '@noble/curves': 1.8.1
       bn.js: 5.2.1
@@ -5943,13 +5803,13 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@aztec/l1-artifacts@0.72.1':
+  '@aztec/l1-artifacts@0.75.0':
     dependencies:
       tslib: 2.8.1
 
-  '@aztec/noir-contracts.js@0.72.1(typescript@5.0.4)(zod@3.24.1)':
+  '@aztec/noir-contracts.js@0.75.0(typescript@5.0.4)(zod@3.24.1)':
     dependencies:
-      '@aztec/aztec.js': 0.72.1(typescript@5.0.4)(zod@3.24.1)
+      '@aztec/aztec.js': 0.75.0(typescript@5.0.4)(zod@3.24.1)
       tslib: 2.8.1
     transitivePeerDependencies:
       - bufferutil
@@ -5959,11 +5819,11 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/protocol-contracts@0.72.1(typescript@5.0.4)':
+  '@aztec/protocol-contracts@0.75.0(typescript@5.0.4)':
     dependencies:
-      '@aztec/circuits.js': 0.72.1(typescript@5.0.4)
-      '@aztec/foundation': 0.72.1
-      '@aztec/types': 0.72.1(typescript@5.0.4)
+      '@aztec/circuits.js': 0.75.0(typescript@5.0.4)
+      '@aztec/foundation': 0.75.0
+      '@aztec/types': 0.75.0(typescript@5.0.4)
       lodash.chunk: 4.2.0
       lodash.omit: 4.5.0
       tslib: 2.8.1
@@ -5974,10 +5834,10 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/types@0.72.1(typescript@5.0.4)':
+  '@aztec/types@0.75.0(typescript@5.0.4)':
     dependencies:
-      '@aztec/ethereum': 0.72.1(typescript@5.0.4)
-      '@aztec/foundation': 0.72.1
+      '@aztec/ethereum': 0.75.0(typescript@5.0.4)
+      '@aztec/foundation': 0.75.0
     transitivePeerDependencies:
       - bufferutil
       - debug
@@ -6896,10 +6756,6 @@ snapshots:
     dependencies:
       '@lit-labs/ssr-dom-shim': 1.3.0
 
-  '@mach-34/noir-bignum-paramgen@1.1.0': {}
-
-  '@mach-34/noir-bignum-paramgen@1.1.2': {}
-
   '@mantine/core@7.16.3(@mantine/hooks@7.16.3(react@18.3.1))(@types/react@18.3.18)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
       '@floating-ui/react': 0.26.28(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -7018,10 +6874,6 @@ snapshots:
 
   '@noble/ciphers@1.2.1': {}
 
-  '@noble/curves@1.2.0':
-    dependencies:
-      '@noble/hashes': 1.3.2
-
   '@noble/curves@1.7.0':
     dependencies:
       '@noble/hashes': 1.6.0
@@ -7033,8 +6885,6 @@ snapshots:
   '@noble/curves@1.8.1':
     dependencies:
       '@noble/hashes': 1.7.1
-
-  '@noble/hashes@1.3.2': {}
 
   '@noble/hashes@1.6.0': {}
 
@@ -7055,20 +6905,6 @@ snapshots:
     dependencies:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.19.0
-
-  '@noir-lang/acvm_js@1.0.0-beta.0': {}
-
-  '@noir-lang/noir_js@1.0.0-beta.0':
-    dependencies:
-      '@noir-lang/acvm_js': 1.0.0-beta.0
-      '@noir-lang/noirc_abi': 1.0.0-beta.0
-      '@noir-lang/types': 1.0.0-beta.0
-
-  '@noir-lang/noirc_abi@1.0.0-beta.0':
-    dependencies:
-      '@noir-lang/types': 1.0.0-beta.0
-
-  '@noir-lang/types@1.0.0-beta.0': {}
 
   '@nolyfill/is-core-module@1.0.39': {}
 
@@ -7099,11 +6935,6 @@ snapshots:
   '@protobufjs/pool@1.1.0': {}
 
   '@protobufjs/utf8@1.1.0': {}
-
-  '@react-oauth/google@0.12.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
-    dependencies:
-      react: 18.3.1
-      react-dom: 18.3.1(react@18.3.1)
 
   '@remix-run/router@1.22.0': {}
 
@@ -7206,40 +7037,14 @@ snapshots:
       '@noble/hashes': 1.7.1
       '@scure/base': 1.2.4
 
-  '@shield-labs/utils@0.1.0(typescript@5.0.4)':
+  '@shieldswap/wallet-sdk@0.75.0-obsidion.0(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.1)':
     dependencies:
-      ms: 2.1.3
-      ts-essentials: 9.4.2(typescript@5.0.4)
-      ufo: 1.5.4
-    transitivePeerDependencies:
-      - typescript
-
-  '@shield-labs/zklogin-contracts@0.5.0': {}
-
-  '@shield-labs/zklogin@0.6.1(typescript@5.0.4)':
-    dependencies:
-      '@aztec/bb.js': 0.65.2
-      '@mach-34/noir-bignum-paramgen': 1.1.0
-      '@noir-lang/noir_js': 1.0.0-beta.0
-      '@shield-labs/utils': 0.1.0(typescript@5.0.4)
-      '@shield-labs/zklogin-contracts': 0.5.0
-      js-cookie: 3.0.5
-      ky: 1.7.4
-      lodash-es: 4.17.21
-      ox: 0.4.4(typescript@5.0.4)(zod@3.24.1)
-      ts-essentials: 10.0.4(typescript@5.0.4)
-      zod: 3.24.1
-    transitivePeerDependencies:
-      - supports-color
-      - typescript
-
-  '@shieldswap/wallet-sdk@https://codeload.github.com/olehmisar/aztec-wallet-sdk/tar.gz/1e56574110a225368f041a83495f9a0132463fc5(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.1)':
-    dependencies:
-      '@aztec/aztec.js': 0.72.1(typescript@5.0.4)(zod@3.24.1)
-      '@aztec/circuit-types': 0.72.1(typescript@5.0.4)
-      '@aztec/circuits.js': 0.72.1(typescript@5.0.4)
-      '@aztec/foundation': 0.72.1
+      '@aztec/aztec.js': 0.75.0(typescript@5.0.4)(zod@3.24.1)
+      '@aztec/circuit-types': 0.75.0(typescript@5.0.4)
+      '@aztec/circuits.js': 0.75.0(typescript@5.0.4)
+      '@aztec/foundation': 0.75.0
       '@walletconnect/modal-sign-html': 2.7.0(@types/react@18.3.18)(react@18.3.1)
+      '@walletconnect/universal-provider': 2.18.0
       '@walletconnect/utils': 2.18.0
       ox: 0.6.9(typescript@5.0.4)(zod@3.24.1)
       svelte: 5.19.10
@@ -7269,6 +7074,7 @@ snapshots:
       - bufferutil
       - db0
       - debug
+      - encoding
       - ioredis
       - supports-color
       - typescript
@@ -7622,14 +7428,6 @@ snapshots:
     dependencies:
       '@swc/counter': 0.1.3
 
-  '@tabler/icons-react@2.47.0(react@18.3.1)':
-    dependencies:
-      '@tabler/icons': 2.47.0
-      prop-types: 15.8.1
-      react: 18.3.1
-
-  '@tabler/icons@2.47.0': {}
-
   '@testing-library/dom@10.4.0':
     dependencies:
       '@babel/code-frame': 7.26.2
@@ -7705,10 +7503,6 @@ snapshots:
     dependencies:
       '@babel/types': 7.26.8
 
-  '@types/bun@1.2.2':
-    dependencies:
-      bun-types: 1.2.2
-
   '@types/doctrine@0.0.9': {}
 
   '@types/estree@1.0.6': {}
@@ -7733,17 +7527,9 @@ snapshots:
     dependencies:
       undici-types: 5.26.5
 
-  '@types/node@22.10.9':
-    dependencies:
-      undici-types: 6.20.0
-
   '@types/node@22.13.1':
     dependencies:
       undici-types: 6.20.0
-
-  '@types/node@22.7.5':
-    dependencies:
-      undici-types: 6.19.8
 
   '@types/numeral@2.0.5': {}
 
@@ -7973,6 +7759,44 @@ snapshots:
       loupe: 3.1.3
       tinyrainbow: 1.2.0
 
+  '@walletconnect/auth-client@2.1.2':
+    dependencies:
+      '@ethersproject/hash': 5.7.0
+      '@ethersproject/transactions': 5.7.0
+      '@stablelib/random': 1.0.2
+      '@stablelib/sha256': 1.0.1
+      '@walletconnect/core': 2.18.0
+      '@walletconnect/events': 1.0.1
+      '@walletconnect/heartbeat': 1.2.2
+      '@walletconnect/jsonrpc-utils': 1.0.8
+      '@walletconnect/logger': 2.1.2
+      '@walletconnect/time': 1.0.2
+      '@walletconnect/utils': 2.18.0
+      events: 3.3.0
+      isomorphic-unfetch: 3.1.0
+    transitivePeerDependencies:
+      - '@azure/app-configuration'
+      - '@azure/cosmos'
+      - '@azure/data-tables'
+      - '@azure/identity'
+      - '@azure/keyvault-secrets'
+      - '@azure/storage-blob'
+      - '@capacitor/preferences'
+      - '@deno/kv'
+      - '@netlify/blobs'
+      - '@planetscale/database'
+      - '@react-native-async-storage/async-storage'
+      - '@upstash/redis'
+      - '@vercel/blob'
+      - '@vercel/kv'
+      - aws4fetch
+      - bufferutil
+      - db0
+      - encoding
+      - ioredis
+      - uploadthing
+      - utf-8-validate
+
   '@walletconnect/core@2.10.0':
     dependencies:
       '@walletconnect/heartbeat': 1.2.1
@@ -7991,6 +7815,88 @@ snapshots:
       events: 3.3.0
       lodash.isequal: 4.5.0
       uint8arrays: 3.1.1
+    transitivePeerDependencies:
+      - '@azure/app-configuration'
+      - '@azure/cosmos'
+      - '@azure/data-tables'
+      - '@azure/identity'
+      - '@azure/keyvault-secrets'
+      - '@azure/storage-blob'
+      - '@capacitor/preferences'
+      - '@deno/kv'
+      - '@netlify/blobs'
+      - '@planetscale/database'
+      - '@react-native-async-storage/async-storage'
+      - '@upstash/redis'
+      - '@vercel/blob'
+      - '@vercel/kv'
+      - aws4fetch
+      - bufferutil
+      - db0
+      - ioredis
+      - uploadthing
+      - utf-8-validate
+
+  '@walletconnect/core@2.17.1':
+    dependencies:
+      '@walletconnect/heartbeat': 1.2.2
+      '@walletconnect/jsonrpc-provider': 1.0.14
+      '@walletconnect/jsonrpc-types': 1.0.4
+      '@walletconnect/jsonrpc-utils': 1.0.8
+      '@walletconnect/jsonrpc-ws-connection': 1.0.14
+      '@walletconnect/keyvaluestorage': 1.1.1
+      '@walletconnect/logger': 2.1.2
+      '@walletconnect/relay-api': 1.0.11
+      '@walletconnect/relay-auth': 1.0.4
+      '@walletconnect/safe-json': 1.0.2
+      '@walletconnect/time': 1.0.2
+      '@walletconnect/types': 2.17.1
+      '@walletconnect/utils': 2.17.1
+      '@walletconnect/window-getters': 1.0.1
+      events: 3.3.0
+      lodash.isequal: 4.5.0
+      uint8arrays: 3.1.0
+    transitivePeerDependencies:
+      - '@azure/app-configuration'
+      - '@azure/cosmos'
+      - '@azure/data-tables'
+      - '@azure/identity'
+      - '@azure/keyvault-secrets'
+      - '@azure/storage-blob'
+      - '@capacitor/preferences'
+      - '@deno/kv'
+      - '@netlify/blobs'
+      - '@planetscale/database'
+      - '@react-native-async-storage/async-storage'
+      - '@upstash/redis'
+      - '@vercel/blob'
+      - '@vercel/kv'
+      - aws4fetch
+      - bufferutil
+      - db0
+      - ioredis
+      - uploadthing
+      - utf-8-validate
+
+  '@walletconnect/core@2.18.0':
+    dependencies:
+      '@walletconnect/heartbeat': 1.2.2
+      '@walletconnect/jsonrpc-provider': 1.0.14
+      '@walletconnect/jsonrpc-types': 1.0.4
+      '@walletconnect/jsonrpc-utils': 1.0.8
+      '@walletconnect/jsonrpc-ws-connection': 1.0.16
+      '@walletconnect/keyvaluestorage': 1.1.1
+      '@walletconnect/logger': 2.1.2
+      '@walletconnect/relay-api': 1.0.11
+      '@walletconnect/relay-auth': 1.1.0
+      '@walletconnect/safe-json': 1.0.2
+      '@walletconnect/time': 1.0.2
+      '@walletconnect/types': 2.18.0
+      '@walletconnect/utils': 2.18.0
+      '@walletconnect/window-getters': 1.0.1
+      events: 3.3.0
+      lodash.isequal: 4.5.0
+      uint8arrays: 3.1.0
     transitivePeerDependencies:
       - '@azure/app-configuration'
       - '@azure/cosmos'
@@ -8034,11 +7940,26 @@ snapshots:
       '@walletconnect/time': 1.0.2
       events: 3.3.0
 
+  '@walletconnect/jsonrpc-http-connection@1.0.8':
+    dependencies:
+      '@walletconnect/jsonrpc-utils': 1.0.8
+      '@walletconnect/safe-json': 1.0.2
+      cross-fetch: 3.2.0
+      events: 3.3.0
+    transitivePeerDependencies:
+      - encoding
+
   '@walletconnect/jsonrpc-provider@1.0.13':
     dependencies:
       '@walletconnect/jsonrpc-utils': 1.0.8
       '@walletconnect/safe-json': 1.0.2
       tslib: 1.14.1
+
+  '@walletconnect/jsonrpc-provider@1.0.14':
+    dependencies:
+      '@walletconnect/jsonrpc-utils': 1.0.8
+      '@walletconnect/safe-json': 1.0.2
+      events: 3.3.0
 
   '@walletconnect/jsonrpc-types@1.0.3':
     dependencies:
@@ -8062,6 +7983,26 @@ snapshots:
       '@walletconnect/safe-json': 1.0.2
       events: 3.3.0
       tslib: 1.14.1
+      ws: 7.5.10
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@walletconnect/jsonrpc-ws-connection@1.0.14':
+    dependencies:
+      '@walletconnect/jsonrpc-utils': 1.0.8
+      '@walletconnect/safe-json': 1.0.2
+      events: 3.3.0
+      ws: 7.5.10
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@walletconnect/jsonrpc-ws-connection@1.0.16':
+    dependencies:
+      '@walletconnect/jsonrpc-utils': 1.0.8
+      '@walletconnect/safe-json': 1.0.2
+      events: 3.3.0
       ws: 7.5.10
     transitivePeerDependencies:
       - bufferutil
@@ -8198,6 +8139,72 @@ snapshots:
       - uploadthing
       - utf-8-validate
 
+  '@walletconnect/sign-client@2.17.1':
+    dependencies:
+      '@walletconnect/core': 2.17.1
+      '@walletconnect/events': 1.0.1
+      '@walletconnect/heartbeat': 1.2.2
+      '@walletconnect/jsonrpc-utils': 1.0.8
+      '@walletconnect/logger': 2.1.2
+      '@walletconnect/time': 1.0.2
+      '@walletconnect/types': 2.17.1
+      '@walletconnect/utils': 2.17.1
+      events: 3.3.0
+    transitivePeerDependencies:
+      - '@azure/app-configuration'
+      - '@azure/cosmos'
+      - '@azure/data-tables'
+      - '@azure/identity'
+      - '@azure/keyvault-secrets'
+      - '@azure/storage-blob'
+      - '@capacitor/preferences'
+      - '@deno/kv'
+      - '@netlify/blobs'
+      - '@planetscale/database'
+      - '@react-native-async-storage/async-storage'
+      - '@upstash/redis'
+      - '@vercel/blob'
+      - '@vercel/kv'
+      - aws4fetch
+      - bufferutil
+      - db0
+      - ioredis
+      - uploadthing
+      - utf-8-validate
+
+  '@walletconnect/sign-client@2.18.0':
+    dependencies:
+      '@walletconnect/core': 2.18.0
+      '@walletconnect/events': 1.0.1
+      '@walletconnect/heartbeat': 1.2.2
+      '@walletconnect/jsonrpc-utils': 1.0.8
+      '@walletconnect/logger': 2.1.2
+      '@walletconnect/time': 1.0.2
+      '@walletconnect/types': 2.18.0
+      '@walletconnect/utils': 2.18.0
+      events: 3.3.0
+    transitivePeerDependencies:
+      - '@azure/app-configuration'
+      - '@azure/cosmos'
+      - '@azure/data-tables'
+      - '@azure/identity'
+      - '@azure/keyvault-secrets'
+      - '@azure/storage-blob'
+      - '@capacitor/preferences'
+      - '@deno/kv'
+      - '@netlify/blobs'
+      - '@planetscale/database'
+      - '@react-native-async-storage/async-storage'
+      - '@upstash/redis'
+      - '@vercel/blob'
+      - '@vercel/kv'
+      - aws4fetch
+      - bufferutil
+      - db0
+      - ioredis
+      - uploadthing
+      - utf-8-validate
+
   '@walletconnect/time@1.0.2':
     dependencies:
       tslib: 1.14.1
@@ -8207,6 +8214,34 @@ snapshots:
       '@walletconnect/events': 1.0.1
       '@walletconnect/heartbeat': 1.2.1
       '@walletconnect/jsonrpc-types': 1.0.3
+      '@walletconnect/keyvaluestorage': 1.1.1
+      '@walletconnect/logger': 2.1.2
+      events: 3.3.0
+    transitivePeerDependencies:
+      - '@azure/app-configuration'
+      - '@azure/cosmos'
+      - '@azure/data-tables'
+      - '@azure/identity'
+      - '@azure/keyvault-secrets'
+      - '@azure/storage-blob'
+      - '@capacitor/preferences'
+      - '@deno/kv'
+      - '@netlify/blobs'
+      - '@planetscale/database'
+      - '@react-native-async-storage/async-storage'
+      - '@upstash/redis'
+      - '@vercel/blob'
+      - '@vercel/kv'
+      - aws4fetch
+      - db0
+      - ioredis
+      - uploadthing
+
+  '@walletconnect/types@2.17.1':
+    dependencies:
+      '@walletconnect/events': 1.0.1
+      '@walletconnect/heartbeat': 1.2.2
+      '@walletconnect/jsonrpc-types': 1.0.4
       '@walletconnect/keyvaluestorage': 1.1.1
       '@walletconnect/logger': 2.1.2
       events: 3.3.0
@@ -8258,6 +8293,43 @@ snapshots:
       - ioredis
       - uploadthing
 
+  '@walletconnect/universal-provider@2.18.0':
+    dependencies:
+      '@walletconnect/events': 1.0.1
+      '@walletconnect/jsonrpc-http-connection': 1.0.8
+      '@walletconnect/jsonrpc-provider': 1.0.14
+      '@walletconnect/jsonrpc-types': 1.0.4
+      '@walletconnect/jsonrpc-utils': 1.0.8
+      '@walletconnect/keyvaluestorage': 1.1.1
+      '@walletconnect/logger': 2.1.2
+      '@walletconnect/sign-client': 2.18.0
+      '@walletconnect/types': 2.18.0
+      '@walletconnect/utils': 2.18.0
+      events: 3.3.0
+      lodash: 4.17.21
+    transitivePeerDependencies:
+      - '@azure/app-configuration'
+      - '@azure/cosmos'
+      - '@azure/data-tables'
+      - '@azure/identity'
+      - '@azure/keyvault-secrets'
+      - '@azure/storage-blob'
+      - '@capacitor/preferences'
+      - '@deno/kv'
+      - '@netlify/blobs'
+      - '@planetscale/database'
+      - '@react-native-async-storage/async-storage'
+      - '@upstash/redis'
+      - '@vercel/blob'
+      - '@vercel/kv'
+      - aws4fetch
+      - bufferutil
+      - db0
+      - encoding
+      - ioredis
+      - uploadthing
+      - utf-8-validate
+
   '@walletconnect/utils@2.10.0':
     dependencies:
       '@stablelib/chacha20poly1305': 1.0.1
@@ -8274,6 +8346,45 @@ snapshots:
       detect-browser: 5.3.0
       query-string: 7.1.3
       uint8arrays: 3.1.1
+    transitivePeerDependencies:
+      - '@azure/app-configuration'
+      - '@azure/cosmos'
+      - '@azure/data-tables'
+      - '@azure/identity'
+      - '@azure/keyvault-secrets'
+      - '@azure/storage-blob'
+      - '@capacitor/preferences'
+      - '@deno/kv'
+      - '@netlify/blobs'
+      - '@planetscale/database'
+      - '@react-native-async-storage/async-storage'
+      - '@upstash/redis'
+      - '@vercel/blob'
+      - '@vercel/kv'
+      - aws4fetch
+      - db0
+      - ioredis
+      - uploadthing
+
+  '@walletconnect/utils@2.17.1':
+    dependencies:
+      '@ethersproject/transactions': 5.7.0
+      '@noble/ciphers': 1.2.1
+      '@noble/curves': 1.8.1
+      '@noble/hashes': 1.7.1
+      '@walletconnect/jsonrpc-utils': 1.0.8
+      '@walletconnect/keyvaluestorage': 1.1.1
+      '@walletconnect/relay-api': 1.0.11
+      '@walletconnect/relay-auth': 1.1.0
+      '@walletconnect/safe-json': 1.0.2
+      '@walletconnect/time': 1.0.2
+      '@walletconnect/types': 2.17.1
+      '@walletconnect/window-getters': 1.0.1
+      '@walletconnect/window-metadata': 1.0.1
+      detect-browser: 5.3.0
+      elliptic: 6.5.7
+      query-string: 7.1.3
+      uint8arrays: 3.1.0
     transitivePeerDependencies:
       - '@azure/app-configuration'
       - '@azure/cosmos'
@@ -8333,6 +8444,39 @@ snapshots:
       - ioredis
       - uploadthing
 
+  '@walletconnect/web3wallet@1.16.1':
+    dependencies:
+      '@walletconnect/auth-client': 2.1.2
+      '@walletconnect/core': 2.17.1
+      '@walletconnect/jsonrpc-provider': 1.0.14
+      '@walletconnect/jsonrpc-utils': 1.0.8
+      '@walletconnect/logger': 2.1.2
+      '@walletconnect/sign-client': 2.17.1
+      '@walletconnect/types': 2.17.1
+      '@walletconnect/utils': 2.17.1
+    transitivePeerDependencies:
+      - '@azure/app-configuration'
+      - '@azure/cosmos'
+      - '@azure/data-tables'
+      - '@azure/identity'
+      - '@azure/keyvault-secrets'
+      - '@azure/storage-blob'
+      - '@capacitor/preferences'
+      - '@deno/kv'
+      - '@netlify/blobs'
+      - '@planetscale/database'
+      - '@react-native-async-storage/async-storage'
+      - '@upstash/redis'
+      - '@vercel/blob'
+      - '@vercel/kv'
+      - aws4fetch
+      - bufferutil
+      - db0
+      - encoding
+      - ioredis
+      - uploadthing
+      - utf-8-validate
+
   '@walletconnect/window-getters@1.0.1':
     dependencies:
       tslib: 1.14.1
@@ -8341,8 +8485,6 @@ snapshots:
     dependencies:
       '@walletconnect/window-getters': 1.0.1
       tslib: 1.14.1
-
-  '@zkpassport/poseidon2@0.6.0': {}
 
   abitype@1.0.7(typescript@5.0.4)(zod@3.24.1):
     optionalDependencies:
@@ -8381,8 +8523,6 @@ snapshots:
       acorn: 8.14.0
 
   acorn@8.14.0: {}
-
-  aes-js@4.0.0-beta.5: {}
 
   ajv@6.12.6:
     dependencies:
@@ -8826,6 +8966,12 @@ snapshots:
 
   create-require@1.1.1: {}
 
+  cross-fetch@3.2.0:
+    dependencies:
+      node-fetch: 2.7.0
+    transitivePeerDependencies:
+      - encoding
+
   cross-spawn@7.0.6:
     dependencies:
       path-key: 3.1.1
@@ -9009,6 +9155,16 @@ snapshots:
   electron-to-chromium@1.5.97: {}
 
   elliptic@6.5.4:
+    dependencies:
+      bn.js: 4.12.1
+      brorand: 1.1.0
+      hash.js: 1.1.7
+      hmac-drbg: 1.0.1
+      inherits: 2.0.4
+      minimalistic-assert: 1.0.1
+      minimalistic-crypto-utils: 1.0.1
+
+  elliptic@6.5.7:
     dependencies:
       bn.js: 4.12.1
       brorand: 1.1.0
@@ -9383,19 +9539,6 @@ snapshots:
       '@types/estree': 1.0.6
 
   esutils@2.0.3: {}
-
-  ethers@6.13.5:
-    dependencies:
-      '@adraffy/ens-normalize': 1.10.1
-      '@noble/curves': 1.2.0
-      '@noble/hashes': 1.3.2
-      '@types/node': 22.7.5
-      aes-js: 4.0.0-beta.5
-      tslib: 2.7.0
-      ws: 8.17.1
-    transitivePeerDependencies:
-      - bufferutil
-      - utf-8-validate
 
   eventemitter3@4.0.7: {}
 
@@ -9971,6 +10114,13 @@ snapshots:
 
   isomorphic-timers-promises@1.0.1: {}
 
+  isomorphic-unfetch@3.1.0:
+    dependencies:
+      node-fetch: 2.7.0
+      unfetch: 4.2.0
+    transitivePeerDependencies:
+      - encoding
+
   isows@1.0.6(ws@8.18.0):
     dependencies:
       ws: 8.18.0
@@ -10193,6 +10343,14 @@ snapshots:
     dependencies:
       js-tokens: 4.0.0
 
+  lottie-react@2.4.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1):
+    dependencies:
+      lottie-web: 5.12.2
+      react: 18.3.1
+      react-dom: 18.3.1(react@18.3.1)
+
+  lottie-web@5.12.2: {}
+
   loupe@3.1.3: {}
 
   lru-cache@10.4.3: {}
@@ -10340,6 +10498,10 @@ snapshots:
 
   node-fetch-native@1.6.6: {}
 
+  node-fetch@2.7.0:
+    dependencies:
+      whatwg-url: 5.0.0
+
   node-gyp-build-optional-packages@5.2.2:
     dependencies:
       detect-libc: 2.0.3
@@ -10486,42 +10648,14 @@ snapshots:
       object-keys: 1.1.1
       safe-push-apply: 1.0.0
 
-  ox@0.4.4(typescript@5.0.4)(zod@3.24.1):
-    dependencies:
-      '@adraffy/ens-normalize': 1.11.0
-      '@noble/curves': 1.8.1
-      '@noble/hashes': 1.7.1
-      '@scure/bip32': 1.6.2
-      '@scure/bip39': 1.5.4
-      abitype: 1.0.8(typescript@5.0.4)(zod@3.24.1)
-      eventemitter3: 5.0.1
-    optionalDependencies:
-      typescript: 5.0.4
-    transitivePeerDependencies:
-      - zod
-
   ox@0.6.0(typescript@5.0.4)(zod@3.24.1):
     dependencies:
       '@adraffy/ens-normalize': 1.11.0
-      '@noble/curves': 1.8.1
+      '@noble/curves': 1.7.0
       '@noble/hashes': 1.6.1
       '@scure/bip32': 1.6.0
       '@scure/bip39': 1.5.0
       abitype: 1.0.7(typescript@5.0.4)(zod@3.24.1)
-      eventemitter3: 5.0.1
-    optionalDependencies:
-      typescript: 5.0.4
-    transitivePeerDependencies:
-      - zod
-
-  ox@0.6.7(typescript@5.0.4)(zod@3.24.1):
-    dependencies:
-      '@adraffy/ens-normalize': 1.11.0
-      '@noble/curves': 1.8.1
-      '@noble/hashes': 1.7.1
-      '@scure/bip32': 1.6.2
-      '@scure/bip39': 1.5.4
-      abitype: 1.0.8(typescript@5.0.4)(zod@3.24.1)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.0.4
@@ -10588,6 +10722,8 @@ snapshots:
       safe-buffer: 5.2.1
 
   parseurl@1.3.3: {}
+
+  patch-packages@1.0.0: {}
 
   path-browserify@1.0.1: {}
 
@@ -10715,21 +10851,13 @@ snapshots:
       camelcase-css: 2.0.1
       postcss: 8.5.2
 
-  postcss-load-config@4.0.2(postcss@8.5.2)(ts-node@10.9.1(@swc/core@1.10.15)(@types/node@18.19.75)(typescript@5.0.4)):
+  postcss-load-config@4.0.2(postcss@8.5.2)(ts-node@10.9.1(@swc/core@1.10.15)(@types/node@22.13.1)(typescript@5.0.4)):
     dependencies:
       lilconfig: 3.1.3
       yaml: 2.7.0
     optionalDependencies:
       postcss: 8.5.2
-      ts-node: 10.9.1(@swc/core@1.10.15)(@types/node@18.19.75)(typescript@5.0.4)
-
-  postcss-load-config@4.0.2(postcss@8.5.2)(ts-node@10.9.2(@swc/core@1.10.15)(@types/node@22.13.1)(typescript@5.0.4)):
-    dependencies:
-      lilconfig: 3.1.3
-      yaml: 2.7.0
-    optionalDependencies:
-      postcss: 8.5.2
-      ts-node: 10.9.2(@swc/core@1.10.15)(@types/node@22.13.1)(typescript@5.0.4)
+      ts-node: 10.9.1(@swc/core@1.10.15)(@types/node@22.13.1)(typescript@5.0.4)
 
   postcss-mixins@9.0.4(postcss@8.5.2):
     dependencies:
@@ -11450,11 +11578,7 @@ snapshots:
 
   tabbable@6.2.0: {}
 
-  tabler-icons-react@1.56.0(react@18.3.1):
-    dependencies:
-      react: 18.3.1
-
-  tailwindcss@3.4.17(ts-node@10.9.1(@swc/core@1.10.15)(@types/node@18.19.75)(typescript@5.0.4)):
+  tailwindcss@3.4.17(ts-node@10.9.1(@swc/core@1.10.15)(@types/node@22.13.1)(typescript@5.0.4)):
     dependencies:
       '@alloc/quick-lru': 5.2.0
       arg: 5.0.2
@@ -11473,34 +11597,7 @@ snapshots:
       postcss: 8.5.2
       postcss-import: 15.1.0(postcss@8.5.2)
       postcss-js: 4.0.1(postcss@8.5.2)
-      postcss-load-config: 4.0.2(postcss@8.5.2)(ts-node@10.9.1(@swc/core@1.10.15)(@types/node@18.19.75)(typescript@5.0.4))
-      postcss-nested: 6.2.0(postcss@8.5.2)
-      postcss-selector-parser: 6.1.2
-      resolve: 1.22.10
-      sucrase: 3.35.0
-    transitivePeerDependencies:
-      - ts-node
-
-  tailwindcss@3.4.17(ts-node@10.9.2(@swc/core@1.10.15)(@types/node@22.13.1)(typescript@5.0.4)):
-    dependencies:
-      '@alloc/quick-lru': 5.2.0
-      arg: 5.0.2
-      chokidar: 3.6.0
-      didyoumean: 1.2.2
-      dlv: 1.1.3
-      fast-glob: 3.3.3
-      glob-parent: 6.0.2
-      is-glob: 4.0.3
-      jiti: 1.21.7
-      lilconfig: 3.1.3
-      micromatch: 4.0.8
-      normalize-path: 3.0.0
-      object-hash: 3.0.0
-      picocolors: 1.1.1
-      postcss: 8.5.2
-      postcss-import: 15.1.0(postcss@8.5.2)
-      postcss-js: 4.0.1(postcss@8.5.2)
-      postcss-load-config: 4.0.2(postcss@8.5.2)(ts-node@10.9.2(@swc/core@1.10.15)(@types/node@22.13.1)(typescript@5.0.4))
+      postcss-load-config: 4.0.2(postcss@8.5.2)(ts-node@10.9.1(@swc/core@1.10.15)(@types/node@22.13.1)(typescript@5.0.4))
       postcss-nested: 6.2.0(postcss@8.5.2)
       postcss-selector-parser: 6.1.2
       resolve: 1.22.10
@@ -11573,6 +11670,8 @@ snapshots:
 
   toidentifier@1.0.1: {}
 
+  tr46@0.0.3: {}
+
   ts-api-utils@2.0.1(typescript@5.0.4):
     dependencies:
       typescript: 5.0.4
@@ -11609,7 +11708,7 @@ snapshots:
     optionalDependencies:
       '@swc/core': 1.10.15
 
-  ts-node@10.9.2(@swc/core@1.10.15)(@types/node@22.13.1)(typescript@5.0.4):
+  ts-node@10.9.1(@swc/core@1.10.15)(@types/node@22.13.1)(typescript@5.0.4):
     dependencies:
       '@cspotcode/source-map-support': 0.8.1
       '@tsconfig/node10': 1.0.11
@@ -11643,8 +11742,6 @@ snapshots:
       strip-bom: 3.0.0
 
   tslib@1.14.1: {}
-
-  tslib@2.7.0: {}
 
   tslib@2.8.1: {}
 
@@ -11730,11 +11827,11 @@ snapshots:
 
   undici-types@5.26.5: {}
 
-  undici-types@6.19.8: {}
-
   undici-types@6.20.0: {}
 
   undici@6.19.7: {}
+
+  unfetch@4.2.0: {}
 
   universalify@0.1.2: {}
 
@@ -11839,24 +11936,6 @@ snapshots:
 
   viem@2.22.8(typescript@5.0.4)(zod@3.24.1):
     dependencies:
-      '@noble/curves': 1.7.0
-      '@noble/hashes': 1.6.1
-      '@scure/bip32': 1.6.0
-      '@scure/bip39': 1.5.0
-      abitype: 1.0.7(typescript@5.0.4)(zod@3.24.1)
-      isows: 1.0.6(ws@8.18.0)
-      ox: 0.6.0(typescript@5.0.4)(zod@3.24.1)
-      webauthn-p256: 0.0.10
-      ws: 8.18.0
-    optionalDependencies:
-      typescript: 5.0.4
-    transitivePeerDependencies:
-      - bufferutil
-      - utf-8-validate
-      - zod
-
-  viem@2.23.1(typescript@5.0.4)(zod@3.24.1):
-    dependencies:
       '@noble/curves': 1.8.1
       '@noble/hashes': 1.7.1
       '@scure/bip32': 1.6.2
@@ -11911,14 +11990,6 @@ snapshots:
   vite-plugin-resolve@2.5.2:
     dependencies:
       lib-esm: 0.4.2
-
-  vite-plugin-wasm@3.4.1(vite@5.4.14(@types/node@18.19.75)(sugarss@4.0.1(postcss@8.5.2))):
-    dependencies:
-      vite: 5.4.14(@types/node@18.19.75)(sugarss@4.0.1(postcss@8.5.2))
-
-  vite-plugin-wasm@3.4.1(vite@5.4.14(@types/node@22.13.1)(sugarss@4.0.1(postcss@8.5.2))):
-    dependencies:
-      vite: 5.4.14(@types/node@22.13.1)(sugarss@4.0.1(postcss@8.5.2))
 
   vite@5.4.14(@types/node@18.19.75)(sugarss@4.0.1(postcss@8.5.2)):
     dependencies:
@@ -11982,6 +12053,8 @@ snapshots:
       '@noble/curves': 1.8.1
       '@noble/hashes': 1.7.1
 
+  webidl-conversions@3.0.1: {}
+
   webpack-virtual-modules@0.6.2: {}
 
   websocket-driver@0.7.4:
@@ -11991,6 +12064,11 @@ snapshots:
       websocket-extensions: 0.1.4
 
   websocket-extensions@0.1.4: {}
+
+  whatwg-url@5.0.0:
+    dependencies:
+      tr46: 0.0.3
+      webidl-conversions: 3.0.1
 
   which-boxed-primitive@1.1.1:
     dependencies:
@@ -12066,8 +12144,6 @@ snapshots:
   wrappy@1.0.2: {}
 
   ws@7.5.10: {}
-
-  ws@8.17.1: {}
 
   ws@8.18.0: {}
 

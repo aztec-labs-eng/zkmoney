@@ -16,27 +16,21 @@ import {
 } from "webauthn-p256"
 import { getRPID } from "src/utils/constants"
 import { AccountStorage } from "./AccountStorage"
+import { assert } from "ts-essentials"
 
 export class WebAuthnService {
   private webauthnAuthenticatorContract: WebauthnModuleContract
-  private accountStorage: AccountStorage
 
-  constructor(
-    webauthnAuthenticatorContract: WebauthnModuleContract,
-    accountStorage: AccountStorage,
-  ) {
+  constructor(webauthnAuthenticatorContract: WebauthnModuleContract) {
     this.webauthnAuthenticatorContract = webauthnAuthenticatorContract
-    this.accountStorage = accountStorage
   }
 
   public async getWebAuthnAuthenticator(): Promise<WebAuthnAuthenticator | undefined> {
     console.log("getWebAuthnAuthenticator...: ")
 
-    const webauthnCredential = this.accountStorage.getCurrentAccount()?.signKeyConfig.webauthnData
+    const webauthnCredential = AccountStorage.getCurrentAccount()?.signKeyConfig.webauthnData
 
-    if (!webauthnCredential) {
-      throw new Error("No webauthn data found for current account")
-    }
+    assert(webauthnCredential, "No webauthn data found for current account")
 
     return new WebAuthnAuthenticator(
       this.webauthnAuthenticatorContract.address,
@@ -63,10 +57,10 @@ export class WebAuthnService {
 
   public async createWebAuthnAuthenticator(
     secretKey: string,
-    addressFirst2Bytes: string,
+    addressIndex: string,
   ): Promise<WebAuthnAuthenticator | undefined> {
     // Create new WebAuthn account
-    const webauthnCredential = await this.createNewWebauthnCredential(secretKey, addressFirst2Bytes)
+    const webauthnCredential = await this.createNewWebauthnCredential(secretKey, addressIndex)
 
     if (webauthnCredential.userId !== "") {
       return new WebAuthnAuthenticator(
@@ -79,13 +73,14 @@ export class WebAuthnService {
 
   private async createNewWebauthnCredential(
     secretKey: string,
-    addressFirst2Bytes: string,
+    addressIndex: string,
   ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }> {
     console.log("createNewWebauthnCredential...: ")
 
     console.log("getRPID(): ", await getRPID())
 
-    const username = "Obsidion Wallet:" + "Testnet:" + getFormattedDate() + ":" + addressFirst2Bytes
+    const network = "Sandbox" // TODO: add "Testnet:CHAIN_ID"
+    const username = "Obsidion Wallet:" + network + ":" + getFormattedDate() + ":" + addressIndex
 
     const credential: P256Credential = await createWebAuthnCredential({
       user: {
@@ -161,9 +156,7 @@ export class WebAuthnService {
     const secondPair = await this.guessPublicKeys(credentialId)
     const inter = intersection(firstPair.publicKeys, secondPair.publicKeys)
 
-    if (inter.length !== 1) {
-      throw new Error("Failed to recover public key: length ${inter.length}")
-    }
+    assert(inter.length === 1, `Failed to recover public key: length ${inter.length}`)
 
     const publicKey = inter[0]
     return {
@@ -207,7 +200,7 @@ export async function sign(
   const options = getCredentialSignRequestOptions(rest)
   try {
     const credential = (await getFn(options)) as PublicKeyCredential
-    if (!credential) throw new Error("credential request failed.")
+    assert(credential, "credential request failed.")
     const response = credential.response as AuthenticatorAssertionResponse
     console.log("response.userHandle: ", response.userHandle)
     console.log("response.userHandle hex: ", arrayBufferToHex(response.userHandle!))
@@ -229,7 +222,7 @@ export async function sign(
         typeIndex,
         userVerificationRequired: options.publicKey!.userVerification === "required",
       },
-      raw: credential,
+      raw: credential as globalThis.PublicKeyCredential,
       userHandle: "0x" + arrayBufferToHex(response.userHandle!),
     }
   } catch (error) {

@@ -1,39 +1,29 @@
 import React, { createContext, useContext, useState, useEffect } from "react"
+import { assert } from "ts-essentials"
 
 //i have this as a context, could use a tool such as useGlobalState to make this cleaner to manage.
 
 interface AdvancedSettingsContextType {
-  showNotes: boolean
-  setShowNotes: (show: boolean) => void
-  showPXEInfo: boolean
-  setShowPXEInfo: (show: boolean) => void
+  showGetInfo: boolean
+  setShowGetInfo: (show: boolean) => void
 }
 
 const AdvancedSettingsContext = createContext<AdvancedSettingsContextType | undefined>(undefined)
 
 export function AdvancedSettingsProvider({ children }: { children: React.ReactNode }) {
   // Initialize state from localStorage, defaulting to false if not found
-  const [showNotes, setShowNotes] = useState(() => {
-    const saved = localStorage.getItem("showNotes")
+
+  const [showGetInfo, setShowGetInfo] = useState(() => {
+    const saved = localStorage.getItem("showGetInfo")
     return saved ? JSON.parse(saved) : false
   })
 
-  const [showPXEInfo, setShowPXEInfo] = useState(() => {
-    const saved = localStorage.getItem("showPXEInfo")
-    return saved ? JSON.parse(saved) : false
-  })
-
-  // Update localStorage whenever showNotes changes
   useEffect(() => {
-    localStorage.setItem("showNotes", JSON.stringify(showNotes))
-  }, [showNotes])
-
-  useEffect(() => {
-    localStorage.setItem("showPXEInfo", JSON.stringify(showPXEInfo))
-  }, [showPXEInfo])
+    localStorage.setItem("showGetInfo", JSON.stringify(showGetInfo))
+  }, [showGetInfo])
 
   return (
-    <AdvancedSettingsContext.Provider value={{ showNotes, setShowNotes, showPXEInfo, setShowPXEInfo }}>
+    <AdvancedSettingsContext.Provider value={{ showGetInfo, setShowGetInfo }}>
       {children}
     </AdvancedSettingsContext.Provider>
   )
@@ -41,8 +31,6 @@ export function AdvancedSettingsProvider({ children }: { children: React.ReactNo
 
 export function useAdvancedSettingsContext() {
   const context = useContext(AdvancedSettingsContext)
-  if (context === undefined) {
-    throw new Error("useAdvancedSettingsContext must be used within a AdvancedSettingsProvider")
-  }
+  assert(context, "useAdvancedSettingsContext must be used within a AdvancedSettingsProvider")
   return context
-} 
+}

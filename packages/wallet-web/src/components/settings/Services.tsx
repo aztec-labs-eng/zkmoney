@@ -11,7 +11,7 @@ export function Services() {
   const [errorMessage, setErrorMessage] = useState("")
 
   const handleSave = async () => {
-    console.log("save", url)
+    console.log("handleSave...", url)
     if (!url) {
       setErrorMessage("URL cannot be empty.")
       return
@@ -19,8 +19,9 @@ export function Services() {
 
     try {
       const pxe = createPXEClient(url)
-      const ret = await pxe.getNodeInfo()
-      if (ret.nodeVersion !== "0.1.0") {
+      const ret = await pxe.getPXEInfo()
+      console.log("ret", ret.pxeVersion)
+      if (ret.pxeVersion !== "0.1.0") {
         setErrorMessage("Invalid PXE VERSION.")
         return
       }

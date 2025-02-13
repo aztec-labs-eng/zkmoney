@@ -92,6 +92,16 @@ pub fn concat_u8_32(arr1: [u8; 32], arr2: [u8; 32]) -> [u8; 64] {
 //     array
 // }
 
+
+pub fn field_32_to_u8_32(arr: [Field; 32]) -> [u8; 32] {
+    let mut as_field: [u8; 32] = [0; 32];
+    for i in 0..32 {
+        as_field[i] = arr[i] as u8;
+    }
+    as_field
+}
+
+
 pub fn u8_32_to_field_array(arr: [u8; 32]) -> [Field; 32] {
     let mut as_field: [Field; 32] = [0; 32];
     for i in 0..32 {

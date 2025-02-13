@@ -29,6 +29,7 @@ export function ConfirmTx({ params, account, onConfirm, onReject }: ConfirmTxPro
       setIsLoading(false)
       return
     }
+
     await onConfirm({ account })
     setIsLoading(false)
   }
@@ -61,8 +62,11 @@ export function ConfirmTx({ params, account, onConfirm, onReject }: ConfirmTxPro
             </p>
             <CopyIconButton text={sendTxParams.calls[0].to} size={4} position={"right"} />
           </div>
-          <p className="text-sm font-normal text-gray-800 dark:text-white">
+          {/* <p className="text-sm font-normal text-gray-800 dark:text-white">
             <strong>Method: </strong> {sendTxParams.calls[0].name}
+          </p> */}
+          <p className="text-sm font-normal text-gray-800 dark:text-white">
+            <strong>Selector: </strong> {sendTxParams.calls[0].selector}
           </p>
           <div className="flex flex-col space-y-2">
             <div className="flex items-center justify-between">
@@ -101,9 +105,9 @@ export function ConfirmTx({ params, account, onConfirm, onReject }: ConfirmTxPro
                 )
               })}
           </div>
-          <p className="text-sm font-normal text-gray-800 dark:text-white">
+          {/* <p className="text-sm font-normal text-gray-800 dark:text-white">
             <strong>Type: </strong> {sendTxParams.calls[0].type}
-          </p>
+          </p> */}
           <p className="text-sm font-normal text-gray-800 dark:text-white">
             <strong>Network Fee:</strong> 0 TST
           </p>

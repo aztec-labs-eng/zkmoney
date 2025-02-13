@@ -21,6 +21,20 @@ set -e
 #   4) Run aztec codegen to generate artifacts in .../src/artifacts
 # -----------------------------------------------
 
+# Define directories to skip codegen
+SKIP_DIRS=("authenticators/interface")  # Replace with your specific paths
+
+# Function to check if CONTRACT_DIR is in SKIP_DIRS
+should_skip() {
+  local dir="$1"
+  for skip_dir in "${SKIP_DIRS[@]}"; do
+    if [[ "$dir" == *"$skip_dir"* ]]; then
+      return 0  # Skip
+    fi
+  done
+  return 1  # Do not skip
+}
+
 # 1) Find each folder that has Nargo.toml
 for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/.git/*'); do
   CONTRACT_DIR=$(dirname "$NARGO_FILE")
@@ -41,20 +55,23 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   ARTIFACTS_DIR="$REPO_ROOT/packages/aztec-contracts/src/artifacts"
 
 
-  # Compile the Noir contract (generates a 'target' folder with .abi)
+  # Compile the Noir contract
   aztec-nargo compile --silence-warnings
 
-  # 3) Remove codegenCache.json if it exists
+  # 3) Remove codegenCache.json if it exists, MIGHT BE BUGGIN
   if [ -f codegenCache.json ]; then
     rm codegenCache.json
   fi
 
   # 4) Generate artifacts using aztec codegen
-  aztec codegen ./ -o $ARTIFACTS_DIR
+  if should_skip "$CONTRACT_DIR"; then
+    echo "Skipping aztec codegen for: $CONTRACT_DIR"
+  else
+    aztec codegen ./ -o $ARTIFACTS_DIR
+  fi
 
-  # Return to the repo root (or wherever you started)
   cd - > /dev/null
-done
+done  
 
 
 echo "All done!"
