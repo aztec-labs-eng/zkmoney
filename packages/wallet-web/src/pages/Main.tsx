@@ -57,7 +57,7 @@ export function Main() {
           </div>
           <Footer isDarkMode={isDarkMode} />
 
-          {(selectedAsset || selectedAction === "receive") && (
+          {selectedAsset && (
             <AssetDetails
               onClose={() => {
                 saveSelectedAsset(undefined)

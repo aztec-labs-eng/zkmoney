@@ -115,10 +115,10 @@ export class DepositContract extends ContractBase {
       slot: new Fr(1n),
     },
 private_immutable: {
-      slot: new Fr(2n),
+      slot: new Fr(6n),
     },
 private_mutable: {
-      slot: new Fr(3n),
+      slot: new Fr(7n),
     }
       } as ContractStorageLayout<'shared_mutable' | 'private_immutable' | 'private_mutable'>;
     }
@@ -153,6 +153,9 @@ ValueNote: {
 
     /** get_private_mutable() */
     get_private_mutable: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** get_private_mutable_no_emit() */
+    get_private_mutable_no_emit: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** get_shared_mutable() */
     get_shared_mutable: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

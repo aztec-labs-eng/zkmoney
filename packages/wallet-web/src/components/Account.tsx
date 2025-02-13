@@ -15,7 +15,7 @@ import {
   View,
   Eye,
 } from "lucide-react"
-import { AccountsManager, AccountCreate, AccountRename } from "./modals"
+import { AccountsManager, AccountCreate, AccountRename, ReceiveFunds } from "./modals"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import numeral from "numeral"
 import { TotalBalanceValues, Account } from "src/types"
@@ -35,7 +35,7 @@ export function Account() {
   const [account, setAccount] = useState<Account | null>(null)
   const [accountSwitchModalOpen, setAccountSwitchModalOpen] = useState<boolean>(false)
   const [accountCreateModalOpen, setAccountCreateModalOpen] = useState<boolean>(false)
-
+  const [receiveFundsModalOpen, setReceiveFundsModalOpen] = useState<boolean>(false)
   const [privateBalancePercentage, setPrivateBalancePercentage] = useState<string>("0")
   const [publicBalancePercentage, setPublicBalancePercentage] = useState<string>("0")
   const [accountRenameModalOpen, setAccountRenameModalOpen] = useState<boolean>(false)
@@ -183,7 +183,7 @@ export function Account() {
                             className="py-2 px-2 text-primary/80 dark:text-blue-900 flex items-center gap-2 rounded-lg bg-gray-100 hover:bg-gray-300 transition-colors duration-200"
                             aria-label="Receive funds"
                             onClick={() => {
-                              updateSelectedAction("receive")
+                              setReceiveFundsModalOpen(true)
                             }}
                           >
                             <ArrowDownLeft className="w-6 h-6 sm:w-8 sm:h-8" />
@@ -273,6 +273,10 @@ export function Account() {
         onClose={() => setAccountRenameModalOpen(false)}
         onSave={handleRename}
         currentName={account?.name || ""}
+      />
+      <ReceiveFunds
+        opened={receiveFundsModalOpen}
+        onClose={() => setReceiveFundsModalOpen(false)}
       />
     </div>
   )
