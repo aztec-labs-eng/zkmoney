@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { AccountStorage, AccountTokenService, ASSET_CONSTANTS, TokenService } from "src/backend"
+import { AccountStorage, AccountTokenService, ASSET_CONSTANTS, TokenService, TransactionService } from "src/backend"
 import { useTokenAction } from "./useTokenAction"
 import { Asset, Balances, Token } from "src/types"
 import { useAccountContext, usePXEContext } from "src/contexts"
@@ -56,17 +56,17 @@ export const useAsset = () => {
 
     initializeTokenService()
     initializeAccountTokenService()
-  }, [pxe, accountStorage, kernelAccount, transactionService, tokenService, accountTokenService])
+  }, [pxe, kernelAccount, tokenService, accountTokenService])
 
   // Keep track of all tokens across accounts
   useEffect(() => {
     if (!accountTokenService || !tokenService) return
 
-    const allAccounts = accountStorage?.getAccounts() || []
+    const allAccounts = AccountStorage.getAccounts() || []
     const allTokens = new Set<string>()
     
     // Store original index
-    const originalIndex = accountStorage?.getCurrentIndex()
+    const originalIndex = AccountStorage.getCurrentIndex()
     
     // First collect all tokens from all accounts
     allAccounts.forEach((account) => {
@@ -87,7 +87,7 @@ export const useAsset = () => {
 
     // Restore original index
     if (originalIndex !== undefined) {
-      accountStorage?.setCurrentIndex(originalIndex)
+      AccountStorage.setCurrentIndex(originalIndex)
     }
 
     const tokens = Array.from(allTokens).map(tokenStr => {
@@ -99,7 +99,7 @@ export const useAsset = () => {
       }
     })
     setGlobalTokens(tokens)
-  }, [accountTokenService, accountStorage, tokenService])
+  }, [accountTokenService, tokenService])
 
   const getAssets = async (
     accountCompleteAddress: string | undefined,
@@ -122,7 +122,7 @@ export const useAsset = () => {
       }
 
       // Get current account's token addresses
-      const currentAccount = accountStorage?.getCurrentAccount()
+      const currentAccount = AccountStorage.getCurrentAccount()
       if (!currentAccount) return
 
       // Map through current account's tokens and get their balances
@@ -164,7 +164,7 @@ export const useAsset = () => {
     if (!accountTokenService) return
     
     setAssetsLoading(true)
-    const accountCompleteAddress = accountStorage?.getCurrentAccount()?.completeAddress
+    const accountCompleteAddress = AccountStorage.getCurrentAccount()?.completeAddress
     
     try {
       if (skipLocal) {

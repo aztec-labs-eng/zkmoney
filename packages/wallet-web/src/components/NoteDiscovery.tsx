@@ -7,10 +7,11 @@ import { NoteCard } from "./NoteDiscovery/NoteCard"
 import { NoteStore } from "../types"
 import { AccountsManager } from "./modals/AccountsManager"
 import { AccountCreate } from "./modals/AccountCreate"
+import { AccountStorage } from "src/backend"
 
 export function NoteDiscovery() {
   const { assets, loadAssets, accountTokenService, globalTokens } = useAssetContext()
-  const { kernelAccount, accountStorage, switchAccount } = useAccountContext()
+  const { kernelAccount, switchAccount } = useAccountContext()
   const { pxe } = usePXEContext()
   const { showNotes } = useAdvancedSettingsContext()
 
@@ -141,11 +142,11 @@ export function NoteDiscovery() {
 
             // Ensure the token is added to the current account's token list
             const contractAddress = noteRecord.note.contractAddress
-            const currentAccount = accountStorage?.getCurrentAccount()
+            const currentAccount = AccountStorage.getCurrentAccount()
             if (currentAccount && !currentAccount.tokens.includes(contractAddress)) {
               console.log('Adding token to current account:', contractAddress)
               currentAccount.tokens.push(contractAddress)
-              accountStorage?.saveAccounts()
+              AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
             }
 
             return noteRecord
@@ -176,7 +177,7 @@ export function NoteDiscovery() {
     } finally {
       setIsLoading(false)
     }
-  }, [kernelAccount, pxe, showNotes, accountTokenService, accountStorage, linkNoteWithAsset, loadAssets])
+  }, [kernelAccount, pxe, showNotes, accountTokenService, loadAssets, linkNoteWithAsset])
 
   // Load initial assets if needed
   useEffect(() => {
@@ -207,7 +208,7 @@ export function NoteDiscovery() {
   }, [kernelAccount, accountTokenService, assets, fetchNotes, shouldRefetch])
 
   const handleSwitchAccount = async (newAccountIndex: number) => {
-    if (!accountStorage) return
+    if (!AccountStorage.getCurrentAccount()) return
 
     try {
       setNotes([])
