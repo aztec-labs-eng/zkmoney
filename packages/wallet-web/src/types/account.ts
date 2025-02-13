@@ -1,3 +1,4 @@
+import { CompleteAddress } from "@aztec/circuits.js"
 import { Transaction } from "./transactions"
 
 export enum SIGN_KEY_TYPE {
@@ -21,7 +22,7 @@ export type SignKeyConfig = {
 
 export type AccountState = {
   name: string
-  completeAddress: string
+  completeAddress: CompleteAddress
   signKeyConfig: SignKeyConfig
   tokens: string[]
   transactions: Transaction[]
@@ -29,10 +30,11 @@ export type AccountState = {
 
 export type Account = {
   name: string
-  completeAddress: string
+  completeAddress: CompleteAddress
 }
 
 export interface AddressEntry {
   name: string
   address: string
+  email?: string
 }

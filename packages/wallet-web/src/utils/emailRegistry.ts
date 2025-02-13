@@ -42,27 +42,30 @@ interface EmailEntry {
 }
 
 /**
- * Adds or updates an email entry in the email accounts registry
+ * Updates the local cache of email-to-address mapping
  */
-function saveEmailToRegistry(address: string, email: string) {
+function saveEmailToCache(address: string, email: string) {
   let emailAccounts: EmailEntry[] = []
   const stored = localStorage.getItem(storageKey.emailAccounts)
+  const normalizedAddress = address.toLowerCase()
 
   if (stored) {
     emailAccounts = JSON.parse(stored)
     // Update existing entry if address exists
-    const existingIndex = emailAccounts.findIndex((entry) => entry.address === address)
+    const existingIndex = emailAccounts.findIndex(
+      (entry) => entry.address.toLowerCase() === normalizedAddress,
+    )
     if (existingIndex !== -1) {
       emailAccounts[existingIndex] = {
         email,
-        address,
+        address: normalizedAddress,
         timestamp: Date.now(),
       }
     } else {
       // Add new entry
       emailAccounts.push({
         email,
-        address,
+        address: normalizedAddress,
         timestamp: Date.now(),
       })
     }
@@ -71,7 +74,7 @@ function saveEmailToRegistry(address: string, email: string) {
     emailAccounts = [
       {
         email,
-        address,
+        address: normalizedAddress,
         timestamp: Date.now(),
       },
     ]
@@ -81,15 +84,21 @@ function saveEmailToRegistry(address: string, email: string) {
 }
 
 /**
- * Gets the registered email for a given wallet address from the registry
+ * Gets the registered email for a given wallet address from local storage
  */
-export function getRegisteredEmail(walletAddress: string): string | null {
-  const stored = localStorage.getItem(storageKey.emailAccounts)
-  if (!stored) return null
+export function getRegisteredEmail(address: string): string | null {
+  try {
+    const stored = localStorage.getItem(storageKey.emailAccounts)
+    if (!stored) return null
 
-  const emailAccounts: EmailEntry[] = JSON.parse(stored)
-  const entry = emailAccounts.find((entry) => entry.address === walletAddress)
-  return entry?.email || null
+    const emailAccounts: EmailEntry[] = JSON.parse(stored)
+    const normalizedAddress = address.toLowerCase()
+    const entry = emailAccounts.find((entry) => entry.address.toLowerCase() === normalizedAddress)
+    return entry?.email || null
+  } catch (error) {
+    console.error("Failed to get email from local storage:", error)
+    return null
+  }
 }
 
 interface GoogleJwtPayload {
@@ -188,8 +197,16 @@ export const registerEmail = async (
 
   try {
     console.log("Starting email registration...")
-    console.log("Account address:", account.getAddress().toString())
+    const walletAddress = account.getAddress().toString()
+    console.log("Account address for registration:", walletAddress)
 
+    // Decode the email being registered
+    const decoder = new TextDecoder()
+    const nullIndex = input.email_bytes.indexOf(0)
+    const cleanBytes = nullIndex === -1 ? input.email_bytes : input.email_bytes.slice(0, nullIndex)
+    const email = decoder.decode(cleanBytes)
+
+    // Send transaction to register email in contract
     const nonce = Fr.random()
     const sendOptions: SendMethodOptions = {
       fee: {
@@ -201,41 +218,26 @@ export const registerEmail = async (
       cancellable: true,
     }
 
-    console.log("Preparing contract call...")
-    const call = emailRegistry.withWallet(account).methods.add_email(input)
-    console.log("Contract call details:", {
-      from: account.getAddress().toString(),
-      to: emailRegistry.address.toString(),
-    })
-
-    console.log("Sending transaction...")
-    const tx = await call.send({ ...sendOptions })
-    const txHash = await tx.getTxHash()
-    console.log("Transaction hash:", txHash)
-
-    // Wait for transaction to be included in a block
-    console.log("Waiting for transaction confirmation...")
-    await tx.wait()
-    console.log("Transaction confirmed")
-
-    // Only store email in registry after successful transaction
-    const walletAddress = account.getAddress().toString()
-    const decoder = new TextDecoder()
-    const nullIndex = input.email_bytes.indexOf(0)
-    const cleanBytes = nullIndex === -1 ? input.email_bytes : input.email_bytes.slice(0, nullIndex)
-    const email = decoder.decode(cleanBytes)
-    console.log("Storing email in registry...")
-
     try {
-      saveEmailToRegistry(walletAddress, email)
-      console.log("Email stored successfully")
-    } catch (storageError) {
-      console.error("Failed to store email in local storage:", storageError)
-      // Don't throw here as the blockchain transaction was successful
-    }
+      const tx = await emailRegistry
+        .withWallet(account)
+        .methods.add_email(input)
+        .send({ ...sendOptions })
 
-    return {
-      txHash,
+      // Wait for transaction confirmation
+      await tx.wait()
+
+      // Update local cache
+      saveEmailToCache(walletAddress, email)
+
+      return { txHash: await tx.getTxHash() }
+    } catch (error: any) {
+      if (error.message?.includes("authenticator not installed")) {
+        throw new Error(
+          "This account needs to be set up with authentication before registering an email. Please create a new account first.",
+        )
+      }
+      throw error
     }
   } catch (error) {
     console.error("Email registration failed:", error)
@@ -420,7 +422,7 @@ export const changeEmail = async (
     console.log("Updating email in registry...")
 
     try {
-      saveEmailToRegistry(walletAddress, email)
+      saveEmailToCache(walletAddress, email)
       console.log("Email updated successfully")
     } catch (storageError) {
       console.error("Failed to update email in local storage:", storageError)

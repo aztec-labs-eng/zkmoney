@@ -24,6 +24,7 @@ export function CreateEntry(
   const [address, setAddress] = useState("")
   const [email, setEmail] = useState("")
   const [isSearching, setIsSearching] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   if (!opened) return null
 
@@ -31,6 +32,8 @@ export function CreateEntry(
     if (!email || !pxe) return
     
     setIsSearching(true)
+    setError(null) // Clear any previous errors
+
     try {
       const emailRegistry = await getEmailRegistry(pxe)
       if (!emailRegistry) {
@@ -46,21 +49,25 @@ export function CreateEntry(
       console.log("emailHash: ", emailHash)
 
       // Query the registry
-      const associatedAddress : AztecAddress = await emailRegistry.methods
-        .get_associated_address(emailHash)
-        .simulate()
+      try {
+        const associatedAddress = await emailRegistry.methods
+          .get_associated_address(emailHash)
+          .simulate()
 
-      if (associatedAddress) {
-        await pxe.registerSender(associatedAddress)
-        setAddress(associatedAddress.toString())
-
-        //register to the pxe
-      } else {
-        throw new Error("No address found for this email")
+        if (associatedAddress) {
+          await pxe.registerSender(associatedAddress)
+          setAddress(associatedAddress.toString())
+        }
+      } catch (error: any) {
+        // Check if it's the specific "address does not exist" error
+        if (error.message?.includes("address does not exist")) {
+          throw new Error("No account found with this email address")
+        }
+        throw error
       }
     } catch (error) {
       console.error("Failed to find address:", error)
-      // Optionally show error to user
+      setError(error instanceof Error ? error.message : "Failed to find address")
     } finally {
       setIsSearching(false)
     }
@@ -81,7 +88,7 @@ export function CreateEntry(
         <div className="mb-6 flex items-center justify-between">
           <h2 className="text-xl font-bold text-gray-900 dark:text-white">Add contact</h2>
           <button
-            onClick={handleClose}
+            onClick={onClose}
             className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
           >
             <X className="h-6 w-6" />
@@ -160,7 +167,7 @@ export function CreateEntry(
           <div className="mt-6 flex justify-end space-x-4">
             <button
               type="button"
-              onClick={handleClose}
+              onClick={onClose}
               className="rounded-lg px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-50 dark:text-blue-400 dark:hover:bg-blue-900"
             >
               Cancel
