@@ -1,12 +1,9 @@
 import { useEffect, useState } from "react"
 import { Coins, Eye, Key, ShieldCheck } from "lucide-react"
-import { useAccountContext } from "src/contexts"
 import { RevealKey } from "../modals/RevealKey"
 import { SIGN_KEY_TYPE } from "src/types"
-
+import { AccountStorage } from "src/backend"
 export function Security() {
-  const { accountStorage } = useAccountContext()
-
   const [signKeyType, setSignKeyType] = useState<string | null>(null)
 
   const [error, setError] = useState<string | null>(null)
@@ -21,16 +18,14 @@ export function Security() {
   }, [error])
 
   useEffect(() => {
-    if (!accountStorage) return
-
     try {
-      const signKeyType = accountStorage.getSignKeyTypeForCurrentAccount()
+      const signKeyType = AccountStorage.getSignKeyTypeForCurrentAccount()
 
       setSignKeyType(signKeyType === SIGN_KEY_TYPE.WEB_AUTHN ? "Passkey" : "Multisig")
     } catch (error) {
       console.error("Error fetching key types: ", error)
     }
-  }, [accountStorage])
+  }, [])
 
   const handleRevealKey = () => {
     setIsModalOpen(true)

@@ -23,7 +23,6 @@ const CHAIN_ID = CAIP.chain()
 export class WCService {
   constructor(
     private readonly rpcService: RpcService,
-    private readonly accountStorage: AccountStorage,
     private readonly kernelAccount?: KernelAccountWalletWithKey,
   ) {
     this.getWeb3Wallet()
@@ -80,10 +79,10 @@ export class WCService {
       },
     })
 
-    web3wallet.on("session_proposal", async (proposal) => {
+    web3wallet.on("session_proposal", async (proposal: any) => {
       const handleSessionProposal = async () => {
         console.log("session_proposal", proposal)
-        const account = this.accountStorage.getCurrentAccount()?.completeAddress
+        const account = AccountStorage.getCurrentAccount()?.completeAddress
         try {
           const namespaces = buildApprovedNamespaces({
             proposal: proposal.params,
@@ -120,7 +119,7 @@ export class WCService {
       }
     })
 
-    web3wallet.on("session_request", async (request) => {
+    web3wallet.on("session_request", async (request: any) => {
       const handleSessionRequest = async () => {
         console.log(
           "session_request",
@@ -172,7 +171,7 @@ export class WCService {
       }
     })
 
-    web3wallet.on("session_request_expire", async (request) => {
+    web3wallet.on("session_request_expire", async (request: any) => {
       console.log("session_request_expire", request)
     })
 

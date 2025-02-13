@@ -8,7 +8,6 @@ import { Loader2 } from "lucide-react"
 type ConnectWalletProps = {
   reownUri: string | null
   wcService: WCService
-  accountStorage: AccountStorage
   onConnected: () => Promise<void>
   onConfirm: (extraParams: RequestAccountsParams) => void
   onReject: () => void
@@ -17,7 +16,6 @@ type ConnectWalletProps = {
 export function ConnectWallet({
   reownUri,
   wcService,
-  accountStorage,
   onConnected,
   onConfirm,
   onReject,
@@ -35,26 +33,25 @@ export function ConnectWallet({
 
   useEffect(() => {
     const getAccounts = async () => {
-      if (!accountStorage) return
       const accountAddrs = await Promise.all(
-        accountStorage.getAccounts().map(async (acc, index) => ({
+        AccountStorage.getAccounts().map(async (acc, index) => ({
           id: index,
           address: (await CompleteAddress.fromString(acc.completeAddress)).toString(),
           name: acc.name,
         })),
       )
       setAccounts(accountAddrs)
-      const index = accountStorage.getCurrentIndex()
+      const index = AccountStorage.getCurrentIndex()
       if (index !== undefined) {
         setSelectedIndex(index)
       }
     }
     getAccounts()
-  }, [accountStorage])
+  }, [])
 
   const handleConfirm = async () => {
     setIsLoading(true)
-    accountStorage.setCurrentIndex(selectedIndex)
+    AccountStorage.setCurrentIndex(selectedIndex)
 
     if (!reownUri) {
       throw new Error("Reown URI is required")
@@ -62,7 +59,6 @@ export function ConnectWallet({
 
     await onConfirm({
       wcService: wcService,
-      accountStorage: accountStorage,
       reownUri: reownUri,
     })
     await onConnected()

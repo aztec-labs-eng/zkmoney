@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { obsidionLogoDark3 } from "src/assets"
-import { RpcQueueRequest, rpcError, rpcResult, ExtraParams } from "src/backend"
+import { RpcQueueRequest, rpcError, rpcResult, ExtraParams, AccountStorage } from "src/backend"
 import { popupAccountManager } from "src/backend/rpc/popupAccountManager"
 import { ConnectWallet, ConfirmTx, Login } from "src/components"
 import { useWC } from "src/hooks/useWC"
@@ -10,8 +10,7 @@ type ActiveComponent = "ConnectWallet" | "ConfirmTx" | "Login" | null
 export function WalletPopup() {
   const [activeComponent, setActiveComponent] = useState<ActiveComponent>(null)
   const [currentRequest, setCurrentRequest] = useState<RpcQueueRequest | null>(null)
-  const { accountStorage, kernelAccount, handleSendSecretKey, handleFetchSecretKey } =
-    popupAccountManager()
+  const { kernelAccount, handleSendSecretKey, handleFetchSecretKey } = popupAccountManager()
   const { rpcService, wcService, sendWCLoadReq, reownUri } = useWC(kernelAccount)
 
   console.log("currentRequest", currentRequest)
@@ -21,7 +20,7 @@ export function WalletPopup() {
 
   useEffect(() => {
     console.log("useEffect in WalletPopup: ", rpcService, wcService)
-    if (!rpcService || !accountStorage) return
+    if (!rpcService) return
 
     // Handler for queue updates
     const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
@@ -31,7 +30,7 @@ export function WalletPopup() {
         setCurrentRequest(latestRequest)
 
         // check if acc exists
-        const accLen = accountStorage.getAccounts().length
+        const accLen = AccountStorage.getAccounts().length
         if (accLen == 0) {
           setActiveComponent("Login")
           return
@@ -188,7 +187,6 @@ export function WalletPopup() {
               <ConnectWallet
                 reownUri={reownUri}
                 wcService={wcService!}
-                accountStorage={accountStorage}
                 onConnected={sendWCLoadReq}
                 onConfirm={handleConfirm}
                 onReject={handleReject}

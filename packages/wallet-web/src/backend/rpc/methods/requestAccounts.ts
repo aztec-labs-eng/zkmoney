@@ -1,9 +1,9 @@
-import { ExtraParams, RequestAccountsParams, RpcRequestMap } from "src/backend"
+import { AccountStorage, ExtraParams, RequestAccountsParams } from "src/backend"
 import { assert } from "ts-essentials"
 
 export async function requestAccounts(extraParams: ExtraParams): Promise<string[]> {
-  const { reownUri, wcService, accountStorage } = extraParams as RequestAccountsParams
-  const currentAccount = accountStorage.getCurrentAccount()
+  const { reownUri, wcService } = extraParams as RequestAccountsParams
+  const currentAccount = AccountStorage.getCurrentAccount()
   console.log("currentAccount in requestAccounts: ", currentAccount)
 
   assert(currentAccount && currentAccount.completeAddress, "No accounts found")

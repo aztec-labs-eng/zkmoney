@@ -87,12 +87,11 @@ export interface TypedEip1193Provider {
   ): Promise<ReturnType<RpcRequestMap[M]>>
 }
 
-export type ExtraParams = RequestAccountsParams | SendTransactionParams | SimulateTxParams
+export type ExtraParams = SendTransactionParams | SimulateTxParams | RequestAccountsParams
 
 export type RequestAccountsParams = {
   reownUri: string
   wcService: WCService
-  accountStorage: AccountStorage
 }
 
 export type SendTransactionParams = {

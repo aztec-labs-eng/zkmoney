@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react"
 import { RefreshCcw, Loader2, SquareArrowOutUpRight, ChevronLeft, ChevronRight } from "lucide-react"
 import { EXPLORER_URL, shortenAddressSm, shortenTxHash } from "src/utils"
-import { Transaction } from "src/backend/services"
 import { useAccountContext } from "src/contexts"
 import cn from "classnames"
 import { CopyIconButton } from "./CopyIconButton"
+import { Transaction } from "src/types"
+import { TransactionService } from "src/backend"
 // import { dummyTransactions } from "src/utils/dummyTransaction"
 
 const ITEMS_PER_PAGE = 10
 
 export function Transactions() {
-  const { transactionService } = useAccountContext()
   const [transactionsLoading, setTransactionsLoading] = useState(false)
   const [transactions, setTransactions] = useState<Transaction[]>([])
 
@@ -23,15 +23,14 @@ export function Transactions() {
 
   const loadTxs = async () => {
     setTransactionsLoading(true)
-    if (!transactionService) return
-    const txs = await transactionService.getTransactions()
+    const txs = await TransactionService.getTransactions()
     setTransactions(txs)
     setTransactionsLoading(false)
   }
 
   useEffect(() => {
     loadTxs()
-  }, [transactionService])
+  }, [])
 
   // // Only for testing
   // useEffect(() => {
