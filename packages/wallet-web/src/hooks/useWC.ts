@@ -29,7 +29,7 @@ export function useWC(kernelAccount?: KernelAccountWalletWithKey) {
   useEffect(() => {
     console.log("rpcService: ", rpcService)
     if (!rpcService || !accountStorage) return
-    const wcServiceInstance = new WCService(rpcService, accountStorage, kernelAccount)
+    const wcServiceInstance = new WCService(rpcService, kernelAccount)
     setWcService(wcServiceInstance)
   }, [rpcService, accountStorage, kernelAccount])
 
@@ -50,12 +50,7 @@ export function useWC(kernelAccount?: KernelAccountWalletWithKey) {
   const reloadWC = async (kernelAccount: KernelAccountWalletWithKey) => {
     if (isPopup()) return
     const rpcServiceInstance = new RpcService()
-    const accountStorageInstance = new AccountStorage()
-    const wcServiceInstance = new WCService(
-      rpcServiceInstance,
-      accountStorageInstance,
-      kernelAccount,
-    )
+    const wcServiceInstance = new WCService(rpcServiceInstance, kernelAccount)
     await wcServiceInstance.getWeb3Wallet()
   }
 
