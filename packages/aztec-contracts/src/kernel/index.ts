@@ -15,6 +15,7 @@ import { KernelAccountContract, KernelAccountContractArtifact } from "../artifac
 import { KernelAuthenticatorInterface } from "./authenticators/index.js"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { GasSettings } from "@aztec/circuits.js"
+import { sendEmptyTx, sendEmptyTxs } from "./utils/helper.js"
 
 export * from "./authenticators/index.js"
 export {
@@ -43,6 +44,7 @@ export async function createKernelAccountWallet(
   authWitnessProvider: KernelAuthenticatorInterface,
   salt?: Salt,
   feeOps?: FeeOps,
+  skipEmptyTx?: boolean,
 ): Promise<KernelAccountWalletWithKey> {
   const SALT = salt ? new Fr(salt) : Fr.random()
 
@@ -121,6 +123,11 @@ export async function createKernelAccountWallet(
       })
       .wait()
     console.log("deployTx: ", deployTx.txHash.toString())
+
+    // just to make sure shared mutable state is updated for testing in local sandbox
+    if (!skipEmptyTx) {
+      await sendEmptyTxs(deployer, 3)
+    }
 
     return kernelAccount
   } catch (error: any) {

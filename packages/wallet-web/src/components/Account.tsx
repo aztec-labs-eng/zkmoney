@@ -68,14 +68,6 @@ export function Account() {
   }, [kernelAccount, showWebAuthnModal])
 
   useEffect(() => {
-    const _loadAssets = async () => {
-      await loadAssets()
-    }
-
-    _loadAssets()
-  }, [accountTokenService])
-
-  useEffect(() => {
     if (!assets) return
     const totalCryptoUSD = assets.reduce((acc, asset) => acc + asset.balance * asset.price, 0)
     const totalPublicUSD = assets.reduce((acc, asset) => acc + asset.publicBalance * asset.price, 0)

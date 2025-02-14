@@ -204,6 +204,7 @@ export const useAccount = () => {
           webAuthnAuthenticator,
           ACCOUNT_ADDRESS_SALT,
           { fpcAddress: new AddressGetter().getFpcAddress()! },
+          new AddressGetter().getIsProd(),
         )
       } catch (error) {
         console.error("Failed to check fee juice balance:", error)
