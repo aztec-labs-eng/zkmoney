@@ -25,7 +25,7 @@ export function Main() {
 
   return (
     // InitializeApp only deploys fee juice in local development
-    <InitializeApp>
+    // <InitializeApp>
       <div className="flex min-h-screen bg-gray-50 dark:bg-gray-800">
         <UnlockWithPasskey opened={showWebAuthnModal} />
         {/* Nav bar at left side */}
@@ -67,6 +67,6 @@ export function Main() {
           )}
         </div>
       </div>
-    </InitializeApp>
+    // </InitializeApp>
   )
 }

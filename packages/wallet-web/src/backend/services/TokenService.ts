@@ -4,6 +4,7 @@ import {
   AztecAddress,
   FeeJuicePaymentMethod,
   SendMethodOptions,
+  NoFeePaymentMethod,
 } from "@aztec/aztec.js"
 import { type TokenContract } from "@aztec/noir-contracts.js/Token"
 import { PXE } from "@aztec/circuit-types"
@@ -262,10 +263,11 @@ export class TokenService {
 
       const mintAmount = this.parseAmount(amount, tokenAddress)
 
-      const fpcAddress = new AddressGetter().getFpcAddress()
-      assert(fpcAddress, "FPC address not found")
+      // const fpcAddress = new AddressGetter().getFpcAddress()
+      // assert(fpcAddress, "FPC address not found")
 
-      const paymentMethod = new FeeJuicePaymentMethod(fpcAddress)
+      // const paymentMethod = new FeeJuicePaymentMethod(fpcAddress)
+      const paymentMethod = new NoFeePaymentMethod()
 
       const gasSettings = GasSettings.default({
         maxFeesPerGas: await wallet.getCurrentBaseFees(),

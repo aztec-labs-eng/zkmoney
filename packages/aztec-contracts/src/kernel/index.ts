@@ -82,29 +82,29 @@ export async function createKernelAccountWallet(
 
   const deployer = (await getDeployedTestAccountsWallets(pxe))[0]!
 
-  if (feeOps) {
-    const fees = await pxe.getCurrentBaseFees()
-    const gasSettings = GasSettings.default({
-      maxFeesPerGas: fees,
-    })
+  // if (feeOps) {
+  //   const fees = await pxe.getCurrentBaseFees()
+  //   const gasSettings = GasSettings.default({
+  //     maxFeesPerGas: fees,
+  //   })
 
-    const fpcAddress = feeOps.fpcAddress
-    const paymentMethod = feeOps.privateFees
-      ? new PrivateFeePaymentMethod(fpcAddress, deployer)
-      : new PublicFeePaymentMethod(fpcAddress, deployer)
+  //   const fpcAddress = feeOps.fpcAddress
+  //   const paymentMethod = feeOps.privateFees
+  //     ? new PrivateFeePaymentMethod(fpcAddress, deployer)
+  //     : new PublicFeePaymentMethod(fpcAddress, deployer)
 
-    options = {
-      skipPublicSimulation: true,
-      fee: { gasSettings, paymentMethod },
-    }
+  //   options = {
+  //     skipPublicSimulation: true,
+  //     fee: { gasSettings, paymentMethod },
+  //   }
 
-    console.log("Deploying with options:", {
-      gasSettings: {
-        maxFeesPerGas: gasSettings.maxFeesPerGas.toString(),
-      },
-      fpcAddress: fpcAddress.toString(),
-    })
-  }
+  //   console.log("Deploying with options:", {
+  //     gasSettings: {
+  //       maxFeesPerGas: gasSettings.maxFeesPerGas.toString(),
+  //     },
+  //     fpcAddress: fpcAddress.toString(),
+  //   })
+  // }
 
   try {
     const args = (await authWitnessProvider.getDeploymentArgs()) ?? []
@@ -115,7 +115,7 @@ export async function createKernelAccountWallet(
       args[1],
     )
       .send({
-        ...options,
+        // ...options,
         contractAddressSalt: SALT,
         universalDeploy: true,
       })
