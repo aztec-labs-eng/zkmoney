@@ -116,7 +116,7 @@ export function Example() {
 
     try {
       const txHash = await tokenContract.methods[
-        isPrivate ? "transfer_in_private" : "transfer_in_public"
+        isPrivate ? "transfer_private_to_private" : "transfer_public_to_public"
       ](account.getAddress(), AztecAddress.fromString(recipient), BigInt(amount) * BigInt(1e18), 0)
         .send()
         .wait()
@@ -158,7 +158,7 @@ export function Example() {
       .send()
       .wait()
     await tokenContract.methods
-      .transfer_in_private(deployer.getAddress(), account.address, 1000e18, 0)
+      .transfer_private_to_private(deployer.getAddress(), account.address, 1000e18, 0)
       .send()
       .wait()
     await tokenContract.methods.mint_to_public(account.address, 1000e18).send().wait()

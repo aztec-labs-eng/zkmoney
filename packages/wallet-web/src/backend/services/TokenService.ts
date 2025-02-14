@@ -349,7 +349,7 @@ export class TokenService {
         )
 
         sendTx = contract.methods
-          .transfer_in_public(wallet.getAddress(), recipient, sendAmount, 0)
+          .transfer_public_to_public(wallet.getAddress(), recipient, sendAmount, 0)
           .send(options)
       } else {
         console.log(

@@ -158,7 +158,7 @@ describe("E2E Batcher setup", () => {
 
     const intentAction = {
       caller: depositContract.address,
-      action: tokenContract.methods.transfer_in_private(
+      action: tokenContract.methods.transfer_private_to_private(
         kernelAccount.getAddress(),
         depositContract.address,
         1e18,

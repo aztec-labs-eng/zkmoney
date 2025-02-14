@@ -34,7 +34,7 @@ const mockSendTxParams = {
   calls: [
     {
       to: "0x2345678901234567890123456789012345678901",
-      name: "transfer_in_public",
+      name: "transfer_public_to_public",
       args: ["0x3456789012345678901234567890123456789012", "1000000000000000000"],
       type: "private",
     },

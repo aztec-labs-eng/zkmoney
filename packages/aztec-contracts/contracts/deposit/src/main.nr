@@ -28,7 +28,7 @@ contract Deposit {
         nonce: Field,
         asset: AztecAddress,
     ) {
-        Token::at(asset).transfer_in_private(from, context.this_address(), amount, nonce).call(&mut context);
+        Token::at(asset).transfer_private_to_private(from, context.this_address(), amount, nonce).call(&mut context);
     }
 
     #[private]
