@@ -115,10 +115,10 @@ export class DepositContract extends ContractBase {
       slot: new Fr(1n),
     },
 private_immutable: {
-      slot: new Fr(2n),
+      slot: new Fr(6n),
     },
 private_mutable: {
-      slot: new Fr(3n),
+      slot: new Fr(7n),
     }
       } as ContractStorageLayout<'shared_mutable' | 'private_immutable' | 'private_mutable'>;
     }
