@@ -17,6 +17,18 @@ export const useNoteDiscovery = () => {
   const [error, setError] = useState<string | null>(null)
   const [shouldRefetch, setShouldRefetch] = useState(false)
   const [isVisible, setIsVisible] = useState(true)
+  const [currentAccountAddress, setCurrentAccountAddress] = useState<string>("")
+
+  // Track account changes
+  useEffect(() => {
+    if (kernelAccount) {
+      const newAddress = kernelAccount.getAddress().toString()
+      if (newAddress !== currentAccountAddress) {
+        setCurrentAccountAddress(newAddress)
+        setShouldRefetch(true)
+      }
+    }
+  }, [kernelAccount, currentAccountAddress])
 
   const linkNoteWithAsset = useCallback((note: NoteStore) => {
     const contractAddress = note.processedNote?.header.contract_address || note.note.contractAddress
@@ -101,7 +113,7 @@ export const useNoteDiscovery = () => {
             if (currentAccount && !currentAccount.tokens.includes(contractAddress)) {
               console.log('Adding token to current account:', contractAddress)
               currentAccount.tokens.push(contractAddress)
-              AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+              AccountStorage.updateAccount(currentAccount.completeAddress.toString(), currentAccount)
             }
 
             return noteRecord
@@ -201,8 +213,7 @@ export const useNoteDiscovery = () => {
       setIsLoading(true)
       
       await switchAccount(newAccountIndex)
-      await loadAssets()
-      setShouldRefetch(true)
+      await loadAssets(true)
     } catch (error) {
       console.error("Error switching account:", error)
       setError("Failed to switch account. Please try again.")

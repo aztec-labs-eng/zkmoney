@@ -43,14 +43,14 @@ export const useAsset = () => {
   // Initialize services and load global tokens
   useEffect(() => {
     if (!pxe || !kernelAccount) return
-    const initializeAccountTokenService = () => {
-      const _accountTokenService = new AccountTokenService(pxe, kernelAccount)
-      setAccountTokenService(_accountTokenService)
-      setTokenService(_accountTokenService.getTokenService())
-    }
-
-    initializeAccountTokenService()
-  }, [pxe, kernelAccount, tokenService, accountTokenService])
+    
+    const _accountTokenService = new AccountTokenService(pxe, kernelAccount)
+    const _tokenService = _accountTokenService.getTokenService()
+    
+    setAccountTokenService(_accountTokenService)
+    setTokenService(_tokenService)
+    
+  }, [pxe, kernelAccount])
 
   // Keep track of all tokens across accounts
   useEffect(() => {
