@@ -53,12 +53,7 @@ export function AccountsManager({
 
   const handleConfirm = async () => {
     if (selectedIndex !== undefined && selectedIndex !== currentIndex) {
-      if (onSwitch) {
-        await onSwitch(selectedIndex)
-      } else {
-        await switchAccount(selectedIndex)
-        loadAssets()
-      }
+      await switchAccount(selectedIndex)
       onClose()
     }
   }

@@ -198,6 +198,8 @@ export class TokenService {
     const balances: Balances = {}
     const tokens = this.loadTokensFromLocalStorage()
     assert(tokens, "No tokens found")
+    const randAccount = (await getTestAccounts(this.pxe))[0]
+
     for (const address of tokenAddresses) {
       console.log("[tokenService.getBalances] address: ", address)
       if (address && tokens.has(address)) {
@@ -208,8 +210,6 @@ export class TokenService {
           this.currentWallet,
         )
 
-        const randAccount = await getTestAccounts(this.pxe)
-
         console.log("[tokenService.getBalances] userAddress: ", userAddress.toString())
 
         let privateBalance = 0
@@ -217,7 +217,7 @@ export class TokenService {
 
         try {
           const rawPrivateBalance = await tokenContract
-            .withWallet(randAccount[0])
+            .withWallet(randAccount)
             .methods.balance_of_private(userAddress)
             .simulate()
           console.log("[tokenService.getBalances] rawPrivateBalance: ", rawPrivateBalance)
@@ -230,7 +230,7 @@ export class TokenService {
 
         try {
           const rawPublicBalance = await tokenContract
-            .withWallet(randAccount[0])
+            .withWallet(randAccount)
             .methods.balance_of_public(userAddress)
             .simulate()
           console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)

@@ -11,7 +11,8 @@ import Error from "./animated/Error"
 import Valid from "./animated/Valid"
 import { AssetDropdown } from "./AssetDropdown"
 import { Shield, GlobeIcon } from "lucide-react"
-import { TransactionService } from "src/backend"
+import { AccountStorage, TransactionService } from "src/backend"
+import { useTokenAction } from "src/hooks/useTokenAction"
 
 function SendComponent({
   sendType,
@@ -130,8 +131,7 @@ type SendTokenInput = {
 export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { selectedAction, updateSelectedAction } = useUIConfigContext()
   const { kernelAccount } = useAccountContext()
-  const { loadAssets, selectedAsset, useTokenActionHook, saveSelectedAsset, assets } =
-    useAssetContext()
+  const { loadAssets, selectedAsset, saveSelectedAsset, assets, tokenService } = useAssetContext()
 
   const {
     sendTxHash,
@@ -142,7 +142,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     sendToken,
     shieldToken,
     unshieldToken,
-  } = useTokenActionHook
+  } = useTokenAction(tokenService ?? undefined)
 
   const [isShieldOrUnshield, setIsShieldOrUnshield] = useState<boolean>(false)
   const [sendType, setSendType] = useState<"public" | "private">("private")
@@ -236,7 +236,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   }
 
   const handleConfirm = async () => {
-    console.log(recipient)
+    console.log("recipient: ", recipient)
     if (!selectedAsset) {
       setError("No asset selected")
       return
@@ -300,11 +300,21 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       recipient.value,
     )
 
-    // TODO:
-    // if recipient is one of the accounts stored in local storage
-    // should update thier "tokens" value...?
-    // or better to create a event listener for incoming txs for each acc...?
-    // or jsut brute-force actual balance for every load.
+    const recipientAccountState = (
+      await Promise.all(
+        AccountStorage.getAccounts().map(async (account) => {
+          const address = (
+            await CompleteAddress.fromString(account.completeAddress)
+          ).address.toString()
+          return { account, address }
+        }),
+      )
+    ).find(({ address }) => address === recipientAddress)?.account
+
+    if (recipientAccountState) {
+      recipientAccountState.tokens.push(selectedAsset.address)
+      AccountStorage.updateAccount(recipientAccountState.completeAddress, recipientAccountState)
+    }
 
     loadAssets(true)
     setRecipient({ label: "", value: "" })

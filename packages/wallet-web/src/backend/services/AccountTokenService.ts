@@ -72,10 +72,13 @@ export class BalanceStorage {
 export class AccountTokenService {
   private tokenService: TokenService
 
-  constructor(private pxe: PXE, private wallet: AccountWallet) {
+  constructor(private pxe: PXE, wallet: AccountWallet) {
     this.pxe = pxe
-    this.wallet = wallet
     this.tokenService = new TokenService(pxe, wallet)
+  }
+
+  public getTokenService() {
+    return this.tokenService
   }
 
   public async addToken(address: string, name: string, symbol: string, decimals: number) {

@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react"
 import { AccountStorage, AccountTokenService, ASSET_CONSTANTS, TokenService } from "src/backend"
-import { useTokenAction } from "./useTokenAction"
 import { Asset, Balances, Token } from "src/types"
 import { useAccountContext, usePXEContext } from "src/contexts"
 
@@ -10,8 +9,6 @@ export const useAsset = () => {
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
   const [accountTokenService, setAccountTokenService] = useState<AccountTokenService | null>(null)
-
-  const useTokenActionHook = useTokenAction(tokenService!)
 
   const [assets, setAssets] = useState<Asset[] | null>(null)
   const [selectedAsset, setSelectedAsset] = useState<Asset | undefined>(() => {
@@ -40,21 +37,15 @@ export const useAsset = () => {
   const [assetsLoading, setAssetsLoading] = useState(false)
 
   useEffect(() => {
-    const initializeTokenService = () => {
-      if (!pxe || !kernelAccount || tokenService) return
-      const _tokenService = new TokenService(pxe, kernelAccount)
-      setTokenService(_tokenService)
-    }
-
+    if (!pxe || !kernelAccount) return
     const initializeAccountTokenService = () => {
-      if (!tokenService || !pxe || accountTokenService || !kernelAccount) return
       const _accountTokenService = new AccountTokenService(pxe, kernelAccount)
       setAccountTokenService(_accountTokenService)
+      setTokenService(_accountTokenService.getTokenService())
     }
 
-    initializeTokenService()
     initializeAccountTokenService()
-  }, [pxe, kernelAccount, tokenService, accountTokenService])
+  }, [pxe, kernelAccount])
 
   const getAssets = async (
     tokens: Token[],
@@ -63,7 +54,7 @@ export const useAsset = () => {
   ) => {
     console.log("getAssets...")
     console.log("getAssets assets: ", assets)
-    if (!accountTokenService) return
+    if (!accountTokenService || !tokenService) return
 
     let balances: Balances = {}
 
@@ -161,7 +152,5 @@ export const useAsset = () => {
     saveSelectedAsset,
     loadAssets,
     assetsLoading,
-
-    useTokenActionHook,
   }
 }

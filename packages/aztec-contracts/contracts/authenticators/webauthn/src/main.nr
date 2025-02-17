@@ -7,7 +7,7 @@ mod base64;
 // rm codegenCache.json && VERSION=0.75.0 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
-global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 1;
+global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 3;
 global PUBKEY_MAX_INDEX: Field = 1000;
 
 global SIGNATURE_LEN: u32 = 64;
