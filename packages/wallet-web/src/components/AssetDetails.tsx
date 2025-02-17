@@ -1,66 +1,18 @@
 import { useEffect, useState } from "react"
-import { ArrowDownIcon, ArrowUpIcon, Loader2, XIcon, ChevronDown } from "lucide-react"
+import { ArrowDownIcon, ArrowUpIcon, XIcon } from "lucide-react"
 import { AztecAddress, CompleteAddress, FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
 import { shortenAddress } from "src/utils"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
-import { CopyIconButton, AddressInput } from "."
+import { AddressInput } from "."
 import cn from "classnames"
 import { Asset, TokenAction, TokenInTxService } from "src/types"
-import { KernelAccountWalletWithKey } from "@obsidion/kernel"
 import Loader from "./animated/Loader"
 import Error from "./animated/Error"
 import Valid from "./animated/Valid"
 import { AssetDropdown } from "./AssetDropdown"
 import { Shield, GlobeIcon } from "lucide-react"
-import { TransactionService } from "src/backend"
-
-function ReceiveComponent({
-  kernelAccount,
-  onClose,
-}: {
-  kernelAccount: KernelAccountWalletWithKey
-  onClose: () => void
-}) {
-  return (
-    <>
-      <div
-        className="fixed inset-0 bg-black bg-opacity-25 transition-opacity"
-        onClick={() => {
-          onClose()
-        }}
-      />
-      <div className="fixed inset-y-0 right-0 w-full sm:w-[400px] bg-white dark:bg-gray-900 shadow-xl transform transition-transform duration-300 ease-in-out overflow-y-auto">
-        <div className="h-full flex flex-col p-6">
-          <div className="flex justify-between items-center mb-6">
-            <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
-              Receive Asset
-            </h2>
-
-            <button
-              onClick={onClose}
-              className="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
-              aria-label="Close"
-            >
-              <XIcon className="w-6 h-6" />
-            </button>
-          </div>
-          <p className="mt-2 mb-4 text-gray-500 dark:text-gray-400">
-            This is the address of your Obsidion Account. Deposit funds by copying the address
-            below.
-          </p>
-          <div className="space-y-6">
-            <div className="flex items-center justify-between p-3 bg-gray-100 dark:bg-gray-700 rounded-md">
-              <p className="text-sm text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-all">
-                {kernelAccount && kernelAccount.getAddress().toString()}
-              </p>
-              <CopyIconButton text={kernelAccount?.getAddress().toString() ?? ""} size={5} />
-            </div>
-          </div>
-        </div>
-      </div>
-    </>
-  )
-}
+import { AccountStorage, TransactionService } from "src/backend"
+import { useTokenAction } from "src/hooks/useTokenAction"
 
 function SendComponent({
   sendType,
@@ -179,8 +131,7 @@ type SendTokenInput = {
 export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { selectedAction, updateSelectedAction } = useUIConfigContext()
   const { kernelAccount } = useAccountContext()
-  const { loadAssets, selectedAsset, useTokenActionHook, saveSelectedAsset, assets } =
-    useAssetContext()
+  const { loadAssets, selectedAsset, saveSelectedAsset, assets, tokenService } = useAssetContext()
 
   const {
     sendTxHash,
@@ -191,7 +142,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     sendToken,
     shieldToken,
     unshieldToken,
-  } = useTokenActionHook
+  } = useTokenAction(tokenService ?? undefined)
 
   const [isShieldOrUnshield, setIsShieldOrUnshield] = useState<boolean>(false)
   const [sendType, setSendType] = useState<"public" | "private">("private")
@@ -285,7 +236,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   }
 
   const handleConfirm = async () => {
-    console.log(recipient)
+    console.log("recipient: ", recipient)
     if (!selectedAsset) {
       setError("No asset selected")
       return
@@ -349,11 +300,21 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       recipient.value,
     )
 
-    // TODO:
-    // if recipient is one of the accounts stored in local storage
-    // should update thier "tokens" value...?
-    // or better to create a event listener for incoming txs for each acc...?
-    // or jsut brute-force actual balance for every load.
+    const recipientAccountState = (
+      await Promise.all(
+        AccountStorage.getAccounts().map(async (account) => {
+          const address = (
+            await CompleteAddress.fromString(account.completeAddress)
+          ).address.toString()
+          return { account, address }
+        }),
+      )
+    ).find(({ address }) => address === recipientAddress)?.account
+
+    if (recipientAccountState) {
+      recipientAccountState.tokens.push(selectedAsset.address)
+      AccountStorage.updateAccount(recipientAccountState.completeAddress, recipientAccountState)
+    }
 
     loadAssets(true)
     setRecipient({ label: "", value: "" })
@@ -379,9 +340,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   }
 
   if (!selectedAsset) {
-    if (selectedAction === "receive" && kernelAccount) {
-      return <ReceiveComponent kernelAccount={kernelAccount} onClose={onClose} />
-    }
     return null
   }
 
@@ -566,7 +524,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           )}
 
           <div className="mt-auto">
-            {selectedAction && selectedAction !== "receive" && (
+            {selectedAction && (
               <>
                 {!isLoading && !sendTxHash && !error && (
                   <div className="flex justify-end gap-2">

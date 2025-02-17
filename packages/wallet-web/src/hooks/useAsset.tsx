@@ -42,19 +42,13 @@ export const useAsset = () => {
 
   // Initialize services and load global tokens
   useEffect(() => {
-    const initializeTokenService = () => {
-      if (!pxe || !kernelAccount || tokenService) return
-      const _tokenService = new TokenService(pxe, kernelAccount)
-      setTokenService(_tokenService)
-    }
-
+    if (!pxe || !kernelAccount) return
     const initializeAccountTokenService = () => {
-      if (!tokenService || !pxe || accountTokenService || !kernelAccount) return
       const _accountTokenService = new AccountTokenService(pxe, kernelAccount)
       setAccountTokenService(_accountTokenService)
+      setTokenService(_accountTokenService.getTokenService())
     }
 
-    initializeTokenService()
     initializeAccountTokenService()
   }, [pxe, kernelAccount, tokenService, accountTokenService])
 
@@ -157,6 +151,14 @@ export const useAsset = () => {
     } catch (error) {
       console.error("Error loading assets:", error)
       setAssets([])
+    const storedAsset = localStorage.getItem("obsidion_selected_asset")
+    if (storedAsset) {
+      const storedAssetObj = JSON.parse(storedAsset)
+      const _selectedAsset = updatedAssets.find((asset) => asset.address === storedAssetObj.address)
+
+      if (_selectedAsset) {
+        saveSelectedAsset(_selectedAsset)
+      }
     }
   }
 
