@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion-wallet-web",
+  "name": "obsidion-wallet-web",
   "version": "0.1.0",
   "main": "dist/src/index.js",
   "private": true,

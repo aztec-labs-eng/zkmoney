@@ -16,10 +16,11 @@ import {
   useBroadCastChannel,
 } from "./useBroadCastChannel"
 import { AddressGetter } from "src/utils/AddressGetter"
-import { isDefined } from "src/utils"
+import { getTestAccounts, isDefined } from "src/utils"
 import { SIGN_KEY_TYPE } from "src/types"
 import { assert } from "ts-essentials"
 import { useWC } from "./useWC"
+import { sendEmptyTxs } from "@obsidion/kernel/dist/src/kernel/utils"
 
 export const useAccount = () => {
   // states
@@ -204,7 +205,7 @@ export const useAccount = () => {
           webAuthnAuthenticator,
           ACCOUNT_ADDRESS_SALT,
           { fpcAddress: new AddressGetter().getFpcAddress()! },
-          new AddressGetter().getIsProd(),
+          false,
         )
       } catch (error) {
         console.error("Failed to check fee juice balance:", error)
@@ -237,6 +238,9 @@ export const useAccount = () => {
 
       setMasterSecretKey(pendingMasterSecretKey)
       setKernelAccount(kernelAccount)
+
+      const deployer = (await getTestAccounts(pxe))[0]
+      await sendEmptyTxs(deployer, 3)
 
       return kernelAccount.getAddress().toString()
     }

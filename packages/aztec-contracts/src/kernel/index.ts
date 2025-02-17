@@ -126,7 +126,7 @@ export async function createKernelAccountWallet(
 
     // just to make sure shared mutable state is updated for testing in local sandbox
     if (!skipEmptyTx) {
-      await sendEmptyTxs(deployer, 3)
+      await sendEmptyTxs(deployer, 5)
     }
 
     return kernelAccount

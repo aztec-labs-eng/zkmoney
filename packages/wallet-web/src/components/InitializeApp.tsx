@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { usePXEContext } from "src/contexts"
 import { AddressGetter } from "src/utils/AddressGetter"
 import { createFeeJuiceDeployer } from "src/utils/deployFeeJuice"
+import { createEmailRegistryDeployer } from "src/utils/deployEmailRegistry"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { pxe } = usePXEContext()
@@ -22,14 +23,23 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
         if (!storedFpcAddress) {
           console.log("Deploying new FeeJuice contract...")
-          const deployer = await createFeeJuiceDeployer(pxe)
+          const feeJuiceDeployer = await createFeeJuiceDeployer(pxe)
           const { fpcAddress, feeJuiceContract, obsidionAccount } =
-            await deployer.deployAndFundFeeJuice()
+            await feeJuiceDeployer.deployAndFundFeeJuice()
 
           console.log("Deployment complete, setting contract in context:", {
             fpcAddress: fpcAddress.toString(),
             contractAddress: feeJuiceContract.address.toString(),
             obsidionAddress: obsidionAccount.getAddress().toString(),
+          })
+
+          console.log("Deploying new Email Registry contract...")
+          const emailRegistryDeployer = await createEmailRegistryDeployer(pxe)
+          const { emailRegistryAddress, emailRegistry } = await emailRegistryDeployer.deployAndInitialize()
+
+          console.log("Email Registry deployment complete:", {
+            emailRegistryAddress,
+            contractAddress: emailRegistry.address.toString(),
           })
         } else {
           console.log("Using existing contract addresses")

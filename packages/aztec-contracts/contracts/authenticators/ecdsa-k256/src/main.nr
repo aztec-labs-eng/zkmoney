@@ -1,7 +1,7 @@
 use dep::aztec::macros::aztec;
 
-// VERSION=0.75.0 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.75.0 aztec codegen ./ -o ../../../src/artifacts
+// VERSION=0.76.1 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.76.1 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 1;

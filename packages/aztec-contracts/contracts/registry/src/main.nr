@@ -97,15 +97,6 @@ contract EmailRegistry {
     #[public]
     #[internal]
     fn add_email_pub(email_hash: Field, iat: u64, address: AztecAddress) {
-        // let address = context.msg_sender();
-        debug_log_format("address that should be added {}", [address.to_field()]);
-        let contract_bug = context.msg_sender();
-        debug_log_format("contract bug {}", [contract_bug.to_field()]);
-
-        let contract_address = context.this_address();
-        debug_log_format("contract address {}", [contract_address.to_field()]);
-        //there is a problem here, the msg.sender is the contract address
-        //this needs to be solved
 
         let existing_address: AztecAddress = storage.emails.at(email_hash).read();
 
@@ -114,7 +105,7 @@ contract EmailRegistry {
         }
 
         let timestamp = context.timestamp();
-        let allowed_delay = 600;
+        let allowed_delay = 1000;
 
         //timestamp can be within a few minutes of the iat
         assert(timestamp <= (iat + allowed_delay), "Timestamp mismatch");
@@ -178,7 +169,7 @@ contract EmailRegistry {
         }
 
         let timestamp = context.timestamp();
-        let allowed_delay = 600;
+        let allowed_delay = 1000;
         debug_log_format("timestamp {}", [timestamp.to_field()]);
         debug_log_format("iat {}", [iat.to_field()]);
 

@@ -18,7 +18,8 @@ import {
 } from "./zklogin/utils.js"
 import { PublicKeyRegistry } from "./zklogin/PublicKeyRegistry.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { createAccount } from "@aztec/accounts/testing"
+import { sendEmptyTxs } from "@obsidion/kernel/dist/src/kernel/utils/helper.js"
+import { createEmailRegistryDeployer } from "./deployEmailRegistry"
 
 const JWT_HEADER_MAX_LEN = 256
 const JWT_PAYLOAD_JSON_MAX_LEN = 768
@@ -101,12 +102,6 @@ export function getRegisteredEmail(address: string): string | null {
   }
 }
 
-interface GoogleJwtPayload {
-  email: string
-  sub: string
-  aud: string
-}
-
 export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: PublicKeyRegistry) {
   console.log("jwt", jwt)
   const [headerBase64Url, payloadBase64Url, signatureBase64Url] = splitJwt(jwt)
@@ -115,53 +110,29 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
     Array.from(Bytes.fromString(`${headerBase64Url}.${payloadBase64Url}`)),
     JWT_HEADER_MAX_LEN + 1 + JWT_PAYLOAD_MAX_LEN,
   )
-  console.log("header_and_payload", header_and_payload)
 
   const payload_json = utils.arrayPadEnd(
     Array.from(Base64.toBytes(payloadBase64Url)),
     JWT_PAYLOAD_JSON_MAX_LEN,
     " ".charCodeAt(0),
   )
-  console.log("payload_json", payload_json)
 
   const sigHex = Base64.toHex(signatureBase64Url)
-  console.log("sigHex", sigHex)
 
   const signature_limbs = bnToLimbStrArray(sigHex, Hex.size(sigHex) * 8)
-  console.log("signature_limbs", signature_limbs)
 
   const jwtDecoded = decodeJwt(jwt)
-  console.log("jwtDecoded", jwtDecoded)
 
-  const iss = jwtDecoded.payload.iss
-  console.log("iss", iss)
-
-  const issBytes = utils.arrayPadEnd(Array.from(Bytes.fromString(iss)), JWT_ISS_MAX_LEN, 0)
-  console.log("issBytes", issBytes)
-
-  const aud = jwtDecoded.payload.aud
-  console.log("aud", aud)
-
-  // const aud_bytes = utils.arrayPadEnd(Array.from(Bytes.fromString(aud)), JWT_AUD_MAX_LEN, 0)
-  // console.log("aud_bytes", aud_bytes)
+  //not passing in the aud and iss, these are hardcoded in the contract.
 
   const publicKey = await publicKeyRegistry.getPublicKeyByKid(jwtDecoded.header.kid)
-  console.log("publicKey", publicKey)
-  console.log("publicKey.limbs.publickeylimbs", publicKey.limbs.public_key_limbs)
-  console.log("publicKey.limbs.publickeyredc", publicKey.limbs.public_key_redc_limbs)
-  console.log("publicKey.hash", publicKey.hash)
 
   const jwt_iat = jwtDecoded.payload.iat
-  console.log("jwt_iat", jwt_iat)
 
   const jwt_nonce = blockNumberToNoirNonce(jwtDecoded.payload.nonce)
-  console.log("jwtDecoded.payload.nonce", jwtDecoded.payload.nonce)
-  console.log("jwt_nonce", jwt_nonce)
 
   const email = jwtDecoded.payload.email
-  console.log("email", email)
   const emailBytes = emailToFixedByteArray(email)
-  console.log("emailBytes", emailBytes)
 
   const input = {
     header_and_payload,
@@ -173,16 +144,10 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
     public_key_hash: publicKey.hash,
     jwt_nonce,
     email_bytes: emailBytes,
-    // aud_bytes,
   }
 
   return input
 }
-//this will be the call that the user makes to register their email.
-//can make the type for the credentialResponse.
-
-//using the aztec posiedon for now.
-//acc not sure how the pop up happens.
 
 export const registerEmail = async (
   emailRegistry: EmailRegistryContract,
@@ -255,20 +220,16 @@ export const getEmailRegistry = async (
 
   try {
     const deployer = (await getTestAccounts(pxe))[0]
-    console.log("Got deployer account:", await deployer.getPXEInfo())
 
     if (storedEmailRegistry) {
       try {
-        console.log("Attempting to connect to existing email registry...")
         const emailRegistry = await EmailRegistryContract.at(
           AztecAddress.fromString(storedEmailRegistry),
           deployer,
         )
-        console.log("Successfully connected to existing email registry")
         return emailRegistry
       } catch (error) {
         console.error("Failed to connect to existing email registry:", error)
-        console.log("Removing invalid email registry address from storage")
         localStorage.removeItem(storageKey.emailRegistry)
       }
     }
@@ -278,56 +239,8 @@ export const getEmailRegistry = async (
       return undefined
     }
 
-    console.log("Deploying new email registry contract...")
-    let emailRegistrySecretKey = Fr.random()
-    let emailRegistryPublicKeys = (await deriveKeys(emailRegistrySecretKey)).publicKeys
-    const emailRegistryDeployment = EmailRegistryContract.deployWithPublicKeys(
-      emailRegistryPublicKeys,
-      deployer,
-      deployer.getAddress(),
-    )
-
-    const emailRegistry = await emailRegistryDeployment.send().deployed()
-    console.log("Successfully deployed new email registry at:", emailRegistry.address.toString())
-
-    //initialise the public key registry and update contract with Google's keys
-    const publicKeyRegistry = new PublicKeyRegistry()
-    console.log("Fetching Google public keys...")
-
-    // Get all keys from Google's endpoint
-    const response = await fetch("https://www.googleapis.com/oauth2/v3/certs")
-    const { keys } = await response.json()
-    console.log("Found Google keys:", keys)
-
-    // Get the first key's kid
-    const firstKey = keys[0]
-    console.log("Using key with kid:", firstKey.kid)
-
-    const publicKeys = await publicKeyRegistry.getPublicKeyByKid(firstKey.kid)
-    console.log("Found public key:", publicKeys)
-
-    // The limbs are already computed in the PublicKeyRegistry class
-    console.log("Public key limbs:", publicKeys.limbs.public_key_limbs)
-    console.log("Public key redc limbs:", publicKeys.limbs.public_key_redc_limbs)
-    console.log("Public key hash:", publicKeys.hash)
-
-    // Update the contract with the key hash
-    console.log("Updating contract with key hash:", publicKeys.hash)
-    const hashField = Fr.fromString(publicKeys.hash)
-    const tx = await emailRegistry
-      .withWallet(deployer)
-      .methods.update_google_public_key_hash(hashField)
-      .send()
-    await tx.wait()
-    console.log("Successfully updated contract with key hash")
-
-    localStorage.setItem(storageKey.emailRegistry, emailRegistry.address.toString())
-
-    //send two dummy transactions to update the shared mutable
-
-    await createAccount(pxe)
-    await createAccount(pxe)
-
+    const emailRegistryDeployer = await createEmailRegistryDeployer(pxe)
+    const { emailRegistry } = await emailRegistryDeployer.deployAndInitialize()
     return emailRegistry
   } catch (error) {
     console.error("Failed to initialize email registry:", error)
