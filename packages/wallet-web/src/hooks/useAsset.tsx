@@ -151,14 +151,6 @@ export const useAsset = () => {
     } catch (error) {
       console.error("Error loading assets:", error)
       setAssets([])
-    const storedAsset = localStorage.getItem("obsidion_selected_asset")
-    if (storedAsset) {
-      const storedAssetObj = JSON.parse(storedAsset)
-      const _selectedAsset = updatedAssets.find((asset) => asset.address === storedAssetObj.address)
-
-      if (_selectedAsset) {
-        saveSelectedAsset(_selectedAsset)
-      }
     }
   }
 
