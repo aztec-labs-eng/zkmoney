@@ -10,6 +10,7 @@ import {
   Home,
   Footer,
   UnlockWithPasskey,
+  NoteDiscovery,
   InitializeApp,
 } from "src/components"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
@@ -48,14 +49,15 @@ export function Main() {
           <div className="flex flex-col h-full">
             {/* Content */}
 
-            {!selectedPage && <Home />}
-            {selectedPage === "transactions" && <Transactions />}
-            {selectedPage === "apps" && <DappExplorer />}
-            {selectedPage === "addressbook" && <AddressBook />}
-            {selectedPage === "settings" && <Settings />}
-            {selectedPage === "getinfo" && <GetInfo />}
-          </div>
-          <Footer isDarkMode={isDarkMode} />
+          {!selectedPage && <Home />}
+          {selectedPage === "transactions" && <Transactions />}
+          {selectedPage === "apps" && <DappExplorer />}
+          {selectedPage === "addressbook" && <AddressBook />}
+          {selectedPage === "settings" && <Settings />}
+          {selectedPage === "note_discovery" && <NoteDiscovery />}
+          {selectedPage === "getinfo" && <GetInfo />} 
+        </div>
+        <Footer isDarkMode={isDarkMode} />
 
           {selectedAsset && (
             <AssetDetails

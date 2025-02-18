@@ -10,16 +10,16 @@ importers:
     dependencies:
       viem:
         specifier: 2.22.8
-        version: 2.22.8(typescript@5.0.4)(zod@3.24.1)
+        version: 2.22.8(typescript@5.0.4)(zod@3.24.2)
 
   packages/aztec-contracts:
     dependencies:
       '@aztec/accounts':
         specifier: 0.76.1
-        version: 0.76.1(typescript@5.0.4)(zod@3.24.1)
+        version: 0.76.1(typescript@5.0.4)(zod@3.24.2)
       '@aztec/aztec.js':
         specifier: 0.76.1
-        version: 0.76.1(typescript@5.0.4)(zod@3.24.1)
+        version: 0.76.1(typescript@5.0.4)(zod@3.24.2)
       '@aztec/circuit-types':
         specifier: 0.76.1
         version: 0.76.1(typescript@5.0.4)
@@ -28,7 +28,7 @@ importers:
         version: 0.76.1(typescript@5.0.4)
       '@aztec/entrypoints':
         specifier: 0.76.1
-        version: 0.76.1(typescript@5.0.4)(zod@3.24.1)
+        version: 0.76.1(typescript@5.0.4)(zod@3.24.2)
       '@aztec/ethereum':
         specifier: 0.76.1
         version: 0.76.1(typescript@5.0.4)
@@ -40,7 +40,7 @@ importers:
         version: 0.76.1
       '@aztec/noir-contracts.js':
         specifier: 0.76.1
-        version: 0.76.1(typescript@5.0.4)(zod@3.24.1)
+        version: 0.76.1(typescript@5.0.4)(zod@3.24.2)
       '@aztec/protocol-contracts':
         specifier: 0.76.1
         version: 0.76.1(typescript@5.0.4)
@@ -58,7 +58,7 @@ importers:
         version: 5.0.4
       viem:
         specifier: 2.22.8
-        version: 2.22.8(typescript@5.0.4)(zod@3.24.1)
+        version: 2.22.8(typescript@5.0.4)(zod@3.24.2)
       vitest:
         specifier: ^2.1.5
         version: 2.1.9(@types/node@18.19.75)(sugarss@4.0.1(postcss@8.5.2))
@@ -74,13 +74,13 @@ importers:
     dependencies:
       '@aztec/accounts':
         specifier: 0.76.1
-        version: 0.76.1(typescript@5.0.4)(zod@3.24.1)
+        version: 0.76.1(typescript@5.0.4)(zod@3.24.2)
       '@aztec/aztec.js':
         specifier: 0.76.1
-        version: 0.76.1(typescript@5.0.4)(zod@3.24.1)
+        version: 0.76.1(typescript@5.0.4)(zod@3.24.2)
       '@aztec/noir-contracts.js':
         specifier: 0.76.1
-        version: 0.76.1(typescript@5.0.4)(zod@3.24.1)
+        version: 0.76.1(typescript@5.0.4)(zod@3.24.2)
       '@mantine/core':
         specifier: ^7.3.2
         version: 7.16.3(@mantine/hooks@7.16.3(react@18.3.1))(@types/react@18.3.18)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -92,7 +92,7 @@ importers:
         version: 7.16.3(@mantine/core@7.16.3(@mantine/hooks@7.16.3(react@18.3.1))(@types/react@18.3.18)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mantine/hooks@7.16.3(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@shieldswap/wallet-sdk':
         specifier: 0.76.1-obsidion.2
-        version: 0.76.1-obsidion.2(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.1)
+        version: 0.76.1-obsidion.2(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -186,10 +186,10 @@ importers:
     dependencies:
       '@aztec/accounts':
         specifier: 0.76.1
-        version: 0.76.1(typescript@5.0.4)(zod@3.24.1)
+        version: 0.76.1(typescript@5.0.4)(zod@3.24.2)
       '@aztec/aztec.js':
         specifier: 0.76.1
-        version: 0.76.1(typescript@5.0.4)(zod@3.24.1)
+        version: 0.76.1(typescript@5.0.4)(zod@3.24.2)
       '@aztec/circuit-types':
         specifier: 0.76.1
         version: 0.76.1(typescript@5.0.4)
@@ -198,13 +198,13 @@ importers:
         version: 0.76.1(typescript@5.0.4)
       '@aztec/entrypoints':
         specifier: 0.76.1
-        version: 0.76.1(typescript@5.0.4)(zod@3.24.1)
+        version: 0.76.1(typescript@5.0.4)(zod@3.24.2)
       '@aztec/foundation':
         specifier: 0.76.1
         version: 0.76.1
       '@aztec/noir-contracts.js':
         specifier: 0.76.1
-        version: 0.76.1(typescript@5.0.4)(zod@3.24.1)
+        version: 0.76.1(typescript@5.0.4)(zod@3.24.2)
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.8.1
@@ -246,7 +246,7 @@ importers:
         version: 2.0.6
       ox:
         specifier: ^0.6.5
-        version: 0.6.9(typescript@5.0.4)(zod@3.24.1)
+        version: 0.6.9(typescript@5.0.4)(zod@3.24.2)
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -264,7 +264,7 @@ importers:
         version: 10.0.4(typescript@5.0.4)
       viem:
         specifier: 2.22.8
-        version: 2.22.8(typescript@5.0.4)(zod@3.24.1)
+        version: 2.22.8(typescript@5.0.4)(zod@3.24.2)
       vite-plugin-resolve:
         specifier: ^2.5.2
         version: 2.5.2
@@ -5610,8 +5610,8 @@ packages:
   zimmerframe@1.1.2:
     resolution: {integrity: sha512-rAbqEGa8ovJy4pyBxZM70hg4pE6gDgaQ0Sl9M3enG3I0d6H4XSAM3GeNGLKnsBpuijUow064sf7ww1nutC5/3w==}
 
-  zod@3.24.1:
-    resolution: {integrity: sha512-muH7gBL9sI1nciMZV67X5fTKKBLtwpZ5VBp1vsOQzj1MhrBZ4wlVCm3gedKZWLp0Oyel8sIGfeiz54Su+OVT+A==}
+  zod@3.24.2:
+    resolution: {integrity: sha512-lY7CDW43ECgW9u1TcT3IoXHflywfVqDYze4waEz812jR/bZ8FHDsl7pFQoSZTz5N+2NqRXs8GBwnAwo3ZNxqhQ==}
 
 snapshots:
 
@@ -5626,12 +5626,12 @@ snapshots:
       '@jridgewell/gen-mapping': 0.3.8
       '@jridgewell/trace-mapping': 0.3.25
 
-  '@aztec/accounts@0.76.1(typescript@5.0.4)(zod@3.24.1)':
+  '@aztec/accounts@0.76.1(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
-      '@aztec/aztec.js': 0.76.1(typescript@5.0.4)(zod@3.24.1)
+      '@aztec/aztec.js': 0.76.1(typescript@5.0.4)(zod@3.24.2)
       '@aztec/circuit-types': 0.76.1(typescript@5.0.4)
       '@aztec/circuits.js': 0.76.1(typescript@5.0.4)
-      '@aztec/entrypoints': 0.76.1(typescript@5.0.4)(zod@3.24.1)
+      '@aztec/entrypoints': 0.76.1(typescript@5.0.4)(zod@3.24.2)
       '@aztec/ethereum': 0.76.1(typescript@5.0.4)
       '@aztec/foundation': 0.76.1
       '@aztec/types': 0.76.1(typescript@5.0.4)
@@ -5644,7 +5644,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/aztec.js@0.76.1(typescript@5.0.4)(zod@3.24.1)':
+  '@aztec/aztec.js@0.76.1(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
       '@aztec/circuit-types': 0.76.1(typescript@5.0.4)
       '@aztec/circuits.js': 0.76.1(typescript@5.0.4)
@@ -5655,7 +5655,7 @@ snapshots:
       '@aztec/types': 0.76.1(typescript@5.0.4)
       axios: 1.7.9
       tslib: 2.8.1
-      viem: 2.22.8(typescript@5.0.4)(zod@3.24.1)
+      viem: 2.22.8(typescript@5.0.4)(zod@3.24.2)
     transitivePeerDependencies:
       - bufferutil
       - debug
@@ -5694,7 +5694,7 @@ snapshots:
       lodash.isequal: 4.5.0
       lodash.times: 4.3.2
       tslib: 2.8.1
-      zod: 3.24.1
+      zod: 3.24.2
     transitivePeerDependencies:
       - bufferutil
       - debug
@@ -5711,7 +5711,7 @@ snapshots:
       '@aztec/types': 0.76.1(typescript@5.0.4)
       msgpackr: 1.11.2
       tslib: 2.8.1
-      zod: 3.24.1
+      zod: 3.24.2
     transitivePeerDependencies:
       - bufferutil
       - debug
@@ -5719,9 +5719,9 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/entrypoints@0.76.1(typescript@5.0.4)(zod@3.24.1)':
+  '@aztec/entrypoints@0.76.1(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
-      '@aztec/aztec.js': 0.76.1(typescript@5.0.4)(zod@3.24.1)
+      '@aztec/aztec.js': 0.76.1(typescript@5.0.4)(zod@3.24.2)
       '@aztec/circuit-types': 0.76.1(typescript@5.0.4)
       '@aztec/circuits.js': 0.76.1(typescript@5.0.4)
       '@aztec/foundation': 0.76.1
@@ -5743,8 +5743,8 @@ snapshots:
       '@viem/anvil': 0.0.10
       dotenv: 16.4.7
       tslib: 2.8.1
-      viem: 2.22.8(typescript@5.0.4)(zod@3.24.1)
-      zod: 3.24.1
+      viem: 2.22.8(typescript@5.0.4)(zod@3.24.2)
+      zod: 3.24.2
     transitivePeerDependencies:
       - bufferutil
       - debug
@@ -5777,7 +5777,7 @@ snapshots:
       pino: 9.6.0
       pino-pretty: 13.0.0
       sha3: 2.1.4
-      zod: 3.24.1
+      zod: 3.24.2
     transitivePeerDependencies:
       - supports-color
 
@@ -5785,9 +5785,9 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
-  '@aztec/noir-contracts.js@0.76.1(typescript@5.0.4)(zod@3.24.1)':
+  '@aztec/noir-contracts.js@0.76.1(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
-      '@aztec/aztec.js': 0.76.1(typescript@5.0.4)(zod@3.24.1)
+      '@aztec/aztec.js': 0.76.1(typescript@5.0.4)(zod@3.24.2)
       tslib: 2.8.1
     transitivePeerDependencies:
       - bufferutil
@@ -7067,16 +7067,16 @@ snapshots:
       '@noble/hashes': 1.7.1
       '@scure/base': 1.2.4
 
-  '@shieldswap/wallet-sdk@0.76.1-obsidion.2(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.1)':
+  '@shieldswap/wallet-sdk@0.76.1-obsidion.2(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
-      '@aztec/aztec.js': 0.76.1(typescript@5.0.4)(zod@3.24.1)
+      '@aztec/aztec.js': 0.76.1(typescript@5.0.4)(zod@3.24.2)
       '@aztec/circuit-types': 0.76.1(typescript@5.0.4)
       '@aztec/circuits.js': 0.76.1(typescript@5.0.4)
       '@aztec/foundation': 0.76.1
       '@walletconnect/modal-sign-html': 2.6.2(@types/react@18.3.18)(react@18.3.1)
       '@walletconnect/universal-provider': 2.18.0
       '@walletconnect/utils': 2.18.0
-      ox: 0.6.9(typescript@5.0.4)(zod@3.24.1)
+      ox: 0.6.9(typescript@5.0.4)(zod@3.24.2)
       svelte: 5.19.10
       svelte-persisted-store: 0.11.0(svelte@5.19.10)
       ts-essentials: 9.4.2(typescript@5.0.4)
@@ -8535,15 +8535,15 @@ snapshots:
       '@walletconnect/window-getters': 1.0.1
       tslib: 1.14.1
 
-  abitype@1.0.7(typescript@5.0.4)(zod@3.24.1):
+  abitype@1.0.7(typescript@5.0.4)(zod@3.24.2):
     optionalDependencies:
       typescript: 5.0.4
-      zod: 3.24.1
+      zod: 3.24.2
 
-  abitype@1.0.8(typescript@5.0.4)(zod@3.24.1):
+  abitype@1.0.8(typescript@5.0.4)(zod@3.24.2):
     optionalDependencies:
       typescript: 5.0.4
-      zod: 3.24.1
+      zod: 3.24.2
 
   abstract-leveldown@7.2.0:
     dependencies:
@@ -10684,28 +10684,28 @@ snapshots:
       object-keys: 1.1.1
       safe-push-apply: 1.0.0
 
-  ox@0.6.0(typescript@5.0.4)(zod@3.24.1):
+  ox@0.6.0(typescript@5.0.4)(zod@3.24.2):
     dependencies:
       '@adraffy/ens-normalize': 1.11.0
       '@noble/curves': 1.7.0
       '@noble/hashes': 1.6.1
       '@scure/bip32': 1.6.0
       '@scure/bip39': 1.5.0
-      abitype: 1.0.7(typescript@5.0.4)(zod@3.24.1)
+      abitype: 1.0.7(typescript@5.0.4)(zod@3.24.2)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.0.4
     transitivePeerDependencies:
       - zod
 
-  ox@0.6.9(typescript@5.0.4)(zod@3.24.1):
+  ox@0.6.9(typescript@5.0.4)(zod@3.24.2):
     dependencies:
       '@adraffy/ens-normalize': 1.11.0
       '@noble/curves': 1.8.1
       '@noble/hashes': 1.7.1
       '@scure/bip32': 1.6.2
       '@scure/bip39': 1.5.4
-      abitype: 1.0.8(typescript@5.0.4)(zod@3.24.1)
+      abitype: 1.0.8(typescript@5.0.4)(zod@3.24.2)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.0.4
@@ -11970,15 +11970,15 @@ snapshots:
 
   vary@1.1.2: {}
 
-  viem@2.22.8(typescript@5.0.4)(zod@3.24.1):
+  viem@2.22.8(typescript@5.0.4)(zod@3.24.2):
     dependencies:
       '@noble/curves': 1.7.0
       '@noble/hashes': 1.6.1
       '@scure/bip32': 1.6.0
       '@scure/bip39': 1.5.0
-      abitype: 1.0.7(typescript@5.0.4)(zod@3.24.1)
+      abitype: 1.0.7(typescript@5.0.4)(zod@3.24.2)
       isows: 1.0.6(ws@8.18.0)
-      ox: 0.6.0(typescript@5.0.4)(zod@3.24.1)
+      ox: 0.6.0(typescript@5.0.4)(zod@3.24.2)
       webauthn-p256: 0.0.10
       ws: 8.18.0
     optionalDependencies:
@@ -12233,4 +12233,4 @@ snapshots:
 
   zimmerframe@1.1.2: {}
 
-  zod@3.24.1: {}
+  zod@3.24.2: {}
