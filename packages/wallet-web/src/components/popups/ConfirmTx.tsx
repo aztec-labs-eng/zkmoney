@@ -1,4 +1,5 @@
-import { KernelAccountWalletWithKey, RpcRequestMap, SendTransactionParams } from "src/backend"
+import { KernelAccountWalletWithKey, SendTransactionParams } from "src/backend"
+import { type RpcRequestMap } from "@shieldswap/wallet-sdk/internal"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
 import { ChevronUp, Loader2 } from "lucide-react"

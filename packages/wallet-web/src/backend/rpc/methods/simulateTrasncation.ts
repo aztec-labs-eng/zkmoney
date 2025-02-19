@@ -1,11 +1,6 @@
-import { GasSettings } from "@aztec/circuits.js"
-import {
-  RpcRequestMap,
-  serde,
-  SimulateTxParams,
-  ExtraParams,
-  decodeFunctionCall,
-} from "src/backend"
+import { Fr, GasSettings } from "@aztec/circuits.js"
+import { SimulateTxParams, ExtraParams } from "src/backend"
+import { type RpcRequestMap, decodeFunctionCall } from "@shieldswap/wallet-sdk/internal"
 import { FunctionCall, NoFeePaymentMethod } from "@aztec/aztec.js"
 import { FunctionAbi, ABIParameter, encodeArguments, FunctionType } from "@aztec/foundation/abi"
 import { AztecNode, TxSimulationResult } from "@aztec/circuit-types"
@@ -79,7 +74,7 @@ export async function simulateTransaction(
     simulatedTxPromise,
   ])
 
-  const results: string[] = []
+  const results: Fr[][] = []
 
   for (const [result, index] of unconstrainedResults) {
     // TODO: remove encoding logic when fixed https://github.com/AztecProtocol/aztec-packages/issues/11275
@@ -96,7 +91,7 @@ export async function simulateTransaction(
       { parameters: paramsAbi } as FunctionAbi,
       Array.isArray(result) ? result : [result],
     )
-    results[index] = await serde.FrArray.serialize(encoded)
+    results[index] = encoded
   }
   if (simulatedTx) {
     for (const [call, callIndex, resultIndex] of indexedCalls) {
@@ -106,11 +101,11 @@ export async function simulateTransaction(
       const rawReturnValues =
         call.type == FunctionType.PRIVATE
           ? simulatedTx.getPrivateReturnValues()?.nested?.[resultIndex]?.values
-          : simulatedTx.getPublicReturnValues()?.[resultIndex]?.values
-      results[callIndex] = await serde.FrArray.serialize(rawReturnValues ?? [])
+          : simulatedTx.getPublicReturnValues()[resultIndex]?.values
+      results[callIndex] = rawReturnValues ?? []
     }
   }
-  return results
+  return results.map((result) => result.map((x) => x.toString()))
 }
 
 async function getDefaultFee(aztecNode: Pick<AztecNode, "getCurrentBaseFees">) {

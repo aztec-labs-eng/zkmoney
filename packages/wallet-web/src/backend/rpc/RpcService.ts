@@ -1,6 +1,7 @@
 import { EventEmitter } from "events" // Import EventEmitter
 import { requestAccounts, sendTransaction, simulateTransaction } from "./methods"
-import { ExtraParams, RpcEventsMap, RpcRequestMap } from "./types"
+import { ExtraParams } from "./types"
+import { RpcRequestMap, RpcEventsMap } from "@shieldswap/wallet-sdk/internal"
 
 type MethodKey = keyof typeof RpcService.prototype.methodsMap
 

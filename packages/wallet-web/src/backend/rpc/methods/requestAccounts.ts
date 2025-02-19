@@ -1,3 +1,4 @@
+import { CompleteAddress } from "@aztec/circuits.js"
 import { AccountStorage, ExtraParams, RequestAccountsParams } from "src/backend"
 import { assert } from "ts-essentials"
 
@@ -14,5 +15,7 @@ export async function requestAccounts(extraParams: ExtraParams): Promise<string[
   await wc.pair({ uri: reownUri })
   await new Promise((resolve) => setTimeout(resolve, 2000))
 
-  return [currentAccount.completeAddress]
+  const aztecAddress = (await CompleteAddress.fromString(currentAccount.completeAddress)).address
+
+  return [aztecAddress.toString()]
 }

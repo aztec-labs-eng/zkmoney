@@ -1,5 +1,6 @@
 import { AztecAddress } from "@aztec/circuits.js"
-import { RpcRequestMap, SendTransactionParams, ExtraParams, decodeFunctionCall } from "src/backend"
+import { SendTransactionParams, ExtraParams } from "src/backend"
+import { type RpcRequestMap, decodeFunctionCall } from "@shieldswap/wallet-sdk/internal"
 import { SentTx } from "@aztec/aztec.js"
 import { IntentAction } from "node_modules/@aztec/aztec.js/dest/utils/authwit"
 import { getPaymentOptions } from "src/utils/paymentOptions"

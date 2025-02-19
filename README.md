@@ -8,18 +8,18 @@
 
 ## Develop
 
-sandbox version: 0.72.1
+sandbox version: 0.76.1
 
 1. clone repo.
 
 2. run sandbox:
 
 ```shell
-aztec-up 0.72.1
+aztec-up 0.76.1
 ```
 
 ```shell
-VERSION=0.72.1 aztec start --sandbox
+VERSION=0.76.1 aztec start --sandbox
 ```
 
 ### Build packages
