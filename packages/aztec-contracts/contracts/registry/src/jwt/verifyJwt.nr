@@ -21,23 +21,19 @@ pub struct JWTInput {
     email_bytes: [u8; EMAIL_LEN],
 }
 
-fn verify_jwt(
-    header_and_payload: BoundedVec<u8, JWT_HEADER_MAX_LEN + 1 + JWT_PAYLOAD_MAX_LEN>,
-    payload_json: [u8; JWT_PAYLOAD_JSON_MAX_LEN], // TODO: get payload_json from header_and_payload
-    signature_limbs: [Field; 18],
-    jwt_iat: pub u64,
-    public_key_limbs: [Field; 18],
-    public_key_redc_limbs: [Field; 18],
-    jwt_nonce: pub [u8; JWT_NONCE_LEN],
-    email_bytes: pub [u8; EMAIL_LEN],
-) {
+fn verify_jwt(jwt: JWTInput) {
     assert_verify_jwt::<JWT_HEADER_MAX_LEN + 1 + JWT_PAYLOAD_MAX_LEN, JWT_PAYLOAD_JSON_MAX_LEN, JWT_PAYLOAD_MAX_LEN>(
-        header_and_payload,
-        payload_json,
-        public_key_limbs,
-        public_key_redc_limbs,
-        signature_limbs,
+        jwt.header_and_payload,
+        jwt.payload_json,
+        jwt.public_key_limbs,
+        jwt.public_key_redc_limbs,
+        jwt.signature_limbs,
     );
 
-    assert_verify_jwt_payload(payload_json, jwt_iat, jwt_nonce, email_bytes);
+    assert_verify_jwt_payload(
+        jwt.payload_json,
+        jwt.jwt_iat,
+        jwt.jwt_nonce,
+        jwt.email_bytes,
+    );
 }

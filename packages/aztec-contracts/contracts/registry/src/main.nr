@@ -72,16 +72,7 @@ contract EmailRegistry {
         let location = storage.google_public_key_hashs;
         verifyGooglePublicKey(location, jwt.public_key_limbs, jwt.public_key_redc_limbs);
 
-        verify_jwt(
-            jwt.header_and_payload,
-            jwt.payload_json,
-            jwt.signature_limbs,
-            jwt.jwt_iat,
-            jwt.public_key_limbs,
-            jwt.public_key_redc_limbs,
-            jwt.jwt_nonce,
-            jwt.email_bytes,
-        );
+        verify_jwt(jwt);
 
         let email_hash = emailHashFromBytes(jwt.email_bytes);
 
@@ -117,16 +108,7 @@ contract EmailRegistry {
         let location = storage.google_public_key_hashs;
         verifyGooglePublicKey(location, jwt.public_key_limbs, jwt.public_key_redc_limbs);
 
-        verify_jwt(
-            jwt.header_and_payload,
-            jwt.payload_json,
-            jwt.signature_limbs,
-            jwt.jwt_iat,
-            jwt.public_key_limbs,
-            jwt.public_key_redc_limbs,
-            jwt.jwt_nonce,
-            jwt.email_bytes,
-        );
+        verify_jwt(jwt);
 
         let email_bytes_to_field: [Field; EMAIL_LEN] = bytes_to_fields(jwt.email_bytes);
         let new_email_hash = poseidon2::Poseidon2::hash(email_bytes_to_field, EMAIL_LEN);
@@ -154,12 +136,8 @@ contract EmailRegistry {
         }
 
         let timestamp = context.timestamp();
-        let allowed_delay = 1000;
-        debug_log_format("timestamp {}", [timestamp.to_field()]);
-        debug_log_format("iat {}", [iat.to_field()]);
-
         //timestamp can be within a few minutes of the iat
-        assert(iat < timestamp & timestamp <= (iat + allowed_delay), "Timestamp mismatch");
+        assert(iat < timestamp & timestamp <= (iat + ALLOWED_DELAY), "Timestamp mismatch");
 
         storage.emails.at(old_email_hash).write(ZERO_ADDRESS);
         storage.emails.at(new_email_hash).write(address);
