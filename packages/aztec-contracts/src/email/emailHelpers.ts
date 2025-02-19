@@ -7,19 +7,13 @@ import {
   Logger,
   FeeJuicePaymentMethod,
   SendMethodOptions,
+  NoFeePaymentMethod,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/circuits.js"
-import { EmailRegistryContract } from "@obsidion/kernel"
-import { getTestAccounts } from "./testAccounts"
-import { PublicKeyRegistry } from "./zklogin/PublicKeyRegistry"
-import { sendEmptyTxs } from "@obsidion/kernel/dist/src/kernel/utils/helper.js"
-import { AddressGetter } from "./AddressGetter"
-
-const STORAGE_KEY_PREFIX = "obsidion_wallet_"
-
-const storageKey = {
-  emailRegistry: `${STORAGE_KEY_PREFIX}email_registry`,
-}
+import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
+import { PublicKeyRegistry } from "./PublicKeyRegistrytest.js"
+import { sendEmptyTxs } from "../kernel/utils/helper.js"
+import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 
 export class EmailRegistryDeployer {
   private pxe: PXE
@@ -31,10 +25,15 @@ export class EmailRegistryDeployer {
     this.logger = createLogger("EmailRegistry")
   }
 
+  async getTestAccounts() {
+    const accs = await getDeployedTestAccountsWallets(this.pxe)
+    return accs
+  }
+
   async deployAndInitialize() {
     this.logger.info("Starting email registry deployment...")
-    const deployer = (await getTestAccounts(this.pxe))[0]
-    this.logger.info("Got deployer account:", await deployer.getPXEInfo())
+    const deployer = (await this.getTestAccounts())[0]
+    this.logger.info("Got deployer account:", await deployer!.getPXEInfo())
 
     // Deploy new email registry contract
     this.logger.info("Deploying new email registry contract...")
@@ -42,25 +41,27 @@ export class EmailRegistryDeployer {
     let emailRegistryPublicKeys = (await deriveKeys(emailRegistrySecretKey)).publicKeys
 
     // Set up fee payment for deployment
-    const fpcAddress = new AddressGetter().getFpcAddress()
-    if (!fpcAddress) {
-      throw new Error("FPC address not found")
-    }
+    // const fpcAddress = new AddressGetter().getFpcAddress()
+    // if (!fpcAddress) {
+    //   throw new Error("FPC address not found")
+    // }
 
     const fees = await this.pxe.getCurrentBaseFees()
     const gasSettings = GasSettings.default({
       maxFeesPerGas: fees,
     })
 
-    const paymentMethod = new FeeJuicePaymentMethod(fpcAddress)
+    // const paymentMethod = new FeeJuicePaymentMethod(fpcAddress)
+    //for testing
+    const paymentMethod = new NoFeePaymentMethod()
     const options: SendMethodOptions = {
       fee: { gasSettings, paymentMethod },
     }
 
     const emailRegistryDeployment = EmailRegistryContract.deployWithPublicKeys(
       emailRegistryPublicKeys,
-      deployer,
-      deployer.getAddress(),
+      deployer!,
+      deployer!.getAddress(),
     )
 
     this.emailRegistry = await emailRegistryDeployment.send(options).deployed()
@@ -79,7 +80,8 @@ export class EmailRegistryDeployer {
     this.logger.info("Found Google keys:", keys)
 
     // Get the first key's kid
-    const firstKey = keys[1]
+    //this not being consistent is an issue
+    const firstKey = keys[0]
     this.logger.info("Using key with kid:", firstKey.kid)
 
     const publicKeys = await publicKeyRegistry.getPublicKeyByKid(firstKey.kid)
@@ -89,19 +91,17 @@ export class EmailRegistryDeployer {
     this.logger.info("Updating contract with key hash:", publicKeys.hash)
     const hashField = Fr.fromString(publicKeys.hash)
     const tx = await this.emailRegistry
-      .withWallet(deployer)
+      .withWallet(deployer!)
       .methods.update_google_public_key_hash(hashField)
       .send(options)
     await tx.wait()
     this.logger.info("Successfully updated contract with key hash")
 
-    localStorage.setItem(storageKey.emailRegistry, this.emailRegistry.address.toString())
-
     //send two dummy transactions to update the shared mutable
-    await sendEmptyTxs(deployer, 2)
+    await sendEmptyTxs(deployer!, 2)
 
     return {
-      emailRegistryAddress: this.emailRegistry.address.toString(),
+      emailRegistryAddress: this.emailRegistry.address,
       emailRegistry: this.emailRegistry,
     }
   }

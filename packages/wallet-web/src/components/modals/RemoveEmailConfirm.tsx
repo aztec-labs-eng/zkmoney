@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Loader2, AlertTriangle } from "lucide-react"
 import { useAccountContext } from "src/contexts"
-import { getEmailRegistry, emailToFixedByteArray, bytesToFields, removeEmailFromRegistry } from "src/utils/emailRegistry"
+import { getEmailRegistry, emailToFixedByteArray, bytesToFields, removeEmailFromRegistry } from "src/utils/zklogin/emailRegistry"
 import { usePXEContext } from "src/contexts"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { Fr } from "@aztec/circuits.js"

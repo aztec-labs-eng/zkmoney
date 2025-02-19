@@ -12,7 +12,7 @@ use dep::aztec::macros::aztec;
 //otherwise the anyone can register an email with their own signed email.
 #[aztec]
 contract EmailRegistry {
-    use crate::jwt::lib::bytes_to_fields;
+    use crate::jwt::helpers::{bytes_to_fields, emailHashFromBytes, verifyGooglePublicKey};
     use crate::jwt::verifyJwt::{JWTInput, verify_jwt};
     use dep::aztec::{
         macros::{functions::{initializer, internal, private, public, view}, storage::storage},
@@ -31,8 +31,11 @@ contract EmailRegistry {
     global JWT_PAYLOAD_MAX_LEN: u32 =
         comptime { nodash::div_ceil(JWT_PAYLOAD_JSON_MAX_LEN, 3) * 4 };
     global JWT_NONCE_LEN: u32 = 64;
-    global SCHEDULED_DELAY_CHANGE: u32 = 1;
+    global SCHEDULED_DELAY_CHANGE: u32 = 3; //3 blocks to align with porcos findings with devnet
     global GOOGLE_PUBLIC_KEY_LIMBS_LEN: u32 = 36;
+
+    //TODO: change, this is for testing
+    global ALLOWED_DELAY: u64 = 1000000;
 
     #[storage]
     struct Storage<Context> {
@@ -65,15 +68,8 @@ contract EmailRegistry {
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
         //get the google public key hash from storage
-        let google_public_key_hash = storage.google_public_key_hash.get_current_value();
-
-        let limbs = jwt.public_key_limbs.concat(jwt.public_key_redc_limbs);
-        let hash = poseidon2::Poseidon2::hash(limbs, GOOGLE_PUBLIC_KEY_LIMBS_LEN);
-
-        assert(
-            hash == google_public_key_hash,
-            f"public key hash mismatch: expected {google_public_key_hash}, got {hash}",
-        );
+        let location = storage.google_public_key_hash;
+        verifyGooglePublicKey(location, jwt.public_key_limbs, jwt.public_key_redc_limbs);
 
         verify_jwt(
             jwt.header_and_payload,
@@ -86,18 +82,16 @@ contract EmailRegistry {
             jwt.email_bytes,
         );
 
-        let email_bytes_to_field: [Field; EMAIL_LEN] = bytes_to_fields(jwt.email_bytes);
-        let email_hash = poseidon2::Poseidon2::hash(email_bytes_to_field, EMAIL_LEN);
+        let email_hash = emailHashFromBytes(jwt.email_bytes);
 
         EmailRegistry::at(context.this_address())
-            .add_email_pub(email_hash, jwt.jwt_iat, address)
+            ._add_email_pub(email_hash, jwt.jwt_iat, address)
             .enqueue(&mut context);
     }
 
     #[public]
     #[internal]
-    fn add_email_pub(email_hash: Field, iat: u64, address: AztecAddress) {
-
+    fn _add_email_pub(email_hash: Field, iat: u64, address: AztecAddress) {
         let existing_address: AztecAddress = storage.emails.at(email_hash).read();
 
         if (existing_address != ZERO_ADDRESS) {
@@ -105,10 +99,9 @@ contract EmailRegistry {
         }
 
         let timestamp = context.timestamp();
-        let allowed_delay = 1000;
-
+        debug_log_format("timestamp {}", [timestamp.to_field()]);
         //timestamp can be within a few minutes of the iat
-        assert(timestamp <= (iat + allowed_delay), "Timestamp mismatch");
+        assert(iat < timestamp & timestamp <= (iat + ALLOWED_DELAY), "Timestamp mismatch");
 
         storage.emails.at(email_hash).write(address);
     }
@@ -148,13 +141,13 @@ contract EmailRegistry {
 
         //enquue public call for ownership of old email to remove
         EmailRegistry::at(context.this_address())
-            .change_email_pub(old_email_hash, new_email_hash, jwt.jwt_iat, address)
+            ._change_email_pub(old_email_hash, new_email_hash, jwt.jwt_iat, address)
             .enqueue(&mut context);
     }
 
     #[public]
     #[internal]
-    fn change_email_pub(
+    fn _change_email_pub(
         old_email_hash: Field,
         new_email_hash: Field,
         iat: u64,
@@ -174,7 +167,7 @@ contract EmailRegistry {
         debug_log_format("iat {}", [iat.to_field()]);
 
         //timestamp can be within a few minutes of the iat
-        assert(timestamp <= (iat + allowed_delay), "Timestamp mismatch");
+        assert(iat < timestamp & timestamp <= (iat + allowed_delay), "Timestamp mismatch");
 
         storage.emails.at(old_email_hash).write(ZERO_ADDRESS);
         storage.emails.at(new_email_hash).write(address);
@@ -200,11 +193,5 @@ contract EmailRegistry {
         assert(address != ZERO_ADDRESS, "address does not exist");
 
         address
-    }
-
-    #[view]
-    #[public]
-    fn empty_test(email_hash: Field) -> AztecAddress {
-        storage.emails.at(email_hash).read()
     }
 }

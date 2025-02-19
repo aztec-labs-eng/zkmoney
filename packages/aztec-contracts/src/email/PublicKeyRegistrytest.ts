@@ -1,11 +1,9 @@
 import { bnToLimbStrArray, bnToRedcLimbStrArray } from "@mach-34/noir-bignum-paramgen"
 import { utils } from "@shield-labs/utils"
+import { decodeJwt, HOSTED_SERVICE_URL } from "./utilstest.js"
 import ky from "ky"
 import { Base64, Bytes, Hash, Hex } from "ox"
 import { z } from "zod"
-import { decodeJwt, HOSTED_SERVICE_URL } from "./utilstest.js"
-import { Fr } from "@aztec/bb.js"
-import { FieldLike } from "@aztec/aztec.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 
 export class PublicKeyRegistry {
@@ -43,6 +41,7 @@ export class PublicKeyRegistry {
 
   async getPublicKeyByKid(kid: string) {
     const keys = await this.getPublicKeys()
+    console.log("keys", keys)
     const key = keys.find((key) => key.kid === kid)
     if (!key) {
       throw new Error(`Public key not found for kid ${kid}`)
@@ -52,11 +51,12 @@ export class PublicKeyRegistry {
 
   async getPublicKeys() {
     const urls = ["https://www.googleapis.com/oauth2/v3/certs"]
-    const keys = await Promise.all(urls.map(async (url) => this.getPublicKeysByUrl(url)))
+    const keys = await Promise.all(urls.map(async (url) => this.#getPublicKeysByUrl(url)))
+    console.log("keys", keys)
     return keys.flat()
   }
 
-  async getPublicKeysByUrl(url: string) {
+  async #getPublicKeysByUrl(url: string) {
     const authProviderId = Bytes.toHex(Hash.keccak256(Bytes.fromString(url)))
     const res = z
       .object({
@@ -93,8 +93,8 @@ export async function getPublicKeyHash(publicKey: {
     (x) => BigInt(x),
   )
 
-  const hash = poseidon2Hash(limbs)
-  const hexString = ("0x" + hash.toString().padStart(64, "0")) as `0x${string}`
+  const hash = await poseidon2Hash(limbs)
+  const hexString = ("0x" + hash.toString(16).padStart(64, "0")) as `0x${string}`
 
   console.log("Resulting hash:", hexString)
 

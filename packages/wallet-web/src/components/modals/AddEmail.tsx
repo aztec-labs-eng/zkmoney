@@ -1,9 +1,10 @@
 import { useState, useEffect } from "react"
 import { Loader2, Mail, Info } from "lucide-react"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
-import { useAccountContext } from "src/contexts"
+import AppleSignin from "react-apple-signin-auth"
+import { useAccountContext } from "src/contexts"  
 import { jwtDecode } from "jwt-decode"
-import { getEmailRegistry, prepareJwtFromGoogle, registerEmail, changeEmail, emailToFixedByteArray, bytesToFields } from "src/utils/emailRegistry"
+import { getEmailRegistry, prepareJwtFromGoogle, registerEmail, changeEmail, emailToFixedByteArray, bytesToFields } from "src/utils/zklogin/emailRegistry"
 import { EmailRegistryContract } from "@obsidion/kernel"
 import { usePXEContext } from "src/contexts"
 import { PublicKeyRegistry } from "src/utils/zklogin/PublicKeyRegistry.js"
@@ -120,6 +121,30 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
     setError("Google login failed. Please try again.")
   }
 
+  const handleAppleSuccess = async (response: any) => {
+    if (!emailRegistry || !kernelAccount || !pxe) {
+      setError("Email registry not initialized")
+      return
+    }
+
+    setLoading(true)
+    setError(null)
+    try {
+      // TODO: Implement Apple-specific JWT handling
+      // For now, show an error message
+      setError("Apple Sign-in integration is coming soon!")
+    } catch (err) {
+      console.error(isChangingEmail ? "Failed to change email:" : "Failed to add email:", err)
+      setError(isChangingEmail ? "Failed to change email. Please try again." : "Failed to add email. Please try again.")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleAppleError = () => {
+    setError("Apple login failed. Please try again.")
+  }
+
   if (!opened) return null
 
   return (
@@ -201,12 +226,27 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
                   {isChangingEmail ? "Changing Email..." : "Adding Email..."}
                 </div>
               ) : (
-                <GoogleLogin
-                  onSuccess={handleGoogleSuccess}
-                  onError={handleGoogleError}
-                  useOneTap
-                  nonce={nonce}
-                />
+                <div className="space-y-4">
+                  <GoogleLogin
+                    onSuccess={handleGoogleSuccess}
+                    onError={handleGoogleError}
+                    useOneTap
+                    nonce={nonce}
+                  />
+                  {/* <AppleSignin
+                    authOptions={{
+                      clientId: import.meta.env.VITE_APPLE_CLIENT_ID,
+                      scope: 'email',
+                      redirectURI: import.meta.env.VITE_APPLE_REDIRECT_URI,
+                      state: nonce,
+                      usePopup: true
+                    }}
+                    onSuccess={handleAppleSuccess}
+                    onError={handleAppleError}
+                    uiType="dark"
+                    buttonExtraChildren="Continue with Apple"
+                  /> */}
+                </div>
               )}
             </div>
           </div>

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react"
 import { usePXEContext } from "src/contexts"
 import { AddressGetter } from "src/utils/AddressGetter"
-import { createFeeJuiceDeployer } from "src/utils/deployFeeJuice"
-import { createEmailRegistryDeployer } from "src/utils/deployEmailRegistry"
+import { createFeeJuiceDeployer } from "src/utils/deployers/deployFeeJuice"
+import { createEmailRegistryDeployer } from "src/utils/deployers/deployEmailRegistry"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { pxe } = usePXEContext()

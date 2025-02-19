@@ -60,7 +60,6 @@ export function noirPackBytes(arr: number[]) {
     return asField
   }
 }
-
 export function blockNumberToNoirNonce(blockNumber: string | number | bigint): number[] {
   console.log("blockNumberToNoirNonce", blockNumber)
   const blockStr =

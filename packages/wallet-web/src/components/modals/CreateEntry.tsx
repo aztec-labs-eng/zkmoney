@@ -1,6 +1,6 @@
 import { X, Search } from "lucide-react"
 import { useState } from "react"
-import { bytesToFields, emailToFixedByteArray, getEmailRegistry } from "src/utils/emailRegistry"
+import { bytesToFields, emailToFixedByteArray, getEmailRegistry } from "src/utils/zklogin/emailRegistry"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { usePXEContext } from "src/contexts"
 import { AztecAddress, Fr } from "@aztec/circuits.js"

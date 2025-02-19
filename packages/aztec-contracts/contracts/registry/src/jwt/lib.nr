@@ -188,11 +188,4 @@ unconstrained fn find_dot<let N: u32>(input: [u8; N]) -> u32 {
     result
 }
 
-pub fn bytes_to_fields<let N: u32>(bytes: [u8; N]) -> [Field; N] {
-    let mut fields = [0 as Field; N];
-    for i in 0..N {
-        fields[i] = bytes[i] as Field;
-    }
-    fields
-}
 

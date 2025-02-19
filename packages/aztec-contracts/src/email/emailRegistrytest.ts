@@ -1,24 +1,67 @@
-import { AccountWallet, NoFeePaymentMethod, SendMethodOptions } from "@aztec/aztec.js"
+import { AccountWallet, FieldLike, NoFeePaymentMethod, SendMethodOptions } from "@aztec/aztec.js"
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
 import { PXE } from "@aztec/circuit-types"
 import { AztecAddress, deriveKeys, Fr, GasSettings } from "@aztec/circuits.js"
-import { createAccount } from "@aztec/accounts/testing"
+import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
 import { Fieldable } from "@aztec/foundation/serialize"
 import { jwtDecode } from "jwt-decode"
 import { Base64, Bytes, Hex } from "ox"
 import { bnToLimbStrArray } from "@mach-34/noir-bignum-paramgen"
 import { utils } from "@shield-labs/utils"
-import { toBoundedVec, splitJwt, decodeJwt, blockNumberToNoirNonce } from "./utilstest.js"
+import {
+  noirPackBytes,
+  toBoundedVec,
+  splitJwt,
+  decodeJwt,
+  blockNumberToNoirNonce,
+} from "./utilstest.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistrytest.js"
-import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { sendEmptyTxs } from "../kernel/utils/helper.js"
+import { createEmailRegistryDeployer } from "./emailHelpers.js"
+import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 
 const JWT_HEADER_MAX_LEN = 256
 const JWT_PAYLOAD_JSON_MAX_LEN = 768
 const JWT_PAYLOAD_MAX_LEN = Math.ceil(JWT_PAYLOAD_JSON_MAX_LEN / 3) * 4
+const JWT_SUB_MAX_LEN = 64
+const JWT_AUD_MAX_LEN = 128
 const EMAIL_LEN = 64
+const JWT_ISS_MAX_LEN = 32
+
+const STORAGE_KEY_PREFIX = "obsidion_wallet_"
+
+const storageKey = {
+  emailRegistry: `${STORAGE_KEY_PREFIX}email_registry`,
+  emailAccounts: `${STORAGE_KEY_PREFIX}email_accounts`,
+}
+
+interface EmailEntry {
+  email: string
+  address: string
+  timestamp: number
+}
+
+/**
+ * Gets the registered email for a given wallet address from local storage
+ */
+export function getRegisteredEmail(address: string): string | null {
+  try {
+    const stored = localStorage.getItem(storageKey.emailAccounts)
+    if (!stored) return null
+
+    const emailAccounts: EmailEntry[] = JSON.parse(stored)
+    const normalizedAddress = address.toLowerCase()
+    const entry = emailAccounts.find((entry) => entry.address.toLowerCase() === normalizedAddress)
+    return entry?.email || null
+  } catch (error) {
+    console.error("Failed to get email from local storage:", error)
+    return null
+  }
+}
 
 export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: PublicKeyRegistry) {
-  console.log("\n=== Preparing JWT ===")
+  console.log("jwt", jwt)
   const [headerBase64Url, payloadBase64Url, signatureBase64Url] = splitJwt(jwt)
 
   const header_and_payload = toBoundedVec(
@@ -33,17 +76,20 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
   )
 
   const sigHex = Base64.toHex(signatureBase64Url)
+
   const signature_limbs = bnToLimbStrArray(sigHex, Hex.size(sigHex) * 8)
 
   const jwtDecoded = decodeJwt(jwt)
-  console.log("JWT kid:", jwtDecoded.header.kid)
+
+  //not passing in the aud and iss, these are hardcoded in the contract.
 
   const publicKey = await publicKeyRegistry.getPublicKeyByKid(jwtDecoded.header.kid)
-  console.log("Found public key with kid:", publicKey.kid)
-  console.log("Public key hash:", publicKey.hash)
 
   const jwt_iat = jwtDecoded.payload.iat
+  console.log("jwt_iat", jwt_iat)
+
   const jwt_nonce = blockNumberToNoirNonce(jwtDecoded.payload.nonce)
+
   const email = jwtDecoded.payload.email
   const emailBytes = emailToFixedByteArray(email)
 
@@ -59,68 +105,91 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
     email_bytes: emailBytes,
   }
 
-  console.log("=== JWT Preparation Complete ===")
-  console.log("Public key hash in input:", input.public_key_hash)
-  console.log("===============================\n")
-
   return input
 }
-//this will be the call that the user makes to register their email.
-//can make the type for the credentialResponse.
-
-//using the aztec posiedon for now.
-//acc not sure how the pop up happens.
 
 export const registerEmail = async (
   emailRegistry: EmailRegistryContract,
   account: KernelAccountWalletWithKey | AccountWallet,
-  input: any,
+  input: any, //TODO: add the type
   emailRegistryAddress: AztecAddress,
 ) => {
-  console.log("\n=== Registering Email ===")
-  console.log("Input public key hash:", input.public_key_hash)
-  const sendOptions = await getSendOptions(account)
-  const call = emailRegistry.withWallet(account).methods.add_email(input)
-  const tx = call.send({ ...sendOptions })
-  const txHash = await tx.getTxHash()
-  return {
-    txHash,
+  try {
+    console.log("Starting email registration...")
+    const walletAddress = account.getAddress().toString()
+    console.log("Account address for registration:", walletAddress)
+
+    // Decode the email being registered
+    const decoder = new TextDecoder()
+    const nullIndex = input.email_bytes.indexOf(0)
+    const cleanBytes = nullIndex === -1 ? input.email_bytes : input.email_bytes.slice(0, nullIndex)
+    const email = decoder.decode(cleanBytes)
+
+    // Send transaction to register email in contract
+    const nonce = Fr.random()
+    const sendOptions: SendMethodOptions = {
+      fee: {
+        gasSettings: GasSettings.default({
+          maxFeesPerGas: await account.getCurrentBaseFees(),
+        }),
+      },
+      nonce: nonce,
+      cancellable: true,
+    }
+
+    try {
+      const tx = await emailRegistry
+        .withWallet(account)
+        .methods.add_email(input)
+        .send({ ...sendOptions })
+
+      // Wait for transaction confirmation
+      await tx.wait()
+
+      return { txHash: await tx.getTxHash() }
+    } catch (error: any) {
+      if (error.message?.includes("authenticator not installed")) {
+        throw new Error(
+          "This account needs to be set up with authentication before registering an email. Please create a new account first.",
+        )
+      }
+      throw error
+    }
+  } catch (error) {
+    console.error("Email registration failed:", error)
+    throw new Error(error instanceof Error ? error.message : "Email registration failed")
   }
 }
 
-export const addGooglePublicKeyHash = async (
-  emailRegistry: EmailRegistryContract,
-  deployer: AccountWallet,
-  googlePublicKeyHash: any,
-) => {
-  console.log("\n=== Adding Google Public Key Hash to Contract ===")
-  console.log("Hash being registered:", googlePublicKeyHash)
-  const sendOptions = await getSendOptions(deployer)
-  const call = emailRegistry
-    .withWallet(deployer)
-    .methods.update_google_public_key_hash(googlePublicKeyHash)
-  const tx = call.send({ ...sendOptions })
-  const txHash = await tx.getTxHash()
-  return {
-    txHash,
+export const getEmailRegistry = async (
+  pxe: PXE,
+  emailRegistryAddress: AztecAddress,
+  sync?: boolean,
+): Promise<EmailRegistryContract | undefined> => {
+  try {
+    const deployer = (await getDeployedTestAccountsWallets(pxe))[0]
+
+    if (emailRegistryAddress && deployer) {
+      try {
+        const emailRegistry = await EmailRegistryContract.at(emailRegistryAddress, deployer)
+        return emailRegistry
+      } catch (error) {
+        console.error("Failed to connect to existing email registry:", error)
+      }
+    }
+
+    if (sync) {
+      console.log("Sync mode enabled, skipping deployment")
+      return undefined
+    }
+
+    const emailRegistryDeployer = await createEmailRegistryDeployer(pxe)
+    const { emailRegistry } = await emailRegistryDeployer.deployAndInitialize()
+    return emailRegistry
+  } catch (error) {
+    console.error("Failed to initialize email registry:", error)
+    throw new Error("Failed to initialize email registry")
   }
-}
-
-export const getSendOptions = async (account: AccountWallet) => {
-  const nonce = Fr.random()
-
-  const sendOptions: SendMethodOptions = {
-    fee: {
-      gasSettings: GasSettings.default({
-        maxFeesPerGas: await account.getCurrentBaseFees(),
-      }),
-      paymentMethod: new NoFeePaymentMethod(),
-    },
-    nonce: nonce,
-    cancellable: true,
-  }
-
-  return sendOptions
 }
 
 export function paddedByte32(bytes: Uint8Array): Uint8Array {
@@ -135,7 +204,7 @@ export function paddedByte32(bytes: Uint8Array): Uint8Array {
  */
 export function emailToFixedByteArray(email: string): Uint8Array {
   const encoder = new TextEncoder() // UTF-8 encoder
-  const encoded = encoder.encode(email) // Encode the email
+  const encoded = encoder.encode(email) // Encode the email (e.g., 23 bytes for "niallcheetham@gmail.com")
   const fixedArray = new Uint8Array(EMAIL_LEN) // Initializes 64-byte array filled with zeros
 
   // Copy the encoded email into the fixed array
@@ -145,4 +214,82 @@ export function emailToFixedByteArray(email: string): Uint8Array {
 
 export function bytesToFields(bytes: Uint8Array): bigint[] {
   return Array.from(bytes, (byte) => BigInt(byte))
+}
+
+export const changeEmail = async (
+  emailRegistry: EmailRegistryContract,
+  account: KernelAccountWalletWithKey | AccountWallet,
+  currentEmail: string,
+  emailRegistryAddress: AztecAddress,
+  input: any, // TODO: add type
+) => {
+  const emailBytes = emailToFixedByteArray(currentEmail)
+  console.log("old emailBytes: ", emailBytes)
+  const emailFields = bytesToFields(emailBytes)
+  console.log("old emailFields: ", emailFields)
+  const oldEmailHashFr = poseidon2Hash(emailFields)
+  console.log("oldEmailHashFr: ", oldEmailHashFr)
+
+  // Convert Fr to Field type expected by the contract
+  const oldEmailHash = Fr.fromString(oldEmailHashFr.toString())
+
+  try {
+    console.log("Starting email change...")
+    console.log("Account address:", account.getAddress().toString())
+
+    const nonce = Fr.random()
+    const sendOptions: SendMethodOptions = {
+      fee: {
+        gasSettings: GasSettings.default({
+          maxFeesPerGas: await account.getCurrentBaseFees(),
+        }),
+      },
+      nonce: nonce,
+      cancellable: true,
+    }
+
+    console.log("Preparing contract call...")
+    const call = emailRegistry.withWallet(account).methods.change_email(oldEmailHash, input)
+    console.log("Contract call details:", {
+      from: account.getAddress().toString(),
+      to: emailRegistry.address.toString(),
+    })
+
+    console.log("Sending transaction...")
+    const tx = await call.send({ ...sendOptions })
+    const txHash = await tx.getTxHash()
+    console.log("Transaction hash:", txHash)
+
+    // Wait for transaction to be included in a block
+    console.log("Waiting for transaction confirmation...")
+    await tx.wait()
+    console.log("Transaction confirmed")
+
+    // Update email in local registry after successful transaction
+    const walletAddress = account.getAddress().toString()
+    const decoder = new TextDecoder()
+    const nullIndex = input.email_bytes.indexOf(0)
+    const cleanBytes = nullIndex === -1 ? input.email_bytes : input.email_bytes.slice(0, nullIndex)
+    const email = decoder.decode(cleanBytes)
+    console.log("Updating email in registry...")
+
+    return {
+      txHash,
+    }
+  } catch (error) {
+    console.error("Email change failed:", error)
+    throw new Error(error instanceof Error ? error.message : "Email change failed")
+  }
+}
+
+/**
+ * Removes an email entry from the registry for a given wallet address
+ */
+export function removeEmailFromRegistry(walletAddress: string, email: string) {
+  const stored = localStorage.getItem(storageKey.emailAccounts)
+  if (!stored) return
+
+  let emailAccounts: EmailEntry[] = JSON.parse(stored)
+  emailAccounts = emailAccounts.filter((entry) => entry.address !== walletAddress)
+  localStorage.setItem(storageKey.emailAccounts, JSON.stringify(emailAccounts))
 }

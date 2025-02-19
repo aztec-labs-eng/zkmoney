@@ -15,11 +15,11 @@ import {
   splitJwt,
   decodeJwt,
   blockNumberToNoirNonce,
-} from "./zklogin/utils.js"
-import { PublicKeyRegistry } from "./zklogin/PublicKeyRegistry.js"
+} from "./utils.js"
+import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { sendEmptyTxs } from "@obsidion/kernel/dist/src/kernel/utils/helper.js"
-import { createEmailRegistryDeployer } from "./deployEmailRegistry"
+import { createEmailRegistryDeployer } from "../deployers/deployEmailRegistry.js"
 
 const JWT_HEADER_MAX_LEN = 256
 const JWT_PAYLOAD_JSON_MAX_LEN = 768
