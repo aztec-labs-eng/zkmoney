@@ -12,13 +12,14 @@ use dep::aztec::macros::aztec;
 //otherwise the anyone can register an email with their own signed email.
 #[aztec]
 contract EmailRegistry {
-    use crate::jwt::helpers::{bytes_to_fields, emailHashFromBytes, verifyGooglePublicKey};
+    use crate::jwt::helpers::{
+        bytes_to_fields, emailHashFromBytes, GooglePublicKeyHashs, verifyGooglePublicKey,
+    };
     use crate::jwt::verifyJwt::{JWTInput, verify_jwt};
     use dep::aztec::{
         macros::{functions::{initializer, internal, private, public, view}, storage::storage},
         oracle::debug_log::{debug_log, debug_log_format},
         prelude::{AztecAddress, Map, PublicImmutable, PublicMutable, SharedMutable},
-        protocol_types::abis::function_selector::FunctionSelector,
     };
     use std::hash::poseidon2;
 
@@ -41,7 +42,7 @@ contract EmailRegistry {
     struct Storage<Context> {
         admin: PublicImmutable<AztecAddress, Context>,
         emails: Map<Field, PublicMutable<AztecAddress, Context>, Context>,
-        google_public_key_hash: SharedMutable<Field, SCHEDULED_DELAY_CHANGE, Context>,
+        google_public_key_hashs: SharedMutable<GooglePublicKeyHashs, SCHEDULED_DELAY_CHANGE, Context>,
     }
 
     #[public]
@@ -51,15 +52,15 @@ contract EmailRegistry {
     }
 
     #[public]
-    fn update_google_public_key_hash(google_public_key_hash: Field) {
+    fn update_google_public_key_hashs(google_public_key_hashs: GooglePublicKeyHashs) {
         let admin = storage.admin.read();
         assert(context.msg_sender() == admin, "only admin can update the google public key hash");
         debug_log_format(
             "updating google public key hash {}",
-            [google_public_key_hash.to_field()],
+            [google_public_key_hashs.to_field()],
         );
 
-        storage.google_public_key_hash.schedule_value_change(google_public_key_hash);
+        storage.google_public_key_hashs.schedule_value_change(google_public_key_hashs);
     }
 
     #[private]
@@ -68,7 +69,7 @@ contract EmailRegistry {
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
         //get the google public key hash from storage
-        let location = storage.google_public_key_hash;
+        let location = storage.google_public_key_hashs;
         verifyGooglePublicKey(location, jwt.public_key_limbs, jwt.public_key_redc_limbs);
 
         verify_jwt(
@@ -113,17 +114,8 @@ contract EmailRegistry {
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
         //verify the new email
-        let google_public_key_hash = storage.google_public_key_hash.get_current_value();
-
-        let hash = poseidon2::Poseidon2::hash(
-            jwt.public_key_limbs.concat(jwt.public_key_redc_limbs),
-            GOOGLE_PUBLIC_KEY_LIMBS_LEN,
-        );
-
-        assert(
-            hash == google_public_key_hash,
-            f"public key hash mismatch: expected {google_public_key_hash}, got {hash}",
-        );
+        let location = storage.google_public_key_hashs;
+        verifyGooglePublicKey(location, jwt.public_key_limbs, jwt.public_key_redc_limbs);
 
         verify_jwt(
             jwt.header_and_payload,
@@ -193,5 +185,11 @@ contract EmailRegistry {
         assert(address != ZERO_ADDRESS, "address does not exist");
 
         address
+    }
+
+    #[view]
+    #[public]
+    fn get_google_public_key_hashs() -> GooglePublicKeyHashs {
+        storage.google_public_key_hashs.get_current_value()
     }
 }

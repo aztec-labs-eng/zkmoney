@@ -109,7 +109,7 @@ export class EmailRegistryContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'admin' | 'emails' | 'google_public_key_hash'> {
+  public static get storage(): ContractStorageLayout<'admin' | 'emails' | 'google_public_key_hashs'> {
       return {
         admin: {
       slot: new Fr(1n),
@@ -117,10 +117,10 @@ export class EmailRegistryContract extends ContractBase {
 emails: {
       slot: new Fr(3n),
     },
-google_public_key_hash: {
+google_public_key_hashs: {
       slot: new Fr(4n),
     }
-      } as ContractStorageLayout<'admin' | 'emails' | 'google_public_key_hash'>;
+      } as ContractStorageLayout<'admin' | 'emails' | 'google_public_key_hashs'>;
     }
     
 
@@ -144,6 +144,9 @@ google_public_key_hash: {
     /** get_associated_address(email_hash: field) */
     get_associated_address: ((email_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
+    /** get_google_public_key_hashs() */
+    get_google_public_key_hashs: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** process_log(log_plaintext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
     process_log: ((log_plaintext: { storage: FieldLike[], len: (bigint | number) }, tx_hash: FieldLike, unique_note_hashes_in_tx: { storage: FieldLike[], len: (bigint | number) }, first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
@@ -156,8 +159,8 @@ google_public_key_hash: {
     /** sync_notes() */
     sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** update_google_public_key_hash(google_public_key_hash: field) */
-    update_google_public_key_hash: ((google_public_key_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** update_google_public_key_hashs(google_public_key_hashs: struct) */
+    update_google_public_key_hashs: ((google_public_key_hashs: { hash: FieldLike[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
   };
 
   

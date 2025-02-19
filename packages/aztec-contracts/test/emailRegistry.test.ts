@@ -37,11 +37,9 @@ describe("EmailRegistryContract", () => {
     //For this test you will have to put in your own JWT.
     jwt = process.env.JWT!
     jwt2 = process.env.JWT2!
-  })
 
-  beforeEach(async () => {
+    // Move contract deployment and setup here
     publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
-
     emailRegistryDeployer = await createEmailRegistryDeployer(pxe)
     ;({ emailRegistry, emailRegistryAddress } = await emailRegistryDeployer.deployAndInitialize())
     processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
@@ -51,6 +49,10 @@ describe("EmailRegistryContract", () => {
 
     // await advanceBlockBy2(pxe)
     await sendEmptyTxs(deployer!, 4)
+  })
+
+  beforeEach(async () => {
+    // Empty beforeEach since we moved everything to beforeAll
   })
 
   //have the same test that fails first.
@@ -158,6 +160,6 @@ describe("EmailRegistryContract", () => {
 
     await expect(
       registerEmail(emailRegistry!, deployer, processedJwt, emailRegistryAddress),
-    ).rejects.toThrow()
+    ).rejects.toThrowError(/Email already exists/i)
   })
 })

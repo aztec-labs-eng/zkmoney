@@ -79,23 +79,27 @@ export class EmailRegistryDeployer {
     const { keys } = await response.json()
     this.logger.info("Found Google keys:", keys)
 
-    // Get the first key's kid
-    //this not being consistent is an issue
+    // Get both keys' kids
     const firstKey = keys[0]
-    this.logger.info("Using key with kid:", firstKey.kid)
+    const secondKey = keys[1]
+    this.logger.info(`Using keys with kids: ${firstKey.kid}, ${secondKey.kid}`)
 
-    const publicKeys = await publicKeyRegistry.getPublicKeyByKid(firstKey.kid)
-    this.logger.info("Found public key:", publicKeys)
+    // Get both public keys
+    const firstPublicKey = await publicKeyRegistry.getPublicKeyByKid(firstKey.kid)
+    const secondPublicKey = await publicKeyRegistry.getPublicKeyByKid(secondKey.kid)
+    this.logger.info("Found public keys:", { first: firstPublicKey, second: secondPublicKey })
 
-    // Update the contract with the key hash
-    this.logger.info("Updating contract with key hash:", publicKeys.hash)
-    const hashField = Fr.fromString(publicKeys.hash)
+    // Create array with both hashes
+    const hashFields = [Fr.fromString(firstPublicKey.hash), Fr.fromString(secondPublicKey.hash)]
+
+    // Update the contract with both key hashes
+    this.logger.info("Updating contract with key hashes:", hashFields)
     const tx = await this.emailRegistry
       .withWallet(deployer!)
-      .methods.update_google_public_key_hash(hashField)
+      .methods.update_google_public_key_hashs({ hash: hashFields })
       .send(options)
     await tx.wait()
-    this.logger.info("Successfully updated contract with key hash")
+    this.logger.info("Successfully updated contract with key hashes")
 
     //send two dummy transactions to update the shared mutable
     await sendEmptyTxs(deployer!, 2)
