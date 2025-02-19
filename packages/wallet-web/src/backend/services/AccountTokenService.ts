@@ -82,6 +82,7 @@ export class AccountTokenService {
   }
 
   public async addToken(address: string, name: string, symbol: string, decimals: number) {
+    console.log("[AccountTokenService] Adding token to account...")
     const isValid = await this.isValidTokenContract(address)
     assert(isValid, "Invalid token contract")
 
@@ -90,6 +91,7 @@ export class AccountTokenService {
 
     currentAccount.tokens.push(address)
     AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+
     this.tokenService.addToken({
       address,
       name,
@@ -120,7 +122,7 @@ export class AccountTokenService {
     return currentAccountTokens
   }
 
-  public async getAccountBalances() {
+  public async getAccountBalances(signal: AbortSignal) {
     console.log("[accountTokenService.getBalances]...")
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
@@ -133,7 +135,17 @@ export class AccountTokenService {
     const compAddress = await CompleteAddress.fromString(currentAccount.completeAddress)
     console.log("[accountTokenService.getBalances] address: ", compAddress.address.toString())
 
-    const balances = await this.tokenService.getBalances(compAddress.address, currentAccount.tokens)
+    const balances = await this.tokenService.getBalances(
+      compAddress.address,
+      currentAccount.tokens,
+      signal,
+    )
+
+    if (!balances) {
+      console.log("No balances found in getAccountBalances")
+      return
+    }
+
     for (const [token, balance] of Object.entries(balances)) {
       BalanceStorage.updateBalance(currentAccount.completeAddress, token, balance)
     }

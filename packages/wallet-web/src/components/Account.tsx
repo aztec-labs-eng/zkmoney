@@ -156,7 +156,7 @@ export function Account() {
                           )}
                         </button>
                         <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                          Refresh
+                          {assetsLoading ? "Loading..." : "Refresh"}
                         </span>
                       </div>
                     </div>

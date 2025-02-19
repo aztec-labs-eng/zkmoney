@@ -30,7 +30,6 @@ export class TokenService {
   }
 
   private saveTokensToLocalStorage(tokens: Map<string, Token>) {
-    console.log("Saving tokens to localStorage:", tokens)
     if (tokens) {
       // Convert the Map to an array of [key, value] pairs
       const tokensArray = Array.from(tokens.entries())
@@ -189,7 +188,11 @@ export class TokenService {
     }
   }
 
-  public async getBalances(userAddress: AztecAddress, tokenAddresses: string[]): Promise<Balances> {
+  public async getBalances(
+    userAddress: AztecAddress,
+    tokenAddresses: string[],
+    signal: AbortSignal,
+  ): Promise<Balances | undefined> {
     console.log("[tokenService.getBalances]...")
     assert(this.pxe, "No pxe set. Please call setupTokens first.")
 
@@ -214,6 +217,12 @@ export class TokenService {
 
         let privateBalance = 0
         let publicBalance = 0
+
+        // Check if the operation was aborted
+        if (signal.aborted) {
+          console.log("Asset loading aborted in getBalances, TokenService")
+          return undefined
+        }
 
         try {
           const rawPrivateBalance = await tokenContract

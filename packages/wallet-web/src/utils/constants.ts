@@ -59,3 +59,7 @@ export function getWalletURL() {
     }
   }
 }
+
+export function getIsDevNet() {
+  return localStorage.getItem("obsidion_is_devnet") === "true"
+}

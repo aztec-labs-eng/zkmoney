@@ -1,15 +1,14 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { Fr } from "@aztec/aztec.js"
 import {
   AccountStorage,
   createKernelAccountWallet,
-  TransactionService,
   KernelAccountWalletWithKey,
   getKernelAccountWallet,
 } from "src/backend"
 import { usePXEContext } from "src/contexts"
 import { useWebAuthn } from "./index"
-import { ACCOUNT_ADDRESS_SALT } from "src/utils/constants"
+import { ACCOUNT_ADDRESS_SALT, getIsDevNet } from "src/utils/constants"
 import {
   POPUP_MESSAGE_TYPES,
   PopupMessageSecretKey,
@@ -204,7 +203,7 @@ export const useAccount = () => {
           webAuthnAuthenticator,
           ACCOUNT_ADDRESS_SALT,
           { fpcAddress: new AddressGetter().getFpcAddress()! },
-          new AddressGetter().getIsProd(),
+          getIsDevNet(),
         )
       } catch (error) {
         console.error("Failed to check fee juice balance:", error)

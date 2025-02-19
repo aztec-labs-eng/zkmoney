@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef } from "react"
 import { AccountStorage, AccountTokenService, ASSET_CONSTANTS, TokenService } from "src/backend"
 import { useTokenAction } from "./useTokenAction"
 import { Asset, Balances, Token } from "src/types"
@@ -21,6 +21,8 @@ export const useAsset = () => {
     return storedAsset ? JSON.parse(storedAsset) : undefined
   })
   const [assetsLoading, setAssetsLoading] = useState(false)
+
+  const abortControllerRef = useRef<AbortController | null>(null)
 
   const checkIsSameAccount = (accountCompleteAddress: string | undefined) => {
     if (!accountCompleteAddress) return false
@@ -98,20 +100,35 @@ export const useAsset = () => {
     accountCompleteAddress: string | undefined,
     isLocal: boolean = false,
   ) => {
-    if (!accountTokenService || !tokenService) return
-
-    // Single account check at the start
-    if (!checkIsSameAccount(accountCompleteAddress)) {
-      console.log("Not the same account. accountCompleteAddress:", accountCompleteAddress)
+    if (!accountTokenService || !tokenService) {
+      console.log("No accountTokenService found in getAssets")
       return
     }
 
-    let balances: Balances = {}
+    // Create new abort controller
+    abortControllerRef.current = new AbortController()
+    const signal = abortControllerRef.current.signal
+
     try {
+      // Check if operation was aborted
+      if (signal.aborted) {
+        console.log("Asset loading aborted in getAssets")
+        setAssetsLoading(false)
+        return
+      }
+
+      let balances: Balances | undefined = {}
       if (isLocal) {
         balances = await accountTokenService.getAccountBalancesFromLocalStorage()
       } else {
-        balances = await accountTokenService.getAccountBalances()
+        balances = await accountTokenService.getAccountBalances(signal)
+      }
+
+      // if no balances, likely meaning its aborted, so set assetsLoading to false
+      if (!balances) {
+        console.log("No balances found in getAssets")
+        setAssetsLoading(false)
+        return
       }
 
       // Map through current account's tokens and get their balances
@@ -132,6 +149,17 @@ export const useAsset = () => {
       })
 
       console.log("Updated assets:", updatedAssets)
+
+      // Single account check at the start
+      if (!checkIsSameAccount(accountCompleteAddress)) {
+        console.log(
+          "Not the same account. accountCompleteAddress:",
+          accountCompleteAddress?.slice(10),
+        )
+        setAssetsLoading(false)
+        return
+      }
+
       setAssets(updatedAssets)
 
       const storedAsset = localStorage.getItem("obsidion_selected_asset")
@@ -145,7 +173,11 @@ export const useAsset = () => {
           saveSelectedAsset(_selectedAsset)
         }
       }
-    } catch (error) {
+    } catch (error: any) {
+      if (error.name === "AbortError") {
+        console.log("Asset loading aborted")
+        return
+      }
       console.error("Error loading assets:", error)
       setAssets([])
     }
@@ -181,6 +213,13 @@ export const useAsset = () => {
     setAssetsLoading(false)
   }
 
+  const abortBalanceLoading = async () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort()
+      abortControllerRef.current = null
+    }
+  }
+
   return {
     // services
     tokenService,
@@ -195,5 +234,6 @@ export const useAsset = () => {
     globalTokens,
 
     useTokenActionHook,
+    abortBalanceLoading,
   }
 }
