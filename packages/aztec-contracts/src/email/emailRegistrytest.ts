@@ -31,34 +31,27 @@ const JWT_ISS_MAX_LEN = 32
 
 const STORAGE_KEY_PREFIX = "obsidion_wallet_"
 
-const storageKey = {
-  emailRegistry: `${STORAGE_KEY_PREFIX}email_registry`,
-  emailAccounts: `${STORAGE_KEY_PREFIX}email_accounts`,
-}
-
 interface EmailEntry {
   email: string
   address: string
   timestamp: number
 }
 
-/**
- * Gets the registered email for a given wallet address from local storage
- */
-export function getRegisteredEmail(address: string): string | null {
-  try {
-    const stored = localStorage.getItem(storageKey.emailAccounts)
-    if (!stored) return null
+// /**
+//  * Gets the registered email for a given wallet address from local storage
+//  */
+// export function getRegisteredEmail(address: string): string | null {
+//   try {
 
-    const emailAccounts: EmailEntry[] = JSON.parse(stored)
-    const normalizedAddress = address.toLowerCase()
-    const entry = emailAccounts.find((entry) => entry.address.toLowerCase() === normalizedAddress)
-    return entry?.email || null
-  } catch (error) {
-    console.error("Failed to get email from local storage:", error)
-    return null
-  }
-}
+//     const emailAccounts: EmailEntry[] = JSON.parse(stored)
+//     const normalizedAddress = address.toLowerCase()
+//     const entry = emailAccounts.find((entry) => entry.address.toLowerCase() === normalizedAddress)
+//     return entry?.email || null
+//   } catch (error) {
+//     console.error("Failed to get email from local storage:", error)
+//     return null
+//   }
+// }
 
 export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: PublicKeyRegistry) {
   console.log("jwt", jwt)
@@ -119,11 +112,11 @@ export const registerEmail = async (
     const walletAddress = account.getAddress().toString()
     console.log("Account address for registration:", walletAddress)
 
-    // Decode the email being registered
-    const decoder = new TextDecoder()
-    const nullIndex = input.email_bytes.indexOf(0)
-    const cleanBytes = nullIndex === -1 ? input.email_bytes : input.email_bytes.slice(0, nullIndex)
-    const email = decoder.decode(cleanBytes)
+    // // Decode the email being registered
+    // const decoder = new TextDecoder()
+    // const nullIndex = input.email_bytes.indexOf(0)
+    // const cleanBytes = nullIndex === -1 ? input.email_bytes : input.email_bytes.slice(0, nullIndex)
+    // const email = decoder.decode(cleanBytes)
 
     // Send transaction to register email in contract
     const nonce = Fr.random()
@@ -282,14 +275,14 @@ export const changeEmail = async (
   }
 }
 
-/**
- * Removes an email entry from the registry for a given wallet address
- */
-export function removeEmailFromRegistry(walletAddress: string, email: string) {
-  const stored = localStorage.getItem(storageKey.emailAccounts)
-  if (!stored) return
+// /**
+//  * Removes an email entry from the registry for a given wallet address
+//  */
+// export function removeEmailFromRegistry(walletAddress: string, email: string) {
+//   const stored = localStorage.getItem(storageKey.emailAccounts)
+//   if (!stored) return
 
-  let emailAccounts: EmailEntry[] = JSON.parse(stored)
-  emailAccounts = emailAccounts.filter((entry) => entry.address !== walletAddress)
-  localStorage.setItem(storageKey.emailAccounts, JSON.stringify(emailAccounts))
-}
+//   let emailAccounts: EmailEntry[] = JSON.parse(stored)
+//   emailAccounts = emailAccounts.filter((entry) => entry.address !== walletAddress)
+//   localStorage.setItem(storageKey.emailAccounts, JSON.stringify(emailAccounts))
+// }

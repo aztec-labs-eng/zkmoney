@@ -328,8 +328,8 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
             </h3>
             <p className="text-gray-600 dark:text-gray-400">
               Would you like to add your email to the registry? This will allow others to find and send assets to you using your email address.
-              Your actual email address will not be stored, a representation of it will be stored instead.
-              This is not required and can be done later and changed in the settings menu,
+              Your actual email address will not be stored.
+              This is not required and can be done later and changed in the settings menu.
             </p>
             <div className="flex items-center space-x-2 mt-4">
               <div className="flex items-center space-x-2">
@@ -340,7 +340,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                   onChange={(e) => setWantsToAddEmail(e.target.checked)}
                   className="rounded border-gray-300 text-purple-600 focus:ring-purple-500 dark:border-gray-600 dark:bg-gray-700"
                 />
-                <label htmlFor="addEmail" className="text-sm text-gray-600 dark:text-gray-400">
+                <label htmlFor="addEmail" className="text-sm text-gray-600 dark:text-gray-400 text-center">
                   Yes, I want to add my email
                 </label>
                 <div className="relative group">

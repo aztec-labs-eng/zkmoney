@@ -163,3 +163,5 @@ describe("EmailRegistryContract", () => {
     ).rejects.toThrowError(/Email already exists/i)
   })
 })
+
+//TODO:include the tests for removing and changing the email
