@@ -36,7 +36,7 @@ export function ConnectWallet({
       const accountAddrs = await Promise.all(
         AccountStorage.getAccounts().map(async (acc, index) => ({
           id: index,
-          address: (await CompleteAddress.fromString(acc.completeAddress)).toString(),
+          address: (await CompleteAddress.fromString(acc.completeAddress)).address.toString(),
           name: acc.name,
         })),
       )
