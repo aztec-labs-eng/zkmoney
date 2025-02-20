@@ -361,3 +361,30 @@ export function removeEmailFromRegistry(walletAddress: string) {
   emailAccounts = emailAccounts.filter((entry) => entry.address !== walletAddress)
   localStorage.setItem(storageKey.emailAccounts, JSON.stringify(emailAccounts))
 }
+
+/**
+ * Gets the registered address for a given email from the registry
+ */
+export async function getRegisteredAddress(email: string, pxe: PXE): Promise<string | null> {
+  try {
+    const emailRegistry = await getEmailRegistry(pxe)
+    if (!emailRegistry) {
+      throw new Error("Email registry not found")
+    }
+
+    // Hash the email using the same method as in the contract
+    const emailBytes = emailToFixedByteArray(email)
+    const emailFields = bytesToFields(emailBytes)
+    const emailHash = poseidon2Hash(emailFields)
+
+    // Query the registry
+    const associatedAddress = await emailRegistry.methods
+      .get_associated_address(emailHash)
+      .simulate()
+
+    return associatedAddress ? associatedAddress.toString() : null
+  } catch (error) {
+    console.error("Failed to get address from registry:", error)
+    return null
+  }
+}

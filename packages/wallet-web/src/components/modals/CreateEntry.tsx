@@ -1,15 +1,14 @@
 import { X, Search } from "lucide-react"
 import { useState } from "react"
-import { bytesToFields, emailToFixedByteArray, getEmailRegistry } from "src/utils/zklogin/emailRegistry"
+import { getRegisteredAddress } from "src/utils/zklogin/emailRegistry"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { usePXEContext } from "src/contexts"
-import { AztecAddress, Fr } from "@aztec/circuits.js"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { AztecAddress } from "@aztec/aztec.js"
 
 interface CreateEntryModalProps {
   opened: boolean
   onClose: () => void
-  onSave: (name: string, address: string, email: string) => void
+  onSave: (name: string, address: string, email?: string) => void
 }
 
 export function CreateEntry(
@@ -35,35 +34,13 @@ export function CreateEntry(
     setError(null) // Clear any previous errors
 
     try {
-      const emailRegistry = await getEmailRegistry(pxe)
-      if (!emailRegistry) {
-        throw new Error("Email registry not found")
-      }
-
-      // Hash the email using the same method as in the contract
-      const emailBytes = emailToFixedByteArray(email)
-      console.log("emailBytes: ", emailBytes)
-      const emailFields = bytesToFields(emailBytes)
-      console.log("emailFields: ", emailFields)
-      const emailHash = poseidon2Hash(emailFields)
-      console.log("emailHash: ", emailHash)
-
-      // Query the registry
-      try {
-        const associatedAddress = await emailRegistry.methods
-          .get_associated_address(emailHash)
-          .simulate()
-
-        if (associatedAddress) {
-          await pxe.registerSender(associatedAddress)
-          setAddress(associatedAddress.toString())
-        }
-      } catch (error: any) {
-        // Check if it's the specific "address does not exist" error
-        if (error.message?.includes("address does not exist")) {
-          throw new Error("No account found with this email address")
-        }
-        throw error
+      const associatedAddress = await getRegisteredAddress(email, pxe)
+      if (associatedAddress) {
+        const aztecAddress = AztecAddress.fromString(associatedAddress)
+        await pxe.registerSender(aztecAddress)
+        setAddress(associatedAddress)
+      } else {
+        throw new Error("No account found with this email address")
       }
     } catch (error) {
       console.error("Failed to find address:", error)
@@ -75,7 +52,7 @@ export function CreateEntry(
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    onSave(name, address, email)
+    onSave(name, address, email || undefined)
     setName("")
     setAddress("")
     setEmail("")

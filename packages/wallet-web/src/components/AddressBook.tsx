@@ -17,9 +17,12 @@ import { CreateEntry } from "./modals/CreateEntry"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { CopyIconButton } from "./CopyIconButton"
 import { assert } from "ts-essentials"
+import { getRegisteredEmail, getRegisteredAddress } from "src/utils/zklogin/emailRegistry"
+import { usePXEContext } from "src/contexts"
 
 export function AddressBook() {
   const { kernelAccount } = useAccountContext()
+  const { pxe } = usePXEContext()
   const walletAddress = kernelAccount?.getAddress().toString()
   const [searchTerm, setSearchTerm] = useState("")
   const [addresses, setAddresses] = useState<AddressEntry[]>([])
@@ -81,7 +84,7 @@ export function AddressBook() {
     reader.readAsText(file)
   }
 
-  const handleCreateEntry = (name: string, address: string) => {
+  const handleCreateEntry = async (name: string, address: string, email?: string) => {
     console.log("handleCreateEntry...")
     if (!walletAddress) {
       assert(false, "Wallet is not found")
@@ -93,9 +96,24 @@ export function AddressBook() {
     const aztecAddress = AztecAddress.fromString(address)
     assert(aztecAddress, "Invalid Aztec Address")
 
-    const newEntry: AddressEntry = { name, address }
-    addressBookService.addEntry(walletAddress.toString(), newEntry)
-    setAddresses(addressBookService.getEntries(walletAddress.toString()))
+    // Use the provided email or fetch from registry if not provided
+    const contactEmail = email || getRegisteredEmail(address)
+    console.log("Using email for address:", contactEmail)
+
+    // Create the new entry with the email if found
+    const newEntry: AddressEntry = { 
+      name, 
+      address,
+      email: contactEmail || undefined 
+    }
+
+    try {
+      addressBookService.addEntry(walletAddress.toString(), newEntry)
+      setAddresses(addressBookService.getEntries(walletAddress.toString()))
+    } catch (error) {
+      console.error("Failed to add entry:", error)
+      alert("Failed to add entry: " + error)
+    }
   }
 
   const handleRemoveAddress = (address: string) => {
@@ -104,8 +122,8 @@ export function AddressBook() {
     setAddresses(addressBookService.getEntries(walletAddress.toString()))
   }
 
-  const handleModifyEntry = (index: number) => {
-    if (editingIndex === null || !walletAddress) return
+  const handleModifyEntry = async (index: number) => {
+    if (editingIndex === null || !walletAddress || !pxe) return
 
     const updatedEntry: AddressEntry = {
       name: editedName.trim(),
@@ -118,19 +136,70 @@ export function AddressBook() {
       return
     }
 
-    try {
-      const aztecAddress = AztecAddress.fromString(updatedEntry.address)
-      assert(aztecAddress, "Invalid Aztec Address")
+    // Check if any changes were actually made
+    const currentEntry = addresses[index]
+    const hasChanges = 
+      updatedEntry.name !== currentEntry.name ||
+      updatedEntry.address !== currentEntry.address ||
+      updatedEntry.email !== currentEntry.email
 
-      addressBookService.modifyEntry(walletAddress.toString(), updatedEntry)
-      setAddresses(addressBookService.getEntries(walletAddress.toString()))
+    // If no changes, just close the edit mode
+    if (!hasChanges) {
       setEditingIndex(null)
       setEditedName("")
       setEditedAddress("")
       setEditedEmail("")
+      return
+    }
+
+    try {
+      const aztecAddress = AztecAddress.fromString(updatedEntry.address)
+      assert(aztecAddress, "Invalid Aztec Address")
+
+      // If the address has changed, fetch the new email
+      if (updatedEntry.address !== addresses[index].address) {
+        updatedEntry.email = getRegisteredEmail(updatedEntry.address) || undefined
+      }
+      // If the email has changed, try to fetch the associated address
+      else if (updatedEntry.email !== addresses[index].email) {
+        const associatedAddress = updatedEntry.email 
+          ? await getRegisteredAddress(updatedEntry.email, pxe)
+          : null
+        
+        if (associatedAddress) {
+          updatedEntry.address = associatedAddress
+        } else if (updatedEntry.email) {
+          throw new Error("No address found for this email in the registry")
+        }
+      }
+
+      try {
+        addressBookService.modifyEntry(walletAddress.toString(), updatedEntry)
+        setAddresses(addressBookService.getEntries(walletAddress.toString()))
+        setEditingIndex(null)
+        setEditedName("")
+        setEditedAddress("")
+        setEditedEmail("")
+      } catch (error) {
+        if (error instanceof Error && error.message.includes("name already exists")) {
+          throw new Error("A contact with this name already exists")
+        }
+        throw error
+      }
     } catch (error) {
       console.error(error)
-      alert("Failed to modify entry" + error)
+      const errorMessage = error instanceof Error 
+        ? error.message
+        : typeof error === 'string' 
+          ? error
+          : 'An unknown error occurred'
+
+      // Check for specific contract error
+      if (errorMessage.includes("address does not exist")) {
+        alert("This address is not registered in the email registry")
+      } else {
+        alert("Failed to modify entry: " + errorMessage)
+      }
     }
   }
 
@@ -160,13 +229,6 @@ export function AddressBook() {
     <div className="p-6">
       <div className="flex justify-between items-center mb-6">
         <h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">Contacts</h1>
-        <button
-          onClick={() => setShowEmailModal(true)}
-          className="flex items-center font-medium gap-2 px-4 py-2 bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
-        >
-          <Plus className="w-4 h-4" />
-          Add email
-        </button>
       </div>
 
       <div className="flex flex-col sm:flex-row gap-4 mb-6">
@@ -276,6 +338,7 @@ export function AddressBook() {
                         <div className="flex items-center gap-2">
                           <span className="block lg:hidden">{shortenAddress(entry.address)}</span>
                           <span className="hidden lg:block">{shortenAddress(entry.address)}</span>
+                          <CopyIconButton text={entry.address} size={4} />
                         </div>
                       )}
                     </td>
@@ -283,7 +346,7 @@ export function AddressBook() {
                       {editingIndex === index ? (
                         <div>
                           <input
-                            type="email"
+                            type="text"
                             value={editedEmail}
                             onChange={(e) => setEditedEmail(e.target.value)}
                             className="w-full py-0 bg-transparent border-0 border-b border-dotted border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-gray-500"
@@ -312,29 +375,18 @@ export function AddressBook() {
                           </>
                         ) : (
                           <>
-                            <CopyIconButton text={entry.address} size={4} />
-                            <div className="group relative">
-                              <button
-                                onClick={() => startEditing(index)}
-                                className="p-1 text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
-                              >
-                                <Pencil className="w-4 h-4" />
-                              </button>
-                              <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                                Edit
-                              </span>
-                            </div>
-                            <div className="group relative">
-                              <button
-                                onClick={() => handleRemoveAddress(entry.address)}
-                                className="p-1 text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                              <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                                Delete
-                              </span>
-                            </div>
+                            <button
+                              onClick={() => startEditing(index)}
+                              className="p-1 text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => handleRemoveAddress(entry.address)}
+                              className="p-1 text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           </>
                         )}
                       </div>
@@ -343,7 +395,7 @@ export function AddressBook() {
                 ))
             ) : (
               <tr>
-                <td colSpan={3} className="py-3 px-4 text-gray-800 dark:text-gray-200">
+                <td colSpan={4} className="py-3 px-4 text-gray-800 dark:text-gray-200">
                   No entries found
                 </td>
               </tr>
