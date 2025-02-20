@@ -143,11 +143,10 @@ fn extract_jwt_payload_field_str<let N: u32, let H: u32>(
             data[i] = chr;
         }
     }
-    //TODO: Figure out whats triggering this assertion
-    // assert(
-    //     stop | (haystack.body[match_position + needle_text.len() + N] == "\"".as_bytes()[0]),
-    //     "jwt field is too long",
-    // );
+    assert(
+        stop | (haystack.body[match_position + needle_text.len() + N] == "\"".as_bytes()[0]),
+        "jwt field is too long",
+    );
     data
 }
 
