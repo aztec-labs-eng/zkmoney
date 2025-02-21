@@ -1,0 +1,14 @@
+{
+  "kernel_account-KernelAccount.json": {
+    "contractName": "KernelAccount",
+    "hash": "e4eea84736855557329d0d326bc2c4617bf7a70ef70837f0de62e2e0acc462b7"
+  },
+  "kernel_account_email-KernelAccount.json": {
+    "contractName": "KernelAccount",
+    "hash": "c3556781f3eb318cc7161dcffd356fc3c7f9e7155380dff0295c2a17aa523825"
+  },
+  "kernel_account_email-KernelAccountWithEmail.json": {
+    "contractName": "KernelAccountWithEmail",
+    "hash": "623369e415db61aaaddc901b55dc6fb72941f68982ce7e3c513ad67fc9945ed7"
+  }
+}

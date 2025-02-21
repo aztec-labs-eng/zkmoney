@@ -52,8 +52,22 @@ interface EmailEntry {
 //     return null
 //   }
 // }
+export interface JwtInput {
+  header_and_payload: { storage: number[]; len: number }
+  payload_json: number[]
+  signature_limbs: string[]
+  jwt_iat: number
+  public_key_limbs: string[]
+  public_key_redc_limbs: string[]
+  public_key_hash: `0x${string}`
+  jwt_nonce: number[]
+  email_bytes: Uint8Array<ArrayBufferLike>
+}
 
-export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: PublicKeyRegistry) {
+export async function prepareJwtFromGoogle(
+  jwt: string,
+  publicKeyRegistry: PublicKeyRegistry,
+): Promise<JwtInput> {
   console.log("jwt", jwt)
   const [headerBase64Url, payloadBase64Url, signatureBase64Url] = splitJwt(jwt)
 

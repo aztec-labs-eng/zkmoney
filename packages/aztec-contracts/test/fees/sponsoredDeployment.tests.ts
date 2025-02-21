@@ -14,25 +14,25 @@ import {
   SendMethodOptions,
   PublicFeePaymentMethod,
 } from "@aztec/aztec.js"
-import { FPC_Sponsor_OnceContractArtifact, FPC_Sponsor_OnceContract } from "../src/artifacts"
-import { ObsidionSponsorContractArtifact, ObsidionSponsorContract } from "../src/artifacts"
-import { EcdsaKAuthenticator } from "../src/kernel/authenticators/EcdsaKAuthenticator.js"
-import { KernelAccountWalletWithKey } from "../src/kernel/KernelAccountWalletWithKey.js"
+import { FPC_Sponsor_OnceContractArtifact, FPC_Sponsor_OnceContract } from "../../src/artifacts"
+import { ObsidionSponsorContractArtifact, ObsidionSponsorContract } from "../../src/artifacts"
+import { EcdsaKAuthenticator } from "../../src/kernel/authenticators/EcdsaKAuthenticator.js"
+import { KernelAccountWalletWithKey } from "../../src/kernel/KernelAccountWalletWithKey.js"
 import {
   EcdsaK256ModuleContract,
   EcdsaK256ModuleContractArtifact,
-} from "../src/artifacts/EcdsaK256Module.js"
+} from "../../src/artifacts/EcdsaK256Module.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { setupSandbox, createAccount, FeesTest, createAztecNode } from "./helper.js"
+import { setupSandbox, createAccount, FeesTest, createAztecNode } from "../helper.js"
 import {
   computePartialAddress,
   ContractInstanceWithAddress,
   EthAddress,
   GasSettings,
 } from "@aztec/circuits.js"
-import { GasBridgingTestHarness } from "./aztec/gas_portal_test_harness"
-import { createKernelAccountWallet } from "../src/kernel/index.js"
+import { GasBridgingTestHarness } from "../aztec/gas_portal_test_harness.js"
+import { createKernelAccountWallet } from "../../src/kernel/index.js"
 
 const LITTLEMONEY = 1000
 const MONEYMONEY = 10000000000000000000000
@@ -216,7 +216,10 @@ describe("SponsorBatch", () => {
         obsidionAddress,
       )
       obsidianFpcSponsorInstance = await fpcsponsorContractDeployment.getInstance()
-      await pxe2.registerAccount(fpcsponsorkeys, await computePartialAddress(obsidianFpcSponsorInstance))
+      await pxe2.registerAccount(
+        fpcsponsorkeys,
+        await computePartialAddress(obsidianFpcSponsorInstance),
+      )
       const fpcsponsorContract = await fpcsponsorContractDeployment.send(options).deployed()
       fpcAddress_sponsor = fpcsponsorContract.address
     } catch (e) {

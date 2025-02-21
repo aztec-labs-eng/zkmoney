@@ -6,7 +6,7 @@ import {
   EmailRegistryContract,
   KernelAccountContract,
   KernelAccountContractArtifact,
-} from "../src/artifacts/index.js"
+} from "../../src/artifacts/index.js"
 import {
   AccountManager,
   AccountWalletWithSecretKey,
@@ -22,31 +22,31 @@ import {
   DeployMethod,
 } from "@aztec/aztec.js"
 // import { DeployAccountMethod } from "@aztec/aztec.js/account_manager/deploy_account_method"
-import { SANDBOX_URL } from "./constants.js"
+import { SANDBOX_URL } from "../constants.js"
 import { createAccount, getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import {
   bytesToFields,
   emailToFixedByteArray,
   prepareJwtFromGoogle,
   registerEmail,
-} from "../src/email/emailRegistrytest.js"
-import { PublicKeyRegistry } from "../src/email/PublicKeyRegistrytest.js"
-import { createEmailRegistryDeployer, EmailRegistryDeployer } from "../src/email/emailHelpers.js"
+} from "../../src/email/emailRegistrytest.js"
+import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistrytest.js"
+import { createEmailRegistryDeployer, EmailRegistryDeployer } from "../../src/email/emailHelpers.js"
 import dotenv from "dotenv"
-import { sendEmptyTxs } from "../src/kernel/utils/helper.js"
+import { sendEmptyTxs } from "../../src/kernel/utils/helper.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { EcdsaKAuthenticator } from "../src/kernel/authenticators/EcdsaKAuthenticator.js"
-import { KernelAccountWalletWithKey } from "../src/kernel/KernelAccountWalletWithKey.js"
+import { EcdsaKAuthenticator } from "../../src/kernel/authenticators/EcdsaKAuthenticator.js"
+import { KernelAccountWalletWithKey } from "../../src/kernel/KernelAccountWalletWithKey.js"
 import {
   KernelAccount,
   KernelAccountContractClass,
   KernelAuthenticatorInterface,
-} from "../src/kernel/index.js"
+} from "../../src/kernel/index.js"
 import { GasSettings } from "@aztec/circuits.js"
-import { HOSTED_SERVICE_URL } from "../src/email/utilstest.js"
+import { HOSTED_SERVICE_URL } from "../../src/email/utilstest.js"
 dotenv.config()
 
-describe("Batch Email Registration", () => {
+describe("Kernel Account with Email Registration", () => {
   let pxe: PXE
   let emailRegistryContract: EmailRegistryContract
   let user: AccountWalletWithSecretKey
@@ -63,9 +63,10 @@ describe("Batch Email Registration", () => {
   let processedJwt: any
   let ecdsaSigningKey: Buffer
   let secretKey: Fr
+  let accountManager: AccountManager
   const SALT = Fr.random()
   let registryDeployer: AccountWalletWithSecretKey
-
+  let deployedAddress: AztecAddress
   beforeAll(async () => {
     pxe = createPXEClient(SANDBOX_URL)
     registryDeployer = await createAccount(pxe)
@@ -111,13 +112,6 @@ describe("Batch Email Registration", () => {
     const SALT = Fr.random()
 
     const kernelAccountContractClass = new KernelAccountContractClass(ecdsaAuthWitnessProvider)
-    console.log("Creating kernel account with params:", {
-      secretKey: secretKey.toString(),
-      authWitnessProvider: {
-        type: ecdsaAuthWitnessProvider.constructor.name,
-      },
-      salt: SALT?.toString(),
-    })
 
     const accountManager = await AccountManager.create(
       pxe,
@@ -155,10 +149,12 @@ describe("Batch Email Registration", () => {
       // First register the account with account manager to ensure proper setup
       await accountManager.register()
 
+      //this needs to be fixed, have the kernel account deploy the account
+
       // Get the deployment request
       const deployRequest = await KernelAccountContract.deployWithPublicKeys(
         accountManager.getInstance().publicKeys,
-        deployer,
+        kernelAccount,
         args[0],
         args[1],
       ).request({
@@ -168,22 +164,48 @@ describe("Batch Email Registration", () => {
 
       // Get the email registration call using the deployer
       const emailRequest = await emailRegistry
-        .withWallet(deployer)
+        .withWallet(kernelAccount)
         .methods.add_email(processedJwt)
         .request()
 
       // Create and send the batch transaction using the deployer
-      const batch = new BatchCall(deployer, [...deployRequest.calls, emailRequest])
+      const batch = new BatchCall(kernelAccount, [...deployRequest.calls, emailRequest])
       const receipt = await batch.send(options).wait()
 
       console.log("Batch transaction completed with receipt:", receipt)
 
       // Verify the account was deployed and email was registered
-      const deployedAddress = await accountManager.getCompleteAddress()
+      deployedAddress = await (await accountManager.getCompleteAddress()).address
       console.log("Deployed account address:", deployedAddress.toString())
     } catch (error) {
       console.error("Failed to execute batch transaction:", error)
       throw error
     }
+  })
+
+  it("checks the email in the registry is linked to the correct address", async () => {
+    // Get the email bytes from the processed JWT
+    const emailBytes = processedJwt.email_bytes
+
+    // Convert email bytes to fields for hashing
+    const emailFields = bytesToFields(emailBytes)
+
+    // Hash the email fields using Poseidon
+    const emailHashFr = poseidon2Hash(emailFields)
+
+    // Convert the hash to Fr type for contract call
+    const emailHash = Fr.fromString(emailHashFr.toString())
+
+    // Get the associated address from the registry
+    const associatedAddress = await emailRegistry.methods
+      .get_associated_address(emailHash)
+      .simulate()
+    console.log("Associated address: ", associatedAddress.toString())
+
+    // Get the kernel account's address that we just deployed
+    const expectedAddress = await deployedAddress.toString()
+
+    // Check that they match
+    expect(associatedAddress.toString()).to.equal(expectedAddress.toString())
   })
 })

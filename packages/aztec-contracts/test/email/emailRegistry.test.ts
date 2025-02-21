@@ -1,18 +1,18 @@
 import { beforeAll, it, describe, expect, beforeEach } from "vitest"
-import { EmailRegistryContract } from "../src/artifacts/index.js"
+import { EmailRegistryContract } from "../../src/artifacts/index.js"
 import { AccountWalletWithSecretKey, AztecAddress, createPXEClient, Fr, PXE } from "@aztec/aztec.js"
-import { SANDBOX_URL } from "./constants.js"
+import { SANDBOX_URL } from "../constants.js"
 import { createAccount } from "@aztec/accounts/testing"
 import {
   bytesToFields,
   emailToFixedByteArray,
   prepareJwtFromGoogle,
   registerEmail,
-} from "../src/email/emailRegistrytest.js"
-import { PublicKeyRegistry } from "../src/email/PublicKeyRegistrytest.js"
-import { createEmailRegistryDeployer, EmailRegistryDeployer } from "../src/email/emailHelpers.js"
+} from "../../src/email/emailRegistrytest.js"
+import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistrytest.js"
+import { createEmailRegistryDeployer, EmailRegistryDeployer } from "../../src/email/emailHelpers.js"
 import dotenv from "dotenv"
-import { sendEmptyTxs } from "../src/kernel/utils/helper.js"
+import { sendEmptyTxs } from "../../src/kernel/utils/helper.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 dotenv.config()
 
@@ -28,6 +28,7 @@ describe("EmailRegistryContract", () => {
   let emailRegistry: EmailRegistryContract
   let emailRegistryAddress: AztecAddress
   let processedJwt: any
+  let processedJwt2: any
   const HOSTED_SERVICE_URL = "https://zklogin.shield-labs.xyz"
 
   beforeAll(async () => {
@@ -43,6 +44,7 @@ describe("EmailRegistryContract", () => {
     emailRegistryDeployer = await createEmailRegistryDeployer(pxe)
     ;({ emailRegistry, emailRegistryAddress } = await emailRegistryDeployer.deployAndInitialize())
     processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
+    processedJwt2 = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
 
     const block1 = await pxe.getBlockNumber()
     console.log("block1", block1)
@@ -150,17 +152,57 @@ describe("EmailRegistryContract", () => {
   })
 
   it("should fail if the email is already registered", async () => {
-    await registerEmail(emailRegistry!, deployer, processedJwt, emailRegistryAddress)
+    const new_account = await createAccount(pxe)
     //check the email in the registry to advance the block
+
+    await expect(
+      registerEmail(emailRegistry!, new_account, processedJwt, emailRegistryAddress),
+    ).rejects.toThrowError(/Email already exists/i)
+  })
+
+  it("changes the email", async () => {
     const email_me = "niallcheetham@gmail.com"
     const emailBytes = emailToFixedByteArray(email_me)
     const emailFields = bytesToFields(emailBytes)
     const emailHash = await poseidon2Hash(emailFields)
-    const address = await emailRegistry!.methods.get_associated_address(emailHash).simulate()
 
+    const update = await emailRegistry!
+      .withWallet(deployer)
+      .methods.change_email(emailHash, processedJwt2)
+      .send()
+      .wait()
+
+    //check the new email is registered
+    //new emailhash
+    const new_email = "niallspammy@gmail.com"
+    const new_emailBytes = emailToFixedByteArray(new_email)
+    const new_emailFields = bytesToFields(new_emailBytes)
+    const new_emailHash = await poseidon2Hash(new_emailFields)
+
+    const newAddress = await emailRegistry!
+      .withWallet(deployer)
+      .methods.get_associated_address(new_emailHash)
+      .simulate()
+    expect(newAddress.toString()).toBe(deployer.getAddress().toString())
+  })
+
+  it("removes the email", async () => {
+    const email_me = "niallspammy@gmail.com"
+    const emailBytes = emailToFixedByteArray(email_me)
+    const emailFields = bytesToFields(emailBytes)
+    const emailHash = await poseidon2Hash(emailFields)
+
+    const remove = await emailRegistry!
+      .withWallet(deployer)
+      .methods.remove_email(emailHash)
+      .send()
+      .wait()
+    expect(remove).toBeDefined()
+
+    //check the email is removed
     await expect(
-      registerEmail(emailRegistry!, deployer, processedJwt, emailRegistryAddress),
-    ).rejects.toThrowError(/Email already exists/i)
+      emailRegistry!.withWallet(deployer).methods.get_associated_address(emailHash).simulate(),
+    ).rejects.toThrow()
   })
 })
 

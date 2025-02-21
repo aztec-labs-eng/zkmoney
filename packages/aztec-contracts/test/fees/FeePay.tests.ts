@@ -15,9 +15,9 @@ import {
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { FPCContract, FPCContractArtifact } from "@aztec/noir-contracts.js/FPC"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { setupSandbox, createAccount, FeesTest, deployToken, createAztecNode } from "./helper.js"
+import { setupSandbox, createAccount, FeesTest, deployToken, createAztecNode } from "../helper.js"
 import { EthAddress, Fq, GasSettings } from "@aztec/circuits.js"
-import { GasBridgingTestHarness } from "./aztec/gas_portal_test_harness.js"
+import { GasBridgingTestHarness } from "../aztec/gas_portal_test_harness.js"
 import { getSchnorrAccount } from "@aztec/accounts/schnorr"
 
 //test for aztecs fee paying contract
