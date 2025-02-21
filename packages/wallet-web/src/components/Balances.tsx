@@ -14,6 +14,7 @@ import { useAssetContext } from "src/contexts/useAssetContext"
 import numeral from "numeral"
 import { Asset } from "src/types"
 import { useUIConfigContext } from "src/contexts"
+import { RemoveTokenModal } from "./modals/RemoveToken"
 
 const ITEMS_PER_PAGE = 10
 
@@ -42,6 +43,7 @@ export function Balance() {
   const [isFaucetLoading, setIsFaucetLoading] = useState(false)
 
   const [isAddTokenModalOpen, setIsAddTokenModalOpen] = useState(false)
+  const [isRemoveTokenModalOpen, setIsRemoveTokenModalOpen] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
 
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
@@ -87,6 +89,13 @@ export function Balance() {
     ).toFixed(2)
   }
 
+  const handleRemoveToken = async (address: string) => {
+    console.log("handleRemoveToken...", address)
+    if (!accountTokenService) return
+    accountTokenService.removeToken(address)
+    loadAssets(true)
+  }
+
   return (
     <>
       <div className="px-6 py-4">
@@ -121,7 +130,7 @@ export function Balance() {
             </div>
             <div className="group relative">
               <button
-                // onClick={openModal}
+                onClick={() => setIsRemoveTokenModalOpen(true)}
                 className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
               >
                 <MinusCircleIcon className="w-4 h-4" />
@@ -245,6 +254,12 @@ export function Balance() {
         opened={isAddTokenModalOpen}
         onClose={() => setIsAddTokenModalOpen(false)}
         onSave={handleAddToken}
+      />
+      <RemoveTokenModal
+        opened={isRemoveTokenModalOpen}
+        accountTokenService={accountTokenService}
+        onClose={() => setIsRemoveTokenModalOpen(false)}
+        onSave={handleRemoveToken}
       />
     </>
   )

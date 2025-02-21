@@ -4,7 +4,7 @@ import {
   PopupMessageSecretKey,
   useBroadCastChannel,
 } from "src/hooks/useBroadCastChannel"
-import { AccountStorage, WebAuthnService } from "../services"
+import { AccountStorage, AccountTokenService, WebAuthnService } from "../services"
 import { useEffect, useRef, useState } from "react"
 import { getKernelAccountWallet, KernelAccountWalletWithKey } from "src/backend"
 import { ACCOUNT_ADDRESS_SALT, getWebAuthnModule } from "src/utils"
@@ -25,6 +25,14 @@ export const popupAccountManager = () => {
   const accountStorage = accountStorageRef.current
 
   const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
+  const [accountTokenService, setAccountTokenService] = useState<AccountTokenService | undefined>()
+  useEffect(() => {
+    if (pxe && kernelAccount) {
+      const accountTokenService = new AccountTokenService(pxe, kernelAccount)
+      console.log("accountTokenService: ", accountTokenService)
+      setAccountTokenService(accountTokenService)
+    }
+  }, [pxe, kernelAccount])
 
   const recoverKernelAccount = async (secretKey: string) => {
     assert(pxe, "PXE not found")
@@ -145,6 +153,7 @@ export const popupAccountManager = () => {
     pxe,
     accountStorage,
     kernelAccount,
+    accountTokenService,
     handleSendSecretKey,
     handleFetchSecretKey,
     recoverKernelAccount,

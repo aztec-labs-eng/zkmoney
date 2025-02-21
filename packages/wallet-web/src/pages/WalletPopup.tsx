@@ -2,15 +2,16 @@ import { useEffect, useState } from "react"
 import { obsidionLogoDark3 } from "src/assets"
 import { RpcQueueRequest, rpcError, rpcResult, ExtraParams, AccountStorage } from "src/backend"
 import { popupAccountManager } from "src/backend/rpc/popupAccountManager"
-import { ConnectWallet, ConfirmTx, Login } from "src/components"
+import { ConnectWallet, ConfirmTx, Login, AddToken } from "src/components"
 import { useWC } from "src/hooks/useWC"
 
-type ActiveComponent = "ConnectWallet" | "ConfirmTx" | "Login" | null
+type ActiveComponent = "ConnectWallet" | "ConfirmTx" | "AddToken" | "Login" | null
 
 export function WalletPopup() {
   const [activeComponent, setActiveComponent] = useState<ActiveComponent>(null)
   const [currentRequest, setCurrentRequest] = useState<RpcQueueRequest | null>(null)
-  const { kernelAccount, handleSendSecretKey, handleFetchSecretKey } = popupAccountManager()
+  const { pxe, accountTokenService, kernelAccount, handleSendSecretKey, handleFetchSecretKey } =
+    popupAccountManager()
   const { rpcService, wcService, sendWCLoadReq, reownUri } = useWC(kernelAccount)
 
   console.log("currentRequest", currentRequest)
@@ -51,6 +52,10 @@ export function WalletPopup() {
           case "aztec_call":
             await handleFetchSecretKey()
             break
+          case "wallet_watchAssets":
+            await handleFetchSecretKey()
+            setActiveComponent("AddToken")
+            break
           default:
             setActiveComponent(null)
             break
@@ -70,7 +75,7 @@ export function WalletPopup() {
     return () => {
       rpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [rpcService, wcService])
+  }, [rpcService, wcService, accountTokenService, pxe])
 
   const handleLogin = async (secretKey: string) => {
     console.log("handleLogin...")
@@ -195,6 +200,13 @@ export function WalletPopup() {
               <ConfirmTx
                 params={currentRequest.rpcRequest.params}
                 account={kernelAccount}
+                onConfirm={handleConfirm}
+                onReject={handleReject}
+              />
+            ) : activeComponent == "AddToken" ? (
+              <AddToken
+                params={currentRequest.rpcRequest.params}
+                accountTokenService={accountTokenService}
                 onConfirm={handleConfirm}
                 onReject={handleReject}
               />

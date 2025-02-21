@@ -101,10 +101,20 @@ export class AccountTokenService {
   }
 
   public removeToken(tokenAddress: string) {
-    const currentAccount = AccountStorage.getCurrentAccount()
-    assert(currentAccount, "No account selected")
-    currentAccount.tokens = currentAccount.tokens.filter((token) => token !== tokenAddress)
-    AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+    console.log("removeToken...")
+    // const currentAccount = AccountStorage.getCurrentAccount()
+    // assert(currentAccount, "No account selected")
+    // console.log("currentAccount.tokens in removeToken: ", currentAccount.tokens)
+    // // remove the token from the account
+    // // normalize addresses for comparison
+    // const normalizedTokenAddress = tokenAddress.toLowerCase()
+    // currentAccount.tokens = currentAccount.tokens.filter(
+    //   (token) => token.toLowerCase() !== normalizedTokenAddress,
+    // )
+
+    // console.log("currentAccount.tokens in removeToken after filter: ", currentAccount.tokens)
+    // AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+    AccountStorage.removeToken(tokenAddress.toLowerCase())
   }
 
   public getCurrentAccountTokens(): Token[] {
@@ -184,7 +194,7 @@ export class AccountTokenService {
     assert(currentAccount, "No account selected")
 
     const id = currentAccount.tokens.length
-    assert(id < faucetAssets.length, "No more tokens to deploy")
+    assert(id <= faucetAssets.length, "No more tokens to deploy")
 
     const tokens = this.tokenService.getTokens()
     console.log("tokens in deployAndFaucet: ", tokens)
@@ -290,18 +300,18 @@ const faucetAssets = [
     decimals: 18,
     amount: "3",
   },
-  {
-    name: "Dai Stablecoin",
-    symbol: "DAI",
-    decimals: 18,
-    amount: "1000",
-  },
-  {
-    name: "USD Coin",
-    symbol: "USDC",
-    decimals: 6,
-    amount: "1000",
-  },
+  // {
+  //   name: "Dai Stablecoin",
+  //   symbol: "DAI",
+  //   decimals: 18,
+  //   amount: "1000",
+  // },
+  // {
+  //   name: "USD Coin",
+  //   symbol: "USDC",
+  //   decimals: 6,
+  //   amount: "1000",
+  // },
 ]
 
 export const ASSET_CONSTANTS = {

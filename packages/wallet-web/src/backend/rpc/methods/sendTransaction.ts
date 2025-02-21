@@ -23,6 +23,7 @@ export async function sendTransaction(
   const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(account, x)))
 
   // approve auth witnesses
+
   for (const authWitRequest of authWitRequests) {
     await account.createAuthWit(authWitRequest)
   }

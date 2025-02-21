@@ -91,8 +91,8 @@ importers:
         specifier: ^7.3.2
         version: 7.16.3(@mantine/core@7.16.3(@mantine/hooks@7.16.3(react@18.3.1))(@types/react@18.3.18)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mantine/hooks@7.16.3(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@shieldswap/wallet-sdk':
-        specifier: 0.76.1-obsidion.2
-        version: 0.76.1-obsidion.2(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)
+        specifier: 0.76.1-obsidion.7
+        version: 0.76.1-obsidion.7(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -212,8 +212,8 @@ importers:
         specifier: workspace:*
         version: link:../aztec-contracts
       '@shieldswap/wallet-sdk':
-        specifier: 0.76.1-obsidion.4
-        version: 0.76.1-obsidion.4(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)
+        specifier: 0.76.1-obsidion.7
+        version: 0.76.1-obsidion.7(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)
       '@types/lodash-es':
         specifier: ^4.17.12
         version: 4.17.12
@@ -271,6 +271,9 @@ importers:
       vite-plugin-resolve:
         specifier: ^2.5.2
         version: 2.5.2
+      zod:
+        specifier: ^3.24.2
+        version: 3.24.2
     devDependencies:
       '@chromatic-com/storybook':
         specifier: ^3.2.3
@@ -1522,16 +1525,8 @@ packages:
   '@scure/bip39@1.5.4':
     resolution: {integrity: sha512-TFM4ni0vKvCfBpohoh+/lY05i9gRbSwXWngAsF4CABQxoaOHijxuaZ2R6cStDQ5CHtHO9aGJTr4ksVJASRRyMA==}
 
-  '@shieldswap/wallet-sdk@0.76.1-obsidion.2':
-    resolution: {integrity: sha512-Lv5zRr7RgeRMa4ICp9kifvVsua6wD3szPEtnzdZvGw4e5m8J0NueKvNRZINU22NFniIass6MqBJY5KOuCk1wDg==}
-    peerDependencies:
-      react: ^18.0.0
-    peerDependenciesMeta:
-      react:
-        optional: true
-
-  '@shieldswap/wallet-sdk@0.76.1-obsidion.4':
-    resolution: {integrity: sha512-1bKlxVIJTFQe/RcLkO5bWmv8H/z+er2wbU3tXVg7SRj8e4C0Ou6NrzaoZv89QEMXv54ImeAOOOJ7rQsS3ef8oA==}
+  '@shieldswap/wallet-sdk@0.76.1-obsidion.7':
+    resolution: {integrity: sha512-mErMjV2giNbkzNFTWTP4CNx+JiVWQ7h9cew3oLZ1QfuUWRyIHmWg8NKZQ0z9hzyEUn//akITidJ1nu5Zb+kpnA==}
     peerDependencies:
       react: ^18.0.0
     peerDependenciesMeta:
@@ -7078,51 +7073,7 @@ snapshots:
       '@noble/hashes': 1.7.1
       '@scure/base': 1.2.4
 
-  '@shieldswap/wallet-sdk@0.76.1-obsidion.2(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)':
-    dependencies:
-      '@aztec/aztec.js': 0.76.1(typescript@5.0.4)(zod@3.24.2)
-      '@aztec/circuit-types': 0.76.1(typescript@5.0.4)
-      '@aztec/circuits.js': 0.76.1(typescript@5.0.4)
-      '@aztec/foundation': 0.76.1
-      '@walletconnect/modal-sign-html': 2.6.2(@types/react@18.3.18)(react@18.3.1)
-      '@walletconnect/universal-provider': 2.18.0
-      '@walletconnect/utils': 2.18.0
-      ox: 0.6.9(typescript@5.0.4)(zod@3.24.2)
-      svelte: 5.19.10
-      svelte-persisted-store: 0.11.0(svelte@5.19.10)
-      ts-essentials: 9.4.2(typescript@5.0.4)
-      ufo: 1.5.4
-    optionalDependencies:
-      react: 18.3.1
-    transitivePeerDependencies:
-      - '@azure/app-configuration'
-      - '@azure/cosmos'
-      - '@azure/data-tables'
-      - '@azure/identity'
-      - '@azure/keyvault-secrets'
-      - '@azure/storage-blob'
-      - '@capacitor/preferences'
-      - '@deno/kv'
-      - '@netlify/blobs'
-      - '@planetscale/database'
-      - '@react-native-async-storage/async-storage'
-      - '@types/react'
-      - '@upstash/redis'
-      - '@vercel/blob'
-      - '@vercel/kv'
-      - aws4fetch
-      - bufferutil
-      - db0
-      - debug
-      - encoding
-      - ioredis
-      - supports-color
-      - typescript
-      - uploadthing
-      - utf-8-validate
-      - zod
-
-  '@shieldswap/wallet-sdk@0.76.1-obsidion.4(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)':
+  '@shieldswap/wallet-sdk@0.76.1-obsidion.7(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
       '@aztec/aztec.js': 0.76.1(typescript@5.0.4)(zod@3.24.2)
       '@aztec/circuit-types': 0.76.1(typescript@5.0.4)

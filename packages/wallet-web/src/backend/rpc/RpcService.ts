@@ -1,7 +1,8 @@
 import { EventEmitter } from "events" // Import EventEmitter
 import { requestAccounts, sendTransaction, simulateTransaction } from "./methods"
-import { ExtraParams } from "./types"
+import { AddTokenParams, ExtraParams } from "./types"
 import { RpcRequestMap, RpcEventsMap } from "@shieldswap/wallet-sdk/internal"
+import { addToken } from "./methods/addToken"
 
 type MethodKey = keyof typeof RpcService.prototype.methodsMap
 
@@ -22,6 +23,7 @@ export class RpcService extends EventEmitter {
     requestParam: unknown,
     extraParams: ExtraParams,
   ): Promise<any> {
+    console.log("executeMethod...", method, requestParam, extraParams)
     const methodFunction = this.methodsMap[method as MethodKey]
     if (methodFunction) {
       return await methodFunction(requestParam, extraParams)
@@ -40,6 +42,11 @@ export class RpcService extends EventEmitter {
       ),
     aztec_call: (requestParam: unknown, extraParams: ExtraParams) =>
       simulateTransaction(requestParam as Parameters<RpcRequestMap["aztec_call"]>, extraParams),
+    wallet_watchAssets: (requestParam: unknown, extraParams: ExtraParams) =>
+      addToken(
+        requestParam as Parameters<RpcRequestMap["wallet_watchAssets"]>,
+        extraParams as AddTokenParams,
+      ),
   }
 
   get supportedMethods() {
