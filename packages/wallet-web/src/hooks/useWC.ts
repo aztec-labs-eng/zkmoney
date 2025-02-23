@@ -1,50 +1,32 @@
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect } from "react"
 import { RpcService } from "src/backend/rpc/RpcService"
 import { WCService } from "src/backend/services/WCService"
-import { AccountStorage } from "src/backend/services/AccountStorage"
 import { KernelAccountWalletWithKey } from "src/backend"
 import { POPUP_MESSAGE_TYPES, PopupMessage, useBroadCastChannel } from "./useBroadCastChannel"
 
-// const rpcService = new RpcService()
-// const accountStorage = new AccountStorage()
-
 export function useWC(kernelAccount?: KernelAccountWalletWithKey) {
   const [rpcService, setRpcService] = useState<RpcService | null>(null)
-  const [accountStorage, setAccountStorage] = useState<AccountStorage | null>(null)
   const [wcService, setWcService] = useState<WCService | null>(null)
 
   const { sendMessage } = useBroadCastChannel()
   const [reownUri, setReownUri] = useState<string | null>(null)
 
-  const handleReownUri = (uri: string) => {
-    setReownUri(uri)
-  }
-
   useEffect(() => {
+    // not used in popup but main
     const rpcServiceInstance = new RpcService()
     setRpcService(rpcServiceInstance)
   }, [])
 
   useEffect(() => {
-    const accountStorage = new AccountStorage()
-    setAccountStorage(accountStorage)
-  }, [])
-
-  // const wcService = useMemo(() => {
-  //   console.log("useWC useMemo, rpcService: ", rpcService, accountStorage, kernelAccount)
-  //   console.log("rpcService: ", rpcService)
-  //   if (!rpcService || !accountStorage) return
-  //   const wcServiceInstance = new WCService(rpcService, kernelAccount)
-  //   return wcServiceInstance
-  // }, [rpcService, accountStorage, kernelAccount])
-
-  useEffect(() => {
-    console.log("useWC useMemo, rpcService: ", rpcService, accountStorage, kernelAccount)
+    console.log("useWC useEffect, rpcService: ", rpcService, kernelAccount)
     console.log("rpcService: ", rpcService)
-    if (!rpcService || !accountStorage) return
+    console.log("kernelAccount: ", kernelAccount)
+    if (!rpcService) return
+    // in popup, kernelAccount is not needed
+    // in main, kernelAccount is needed
     const wcServiceInstance = new WCService(rpcService, kernelAccount)
     setWcService(wcServiceInstance)
-  }, [rpcService, accountStorage, kernelAccount])
+  }, [rpcService, kernelAccount])
 
   const sendWCLoadReq = async () => {
     if (!isPopup()) return

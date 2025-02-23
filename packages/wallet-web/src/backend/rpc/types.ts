@@ -1,25 +1,30 @@
 import { AccountTokenService, KernelAccountWalletWithKey } from "../index"
 import { WCService } from "../services/WCService"
+import { UIManager } from "./popupUIManager"
 
 export type ExtraParams =
-  | SendTransactionParams
-  | SimulateTxParams
-  | RequestAccountsParams
-  | AddTokenParams
+  | ExtraSendTransactionParams
+  | ExtraSimulateTxParams
+  | ExtraRequestAccountsParams
+  | ExtraAddTokenParams
 
-export type RequestAccountsParams = {
+export type ExtraRequestAccountsParams = {
   reownUri: string
   wcService: WCService
+  sendWCLoadReq: () => Promise<void>
+  uiManager: UIManager
 }
 
-export type AddTokenParams = {
+export type ExtraAddTokenParams = {
   accountTokenService: AccountTokenService
+  uiManager: UIManager
 }
 
-export type SendTransactionParams = {
+export type ExtraSendTransactionParams = {
   account: KernelAccountWalletWithKey
+  uiManager: UIManager
 }
 
-export type SimulateTxParams = {
+export type ExtraSimulateTxParams = {
   account: KernelAccountWalletWithKey
 }

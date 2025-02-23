@@ -1,8 +1,14 @@
 import { EventEmitter } from "events" // Import EventEmitter
-import { requestAccounts, sendTransaction, simulateTransaction } from "./methods"
-import { AddTokenParams, ExtraParams } from "./types"
+import { requestAccounts, sendTransaction, simulateTransaction, addToken } from "./methods"
+import {
+  ExtraAddTokenParams,
+  ExtraParams,
+  ExtraRequestAccountsParams,
+  ExtraSendTransactionParams,
+  ExtraSimulateTxParams,
+} from "./types"
 import { RpcRequestMap, RpcEventsMap } from "@shieldswap/wallet-sdk/internal"
-import { addToken } from "./methods/addToken"
+import { UIManager } from "./popupUIManager"
 
 type MethodKey = keyof typeof RpcService.prototype.methodsMap
 
@@ -10,7 +16,7 @@ export class RpcService extends EventEmitter {
   // Extend EventEmitter
   queue: RpcQueueRequest[] = []
 
-  constructor() {
+  constructor(private uiManager?: UIManager) {
     super() // Call the parent class constructor
 
     console.log("Initializing RpcService...")
@@ -24,6 +30,14 @@ export class RpcService extends EventEmitter {
     extraParams: ExtraParams,
   ): Promise<any> {
     console.log("executeMethod...", method, requestParam, extraParams)
+
+    if (method !== "aztec_call" && this.uiManager) {
+      extraParams = {
+        ...extraParams,
+        uiManager: this.uiManager,
+      }
+    }
+
     const methodFunction = this.methodsMap[method as MethodKey]
     if (methodFunction) {
       return await methodFunction(requestParam, extraParams)
@@ -34,18 +48,21 @@ export class RpcService extends EventEmitter {
 
   methodsMap = {
     aztec_requestAccounts: (requestParam: unknown, extraParams: ExtraParams) =>
-      requestAccounts(extraParams),
+      requestAccounts(extraParams as ExtraRequestAccountsParams),
     aztec_sendTransaction: (requestParam: unknown, extraParams: ExtraParams) =>
       sendTransaction(
         requestParam as Parameters<RpcRequestMap["aztec_sendTransaction"]>,
-        extraParams,
+        extraParams as ExtraSendTransactionParams,
       ),
     aztec_call: (requestParam: unknown, extraParams: ExtraParams) =>
-      simulateTransaction(requestParam as Parameters<RpcRequestMap["aztec_call"]>, extraParams),
+      simulateTransaction(
+        requestParam as Parameters<RpcRequestMap["aztec_call"]>,
+        extraParams as ExtraSimulateTxParams,
+      ),
     wallet_watchAssets: (requestParam: unknown, extraParams: ExtraParams) =>
       addToken(
         requestParam as Parameters<RpcRequestMap["wallet_watchAssets"]>,
-        extraParams as AddTokenParams,
+        extraParams as ExtraAddTokenParams,
       ),
   }
 

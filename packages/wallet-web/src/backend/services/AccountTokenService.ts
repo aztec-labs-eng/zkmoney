@@ -1,9 +1,8 @@
 import { AccountWallet, PXE } from "@aztec/aztec.js"
 import { AztecAddress, CompleteAddress } from "@aztec/circuits.js"
-import { daiLogo, ethLogo, usdcLogo } from "src/assets"
+import { daiLogo, ethLogo, unknownLogo, usdcLogo } from "src/assets"
 import { getTestAccounts } from "src/utils"
-import { AccountStorage } from "./AccountStorage"
-import { TokenService } from "./TokenService"
+import { AccountStorage, TokenService } from "./index"
 import { assert } from "ts-essentials"
 import { AccountState, Balance, Balances, Token } from "src/types"
 import { AddressGetter } from "src/utils/AddressGetter"
@@ -102,18 +101,6 @@ export class AccountTokenService {
 
   public removeToken(tokenAddress: string) {
     console.log("removeToken...")
-    // const currentAccount = AccountStorage.getCurrentAccount()
-    // assert(currentAccount, "No account selected")
-    // console.log("currentAccount.tokens in removeToken: ", currentAccount.tokens)
-    // // remove the token from the account
-    // // normalize addresses for comparison
-    // const normalizedTokenAddress = tokenAddress.toLowerCase()
-    // currentAccount.tokens = currentAccount.tokens.filter(
-    //   (token) => token.toLowerCase() !== normalizedTokenAddress,
-    // )
-
-    // console.log("currentAccount.tokens in removeToken after filter: ", currentAccount.tokens)
-    // AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
     AccountStorage.removeToken(tokenAddress.toLowerCase())
   }
 
@@ -300,18 +287,18 @@ const faucetAssets = [
     decimals: 18,
     amount: "3",
   },
-  // {
-  //   name: "Dai Stablecoin",
-  //   symbol: "DAI",
-  //   decimals: 18,
-  //   amount: "1000",
-  // },
-  // {
-  //   name: "USD Coin",
-  //   symbol: "USDC",
-  //   decimals: 6,
-  //   amount: "1000",
-  // },
+  {
+    name: "Dai Stablecoin",
+    symbol: "DAI",
+    decimals: 18,
+    amount: "1000",
+  },
+  {
+    name: "USD Coin",
+    symbol: "USDC",
+    decimals: 6,
+    amount: "1000",
+  },
 ]
 
 export const ASSET_CONSTANTS = {
@@ -337,6 +324,6 @@ export const ASSET_CONSTANTS = {
     price: 1.0,
     change: 0.1,
     changeAmount: 5,
-    logo: "",
+    logo: unknownLogo,
   },
 }

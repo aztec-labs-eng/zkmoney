@@ -25,12 +25,7 @@ export const useAccount = () => {
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
   const [masterSecretKey, setMasterSecretKey] = useState<Fr | undefined>(undefined)
   const [pendingMasterSecretKey, setPendingMasterSecretKey] = useState<Fr | undefined>(undefined)
-
   const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
-
-  // services
-  //const accountStorageRef = useRef<AccountStorage>(new AccountStorage())
-  //const accountStorage = accountStorageRef.current
 
   // hooks
   const { pxe } = usePXEContext()

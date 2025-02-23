@@ -1,6 +1,7 @@
-import { AccountStorage, AccountTokenService, AddTokenParams, ExtraParams } from "src/backend"
-import { assert } from "ts-essentials"
 import { z } from "zod"
+import { AccountStorage, AccountTokenService } from "src/backend"
+import { assert } from "ts-essentials"
+import { UIManager } from "../popupUIManager"
 
 export const addToken = z
   .function()
@@ -23,14 +24,28 @@ export const addToken = z
     ]),
     z.object({
       accountTokenService: z.instanceof(AccountTokenService),
+      uiManager: z.instanceof(UIManager),
     }),
   )
   .implement(async ([requestParam], extraParams) => {
-    const { accountTokenService } = extraParams as AddTokenParams
+    const { accountTokenService, uiManager } = extraParams
+
+    console.log("requestParam: ", requestParam)
+    console.log("extraParams: ", extraParams)
+
     const currentAccount = AccountStorage.getCurrentAccount()
     console.log("currentAccount in requestAccounts: ", currentAccount)
 
     assert(currentAccount && currentAccount.completeAddress, "No accounts found")
+
+    const confirmed = await uiManager.changeUIToAddToken({
+      requestParam,
+      accountTokenService,
+    })
+
+    if (!confirmed) {
+      throw new Error("User rejected add token")
+    }
 
     const assets = requestParam.assets
     for (const asset of assets) {

@@ -1,46 +1,65 @@
-import { KernelAccountWalletWithKey, SendTransactionParams } from "src/backend"
+import { KernelAccountWalletWithKey, UIManager } from "src/backend"
 import { type RpcRequestMap } from "@shieldswap/wallet-sdk/internal"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
-import { ChevronUp, Loader2 } from "lucide-react"
-import { useState } from "react"
-import { ChevronDown } from "lucide-react"
+import { ChevronUp, Loader2, ChevronDown } from "lucide-react"
+import { useEffect, useState } from "react"
 
 type ConfirmTxProps = {
-  params: unknown[]
+  requestParam: Parameters<RpcRequestMap["aztec_sendTransaction"]>[0]
   account: KernelAccountWalletWithKey | undefined
-  onConfirm: (param: SendTransactionParams) => Promise<void>
-  onReject: () => Promise<void>
+  uiManager: UIManager
 }
-export function ConfirmTx({ params, account, onConfirm, onReject }: ConfirmTxProps) {
-  const [sendTxParams] = params as Parameters<RpcRequestMap["aztec_sendTransaction"]>
+
+export function ConfirmTx(params: ConfirmTxProps) {
+  const { requestParam, account, uiManager } = params
+  const sendTxParams = requestParam as Parameters<RpcRequestMap["aztec_sendTransaction"]>[0]
   const [showArguments, setShowArguments] = useState(false)
   const toggleArguments = () => setShowArguments(!showArguments)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const [loadingStatus, setLoadingStatus] = useState<
+    "proving" | "signing" | "simulating" | "proving" | "sending" | null
+  >(null)
+
   // TODO: eventually support some user inputs,
   // like gas price/limit and payment token.
   const handleConfirm = async () => {
     console.log("handleConfirm...")
+    await uiManager.confirm()
     setIsLoading(true)
-    if (!account) {
-      console.error("account not found")
-      setError("Account not found")
-      setIsLoading(false)
-      return
-    }
-
-    await onConfirm({ account })
-    setIsLoading(false)
   }
 
   const handleReject = async () => {
     console.log("handleReject...")
-    setIsLoading(true)
-    await onReject()
-    setIsLoading(false)
+    await uiManager.reject()
   }
+
+  useEffect(() => {
+    const handleLoadingStatus = (
+      status: "proving" | "signing" | "simulating" | "proving" | "sending" | null,
+    ) => {
+      setLoadingStatus(status)
+    }
+
+    uiManager.on("loadingStatusChanged", handleLoadingStatus)
+    return () => {
+      uiManager.off("loadingStatusChanged", handleLoadingStatus)
+    }
+  }, [uiManager])
+
+  // Update the loading message based on status
+  const loadingMessage =
+    loadingStatus === "proving"
+      ? "Proving Transaction..."
+      : loadingStatus === "sending"
+      ? "Sending Transaction..."
+      : loadingStatus === "simulating"
+      ? "Simulating Transaction..."
+      : loadingStatus === "signing"
+      ? "Signing Transaction..."
+      : null
 
   return (
     <>
@@ -63,9 +82,6 @@ export function ConfirmTx({ params, account, onConfirm, onReject }: ConfirmTxPro
             </p>
             <CopyIconButton text={sendTxParams.calls[0].to} size={4} position={"right"} />
           </div>
-          {/* <p className="text-sm font-normal text-gray-800 dark:text-white">
-            <strong>Method: </strong> {sendTxParams.calls[0].name}
-          </p> */}
           <p className="text-sm font-normal text-gray-800 dark:text-white">
             <strong>Selector: </strong> {sendTxParams.calls[0].selector}
           </p>
@@ -106,9 +122,6 @@ export function ConfirmTx({ params, account, onConfirm, onReject }: ConfirmTxPro
                 )
               })}
           </div>
-          {/* <p className="text-sm font-normal text-gray-800 dark:text-white">
-            <strong>Type: </strong> {sendTxParams.calls[0].type}
-          </p> */}
           <p className="text-sm font-normal text-gray-800 dark:text-white">
             <strong>Network Fee:</strong> 0 TST
           </p>
@@ -140,8 +153,8 @@ export function ConfirmTx({ params, account, onConfirm, onReject }: ConfirmTxPro
           </div>
         ) : (
           <div className="flex items-center justify-center gap-2 mb-2">
-            <Loader2 className="w-5 h-4 animate-spin text-gray-800 dark:text-gray-200" />
-            <p className="text-md text-gray-500 dark:text-gray-400">Sending Transaction...</p>
+            <Loader2 className="w-6 h-6 mr-1 animate-spin text-gray-800 dark:text-gray-200" />
+            <p className="text-xl text-gray-500 dark:text-gray-400">{loadingMessage}</p>
           </div>
         )}
       </div>

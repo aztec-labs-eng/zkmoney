@@ -1,18 +1,22 @@
 import { useState } from "react"
-import { AccountTokenService, AddTokenParams } from "src/backend"
 import { type RpcRequestMap } from "@shieldswap/wallet-sdk/internal"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
 import { Loader2 } from "lucide-react"
+import { AccountTokenService, UIManager } from "src/backend"
 
 type AddTokenProps = {
-  params: unknown[]
-  accountTokenService: AccountTokenService | undefined
-  onConfirm: (param: AddTokenParams) => Promise<void>
-  onReject: () => Promise<void>
+  requestParam: Parameters<RpcRequestMap["wallet_watchAssets"]>[0]
+  accountTokenService: AccountTokenService
+  uiManager: UIManager
 }
-export function AddToken({ params, accountTokenService, onConfirm, onReject }: AddTokenProps) {
-  const [addTokenParams] = params as Parameters<RpcRequestMap["wallet_watchAssets"]>
+
+export function AddToken(params: AddTokenProps) {
+  const { requestParam, accountTokenService, uiManager } = params
+  console.log("params: ", params)
+  console.log("requestParam: ", requestParam)
+  const addTokenParams = requestParam as Parameters<RpcRequestMap["wallet_watchAssets"]>[0]
+  console.log("addTokenParams: ", addTokenParams)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -20,22 +24,17 @@ export function AddToken({ params, accountTokenService, onConfirm, onReject }: A
   // like gas price/limit and payment token.
   const handleConfirm = async () => {
     console.log("handleConfirm...")
-    setIsLoading(true)
-    if (!accountTokenService) {
-      console.error("accountTokenService not found")
-      setError("AccountTokenService not found")
-      setIsLoading(false)
-      return
-    }
 
-    await onConfirm({ accountTokenService })
-    setIsLoading(false)
+    await uiManager.confirm()
+    setIsLoading(true)
+    // load 0.5 seconds
+    await new Promise((resolve) => setTimeout(resolve, 500))
   }
 
   const handleReject = async () => {
     console.log("handleReject...")
     setIsLoading(true)
-    await onReject()
+    await uiManager.reject()
     setIsLoading(false)
   }
 
@@ -48,9 +47,11 @@ export function AddToken({ params, accountTokenService, onConfirm, onReject }: A
         <div className="ml-2 flex flex-col space-y-2">
           {addTokenParams.assets.map((asset, index) => (
             <>
-              <h2 className="text-md font-semibold text-gray-800 dark:text-white">
-                Asset {index + 1}
-              </h2>
+              {addTokenParams.assets.length > 1 && (
+                <h2 className="text-md font-semibold text-gray-800 dark:text-white">
+                  Asset {index + 1}
+                </h2>
+              )}
               <p className="text-sm font-normal text-gray-800 dark:text-white">
                 <strong>Type: </strong> {asset.type}
               </p>
@@ -100,8 +101,8 @@ export function AddToken({ params, accountTokenService, onConfirm, onReject }: A
           </div>
         ) : (
           <div className="flex items-center justify-center gap-2 mb-2">
-            <Loader2 className="w-5 h-4 animate-spin text-gray-800 dark:text-gray-200" />
-            <p className="text-md text-gray-500 dark:text-gray-400">Adding Token...</p>
+            <Loader2 className="w-6 h-6 mr-1 animate-spin text-gray-800 dark:text-gray-200" />
+            <p className="text-xl text-gray-500 dark:text-gray-400">Adding Token...</p>
           </div>
         )}
       </div>
