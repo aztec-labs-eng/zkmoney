@@ -63,6 +63,7 @@ describe("deploy email in account constructor", () => {
   let emailRegistry: EmailRegistryContract
   let emailRegistryAddress: AztecAddress
   let processedJwt: any
+  let processedJwt2: any
   let ecdsaSigningKey: Buffer
   let secretKey: Fr
   let accountManager: AccountManager
@@ -70,6 +71,8 @@ describe("deploy email in account constructor", () => {
   let registryDeployer: AccountWalletWithSecretKey
   let deployedAddress: AztecAddress
   let deployer: AccountWalletWithSecretKey
+  let deployedAccount: AccountWalletWithSecretKey
+
   beforeAll(async () => {
     pxe = createPXEClient(SANDBOX_URL)
     registryDeployer = await createAccount(pxe)
@@ -83,6 +86,7 @@ describe("deploy email in account constructor", () => {
     emailRegistryDeployer = await createEmailRegistryDeployer(pxe)
     ;({ emailRegistry, emailRegistryAddress } = await emailRegistryDeployer.deployAndInitialize())
     processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
+    processedJwt2 = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
 
     const block1 = await pxe.getBlockNumber()
     console.log("block1", block1)
@@ -144,6 +148,7 @@ describe("deploy email in account constructor", () => {
     )
 
     deployedAddress = await (await accountManager.getCompleteAddress()).address
+    deployedAccount = await accountManager.getWallet()
 
     console.log(
       "KernelAccountWalletWithKey instanciated: ",
@@ -223,16 +228,84 @@ describe("deploy email in account constructor", () => {
     // Get the kernel account's address that we just deployed
     const expectedAddress = await deployedAddress.toString()
 
+    //make sure it is not the deployer address
+    expect(associatedAddress.toString()).not.toBe(deployer.getAddress().toString())
     // Check that they match
     expect(associatedAddress.toString()).to.equal(expectedAddress.toString())
   })
 
-  it("removes the email", async () => {
-    const email_me = "niallcheetham@gmail.com"
-    const emailBytes = emailToFixedByteArray(email_me)
+  it("changes the email", async () => {
+    const emailBytes = processedJwt.email_bytes
     const emailFields = bytesToFields(emailBytes)
     const emailHash = await poseidon2Hash(emailFields)
 
-    const remove = emailRegistry!.withWallet(deployer).methods.remove_email(emailHash).send().wait()
+    const intentAction = {
+      caller: deployedAddress,
+      action: emailRegistry.methods.change_email(emailHash, processedJwt2),
+    }
+
+    await deployedAccount.createAuthWit(intentAction)
+
+    await sendEmptyTxs(deployedAccount, 1)
+
+    const update = await emailRegistry!
+      .withWallet(deployedAccount)
+      .methods.change_email(emailHash, processedJwt2)
+      .send()
+      .wait()
+    expect(update).toBeDefined()
+
+    await sendEmptyTxs(deployedAccount, 1)
+
+    //check the new email is registered
+    //new emailhash
+    const new_emailbytes = processedJwt2.email_bytes
+    const new_emailFields = bytesToFields(new_emailbytes)
+    const new_emailHash = await poseidon2Hash(new_emailFields)
+
+    const newAddress = await emailRegistry!
+      .withWallet(deployedAccount)
+      .methods.get_associated_address(new_emailHash)
+      .simulate()
+    console.log("New Address: ", newAddress.toString())
+    expect(newAddress.toString()).toBe(deployedAddress.toString())
+
+    console.log("Deployed Account Address:", deployedAccount.getAddress().toString())
+    console.log("Email Registry Address:", emailRegistry.address.toString())
+    console.log("Auth Witness Provider Address:", ecdsaAuthenticatorContract.address.toString())
+  })
+
+  it("removes the email", async () => {
+    const emailBytes = processedJwt2.email_bytes
+    const emailFields = bytesToFields(emailBytes)
+    const emailHash2 = await poseidon2Hash(emailFields)
+
+    // Create intent action for removal
+    const intentAction = {
+      caller: deployedAddress,
+      action: emailRegistry.methods.remove_email(emailHash2),
+    }
+
+    // Create auth witness for removal
+    await deployedAccount.createAuthWit(intentAction)
+
+    await sendEmptyTxs(deployedAccount, 1)
+
+    const remove = await emailRegistry!
+      .withWallet(deployedAccount)
+      .methods.remove_email(emailHash2)
+      .send()
+      .wait()
+    expect(remove).toBeDefined()
+
+    await sendEmptyTxs(deployedAccount, 1)
+
+    //check the address
+    await expect(
+      emailRegistry!
+        .withWallet(deployedAccount)
+        .methods.get_associated_address(emailHash2)
+        .simulate(),
+    ).rejects.toThrow()
   })
 })

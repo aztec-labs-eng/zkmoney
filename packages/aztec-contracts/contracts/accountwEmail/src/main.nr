@@ -57,6 +57,7 @@ contract KernelAccountWithEmail {
             .enqueue(&mut context);
         debug_log("[KernelAccount] enable authenticator done");
 
+        //msg.sender should become this account
         if addingEmail {
             EmailRegistry::at(emailRegistryAddress).add_email(jwt).call(&mut context);
         }
