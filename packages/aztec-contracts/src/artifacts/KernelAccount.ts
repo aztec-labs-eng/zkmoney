@@ -129,8 +129,8 @@ export class KernelAccountContract extends ContractBase {
     /** constructor(authenticator_address: struct, signing_pubkeys: array) */
     constructor: ((authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** entrypoint(app_payload: struct, fee_payload: struct, cancellable: boolean) */
-    entrypoint: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike }, fee_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike, is_fee_payer: boolean }, cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** entrypoint(app_payload: struct, fee_payload: struct, intent_hashes: array, cancellable: boolean) */
+    entrypoint: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike }, fee_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike, is_fee_payer: boolean }, intent_hashes: FieldLike[], cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** install_authenticator(authenticator_address: struct, signing_pubkeys: array) */
     install_authenticator: ((authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

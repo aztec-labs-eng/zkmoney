@@ -1,8 +1,8 @@
 import { z } from "zod"
-import { AztecAddress } from "@aztec/circuits.js"
+import { AztecAddress, Fr } from "@aztec/circuits.js"
 import { KernelAccountWalletWithKey } from "src/backend"
 import { decodeFunctionCall } from "@shieldswap/wallet-sdk/internal"
-import { SentTx } from "@aztec/aztec.js"
+import { AuthWitness, SentTx, computeAuthWitMessageHash } from "@aztec/aztec.js"
 import { IntentAction } from "node_modules/@aztec/aztec.js/dest/utils/authwit"
 import { getPaymentOptions } from "src/utils/paymentOptions"
 import { FeeOptions } from "@aztec/aztec.js/entrypoint"
@@ -51,13 +51,6 @@ export const sendTransaction = z
 
     assert(account.getAddress().toString() === requestParam.from, "Invalid account")
 
-    const authWitRequests: IntentAction[] = await Promise.all(
-      requestParam.authWitnesses.map(async (authWitness) => ({
-        caller: AztecAddress.fromString(authWitness.caller),
-        action: await decodeFunctionCall(account, authWitness.action),
-      })),
-    )
-
     if (requestParam.authWitnesses.length > 0) {
       const authwitConfirmed = await uiManager.changeUIToConfirmAuthWit(
         { authWitnesses: requestParam.authWitnesses },
@@ -67,9 +60,21 @@ export const sendTransaction = z
       assert(authwitConfirmed, "User rejected auth witness")
     }
 
+    const authWitRequests: IntentAction[] = await Promise.all(
+      requestParam.authWitnesses.map(async (authWitness) => ({
+        caller: AztecAddress.fromString(authWitness.caller),
+        action: await decodeFunctionCall(account, authWitness.action),
+      })),
+    )
+
     // approve auth witnesses
+    let requestHashes: Fr[] = []
     for (const authWitRequest of authWitRequests) {
-      await account.createAuthWit(authWitRequest)
+      const requestHash = await computeAuthWitMessageHash(authWitRequest, {
+        chainId: account.getChainId(),
+        version: account.getVersion(),
+      })
+      requestHashes.push(requestHash)
     }
 
     const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(account, x)))
@@ -81,11 +86,20 @@ export const sendTransaction = z
 
     await uiManager.updateLoadingStatus("signing")
 
-    // sign the tx
-    const txRequest = await account.createTxExecutionRequest({
-      calls: calls,
-      fee: options.fee as FeeOptions,
-    })
+    // creating authwit for the tx hash, optionally along with non-tx msg hashes
+    const { txRequest, appPayloadHash, feePayloadHash } =
+      await account.createTxExecutionRequestReturnPayloadHashes({
+        calls: calls,
+        fee: options.fee as FeeOptions,
+        authWitnesses: requestHashes.map((requestHash) => new AuthWitness(requestHash, [])),
+      })
+
+    // pad requestHashes to 4
+    while (requestHashes.length < 4) {
+      requestHashes.push(Fr.ONE)
+    }
+
+    await account.addCapsule([appPayloadHash, feePayloadHash, ...requestHashes])
 
     await uiManager.updateLoadingStatus("simulating")
     // await new Promise((resolve) => setTimeout(resolve, 3000))
