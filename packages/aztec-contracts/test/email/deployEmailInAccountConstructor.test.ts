@@ -45,7 +45,6 @@ import {
   KernelAccountWithEmailContractArtifact,
 } from "../../src/artifacts/KernelAccountWithEmail.js"
 import { GasSettings } from "@aztec/circuits.js"
-import { HOSTED_SERVICE_URL } from "../../src/email/utilstest.js"
 import { EmailAuthenticatorInterface } from "../../src/kernel/authenticators/email/interfaces.js"
 import { skaleTitan } from "viem/chains"
 dotenv.config()
@@ -102,7 +101,7 @@ describe("deploy email in account constructor", () => {
     }
 
     // Move contract deployment and setup here
-    publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
+    publicKeyRegistry = new PublicKeyRegistry()
     emailRegistryDeployer = await createEmailRegistryDeployer(pxe)
     ;({ emailRegistry, emailRegistryAddress } = await emailRegistryDeployer.deployAndInitialize())
     processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)

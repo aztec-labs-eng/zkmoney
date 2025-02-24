@@ -40,7 +40,7 @@ describe("EmailRegistryContract", () => {
     jwt2 = process.env.JWT2!
 
     // Move contract deployment and setup here
-    publicKeyRegistry = new PublicKeyRegistry(HOSTED_SERVICE_URL)
+    publicKeyRegistry = new PublicKeyRegistry()
     emailRegistryDeployer = await createEmailRegistryDeployer(pxe)
     ;({ emailRegistry, emailRegistryAddress } = await emailRegistryDeployer.deployAndInitialize())
     processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
