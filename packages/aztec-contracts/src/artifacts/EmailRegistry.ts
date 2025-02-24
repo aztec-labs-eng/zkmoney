@@ -109,18 +109,18 @@ export class EmailRegistryContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'admin' | 'emails' | 'google_public_key_hashs'> {
+  public static get storage(): ContractStorageLayout<'admin' | 'emails' | 'jwks_allowlist'> {
       return {
         admin: {
       slot: new Fr(1n),
     },
 emails: {
-      slot: new Fr(3n),
+      slot: new Fr(2n),
     },
-google_public_key_hashs: {
-      slot: new Fr(4n),
+jwks_allowlist: {
+      slot: new Fr(3n),
     }
-      } as ContractStorageLayout<'admin' | 'emails' | 'google_public_key_hashs'>;
+      } as ContractStorageLayout<'admin' | 'emails' | 'jwks_allowlist'>;
     }
     
 
@@ -130,10 +130,10 @@ google_public_key_hashs: {
   public declare methods: {
     
     /** add_email(jwt: struct) */
-    add_email: ((jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: FieldLike[], jwt_iat: (bigint | number), public_key_hash: FieldLike, public_key_limbs: FieldLike[], public_key_redc_limbs: FieldLike[], jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    add_email: ((jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: FieldLike[], jwt_iat: (bigint | number), public_key_e: FieldLike, public_key_limbs: FieldLike[], public_key_redc_limbs: FieldLike[], jwt_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** change_email(old_email_hash: field, jwt: struct) */
-    change_email: ((old_email_hash: FieldLike, jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: FieldLike[], jwt_iat: (bigint | number), public_key_hash: FieldLike, public_key_limbs: FieldLike[], public_key_redc_limbs: FieldLike[], jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    change_email: ((old_email_hash: FieldLike, jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: FieldLike[], jwt_iat: (bigint | number), public_key_e: FieldLike, public_key_limbs: FieldLike[], public_key_redc_limbs: FieldLike[], jwt_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** compute_note_hash_and_optionally_a_nullifier(contract_address: struct, nonce: field, storage_slot: field, note_type_id: field, compute_nullifier: boolean, packed_note_content: array) */
     compute_note_hash_and_optionally_a_nullifier: ((contract_address: AztecAddressLike, nonce: FieldLike, storage_slot: FieldLike, note_type_id: FieldLike, compute_nullifier: boolean, packed_note_content: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
@@ -144,8 +144,8 @@ google_public_key_hashs: {
     /** get_associated_address(email_hash: field) */
     get_associated_address: ((email_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** get_google_public_key_hashs() */
-    get_google_public_key_hashs: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** get_google_public_key_hashs(jwt_id: field) */
+    get_google_public_key_hashs: ((jwt_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** process_log(log_plaintext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
     process_log: ((log_plaintext: { storage: FieldLike[], len: (bigint | number) }, tx_hash: FieldLike, unique_note_hashes_in_tx: { storage: FieldLike[], len: (bigint | number) }, first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
@@ -159,8 +159,8 @@ google_public_key_hashs: {
     /** sync_notes() */
     sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** update_google_public_key_hashs(google_public_key_hashs: struct) */
-    update_google_public_key_hashs: ((google_public_key_hashs: { hash: FieldLike[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** update_google_public_key_hashs(jwt_id: field) */
+    update_google_public_key_hashs: ((jwt_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
   };
 
   

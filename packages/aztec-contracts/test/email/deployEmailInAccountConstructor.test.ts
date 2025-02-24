@@ -93,9 +93,10 @@ describe("deploy email in account constructor", () => {
       payload_json: new Array(716).fill(1),
       signature_limbs: new Array(18).fill("1"),
       jwt_iat: 0,
+      public_key_e: "0",
       public_key_limbs: new Array(18).fill("0"),
       public_key_redc_limbs: new Array(18).fill("0"),
-      public_key_hash: "0x0000000000000000000000000000000000000000000000000000000000000000",
+      jwt_id: "0x0000000000000000000000000000000000000000000000000000000000000000",
       jwt_nonce: new Array(64).fill(0),
       email_bytes: new Uint8Array(64).fill(0),
     }

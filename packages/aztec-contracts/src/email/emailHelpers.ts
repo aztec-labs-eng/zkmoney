@@ -14,6 +14,9 @@ import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistrytest.js"
 import { sendEmptyTxs } from "../kernel/utils/helper.js"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { Base64, Bytes, Hash } from "ox"
+import { bnToLimbStrArray, bnToRedcLimbStrArray } from "@mach-34/noir-bignum-paramgen"
+import { getPublicKeyHash } from "./PublicKeyRegistrytest.js"
 
 export class EmailRegistryDeployer {
   private pxe: PXE
@@ -79,26 +82,46 @@ export class EmailRegistryDeployer {
     const { keys } = await response.json()
     this.logger.info("Found Google keys:", keys)
 
-    // Get both keys' kids
+    // Process both keys
     const firstKey = keys[0]
     const secondKey = keys[1]
-    this.logger.info(`Using keys with kids: ${firstKey.kid}, ${secondKey.kid}`)
+    this.logger.info(
+      `Processing keys with n values: ${firstKey.n.substring(0, 20)}..., ${secondKey.n.substring(
+        0,
+        20,
+      )}...`,
+    )
 
-    // Get both public keys
-    const firstPublicKey = await publicKeyRegistry.getPublicKeyByKid(firstKey.kid)
-    const secondPublicKey = await publicKeyRegistry.getPublicKeyByKid(secondKey.kid)
-    this.logger.info("Found public keys:", { first: firstPublicKey, second: secondPublicKey })
+    // Get jwk_ids for both keys
+    const first_jwk_id = await publicKeyRegistry.deriveJwkId(
+      Base64.toBytes(firstKey.n),
+      Base64.toBytes(firstKey.e),
+    )
+    const second_jwk_id = await publicKeyRegistry.deriveJwkId(
+      Base64.toBytes(secondKey.n),
+      Base64.toBytes(secondKey.e),
+    )
+
+    this.logger.info("Derived jwk_ids:", { first_jwk_id, second_jwk_id })
 
     // Create array with both hashes
-    const hashFields = [Fr.fromString(firstPublicKey.hash), Fr.fromString(secondPublicKey.hash)]
+    const hashFields = [Fr.fromString(first_jwk_id), Fr.fromString(second_jwk_id)]
 
     // Update the contract with both key hashes
     this.logger.info("Updating contract with key hashes:", hashFields)
     const tx = await this.emailRegistry
       .withWallet(deployer!)
-      .methods.update_google_public_key_hashs({ hash: hashFields })
+      .methods.update_google_public_key_hashs(Fr.fromString(first_jwk_id))
       .send(options)
     await tx.wait()
+    this.logger.info("Successfully updated contract with key hashes")
+
+    //add the second key to the contract
+    const tx2 = await this.emailRegistry
+      .withWallet(deployer!)
+      .methods.update_google_public_key_hashs(Fr.fromString(second_jwk_id))
+      .send(options)
+    await tx2.wait()
     this.logger.info("Successfully updated contract with key hashes")
 
     //send two dummy transactions to update the shared mutable

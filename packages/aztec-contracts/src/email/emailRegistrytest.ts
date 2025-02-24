@@ -57,9 +57,10 @@ export interface JwtInput {
   payload_json: number[]
   signature_limbs: string[]
   jwt_iat: number
+  public_key_e: string
   public_key_limbs: string[]
   public_key_redc_limbs: string[]
-  public_key_hash: `0x${string}`
+  jwt_id: `0x${string}`
   jwt_nonce: number[]
   email_bytes: Uint8Array<ArrayBufferLike>
 }
@@ -90,7 +91,7 @@ export async function prepareJwtFromGoogle(
 
   //not passing in the aud and iss, these are hardcoded in the contract.
 
-  const publicKey = await publicKeyRegistry.getPublicKeyByKid(jwtDecoded.header.kid)
+  const publicKey = await publicKeyRegistry.getPublicKeyByJwt(jwt)
 
   const jwt_iat = jwtDecoded.payload.iat
   console.log("jwt_iat", jwt_iat)
@@ -100,14 +101,25 @@ export async function prepareJwtFromGoogle(
   const email = jwtDecoded.payload.email
   const emailBytes = emailToFixedByteArray(email)
 
+  // Convert Base64 exponent to bigint
+  const eBytes = Base64.toBytes(publicKey.e)
+  const eBigInt = Bytes.toBigInt(eBytes)
+
+  // Get jwt_id using deriveJwkId
+  const jwt_id = (await publicKeyRegistry.deriveJwkId(
+    Base64.toBytes(publicKey.n),
+    eBytes,
+  )) as `0x${string}`
+
   const input = {
     header_and_payload,
     payload_json,
     signature_limbs,
     jwt_iat,
+    public_key_e: eBigInt.toString(),
     public_key_limbs: publicKey.limbs.public_key_limbs,
     public_key_redc_limbs: publicKey.limbs.public_key_redc_limbs,
-    public_key_hash: publicKey.hash,
+    jwt_id,
     jwt_nonce,
     email_bytes: emailBytes,
   }
@@ -127,12 +139,6 @@ export const registerEmail = async (
     console.log("Starting email registration...")
     const walletAddress = account.getAddress().toString()
     console.log("Account address for registration:", walletAddress)
-
-    // // Decode the email being registered
-    // const decoder = new TextDecoder()
-    // const nullIndex = input.email_bytes.indexOf(0)
-    // const cleanBytes = nullIndex === -1 ? input.email_bytes : input.email_bytes.slice(0, nullIndex)
-    // const email = decoder.decode(cleanBytes)
 
     // Send transaction to register email in contract
     const nonce = Fr.random()
