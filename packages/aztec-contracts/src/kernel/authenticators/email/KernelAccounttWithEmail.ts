@@ -1,12 +1,13 @@
 import { type EntrypointInterface, type ExecutionRequestInit } from "@aztec/aztec.js/entrypoint"
 import { AuthWitness, type TxExecutionRequest } from "@aztec/circuit-types"
-import { type AztecAddress, type CompleteAddress, Fr, NodeInfo } from "@aztec/circuits.js"
+import { AztecAddress, type CompleteAddress, Fr, NodeInfo } from "@aztec/circuits.js"
 import { DefaultAccountEntrypoint } from "@aztec/entrypoints/account"
 import { KernelEmailAuthWitnessProviderInterface } from "./KernelEmailContractClass.js"
 import { KernelEmailAuthWitnessProvider } from "./KernelEmailAuthWitnessProvider.js"
 import { AccountInterface } from "@aztec/aztec.js/account"
 import { JwtInput } from "../../../email/emailRegistrytest.js"
 import { EmailAuthenticatorInterface } from "./interfaces.js"
+import { string } from "zod"
 
 export interface KernelAccountInterface extends AccountInterface {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
@@ -31,15 +32,15 @@ export class KernelAccountWithEmail implements KernelAccountInterface {
     authenticator: EmailAuthenticatorInterface,
     private address: CompleteAddress,
     addingEmail: boolean,
-    emailRegistryAddress: AztecAddress,
-    jwt: JwtInput,
     nodeInfo: Pick<NodeInfo, "l1ChainId" | "protocolVersion">,
+    emailRegistryAddress?: AztecAddress,
+    jwt?: JwtInput,
   ) {
     this.chainId = new Fr(nodeInfo.l1ChainId)
     this.version = new Fr(nodeInfo.protocolVersion)
-    this.emailRegistryAddress = emailRegistryAddress
     this.hasEmail = addingEmail
-    this.jwt = jwt
+    this.emailRegistryAddress = emailRegistryAddress || AztecAddress.fromString("")
+    this.jwt = jwt!
 
     // wrapper for the authenticator
     this.authWitnessProvider = new KernelEmailAuthWitnessProvider(authenticator)

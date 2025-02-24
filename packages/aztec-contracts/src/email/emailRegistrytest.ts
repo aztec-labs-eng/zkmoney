@@ -112,6 +112,8 @@ export async function prepareJwtFromGoogle(
     email_bytes: emailBytes,
   }
 
+  console.log("input", input)
+
   return input
 }
 

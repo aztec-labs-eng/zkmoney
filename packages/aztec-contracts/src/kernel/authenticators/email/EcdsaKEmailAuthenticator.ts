@@ -30,26 +30,12 @@ export class EcdsaKEmailAuthenticator extends BaseEmailAuthenticator {
 
   async getDeploymentArgs(): Promise<[AztecAddress, Fr[], boolean, AztecAddress, JwtInput]> {
     const signingPublicKey = await new Ecdsa().computePublicKey(this.getAuthKey())
-
-    // Use default values if no JWT provided
-    const jwt = this.jwt || {
-      header_and_payload: { storage: [], len: 0 },
-      payload_json: [],
-      signature_limbs: Array(18).fill("0"),
-      jwt_iat: 0,
-      public_key_hash: "0x0",
-      public_key_limbs: Array(18).fill("0"),
-      public_key_redc_limbs: Array(18).fill("0"),
-      jwt_nonce: Array(64).fill(0),
-      email_bytes: new Uint8Array(64),
-    }
-
     return [
       this.getAddress(),
       padDeploymentArgs(signingPublicKey),
       this.addingEmail,
       this.emailRegistryAddress || AztecAddress.ZERO,
-      jwt,
+      this.jwt!,
     ]
   }
 
