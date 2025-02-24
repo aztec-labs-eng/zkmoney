@@ -4,7 +4,7 @@ import { Web3Wallet, Web3WalletTypes } from "@walletconnect/web3wallet"
 import { buildApprovedNamespaces, getSdkError } from "@walletconnect/utils"
 import { getWalletURL } from "src/utils"
 import { AccountStorage } from "./AccountStorage"
-import { ExtraParams, KernelAccountWalletWithKey, SimulateTxParams } from ".."
+import { ExtraParams, KernelAccountWalletWithKey, ExtraSimulateTxParams } from ".."
 
 const APP_NAME = "Obsidion Wallet"
 
@@ -40,7 +40,6 @@ export class WCService {
       topic,
       reason: getSdkError("USER_DISCONNECTED"),
     })
-    // this.queryClient.invalidateQueries();
   }
 
   async disconnectIfPreviouslyConnected(newProposal: Web3WalletTypes.SessionProposal) {
@@ -139,8 +138,10 @@ export class WCService {
           if (method == "aztec_call") {
             extraParams = {
               account: this.kernelAccount,
-            } as SimulateTxParams
+            } as ExtraSimulateTxParams
           }
+
+          console.log("extraParams.account: ", extraParams?.account)
 
           const methodResult = await this.rpcService.executeMethod(method, params, extraParams!)
           const result = rpcResult({ id: request.id }, methodResult)

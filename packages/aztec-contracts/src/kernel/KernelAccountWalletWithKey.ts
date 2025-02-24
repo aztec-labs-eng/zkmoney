@@ -1,8 +1,16 @@
-import { AccountWallet, Fr, TxReceipt, type PXE, TxStatus } from "@aztec/aztec.js"
+import {
+  AccountWallet,
+  Fr,
+  TxReceipt,
+  type PXE,
+  TxStatus,
+  TxExecutionRequest,
+} from "@aztec/aztec.js"
 import { Salt } from "@aztec/aztec.js/account"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { KernelAccountInterface } from "./KernelAccount.js"
 import { KernelAccountContract } from "../artifacts/KernelAccount.js"
+import { ExecutionRequestInit } from "@aztec/aztec.js/entrypoint"
 
 /**
  * Extends {@link AccountWallet} with the encryption private key. Not required for
@@ -94,5 +102,13 @@ export class KernelAccountWalletWithKey extends AccountWallet {
       console.error("Error uninstalling authenticator in kernel account: ", error)
       return undefined
     }
+  }
+
+  public async createTxExecutionRequestReturnPayloadHashes(
+    exec: ExecutionRequestInit,
+  ): Promise<{ txRequest: TxExecutionRequest; appPayloadHash: Fr; feePayloadHash: Fr }> {
+    return (this.account as KernelAccountInterface).createTxExecutionRequestReturnPayloadHashes(
+      exec,
+    )
   }
 }

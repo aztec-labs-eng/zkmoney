@@ -133,7 +133,11 @@ export const useAsset = () => {
 
       // Map through current account's tokens and get their balances
       const updatedAssets = tokens.map((token) => {
-        const constAssetParams = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
+        let constAssetParams = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
+
+        if (!constAssetParams) {
+          constAssetParams = ASSET_CONSTANTS.ANY
+        }
 
         const tokenBalances = balances[token.address] ?? {
           privateBalance: 0,

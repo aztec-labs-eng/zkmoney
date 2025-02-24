@@ -1,49 +1,124 @@
-import { AztecAddress } from "@aztec/circuits.js"
-import { RpcRequestMap, SendTransactionParams, ExtraParams, decodeFunctionCall } from "src/backend"
-import { SentTx } from "@aztec/aztec.js"
+import { z } from "zod"
+import { AztecAddress, Fr } from "@aztec/circuits.js"
+import { KernelAccountWalletWithKey } from "src/backend"
+import { decodeFunctionCall } from "@shieldswap/wallet-sdk/internal"
+import { AuthWitness, SentTx, computeAuthWitMessageHash } from "@aztec/aztec.js"
 import { IntentAction } from "node_modules/@aztec/aztec.js/dest/utils/authwit"
 import { getPaymentOptions } from "src/utils/paymentOptions"
 import { FeeOptions } from "@aztec/aztec.js/entrypoint"
+import { UIManager } from "../popupUIManager"
+import { assert } from "ts-essentials"
 
-export async function sendTransaction(
-  [requestParam]: Parameters<RpcRequestMap["aztec_sendTransaction"]>,
-  extraParams: ExtraParams,
-) {
-  console.log("sendTransaction...")
+// TODO: display function name on popup: still unsure how to do but most likely possible.
+// TODO: store tx data in localstorage, i.e. ContractCall
+// TODO: show network fee in Fee Juice
 
-  const { account } = extraParams as SendTransactionParams
-
-  const authWitRequests: IntentAction[] = await Promise.all(
-    requestParam.authWitnesses.map(async (authWitness) => ({
-      caller: AztecAddress.fromString(authWitness.caller),
-      action: await decodeFunctionCall(account, authWitness.action),
-    })),
+export const sendTransaction = z
+  .function()
+  .args(
+    z.tuple([
+      z.object({
+        from: z.string(),
+        calls: z.array(
+          z.object({
+            to: z.string(),
+            selector: z.string(),
+            args: z.array(z.string()),
+          }),
+        ),
+        authWitnesses: z.array(
+          z.object({
+            caller: z.string(),
+            action: z.object({
+              to: z.string(),
+              selector: z.string(),
+              args: z.array(z.string()),
+            }),
+          }),
+        ),
+      }),
+    ]),
+    z.object({
+      account: z.instanceof(KernelAccountWalletWithKey),
+      uiManager: z.instanceof(UIManager),
+    }),
   )
-  const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(account, x)))
+  .implement(async ([requestParam], extraParams) => {
+    console.log("sendTransaction...")
+    console.log("requestParam: ", requestParam)
 
-  // approve auth witnesses
-  for (const authWitRequest of authWitRequests) {
-    await account.createAuthWit(authWitRequest)
-  }
+    const { account, uiManager } = extraParams
 
-  const options = await getPaymentOptions(account)
+    assert(account.getAddress().toString() === requestParam.from, "Invalid account")
 
-  // sign the tx
-  const txRequest = await account.createTxExecutionRequest({
-    calls: calls,
-    fee: options.fee as FeeOptions,
+    if (requestParam.authWitnesses.length > 0) {
+      const authwitConfirmed = await uiManager.changeUIToConfirmAuthWit(
+        { authWitnesses: requestParam.authWitnesses },
+        account,
+      )
+
+      assert(authwitConfirmed, "User rejected auth witness")
+    }
+
+    const authWitRequests: IntentAction[] = await Promise.all(
+      requestParam.authWitnesses.map(async (authWitness) => ({
+        caller: AztecAddress.fromString(authWitness.caller),
+        action: await decodeFunctionCall(account, authWitness.action),
+      })),
+    )
+
+    // approve auth witnesses
+    let requestHashes: Fr[] = []
+    for (const authWitRequest of authWitRequests) {
+      const requestHash = await computeAuthWitMessageHash(authWitRequest, {
+        chainId: account.getChainId(),
+        version: account.getVersion(),
+      })
+      requestHashes.push(requestHash)
+    }
+
+    const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(account, x)))
+
+    const options = await getPaymentOptions(account)
+
+    const confirmed = await uiManager.changeUIToConfirmTx({ requestParam }, account)
+    assert(confirmed, "User rejected transaction")
+
+    await uiManager.updateLoadingStatus("signing")
+
+    // creating authwit for the tx hash, optionally along with non-tx msg hashes
+    const { txRequest, appPayloadHash, feePayloadHash } =
+      await account.createTxExecutionRequestReturnPayloadHashes({
+        calls: calls,
+        fee: options.fee as FeeOptions,
+        authWitnesses: requestHashes.map((requestHash) => new AuthWitness(requestHash, [])),
+      })
+
+    // pad requestHashes to 4
+    while (requestHashes.length < 4) {
+      requestHashes.push(Fr.ONE)
+    }
+
+    await account.addCapsule([appPayloadHash, feePayloadHash, ...requestHashes])
+
+    await uiManager.updateLoadingStatus("simulating")
+    // await new Promise((resolve) => setTimeout(resolve, 3000))
+
+    const simulatedTx = await account.simulateTx(
+      txRequest,
+      true, // simulatePublic
+    )
+
+    await uiManager.updateLoadingStatus("proving")
+    // await new Promise((resolve) => setTimeout(resolve, 3000))
+    const tx = await account.proveTx(txRequest, simulatedTx.privateExecutionResult)
+
+    await uiManager.updateLoadingStatus("sending")
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+
+    const txHash = await new SentTx(account, account.sendTx(tx.toTx())).getTxHash()
+    const txHashStr = txHash.toString()
+
+    console.log("txHashStr: ", txHashStr)
+    return txHashStr
   })
-
-  const simulatedTx = await account.simulateTx(
-    txRequest,
-    true, // simulatePublic
-  )
-
-  const tx = await account.proveTx(txRequest, simulatedTx.privateExecutionResult)
-
-  const txHash = await new SentTx(account, account.sendTx(tx.toTx())).getTxHash()
-  const txHashStr = txHash.toString()
-
-  console.log("txHashStr: ", txHashStr)
-  return txHashStr
-}
