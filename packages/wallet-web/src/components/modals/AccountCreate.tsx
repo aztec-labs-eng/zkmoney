@@ -164,11 +164,13 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
               {step === 1 && (
                 <div>
                   {IsImportAccount ? (
-                    <p className="p-4 mb-4 text-sm text-center dark:text-white">
-                      Recover your passkey credentials to import an Obsidion account. <br />
-                      Note that, currently, you can't import Aztec accounts created by other
-                      wallets.
-                    </p>
+                    <div className="flex flex-col space-y-4 items-center justify-center mb-4 p-4">
+                      <img src={obsidionLogoDark3} alt="Obsidion Logo" className="w-10 h-10" />
+                      <p className="p-4 mb-4 text-sm text-center dark:text-white">
+                        Recover your passkey to import an Obsidion account. <br />
+                        *You can't import Aztec accounts created by other wallets.
+                      </p>
+                    </div>
                   ) : (
                     <div className="flex flex-col space-y-4 items-center justify-center mb-4 p-4">
                       <img src={obsidionLogoDark3} alt="Obsidion Logo" className="w-10 h-10" />

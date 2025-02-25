@@ -3,15 +3,13 @@ import { Main } from "./pages/Main"
 import "./index.css"
 import { WalletPopup } from "./pages/WalletPopup"
 import { AccountProvider, AssetProvider, PXEProvider, UIConfigProvider } from "src/contexts"
-import { AdvancedSettingsProvider } from "./contexts/AdvancedSettingsContext"
 
 const App = () => {
   return (
     <>
-      <AdvancedSettingsProvider>
-        <UIConfigProvider>
-          <PXEProvider>
-            <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <UIConfigProvider>
+        <PXEProvider>
+          <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <Routes>
               <Route
                 path="/"
@@ -36,9 +34,8 @@ const App = () => {
               <Route path="*" element={<div>404 Not Found</div>} />
             </Routes>
           </BrowserRouter>
-          </PXEProvider>
-        </UIConfigProvider>
-      </AdvancedSettingsProvider>
+        </PXEProvider>
+      </UIConfigProvider>
     </>
   )
 }

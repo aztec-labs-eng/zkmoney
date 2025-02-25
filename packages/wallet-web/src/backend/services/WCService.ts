@@ -3,7 +3,7 @@ import { rpcResult, RpcService } from "../rpc/RpcService"
 import { Web3Wallet, Web3WalletTypes } from "@walletconnect/web3wallet"
 import { buildApprovedNamespaces, getSdkError } from "@walletconnect/utils"
 import { getWalletURL } from "src/utils"
-import { AccountStorage } from "./AccountStorage"
+import { AccountStorage } from "./storages"
 import { ExtraParams, KernelAccountWalletWithKey, ExtraSimulateTxParams } from ".."
 
 const APP_NAME = "Obsidion Wallet"

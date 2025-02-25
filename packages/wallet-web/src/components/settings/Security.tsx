@@ -3,6 +3,7 @@ import { Coins, Eye, Key, ShieldCheck } from "lucide-react"
 import { RevealKey } from "../modals/RevealKey"
 import { SIGN_KEY_TYPE } from "src/types"
 import { AccountStorage } from "src/backend"
+
 export function Security() {
   const [signKeyType, setSignKeyType] = useState<string | null>(null)
 
@@ -19,6 +20,9 @@ export function Security() {
 
   useEffect(() => {
     try {
+      const currentIndex = AccountStorage.getCurrentIndex()
+      if (currentIndex === undefined) return
+
       const signKeyType = AccountStorage.getSignKeyTypeForCurrentAccount()
 
       setSignKeyType(signKeyType === SIGN_KEY_TYPE.WEB_AUTHN ? "Passkey" : "Multisig")

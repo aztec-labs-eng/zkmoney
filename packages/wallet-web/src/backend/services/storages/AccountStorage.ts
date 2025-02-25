@@ -1,18 +1,48 @@
 import { AccountState, SIGN_KEY_TYPE, WebAuthnData } from "src/types"
 import { assert } from "ts-essentials"
+import { NetworkStorage, NetworkWalletData } from "./NetworkStorage"
 
-const STORAGE_KEY_PREFIX = "obsidion_wallet_"
+const ACCOUNT_STORAGE_KEY = "obsidion_accounts"
 
-const storageKey = {
-  accounts: `${STORAGE_KEY_PREFIX}accounts`,
-  currentIndex: `${STORAGE_KEY_PREFIX}current_index`,
-  encKeyConfig: `${STORAGE_KEY_PREFIX}enc_key_config`,
+interface WalletData {
+  [network: string]: NetworkWalletData
 }
 
 export class AccountStorage {
+  private static getNetworkWalletData(): WalletData {
+    const data = localStorage.getItem(ACCOUNT_STORAGE_KEY)
+    if (!data) {
+      return {}
+    }
+    return JSON.parse(data)
+  }
+
+  private static saveNetworkWalletData(walletData: WalletData) {
+    localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(walletData))
+  }
+
+  private static getCurrentNetworkData(): NetworkWalletData {
+    const network = NetworkStorage.getNetwork()
+    const walletData = this.getNetworkWalletData()
+    if (!walletData[network]) {
+      walletData[network] = {
+        accounts: [],
+        currentIndex: undefined,
+      }
+      this.saveNetworkWalletData(walletData)
+    }
+    return walletData[network]
+  }
+
   private static saveAccounts(accounts: Map<number, AccountState>) {
     const accountsArray = Array.from(accounts.entries())
-    localStorage.setItem(storageKey.accounts, JSON.stringify(accountsArray))
+    const network = NetworkStorage.getNetwork()
+    const walletData = this.getNetworkWalletData()
+    walletData[network] = {
+      ...walletData[network],
+      accounts: accountsArray,
+    }
+    this.saveNetworkWalletData(walletData)
   }
 
   public static refreshAccounts() {
@@ -74,29 +104,22 @@ export class AccountStorage {
   }
 
   public static getCurrentIndex(): number | undefined {
-    const storedIndex = localStorage.getItem(storageKey.currentIndex)
-    return storedIndex ? parseInt(storedIndex, 10) : undefined
+    return this.getCurrentNetworkData().currentIndex
   }
 
   public static setCurrentIndex(index: number | undefined) {
-    if (index === undefined) {
-      localStorage.removeItem(storageKey.currentIndex)
-    } else {
-      if (index >= 0 && index < this.getTotalAccountLen()) {
-        localStorage.setItem(storageKey.currentIndex, index.toString())
-      } else {
-        console.error("Invalid account index")
-      }
+    const network = NetworkStorage.getNetwork()
+    const walletData = this.getNetworkWalletData()
+    walletData[network] = {
+      ...walletData[network],
+      currentIndex: index,
     }
+    this.saveNetworkWalletData(walletData)
   }
 
   public static getAccountMap(): Map<number, AccountState> {
-    const accounts = localStorage.getItem(storageKey.accounts)
-    if (accounts) {
-      const accountsArray: [number, AccountState][] = JSON.parse(accounts)
-      return new Map<number, AccountState>(accountsArray)
-    }
-    return new Map<number, AccountState>()
+    const networkData = this.getCurrentNetworkData()
+    return new Map<number, AccountState>(networkData.accounts || [])
   }
 
   public static getAccounts(): AccountState[] {
@@ -144,14 +167,8 @@ export class AccountStorage {
   public static removeToken(tokenToRemove: string) {
     let currentAccount = this.getCurrentAccount()
     assert(currentAccount, "No account selected")
-
-    console.log("tokenToRemove in removeToken: ", tokenToRemove)
-
-    console.log("currentAccount.tokens in removeToken: ", currentAccount.tokens)
     const updatedTokens = currentAccount.tokens.filter((token) => token !== tokenToRemove)
-    console.log("updatedTokens in removeToken: ", updatedTokens)
     currentAccount.tokens = updatedTokens
-    console.log("currentAccount.tokens in removeToken after filter: ", currentAccount.tokens)
 
     this.updateAccount(currentAccount.completeAddress, currentAccount)
   }

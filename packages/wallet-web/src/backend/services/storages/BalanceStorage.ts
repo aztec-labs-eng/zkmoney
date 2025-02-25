@@ -1,0 +1,65 @@
+import { Balance } from "src/types"
+
+const BALANCE_STORAGE_KEY = "obsidion_balances"
+
+type SerializedBalance = { privateBalance: string; publicBalance: string }
+
+export class BalanceStorage {
+  private static loadAllAccounts(): { [address: string]: { [token: string]: SerializedBalance } } {
+    const accounts = localStorage.getItem(BALANCE_STORAGE_KEY)
+    return accounts ? JSON.parse(accounts) : {}
+  }
+
+  private static loadBalances(accountCompleteAddress: string) {
+    const accounts = this.loadAllAccounts()
+    const balances = accounts[accountCompleteAddress]
+
+    if (balances) {
+      return new Map<string, Balance>(
+        Object.entries(balances).map(([token, serializedBalance]) => [
+          token,
+          {
+            privateBalance: Number(serializedBalance.privateBalance),
+            publicBalance: Number(serializedBalance.publicBalance),
+          },
+        ]),
+      )
+    }
+  }
+
+  private static saveBalances(accountCompleteAddress: string, balances: Map<string, Balance>) {
+    const accounts = this.loadAllAccounts()
+
+    accounts[accountCompleteAddress] = Object.fromEntries(
+      Array.from(balances.entries()).map(([token, balance]) => [
+        token,
+        {
+          privateBalance: balance.privateBalance.toString(),
+          publicBalance: balance.publicBalance.toString(),
+        },
+      ]),
+    )
+
+    localStorage.setItem(BALANCE_STORAGE_KEY, JSON.stringify(accounts))
+  }
+
+  public static updateBalance(accountCompleteAddress: string, token: string, balance: Balance) {
+    const balances = this.loadBalances(accountCompleteAddress) ?? new Map<string, Balance>()
+    balances.set(token, balance)
+    this.saveBalances(accountCompleteAddress, balances)
+  }
+
+  public static removeBalance(accountCompleteAddress: string, token: string) {
+    const balances = this.loadBalances(accountCompleteAddress)
+    if (!balances) {
+      throw new Error("No balances found")
+    }
+    balances.delete(token)
+    this.saveBalances(accountCompleteAddress, balances)
+  }
+
+  public static getBalance(accountCompleteAddress: string, token: string): Balance | undefined {
+    const balances = this.loadBalances(accountCompleteAddress) ?? new Map<string, Balance>()
+    return balances.get(token)
+  }
+}

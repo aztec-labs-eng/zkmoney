@@ -3,12 +3,14 @@ import { assert } from "ts-essentials"
 
 export type Action = "send"
 export type Theme = "light" | "dark"
-
 interface UIConfig {
   selectedAction: Action | undefined
   selectedPage: string | undefined
   isHeaderOpen: boolean
   isDarkMode: boolean
+  showNotes: boolean
+  showGetInfo: boolean
+  selectedSettingPage: string | undefined
 }
 
 interface UIConfigContextProps {
@@ -21,6 +23,12 @@ interface UIConfigContextProps {
   updateSelectedPage: (page: string | undefined) => void
   isHeaderOpen: boolean
   updateIsHeaderOpen: (isHeaderOpen: boolean) => void
+  showNotes: boolean
+  setShowNotes: (show: boolean) => void
+  showGetInfo: boolean
+  setShowGetInfo: (show: boolean) => void
+  selectedSettingPage: string
+  updateSelectedSettingPage: (page: string) => void
 }
 
 const UIConfigContext = createContext<UIConfigContextProps | undefined>(undefined)
@@ -33,6 +41,9 @@ export const UIConfigProvider = ({ children }: { children: ReactNode }) => {
   const [selectedPage, setSelectedPage] = useState<string | undefined>(undefined)
   const [selectedAction, setSelectedAction] = useState<Action | undefined>(undefined)
   const [isHeaderOpen, setIsHeaderOpen] = useState<boolean>(true)
+  const [showNotes, setShowNotes] = useState<boolean>(false)
+  const [showGetInfo, setShowGetInfo] = useState<boolean>(false)
+  const [selectedSettingPage, setSelectedSettingPage] = useState<string>("general")
 
   useEffect(() => {
     const checkMobile = () => {
@@ -54,6 +65,9 @@ export const UIConfigProvider = ({ children }: { children: ReactNode }) => {
         setSelectedAction(config.selectedAction)
         setSelectedPage(config.selectedPage)
         setIsHeaderOpen(config.isHeaderOpen)
+        setShowNotes(config.showNotes ?? false)
+        setShowGetInfo(config.showGetInfo ?? false)
+        setSelectedSettingPage(config.selectedSettingPage ?? "general")
       }
     }
   }, [])
@@ -65,10 +79,25 @@ export const UIConfigProvider = ({ children }: { children: ReactNode }) => {
       document.documentElement.classList.remove("dark")
     }
 
-    if (selectedPage !== undefined || selectedAction !== undefined || isHeaderOpen !== undefined) {
+    if (
+      selectedPage !== undefined ||
+      selectedAction !== undefined ||
+      isHeaderOpen !== undefined ||
+      showNotes !== undefined ||
+      showGetInfo !== undefined ||
+      selectedSettingPage !== undefined
+    ) {
       saveUIConfig()
     }
-  }, [isDarkMode, selectedPage, selectedAction, isHeaderOpen])
+  }, [
+    isDarkMode,
+    selectedPage,
+    selectedAction,
+    isHeaderOpen,
+    showNotes,
+    showGetInfo,
+    selectedSettingPage,
+  ])
 
   const toggleTheme = () => {
     setIsDarkMode((prevMode) => !prevMode)
@@ -89,13 +118,19 @@ export const UIConfigProvider = ({ children }: { children: ReactNode }) => {
     setIsHeaderOpen(isHeaderOpen)
   }
 
+  const updateSelectedSettingPage = (page: string) => {
+    setSelectedSettingPage(page)
+  }
+
   const saveUIConfig = () => {
-    // update local storage for ui config
     const config: UIConfig = {
-      isDarkMode: isDarkMode,
-      selectedAction: selectedAction,
-      selectedPage: selectedPage,
-      isHeaderOpen: isHeaderOpen,
+      isDarkMode,
+      selectedAction,
+      selectedPage,
+      isHeaderOpen,
+      showNotes,
+      showGetInfo,
+      selectedSettingPage,
     }
     localStorage.setItem(key, JSON.stringify(config))
   }
@@ -112,6 +147,12 @@ export const UIConfigProvider = ({ children }: { children: ReactNode }) => {
         updateIsHeaderOpen,
         isDarkMode,
         toggleTheme,
+        showNotes,
+        setShowNotes,
+        showGetInfo,
+        setShowGetInfo,
+        selectedSettingPage,
+        updateSelectedSettingPage,
       }}
     >
       {children}

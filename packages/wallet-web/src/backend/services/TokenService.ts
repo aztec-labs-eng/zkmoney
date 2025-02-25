@@ -13,13 +13,18 @@ import { formatUnits, parseUnits } from "viem"
 import { Balances, Token } from "src/types"
 import { GasSettings } from "@aztec/circuits.js"
 import { getPaymentOptions } from "src/utils/paymentOptions.js"
-import { AddressGetter } from "src/utils/AddressGetter.js"
 import { assert } from "ts-essentials"
+import { AddressStorage, NetworkStorage } from "./storages"
 
 // TODO: add bridge service...?
 // TODO: recieve txs and token add / balance updates should be done between obsidion accounts
 
 const TOKENS_LOCAL_STORAGE_KEY = "obsidion_tokens"
+
+interface NetworkTokenData {
+  [network: string]: [string, Token][] // Array of [address, Token] pairs
+}
+
 export class TokenService {
   constructor(private pxe: PXE, private currentWallet: AccountWallet) {
     this.pxe = pxe
@@ -54,26 +59,43 @@ export class TokenService {
 
   private saveTokensToLocalStorage(tokens: Map<string, Token>) {
     if (tokens) {
-      // Convert the Map to an array of [key, value] pairs
       const tokensArray = Array.from(tokens.entries())
-      localStorage.setItem(TOKENS_LOCAL_STORAGE_KEY, JSON.stringify(tokensArray))
+      const network = NetworkStorage.getNetwork()
+      const allTokens = this.getAllNetworkTokens()
+      allTokens[network] = tokensArray
+      localStorage.setItem(TOKENS_LOCAL_STORAGE_KEY, JSON.stringify(allTokens))
     } else {
-      // Handle the case where tokens is null
-      localStorage.removeItem(TOKENS_LOCAL_STORAGE_KEY)
+      const network = NetworkStorage.getNetwork()
+      const allTokens = this.getAllNetworkTokens()
+      delete allTokens[network]
+      if (Object.keys(allTokens).length === 0) {
+        localStorage.removeItem(TOKENS_LOCAL_STORAGE_KEY)
+      } else {
+        localStorage.setItem(TOKENS_LOCAL_STORAGE_KEY, JSON.stringify(allTokens))
+      }
     }
   }
 
-  private loadTokensFromLocalStorage() {
+  private getAllNetworkTokens(): NetworkTokenData {
     try {
-      const storedTokens = localStorage.getItem(TOKENS_LOCAL_STORAGE_KEY)
-      if (storedTokens) {
-        const tokensArray: [string, Token][] = JSON.parse(storedTokens)
-        return new Map(tokensArray)
-      }
+      const stored = localStorage.getItem(TOKENS_LOCAL_STORAGE_KEY)
+      return stored ? JSON.parse(stored) : {}
     } catch (error) {
       console.error("Error loading tokens from localStorage:", error)
+      return {}
     }
-    return new Map<string, Token>()
+  }
+
+  private loadTokensFromLocalStorage(): Map<string, Token> {
+    try {
+      const network = NetworkStorage.getNetwork()
+      const allTokens = this.getAllNetworkTokens()
+      const networkTokens = allTokens[network] || []
+      return new Map(networkTokens)
+    } catch (error) {
+      console.error("Error loading tokens from localStorage:", error)
+      return new Map<string, Token>()
+    }
   }
 
   public addToken(token: Token) {
@@ -295,7 +317,7 @@ export class TokenService {
 
       const mintAmount = this.parseAmount(amount, tokenAddress)
 
-      const fpcAddress = new AddressGetter().getFpcAddress()
+      const fpcAddress = AddressStorage.getFpcAddress()
       assert(fpcAddress, "FPC address not found")
 
       const paymentMethod = new FeeJuicePaymentMethod(fpcAddress)
@@ -436,7 +458,14 @@ export class TokenService {
   }
 
   public resetTokens() {
-    localStorage.removeItem(TOKENS_LOCAL_STORAGE_KEY)
+    const network = NetworkStorage.getNetwork()
+    const allTokens = this.getAllNetworkTokens()
+    delete allTokens[network]
+    if (Object.keys(allTokens).length === 0) {
+      localStorage.removeItem(TOKENS_LOCAL_STORAGE_KEY)
+    } else {
+      localStorage.setItem(TOKENS_LOCAL_STORAGE_KEY, JSON.stringify(allTokens))
+    }
   }
 
   public getTokens(): Token[] {

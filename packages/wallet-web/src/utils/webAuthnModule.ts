@@ -1,12 +1,10 @@
 import { PXE } from "@aztec/circuit-types"
-import { WebauthnModuleContract } from "src/backend"
+import { AddressStorage, NetworkStorage, WebauthnModuleContract } from "src/backend"
 import { getTestAccounts } from "src/utils/testAccounts"
 import { getPaymentOptions } from "./paymentOptions"
-import { AddressGetter } from "./AddressGetter"
 
 // This method is only used in test with local sandbox env
 // In prod, e.g. devnet/testnet, address is hardcoded or fetched from our server.
-const key = "webauthn_module"
 
 export const getWebAuthnModule = async (
   pxe: PXE,
@@ -14,8 +12,7 @@ export const getWebAuthnModule = async (
 ): Promise<WebauthnModuleContract | undefined> => {
   console.debug("getWebAuthnModule...")
 
-  const addressGetter = new AddressGetter()
-  const webauthnModuleAddress = addressGetter.getWebAuthnModuleAddress()
+  const webauthnModuleAddress = AddressStorage.getWebAuthnModuleAddress()
 
   const deployer = (await getTestAccounts(pxe))[0]
 
@@ -24,8 +21,8 @@ export const getWebAuthnModule = async (
       return await WebauthnModuleContract.at(webauthnModuleAddress, deployer)
     } catch (error) {
       console.error("Error fetching webauthn module: ", error)
-      if (!addressGetter.getIsProd()) {
-        localStorage.removeItem(key)
+      if (!NetworkStorage.isProd()) {
+        AddressStorage.setWebAuthnModuleAddress("")
       }
     }
   } else {
@@ -35,8 +32,8 @@ export const getWebAuthnModule = async (
       const webauthnModule = (await WebauthnModuleContract.deploy(deployer).send(options).wait())
         .contract
 
-      if (!addressGetter.getIsProd()) {
-        localStorage.setItem(key, webauthnModule.address.toString())
+      if (!NetworkStorage.isProd()) {
+        AddressStorage.setWebAuthnModuleAddress(webauthnModule.address.toString())
       }
       return webauthnModule
     } catch (error) {

@@ -15,7 +15,7 @@ import {
   SignParameters,
 } from "webauthn-p256"
 import { getRPID } from "src/utils/constants"
-import { AccountStorage } from "./AccountStorage"
+import { AccountStorage, NetworkStorage } from "./index"
 import { assert } from "ts-essentials"
 
 export class WebAuthnService {
@@ -79,7 +79,7 @@ export class WebAuthnService {
 
     console.log("getRPID(): ", await getRPID())
 
-    const network = "Sandbox" // TODO: add "Testnet:CHAIN_ID"
+    const network = NetworkStorage.getNetwork()
     const username = "Obsidion Wallet:" + network + ":" + getFormattedDate() + ":" + addressIndex
 
     const credential: P256Credential = await createWebAuthnCredential({
