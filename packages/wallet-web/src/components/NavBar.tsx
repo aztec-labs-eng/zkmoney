@@ -3,9 +3,8 @@ import { Asset } from "src/types"
 import { Settings, LayoutGrid, Book, Home, History, Info, NotebookPen } from "lucide-react"
 import { ArrowLeft } from "lucide-react"
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
-import { useUIConfigContext} from "src/contexts"
+import { useUIConfigContext } from "src/contexts"
 import cn from "classnames"
-import { useAdvancedSettingsContext } from "src/contexts/AdvancedSettingsContext"
 
 export function NavBar({
   isSidebarOpen,
@@ -16,8 +15,8 @@ export function NavBar({
   setIsSidebarOpen: (isSidebarOpen: boolean) => void
   saveSelectedAsset: (asset: Asset | undefined) => void
 }) {
-  const { isMobile, isDarkMode, selectedPage, updateSelectedPage } = useUIConfigContext()
-  const { showGetInfo, showNotes } = useAdvancedSettingsContext()
+  const { isMobile, isDarkMode, selectedPage, updateSelectedPage, showGetInfo, showNotes } =
+    useUIConfigContext()
   useEffect(() => {
     setIsSidebarOpen(!isMobile)
   }, [isMobile])
@@ -96,12 +95,12 @@ export function NavBar({
               Contacts
             </button>
             {showNotes && (
-            <button
-              onClick={() => handleSidebarItemClick("note_discovery")}
-              className={getButtonClass("note_discovery")}
-            >
-              <NotebookPen className="w-5 h-5 mr-3" />
-              Note Discovery
+              <button
+                onClick={() => handleSidebarItemClick("note_discovery")}
+                className={getButtonClass("note_discovery")}
+              >
+                <NotebookPen className="w-5 h-5 mr-3" />
+                Note Discovery
               </button>
             )}
             {showGetInfo && (

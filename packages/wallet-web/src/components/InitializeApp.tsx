@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
+import { AddressStorage } from "src/backend"
 import { usePXEContext } from "src/contexts"
-import { AddressGetter } from "src/utils/AddressGetter"
 import { createFeeJuiceDeployer } from "src/utils/deployFeeJuice"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
@@ -13,12 +13,12 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const initialize = async () => {
       if (!pxe) return
-      const addressGetter = new AddressGetter()
 
       try {
         // fetch address regardless of whether we're in prod or not
         // if undefined, initialize everything
-        const storedFpcAddress = addressGetter.getFpcAddress()
+        const storedFpcAddress = AddressStorage.getFpcAddress()
+        console.log("storedFpcAddress: ", storedFpcAddress)
 
         if (!storedFpcAddress) {
           console.log("Deploying new FeeJuice contract...")

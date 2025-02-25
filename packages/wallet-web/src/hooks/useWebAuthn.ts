@@ -202,9 +202,15 @@ export function isStoreSecretKeyToLocalStorage() {
 }
 
 function storeSecretKeyToLocalStorage(credentialId: string, secretKey: string) {
-  localStorage.setItem(credentialId, secretKey)
+  const existingKeys = localStorage.getItem("obsidion_secret_keys")
+  const secretKeys = existingKeys ? JSON.parse(existingKeys) : {}
+  secretKeys[credentialId] = secretKey
+  localStorage.setItem("obsidion_secret_keys", JSON.stringify(secretKeys))
 }
 
 export function getSecretKeyFromLocalStorage(credentialId: string) {
-  return localStorage.getItem(credentialId)
+  const secretKeys = localStorage.getItem("obsidion_secret_keys")
+  if (!secretKeys) return null
+  const parsedKeys = JSON.parse(secretKeys)
+  return parsedKeys[credentialId] || null
 }

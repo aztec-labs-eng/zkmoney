@@ -5,6 +5,7 @@ import {
   createKernelAccountWallet,
   KernelAccountWalletWithKey,
   getKernelAccountWallet,
+  AddressStorage,
 } from "src/backend"
 import { usePXEContext } from "src/contexts"
 import { useWebAuthn } from "./index"
@@ -14,7 +15,6 @@ import {
   PopupMessageSecretKey,
   useBroadCastChannel,
 } from "./useBroadCastChannel"
-import { AddressGetter } from "src/utils/AddressGetter"
 import { isDefined } from "src/utils"
 import { SIGN_KEY_TYPE } from "src/types"
 import { assert } from "ts-essentials"
@@ -197,7 +197,7 @@ export const useAccount = () => {
           pendingMasterSecretKey,
           webAuthnAuthenticator,
           ACCOUNT_ADDRESS_SALT,
-          { fpcAddress: new AddressGetter().getFpcAddress()! },
+          { fpcAddress: AddressStorage.getFpcAddress()! },
           getIsDevNet(),
         )
       } catch (error) {

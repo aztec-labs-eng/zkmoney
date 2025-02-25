@@ -16,7 +16,7 @@ import {
   Logger,
 } from "@aztec/aztec.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { ObsidionSponsorContract } from "src/backend"
+import { AddressStorage, ObsidionSponsorContract } from "src/backend"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 import { AccountManager, deriveMasterIncomingViewingSecretKey } from "@aztec/aztec.js"
 import {
@@ -79,12 +79,7 @@ export class FeeJuiceDeployer {
       MONEYMONEY,
     )
 
-    // Store addresses in localStorage
-    // localStorage.setItem("feeJuiceAddress", feeJuiceAddress.toString())
-    localStorage.setItem("fpcAddress", fpcContract.address.toString())
-    // localStorage.setItem("portalAddress", feeJuicePortalAddress.toString())
-    // localStorage.setItem("obsidionAccount", this.obsidionAccount.toString())
-    // localStorage.setItem("obsidianAddress", this.obsidionAccount.getAddress().toString())
+    AddressStorage.setFpcAddress(fpcContract.address.toString())
 
     return {
       obsidionAccount: this.obsidionAccount,
@@ -102,8 +97,6 @@ export class FeeJuiceDeployer {
 
     const account = await AccountManager.create(this.pxe, secretKey, accountContract)
     const wallet = await account.register()
-
-    // localStorage.setItem("obsidionAccountAddress", wallet.getAddress().toString())
 
     this.logger.info("Obsidion account created:", {
       address: wallet.getAddress().toString(),

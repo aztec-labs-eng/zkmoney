@@ -3,6 +3,7 @@ import { createPXEClient } from "@aztec/aztec.js"
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 import { getDefaultPXEURL } from "src/utils"
 import { assert } from "ts-essentials"
+import { NetworkStorage } from "src/backend"
 
 interface PXEContextProps {
   pxe: PXE | null
@@ -13,6 +14,7 @@ interface PXEContextProps {
 const PXEContext = createContext<PXEContextProps | undefined>(undefined)
 
 const key = "obsidion_pxe_url"
+
 export const PXEProvider = ({ children }: { children: ReactNode }) => {
   // const { pxe, pxeURL, changePXEURL } = usePXE()
   const [pxeURL, setPXEURL] = useState<string>(() => {
@@ -25,8 +27,7 @@ export const PXEProvider = ({ children }: { children: ReactNode }) => {
     if (!pxe) return
     const getPXEInfo = async () => {
       const pxeInfo = await pxe.getPXEInfo()
-      console.log("pxe.getPXEInfo(): ", pxeInfo)
-      console.log("pxeURL: ", pxeURL)
+      console.log("pxe.getPXEInfo(): ", pxeURL, pxeInfo)
     }
     getPXEInfo()
   }, [pxe])
@@ -47,6 +48,13 @@ export const PXEProvider = ({ children }: { children: ReactNode }) => {
 
   const changePXEURL = (url: string) => {
     setPXEURL(url)
+
+    const normalizedUrl = url.replace(/\/$/, "")
+    if (normalizedUrl === "https://pxe.obsidion.xyz") {
+      NetworkStorage.setNetwork("remote_sandbox")
+    } else {
+      NetworkStorage.setNetwork("local_sandbox")
+    }
   }
 
   return (

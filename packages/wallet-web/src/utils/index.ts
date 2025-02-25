@@ -2,6 +2,7 @@ export * from "./shortenAddr"
 export * from "./constants"
 export * from "./webAuthnModule"
 export * from "./testAccounts"
+export * from "./paymentOptions"
 
 export function isDefined<T>(value: T, name: string): value is NonNullable<T> {
   if (value === undefined || value === null) {
@@ -12,10 +13,3 @@ export function isDefined<T>(value: T, name: string): value is NonNullable<T> {
   }
   return true
 }
-
-export function isCompleteAddress(address: string): boolean {
-  return address.startsWith("0x") && address.length === 642
-}
-
-export * from "./paymentOptions"
-export * from "./AddressGetter"

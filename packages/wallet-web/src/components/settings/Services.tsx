@@ -43,6 +43,7 @@ export function Services() {
       setIsPXEURLSaved(true)
       setErrorMessagePXEURL("")
       setTimeout(() => setIsPXEURLSaved(false), 3000) // Hide check after 3 seconds
+      window.location.reload()
     } catch {
       setErrorMessagePXEURL("Invalid PXE URL.")
       return
@@ -61,6 +62,7 @@ export function Services() {
       setIsL1RPCSaved(true)
       setErrorMessageL1RPC("")
       setTimeout(() => setIsL1RPCSaved(false), 3000) // Hide check after 3 seconds
+      window.location.reload()
     } catch {
       setErrorMessageL1RPC("Invalid L1 RPC URL.")
       return
@@ -140,14 +142,6 @@ export function Services() {
       <div className="space-y-4">
         <label className="flex items-center gap-2 text-gray-800 dark:text-gray-200 font-medium mb-2">
           L1 RPC
-          <div className="group relative">
-            <Info className="w-4 h-4 text-gray-400" />
-            <span className="absolute bottom-full left-1/2 ml-6 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-              {"PXE (Private Execution Environment) is a client-side library"}
-              <br />
-              {"for the execution of private operations, e.g. proving."}
-            </span>
-          </div>
         </label>
         <div className="flex flex-col items-start gap-2">
           <div className="flex items-center gap-4">

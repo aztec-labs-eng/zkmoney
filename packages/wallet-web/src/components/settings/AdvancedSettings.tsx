@@ -1,9 +1,8 @@
-import { useState } from "react"
-import { ChevronDown, ToggleLeft, ToggleRight } from "lucide-react"
-import { useAdvancedSettingsContext } from "src/contexts/AdvancedSettingsContext"
+import { ToggleLeft, ToggleRight } from "lucide-react"
+import { useUIConfigContext } from "src/contexts"
 
 export function AdvancedSettings() {
-  const { showNotes, setShowNotes, showGetInfo, setShowGetInfo } = useAdvancedSettingsContext()
+  const { showNotes, setShowNotes, showGetInfo, setShowGetInfo } = useUIConfigContext()
 
   return (
     <div className="space-y-8 max-w-full mb-6">
@@ -11,7 +10,9 @@ export function AdvancedSettings() {
       <div className="border-b border-gray-200 dark:border-gray-700 pb-6 mb-6">
         <div className="px-4 flex flex-col md:flex-row md:items-center md:justify-between mb-4">
           <div>
-            <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-200">Incoming Notes</h3>
+            <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-200">
+              Incoming Notes
+            </h3>
             <p className="text-sm text-gray-500 dark:text-gray-400">
               Toggle a tool bar to see all of your notes.
             </p>

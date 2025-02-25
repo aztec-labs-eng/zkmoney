@@ -1,72 +1,16 @@
 import { AccountWallet, PXE } from "@aztec/aztec.js"
 import { AztecAddress, CompleteAddress } from "@aztec/circuits.js"
+import { assert } from "ts-essentials"
 import { daiLogo, ethLogo, unknownLogo, usdcLogo } from "src/assets"
 import { getTestAccounts } from "src/utils"
-import { AccountStorage, TokenService } from "./index"
-import { assert } from "ts-essentials"
-import { AccountState, Balance, Balances, Token } from "src/types"
-import { AddressGetter } from "src/utils/AddressGetter"
-
-const BALANCE_STORAGE_KEY = "obsidion_balances_"
-
-type SerializedBalance = { privateBalance: string; publicBalance: string }
-
-export class BalanceStorage {
-  private static loadBalances(accountCompleteAddress: string) {
-    const balances = localStorage.getItem(BALANCE_STORAGE_KEY + accountCompleteAddress)
-
-    if (balances) {
-      const parsedBalances: { [key: string]: SerializedBalance } = JSON.parse(balances)
-      // Convert serialized balances back to BigInt
-      return new Map<string, Balance>(
-        Object.entries(parsedBalances).map(([token, serializedBalance]) => [
-          token,
-          {
-            privateBalance: Number(serializedBalance.privateBalance),
-            publicBalance: Number(serializedBalance.publicBalance),
-          },
-        ]),
-      )
-    }
-  }
-
-  private static saveBalances(accountCompleteAddress: string, balances: Map<string, Balance>) {
-    // Convert BigInt balances to strings for serialization
-    const serializedBalances: { [key: string]: SerializedBalance } = Object.fromEntries(
-      Array.from(balances.entries()).map(([token, balance]) => [
-        token,
-        {
-          privateBalance: balance.privateBalance.toString(),
-          publicBalance: balance.publicBalance.toString(),
-        },
-      ]),
-    )
-    localStorage.setItem(
-      BALANCE_STORAGE_KEY + accountCompleteAddress,
-      JSON.stringify(serializedBalances),
-    )
-  }
-
-  public static updateBalance(accountCompleteAddress: string, token: string, balance: Balance) {
-    const balances = this.loadBalances(accountCompleteAddress) ?? new Map<string, Balance>()
-    balances.set(token, balance)
-    this.saveBalances(accountCompleteAddress, balances)
-  }
-
-  public static removeBalance(accountCompleteAddress: string, token: string) {
-    const balances = this.loadBalances(accountCompleteAddress)
-    if (!balances) {
-      throw new Error("No balances found")
-    }
-    balances.delete(token)
-    this.saveBalances(accountCompleteAddress, balances)
-  }
-
-  public static getBalance(accountCompleteAddress: string, token: string): Balance | undefined {
-    const balances = this.loadBalances(accountCompleteAddress) ?? new Map<string, Balance>()
-    return balances.get(token)
-  }
-}
+import {
+  TokenService,
+  AccountStorage,
+  BalanceStorage,
+  NetworkStorage,
+  AddressStorage,
+} from "./index"
+import { AccountState, Balances, Token } from "src/types"
 
 export class AccountTokenService {
   private tokenService: TokenService
@@ -187,10 +131,9 @@ export class AccountTokenService {
     console.log("tokens in deployAndFaucet: ", tokens)
 
     if (tokens.length === 0) {
-      const addressGetter = new AddressGetter()
-      if (addressGetter.getIsProd()) {
+      if (NetworkStorage.isProd()) {
         // Fetch the address from the server
-        const fetchedTokenAddresses = addressGetter.getTokenAddresses()
+        const fetchedTokenAddresses = AddressStorage.getTokenAddresses()
         console.log("fetchedTokenAddresses: ", fetchedTokenAddresses)
         if (fetchedTokenAddresses) {
           for (const [symbol, address] of Object.entries(fetchedTokenAddresses)) {

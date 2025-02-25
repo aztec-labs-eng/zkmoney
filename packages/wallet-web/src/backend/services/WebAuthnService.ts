@@ -15,9 +15,8 @@ import {
   SignParameters,
 } from "webauthn-p256"
 import { getRPID } from "src/utils/constants"
-import { AccountStorage } from "./AccountStorage"
+import { AccountStorage, NetworkStorage } from "./index"
 import { assert } from "ts-essentials"
-import { NetworkStorage } from "./NetworkStorage"
 
 export class WebAuthnService {
   private webauthnAuthenticatorContract: WebauthnModuleContract
