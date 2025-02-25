@@ -62,7 +62,7 @@ export interface JwtInput {
   public_key_redc_limbs: string[]
   jwt_id: `0x${string}`
   jwt_nonce: number[]
-  email_bytes: Uint8Array<ArrayBufferLike>
+  email_bytes: Uint8Array
 }
 
 export async function prepareJwtFromGoogle(
