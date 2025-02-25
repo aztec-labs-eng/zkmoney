@@ -12,9 +12,7 @@ export function Services() {
   const { pxeURL, changePXEURL } = usePXEContext()
 
   const [pxeUrl, setPxeUrl] = useState("")
-  const [l1RpcUrl, setL1RpcUrl] = useState(
-    localStorage.getItem("eth_rpc_url") || "https://pxe.obsidion.xyz",
-  )
+  const [l1RpcUrl, setL1RpcUrl] = useState(localStorage.getItem("eth_rpc_url"))
 
   const [isPXEURLSaved, setIsPXEURLSaved] = useState(false)
   const [isL1RPCSaved, setIsL1RPCSaved] = useState(false)
@@ -132,7 +130,6 @@ export function Services() {
             <div className="relative w-96">
               <input
                 type="text"
-                value={l1RpcUrl}
                 onChange={(e) => setL1RpcUrl(e.target.value)}
                 onFocus={() => setIsL1RPCInputFocused(true)}
                 onBlur={() => setTimeout(() => setIsL1RPCInputFocused(false), 200)}

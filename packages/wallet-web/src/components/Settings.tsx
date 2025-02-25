@@ -28,12 +28,13 @@ export function Settings() {
       icon: Network,
       content: <Services />,
     },
-    {
-      id: "notifications",
-      label: "Notifications",
-      icon: Bell,
-      content: "Notification preferences",
-    },
+    // NOTE: comment-out until we have notifications
+    // {
+    //   id: "notifications",
+    //   label: "Notifications",
+    //   icon: Bell,
+    //   content: "Notification preferences",
+    // },
     {
       id: "advanced",
       label: "Advanced",
