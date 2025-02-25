@@ -26,48 +26,44 @@ export function Services() {
   const [isL1RPCInputFocused, setIsL1RPCInputFocused] = useState(false)
 
   const handleSave = async () => {
-    console.log("handleSave...", pxeUrl)
-    if (!pxeUrl) {
-      setErrorMessagePXEURL("URL cannot be empty.")
-      return
-    }
+    console.log("handleSave...", pxeUrl, l1RpcUrl)
 
-    try {
-      const pxe = createPXEClient(pxeUrl)
-      const ret = await pxe.getPXEInfo()
-      console.log("ret", ret.pxeVersion)
-      if (ret.pxeVersion !== "0.1.0") {
-        setErrorMessagePXEURL("Invalid PXE VERSION.")
+    let hasError = false
+
+    if (pxeUrl) {
+      try {
+        const pxe = createPXEClient(pxeUrl)
+        const ret = await pxe.getPXEInfo()
+        console.log("ret", ret.pxeVersion)
+        if (ret.pxeVersion !== "0.1.0") {
+          setErrorMessagePXEURL("Invalid PXE VERSION.")
+          return
+        }
+
+        changePXEURL(pxeUrl)
+        setIsPXEURLSaved(true)
+        setErrorMessagePXEURL("")
+        setTimeout(() => setIsPXEURLSaved(false), 3000) // Hide check after 3 seconds
+      } catch {
+        setErrorMessagePXEURL("Invalid PXE URL.")
         return
       }
-
-      changePXEURL(pxeUrl)
-      setIsPXEURLSaved(true)
-      setErrorMessagePXEURL("")
-      setTimeout(() => setIsPXEURLSaved(false), 3000) // Hide check after 3 seconds
-      window.location.reload()
-    } catch {
-      setErrorMessagePXEURL("Invalid PXE URL.")
-      return
-    }
-  }
-
-  const handleSaveL1Rpc = async () => {
-    console.log("handleSave...", l1RpcUrl)
-    if (!l1RpcUrl) {
-      setErrorMessageL1RPC("URL cannot be empty.")
-      return
     }
 
-    try {
-      localStorage.setItem("eth_rpc_url", l1RpcUrl)
-      setIsL1RPCSaved(true)
-      setErrorMessageL1RPC("")
-      setTimeout(() => setIsL1RPCSaved(false), 3000) // Hide check after 3 seconds
+    if (l1RpcUrl) {
+      try {
+        localStorage.setItem("eth_rpc_url", l1RpcUrl)
+        setIsL1RPCSaved(true)
+        setErrorMessageL1RPC("")
+        setTimeout(() => setIsL1RPCSaved(false), 3000)
+      } catch {
+        setErrorMessageL1RPC("Invalid L1 RPC URL.")
+        hasError = true
+      }
+    }
+
+    if (!hasError && (pxeUrl || l1RpcUrl)) {
       window.location.reload()
-    } catch {
-      setErrorMessageL1RPC("Invalid L1 RPC URL.")
-      return
     }
   }
 
@@ -122,20 +118,6 @@ export function Services() {
                 </div>
               )}
             </div>
-            <div className="flex items-center space-x-2">
-              <button
-                className="flex items-center font-medium gap-2 px-4 py-2 bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
-                onClick={handleSave}
-              >
-                <Save className="w-4 h-4 text-right" />
-                Save
-              </button>
-              {isPXEURLSaved && (
-                <div className="flex items-center justify-center w-8 h-8 bg-transparent">
-                  <Check className="w-5 h-5 text-green-500" />
-                </div>
-              )}
-            </div>
           </div>
           <p className="text-sm text-gray-600 dark:text-gray-400">Current URL: {pxeURL}</p>
         </div>
@@ -173,25 +155,24 @@ export function Services() {
                 </div>
               )}
             </div>
-
-            <div className="flex items-center space-x-2">
-              <button
-                className="flex items-center font-medium gap-2 px-4 py-2 bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
-                onClick={handleSaveL1Rpc}
-              >
-                <Save className="w-4 h-4 text-right" />
-                Save
-              </button>
-              {isL1RPCSaved && (
-                <div className="flex items-center justify-center w-8 h-8 bg-transparent">
-                  <Check className="w-5 h-5 text-green-500" />
-                </div>
-              )}
-            </div>
           </div>
           <p className="text-sm text-gray-600 dark:text-gray-400">Current URL: {l1RpcUrl}</p>
         </div>
         {errorMessageL1RPC && <p className="mt-2 text-red-500 text-sm">{errorMessageL1RPC}</p>}
+      </div>
+      <div className="mt-8 flex items-center space-x-2">
+        <button
+          className="flex items-center font-medium gap-2 px-4 py-2 bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
+          onClick={handleSave}
+        >
+          <Save className="w-4 h-4 text-right" />
+          Save Changes
+        </button>
+        {(isPXEURLSaved || isL1RPCSaved) && (
+          <div className="flex items-center justify-center w-8 h-8 bg-transparent">
+            <Check className="w-5 h-5 text-green-500" />
+          </div>
+        )}
       </div>
     </div>
   )

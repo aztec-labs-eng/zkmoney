@@ -28,6 +28,16 @@ const HARDCODED_ADDRESSES: Record<string, DeployedContractAddresses> = {
 const ADDRESS_STORAGE_KEY = "obsidion_addresses"
 
 export class AddressStorage {
+  private static ensureInitialized() {
+    const network = NetworkStorage.getNetwork()
+    const stored = localStorage.getItem(ADDRESS_STORAGE_KEY)
+    if (!stored) {
+      // Initialize with hardcoded addresses if nothing in localStorage
+      const addresses = HARDCODED_ADDRESSES[network]
+      localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify({ [network]: addresses }))
+    }
+  }
+
   private static fetchDeployedAddresses(network: string): DeployedContractAddresses {
     if (network !== NETWORK.REMOTE_SANDBOX) {
       throw new Error(`Unsupported network: ${network}`)
@@ -44,6 +54,7 @@ export class AddressStorage {
   }
 
   private static getStoredAddresses(): Record<string, DeployedContractAddresses> {
+    this.ensureInitialized()
     const stored = localStorage.getItem(ADDRESS_STORAGE_KEY)
     return stored ? JSON.parse(stored) : this.fetchDeployedAddresses(NetworkStorage.getNetwork())
   }
