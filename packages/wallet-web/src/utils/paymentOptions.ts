@@ -4,7 +4,7 @@ import { AddressStorage } from "src/backend"
 import { assert } from "ts-essentials"
 
 export async function getPaymentOptions(pxe: PXE | AccountWallet) {
-  const fpcAddress = AddressStorage.getFpcAddress()
+  const fpcAddress = await AddressStorage.getFpcAddress()
   assert(fpcAddress, "FPC address not found")
   // TODO: deploy fpc contract if not found?
   const paymentMethod = new FeeJuicePaymentMethod(fpcAddress)

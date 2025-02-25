@@ -191,13 +191,15 @@ export const useAccount = () => {
       )
     } else {
       try {
+        const fpcAddress = await AddressStorage.getFpcAddress()
+
         // Create kernel account
         kernelAccount = await createKernelAccountWallet(
           pxe,
           pendingMasterSecretKey,
           webAuthnAuthenticator,
           ACCOUNT_ADDRESS_SALT,
-          { fpcAddress: AddressStorage.getFpcAddress()! },
+          fpcAddress ? { fpcAddress: fpcAddress } : undefined,
           getIsDevNet(),
         )
       } catch (error) {

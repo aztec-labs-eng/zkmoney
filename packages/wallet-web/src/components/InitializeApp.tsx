@@ -17,7 +17,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       try {
         // fetch address regardless of whether we're in prod or not
         // if undefined, initialize everything
-        const storedFpcAddress = AddressStorage.getFpcAddress()
+        const storedFpcAddress = await AddressStorage.getFpcAddress()
         console.log("storedFpcAddress: ", storedFpcAddress)
 
         if (!storedFpcAddress) {

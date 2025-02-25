@@ -12,7 +12,7 @@ export const getWebAuthnModule = async (
 ): Promise<WebauthnModuleContract | undefined> => {
   console.debug("getWebAuthnModule...")
 
-  const webauthnModuleAddress = AddressStorage.getWebAuthnModuleAddress()
+  const webauthnModuleAddress = await AddressStorage.getWebAuthnModuleAddress()
 
   const deployer = (await getTestAccounts(pxe))[0]
 

@@ -8,43 +8,40 @@ type DeployedContractAddresses = {
     DAI: string
     USDC: string
   }
-  fpcContract: string
+  fpcAddress: string
   emailRegistry: string
 }
 
-const HARDCODED_ADDRESSES: Record<string, DeployedContractAddresses> = {
-  [NETWORK.REMOTE_SANDBOX]: {
-    webauthnModule: "0x0a95886d8ad2138fc586c65c0683ca060686497d750c9af65e9f88c186a6a5ab",
-    tokens: {
-      ETH: "0x1cfea6e75cbed882324f58382668d2592bcd51ad7a88cbb31be54ef80492e255",
-      DAI: "0x245eebb3bc50a6010b4b3783f3efb9534ec6216e269976cf5d1cccdf2ec6f700",
-      USDC: "0x29facc29f721cd0170372a0c7ac2cfd3b6355ab4dd3e87263f76c9bd4d26a483",
-    },
-    fpcContract: "0x0a7cd9a4277f61928e45ffeec3cd0c42981d62dfc2f707558af4130cd7a4e42d",
-    emailRegistry: "0x0ba7698f1b856be6075d8736a2f19eeebcaba624075c9a48eb69b91bea0825b4",
-  },
-}
-
 const ADDRESS_STORAGE_KEY = "obsidion_addresses"
+const SERVER_URL = "https://registry.obsidion.xyz/addresses"
 
 export class AddressStorage {
-  private static ensureInitialized() {
-    const network = NetworkStorage.getNetwork()
-    const stored = localStorage.getItem(ADDRESS_STORAGE_KEY)
-    if (!stored) {
-      // Initialize with hardcoded addresses if nothing in localStorage
-      const addresses = HARDCODED_ADDRESSES[network]
-      localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify({ [network]: addresses }))
-    }
-  }
-
-  private static fetchDeployedAddresses(network: string): DeployedContractAddresses {
+  private static async fetchDeployedAddresses(network: string): Promise<DeployedContractAddresses> {
     if (network !== NETWORK.REMOTE_SANDBOX) {
       throw new Error(`Unsupported network: ${network}`)
     }
 
-    // store hardcoded addresses in localstorage mapped by network
-    const addresses = HARDCODED_ADDRESSES[network]
+    let data
+    try {
+      const response = await fetch(SERVER_URL)
+
+      if (!response.ok) {
+        throw new Error(`Server responded with status: ${response.status}`)
+      }
+
+      data = (await response.json()) as Record<string, DeployedContractAddresses>
+      console.log("[AddressStorage] Fetched deployed addresses", data)
+    } catch (error) {
+      console.error("[AddressStorage] Error fetching deployed addresses", error)
+      throw error
+    }
+
+    if (!data) {
+      throw new Error("No data returned from server")
+    }
+
+    const addresses = data[network]
+
     const existingAddresses = localStorage.getItem(ADDRESS_STORAGE_KEY)
     const storedAddresses = existingAddresses
       ? { ...JSON.parse(existingAddresses), [network]: addresses }
@@ -53,61 +50,61 @@ export class AddressStorage {
     return addresses
   }
 
-  private static getStoredAddresses(): Record<string, DeployedContractAddresses> {
-    this.ensureInitialized()
+  private static async getStoredAddresses(): Promise<Record<string, DeployedContractAddresses>> {
     const stored = localStorage.getItem(ADDRESS_STORAGE_KEY)
-    return stored ? JSON.parse(stored) : this.fetchDeployedAddresses(NetworkStorage.getNetwork())
+    if (stored) {
+      return JSON.parse(stored)
+    }
+
+    const network = NetworkStorage.getNetwork()
+    const addresses = await this.fetchDeployedAddresses(network)
+    return { [network]: addresses }
   }
 
-  private static getCurrentNetworkAddresses(): DeployedContractAddresses {
+  private static async getCurrentNetworkAddresses(): Promise<DeployedContractAddresses> {
     const network = NetworkStorage.getNetwork()
-    console.log("[AddressStorage] getCurrentNetworkAddresses", network)
-    return this.getStoredAddresses()[network]
+    const addresses = await this.getStoredAddresses()
+    return addresses[network]
   }
 
-  private static setNetworkAddresses(updates: Partial<DeployedContractAddresses>) {
+  private static async setNetworkAddresses(updates: Partial<DeployedContractAddresses>) {
     const network = NetworkStorage.getNetwork()
-    const addresses = this.getStoredAddresses()
+    const addresses = await this.getStoredAddresses()
     addresses[network] = { ...addresses[network], ...updates }
     localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(addresses))
   }
 
-  static getTokenAddresses() {
-    const networkAddresses = this.getCurrentNetworkAddresses()
+  static async getTokenAddresses() {
+    const networkAddresses = await this.getCurrentNetworkAddresses()
     if (!networkAddresses?.tokens) {
       return undefined
     }
     return networkAddresses.tokens
   }
 
-  static getWebAuthnModuleAddress(): AztecAddress | undefined {
-    const networkAddresses = this.getCurrentNetworkAddresses()
+  static async getWebAuthnModuleAddress(): Promise<AztecAddress | undefined> {
+    const networkAddresses = await this.getCurrentNetworkAddresses()
     if (!networkAddresses?.webauthnModule) {
       return undefined
     }
     return AztecAddress.fromString(networkAddresses.webauthnModule)
   }
 
-  static getFpcAddress(): AztecAddress | undefined {
-    const networkAddresses = this.getCurrentNetworkAddresses()
-    if (!networkAddresses?.fpcContract) {
+  static async getFpcAddress(): Promise<AztecAddress | undefined> {
+    const networkAddresses = await this.getCurrentNetworkAddresses()
+
+    if (!networkAddresses?.fpcAddress) {
       return undefined
     }
-    return AztecAddress.fromString(networkAddresses.fpcContract)
+    return AztecAddress.fromString(networkAddresses.fpcAddress)
   }
 
-  static getEmailRegistryAddress(): AztecAddress | undefined {
-    const networkAddresses = this.getCurrentNetworkAddresses()
+  static async getEmailRegistryAddress(): Promise<AztecAddress | undefined> {
+    const networkAddresses = await this.getCurrentNetworkAddresses()
     if (!networkAddresses?.emailRegistry) {
       return undefined
     }
     return AztecAddress.fromString(networkAddresses.emailRegistry)
-  }
-
-  static setTokenAddresses(
-    addresses: (typeof HARDCODED_ADDRESSES)[typeof NETWORK.MAINNET]["tokens"],
-  ) {
-    this.setNetworkAddresses({ tokens: addresses })
   }
 
   static setWebAuthnModuleAddress(address: string) {
@@ -115,7 +112,7 @@ export class AddressStorage {
   }
 
   static setFpcAddress(address: string) {
-    this.setNetworkAddresses({ fpcContract: address })
+    this.setNetworkAddresses({ fpcAddress: address })
   }
 
   static setEmailRegistryAddress(address: string) {
