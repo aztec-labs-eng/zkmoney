@@ -12,7 +12,9 @@ export function Services() {
   const { pxeURL, changePXEURL } = usePXEContext()
 
   const [pxeUrl, setPxeUrl] = useState("")
-  const [l1RpcUrl, setL1RpcUrl] = useState(localStorage.getItem("eth_rpc_url") || "")
+  const [l1RpcUrl, setL1RpcUrl] = useState(
+    localStorage.getItem("eth_rpc_url") || "https://pxe.obsidion.xyz",
+  )
 
   const [isPXEURLSaved, setIsPXEURLSaved] = useState(false)
   const [isL1RPCSaved, setIsL1RPCSaved] = useState(false)
