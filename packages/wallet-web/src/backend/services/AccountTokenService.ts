@@ -133,7 +133,7 @@ export class AccountTokenService {
     if (tokens.length === 0) {
       if (NetworkStorage.isProd()) {
         // Fetch the address from the server
-        const fetchedTokenAddresses = AddressStorage.getTokenAddresses()
+        const fetchedTokenAddresses = await AddressStorage.getTokenAddresses()
         console.log("fetchedTokenAddresses: ", fetchedTokenAddresses)
         if (fetchedTokenAddresses) {
           for (const [symbol, address] of Object.entries(fetchedTokenAddresses)) {

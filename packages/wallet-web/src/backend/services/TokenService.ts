@@ -317,7 +317,7 @@ export class TokenService {
 
       const mintAmount = this.parseAmount(amount, tokenAddress)
 
-      const fpcAddress = AddressStorage.getFpcAddress()
+      const fpcAddress = await AddressStorage.getFpcAddress()
       assert(fpcAddress, "FPC address not found")
 
       const paymentMethod = new FeeJuicePaymentMethod(fpcAddress)
