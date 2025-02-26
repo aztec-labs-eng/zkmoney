@@ -2,6 +2,8 @@ import { AztecAddress } from "@aztec/aztec.js"
 import { NetworkStorage, NETWORK } from "./NetworkStorage"
 
 type DeployedContractAddresses = {
+  obsidionAccount: string
+  obsidionAccountSigningKey: string
   webauthnModule: string
   tokens: {
     ETH: string
@@ -17,7 +19,7 @@ const SERVER_URL = "https://registry.obsidion.xyz/addresses"
 
 export class AddressStorage {
   private static async fetchDeployedAddresses(network: string): Promise<DeployedContractAddresses> {
-    if (network !== NETWORK.REMOTE_SANDBOX) {
+    if (network !== NETWORK.DEVNET) {
       throw new Error(`Unsupported network: ${network}`)
     }
 
@@ -105,6 +107,17 @@ export class AddressStorage {
       return undefined
     }
     return AztecAddress.fromString(networkAddresses.emailRegistry)
+  }
+
+  static async getObsidionAccount(): Promise<{ address: AztecAddress; key: string } | undefined> {
+    const networkAddresses = await this.getCurrentNetworkAddresses()
+    if (!networkAddresses?.obsidionAccount) {
+      return undefined
+    }
+    return {
+      address: AztecAddress.fromString(networkAddresses.obsidionAccount),
+      key: networkAddresses.obsidionAccountSigningKey,
+    }
   }
 
   static setWebAuthnModuleAddress(address: string) {

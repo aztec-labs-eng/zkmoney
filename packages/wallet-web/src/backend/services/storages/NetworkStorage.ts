@@ -2,9 +2,8 @@ import { AccountState } from "src/types"
 
 // TODO: add chain id...?
 export const NETWORK = {
-  LOCAL_SANDBOX: "local_sandbox", // whatever localhost
-  REMOTE_SANDBOX: "remote_sandbox", // pxe.obsidion.xyz
-  DEVNET: "devnet",
+  SANDBOX: "sandbox", // whatever localhost
+  DEVNET: "devnet", // pxe.obsidion.xyz
   TESTNET: "testnet",
   MAINNET: "mainnet",
 }
@@ -20,8 +19,8 @@ export class NetworkStorage {
   public static getNetwork() {
     const network = localStorage.getItem(NETWORK_STORAGE_KEY)
     if (!network) {
-      localStorage.setItem(NETWORK_STORAGE_KEY, NETWORK.REMOTE_SANDBOX)
-      return NETWORK.REMOTE_SANDBOX
+      localStorage.setItem(NETWORK_STORAGE_KEY, NETWORK.DEVNET)
+      return NETWORK.DEVNET
     }
     return network
   }
@@ -36,6 +35,6 @@ export class NetworkStorage {
   }
 
   public static isProd() {
-    return this.getNetwork() === NETWORK.REMOTE_SANDBOX
+    return this.getNetwork() === NETWORK.DEVNET
   }
 }

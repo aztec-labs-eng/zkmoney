@@ -6,6 +6,7 @@ import {
   PrivateFeePaymentMethod,
   SendMethodOptions,
   PublicFeePaymentMethod,
+  AccountWallet,
 } from "@aztec/aztec.js"
 import { type Salt } from "@aztec/aztec.js/account"
 import { KernelAccountContractClass } from "./KernelAccountContractClass.js"
@@ -42,6 +43,7 @@ export async function createKernelAccountWallet(
   pxe: PXE,
   secretKey: Fr,
   authWitnessProvider: KernelAuthenticatorInterface,
+  deployer: AccountWallet,
   salt?: Salt,
   feeOps?: FeeOps,
   skipEmptyTx?: boolean,
@@ -81,8 +83,6 @@ export async function createKernelAccountWallet(
   await accountManager.register()
 
   let options: SendMethodOptions | undefined = undefined
-
-  const deployer = (await getDeployedTestAccountsWallets(pxe))[0]!
 
   if (feeOps) {
     const fees = await pxe.getCurrentBaseFees()

@@ -51,9 +51,9 @@ export const PXEProvider = ({ children }: { children: ReactNode }) => {
 
     const normalizedUrl = url.replace(/\/$/, "")
     if (normalizedUrl === "https://pxe.obsidion.xyz") {
-      NetworkStorage.setNetwork("remote_sandbox")
+      NetworkStorage.setNetwork("devnet")
     } else {
-      NetworkStorage.setNetwork("local_sandbox")
+      NetworkStorage.setNetwork("sandbox")
     }
   }
 

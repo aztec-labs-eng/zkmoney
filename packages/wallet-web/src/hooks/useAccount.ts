@@ -6,6 +6,7 @@ import {
   KernelAccountWalletWithKey,
   getKernelAccountWallet,
   AddressStorage,
+  NetworkStorage,
 } from "src/backend"
 import { usePXEContext } from "src/contexts"
 import { useWebAuthn } from "./index"
@@ -15,7 +16,7 @@ import {
   PopupMessageSecretKey,
   useBroadCastChannel,
 } from "./useBroadCastChannel"
-import { isDefined } from "src/utils"
+import { getTestAccounts, isDefined } from "src/utils"
 import { SIGN_KEY_TYPE } from "src/types"
 import { assert } from "ts-essentials"
 import { useWC } from "./useWC"
@@ -191,6 +192,7 @@ export const useAccount = () => {
       )
     } else {
       try {
+        const deployer = (await getTestAccounts(pxe))[0]
         const fpcAddress = await AddressStorage.getFpcAddress()
 
         // Create kernel account
@@ -198,9 +200,10 @@ export const useAccount = () => {
           pxe,
           pendingMasterSecretKey,
           webAuthnAuthenticator,
+          deployer,
           ACCOUNT_ADDRESS_SALT,
           fpcAddress ? { fpcAddress: fpcAddress } : undefined,
-          getIsDevNet(),
+          NetworkStorage.isProd(),
         )
       } catch (error) {
         console.error("Failed to check fee juice balance:", error)
