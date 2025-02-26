@@ -111,18 +111,19 @@ export class EmailRegistryDeployer {
     this.logger.info("Updating contract with key hashes:", hashFields)
     const tx = await this.emailRegistry
       .withWallet(deployer!)
-      .methods.update_google_public_key_hashs(Fr.fromString(first_jwk_id))
+      .methods.add_jwk(Fr.fromString(first_jwk_id))
       .send(options)
     await tx.wait()
+    this.logger.info(`added first key to contract: ${first_jwk_id}`)
     this.logger.info("Successfully updated contract with key hashes")
 
     //add the second key to the contract
     const tx2 = await this.emailRegistry
       .withWallet(deployer!)
-      .methods.update_google_public_key_hashs(Fr.fromString(second_jwk_id))
+      .methods.add_jwk(Fr.fromString(second_jwk_id))
       .send(options)
     await tx2.wait()
-    this.logger.info("Successfully updated contract with key hashes")
+    this.logger.info(`added second key to contract: ${second_jwk_id}`)
 
     //send two dummy transactions to update the shared mutable
     await sendEmptyTxs(deployer!, 2)

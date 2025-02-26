@@ -52,12 +52,27 @@ contract EmailRegistry {
     }
 
     #[public]
-    fn update_google_public_key_hashs(jwt_id: Field) {
+    fn add_jwk(jwt_id: Field) {
         let admin = storage.admin.read();
         assert(context.msg_sender() == admin, "only admin can update the google public key hash");
+
         debug_log_format("updating google public key hash {}", [jwt_id]);
 
         storage.jwks_allowlist.at(jwt_id).schedule_value_change(true);
+    }
+
+    #[public]
+    fn remove_jwk(jwt_id: Field) {
+        let admin = storage.admin.read();
+        assert(context.msg_sender() == admin, "only admin can update the google public key hash");
+
+        storage.jwks_allowlist.at(jwt_id).schedule_value_change(false);
+    }
+
+    #[view]
+    #[public]
+    fn is_valid_jwk(jwt_id: Field) -> bool {
+        storage.jwks_allowlist.at(jwt_id).get_current_value()
     }
 
     #[private]
@@ -168,9 +183,5 @@ contract EmailRegistry {
         address
     }
 
-    #[view]
-    #[public]
-    fn get_google_public_key_hashs(jwt_id: Field) -> bool {
-        storage.jwks_allowlist.at(jwt_id).get_current_value()
-    }
+    
 }

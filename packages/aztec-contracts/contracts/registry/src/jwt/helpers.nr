@@ -23,7 +23,7 @@ pub fn verifyPublicKey(
     public_key_e: Field,
 ) {
     let jwt_id_valid = location.get_current_value();
-    assert(jwt_id_valid, "google public key hash not found");
+    assert(jwt_id_valid, "jwt id not found");
 
     let public_key_limbs = public_key_limbs.concat(public_key_redc_limbs);
     let public_key_limbs_and_e = public_key_limbs.concat([public_key_e]);

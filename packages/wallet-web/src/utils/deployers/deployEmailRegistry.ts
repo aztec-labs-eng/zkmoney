@@ -95,7 +95,7 @@ export class EmailRegistryDeployer {
     this.logger.info("Updating contract with key hashes:", hashFields)
     const tx = await this.emailRegistry
       .withWallet(deployer)
-      .methods.update_google_public_key_hashs({ hash: hashFields })
+      .methods.add_jwk(hashFields)
       .send(options)
     await tx.wait()
     this.logger.info("Successfully updated contract with key hashes")
