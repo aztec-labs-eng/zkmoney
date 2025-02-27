@@ -24,17 +24,17 @@ export function CreateEntry(
   const [email, setEmail] = useState("")
   const [isSearching, setIsSearching] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
+  const { kernelAccount } = useAccountContext()
   if (!opened) return null
 
   const handleFindAddress = async () => {
-    if (!email || !pxe) return
+    if (!email || !pxe || !kernelAccount) return
     
     setIsSearching(true)
     setError(null) // Clear any previous errors
 
     try {
-      const associatedAddress = await getRegisteredAddress(email, pxe)
+      const associatedAddress = await getRegisteredAddress(email, kernelAccount)
       if (associatedAddress) {
         const aztecAddress = AztecAddress.fromString(associatedAddress)
         await pxe.registerSender(aztecAddress)

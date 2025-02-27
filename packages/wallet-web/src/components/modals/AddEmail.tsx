@@ -39,11 +39,12 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
   // Initialize email registry when modal opens
   useEffect(() => {
     const initializeEmailRegistry = async () => {
-      if (!opened || !pxe) return
+      if (!opened || !pxe || !kernelAccount) return
       
       try {
         setLoading(true)
-        const registry = await getEmailRegistry(pxe)
+        const registry = await getEmailRegistry(kernelAccount)
+        console.log("registry", registry)
         setEmailRegistry(registry)
       } catch (err) {
         console.error("Failed to initialize email registry:", err)

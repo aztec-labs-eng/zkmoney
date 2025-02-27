@@ -16,6 +16,7 @@ import { sendEmptyTxs } from "@obsidion/kernel/dist/src/kernel/utils/helper.js"
 import { AddressGetter } from "../AddressGetter"
 
 const STORAGE_KEY_PREFIX = "obsidion_wallet_"
+const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010"
 
 const storageKey = {
   emailRegistry: `${STORAGE_KEY_PREFIX}email_registry`,
@@ -33,89 +34,71 @@ export class EmailRegistryDeployer {
 
   async deployAndInitialize() {
     this.logger.info("Starting email registry deployment...")
-    const deployer = (await getTestAccounts(this.pxe))[0]
-    this.logger.info("Got deployer account:", await deployer.getPXEInfo())
 
-    // Deploy new email registry contract
-    this.logger.info("Deploying new email registry contract...")
-    let emailRegistrySecretKey = Fr.random()
-    let emailRegistryPublicKeys = (await deriveKeys(emailRegistrySecretKey)).publicKeys
+    try {
+      // Call backend API to deploy contract
+      const response = await fetch(`${BACKEND_URL}/api/email-registry/deploy`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+      })
 
-    // Set up fee payment for deployment
-    const fpcAddress = new AddressGetter().getFpcAddress()
-    if (!fpcAddress) {
-      throw new Error("FPC address not found")
-    }
+      if (!response.ok) {
+        const error = await response.json()
+        throw new Error(`Deployment failed: ${error.error || "Unknown error"}`)
+      }
 
-    const fees = await this.pxe.getCurrentBaseFees()
-    const gasSettings = GasSettings.default({
-      maxFeesPerGas: fees,
-    })
+      const { contractAddress } = await response.json()
+      this.logger.info("Successfully deployed email registry at:", contractAddress)
 
-    const paymentMethod = new FeeJuicePaymentMethod(fpcAddress)
-    const options: SendMethodOptions = {
-      fee: { gasSettings, paymentMethod },
-    }
+      // Store the address
+      localStorage.setItem(storageKey.emailRegistry, contractAddress)
 
-    const emailRegistryDeployment = EmailRegistryContract.deployWithPublicKeys(
-      emailRegistryPublicKeys,
-      deployer,
-      deployer.getAddress(),
-    )
+      // Create contract instance
+      const deployer = (await getTestAccounts(this.pxe))[0]
+      this.emailRegistry = await EmailRegistryContract.at(contractAddress, deployer)
 
-    this.emailRegistry = await emailRegistryDeployment.send(options).deployed()
-    this.logger.info(
-      "Successfully deployed new email registry at:",
-      this.emailRegistry.address.toString(),
-    )
-
-    //initialise the public key registry and update contract with Google's keys
-    const publicKeyRegistry = new PublicKeyRegistry()
-    this.logger.info("Fetching Google public keys...")
-
-    // Get all keys from Google's endpoint
-    const response = await fetch("https://www.googleapis.com/oauth2/v3/certs")
-    const { keys } = await response.json()
-    this.logger.info("Found Google keys:", keys)
-
-    // Get both keys' kids
-    const firstKey = keys[0]
-    const secondKey = keys[1]
-    this.logger.info(`Using keys with kids: ${firstKey.kid}, ${secondKey.kid}`)
-
-    // Get both public keys
-    const firstPublicKey = await publicKeyRegistry.getPublicKeyByKid(firstKey.kid)
-    const secondPublicKey = await publicKeyRegistry.getPublicKeyByKid(secondKey.kid)
-    this.logger.info("Found public keys:", { first: firstPublicKey, second: secondPublicKey })
-
-    // Create array with both hashes
-    const hashFields = [Fr.fromString(firstPublicKey.hash), Fr.fromString(secondPublicKey.hash)]
-
-    // Update the contract with both key hashes
-    this.logger.info("Updating contract with key hashes:", hashFields)
-    const tx = await this.emailRegistry
-      .withWallet(deployer)
-      .methods.add_jwk(hashFields)
-      .send(options)
-    await tx.wait()
-    this.logger.info("Successfully updated contract with key hashes")
-
-    localStorage.setItem(storageKey.emailRegistry, this.emailRegistry.address.toString())
-
-    //send two dummy transactions to update the shared mutable
-    await sendEmptyTxs(deployer, 2)
-
-    return {
-      emailRegistryAddress: this.emailRegistry.address.toString(),
-      emailRegistry: this.emailRegistry,
+      return {
+        emailRegistryAddress: contractAddress,
+        emailRegistry: this.emailRegistry,
+      }
+    } catch (error) {
+      this.logger.error("Failed to deploy email registry:", error)
+      throw error
     }
   }
 
-  getEmailRegistry() {
-    if (!this.emailRegistry) {
-      throw new Error("Email registry not initialized")
+  async getEmailRegistry() {
+    if (this.emailRegistry) {
+      return this.emailRegistry
     }
-    return this.emailRegistry
+
+    try {
+      // Try to get the contract address from the backend
+      const response = await fetch(`${BACKEND_URL}/api/email-registry/address`)
+
+      if (!response.ok) {
+        throw new Error("Failed to get contract address")
+      }
+
+      const { address } = await response.json()
+      if (!address) {
+        throw new Error("Contract not deployed")
+      }
+
+      // Store the address in localStorage
+      localStorage.setItem(storageKey.emailRegistry, address)
+      this.logger.info("Stored email registry address in localStorage:", address)
+
+      // Create contract instance
+      const deployer = (await getTestAccounts(this.pxe))[0]
+      this.emailRegistry = await EmailRegistryContract.at(address, deployer)
+      return this.emailRegistry
+    } catch (error) {
+      this.logger.error("Failed to get email registry:", error)
+      throw error
+    }
   }
 }
 

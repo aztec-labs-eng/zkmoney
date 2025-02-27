@@ -160,11 +160,12 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   }
 
   const initializeEmailRegistry = async () => {
-    if (!pxe) return
+    if (!pxe || !kernelAccount) return
     
     try {
       setIsLoading(true)
-      const registry = await getEmailRegistry(pxe)
+      const registry = await getEmailRegistry(kernelAccount)
+      console.log("registry", registry)
       setEmailRegistry(registry)
       setShowEmailFlow(true)
     } catch (err) {

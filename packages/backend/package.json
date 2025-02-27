@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "tsc",
-    "dev": "tsc --watch"
+    "dev": "tsc --watch",
+    "start": "npx tsx app.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",
@@ -29,6 +30,8 @@
     "ky": "^1.7.5",
     "node-cron": "^3.0.3",
     "ox": "^0.1.1",
-    "ts-essentials": "^10.0.4"
+    "ts-essentials": "^10.0.4",
+    "tsx": "^4.19.1",
+    "zod": "^3.23.8"
   }
 }

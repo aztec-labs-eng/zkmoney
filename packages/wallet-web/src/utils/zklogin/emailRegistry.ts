@@ -102,7 +102,23 @@ export function getRegisteredEmail(address: string): string | null {
   }
 }
 
-export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: PublicKeyRegistry) {
+export interface JwtInput {
+  header_and_payload: { storage: number[]; len: number }
+  payload_json: number[]
+  signature_limbs: string[]
+  jwt_iat: number
+  public_key_e: string
+  public_key_limbs: string[]
+  public_key_redc_limbs: string[]
+  jwt_id: `0x${string}`
+  jwt_nonce: number[]
+  email_bytes: Uint8Array
+}
+
+export async function prepareJwtFromGoogle(
+  jwt: string,
+  publicKeyRegistry: PublicKeyRegistry,
+): Promise<JwtInput> {
   console.log("jwt", jwt)
   const [headerBase64Url, payloadBase64Url, signatureBase64Url] = splitJwt(jwt)
 
@@ -123,28 +139,37 @@ export async function prepareJwtFromGoogle(jwt: string, publicKeyRegistry: Publi
 
   const jwtDecoded = decodeJwt(jwt)
 
-  //not passing in the aud and iss, these are hardcoded in the contract.
-
-  const publicKey = await publicKeyRegistry.getPublicKeyByKid(jwtDecoded.header.kid)
+  const publicKey = await publicKeyRegistry.getPublicKeyByJwt(jwt)
 
   const jwt_iat = jwtDecoded.payload.iat
+  console.log("jwt_iat", jwt_iat)
 
   const jwt_nonce = blockNumberToNoirNonce(jwtDecoded.payload.nonce)
 
   const email = jwtDecoded.payload.email
   const emailBytes = emailToFixedByteArray(email)
 
+  // Convert Base64 exponent to bigint
+  const eBytes = Base64.toBytes(publicKey.e)
+  const eBigInt = Bytes.toBigInt(eBytes)
+
+  // Get jwt_id from the public key
+  const jwt_id = publicKey.jwk_id!
+
   const input = {
     header_and_payload,
     payload_json,
     signature_limbs,
     jwt_iat,
+    public_key_e: eBigInt.toString(),
     public_key_limbs: publicKey.limbs.public_key_limbs,
     public_key_redc_limbs: publicKey.limbs.public_key_redc_limbs,
-    public_key_hash: publicKey.hash,
+    jwt_id,
     jwt_nonce,
     email_bytes: emailBytes,
   }
+
+  console.log("input", input)
 
   return input
 }
@@ -211,40 +236,86 @@ export const registerEmail = async (
 }
 
 export const getEmailRegistry = async (
-  pxe: PXE,
-  sync?: boolean,
+  account: KernelAccountWalletWithKey,
 ): Promise<EmailRegistryContract | undefined> => {
-  console.log("Initializing email registry...")
-  const storedEmailRegistry = localStorage.getItem(storageKey.emailRegistry)
-  console.log("Stored email registry address:", storedEmailRegistry)
+  if (!import.meta.env.VITE_BACKEND_URL) {
+    throw new Error("Backend URL not configured. Please check your .env file.")
+  }
+  const backendUrl = import.meta.env.VITE_BACKEND_URL
 
   try {
-    const deployer = (await getTestAccounts(pxe))[0]
+    console.log(
+      "Attempting to fetch email registry from:",
+      `${backendUrl}/api/email-registry/address`,
+    )
+    const response = await fetch(`${backendUrl}/api/email-registry/address`, {
+      method: "GET",
+      headers: {
+        "Content-Type": "application/json",
+      },
+    })
 
-    if (storedEmailRegistry) {
+    if (!response.ok) {
+      throw new Error(`Backend server error: ${response.status} ${response.statusText}`)
+    }
+
+    let data
+    try {
+      data = await response.json()
+    } catch (e) {
+      console.error("Failed to parse backend response:", e)
+      const text = await response.text()
+      console.error("Raw response:", text)
+      throw new Error(
+        "Backend returned invalid JSON. Check if the backend server is running correctly.",
+      )
+    }
+
+    if (!data || !data.success) {
+      console.log("No existing registry found, attempting to deploy new one...")
       try {
-        const emailRegistry = await EmailRegistryContract.at(
-          AztecAddress.fromString(storedEmailRegistry),
-          deployer,
-        )
-        return emailRegistry
+        const deployResponse = await fetch(`${backendUrl}/api/email-registry/deploy`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+        })
+
+        if (!deployResponse.ok) {
+          throw new Error(`Deploy failed: ${deployResponse.status} ${deployResponse.statusText}`)
+        }
+
+        const deployData = await deployResponse.json()
+        if (!deployData.success || !deployData.address) {
+          throw new Error("Deploy response missing address")
+        }
+
+        return EmailRegistryContract.at(AztecAddress.fromString(deployData.address), account)
       } catch (error) {
-        console.error("Failed to connect to existing email registry:", error)
-        localStorage.removeItem(storageKey.emailRegistry)
+        console.error("Failed to deploy new email registry:", error)
+        throw new Error(
+          "Failed to deploy new email registry. Check if the backend server is running.",
+        )
       }
     }
 
-    if (sync) {
-      console.log("Sync mode enabled, skipping deployment")
-      return undefined
+    if (!data.address) {
+      throw new Error("Backend response missing address")
     }
 
-    const emailRegistryDeployer = await createEmailRegistryDeployer(pxe)
-    const { emailRegistry } = await emailRegistryDeployer.deployAndInitialize()
+    console.log("Creating contract instance at address:", data.address)
+    const emailRegistry = await EmailRegistryContract.at(
+      AztecAddress.fromString(data.address),
+      account,
+    )
+
     return emailRegistry
   } catch (error) {
     console.error("Failed to initialize email registry:", error)
-    throw new Error("Failed to initialize email registry")
+    if (error instanceof Error) {
+      throw error
+    }
+    throw new Error("Failed to initialize email registry. Check if the backend server is running.")
   }
 }
 
@@ -361,13 +432,15 @@ export function removeEmailFromRegistry(walletAddress: string) {
   emailAccounts = emailAccounts.filter((entry) => entry.address !== walletAddress)
   localStorage.setItem(storageKey.emailAccounts, JSON.stringify(emailAccounts))
 }
-
 /**
  * Gets the registered address for a given email from the registry
  */
-export async function getRegisteredAddress(email: string, pxe: PXE): Promise<string | null> {
+export async function getRegisteredAddress(
+  email: string,
+  kernelAccount: KernelAccountWalletWithKey,
+): Promise<string | null> {
   try {
-    const emailRegistry = await getEmailRegistry(pxe)
+    const emailRegistry = await getEmailRegistry(kernelAccount)
     if (!emailRegistry) {
       throw new Error("Email registry not found")
     }

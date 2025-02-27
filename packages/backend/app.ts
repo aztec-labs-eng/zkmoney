@@ -3,6 +3,7 @@ import dotenv from "dotenv"
 import cors from "cors"
 import cron from "node-cron"
 import googlePubKeyRouter from "./src/routes/googlePubKey"
+import emailRegistryRouter from "./src/routes/emailRegistry"
 import { EmailRegistryService } from "./src/services/EmailRegistryService"
 
 dotenv.config()
@@ -12,7 +13,9 @@ const PORT = process.env.PORT || 5000
 
 app.use(cors())
 app.use(express.json())
+
 app.use("/api/google", googlePubKeyRouter)
+app.use("/api/email-registry", emailRegistryRouter)
 
 // Initialize the service for scheduled updates
 const emailRegistryService = new EmailRegistryService()
