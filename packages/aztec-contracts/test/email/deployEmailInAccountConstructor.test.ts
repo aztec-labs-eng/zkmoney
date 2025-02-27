@@ -32,7 +32,8 @@ import {
   registerEmail,
 } from "../../src/email/emailRegistrytest.js"
 import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistrytest.js"
-import { createEmailRegistryDeployer, EmailRegistryDeployer } from "../../src/email/emailHelpers.js"
+import { EmailRegistryService } from "../../../backend/src/services/EmailRegistryService"
+import { fetchGooglePublicKeys } from "../../../backend/src/utils/helpers"
 import dotenv from "dotenv"
 import { sendEmptyTxs } from "../../src/kernel/utils/helper.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
@@ -60,8 +61,7 @@ describe("deploy email in account constructor", () => {
   let jwt: string
   let jwt2: string
   let publicKeyRegistry: PublicKeyRegistry
-  let emailRegistryDeployer: EmailRegistryDeployer
-  let emailRegistry: EmailRegistryContract
+  let emailRegistryService: EmailRegistryService
   let emailRegistryAddress: AztecAddress
   let processedJwt: any
   let processedJwt2: any
@@ -100,10 +100,17 @@ describe("deploy email in account constructor", () => {
       email_bytes: new Uint8Array(64).fill(0),
     }
 
-    // Move contract deployment and setup here
+    // Initialize EmailRegistryService for contract deployment and Google key management
+    emailRegistryService = new EmailRegistryService()
+    await emailRegistryService.initialize()
+    emailRegistryContract = await emailRegistryService.getOrDeployContract()
+    emailRegistryAddress = emailRegistryContract.address
+
+    // Update Google public keys using the service
+    await emailRegistryService.updateContractJWK_ID(emailRegistryContract)
+
+    // Setup for JWT processing
     publicKeyRegistry = new PublicKeyRegistry()
-    emailRegistryDeployer = await createEmailRegistryDeployer(pxe)
-    ;({ emailRegistry, emailRegistryAddress } = await emailRegistryDeployer.deployAndInitialize())
     processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
     processedJwt2 = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
 
@@ -238,7 +245,7 @@ describe("deploy email in account constructor", () => {
     const emailHash = Fr.fromString(emailHashFr.toString())
 
     // Get the associated address from the registry
-    const associatedAddress = await emailRegistry
+    const associatedAddress = await emailRegistryContract
       .withWallet(deployer)
       .methods.get_associated_address(emailHash)
       .simulate()
@@ -260,7 +267,7 @@ describe("deploy email in account constructor", () => {
 
     const intentAction = {
       caller: deployedAddress,
-      action: emailRegistry.methods.change_email(emailHash, processedJwt2),
+      action: emailRegistryContract.methods.change_email(emailHash, processedJwt2),
     }
 
     await deployedAccount.createAuthWit(intentAction)
@@ -269,7 +276,7 @@ describe("deploy email in account constructor", () => {
     await sendEmptyTxs(deployedAccount, 1)
 
     console.log("Attempting to change email...")
-    const update = await emailRegistry!
+    const update = await emailRegistryContract!
       .withWallet(deployedAccount)
       .methods.change_email(emailHash, processedJwt2)
       .send()
@@ -284,7 +291,7 @@ describe("deploy email in account constructor", () => {
     const new_emailFields = bytesToFields(new_emailbytes)
     const new_emailHash = await poseidon2Hash(new_emailFields)
 
-    const newAddress = await emailRegistry!
+    const newAddress = await emailRegistryContract!
       .withWallet(deployedAccount)
       .methods.get_associated_address(new_emailHash)
       .simulate()
@@ -292,7 +299,7 @@ describe("deploy email in account constructor", () => {
     expect(newAddress.toString()).toBe(deployedAddress.toString())
 
     console.log("Deployed Account Address:", deployedAccount.getAddress().toString())
-    console.log("Email Registry Address:", emailRegistry.address.toString())
+    console.log("Email Registry Address:", emailRegistryContract.address.toString())
     console.log("Auth Witness Provider Address:", ecdsaAuthenticatorContract.address.toString())
   })
 
@@ -306,7 +313,7 @@ describe("deploy email in account constructor", () => {
 
     // Verify ownership before attempting removal
     console.log("Checking current owner...")
-    const currentOwner = await emailRegistry!
+    const currentOwner = await emailRegistryContract!
       .withWallet(deployedAccount)
       .methods.get_associated_address(emailHash2)
       .simulate()
@@ -315,13 +322,13 @@ describe("deploy email in account constructor", () => {
     // Create intent action for removal
     const intentAction = {
       caller: deployedAddress,
-      action: emailRegistry.methods.remove_email(emailHash2),
+      action: emailRegistryContract.methods.remove_email(emailHash2),
     }
 
     console.log("Creating auth witness...")
     await deployedAccount.createAuthWit(intentAction)
 
-    const result = await emailRegistry!
+    const result = await emailRegistryContract!
       .withWallet(deployedAccount)
       .methods.remove_email(emailHash2)
       .send()
@@ -330,7 +337,7 @@ describe("deploy email in account constructor", () => {
 
     //check the address
     await expect(
-      emailRegistry!
+      emailRegistryContract!
         .withWallet(deployedAccount)
         .methods.get_associated_address(emailHash2)
         .simulate(),
@@ -454,6 +461,21 @@ describe("deploy email in account constructor", () => {
         console.error("Stack trace:", error.stack)
       }
       throw error
+    }
+  })
+
+  // Add test to verify Google public key management
+  it("has valid Google public keys", async () => {
+    // Get the current Google public keys
+    const hashFields = await fetchGooglePublicKeys()
+
+    // Verify each key is valid in the contract
+    for (const hash of hashFields) {
+      const isValid = await emailRegistryContract!
+        .withWallet(deployer)
+        .methods.is_valid_jwk(hash)
+        .simulate()
+      expect(isValid).toBe(true)
     }
   })
 })

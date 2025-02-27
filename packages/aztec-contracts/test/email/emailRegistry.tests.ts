@@ -10,7 +10,8 @@ import {
   registerEmail,
 } from "../../src/email/emailRegistrytest.js"
 import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistrytest.js"
-import { createEmailRegistryDeployer, EmailRegistryDeployer } from "../../src/email/emailHelpers.js"
+import { EmailRegistryService } from "../../../backend/src/services/EmailRegistryService"
+import { fetchGooglePublicKeys } from "../../../backend/src/utils/helpers"
 import dotenv from "dotenv"
 import { sendEmptyTxs } from "../../src/kernel/utils/helper.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
@@ -24,12 +25,10 @@ describe("EmailRegistryContract", () => {
   let jwt: string
   let jwt2: string
   let publicKeyRegistry: PublicKeyRegistry
-  let emailRegistryDeployer: EmailRegistryDeployer
-  let emailRegistry: EmailRegistryContract
+  let emailRegistryService: EmailRegistryService
   let emailRegistryAddress: AztecAddress
   let processedJwt: any
   let processedJwt2: any
-  const HOSTED_SERVICE_URL = "https://zklogin.shield-labs.xyz"
 
   beforeAll(async () => {
     pxe = createPXEClient(SANDBOX_URL)
@@ -39,17 +38,23 @@ describe("EmailRegistryContract", () => {
     jwt = process.env.JWT!
     jwt2 = process.env.JWT2!
 
-    // Move contract deployment and setup here
+    // Initialize EmailRegistryService for contract deployment and Google key management
+    emailRegistryService = new EmailRegistryService()
+    await emailRegistryService.initialize()
+    emailRegistryContract = await emailRegistryService.getOrDeployContract()
+    emailRegistryAddress = emailRegistryContract.address
+
+    // Update Google public keys using the service
+    await emailRegistryService.updateContractJWK_ID(emailRegistryContract)
+
+    // Setup for JWT processing
     publicKeyRegistry = new PublicKeyRegistry()
-    emailRegistryDeployer = await createEmailRegistryDeployer(pxe)
-    ;({ emailRegistry, emailRegistryAddress } = await emailRegistryDeployer.deployAndInitialize())
     processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
     processedJwt2 = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
 
     const block1 = await pxe.getBlockNumber()
     console.log("block1", block1)
 
-    // await advanceBlockBy2(pxe)
     await sendEmptyTxs(deployer!, 4)
   })
 
@@ -61,7 +66,7 @@ describe("EmailRegistryContract", () => {
   it.skip("will fail as the nonce is wrong", async () => {
     // Check that the error message contains "Invalid nonce".
     await expect(
-      registerEmail(emailRegistry!, user, processedJwt, emailRegistryAddress),
+      registerEmail(emailRegistryContract!, user, processedJwt, emailRegistryAddress),
     ).rejects.toThrowError(/Invalid nonce/i)
   })
 
@@ -71,7 +76,7 @@ describe("EmailRegistryContract", () => {
 
     const updatedProcessedJwt = { ...processedJwt, email_bytes: myEmailBytes }
     await expect(
-      registerEmail(emailRegistry!, deployer, updatedProcessedJwt, emailRegistryAddress),
+      registerEmail(emailRegistryContract!, deployer, updatedProcessedJwt, emailRegistryAddress),
     ).rejects.toThrowError(/email mismatch/i)
   })
 
@@ -84,7 +89,7 @@ describe("EmailRegistryContract", () => {
     }
 
     await expect(
-      registerEmail(emailRegistry!, deployer, updatedProcessedJwt, emailRegistryAddress),
+      registerEmail(emailRegistryContract!, deployer, updatedProcessedJwt, emailRegistryAddress),
     ).rejects.toThrowError(/payload mismatch/i)
   })
 
@@ -97,7 +102,7 @@ describe("EmailRegistryContract", () => {
     }
 
     await expect(
-      registerEmail(emailRegistry!, deployer, updatedProcessedJwt, emailRegistryAddress),
+      registerEmail(emailRegistryContract!, deployer, updatedProcessedJwt, emailRegistryAddress),
     ).rejects.toThrowError(/padded_sha256_hash/i)
   })
 
@@ -109,7 +114,7 @@ describe("EmailRegistryContract", () => {
     }
 
     await expect(
-      registerEmail(emailRegistry!, deployer, updatedProcessedJwt, emailRegistryAddress),
+      registerEmail(emailRegistryContract!, deployer, updatedProcessedJwt, emailRegistryAddress),
     ).rejects.toThrowError(/jwt.nonce mismatch/i)
   })
 
@@ -122,7 +127,7 @@ describe("EmailRegistryContract", () => {
     }
 
     await expect(
-      registerEmail(emailRegistry!, deployer, updatedProcessedJwt, emailRegistryAddress),
+      registerEmail(emailRegistryContract!, deployer, updatedProcessedJwt, emailRegistryAddress),
     ).rejects.toThrow()
   })
 
@@ -135,7 +140,7 @@ describe("EmailRegistryContract", () => {
     }
 
     await expect(
-      registerEmail(emailRegistry!, deployer, updatedProcessedJwt, emailRegistryAddress),
+      registerEmail(emailRegistryContract!, deployer, updatedProcessedJwt, emailRegistryAddress),
     ).rejects.toThrowError(/payload mismatch/i)
   })
 
@@ -146,7 +151,12 @@ describe("EmailRegistryContract", () => {
     const block2 = await pxe.getBlockNumber()
     console.log("block2", block2)
 
-    const result = await registerEmail(emailRegistry!, deployer, processedJwt, emailRegistryAddress)
+    const result = await registerEmail(
+      emailRegistryContract!,
+      deployer,
+      processedJwt,
+      emailRegistryAddress,
+    )
     console.log("result", result)
     expect(result).toBeDefined()
   })
@@ -156,7 +166,7 @@ describe("EmailRegistryContract", () => {
     //check the email in the registry to advance the block
 
     await expect(
-      registerEmail(emailRegistry!, new_account, processedJwt, emailRegistryAddress),
+      registerEmail(emailRegistryContract!, new_account, processedJwt, emailRegistryAddress),
     ).rejects.toThrowError(/Email already exists/i)
   })
 
@@ -165,7 +175,7 @@ describe("EmailRegistryContract", () => {
     const emailFields = bytesToFields(emailBytes)
     const emailHash = await poseidon2Hash(emailFields)
 
-    const update = await emailRegistry!
+    const update = await emailRegistryContract!
       .withWallet(deployer)
       .methods.change_email(emailHash, processedJwt2)
       .send()
@@ -177,7 +187,7 @@ describe("EmailRegistryContract", () => {
     const new_emailFields = bytesToFields(new_emailBytes)
     const new_emailHash = await poseidon2Hash(new_emailFields)
 
-    const newAddress = await emailRegistry!
+    const newAddress = await emailRegistryContract!
       .withWallet(deployer)
       .methods.get_associated_address(new_emailHash)
       .simulate()
@@ -189,7 +199,7 @@ describe("EmailRegistryContract", () => {
     const emailFields = bytesToFields(emailBytes)
     const emailHash = await poseidon2Hash(emailFields)
 
-    const remove = await emailRegistry!
+    const remove = await emailRegistryContract!
       .withWallet(deployer)
       .methods.remove_email(emailHash)
       .send()
@@ -198,8 +208,26 @@ describe("EmailRegistryContract", () => {
 
     //check the email is removed
     await expect(
-      emailRegistry!.withWallet(deployer).methods.get_associated_address(emailHash).simulate(),
+      emailRegistryContract!
+        .withWallet(deployer)
+        .methods.get_associated_address(emailHash)
+        .simulate(),
     ).rejects.toThrow()
+  })
+
+  // Add tests to verify Google public key management
+  it("has valid Google public keys", async () => {
+    // Get the current Google public keys
+    const hashFields = await fetchGooglePublicKeys()
+
+    // Verify each key is valid in the contract
+    for (const hash of hashFields) {
+      const isValid = await emailRegistryContract!
+        .withWallet(deployer)
+        .methods.is_valid_jwk(hash)
+        .simulate()
+      expect(isValid).toBe(true)
+    }
   })
 })
 

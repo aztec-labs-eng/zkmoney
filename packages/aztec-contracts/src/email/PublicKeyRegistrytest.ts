@@ -81,6 +81,28 @@ export class PublicKeyRegistry {
     return keys.flat()
   }
 
+  async getPublicKeyHash(
+    publicKey: {
+      public_key_limbs: string[]
+      public_key_redc_limbs: string[]
+    },
+    e: string,
+  ): Promise<`0x${string}`> {
+    // Convert all limbs to bigints
+    const allLimbs: bigint[] = [
+      ...publicKey.public_key_limbs.map((x) => BigInt(x)),
+      ...publicKey.public_key_redc_limbs.map((x) => BigInt(x)),
+      Bytes.toBigInt(Base64.toBytes(e)),
+    ]
+
+    const hash = await poseidon2Hash(allLimbs)
+    const hexString = ("0x" + hash.toString(16).padStart(64, "0")) as `0x${string}`
+
+    console.log("Resulting hash:", hexString)
+
+    return hexString
+  }
+
   async #getPublicKeysByUrl(url: string): Promise<PublicKey[]> {
     const res = z
       .object({
@@ -104,7 +126,7 @@ export class PublicKeyRegistry {
         n: key.n,
         e: key.e,
         limbs,
-        hash: await getPublicKeyHash(limbs, key.e),
+        hash: await this.getPublicKeyHash(limbs, key.e),
       } as PublicKey
     })
     return await Promise.all(keys)
@@ -127,30 +149,8 @@ export class PublicKeyRegistry {
       n: key.n,
       e: key.e,
       limbs,
-      hash: await getPublicKeyHash(limbs, key.e),
+      hash: await this.getPublicKeyHash(limbs, key.e),
       jwk_id,
     }
   }
-}
-
-export async function getPublicKeyHash(
-  publicKey: {
-    public_key_limbs: string[]
-    public_key_redc_limbs: string[]
-  },
-  e: string,
-): Promise<`0x${string}`> {
-  // Convert all limbs to bigints
-  const allLimbs: bigint[] = [
-    ...publicKey.public_key_limbs.map((x) => BigInt(x)),
-    ...publicKey.public_key_redc_limbs.map((x) => BigInt(x)),
-    Bytes.toBigInt(Base64.toBytes(e)),
-  ]
-
-  const hash = await poseidon2Hash(allLimbs)
-  const hexString = ("0x" + hash.toString(16).padStart(64, "0")) as `0x${string}`
-
-  console.log("Resulting hash:", hexString)
-
-  return hexString
 }

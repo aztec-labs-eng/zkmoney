@@ -13,7 +13,7 @@
   "dependencies": {
     "@aztec/accounts": "0.76.1",
     "@aztec/aztec.js": "0.76.1",
-    "@aztec/bb.js": "0.76.4-devnet-test",
+    "@aztec/bb.js": "0.76.1",
     "@aztec/circuit-types": "0.76.1",
     "@aztec/circuits.js": "0.76.1",
     "@aztec/entrypoints": "0.76.1",

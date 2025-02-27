@@ -5,7 +5,6 @@ import {
   createLogger,
   deriveKeys,
   Logger,
-  FeeJuicePaymentMethod,
   SendMethodOptions,
   NoFeePaymentMethod,
 } from "@aztec/aztec.js"
@@ -14,9 +13,7 @@ import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistrytest.js"
 import { sendEmptyTxs } from "../kernel/utils/helper.js"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { Base64, Bytes, Hash } from "ox"
-import { bnToLimbStrArray, bnToRedcLimbStrArray } from "@mach-34/noir-bignum-paramgen"
-import { getPublicKeyHash } from "./PublicKeyRegistrytest.js"
+import { Base64 } from "ox"
 
 export class EmailRegistryDeployer {
   private pxe: PXE
