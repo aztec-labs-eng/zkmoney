@@ -1,4 +1,3 @@
-
 #Will compile all the contracts, generate the artifacts, and copy them to the contracts folder.
 
 # pnpm run build:contracts
@@ -20,6 +19,10 @@ set -e
 #   3) Remove codegenCache.json if it exists
 #   4) Run aztec codegen to generate artifacts in .../src/artifacts
 # -----------------------------------------------
+
+# Clean up all codegenCache.json files first
+echo "Cleaning up all codegenCache.json files..."
+find packages/aztec-contracts -name "codegenCache.json" -type f -delete
 
 # Define directories to skip codegen
 SKIP_DIRS=("authenticators/interface")  # Replace with your specific paths
