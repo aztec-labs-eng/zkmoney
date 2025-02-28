@@ -30,6 +30,8 @@ import {
   JwtInput,
   prepareJwtFromGoogle,
   registerEmail,
+  sendSubHashToBackend,
+  getSubHashFromBackend,
 } from "../../src/email/emailRegistrytest.js"
 import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistrytest.js"
 import { EmailRegistryService } from "../../../backend/src/services/EmailRegistryService"
@@ -74,6 +76,10 @@ describe("deploy email in account constructor", () => {
   let deployedAddress: AztecAddress
   let deployer: AccountWalletWithSecretKey
   let deployedAccount: AccountWalletWithSecretKey
+  let subHash: string
+  let subHash2: string
+  let preEmailHash: bigint
+  let preEmailHash2: bigint
 
   beforeAll(async () => {
     pxe = createPXEClient(SANDBOX_URL)
@@ -95,7 +101,7 @@ describe("deploy email in account constructor", () => {
       public_key_e: "0",
       public_key_limbs: new Array(18).fill("0"),
       public_key_redc_limbs: new Array(18).fill("0"),
-      jwt_id: "0x0000000000000000000000000000000000000000000000000000000000000000",
+      jwk_id: "0x0000000000000000000000000000000000000000000000000000000000000000",
       jwt_nonce: new Array(64).fill(0),
       email_bytes: new Uint8Array(64).fill(0),
     }
@@ -111,8 +117,24 @@ describe("deploy email in account constructor", () => {
 
     // Setup for JWT processing
     publicKeyRegistry = new PublicKeyRegistry()
-    processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
-    processedJwt2 = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
+    const processedJwt1 = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
+    const processedJwt2Result = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
+
+    processedJwt = processedJwt1.input
+    processedJwt2 = processedJwt2Result.input
+    // Convert subHash to hex string format for storage
+    subHash = "0x" + BigInt(processedJwt1.subHash).toString(16)
+    subHash2 = "0x" + BigInt(processedJwt2Result.subHash).toString(16)
+
+    // Calculate email hashes for backend storage
+    const emailFields = bytesToFields(processedJwt.email_bytes)
+    preEmailHash = await poseidon2Hash(emailFields)
+    const emailFields2 = bytesToFields(processedJwt2.email_bytes)
+    preEmailHash2 = await poseidon2Hash(emailFields2)
+
+    // Store sub hashes in backend
+    await sendSubHashToBackend(preEmailHash, subHash)
+    await sendSubHashToBackend(preEmailHash2, subHash2)
 
     const block1 = await pxe.getBlockNumber()
     console.log("block1", block1)
@@ -177,7 +199,7 @@ describe("deploy email in account constructor", () => {
     deployedAccount = await accountManager.getWallet()
 
     console.log(
-      "KernelAccountWalletWithKey instanciated: ",
+      "KernelAccountWalletWithKey instantiated: ",
       kernelAccountWithEmail.getAddress().toString(),
     )
 
@@ -239,10 +261,14 @@ describe("deploy email in account constructor", () => {
     const emailFields = bytesToFields(emailBytes)
 
     // Hash the email fields using Poseidon
-    const emailHashFr = poseidon2Hash(emailFields)
+    const preEmailHash = await poseidon2Hash(emailFields)
 
-    // Convert the hash to Fr type for contract call
-    const emailHash = Fr.fromString(emailHashFr.toString())
+    // Get the subHash from the backend
+    const retrievedSubHash = await getSubHashFromBackend(preEmailHash)
+    expect(retrievedSubHash).toBe(subHash) // subHash is already in the correct format
+
+    // Calculate final email hash using retrieved subHash
+    const emailHash = await poseidon2Hash([BigInt(retrievedSubHash), preEmailHash])
 
     // Get the associated address from the registry
     const associatedAddress = await emailRegistryContract
@@ -261,9 +287,12 @@ describe("deploy email in account constructor", () => {
   })
 
   it("changes the email", async () => {
+    // Calculate old email hash using stored subHash
     const emailBytes = processedJwt.email_bytes
     const emailFields = bytesToFields(emailBytes)
-    const emailHash = await poseidon2Hash(emailFields)
+    const preEmailHash = await poseidon2Hash(emailFields)
+    const retrievedSubHash = await getSubHashFromBackend(preEmailHash)
+    const emailHash = await poseidon2Hash([BigInt(retrievedSubHash), preEmailHash])
 
     const intentAction = {
       caller: deployedAddress,
@@ -273,7 +302,7 @@ describe("deploy email in account constructor", () => {
     await deployedAccount.createAuthWit(intentAction)
 
     console.log("Sending empty transactions...")
-    await sendEmptyTxs(deployedAccount, 1)
+    await sendEmptyTxs(deployedAccount, 4)
 
     console.log("Attempting to change email...")
     const update = await emailRegistryContract!
@@ -283,17 +312,19 @@ describe("deploy email in account constructor", () => {
       .wait()
     expect(update).toBeDefined()
 
-    await sendEmptyTxs(deployedAccount, 1)
+    console.log("Sending post-update empty transactions...")
+    await sendEmptyTxs(deployedAccount, 4)
 
-    //check the new email is registered
-    //new emailhash
-    const new_emailbytes = processedJwt2.email_bytes
-    const new_emailFields = bytesToFields(new_emailbytes)
-    const new_emailHash = await poseidon2Hash(new_emailFields)
+    // Check the new email is registered
+    const newEmailBytes = processedJwt2.email_bytes
+    const newEmailFields = bytesToFields(newEmailBytes)
+    const newPreEmailHash = await poseidon2Hash(newEmailFields)
+    const newRetrievedSubHash = await getSubHashFromBackend(newPreEmailHash)
+    const newEmailHash = await poseidon2Hash([BigInt(newRetrievedSubHash), newPreEmailHash])
 
     const newAddress = await emailRegistryContract!
       .withWallet(deployedAccount)
-      .methods.get_associated_address(new_emailHash)
+      .methods.get_associated_address(newEmailHash)
       .simulate()
     console.log("New Address: ", newAddress.toString())
     expect(newAddress.toString()).toBe(deployedAddress.toString())
@@ -304,25 +335,28 @@ describe("deploy email in account constructor", () => {
   })
 
   it("removes the email", async () => {
+    // Calculate email hash using stored subHash
     const emailBytes = processedJwt2.email_bytes
     const emailFields = bytesToFields(emailBytes)
-    const emailHash2 = await poseidon2Hash(emailFields)
+    const preEmailHash = await poseidon2Hash(emailFields)
+    const retrievedSubHash = await getSubHashFromBackend(preEmailHash)
+    const emailHash = await poseidon2Hash([BigInt(retrievedSubHash), preEmailHash])
 
-    console.log("Email hash to remove:", emailHash2.toString())
+    console.log("Email hash to remove:", emailHash.toString())
     console.log("Deployed account address:", deployedAddress.toString())
 
     // Verify ownership before attempting removal
     console.log("Checking current owner...")
     const currentOwner = await emailRegistryContract!
       .withWallet(deployedAccount)
-      .methods.get_associated_address(emailHash2)
+      .methods.get_associated_address(emailHash)
       .simulate()
     console.log("Current owner:", currentOwner.toString())
 
     // Create intent action for removal
     const intentAction = {
       caller: deployedAddress,
-      action: emailRegistryContract.methods.remove_email(emailHash2),
+      action: emailRegistryContract.methods.remove_email(emailHash),
     }
 
     console.log("Creating auth witness...")
@@ -330,7 +364,7 @@ describe("deploy email in account constructor", () => {
 
     const result = await emailRegistryContract!
       .withWallet(deployedAccount)
-      .methods.remove_email(emailHash2)
+      .methods.remove_email(emailHash)
       .send()
       .wait()
     expect(result).toBeDefined()
@@ -339,7 +373,7 @@ describe("deploy email in account constructor", () => {
     await expect(
       emailRegistryContract!
         .withWallet(deployedAccount)
-        .methods.get_associated_address(emailHash2)
+        .methods.get_associated_address(emailHash)
         .simulate(),
     ).rejects.toThrow()
   })

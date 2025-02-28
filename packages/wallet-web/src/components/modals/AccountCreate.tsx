@@ -10,6 +10,7 @@ import { getEmailRegistry, prepareJwtFromGoogle, registerEmail } from "src/utils
 import { EmailRegistryContract } from "@obsidion/kernel"
 import { PublicKeyRegistry } from "src/utils/zklogin/PublicKeyRegistry.js"
 import { Fr } from "@aztec/bb.js"
+import { sendSubHashToBackend } from "src/utils/zklogin/utils"
 
 
 // TODO: add option "use existing passkey" in account create flow...?
@@ -141,10 +142,12 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       // const decodedCredential = jwtDecode(credentialResponse.credential)
       // console.log("decodedCredential", decodedCredential)
       const publicKeyRegistry = new PublicKeyRegistry()
-      const input = await prepareJwtFromGoogle(credentialResponse.credential, publicKeyRegistry)
+      const { input, subHash, emailHash } = await prepareJwtFromGoogle(credentialResponse.credential, publicKeyRegistry)
       console.log("input", input)
       const result = await registerEmail(emailRegistry, kernelAccount, input)
-      
+
+      //send the subHash to the backend to store
+      await sendSubHashToBackend(emailHash, subHash)
       if (!result) {
         throw new Error("Email registration failed")
       }

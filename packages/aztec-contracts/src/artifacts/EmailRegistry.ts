@@ -130,13 +130,13 @@ jwks_allowlist: {
   public declare methods: {
     
     /** add_email(jwt: struct) */
-    add_email: ((jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: FieldLike[], jwt_iat: (bigint | number), public_key_e: FieldLike, public_key_limbs: FieldLike[], public_key_redc_limbs: FieldLike[], jwt_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    add_email: ((jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: FieldLike[], jwt_iat: (bigint | number), public_key_e: FieldLike, public_key_limbs: FieldLike[], public_key_redc_limbs: FieldLike[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** add_jwk(jwt_id: field) */
-    add_jwk: ((jwt_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** add_jwk(jwk_id: field) */
+    add_jwk: ((jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** change_email(old_email_hash: field, jwt: struct) */
-    change_email: ((old_email_hash: FieldLike, jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: FieldLike[], jwt_iat: (bigint | number), public_key_e: FieldLike, public_key_limbs: FieldLike[], public_key_redc_limbs: FieldLike[], jwt_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    change_email: ((old_email_hash: FieldLike, jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: FieldLike[], jwt_iat: (bigint | number), public_key_e: FieldLike, public_key_limbs: FieldLike[], public_key_redc_limbs: FieldLike[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** compute_note_hash_and_optionally_a_nullifier(contract_address: struct, nonce: field, storage_slot: field, note_type_id: field, compute_nullifier: boolean, packed_note_content: array) */
     compute_note_hash_and_optionally_a_nullifier: ((contract_address: AztecAddressLike, nonce: FieldLike, storage_slot: FieldLike, note_type_id: FieldLike, compute_nullifier: boolean, packed_note_content: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
@@ -147,8 +147,8 @@ jwks_allowlist: {
     /** get_associated_address(email_hash: field) */
     get_associated_address: ((email_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** is_valid_jwk(jwt_id: field) */
-    is_valid_jwk: ((jwt_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** is_valid_jwk(jwk_id: field) */
+    is_valid_jwk: ((jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** process_log(log_plaintext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
     process_log: ((log_plaintext: { storage: FieldLike[], len: (bigint | number) }, tx_hash: FieldLike, unique_note_hashes_in_tx: { storage: FieldLike[], len: (bigint | number) }, first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
@@ -159,8 +159,8 @@ jwks_allowlist: {
     /** remove_email(email_hash: field) */
     remove_email: ((email_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** remove_jwk(jwt_id: field) */
-    remove_jwk: ((jwt_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** remove_jwk(jwk_id: field) */
+    remove_jwk: ((jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** sync_notes() */
     sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

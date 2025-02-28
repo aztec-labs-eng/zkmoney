@@ -12,9 +12,8 @@ use dep::aztec::macros::aztec;
 //otherwise the anyone can register an email with their own signed email.
 #[aztec]
 contract EmailRegistry {
-    use crate::jwt::helpers::{
-        bytes_to_fields, emailHashFromBytes, verifyPublicKey,
-    };
+    use crate::jwt::helpers::{bytes_to_fields, emailHashFromBytes, verify_public_key};
+    use crate::jwt::lib::get_sub_hash;
     use crate::jwt::verifyJwt::{JWTInput, verify_jwt};
     use dep::aztec::{
         macros::{functions::{initializer, internal, private, public, view}, storage::storage},
@@ -52,27 +51,25 @@ contract EmailRegistry {
     }
 
     #[public]
-    fn add_jwk(jwt_id: Field) {
+    fn add_jwk(jwk_id: Field) {
         let admin = storage.admin.read();
-        assert(context.msg_sender() == admin, "only admin can update the google public key hash");
+        assert(context.msg_sender() == admin, "only admin can add a jwk_id to the allowlist");
 
-        debug_log_format("updating google public key hash {}", [jwt_id]);
-
-        storage.jwks_allowlist.at(jwt_id).schedule_value_change(true);
+        storage.jwks_allowlist.at(jwk_id).schedule_value_change(true);
     }
 
     #[public]
-    fn remove_jwk(jwt_id: Field) {
+    fn remove_jwk(jwk_id: Field) {
         let admin = storage.admin.read();
         assert(context.msg_sender() == admin, "only admin can update the google public key hash");
 
-        storage.jwks_allowlist.at(jwt_id).schedule_value_change(false);
+        storage.jwks_allowlist.at(jwk_id).schedule_value_change(false);
     }
 
     #[view]
     #[public]
-    fn is_valid_jwk(jwt_id: Field) -> bool {
-        storage.jwks_allowlist.at(jwt_id).get_current_value()
+    fn is_valid_jwk(jwk_id: Field) -> bool {
+        storage.jwks_allowlist.at(jwk_id).get_current_value()
     }
 
     #[private]
@@ -81,18 +78,19 @@ contract EmailRegistry {
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
         //get the google public key hash from storage
-        let location = storage.jwks_allowlist.at(jwt.jwt_id);
-        verifyPublicKey(
+        let location = storage.jwks_allowlist.at(jwt.jwk_id);
+        verify_public_key(
             location,
-            jwt.jwt_id,
+            jwt.jwk_id,
             jwt.public_key_limbs,
             jwt.public_key_redc_limbs,
             jwt.public_key_e,
         );
 
         verify_jwt(jwt);
-
-        let email_hash = emailHashFromBytes(jwt.email_bytes);
+        let sub_hash = get_sub_hash(jwt.payload_json);
+        let pre_email_hash = emailHashFromBytes(jwt.email_bytes);
+        let email_hash = poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
 
         EmailRegistry::at(context.this_address())
             ._add_email_pub(email_hash, jwt.jwt_iat, address)
@@ -109,7 +107,6 @@ contract EmailRegistry {
         }
 
         let timestamp = context.timestamp();
-        debug_log_format("timestamp {}", [timestamp.to_field()]);
         //timestamp can be within a few minutes of the iat
         assert(iat < timestamp & timestamp <= (iat + ALLOWED_DELAY), "Timestamp mismatch");
 
@@ -123,13 +120,20 @@ contract EmailRegistry {
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
         //verify the new email
-        let location = storage.jwks_allowlist.at(jwt.jwt_id);
-        verifyPublicKey(location, jwt.jwt_id, jwt.public_key_limbs, jwt.public_key_redc_limbs, jwt.public_key_e);
+        let location = storage.jwks_allowlist.at(jwt.jwk_id);
+        verify_public_key(
+            location,
+            jwt.jwk_id,
+            jwt.public_key_limbs,
+            jwt.public_key_redc_limbs,
+            jwt.public_key_e,
+        );
 
         verify_jwt(jwt);
 
-        let email_bytes_to_field: [Field; EMAIL_LEN] = bytes_to_fields(jwt.email_bytes);
-        let new_email_hash = poseidon2::Poseidon2::hash(email_bytes_to_field, EMAIL_LEN);
+        let sub_hash = get_sub_hash(jwt.payload_json);
+        let pre_email_hash = emailHashFromBytes(jwt.email_bytes);
+        let new_email_hash = poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
 
         //enquue public call for ownership of old email to remove
         EmailRegistry::at(context.this_address())
@@ -183,5 +187,4 @@ contract EmailRegistry {
         address
     }
 
-    
 }

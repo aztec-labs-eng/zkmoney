@@ -2,6 +2,7 @@ import express from "express"
 import type { RequestHandler } from "express"
 import { EmailRegistryService } from "../services/EmailRegistryService"
 import RegistryStore from "../utils/registryStore"
+import rateLimit from "express-rate-limit"
 
 const router = express.Router()
 const emailRegistryService = new EmailRegistryService()
@@ -61,7 +62,73 @@ const getAddressHandler: RequestHandler = async (req, res, next) => {
   }
 }
 
+// Store mapping handler
+const storeMappingHandler: RequestHandler = async (req, res, next) => {
+  const { emailHash, subHash } = req.body
+
+  if (!emailHash || !subHash) {
+    res.status(400).json({ error: "Missing emailHash or subHash" })
+    return
+  }
+
+  console.log("Received mapping request:", { emailHash, subHash })
+
+  try {
+    RegistryStore.addSubHashMapping(emailHash, subHash)
+    console.log("Successfully stored mapping:", { emailHash, subHash })
+    res.json({ success: true })
+  } catch (error) {
+    console.error("Failed to store mapping:", { emailHash, subHash, error })
+    res.status(500).json({ error: "Failed to store mapping" })
+  }
+}
+
+// Get subHash handler
+const getSubHashHandler: RequestHandler = async (req, res, next) => {
+  const { emailHash } = req.params
+
+  if (!emailHash) {
+    res.status(400).json({ error: "Missing emailHash parameter" })
+    return
+  }
+
+  // Ensure emailHash is in 0x format
+  const normalizedEmailHash = emailHash.toLowerCase().startsWith("0x")
+    ? emailHash.toLowerCase()
+    : `0x${emailHash.toLowerCase()}`
+
+  console.log("Received retrieval request for emailHash:", normalizedEmailHash)
+
+  try {
+    const mapping = RegistryStore.getSubHashMapping(normalizedEmailHash)
+
+    if (!mapping) {
+      console.log("No mapping found for emailHash:", normalizedEmailHash)
+      res.status(404).json({ error: "Mapping not found" })
+      return
+    }
+
+    console.log("Successfully retrieved mapping:", {
+      emailHash: mapping.emailHash,
+      subHash: mapping.subHash,
+    })
+    res.json({ subHash: mapping.subHash })
+  } catch (error) {
+    console.error("Failed to retrieve mapping:", { emailHash: normalizedEmailHash, error })
+    res.status(500).json({ error: "Failed to retrieve mapping" })
+  }
+}
+
+// Rate limit configuration
+const subHashRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 100, // limit each IP to 100 requests per windowMs
+})
+
+// Routes
 router.post("/deploy", deployHandler)
 router.get("/address", getAddressHandler)
+router.post("/store-mapping", storeMappingHandler)
+router.get("/get-sub-hash/:emailHash", subHashRateLimit, getSubHashHandler)
 
 export default router

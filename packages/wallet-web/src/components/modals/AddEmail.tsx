@@ -4,10 +4,12 @@ import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import AppleSignin from "react-apple-signin-auth"
 import { useAccountContext } from "src/contexts"  
 import { jwtDecode } from "jwt-decode"
-import { getEmailRegistry, prepareJwtFromGoogle, registerEmail, changeEmail, emailToFixedByteArray, bytesToFields } from "src/utils/zklogin/emailRegistry"
+import { getEmailRegistry, prepareJwtFromGoogle, registerEmail, changeEmail, bytesToFields, stringToFixedByteArray } from "src/utils/zklogin/emailRegistry"
 import { EmailRegistryContract } from "@obsidion/kernel"
 import { usePXEContext } from "src/contexts"
 import { PublicKeyRegistry } from "src/utils/zklogin/PublicKeyRegistry.js"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { sendSubHashToBackend } from "src/utils/zklogin/utils"
 
 interface AddEmailProps {
   opened: boolean
@@ -89,18 +91,23 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
     try {
       console.log("credentialResponse", credentialResponse)
       const publicKeyRegistry = new PublicKeyRegistry()
-      const input = await prepareJwtFromGoogle(credentialResponse.credential, publicKeyRegistry)
+      const { input, subHash, emailHash: preEmailHash } = await prepareJwtFromGoogle(credentialResponse.credential, publicKeyRegistry)
       console.log("input", input)
 
       let result
       if (isChangingEmail && currentEmail) {
         // Hash the current email using the same process as in CreateEntry
-        
+        const emailBytes = stringToFixedByteArray(currentEmail)
+        const emailFields = bytesToFields(emailBytes)
+        const emailHash = await poseidon2Hash([BigInt(subHash), preEmailHash])
         
         result = await changeEmail(emailRegistry, kernelAccount, currentEmail, input)
       } else {
         result = await registerEmail(emailRegistry, kernelAccount, input)
       }
+
+      //send the subHash to the backend to store
+      await sendSubHashToBackend(preEmailHash, subHash)
       
       if (!result) {
         throw new Error(isChangingEmail ? "Email change failed" : "Email registration failed")

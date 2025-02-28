@@ -71,14 +71,14 @@ export class KernelAccountWithEmailContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[], addingEmail: boolean, emailRegistryAddress: AztecAddressLike, jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: FieldLike[], jwt_iat: (bigint | number), public_key_e: FieldLike, public_key_limbs: FieldLike[], public_key_redc_limbs: FieldLike[], jwt_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) {
+  public static deploy(wallet: Wallet, authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[], addingEmail: boolean, emailRegistryAddress: AztecAddressLike, jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: FieldLike[], jwt_iat: (bigint | number), public_key_e: FieldLike, public_key_limbs: FieldLike[], public_key_redc_limbs: FieldLike[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) {
     return new DeployMethod<KernelAccountWithEmailContract>(PublicKeys.default(), wallet, KernelAccountWithEmailContractArtifact, KernelAccountWithEmailContract.at, Array.from(arguments).slice(1));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[], addingEmail: boolean, emailRegistryAddress: AztecAddressLike, jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: FieldLike[], jwt_iat: (bigint | number), public_key_e: FieldLike, public_key_limbs: FieldLike[], public_key_redc_limbs: FieldLike[], jwt_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) {
+  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[], addingEmail: boolean, emailRegistryAddress: AztecAddressLike, jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: FieldLike[], jwt_iat: (bigint | number), public_key_e: FieldLike, public_key_limbs: FieldLike[], public_key_redc_limbs: FieldLike[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) {
     return new DeployMethod<KernelAccountWithEmailContract>(publicKeys, wallet, KernelAccountWithEmailContractArtifact, KernelAccountWithEmailContract.at, Array.from(arguments).slice(2));
   }
 
@@ -127,7 +127,7 @@ export class KernelAccountWithEmailContract extends ContractBase {
     compute_note_hash_and_optionally_a_nullifier: ((contract_address: AztecAddressLike, nonce: FieldLike, storage_slot: FieldLike, note_type_id: FieldLike, compute_nullifier: boolean, packed_note_content: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** constructor(authenticator_address: struct, signing_pubkeys: array, addingEmail: boolean, emailRegistryAddress: struct, jwt: struct) */
-    constructor: ((authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[], addingEmail: boolean, emailRegistryAddress: AztecAddressLike, jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: FieldLike[], jwt_iat: (bigint | number), public_key_e: FieldLike, public_key_limbs: FieldLike[], public_key_redc_limbs: FieldLike[], jwt_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    constructor: ((authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[], addingEmail: boolean, emailRegistryAddress: AztecAddressLike, jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: FieldLike[], jwt_iat: (bigint | number), public_key_e: FieldLike, public_key_limbs: FieldLike[], public_key_redc_limbs: FieldLike[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** entrypoint(app_payload: struct, fee_payload: struct, cancellable: boolean) */
     entrypoint: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike }, fee_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike, is_fee_payer: boolean }, cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

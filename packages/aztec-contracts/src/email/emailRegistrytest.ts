@@ -24,12 +24,13 @@ import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 const JWT_HEADER_MAX_LEN = 256
 const JWT_PAYLOAD_JSON_MAX_LEN = 768
 const JWT_PAYLOAD_MAX_LEN = Math.ceil(JWT_PAYLOAD_JSON_MAX_LEN / 3) * 4
-const JWT_SUB_MAX_LEN = 64
+export const JWT_SUB_MAX_LEN = 64
 const JWT_AUD_MAX_LEN = 128
-const EMAIL_LEN = 64
+export const EMAIL_LEN = 64
 const JWT_ISS_MAX_LEN = 32
 
 const STORAGE_KEY_PREFIX = "obsidion_wallet_"
+const BACKEND_URL = "http://localhost:5010"
 
 interface EmailEntry {
   email: string
@@ -60,7 +61,7 @@ export interface JwtInput {
   public_key_e: string
   public_key_limbs: string[]
   public_key_redc_limbs: string[]
-  jwt_id: `0x${string}`
+  jwk_id: `0x${string}`
   jwt_nonce: number[]
   email_bytes: Uint8Array
 }
@@ -68,7 +69,7 @@ export interface JwtInput {
 export async function prepareJwtFromGoogle(
   jwt: string,
   publicKeyRegistry: PublicKeyRegistry,
-): Promise<JwtInput> {
+): Promise<{ input: JwtInput; subHash: string }> {
   console.log("jwt", jwt)
   const [headerBase64Url, payloadBase64Url, signatureBase64Url] = splitJwt(jwt)
 
@@ -96,6 +97,15 @@ export async function prepareJwtFromGoogle(
   const jwt_iat = jwtDecoded.payload.iat
   console.log("jwt_iat", jwt_iat)
 
+  //get the sub for hashing
+  const sub = jwtDecoded.payload.sub
+  console.log("sub", sub)
+  const subBytes = Array.from(new TextEncoder().encode(sub))
+  const paddedSubBytes = utils.arrayPadEnd(subBytes, 64, 0)
+  const subFields = bytesToFields(Uint8Array.from(paddedSubBytes))
+  const subHash = await poseidon2Hash(subFields)
+  console.log("subHash", subHash)
+
   const jwt_nonce = blockNumberToNoirNonce(jwtDecoded.payload.nonce)
 
   const email = jwtDecoded.payload.email
@@ -105,8 +115,8 @@ export async function prepareJwtFromGoogle(
   const eBytes = Base64.toBytes(publicKey.e)
   const eBigInt = Bytes.toBigInt(eBytes)
 
-  // Get jwt_id using deriveJwkId
-  const jwt_id = (await publicKeyRegistry.deriveJwkId(
+  // Get jwk_id using deriveJwkId
+  const jwk_id = (await publicKeyRegistry.deriveJwkId(
     Base64.toBytes(publicKey.n),
     eBytes,
   )) as `0x${string}`
@@ -119,20 +129,73 @@ export async function prepareJwtFromGoogle(
     public_key_e: eBigInt.toString(),
     public_key_limbs: publicKey.limbs.public_key_limbs,
     public_key_redc_limbs: publicKey.limbs.public_key_redc_limbs,
-    jwt_id,
+    jwk_id,
     jwt_nonce,
     email_bytes: emailBytes,
   }
 
   console.log("input", input)
 
-  return input
+  return { input, subHash }
+}
+
+export const sendSubHashToBackend = async (
+  emailHash: string | bigint,
+  subHash: string | bigint,
+) => {
+  try {
+    // Convert to hex strings if they are BigInts
+    const emailHashHex = typeof emailHash === "bigint" ? "0x" + emailHash.toString(16) : emailHash
+    const subHashHex = typeof subHash === "bigint" ? "0x" + subHash.toString(16) : subHash
+
+    const response = await fetch(`${BACKEND_URL}/api/email-registry/store-mapping`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ emailHash: emailHashHex, subHash: subHashHex }),
+    })
+
+    if (!response.ok) {
+      throw new Error("Failed to store mapping in backend")
+    }
+  } catch (error) {
+    console.error("Failed to store mapping in backend:", error)
+    throw error
+  }
+}
+
+export const getSubHashFromBackend = async (emailHash: bigint | string): Promise<string> => {
+  try {
+    // Convert emailHash to 0x-prefixed hex string
+    const emailHashHex =
+      typeof emailHash === "bigint"
+        ? "0x" + emailHash.toString(16)
+        : emailHash.toString().toLowerCase().startsWith("0x")
+        ? emailHash.toString().toLowerCase()
+        : "0x" + emailHash.toString().toLowerCase()
+
+    console.log("Looking up subHash for emailHash:", emailHashHex)
+
+    const response = await fetch(`${BACKEND_URL}/api/email-registry/get-sub-hash/${emailHashHex}`)
+
+    if (!response.ok) {
+      throw new Error("Failed to retrieve subHash")
+    }
+
+    const data = await response.json()
+    return data.subHash
+  } catch (error) {
+    console.error("Failed to retrieve subHash:", error)
+    throw error
+  }
 }
 
 export const registerEmail = async (
   emailRegistry: EmailRegistryContract,
   account: KernelAccountWalletWithKey | AccountWallet,
   input: any, //TODO: add the type
+  subHash: string,
   emailRegistryAddress: AztecAddress,
 ) => {
   try {
@@ -151,6 +214,14 @@ export const registerEmail = async (
       nonce: nonce,
       cancellable: true,
     }
+
+    //send the subHash to the backend
+    const emailFields = bytesToFields(input.email_bytes)
+    const preEmailHash = await poseidon2Hash(emailFields)
+    console.log("preEmailHash", preEmailHash)
+    const preEmailHashHex = "0x" + preEmailHash.toString(16)
+    console.log("preEmailHashHex", preEmailHashHex)
+    await sendSubHashToBackend(preEmailHashHex, subHash)
 
     try {
       const tx = await emailRegistry
@@ -237,16 +308,21 @@ export const changeEmail = async (
   currentEmail: string,
   emailRegistryAddress: AztecAddress,
   input: any, // TODO: add type
+  providedSubHash?: string,
 ) => {
   const emailBytes = emailToFixedByteArray(currentEmail)
   console.log("old emailBytes: ", emailBytes)
   const emailFields = bytesToFields(emailBytes)
   console.log("old emailFields: ", emailFields)
-  const oldEmailHashFr = poseidon2Hash(emailFields)
-  console.log("oldEmailHashFr: ", oldEmailHashFr)
+  const oldPreEmailHash = await poseidon2Hash(emailFields)
+  console.log("oldPreEmailHash: ", oldPreEmailHash)
 
-  // Convert Fr to Field type expected by the contract
-  const oldEmailHash = Fr.fromString(oldEmailHashFr.toString())
+  // Always use providedSubHash for old email if available
+  const subHash =
+    providedSubHash || (await getSubHashFromBackend("0x" + oldPreEmailHash.toString(16)))
+  console.log("subHash: ", subHash)
+  const oldEmailHash = await poseidon2Hash([BigInt(subHash), oldPreEmailHash])
+  console.log("oldEmailHash: ", oldEmailHash)
 
   try {
     console.log("Starting email change...")
@@ -280,13 +356,12 @@ export const changeEmail = async (
     await tx.wait()
     console.log("Transaction confirmed")
 
-    // Update email in local registry after successful transaction
-    const walletAddress = account.getAddress().toString()
-    const decoder = new TextDecoder()
-    const nullIndex = input.email_bytes.indexOf(0)
-    const cleanBytes = nullIndex === -1 ? input.email_bytes : input.email_bytes.slice(0, nullIndex)
-    const email = decoder.decode(cleanBytes)
-    console.log("Updating email in registry...")
+    // Update backend mapping with new email using the same subHash
+    const newEmailFields = bytesToFields(input.email_bytes)
+    const newPreEmailHash = await poseidon2Hash(newEmailFields)
+    const newPreEmailHashHex = "0x" + newPreEmailHash.toString(16)
+    // Use the same subHash for consistency
+    await sendSubHashToBackend(newPreEmailHashHex, subHash)
 
     return {
       txHash,

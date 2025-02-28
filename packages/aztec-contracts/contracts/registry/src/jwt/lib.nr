@@ -4,6 +4,8 @@ use rsa::{rsa::verify_sha256_pkcs1v15, types::RBN2048};
 // TODO: use official noir base64 library when it supports base64url
 mod noir_base64;
 
+use crate::jwt::helpers::bytes_to_fields;
+use dep::aztec::oracle::debug_log::debug_log_format;
 use std::hash::poseidon2;
 
 // Note: keep in sync with JS
@@ -15,6 +17,8 @@ global JWT_NONCE_LEN: u32 = 64; // 32 bytes
 global EMAIL_LEN: u32 = 64;
 global JWT_AUD_MAX_LEN: u32 = 128;
 global JWT_ISS_MAX_LEN: u32 = 32;
+comptime global JWT_PAYLOAD_JSON_MAX_LEN: u32 = 768;
+global JWT_PAYLOAD_MAX_LEN: u32 = comptime { nodash::div_ceil(JWT_PAYLOAD_JSON_MAX_LEN, 3) * 4 };
 
 global AUD_BYTES: [u8; JWT_AUD_MAX_LEN] = [
     // "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
@@ -121,6 +125,36 @@ pub fn assert_verify_jwt_payload<let N: u32>(
     }
 }
 
+pub fn get_sub_hash<let N: u32>(payload_json: [u8; N]) -> Field {
+    // TODO(security): haystack size should be based on N
+    assert(N <= 1024, "payload_json length must be less than 1024");
+    let haystack: string_search::StringBody1024 =
+        string_search::StringBody::new(payload_json, payload_json.len());
+
+    let needle_text = "\"sub\":\"".as_bytes();
+    let needle: string_search::SubString32 =
+        string_search::SubString::new(needle_text, needle_text.len());
+
+    let (result, match_position) = haystack.substring_match(needle);
+    assert(result, "jwt.sub not found");
+
+    let mut data = [0 as u8; JWT_SUB_MAX_LEN];
+    let mut stop = false;
+    for i in 0..JWT_SUB_MAX_LEN {
+        let chr = payload_json[match_position + needle_text.len() + i];
+        if chr == "\"".as_bytes()[0] {
+            stop = true;
+        }
+        if !stop {
+            data[i] = chr;
+        }
+    }
+    assert(stop, "jwt.sub is too long");
+    let data_fields: [Field; JWT_SUB_MAX_LEN] = bytes_to_fields(data);
+    let sub_hash = poseidon2::Poseidon2::hash(data_fields, JWT_SUB_MAX_LEN);
+    sub_hash
+}
+
 fn extract_jwt_payload_field_str<let N: u32, let H: u32>(
     haystack: string_search::StringBody1024,
     needle_text: str<H>,
@@ -186,5 +220,4 @@ unconstrained fn find_dot<let N: u32>(input: [u8; N]) -> u32 {
     assert(found, "dot not found");
     result
 }
-
 

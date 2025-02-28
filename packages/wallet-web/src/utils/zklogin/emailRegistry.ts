@@ -15,6 +15,8 @@ import {
   splitJwt,
   decodeJwt,
   blockNumberToNoirNonce,
+  sendSubHashToBackend,
+  getSubHashFromBackend,
 } from "./utils.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
@@ -110,7 +112,7 @@ export interface JwtInput {
   public_key_e: string
   public_key_limbs: string[]
   public_key_redc_limbs: string[]
-  jwt_id: `0x${string}`
+  jwk_id: `0x${string}`
   jwt_nonce: number[]
   email_bytes: Uint8Array
 }
@@ -118,7 +120,7 @@ export interface JwtInput {
 export async function prepareJwtFromGoogle(
   jwt: string,
   publicKeyRegistry: PublicKeyRegistry,
-): Promise<JwtInput> {
+): Promise<{ input: JwtInput; subHash: bigint; emailHash: bigint }> {
   console.log("jwt", jwt)
   const [headerBase64Url, payloadBase64Url, signatureBase64Url] = splitJwt(jwt)
 
@@ -142,19 +144,22 @@ export async function prepareJwtFromGoogle(
   const publicKey = await publicKeyRegistry.getPublicKeyByJwt(jwt)
 
   const jwt_iat = jwtDecoded.payload.iat
-  console.log("jwt_iat", jwt_iat)
 
+  const sub = jwtDecoded.payload.sub
+  const subBytes = stringToFixedByteArray(sub)
+  const subHash = await poseidon2Hash(bytesToFields(subBytes))
   const jwt_nonce = blockNumberToNoirNonce(jwtDecoded.payload.nonce)
 
   const email = jwtDecoded.payload.email
-  const emailBytes = emailToFixedByteArray(email)
+  const emailBytes = stringToFixedByteArray(email)
+  const emailHash = await poseidon2Hash(bytesToFields(emailBytes))
 
   // Convert Base64 exponent to bigint
   const eBytes = Base64.toBytes(publicKey.e)
   const eBigInt = Bytes.toBigInt(eBytes)
 
-  // Get jwt_id from the public key
-  const jwt_id = publicKey.jwk_id!
+  // Get jwk_id from the public key
+  const jwk_id = publicKey.jwk_id!
 
   const input = {
     header_and_payload,
@@ -164,14 +169,14 @@ export async function prepareJwtFromGoogle(
     public_key_e: eBigInt.toString(),
     public_key_limbs: publicKey.limbs.public_key_limbs,
     public_key_redc_limbs: publicKey.limbs.public_key_redc_limbs,
-    jwt_id,
+    jwk_id,
     jwt_nonce,
     email_bytes: emailBytes,
   }
 
   console.log("input", input)
 
-  return input
+  return { input, subHash, emailHash }
 }
 
 export const registerEmail = async (
@@ -329,9 +334,9 @@ export function paddedByte32(bytes: Uint8Array): Uint8Array {
  * Converts an email string into a fixed 64-byte Uint8Array.
  * Pads with zeros if shorter, truncates if longer.
  */
-export function emailToFixedByteArray(email: string): Uint8Array {
+export function stringToFixedByteArray(string: string): Uint8Array {
   const encoder = new TextEncoder() // UTF-8 encoder
-  const encoded = encoder.encode(email) // Encode the email (e.g., 23 bytes for "niallcheetham@gmail.com")
+  const encoded = encoder.encode(string) // Encode the email (e.g., 23 bytes for "niallcheetham@gmail.com")
   const fixedArray = new Uint8Array(EMAIL_LEN) // Initializes 64-byte array filled with zeros
 
   // Copy the encoded email into the fixed array
@@ -355,15 +360,17 @@ export const changeEmail = async (
     throw new Error("Email registry not initialized")
   }
 
-  const emailBytes = emailToFixedByteArray(currentEmail)
+  const emailBytes = stringToFixedByteArray(currentEmail)
   console.log("old emailBytes: ", emailBytes)
   const emailFields = bytesToFields(emailBytes)
   console.log("old emailFields: ", emailFields)
   const oldEmailHashFr = poseidon2Hash(emailFields)
   console.log("oldEmailHashFr: ", oldEmailHashFr)
 
-  // Convert Fr to Field type expected by the contract
-  const oldEmailHash = Fr.fromString(oldEmailHashFr.toString())
+  //get the subHash from the backend
+  const subHash = await getSubHashFromBackend(oldEmailHashFr)
+  console.log("subHash: ", subHash)
+  const oldEmailHash = await poseidon2Hash([BigInt(subHash), oldEmailHashFr])
 
   try {
     console.log("Starting email change...")
@@ -446,9 +453,14 @@ export async function getRegisteredAddress(
     }
 
     // Hash the email using the same method as in the contract
-    const emailBytes = emailToFixedByteArray(email)
+    const emailBytes = stringToFixedByteArray(email)
     const emailFields = bytesToFields(emailBytes)
-    const emailHash = poseidon2Hash(emailFields)
+    const preEmailHash = poseidon2Hash(emailFields)
+
+    //get the subHash from the backend
+    const subHash = await getSubHashFromBackend(preEmailHash)
+
+    const emailHash = await poseidon2Hash([BigInt(subHash), preEmailHash])
 
     // Query the registry
     const associatedAddress = await emailRegistry.methods
@@ -461,3 +473,5 @@ export async function getRegisteredAddress(
     return null
   }
 }
+
+//if adding the email is successful, send the sub of the jwt to the backend to store, this is the salt value

@@ -17,7 +17,7 @@ pub struct JWTInput {
     public_key_e: Field,
     public_key_limbs: [Field; 18],
     public_key_redc_limbs: [Field; 18],
-    jwt_id: Field,
+    jwk_id: Field,
     jwt_nonce: [u8; JWT_NONCE_LEN],
     email_bytes: [u8; EMAIL_LEN],
 }

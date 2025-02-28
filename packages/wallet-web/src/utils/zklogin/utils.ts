@@ -7,6 +7,62 @@ import { z } from "zod"
 export const HOSTED_SERVICE_URL = "https://zklogin.shield-labs.xyz"
 const JWT_NONCE_LEN = 64
 
+export const sendSubHashToBackend = async (
+  emailHash: string | bigint,
+  subHash: string | bigint,
+) => {
+  try {
+    // Convert to hex strings if they are BigInts
+    const emailHashHex = typeof emailHash === "bigint" ? "0x" + emailHash.toString(16) : emailHash
+    const subHashHex = typeof subHash === "bigint" ? "0x" + subHash.toString(16) : subHash
+
+    const response = await fetch(
+      `${import.meta.env.VITE_BACKEND_URL}/api/email-registry/store-mapping`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ emailHash: emailHashHex, subHash: subHashHex }),
+      },
+    )
+
+    if (!response.ok) {
+      throw new Error("Failed to store mapping in backend")
+    }
+  } catch (error) {
+    console.error("Failed to store mapping in backend:", error)
+    throw error
+  }
+}
+
+export const getSubHashFromBackend = async (emailHash: bigint | string): Promise<string> => {
+  try {
+    // Convert emailHash to 0x-prefixed hex string
+    const emailHashHex =
+      typeof emailHash === "bigint"
+        ? "0x" + emailHash.toString(16)
+        : emailHash.toString().toLowerCase().startsWith("0x")
+        ? emailHash.toString().toLowerCase()
+        : "0x" + emailHash.toString().toLowerCase()
+
+    console.log("Looking up subHash for emailHash:", emailHashHex)
+
+    const response = await fetch(
+      `${import.meta.env.VITE_BACKEND_URL}/api/email-registry/get-sub-hash/${emailHashHex}`,
+    )
+
+    if (!response.ok) {
+      throw new Error("Failed to retrieve subHash")
+    }
+
+    const data = await response.json()
+    return data.subHash
+  } catch (error) {
+    console.error("Failed to retrieve subHash:", error)
+    throw error
+  }
+}
 export function decodeJwt(jwt: string) {
   const [headerBase64Url, payloadBase64Url] = splitJwt(jwt)
   const header = JSON.parse(Base64.toString(headerBase64Url))

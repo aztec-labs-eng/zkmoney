@@ -15,22 +15,24 @@ pub fn bytes_to_fields<let N: u32>(bytes: [u8; N]) -> [Field; N] {
     fields
 }
 
-pub fn verifyPublicKey(
+pub fn verify_public_key(
     location: SharedMutable<bool, SCHEDULED_DELAY_CHANGE, &mut PrivateContext>,
-    jwt_id: Field,
+    jwk_id: Field,
     public_key_limbs: [Field; 18],
     public_key_redc_limbs: [Field; 18],
     public_key_e: Field,
 ) {
-    let jwt_id_valid = location.get_current_value();
-    assert(jwt_id_valid, "jwt id not found");
+    let jwk_id_valid = location.get_current_value();
+    assert(jwk_id_valid, "jwt id not found");
 
     let public_key_limbs = public_key_limbs.concat(public_key_redc_limbs);
     let public_key_limbs_and_e = public_key_limbs.concat([public_key_e]);
-    let hash =
-        poseidon2::Poseidon2::hash(public_key_limbs_and_e, (GOOGLE_PUBLIC_KEY_LIMBS_LEN + E_LEN));
+    let hash = poseidon2::Poseidon2::hash(
+        public_key_limbs_and_e,
+        (GOOGLE_PUBLIC_KEY_LIMBS_LEN + E_LEN),
+    );
 
-    assert(hash == jwt_id, "public key hash does not match the stored hash");
+    assert(hash == jwk_id, "public key hash does not match the stored hash");
 }
 
 pub fn emailHashFromBytes(email_bytes: [u8; EMAIL_LEN]) -> Field {

@@ -1,10 +1,11 @@
 import { useState } from "react"
 import { Loader2, AlertTriangle } from "lucide-react"
 import { useAccountContext } from "src/contexts"
-import { getEmailRegistry, emailToFixedByteArray, bytesToFields, removeEmailFromRegistry } from "src/utils/zklogin/emailRegistry"
+import { getEmailRegistry, stringToFixedByteArray, bytesToFields, removeEmailFromRegistry } from "src/utils/zklogin/emailRegistry"
 import { usePXEContext } from "src/contexts"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { Fr } from "@aztec/circuits.js"
+import { getSubHashFromBackend } from "src/utils/zklogin/utils"
 
 interface RemoveEmailConfirmProps {
   opened: boolean
@@ -28,22 +29,17 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
     setError(null)
 
     try {
-      const emailRegistry = await getEmailRegistry(pxe)
+      const emailRegistry = await getEmailRegistry(kernelAccount)
       if (!emailRegistry) {
         throw new Error("Email registry not initialized")
       }
 
-      // Hash the email using the same process as in registration
-      console.log("email: ", email)
-      const emailBytes = emailToFixedByteArray(email)
-      console.log("emailBytes: ", emailBytes)
+      const emailBytes = stringToFixedByteArray(email)
       const emailFields = bytesToFields(emailBytes)
-      console.log("emailFields: ", emailFields)
-      const emailHashFr = poseidon2Hash(emailFields)
-      console.log("emailHashFr: ", emailHashFr)
-      
-      // Convert Fr to Field type expected by the contract
-      const emailHash = Fr.fromString(emailHashFr.toString())
+      const preEmailHash = poseidon2Hash(emailFields)
+      const subHash = await getSubHashFromBackend(preEmailHash)
+      const emailHash = await poseidon2Hash([BigInt(subHash), preEmailHash])
+
 
       // Call the remove_email function
       const tx = await emailRegistry
