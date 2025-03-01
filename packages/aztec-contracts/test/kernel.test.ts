@@ -1,5 +1,15 @@
 import { beforeAll, it, describe, expect } from "vitest"
-import { Fr, PXE, createPXEClient, AccountWalletWithSecretKey, TxStatus } from "@aztec/aztec.js"
+import {
+  Fr,
+  PXE,
+  createPXEClient,
+  AccountWalletWithSecretKey,
+  TxStatus,
+  NoFeePaymentMethod,
+  computeAuthWitMessageHash,
+  AuthWitness,
+  SentTx,
+} from "@aztec/aztec.js"
 import { Ecdsa } from "@aztec/circuits.js/barretenberg"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { CounterContract } from "@aztec/noir-contracts.js/Counter"
@@ -13,7 +23,8 @@ import {
 } from "../src/kernel/index.js"
 import { KernelAccountContract, EcdsaK256ModuleContract } from "../src/artifacts/index.js"
 import { DepositContract } from "../src/artifacts/Deposit.js"
-import { sendEmptyTx } from "../src/kernel/utils/index.js"
+import { sendEmptyTxs } from "../src/kernel/utils/index.js"
+import { GasSettings } from "@aztec/circuits.js"
 
 // pnpm test test/kernel.test.ts
 
@@ -52,10 +63,15 @@ beforeAll(async () => {
   console.log("SALT: ", SALT.toString())
 
   // instantiate and deploy KernelAccount contract
-  kernelAccount = await createKernelAccountWallet(pxe, secretKey, ecdsaAuthWitnessProvider, SALT)
-
-  // process 1 block to make sure the change is reflected
-  await advanceBlock()
+  kernelAccount = await createKernelAccountWallet(
+    pxe,
+    secretKey,
+    ecdsaAuthWitnessProvider,
+    deployer,
+    SALT,
+    undefined,
+    false,
+  )
 
   console.log("kernelAccount: ", kernelAccount.getAddress().toString())
 
@@ -152,9 +168,10 @@ describe("E2E Batcher setup", () => {
     console.log("kernel_balance: ", kernel_balance)
 
     const nonce = Fr.random()
-    const depositCall = depositContract
+    const depositCall = await depositContract
       .withWallet(kernelAccount)
       .methods.deposit_private(kernelAccount.getAddress(), 1e18, nonce, tokenContract.address)
+      .request()
 
     const intentAction = {
       caller: depositContract.address,
@@ -166,10 +183,39 @@ describe("E2E Batcher setup", () => {
       ),
     }
 
-    await kernelAccount.createAuthWit(intentAction)
+    const requestHash = await computeAuthWitMessageHash(intentAction, {
+      chainId: kernelAccount.getChainId(),
+      version: kernelAccount.getVersion(),
+    })
 
-    const tx = await depositCall.send().wait()
+    // creating authwit for the tx hash, optionally along with non-tx msg hashes
+    const { txRequest, appPayloadHash, feePayloadHash } =
+      await kernelAccount.createTxExecutionRequestReturnPayloadHashes({
+        calls: [depositCall],
+        fee: {
+          paymentMethod: new NoFeePaymentMethod(),
+          gasSettings: GasSettings.default({
+            maxFeesPerGas: await pxe.getCurrentBaseFees(),
+          }),
+        },
+        authWitnesses: [new AuthWitness(requestHash, [])],
+      })
 
+    await kernelAccount.addCapsule([
+      appPayloadHash,
+      feePayloadHash,
+      requestHash,
+      Fr.ONE,
+      Fr.ONE,
+      Fr.ONE,
+    ])
+
+    const simulatedTx = await kernelAccount.simulateTx(
+      txRequest,
+      true, // simulatePublic
+    )
+    const provenTx = await kernelAccount.proveTx(txRequest, simulatedTx.privateExecutionResult)
+    const tx = await new SentTx(kernelAccount, kernelAccount.sendTx(provenTx.toTx())).wait()
     console.log("tx: ", tx!.txHash.toString())
 
     expect(tx.status).toBe(TxStatus.SUCCESS)
@@ -188,7 +234,7 @@ describe("E2E Batcher setup", () => {
     await kernelAccount.rotateAuthKey(newSigningKey)
 
     // process 1 block to make sure the change is reflected
-    await advanceBlock()
+    await sendEmptyTxs(deployer, 3)
 
     const newPubKeys = await ecdsaAuthenticatorContract
       .withWallet(kernelAccount)
@@ -212,8 +258,7 @@ describe("E2E Batcher setup", () => {
   it("uninstall", async () => {
     await kernelAccount.uninstallAuthenticator()
 
-    // process 1 block to make sure the change is reflected
-    await advanceBlock()
+    await sendEmptyTxs(deployer, 3)
 
     const zeroPubKeys = await ecdsaAuthenticatorContract
       .withWallet(kernelAccount)
@@ -248,7 +293,7 @@ describe("E2E Batcher setup", () => {
     await kernelAccount.installAuthenticator(ecdsaAuthWitnessProvider)
 
     // process 1 block to make sure the change is reflected
-    await advanceBlock()
+    await sendEmptyTxs(deployer, 3)
 
     const signingPubKeys = await ecdsaAuthenticatorContract
       .withWallet(kernelAccount)
@@ -269,11 +314,6 @@ describe("E2E Batcher setup", () => {
     expect(arePubkeysEqual(signingPubKeys, originalPubKeys)).toBe(true)
   })
 })
-
-const advanceBlock = async (delay: number = 5000) => {
-  await sendEmptyTx(deployer)
-  await new Promise((resolve) => setTimeout(resolve, delay))
-}
 
 /**
  * Compares two public keys by their x and y coordinates.

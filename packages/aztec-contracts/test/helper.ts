@@ -85,6 +85,19 @@ export const createAccount = async (pxe: PXE) => {
   return { wallet, secretKey }
 }
 
+export const getAccount = async (pxe: PXE, secretKey: Fr) => {
+  // Generate a new secret key for each wallet
+  const encryptionPrivateKey = deriveMasterIncomingViewingSecretKey(secretKey)
+  const accountContract = new SingleKeyAccountContract(encryptionPrivateKey)
+
+  // Create a new AccountManager instance
+  const account = await AccountManager.create(pxe, secretKey, accountContract)
+
+  // Register the account and get the wallet
+  const wallet = await account.register() // Returns AccountWalletWithSecretKey
+  return wallet
+}
+
 export const createSchnorrAccount = async (pxe: PXE) => {
   const secretKey = Fr.random()
   const signingPrivateKey = GrumpkinScalar.random()

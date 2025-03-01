@@ -14,9 +14,9 @@ import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
 import { KernelAccountContract, KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
 import { KernelAuthenticatorInterface } from "./authenticators/index.js"
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { GasSettings } from "@aztec/circuits.js"
-import { sendEmptyTx, sendEmptyTxs } from "./utils/helper.js"
+import { sendEmptyTxs } from "./utils/helper.js"
+import { SHARED_MUTABLE_DELAY } from "./utils/constants.js"
 
 export * from "./authenticators/index.js"
 export {
@@ -66,6 +66,8 @@ export async function createKernelAccountWallet(
     kernelAccountContractClass,
     SALT,
   )
+
+  console.log("accountManager: ", accountManager.getAddress().toString())
 
   // Instanciate KernelAccountWalletWithKey
   const kernelAccount = new KernelAccountWalletWithKey(
@@ -126,7 +128,7 @@ export async function createKernelAccountWallet(
 
     // just to make sure shared mutable state is updated for testing in local sandbox
     if (!skipEmptyTx) {
-      await sendEmptyTxs(deployer, 3)
+      await sendEmptyTxs(deployer, SHARED_MUTABLE_DELAY)
     }
 
     return kernelAccount

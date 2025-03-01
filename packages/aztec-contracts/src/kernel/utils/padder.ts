@@ -20,11 +20,9 @@ export function padDeploymentArgs(args: Buffer | Fr[]): Fr[] {
 
   let fieldArray: Fr[]
   if (Buffer.isBuffer(args) || (args as any).type === "Buffer") {
-    console.log("args is buffer")
     const bufferData = Buffer.isBuffer(args) ? args : Buffer.from((args as any).data)
     fieldArray = Array.from(bufferData).map((arg) => new Fr(BigInt(arg)))
   } else {
-    console.log("args is not buffer")
     fieldArray = args as Fr[]
   }
 
@@ -40,7 +38,6 @@ export function padDeploymentArgs(args: Buffer | Fr[]): Fr[] {
   )
 
   fieldArray = padFrArray(fieldArray, MAX_WITNESS_LEN)
-  console.log("len after padded: ", fieldArray.length)
   return fieldArray
 }
 
