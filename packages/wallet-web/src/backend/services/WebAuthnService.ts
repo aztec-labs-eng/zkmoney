@@ -79,7 +79,7 @@ export class WebAuthnService {
 
     console.log("getRPID(): ", await getRPID())
 
-    const network = NetworkStorage.getNetwork()
+    const network = NetworkStorage.getNetwork().type
     const username = "Obsidion Wallet:" + network + ":" + getFormattedDate() + ":" + addressIndex
 
     const credential: P256Credential = await createWebAuthnCredential({

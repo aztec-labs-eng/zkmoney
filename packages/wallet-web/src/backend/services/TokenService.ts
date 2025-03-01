@@ -58,14 +58,13 @@ export class TokenService {
   }
 
   private saveTokensToLocalStorage(tokens: Map<string, Token>) {
+    const network = NetworkStorage.getNetwork().type
     if (tokens) {
       const tokensArray = Array.from(tokens.entries())
-      const network = NetworkStorage.getNetwork()
       const allTokens = this.getAllNetworkTokens()
       allTokens[network] = tokensArray
       localStorage.setItem(TOKENS_LOCAL_STORAGE_KEY, JSON.stringify(allTokens))
     } else {
-      const network = NetworkStorage.getNetwork()
       const allTokens = this.getAllNetworkTokens()
       delete allTokens[network]
       if (Object.keys(allTokens).length === 0) {
@@ -88,7 +87,7 @@ export class TokenService {
 
   private loadTokensFromLocalStorage(): Map<string, Token> {
     try {
-      const network = NetworkStorage.getNetwork()
+      const network = NetworkStorage.getNetwork().type
       const allTokens = this.getAllNetworkTokens()
       const networkTokens = allTokens[network] || []
       return new Map(networkTokens)
@@ -238,6 +237,7 @@ export class TokenService {
     userAddress: AztecAddress,
     tokenAddresses: string[],
     signal: AbortSignal,
+    wallet: AccountWallet,
   ): Promise<Balances | undefined> {
     console.log("[tokenService.getBalances]...")
     assert(this.pxe, "No pxe set. Please call setupTokens first.")
@@ -246,6 +246,7 @@ export class TokenService {
     const tokens = this.loadTokensFromLocalStorage()
     assert(tokens, "No tokens found")
     const randAccount = (await getTestAccounts(this.pxe))[0]
+    console.log("randAccount in getBalances: ", randAccount.getAddress().toString())
 
     for (const address of tokenAddresses) {
       console.log("[tokenService.getBalances] address: ", address)
@@ -253,10 +254,12 @@ export class TokenService {
         const token = tokens.get(address)!
         console.log("[tokenService.getBalances] token: ", token)
 
-        const tokenContract = await this.getTokenContract(
-          AztecAddress.fromString(token.address),
-          randAccount,
-        )
+        // const tokenContract = await this.getTokenContract(
+        //   AztecAddress.fromString(token.address),
+        //   wallet,
+        // )
+        const tokenCon = (await import("@aztec/noir-contracts.js/Token")).TokenContract
+        const tokenContract = await tokenCon.at(AztecAddress.fromString(token.address), wallet)
 
         console.log("[tokenService.getBalances] userAddress: ", userAddress.toString())
 
@@ -271,7 +274,7 @@ export class TokenService {
 
         try {
           const rawPrivateBalance = await tokenContract
-            .withWallet(randAccount)
+            .withWallet(wallet)
             .methods.balance_of_private(userAddress)
             .simulate()
           console.log("[tokenService.getBalances] rawPrivateBalance: ", rawPrivateBalance)
@@ -385,7 +388,10 @@ export class TokenService {
           sendAmount,
         )
 
-        sendTx = tokenContract.methods.transfer(recipient, sendAmount).send(options)
+        // sendTx = tokenContract.methods.transfer(recipient, sendAmount).send(options)
+        sendTx = tokenContract.methods
+          .transfer_in_private(wallet.getAddress(), recipient, sendAmount, 0)
+          .send(options)
       }
 
       return await sendTx.wait()
@@ -458,7 +464,7 @@ export class TokenService {
   }
 
   public resetTokens() {
-    const network = NetworkStorage.getNetwork()
+    const network = NetworkStorage.getNetwork().type
     const allTokens = this.getAllNetworkTokens()
     delete allTokens[network]
     if (Object.keys(allTokens).length === 0) {

@@ -1,7 +1,9 @@
-import { Moon, Sun, Bell } from "lucide-react"
+import { Moon, Sun, Bell, NetworkIcon } from "lucide-react"
 import { obsidionLogoDark3 } from "src/assets"
 import { Menu } from "lucide-react"
-import { useUIConfigContext } from "src/contexts"
+import { useNetworkContext, useUIConfigContext } from "src/contexts"
+import { useEffect, useState } from "react"
+import { NetworkStorage } from "src/backend/services/storages/NetworkStorage"
 
 export function Header({
   isSidebarOpen,
@@ -10,7 +12,21 @@ export function Header({
   isSidebarOpen: boolean
   setIsSidebarOpen: (isSidebarOpen: boolean) => void
 }) {
-  const { isDarkMode, toggleTheme } = useUIConfigContext()
+  const [network, setNetwork] = useState<string | null>(null)
+  const { isDarkMode, toggleTheme, updateSelectedPage, updateSelectedSettingPage } =
+    useUIConfigContext()
+  const { networkStatus } = useNetworkContext()
+
+  useEffect(() => {
+    const currentNetwork = NetworkStorage.getNetwork().type
+    setNetwork(currentNetwork.charAt(0).toUpperCase() + currentNetwork.slice(1))
+  }, [])
+
+  const handleVisitNetworkSettings = () => {
+    updateSelectedPage("settings")
+    updateSelectedSettingPage("networks")
+  }
+
   return (
     <header className="h-16 py-4 flex items-center justify-between px-4 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
       <div className="flex items-center">
@@ -31,6 +47,15 @@ export function Header({
         </button>
         <button className="p-2 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700">
           <Bell className="w-5 h-5" />
+        </button>
+        <button
+          className="flex items-center gap-2 bg-gray-200 dark:bg-gray-800 rounded-lg px-4 py-2 cursor-pointer hover:bg-gray-300 dark:hover:bg-gray-700"
+          onClick={handleVisitNetworkSettings}
+        >
+          <NetworkIcon className="w-4 h-4" color={isDarkMode ? "white" : "black"} />
+          <span className="text-sm text-gray-600 dark:text-gray-200">{network}</span>
+          {networkStatus === "stable" && <span className="w-2 h-2 bg-green-400 rounded-full" />}
+          {networkStatus === "unstable" && <span className="w-2 h-2 bg-red-400 rounded-full" />}
         </button>
       </div>
     </header>

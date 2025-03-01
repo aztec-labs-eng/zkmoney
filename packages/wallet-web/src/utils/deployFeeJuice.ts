@@ -16,7 +16,7 @@ import {
   Logger,
 } from "@aztec/aztec.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { AddressStorage, ObsidionSponsorContract } from "src/backend"
+import { AddressStorage, NetworkStorage, ObsidionSponsorContract } from "src/backend"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 import { AccountManager, deriveMasterIncomingViewingSecretKey } from "@aztec/aztec.js"
 import {
@@ -155,11 +155,11 @@ export class FeeJuiceDeployer {
     const feeTokenL1 = l1ContractAddresses.feeJuiceAddress
 
     // Setup L1 clients
-    const rpcUrl = localStorage.getItem("eth_rpc_url") || "http://localhost:8545" //needs to be dynamic, based on prod environment
-    const walletClient = this.getL1WalletClient(rpcUrl)
+    const l1URL = NetworkStorage.getNetwork().l1RpcUrl
+    const walletClient = this.getL1WalletClient(l1URL)
     const publicClient = createPublicClient({
       chain: foundry,
-      transport: http(rpcUrl),
+      transport: http(l1URL),
     })
 
     // Create portal manager

@@ -8,9 +8,9 @@ import {
   AddressStorage,
   NetworkStorage,
 } from "src/backend"
-import { usePXEContext } from "src/contexts"
+import { useNetworkContext } from "src/contexts"
 import { useWebAuthn } from "./index"
-import { ACCOUNT_ADDRESS_SALT, getIsDevNet } from "src/utils/constants"
+import { ACCOUNT_ADDRESS_SALT } from "src/utils/constants"
 import {
   POPUP_MESSAGE_TYPES,
   PopupMessageSecretKey,
@@ -29,7 +29,7 @@ export const useAccount = () => {
   const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
 
   // hooks
-  const { pxe } = usePXEContext()
+  const { pxe } = useNetworkContext()
   const {
     showWebAuthnModal,
     webAuthnService,
@@ -118,6 +118,8 @@ export const useAccount = () => {
 
     assert(authenticator, "authenticator not found")
 
+    console.log("secretKey in getAccountContract: ", secretKey)
+
     try {
       const kernelAccount = await getKernelAccountWallet(
         pxe,
@@ -202,11 +204,11 @@ export const useAccount = () => {
           webAuthnAuthenticator,
           deployer,
           ACCOUNT_ADDRESS_SALT,
-          fpcAddress ? { fpcAddress: fpcAddress } : undefined,
+          fpcAddress ? { fpcAddress } : undefined,
           NetworkStorage.isProd(),
         )
       } catch (error) {
-        console.error("Failed to check fee juice balance:", error)
+        console.error("Failed to create kernel account:", error)
         throw error
       }
     }

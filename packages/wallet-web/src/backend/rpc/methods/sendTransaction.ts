@@ -99,7 +99,9 @@ export const sendTransaction = z
       requestHashes.push(Fr.ONE)
     }
 
-    await account.addCapsule([appPayloadHash, feePayloadHash, ...requestHashes])
+    if (requestHashes.length > 0) {
+      await account.addCapsule([appPayloadHash, feePayloadHash, ...requestHashes])
+    }
 
     await uiManager.updateLoadingStatus("simulating")
     // await new Promise((resolve) => setTimeout(resolve, 3000))

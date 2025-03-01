@@ -1,9 +1,13 @@
 import { AccountState, SIGN_KEY_TYPE, WebAuthnData } from "src/types"
 import { assert } from "ts-essentials"
-import { NetworkStorage, NetworkWalletData } from "./NetworkStorage"
+import { NetworkStorage } from "./NetworkStorage"
 
 const ACCOUNT_STORAGE_KEY = "obsidion_accounts"
 
+interface NetworkWalletData {
+  accounts: [number, AccountState][]
+  currentIndex?: number
+}
 interface WalletData {
   [network: string]: NetworkWalletData
 }
@@ -22,7 +26,7 @@ export class AccountStorage {
   }
 
   private static getCurrentNetworkData(): NetworkWalletData {
-    const network = NetworkStorage.getNetwork()
+    const network = NetworkStorage.getNetwork().type
     const walletData = this.getNetworkWalletData()
     if (!walletData[network]) {
       walletData[network] = {
@@ -36,7 +40,7 @@ export class AccountStorage {
 
   private static saveAccounts(accounts: Map<number, AccountState>) {
     const accountsArray = Array.from(accounts.entries())
-    const network = NetworkStorage.getNetwork()
+    const network = NetworkStorage.getNetwork().type
     const walletData = this.getNetworkWalletData()
     walletData[network] = {
       ...walletData[network],
@@ -108,7 +112,7 @@ export class AccountStorage {
   }
 
   public static setCurrentIndex(index: number | undefined) {
-    const network = NetworkStorage.getNetwork()
+    const network = NetworkStorage.getNetwork().type
     const walletData = this.getNetworkWalletData()
     walletData[network] = {
       ...walletData[network],

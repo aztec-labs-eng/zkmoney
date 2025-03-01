@@ -14,13 +14,27 @@ type DeployedContractAddresses = {
   emailRegistry: string
 }
 
+const emptyDeployedAddresses: DeployedContractAddresses = {
+  obsidionAccount: "",
+  obsidionAccountSigningKey: "",
+  webauthnModule: "",
+  tokens: {
+    ETH: "",
+    DAI: "",
+    USDC: "",
+  },
+  fpcAddress: "",
+  emailRegistry: "",
+}
+
 const ADDRESS_STORAGE_KEY = "obsidion_addresses"
 const SERVER_URL = "https://registry.obsidion.xyz/addresses"
 
 export class AddressStorage {
   private static async fetchDeployedAddresses(network: string): Promise<DeployedContractAddresses> {
     if (network !== NETWORK.DEVNET) {
-      throw new Error(`Unsupported network: ${network}`)
+      // throw new Error(`Unsupported network: ${network}`)
+      return emptyDeployedAddresses
     }
 
     let data
@@ -58,19 +72,19 @@ export class AddressStorage {
       return JSON.parse(stored)
     }
 
-    const network = NetworkStorage.getNetwork()
+    const network = NetworkStorage.getNetwork().type
     const addresses = await this.fetchDeployedAddresses(network)
     return { [network]: addresses }
   }
 
   private static async getCurrentNetworkAddresses(): Promise<DeployedContractAddresses> {
-    const network = NetworkStorage.getNetwork()
+    const network = NetworkStorage.getNetwork().type
     const addresses = await this.getStoredAddresses()
     return addresses[network]
   }
 
   private static async setNetworkAddresses(updates: Partial<DeployedContractAddresses>) {
-    const network = NetworkStorage.getNetwork()
+    const network = NetworkStorage.getNetwork().type
     const addresses = await this.getStoredAddresses()
     addresses[network] = { ...addresses[network], ...updates }
     localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(addresses))

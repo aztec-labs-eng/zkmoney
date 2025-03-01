@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react"
 import { AddressStorage } from "src/backend"
-import { usePXEContext } from "src/contexts"
+import { useNetworkContext } from "src/contexts"
 import { createFeeJuiceDeployer } from "src/utils/deployFeeJuice"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
-  const { pxe } = usePXEContext()
+  const { pxe } = useNetworkContext()
   const [isInitialized, setIsInitialized] = useState(false)
   const [error, setError] = useState<string>()
 
@@ -31,8 +31,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             contractAddress: feeJuiceContract.address.toString(),
             obsidionAddress: obsidionAccount.getAddress().toString(),
           })
-        } else {
-          console.log("Using existing contract addresses")
         }
         setIsInitialized(true)
       } catch (err) {

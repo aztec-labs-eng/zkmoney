@@ -14,9 +14,12 @@ import { AccountState, Balances, Token } from "src/types"
 
 export class AccountTokenService {
   private tokenService: TokenService
+  private wallet: AccountWallet
+  private pxe: PXE
 
-  constructor(private pxe: PXE, wallet: AccountWallet) {
+  constructor(pxe: PXE, wallet: AccountWallet) {
     this.pxe = pxe
+    this.wallet = wallet
     this.tokenService = new TokenService(pxe, wallet)
   }
 
@@ -80,6 +83,7 @@ export class AccountTokenService {
       compAddress.address,
       currentAccount.tokens,
       signal,
+      this.wallet,
     )
 
     if (!balances) {
@@ -169,7 +173,7 @@ export class AccountTokenService {
       }
     } else {
       for (let i = 0; i < tokens.length; i++) {
-        await this.getFaucet(currentAccount, tokens[i].address, faucetAssets[i].amount, false)
+        await this.getFaucet(currentAccount, tokens[i].address, faucetAssets[i].amount, true)
         await this.addToken(
           tokens[i].address,
           faucetAssets[i].name,
@@ -194,13 +198,13 @@ export class AccountTokenService {
       await this.tokenService.mintToken(testAcc, address, amount, false)
     }
 
-    await this.tokenService.sendToken(
-      AztecAddress.fromString(address),
-      currentAcc,
-      amount,
-      true,
-      testAcc,
-    )
+    // await this.tokenService.sendToken(
+    //   AztecAddress.fromString(address),
+    //   currentAcc,
+    //   amount,
+    //   true,
+    //   testAcc,
+    // )
     await this.tokenService.sendToken(
       AztecAddress.fromString(address),
       currentAcc,
@@ -230,18 +234,18 @@ const faucetAssets = [
     decimals: 18,
     amount: "3",
   },
-  {
-    name: "Dai Stablecoin",
-    symbol: "DAI",
-    decimals: 18,
-    amount: "1000",
-  },
-  {
-    name: "USD Coin",
-    symbol: "USDC",
-    decimals: 6,
-    amount: "1000",
-  },
+  // {
+  //   name: "Dai Stablecoin",
+  //   symbol: "DAI",
+  //   decimals: 18,
+  //   amount: "1000",
+  // },
+  // {
+  //   name: "USD Coin",
+  //   symbol: "USDC",
+  //   decimals: 6,
+  //   amount: "1000",
+  // },
 ]
 
 export const ASSET_CONSTANTS = {

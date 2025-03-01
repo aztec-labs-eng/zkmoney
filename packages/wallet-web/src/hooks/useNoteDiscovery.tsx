@@ -1,5 +1,10 @@
 import { useState, useCallback, useEffect } from "react"
-import { useAssetContext, useAccountContext, usePXEContext, useUIConfigContext } from "src/contexts"
+import {
+  useAssetContext,
+  useAccountContext,
+  useNetworkContext,
+  useUIConfigContext,
+} from "src/contexts"
 import { NotesFilter } from "@aztec/circuit-types"
 import { UniqueNote } from "@aztec/aztec.js"
 import { NoteStore } from "../types"
@@ -8,7 +13,7 @@ import { AccountStorage } from "src/backend"
 export const useNoteDiscovery = () => {
   const { assets, loadAssets, accountTokenService, globalTokens } = useAssetContext()
   const { kernelAccount, switchAccount } = useAccountContext()
-  const { pxe } = usePXEContext()
+  const { pxe } = useNetworkContext()
   const { showNotes } = useUIConfigContext()
 
   const [notes, setNotes] = useState<NoteStore[]>([])

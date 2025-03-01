@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { AztecAddress, type NodeInfo } from "@aztec/aztec.js"
-import { usePXEContext } from "src/contexts"
+import { useNetworkContext } from "src/contexts"
 import { KeyValueTable } from "./KeyValueTable"
 import { ArrayTable } from "./ArrayTable"
 import { BlockInfo } from "./BlockInfo"
@@ -20,7 +20,7 @@ interface PXEInfoProps {
 }
 
 export function PXEInfo({ activeSection }: PXEInfoProps) {
-  const { pxe } = usePXEContext()
+  const { pxe } = useNetworkContext()
   const [pxeInfo, setPxeInfo] = useState<PXEInfo>({
     nodeInfo: null,
     contracts: [],
@@ -75,7 +75,9 @@ export function PXEInfo({ activeSection }: PXEInfoProps) {
   if (isLoading) {
     return (
       <div className="p-6">
-        <div className="animate-pulse text-gray-500 dark:text-gray-400">Loading PXE information...</div>
+        <div className="animate-pulse text-gray-500 dark:text-gray-400">
+          Loading PXE information...
+        </div>
       </div>
     )
   }
@@ -95,7 +97,9 @@ export function PXEInfo({ activeSection }: PXEInfoProps) {
           pxeInfo.nodeInfo && (
             <div className="rounded-lg border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-950">
               <div className="border-b border-gray-200 px-6 py-4 dark:border-gray-800">
-                <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">Node Information</h2>
+                <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
+                  Node Information
+                </h2>
               </div>
               <div className="p-6">
                 <KeyValueTable data={pxeInfo.nodeInfo} />
@@ -108,7 +112,9 @@ export function PXEInfo({ activeSection }: PXEInfoProps) {
           pxeInfo.contracts?.length > 0 && (
             <div className="rounded-lg border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-950">
               <div className="border-b border-gray-200 px-6 py-4 dark:border-gray-800">
-                <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">Contracts</h2>
+                <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
+                  Contracts
+                </h2>
               </div>
               <div className="p-6">
                 <ArrayTable data={pxeInfo.contracts} columnName="Contract Address" />
@@ -134,7 +140,9 @@ export function PXEInfo({ activeSection }: PXEInfoProps) {
           pxeInfo.accounts?.length > 0 && (
             <div className="rounded-lg border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-950">
               <div className="border-b border-gray-200 px-6 py-4 dark:border-gray-800">
-                <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">Registered Accounts</h2>
+                <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
+                  Registered Accounts
+                </h2>
               </div>
               <div className="p-6">
                 <ArrayTable data={pxeInfo.accounts} columnName="Account" />
@@ -163,4 +171,3 @@ export function PXEInfo({ activeSection }: PXEInfoProps) {
     </div>
   )
 }
-

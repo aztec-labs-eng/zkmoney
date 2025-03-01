@@ -1,13 +1,13 @@
 import { useEffect } from "react"
 import { getWebAuthnModule } from "src/utils/webAuthnModule"
-import { usePXEContext } from "src/contexts"
+import { useNetworkContext } from "src/contexts"
 import { useState } from "react"
 import { WebAuthnAuthenticator } from "src/backend"
 import { WebAuthnService } from "src/backend/services/WebAuthnService"
 import { Fr } from "@aztec/foundation/fields"
 
 export const useWebAuthn = () => {
-  const { pxe } = usePXEContext()
+  const { pxe } = useNetworkContext()
   const [webAuthnService, setWebAuthnService] = useState<WebAuthnService | null>(null)
   const [webAuthnAuthenticator, setWebAuthnAuthenticator] = useState<WebAuthnAuthenticator | null>(
     null,
