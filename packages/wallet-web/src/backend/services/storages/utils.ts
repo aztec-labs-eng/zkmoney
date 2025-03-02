@@ -100,10 +100,24 @@ export const synchNetwork = async (networkFrom: NetworkConfig, networkTo: Networ
   if (networkTo.type === "devnet" && addressesFrom.obsidionAccount) {
     console.log("registering obsidian account")
     // obsidian account
+    const obsidianAccountContractMetadata = await pxeFrom.getContractMetadata(
+      AztecAddress.fromString(addressesFrom.obsidionAccount),
+    )
+
+    if (!obsidianAccountContractMetadata) {
+      console.log("No obsidian account contract found for network:" + networkFrom.name)
+      return
+    }
+
     const accountContract = new SchnorrAccountContract(
       Fq.fromString(addressesFrom.obsidionAccountSigningKey),
     )
-    const accountTo = await AccountManager.create(pxeTo, new Fr(0), accountContract)
+    const accountTo = await AccountManager.create(
+      pxeTo,
+      new Fr(0),
+      accountContract,
+      obsidianAccountContractMetadata.contractInstance?.salt,
+    )
     await accountTo.register()
   }
 

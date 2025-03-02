@@ -77,9 +77,7 @@ export class WebAuthnService {
   ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }> {
     console.log("createNewWebauthnCredential...: ")
 
-    console.log("getRPID(): ", await getRPID())
-
-    const network = NetworkStorage.getNetwork().name
+    const network = NetworkStorage.getNetwork().type.toUpperCase()
     const username = "Obsidion Wallet:" + network + ":" + getFormattedDate() + ":" + addressIndex
 
     const credential: P256Credential = await createWebAuthnCredential({
@@ -109,7 +107,7 @@ export class WebAuthnService {
       // TODO: change to the actual domain in prod
       rp: {
         name: "Obsidion Wallet",
-        id: await getRPID(),
+        id: window.location.hostname,
       },
       // this helps verify that the authenticator being used is a genuine platform-level authenticator
       attestation: "direct",

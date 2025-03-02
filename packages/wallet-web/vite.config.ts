@@ -58,6 +58,14 @@ export default defineConfig({
     //   "Cross-Origin-Embedder-Policy": "require-corp",
     // },
     port: 5173,
+    proxy: {
+      "/api": {
+        target: "https://studious-trout-v7q59vr99j6fw5q9-8080.app.github.dev",
+        changeOrigin: true,
+        secure: false,
+        rewrite: (path) => path.replace(/^\/api/, ""),
+      },
+    },
   },
 
   build: {
