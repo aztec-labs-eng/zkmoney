@@ -1,5 +1,5 @@
 import { AztecAddress } from "@aztec/aztec.js"
-import { NetworkStorage, NETWORK } from "./NetworkStorage"
+import { NetworkStorage, NETWORK, defaultNetworks } from "./NetworkStorage"
 
 type DeployedContractAddresses = {
   obsidionAccount: string
@@ -27,7 +27,7 @@ const emptyDeployedAddresses: DeployedContractAddresses = {
   emailRegistry: "",
 }
 
-const ADDRESS_STORAGE_KEY = "obsidion_addresses"
+export const ADDRESS_STORAGE_KEY = "obsidion_addresses"
 const SERVER_URL = "https://registry.obsidion.xyz/addresses"
 
 export class AddressStorage {
@@ -72,19 +72,30 @@ export class AddressStorage {
       return JSON.parse(stored)
     }
 
-    const network = NetworkStorage.getNetwork().type
-    const addresses = await this.fetchDeployedAddresses(network)
-    return { [network]: addresses }
+    const network = NetworkStorage.getNetwork()
+    const addresses = await this.fetchDeployedAddresses(network.type)
+    return { [network.name]: addresses }
   }
 
   private static async getCurrentNetworkAddresses(): Promise<DeployedContractAddresses> {
-    const network = NetworkStorage.getNetwork().type
+    const network = NetworkStorage.getNetwork()
+    const networkKey = network.name
     const addresses = await this.getStoredAddresses()
-    return addresses[network]
+
+    // Check if the current network key exists in addresses
+    if (!addresses[networkKey] && network.id === defaultNetworks[0].id) {
+      // If not, fetch and store addresses for this network
+      // a condiiton: it should be the same devnet
+      const newAddresses = await this.fetchDeployedAddresses(network.type)
+      addresses[networkKey] = newAddresses
+      localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(addresses))
+    }
+
+    return addresses[networkKey]
   }
 
   private static async setNetworkAddresses(updates: Partial<DeployedContractAddresses>) {
-    const network = NetworkStorage.getNetwork().type
+    const network = NetworkStorage.getNetwork().name
     const addresses = await this.getStoredAddresses()
     addresses[network] = { ...addresses[network], ...updates }
     localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(addresses))
@@ -125,6 +136,7 @@ export class AddressStorage {
 
   static async getObsidionAccount(): Promise<{ address: AztecAddress; key: string } | undefined> {
     const networkAddresses = await this.getCurrentNetworkAddresses()
+    console.log("[AddressStorage] Fetching obsidion account for network", networkAddresses)
     if (!networkAddresses?.obsidionAccount) {
       return undefined
     }
@@ -144,5 +156,45 @@ export class AddressStorage {
 
   static setEmailRegistryAddress(address: string) {
     this.setNetworkAddresses({ emailRegistry: address })
+  }
+
+  static setObsidionAccount(address: string, key: string) {
+    this.setNetworkAddresses({ obsidionAccount: address, obsidionAccountSigningKey: key })
+  }
+
+  /**
+   * Gets deployed contract addresses for a specific network
+   * @param networkName The name of the network to get addresses for
+   * @returns The deployed contract addresses for the specified network
+   */
+  public static async getAddressesByNetwork(
+    networkName: string,
+  ): Promise<DeployedContractAddresses | undefined> {
+    const addresses = await this.getStoredAddresses()
+    return addresses[networkName]
+  }
+
+  /**
+   * Stores deployed contract addresses for a specific network
+   * @param networkName The name of the network to store addresses for
+   * @param addresses The deployed contract addresses to store
+   */
+  public static async setAddressesByNetwork(
+    networkName: string,
+    addresses: DeployedContractAddresses,
+  ): Promise<void> {
+    const storedAddresses = await this.getStoredAddresses()
+    storedAddresses[networkName] = addresses
+    localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(storedAddresses))
+  }
+
+  /**
+   * Checks if a network has registered addresses
+   * @param networkName The name of the network to check
+   * @returns True if the network has addresses stored, false otherwise
+   */
+  public static async hasAddressesForNetwork(networkName: string): Promise<boolean> {
+    const addresses = await this.getStoredAddresses()
+    return !!addresses[networkName]
   }
 }

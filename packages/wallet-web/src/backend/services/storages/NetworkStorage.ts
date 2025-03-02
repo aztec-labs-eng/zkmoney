@@ -1,4 +1,13 @@
+import { createPXEClient, Fr, waitForPXE } from "@aztec/aztec.js"
 import { getDefaultNetwork } from "src/utils/constants"
+
+export const toNetworkNameToKey = (name: string) => name.toLowerCase().replace(/ /g, "_")
+
+export const DEFAULT_DEVNET_ID =
+  "0x2e843f0e7eac9565a6f601b4c12951e8e776ab240cd099f1bd8e7ee2fc60996e" // first block hash of devnet
+export const DEFAULT_DEVNET_PXE_URL = "https://pxe.obsidion.xyz"
+export const DEFAULT_DEVNET_NODE_URL = "http://34.83.184.137:8080"
+export const DEFAULT_DEVNET_L1_RPC_URL = "http://34.83.148.196:8545"
 
 // TODO: add chain id...?
 export const NETWORK = {
@@ -10,6 +19,8 @@ export const NETWORK = {
 
 export interface NetworkConfig {
   name: string
+  displayName: string
+  id: string // first block hash
   type: "sandbox" | "devnet" | "testnet" | "mainnet"
   pxeUrl: string
   nodeUrl: string
@@ -19,15 +30,19 @@ export interface NetworkConfig {
 
 export const defaultNetworks: NetworkConfig[] = [
   {
-    name: "Devnet (Remote PXE)",
+    name: "devnet_(remote_pxe)",
+    displayName: "Devnet (Remote PXE)",
+    id: DEFAULT_DEVNET_ID,
     type: "devnet",
-    pxeUrl: "https://pxe.obsidion.xyz",
-    nodeUrl: "http://34.83.184.137:8080",
-    l1RpcUrl: "http://34.83.148.196:8545",
+    pxeUrl: DEFAULT_DEVNET_PXE_URL,
+    nodeUrl: DEFAULT_DEVNET_NODE_URL,
+    l1RpcUrl: DEFAULT_DEVNET_L1_RPC_URL,
     current: true,
   },
   {
-    name: "Sandbox",
+    name: "sandbox_(local_pxe)",
+    displayName: "Sandbox (Local PXE)",
+    id: "",
     type: "sandbox",
     pxeUrl: "http://localhost:8080",
     nodeUrl: "http://localhost:8080",
@@ -68,12 +83,13 @@ export class NetworkStorage {
       throw new Error(`Network with name "${network.name}" already exists`)
     }
 
-    // Prevent adding multiple sandbox networks
+    // Enforce default URLs for devnet networks
     if (
-      network.type === NETWORK.SANDBOX &&
-      Object.values(networkConfigs).some((config) => config.type === NETWORK.SANDBOX)
+      network.type === NETWORK.DEVNET &&
+      (network.nodeUrl !== DEFAULT_DEVNET_NODE_URL ||
+        network.l1RpcUrl !== DEFAULT_DEVNET_L1_RPC_URL)
     ) {
-      throw new Error("Only one sandbox network is allowed to add")
+      throw new Error("Devnet network must use default URLs")
     }
 
     // Add the new network (not setting it as current)
@@ -84,7 +100,7 @@ export class NetworkStorage {
     localStorage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(networkConfigs))
   }
 
-  public static updateNetwork(oldName: string, updatedNetwork: NetworkConfig) {
+  public static async updateNetwork(oldName: string, updatedNetwork: NetworkConfig) {
     const networkConfigs = this.getAllNetworkConfigs()
 
     // Check if the network to update exists
@@ -92,27 +108,46 @@ export class NetworkStorage {
       throw new Error(`Network with name "${oldName}" not found`)
     }
 
-    // Check for duplicate name if the name is being changed
+    // Network name cannot be changed ( display name can be changed )
+    if (oldName !== updatedNetwork.name) {
+      throw new Error("Network name cannot be changed")
+    }
+
+    // Enforce default URLs for devnet networks
+    console.log("updatedNetwork.type", updatedNetwork.type)
+    console.log("updatedNetwork.nodeUrl", updatedNetwork.nodeUrl)
+    console.log("updatedNetwork.l1RpcUrl", updatedNetwork.l1RpcUrl)
     if (
-      oldName !== updatedNetwork.name &&
-      Object.values(networkConfigs).some((config) => config.name === updatedNetwork.name)
+      updatedNetwork.type === NETWORK.DEVNET &&
+      (updatedNetwork.nodeUrl !== DEFAULT_DEVNET_NODE_URL ||
+        updatedNetwork.l1RpcUrl !== DEFAULT_DEVNET_L1_RPC_URL)
     ) {
-      throw new Error(`Network with name "${updatedNetwork.name}" already exists`)
+      throw new Error("Devnet network must use default URLs")
+    }
+
+    // Check if PXE URL has changed and verify network ID consistency
+    const oldConfig = networkConfigs[oldName]
+    if (oldConfig.pxeUrl !== updatedNetwork.pxeUrl) {
+      // Get network ID from the new PXE URL
+      const newNetworkId = await this.getNetworkId(updatedNetwork.pxeUrl)
+
+      // If old network had an ID and it's different from the new one, throw error
+      if (oldConfig.id && oldConfig.id !== newNetworkId) {
+        throw new Error("Failed to update network: new PXE URL points to a different network")
+      }
+
+      // Update the network ID with the new one
+      updatedNetwork.id = newNetworkId
     }
 
     // Update the network parameters
     networkConfigs[updatedNetwork.name] = { ...networkConfigs[oldName], ...updatedNetwork }
 
-    // Remove the old network entry if the name has changed
-    if (oldName !== updatedNetwork.name) {
-      delete networkConfigs[oldName]
-    }
-
     // Save to localStorage
     localStorage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(networkConfigs))
   }
 
-  public static switchNetwork(networkName: string) {
+  public static async switchNetwork(networkName: string) {
     const networkConfigs = this.getAllNetworkConfigs()
 
     // Check if network exists
@@ -172,4 +207,38 @@ export class NetworkStorage {
   public static isProd() {
     return this.getNetwork().type === NETWORK.DEVNET
   }
+
+  private static isSameNetworkInstance(id: string): string {
+    // find network with the same first block hash
+    const network = Object.values(NetworkStorage.getAllNetworkConfigs()).find(
+      (network: NetworkConfig) => network.id === id,
+    )
+
+    if (!network) {
+      return ""
+    }
+
+    return network.id
+  }
+
+  public static async getNetworkId(pxeUrl: string): Promise<string> {
+    const pxe = createPXEClient(pxeUrl)
+    await waitForPXE(pxe)
+
+    const firstBlock = await pxe.getBlock(1)
+    if (!firstBlock) {
+      throw new Error("Failed to get first block")
+    }
+
+    const firstBlockHash = await firstBlock.hash()
+    return firstBlockHash.toString()
+  }
+
+  // public static async getCurrentNetworkKey(): Promise<string> {
+  //   const network = this.getNetwork()
+  //   const nameFr = Fr.fromString(network.name)
+  //   const typeFr = Fr.fromString(network.type)
+  //   const idFr = Fr.fromString(network.id.slice(0, 8))
+  //   return (await pedersenHash([nameFr, typeFr, idFr], 0)).toString()
+  // }
 }

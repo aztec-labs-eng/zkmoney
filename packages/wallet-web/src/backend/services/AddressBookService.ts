@@ -1,8 +1,9 @@
 import { AddressEntry } from "src/types"
 import { NetworkStorage } from "./storages"
 
+export const ADDRESS_BOOK_STORAGE_KEY = "obsidion_addressbook"
+
 export class AddressBookService {
-  private static STORAGE_KEY = "obsidion_addressbook"
   // Mapping where network is the first key, address is second key, and value is an array of AddressEntry
   private networkAddressMap: Record<string, Record<string, AddressEntry[]>> = {}
 
@@ -11,7 +12,7 @@ export class AddressBookService {
   }
 
   private loadFromStorage(): void {
-    const stored = localStorage.getItem(AddressBookService.STORAGE_KEY)
+    const stored = localStorage.getItem(ADDRESS_BOOK_STORAGE_KEY)
     if (stored) {
       this.networkAddressMap = JSON.parse(stored)
     } else {
@@ -20,11 +21,11 @@ export class AddressBookService {
   }
 
   private saveToStorage(): void {
-    localStorage.setItem(AddressBookService.STORAGE_KEY, JSON.stringify(this.networkAddressMap))
+    localStorage.setItem(ADDRESS_BOOK_STORAGE_KEY, JSON.stringify(this.networkAddressMap))
   }
 
   private getCurrentNetworkMap(): Record<string, AddressEntry[]> {
-    const network = NetworkStorage.getNetwork().type
+    const network = NetworkStorage.getNetwork().name
     if (!this.networkAddressMap[network]) {
       this.networkAddressMap[network] = {}
     }

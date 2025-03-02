@@ -19,7 +19,7 @@ import { AddressStorage, NetworkStorage } from "./storages"
 // TODO: add bridge service...?
 // TODO: recieve txs and token add / balance updates should be done between obsidion accounts
 
-const TOKENS_LOCAL_STORAGE_KEY = "obsidion_tokens"
+export const TOKENS_LOCAL_STORAGE_KEY = "obsidion_tokens"
 
 interface NetworkTokenData {
   [network: string]: [string, Token][] // Array of [address, Token] pairs
@@ -58,7 +58,7 @@ export class TokenService {
   }
 
   private saveTokensToLocalStorage(tokens: Map<string, Token>) {
-    const network = NetworkStorage.getNetwork().type
+    const network = NetworkStorage.getNetwork().name
     if (tokens) {
       const tokensArray = Array.from(tokens.entries())
       const allTokens = this.getAllNetworkTokens()
@@ -87,7 +87,7 @@ export class TokenService {
 
   private loadTokensFromLocalStorage(): Map<string, Token> {
     try {
-      const network = NetworkStorage.getNetwork().type
+      const network = NetworkStorage.getNetwork().name
       const allTokens = this.getAllNetworkTokens()
       const networkTokens = allTokens[network] || []
       return new Map(networkTokens)
@@ -464,7 +464,7 @@ export class TokenService {
   }
 
   public resetTokens() {
-    const network = NetworkStorage.getNetwork().type
+    const network = NetworkStorage.getNetwork().name
     const allTokens = this.getAllNetworkTokens()
     delete allTokens[network]
     if (Object.keys(allTokens).length === 0) {

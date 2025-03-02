@@ -63,7 +63,7 @@ export const useAccount = () => {
     }, 5000)
 
     return () => clearInterval(intervalId)
-  }, [kernelAccount, accountExists, masterSecretKey, webAuthnService])
+  }, [kernelAccount, accountExists, masterSecretKey, webAuthnService, pxe])
 
   const updateKernelAccount = async () => {
     console.log("updateKernelAccount...")

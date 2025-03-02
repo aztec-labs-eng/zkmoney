@@ -201,15 +201,17 @@ export function isStoreSecretKeyToLocalStorage() {
   return import.meta.env.VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE === "true"
 }
 
+export const SECRET_KEY_STORAGE_KEY = "obsidion_secret_keys"
+
 function storeSecretKeyToLocalStorage(credentialId: string, secretKey: string) {
-  const existingKeys = localStorage.getItem("obsidion_secret_keys")
+  const existingKeys = localStorage.getItem(SECRET_KEY_STORAGE_KEY)
   const secretKeys = existingKeys ? JSON.parse(existingKeys) : {}
   secretKeys[credentialId] = secretKey
-  localStorage.setItem("obsidion_secret_keys", JSON.stringify(secretKeys))
+  localStorage.setItem(SECRET_KEY_STORAGE_KEY, JSON.stringify(secretKeys))
 }
 
 export function getSecretKeyFromLocalStorage(credentialId: string) {
-  const secretKeys = localStorage.getItem("obsidion_secret_keys")
+  const secretKeys = localStorage.getItem(SECRET_KEY_STORAGE_KEY)
   if (!secretKeys) return null
   const parsedKeys = JSON.parse(secretKeys)
   return parsedKeys[credentialId] || null
