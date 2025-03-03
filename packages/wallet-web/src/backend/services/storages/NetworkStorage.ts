@@ -34,7 +34,7 @@ export const defaultNetworks: NetworkConfig[] = [
     pxeUrl: DEFAULT_DEVNET_PXE_URL,
     nodeUrl: DEFAULT_DEVNET_NODE_URL,
     l1RpcUrl: DEFAULT_DEVNET_L1_RPC_URL,
-    current: import.meta.env.VITE_ENV === "prod",
+    current: import.meta.env.VITE_ENV === "production",
   },
   {
     name: "sandbox_(local_pxe)",
@@ -44,7 +44,7 @@ export const defaultNetworks: NetworkConfig[] = [
     pxeUrl: "http://localhost:8080",
     nodeUrl: "http://localhost:8080",
     l1RpcUrl: "http://localhost:8545",
-    current: import.meta.env.VITE_ENV === "dev",
+    current: import.meta.env.VITE_ENV === "development",
   },
 ]
 

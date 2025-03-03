@@ -65,7 +65,8 @@ export class BalanceStorage {
       const allAccounts = accounts ? JSON.parse(accounts) : {}
 
       if (!allAccounts[accountCompleteAddress]) {
-        throw new Error("No balances found")
+        console.log("No balances found for account", accountCompleteAddress.slice(0, 6) + "...")
+        return
       }
 
       // Delete the account's balances

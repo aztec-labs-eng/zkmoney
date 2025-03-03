@@ -249,7 +249,7 @@ export function Networks() {
       {selectedNetwork && (
         <div className="flex justify-end">
           {isSwitchingNetwork ? (
-            <Loader2 className="w-4 h-4 mt-2 mr-12 animate-spin" />
+            <Loader2 className="w-5 h-5 mt-2 mr-12 animate-spin" />
           ) : (
             <button
               type="button"

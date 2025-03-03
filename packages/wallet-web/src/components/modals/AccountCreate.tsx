@@ -88,13 +88,11 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   }
 
   const handleClose = () => {
-    console.log("handleClose...")
     setStep(1)
     setError(null)
     setAccountCreated(false)
     setAccountAddress(null)
     onClose()
-    console.log("handleClose done...")
   }
 
   const handleSwitchCreateImport = () => {

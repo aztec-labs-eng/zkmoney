@@ -19,8 +19,8 @@ export const EXPLORER_URL = "https://aztecscan.xyz/tx/"
 // TODO: figure out a way to make this index so that users can create multiple accs with the same secret key and auth module
 export const ACCOUNT_ADDRESS_SALT = 1 // shouldn't be zero
 
-const DEV = "dev"
-const PROD = "prod"
+const DEV = "development"
+const PROD = "production"
 
 // feels like this is better to remain here for security reasons
 // instead of being replaced with window.location.hostname

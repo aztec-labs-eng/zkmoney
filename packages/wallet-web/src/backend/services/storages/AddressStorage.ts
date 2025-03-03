@@ -46,7 +46,6 @@ export class AddressStorage {
       }
 
       data = (await response.json()) as Record<string, DeployedContractAddresses>
-      console.log("[AddressStorage] Fetched deployed addresses", data)
     } catch (error) {
       console.error("[AddressStorage] Error fetching deployed addresses", error)
       throw error
@@ -136,7 +135,6 @@ export class AddressStorage {
 
   static async getObsidionAccount(): Promise<{ address: AztecAddress; key: string } | undefined> {
     const networkAddresses = await this.getCurrentNetworkAddresses()
-    console.log("[AddressStorage] Fetching obsidion account for network", networkAddresses)
     if (!networkAddresses?.obsidionAccount) {
       return undefined
     }

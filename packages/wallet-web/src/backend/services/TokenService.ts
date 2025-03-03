@@ -245,69 +245,114 @@ export class TokenService {
     const balances: Balances = {}
     const tokens = this.loadTokensFromLocalStorage()
     assert(tokens, "No tokens found")
-    const randAccount = (await getTestAccounts(this.pxe))[0]
-    console.log("randAccount in getBalances: ", randAccount.getAddress().toString())
 
-    for (const address of tokenAddresses) {
-      console.log("[tokenService.getBalances] address: ", address)
-      if (address && tokens.has(address)) {
+    // Filter valid token addresses
+    const validTokenAddresses = tokenAddresses.filter((address) => address && tokens.has(address))
+
+    try {
+      // Create an array of promises for all token balance fetches
+      const balancePromises = validTokenAddresses.map(async (address) => {
+        // Check if operation was aborted
+        if (signal.aborted) {
+          throw new Error("Operation aborted")
+        }
+
         const token = tokens.get(address)!
         console.log("[tokenService.getBalances] token: ", token)
 
-        // const tokenContract = await this.getTokenContract(
-        //   AztecAddress.fromString(token.address),
-        //   wallet,
-        // )
-        const tokenCon = (await import("@aztec/noir-contracts.js/Token")).TokenContract
-        const tokenContract = await tokenCon.at(AztecAddress.fromString(token.address), wallet)
+        const tokenContract = await this.getTokenContract(
+          AztecAddress.fromString(token.address),
+          wallet,
+        )
 
-        console.log("[tokenService.getBalances] userAddress: ", userAddress.toString())
+        console.log(
+          "[tokenService.getBalances] userAddress & token & address: ",
+          userAddress.toString(),
+          token.symbol,
+          token.address,
+        )
 
-        let privateBalance = 0
-        let publicBalance = 0
+        // Fetch private and public balances concurrently
+        const [privateBalanceResult, publicBalanceResult] = await Promise.all([
+          // Private balance
+          (async () => {
+            if (signal.aborted) {
+              throw new Error("Operation aborted")
+            }
 
-        // Check if the operation was aborted
-        if (signal.aborted) {
-          console.log("Asset loading aborted in getBalances, TokenService")
-          return undefined
+            try {
+              const rawPrivateBalance = await tokenContract
+                .withWallet(wallet)
+                .methods.balance_of_private(userAddress)
+                .simulate()
+              console.log("[tokenService.getBalances] rawPrivateBalance: ", rawPrivateBalance)
+              return Number(formatUnits(rawPrivateBalance, token.decimals))
+            } catch (error) {
+              console.error(`Error fetching private balance for token ${token.address}:`, error)
+              return 0
+            }
+          })(),
+
+          // Public balance
+
+          (async () => {
+            if (signal.aborted) {
+              throw new Error("Operation aborted")
+            }
+
+            // temp measure to skip public token balance fetching on devnet
+            if (!NetworkStorage.isProd()) {
+              try {
+                const testAccount = (await getTestAccounts(this.pxe))[0]
+                const rawPublicBalance = await tokenContract
+                  .withWallet(testAccount)
+                  .methods.balance_of_public(userAddress)
+                  .simulate()
+                console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
+                return Number(formatUnits(rawPublicBalance, token.decimals))
+              } catch (error) {
+                console.error(`Error fetching public balance for token ${token.address}:`, error)
+                return 0
+              }
+            } else {
+              return 0
+            }
+          })(),
+        ])
+
+        return {
+          address: token.address,
+          balances: {
+            privateBalance: privateBalanceResult,
+            publicBalance: publicBalanceResult,
+          },
         }
+      })
 
-        try {
-          const rawPrivateBalance = await tokenContract
-            .withWallet(wallet)
-            .methods.balance_of_private(userAddress)
-            .simulate()
-          console.log("[tokenService.getBalances] rawPrivateBalance: ", rawPrivateBalance)
+      // Wait for all balance fetches to complete
+      const results = await Promise.all(balancePromises)
 
-          privateBalance = Number(formatUnits(rawPrivateBalance, token.decimals))
-        } catch (error) {
-          console.error(`Error fetching private balance for token ${token.address}:`, error)
-          privateBalance = 0
+      // Populate the balances object
+      results.forEach((result) => {
+        balances[result.address] = result.balances
+      })
+
+      // Add zero balances for invalid addresses
+      tokenAddresses.forEach((address) => {
+        if (!address || !tokens.has(address)) {
+          balances[address] = { privateBalance: 0, publicBalance: 0 }
         }
+      })
 
-        try {
-          const rawPublicBalance = await tokenContract
-            .withWallet(randAccount)
-            .methods.balance_of_public(userAddress)
-            .simulate()
-          console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
-
-          publicBalance = Number(formatUnits(rawPublicBalance, token.decimals))
-        } catch (error) {
-          console.error(`Error fetching public balance for token ${token.address}:`, error)
-          publicBalance = 0
-        }
-
-        balances[token.address] = {
-          privateBalance: privateBalance,
-          publicBalance: publicBalance,
-        }
-      } else {
-        balances[address] = { privateBalance: 0, publicBalance: 0 }
+      return balances
+    } catch (error) {
+      if (signal.aborted) {
+        console.log("Asset loading aborted in getBalances, TokenService")
+        return undefined
       }
+      console.error("Error fetching balances:", error)
+      throw error
     }
-
-    return balances
   }
 
   async mintToken(wallet: AccountWallet, tokenAddress: string, amount: string, isPublic: boolean) {
@@ -361,8 +406,6 @@ export class TokenService {
     assert(wallet, "No sender wallet available. Please create an account first.")
 
     try {
-      // const TokenContract = await this.importTokenContract()
-      // const contract = await TokenContract.at(tokenAddress, wallet)
       const tokenContract = await this.getTokenContract(tokenAddress, wallet)
       const sendAmount = this.parseAmount(amount, tokenAddress.toString())
       const options = await getPaymentOptions(wallet)
@@ -388,10 +431,7 @@ export class TokenService {
           sendAmount,
         )
 
-        // sendTx = tokenContract.methods.transfer(recipient, sendAmount).send(options)
-        sendTx = tokenContract.methods
-          .transfer_in_private(wallet.getAddress(), recipient, sendAmount, 0)
-          .send(options)
+        sendTx = tokenContract.methods.transfer(recipient, sendAmount).send(options)
       }
 
       return await sendTx.wait()

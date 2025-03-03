@@ -1,5 +1,4 @@
 import { useEffect } from "react"
-import { getWebAuthnModule } from "src/utils/webAuthnModule"
 import { useNetworkContext } from "src/contexts"
 import { useState } from "react"
 import { WebAuthnAuthenticator } from "src/backend"
@@ -21,13 +20,7 @@ export const useWebAuthn = () => {
     if (webAuthnService || !pxe) return
     console.log("initializeWebAuthnService...")
     try {
-      const webAuthnModule = await getWebAuthnModule(pxe, true)
-      if (!webAuthnModule) {
-        console.error("webAuthnModule not found")
-        return
-      }
-
-      const service = new WebAuthnService(webAuthnModule)
+      const service = new WebAuthnService(pxe)
       setWebAuthnService(service)
       console.log("WebAuthnService initialized.")
       return service
@@ -50,18 +43,11 @@ export const useWebAuthn = () => {
 
     let _webAuthnService
     if (!webAuthnService) {
-      const webAuthnModule = await getWebAuthnModule(pxe, false)
-      if (!webAuthnModule) {
-        console.log("webAuthnModule not found")
-        return
-      }
-      _webAuthnService = new WebAuthnService(webAuthnModule)
+      _webAuthnService = new WebAuthnService(pxe)
       setWebAuthnService(_webAuthnService)
     } else {
       _webAuthnService = webAuthnService
     }
-
-    console.log("2")
 
     console.log("createAccountContract...")
     const webAuthnAuthenticator = await _webAuthnService.createWebAuthnAuthenticator(
@@ -69,7 +55,6 @@ export const useWebAuthn = () => {
       index,
     )
 
-    console.log("3")
     console.log(
       "webAuthnAuthenticator in createAccount: ",
       webAuthnAuthenticator?.getAddress().toString(),
@@ -91,8 +76,6 @@ export const useWebAuthn = () => {
       [credentialId]: secretKey,
     })
 
-    console.log("4")
-
     setWebAuthnAuthenticator(webAuthnAuthenticator)
   }
 
@@ -110,12 +93,7 @@ export const useWebAuthn = () => {
 
     let _webAuthnService
     if (!webAuthnService) {
-      const webAuthnModule = await getWebAuthnModule(pxe, false)
-      if (!webAuthnModule) {
-        console.log("webAuthnModule not found")
-        return
-      }
-      _webAuthnService = new WebAuthnService(webAuthnModule)
+      _webAuthnService = new WebAuthnService(pxe)
       setWebAuthnService(_webAuthnService)
     } else {
       _webAuthnService = webAuthnService

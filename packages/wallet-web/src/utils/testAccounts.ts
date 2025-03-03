@@ -5,12 +5,9 @@ import { AddressStorage, NetworkStorage } from "src/backend"
 import { getSchnorrWallet, SchnorrAccountContract } from "@aztec/accounts/schnorr"
 
 export const getTestAccounts = async (pxe?: PXE) => {
-  console.log("getTestAccounts...")
-
   const network = NetworkStorage.getNetwork()
-  console.log("network: ", network)
   pxe = pxe ?? createPXEClient(network.pxeUrl)
-  console.log("pxe: ", pxe)
+
   if (network.type === "devnet") {
     const obsidionAccount = await AddressStorage.getObsidionAccount()
     if (!obsidionAccount) {
@@ -24,9 +21,7 @@ export const getTestAccounts = async (pxe?: PXE) => {
     )
     return [account]
   } else if (network.type === "sandbox") {
-    console.log("getting deployed test accounts")
     const accs = await getDeployedTestAccountsWallets(pxe)
-    console.log("accs: ", accs)
 
     if (accs.length === 0) {
       const wallet = await deployTestAccount(pxe)

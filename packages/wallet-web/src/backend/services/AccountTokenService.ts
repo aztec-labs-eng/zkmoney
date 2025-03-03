@@ -102,13 +102,6 @@ export class AccountTokenService {
     console.log("[accountTokenService.getBalancesFromLocalStorage]...")
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
-
-    // const balances: {
-    // 	[address: string]: {
-    // 		privateBalance: bigint;
-    // 		publicBalance: bigint;
-    // 	};
-    // } = {};
     const balances: Balances = {}
 
     currentAccount.tokens.forEach((token) => {
@@ -128,6 +121,8 @@ export class AccountTokenService {
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
 
+    const faucetAssets = getFaucetAssets()
+
     const id = currentAccount.tokens.length
     assert(id <= faucetAssets.length, "No more tokens to deploy")
 
@@ -138,49 +133,60 @@ export class AccountTokenService {
       if (NetworkStorage.isProd()) {
         // Fetch the address from the server
         const fetchedTokenAddresses = await AddressStorage.getTokenAddresses()
-        console.log("fetchedTokenAddresses: ", fetchedTokenAddresses)
+        console.log("fetchedTokenAddresses in deployAndFaucet: ", fetchedTokenAddresses)
         if (fetchedTokenAddresses) {
-          for (const [symbol, address] of Object.entries(fetchedTokenAddresses)) {
-            const asset = faucetAssets.find((asset) => asset.symbol === symbol)
-            if (asset) {
-              this.tokenService.addToken({
-                address,
-                name: asset.name,
-                symbol: asset.symbol,
-                decimals: asset.decimals,
-              })
+          const tokenPromises = Object.entries(fetchedTokenAddresses).map(
+            async ([symbol, address]) => {
+              // temp measure to skip non ETH tokens
+              if (symbol !== "ETH") {
+                return
+              }
 
-              await this.getFaucet(currentAccount, address, asset.amount, true)
-              await this.addToken(address, asset.name, asset.symbol, asset.decimals)
-            }
-          }
+              const asset = faucetAssets.find((asset) => asset.symbol === symbol)
+              if (asset) {
+                this.tokenService.addToken({
+                  address,
+                  name: asset.name,
+                  symbol: asset.symbol,
+                  decimals: asset.decimals,
+                })
+                await this.getFaucet(currentAccount, address, asset.amount, true)
+                await this.addToken(address, asset.name, asset.symbol, asset.decimals)
+              }
+            },
+          )
+
+          await Promise.all(tokenPromises)
         }
       } else {
         const testAcc = (await getTestAccounts(this.pxe))[0]
 
         // Deploy tokens
-        for (const asset of faucetAssets) {
+        const deployPromises = faucetAssets.map(async (asset) => {
           const { address } = await this.tokenService.setupToken(testAcc, {
             name: asset.name,
             symbol: asset.symbol,
             decimals: asset.decimals,
             address: AztecAddress.ZERO.toString(),
           })
-          console.log("token address in deployAndFaucet: ", address.toString())
           await this.getFaucet(currentAccount, address.toString(), asset.amount, false)
           await this.addToken(address.toString(), asset.name, asset.symbol, asset.decimals)
-        }
+        })
+
+        await Promise.all(deployPromises)
       }
     } else {
-      for (let i = 0; i < tokens.length; i++) {
-        await this.getFaucet(currentAccount, tokens[i].address, faucetAssets[i].amount, true)
+      const faucetPromises = tokens.map(async (token, i) => {
+        await this.getFaucet(currentAccount, token.address, faucetAssets[i].amount, true)
         await this.addToken(
-          tokens[i].address,
+          token.address,
           faucetAssets[i].name,
           faucetAssets[i].symbol,
           faucetAssets[i].decimals,
         )
-      }
+      })
+
+      await Promise.all(faucetPromises)
     }
   }
 
@@ -194,24 +200,39 @@ export class AccountTokenService {
     const currentAcc = (await CompleteAddress.fromString(account.completeAddress)).address
 
     if (!skipMint) {
-      await this.tokenService.mintToken(testAcc, address, amount, true)
-      await this.tokenService.mintToken(testAcc, address, amount, false)
+      await Promise.all([
+        this.tokenService.mintToken(testAcc, address, amount, true),
+        this.tokenService.mintToken(testAcc, address, amount, false),
+      ])
     }
 
-    // await this.tokenService.sendToken(
-    //   AztecAddress.fromString(address),
-    //   currentAcc,
-    //   amount,
-    //   true,
-    //   testAcc,
-    // )
-    await this.tokenService.sendToken(
-      AztecAddress.fromString(address),
-      currentAcc,
-      amount,
-      false,
-      testAcc,
+    // Run both token transfers concurrently
+    const getTokenPromises = []
+
+    // temp measure to skip public token transfers on devnet
+    if (!NetworkStorage.isProd()) {
+      getTokenPromises.push(
+        this.tokenService.sendToken(
+          AztecAddress.fromString(address),
+          currentAcc,
+          amount,
+          true,
+          testAcc,
+        ),
+      )
+    }
+
+    getTokenPromises.push(
+      this.tokenService.sendToken(
+        AztecAddress.fromString(address),
+        currentAcc,
+        amount,
+        false,
+        testAcc,
+      ),
     )
+
+    await Promise.all(getTokenPromises)
   }
 
   public async isValidTokenContract(address: string) {
@@ -227,6 +248,15 @@ export class AccountTokenService {
   }
 }
 
+const getFaucetAssets = () => {
+  const networkType = NetworkStorage.getNetwork().type
+  if (networkType === "devnet") {
+    return [faucetAssets[0]]
+  } else {
+    return faucetAssets
+  }
+}
+
 const faucetAssets = [
   {
     name: "Ethereum",
@@ -234,18 +264,18 @@ const faucetAssets = [
     decimals: 18,
     amount: "3",
   },
-  // {
-  //   name: "Dai Stablecoin",
-  //   symbol: "DAI",
-  //   decimals: 18,
-  //   amount: "1000",
-  // },
-  // {
-  //   name: "USD Coin",
-  //   symbol: "USDC",
-  //   decimals: 6,
-  //   amount: "1000",
-  // },
+  {
+    name: "Dai Stablecoin",
+    symbol: "DAI",
+    decimals: 18,
+    amount: "1000",
+  },
+  {
+    name: "USD Coin",
+    symbol: "USDC",
+    decimals: 6,
+    amount: "1000",
+  },
 ]
 
 export const ASSET_CONSTANTS = {
