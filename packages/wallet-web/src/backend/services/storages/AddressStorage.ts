@@ -187,14 +187,4 @@ export class AddressStorage {
     storedAddresses[networkName] = addresses
     localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(storedAddresses))
   }
-
-  /**
-   * Checks if a network has registered addresses
-   * @param networkName The name of the network to check
-   * @returns True if the network has addresses stored, false otherwise
-   */
-  public static async hasAddressesForNetwork(networkName: string): Promise<boolean> {
-    const addresses = await this.getStoredAddresses()
-    return !!addresses[networkName]
-  }
 }

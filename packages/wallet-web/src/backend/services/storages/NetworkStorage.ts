@@ -1,7 +1,4 @@
-import { createPXEClient, Fr, waitForPXE } from "@aztec/aztec.js"
-import { getDefaultNetwork } from "src/utils/constants"
-
-export const toNetworkNameToKey = (name: string) => name.toLowerCase().replace(/ /g, "_")
+import { createPXEClient } from "@aztec/aztec.js"
 
 export const DEFAULT_DEVNET_ID =
   "0x2e843f0e7eac9565a6f601b4c12951e8e776ab240cd099f1bd8e7ee2fc60996e" // first block hash of devnet
@@ -37,7 +34,7 @@ export const defaultNetworks: NetworkConfig[] = [
     pxeUrl: DEFAULT_DEVNET_PXE_URL,
     nodeUrl: DEFAULT_DEVNET_NODE_URL,
     l1RpcUrl: DEFAULT_DEVNET_L1_RPC_URL,
-    current: true,
+    current: import.meta.env.VITE_ENV === "prod",
   },
   {
     name: "sandbox_(local_pxe)",
@@ -47,6 +44,7 @@ export const defaultNetworks: NetworkConfig[] = [
     pxeUrl: "http://localhost:8080",
     nodeUrl: "http://localhost:8080",
     l1RpcUrl: "http://localhost:8545",
+    current: import.meta.env.VITE_ENV === "dev",
   },
 ]
 
@@ -62,7 +60,10 @@ export class NetworkStorage {
       localStorage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(configs))
 
       // Return the default current network
-      const currentNetwork = getDefaultNetwork()
+      const currentNetwork = defaultNetworks.find((network) => network.current)
+      if (!currentNetwork) {
+        throw new Error("No current network found")
+      }
       return currentNetwork
     }
 
@@ -71,8 +72,11 @@ export class NetworkStorage {
     // Find the current network
     const currentNetwork = Object.values(networkConfigs).find((config) => config.current)
 
+    if (!currentNetwork) {
+      throw new Error("No current network found")
+    }
     // If no current network found, return the first one
-    return currentNetwork || getDefaultNetwork()
+    return currentNetwork
   }
 
   public static addNetwork(network: NetworkConfig) {
@@ -223,7 +227,6 @@ export class NetworkStorage {
 
   public static async getNetworkId(pxeUrl: string): Promise<string> {
     const pxe = createPXEClient(pxeUrl)
-    await waitForPXE(pxe)
 
     const firstBlock = await pxe.getBlock(1)
     if (!firstBlock) {
@@ -233,12 +236,4 @@ export class NetworkStorage {
     const firstBlockHash = await firstBlock.hash()
     return firstBlockHash.toString()
   }
-
-  // public static async getCurrentNetworkKey(): Promise<string> {
-  //   const network = this.getNetwork()
-  //   const nameFr = Fr.fromString(network.name)
-  //   const typeFr = Fr.fromString(network.type)
-  //   const idFr = Fr.fromString(network.id.slice(0, 8))
-  //   return (await pedersenHash([nameFr, typeFr, idFr], 0)).toString()
-  // }
 }

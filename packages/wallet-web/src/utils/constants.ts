@@ -37,17 +37,3 @@ export function getWalletURL() {
     }
   }
 }
-
-export const getDefaultNetwork = () => {
-  if (import.meta.env.VITE_NETWORK) {
-    return import.meta.env.VITE_NETWORK
-  } else {
-    if (import.meta.env.VITE_ENV === DEV) {
-      return defaultNetworks[1]
-    } else if (import.meta.env.VITE_ENV === PROD) {
-      return defaultNetworks[0]
-    } else {
-      throw new Error("Invalid network environment variable")
-    }
-  }
-}
