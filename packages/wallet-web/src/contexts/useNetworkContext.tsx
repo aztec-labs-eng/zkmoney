@@ -9,7 +9,6 @@ interface NetworkContextProps {
   pxe: PXE | null
   node: AztecNode | null
   l1Client: L1Clients | null
-  updateNetworkProvider: () => void
   networkStatus: NetworkStatus | null
 }
 
@@ -28,7 +27,15 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
     // Instantiate pxe with the new pxeURL
     try {
       const client = createPXEClient(pxeURL)
-      await waitForPXE(client)
+
+      // Create a promise that rejects after 10 seconds
+      const timeoutPromise = new Promise((_, reject) => {
+        setTimeout(() => reject(new Error("PXE connection timeout after 10 seconds")), 10000)
+      })
+
+      // Race between the waitForPXE and the timeout
+      await Promise.race([waitForPXE(client), timeoutPromise])
+
       setPXE(client)
       setNetworkStatus("stable")
     } catch (error) {
@@ -41,17 +48,12 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
     initPXE()
   }, [])
 
-  const updateNetworkProvider = async () => {
-    initPXE()
-  }
-
   return (
     <NetworkContext.Provider
       value={{
         pxe,
         node,
         l1Client,
-        updateNetworkProvider,
         networkStatus,
       }}
     >

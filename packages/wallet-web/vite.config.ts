@@ -53,10 +53,6 @@ export default defineConfig({
     exclude: ["@noir-lang/acvm_js", "@noir-lang/noirc_abi", "@aztec/bb-prover"],
   },
   server: {
-    // headers: {
-    //   "Cross-Origin-Opener-Policy": "same-origin",
-    //   "Cross-Origin-Embedder-Policy": "require-corp",
-    // },
     port: 5173,
     proxy: {
       "/api": {

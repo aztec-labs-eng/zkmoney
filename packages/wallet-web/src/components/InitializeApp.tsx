@@ -1,12 +1,19 @@
 import { useEffect, useState } from "react"
-import { AddressStorage } from "src/backend"
+import { AddressStorage, NetworkStorage, DEFAULT_DEVNET_ID } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import { createFeeJuiceDeployer } from "src/utils/deployFeeJuice"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
-  const { pxe } = useNetworkContext()
+  const { pxe, networkStatus } = useNetworkContext()
   const [isInitialized, setIsInitialized] = useState(false)
   const [error, setError] = useState<string>()
+
+  useEffect(() => {
+    const network = NetworkStorage.getNetwork()
+    if (network.type === "devnet" && network.id === DEFAULT_DEVNET_ID) {
+      setIsInitialized(true)
+    }
+  }, [])
 
   //Purpose of this is to initialise the app for local development to deploy the fee juice and and associated accounts to the sandbox/ environment.
   // Check if we're in local development
@@ -42,8 +49,17 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     if (!isInitialized) {
       initialize()
     }
-  }, [pxe, isInitialized])
+  }, [pxe, isInitialized, networkStatus])
 
+  const handleSwitchNetwork = async () => {
+    const network = NetworkStorage.getNetwork()
+    if (network.type === "devnet") {
+      await NetworkStorage.switchNetwork("sandbox_(local_pxe)")
+    } else {
+      await NetworkStorage.switchNetwork("devnet_(remote_pxe)")
+    }
+    window.location.reload()
+  }
   if (error) {
     return <div>Error initializing app: {error}</div>
   }
@@ -51,16 +67,35 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   if (!isInitialized) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-white dark:bg-black">
-        <div className="flex flex-col items-center justify-center space-y-12">
-          <div className="flex flex-col items-center justify-center space-y-4">
-            <h2 className="text-2xl font-bold text-black dark:text-white">
-              Initializing Obsidion...
-            </h2>
-            <p className="text-black dark:text-white text-center">
-              Setting up fee payment infra and bridging Fee Juice. This may take a few minutes...
-            </p>
-          </div>
-          <div className="animate-spin rounded-full h-20 w-20 border-b-2 border-black dark:border-purple-500" />
+        <div className="flex flex-col items-center justify-center space-y-8">
+          {networkStatus === "unstable" ? (
+            <>
+              <h3 className="text-2xl font-bold text-black dark:text-white">
+                PXE might be down. Please check the status of {NetworkStorage.getNetwork().type}.
+              </h3>
+
+              <button
+                className="text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap px-4 py-2 text-sm font-medium"
+                onClick={handleSwitchNetwork}
+              >
+                Switch Network to{" "}
+                {NetworkStorage.getNetwork().type === "devnet" ? "sandbox" : "devnet"}
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="flex flex-col items-center justify-center space-y-4">
+                <h2 className="text-2xl font-bold text-black dark:text-white">
+                  Initializing Obsidion...
+                </h2>
+                <p className="text-black dark:text-white text-center">
+                  Setting up fee payment infra and bridging Fee Juice. This may take a few
+                  minutes...
+                </p>
+              </div>
+              <div className="animate-spin rounded-full h-20 w-20 border-b-2 border-black dark:border-purple-500" />
+            </>
+          )}
         </div>
       </div>
     )

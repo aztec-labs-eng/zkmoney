@@ -22,23 +22,8 @@ export const ACCOUNT_ADDRESS_SALT = 1 // shouldn't be zero
 const DEV = "dev"
 const PROD = "prod"
 
-// TODO: no need to have these methods / constants
-// just use window.location.hostname
-
-export async function getRPID() {
-  if (import.meta.env.VITE_RP_ID) {
-    return import.meta.env.VITE_RP_ID
-  } else {
-    if (import.meta.env.VITE_ENV === DEV) {
-      return "localhost"
-    } else if (import.meta.env.VITE_ENV === PROD) {
-      return "app.obsidion.xyz"
-    } else {
-      throw new Error("Invalid RP ID environment variable")
-    }
-  }
-}
-
+// feels like this is better to remain here for security reasons
+// instead of being replaced with window.location.hostname
 export function getWalletURL() {
   if (import.meta.env.VITE_WALLET_URL) {
     return import.meta.env.VITE_WALLET_URL

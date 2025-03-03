@@ -1,8 +1,7 @@
 import { useState, useEffect } from "react"
 import { Edit, ListRestart, Loader2, Plus, Trash2 } from "lucide-react"
-import { AddressStorage, NetworkConfig, NetworkStorage } from "src/backend"
+import { NetworkConfig, NetworkStorage, resetStorageForNetwork, synchNetwork } from "src/backend"
 import { NetworkModal } from "../modals"
-import { resetStorageForNetwork, synchNetwork } from "src/backend/services/storages/utils"
 
 export function Networks() {
   const [networks, setNetworks] = useState<NetworkConfig[]>([])
@@ -12,7 +11,6 @@ export function Networks() {
   const [selectedNetwork, setSelectedNetwork] = useState<NetworkConfig | null>(
     networks.find((n) => n.current) || null,
   )
-  const [isAddingNetwork, setIsAddingNetwork] = useState(false)
   const [isSwitchingNetwork, setIsSwitchingNetwork] = useState(false)
 
   // Load networks from storage on initial load
@@ -76,22 +74,20 @@ export function Networks() {
 
   const handleAddNetwork = async (network: NetworkConfig) => {
     try {
-      setIsAddingNetwork(true)
       NetworkStorage.addNetwork(network)
       const newNetworks = [...networks, network]
       setNetworks(newNetworks)
       setIsAddModalOpen(false)
-      setIsAddingNetwork(false)
     } catch (err) {
       throw err
     }
   }
 
   const handleRemoveNetwork = async (networkToRemove: NetworkConfig) => {
-    if (networks.length <= 2) return
+    if (networks.length <= 1) return
     if (networkToRemove.current) return
 
-    if (window.confirm(`Are you sure you want to remove ${networkToRemove.name}?`)) {
+    if (window.confirm(`Are you sure you want to remove ${networkToRemove.displayName}?`)) {
       setNetworks(networks.filter((n) => n.name !== networkToRemove.name))
       NetworkStorage.removeNetworkConfig(networkToRemove.name)
       await resetStorageForNetwork(networkToRemove.name)
@@ -253,7 +249,7 @@ export function Networks() {
       {selectedNetwork && (
         <div className="flex justify-end">
           {isSwitchingNetwork ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
+            <Loader2 className="w-4 h-4 mt-2 mr-12 animate-spin" />
           ) : (
             <button
               type="button"

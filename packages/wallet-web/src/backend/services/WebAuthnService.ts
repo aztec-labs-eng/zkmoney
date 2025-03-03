@@ -14,7 +14,6 @@ import {
   getCredentialSignRequestOptions,
   SignParameters,
 } from "webauthn-p256"
-import { getRPID } from "src/utils/constants"
 import { AccountStorage, NetworkStorage } from "./index"
 import { assert } from "ts-essentials"
 
