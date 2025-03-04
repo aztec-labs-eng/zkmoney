@@ -9,8 +9,11 @@ import {
   AddressStorage,
 } from "src/backend/services"
 import { SECRET_KEY_STORAGE_KEY } from "src/hooks/useWebAuthn"
-import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
-import { ObsidionSponsorContractArtifact, WebauthnModuleContractArtifact } from "@obsidion/kernel"
+import {
+  ObsidionDeployerFPCContractClass,
+  ObsidionSponsorContractArtifact,
+  WebauthnModuleContractArtifact,
+} from "@obsidion/kernel"
 import { TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 
 export const resetStorageForNetwork = async (networkName: string) => {
@@ -100,40 +103,42 @@ export const synchNetwork = async (networkFrom: NetworkConfig, networkTo: Networ
 
   // Process contract registrations concurrently
   await Promise.all([
-    // Obsidian account
+    // Obsidion deployer fpc
     (async () => {
-      if (networkTo.type === "devnet" && addressesFrom.obsidionAccount) {
-        console.log("registering obsidian account")
+      if (networkTo.type === "devnet" && addressesFrom.obsidionDeployerFPC) {
+        console.log("registering obsidion deployer fpc")
 
-        const obsidianAccountContractInstanceExists = (
-          await pxeTo.getContractMetadata(AztecAddress.fromString(addressesFrom.obsidionAccount))
+        const obsidionDeployerFPCContractInstanceExists = (
+          await pxeTo.getContractMetadata(
+            AztecAddress.fromString(addressesFrom.obsidionDeployerFPC),
+          )
         ).contractInstance
 
-        if (obsidianAccountContractInstanceExists) {
+        if (obsidionDeployerFPCContractInstanceExists) {
           console.log(
-            "Obsidian account contract already registered for network:" + networkFrom.name,
+            "Obsidion deployer fpc contract already registered for network:" + networkFrom.name,
           )
           return
         }
 
-        // obsidian account
-        const obsidianAccountContractMetadata = await pxeFrom.getContractMetadata(
-          AztecAddress.fromString(addressesFrom.obsidionAccount),
+        // obsidion deployer fpc
+        const obsidionDeployerFPCContractMetadata = await pxeFrom.getContractMetadata(
+          AztecAddress.fromString(addressesFrom.obsidionDeployerFPC),
         )
 
-        if (!obsidianAccountContractMetadata.contractInstance) {
-          console.log("No obsidian account contract found for network:" + networkFrom.name)
+        if (!obsidionDeployerFPCContractMetadata.contractInstance) {
+          console.log("No obsidion deployer fpc contract found for network:" + networkFrom.name)
           return
         }
 
-        const accountContract = new SchnorrAccountContract(
-          Fq.fromString(addressesFrom.obsidionAccountSigningKey),
+        const accountContract = new ObsidionDeployerFPCContractClass(
+          Fq.fromString(addressesFrom.obsidionDeployerFPCSigningKey),
         )
         const accountTo = await AccountManager.create(
           pxeTo,
           new Fr(0),
           accountContract,
-          obsidianAccountContractMetadata.contractInstance.salt,
+          obsidionDeployerFPCContractMetadata.contractInstance.salt,
         )
         await accountTo.register()
       }

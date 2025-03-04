@@ -49,10 +49,10 @@ export class KernelAccount implements KernelAccountInterface {
     return this.entrypoint.createTxExecutionRequest(execution)
   }
 
-  createTxExecutionRequestReturnPayloadHashes(
+  createTxExecutionRequestWithAuthwit(
     execution: ExecutionRequestInit,
   ): Promise<{ txRequest: TxExecutionRequest; appPayloadHash: Fr; feePayloadHash: Fr }> {
-    return this.entrypoint.createTxExecutionRequestReturnPayloadHashes(execution)
+    return this.entrypoint.createTxExecutionRequestWithAuthwit(execution)
   }
 
   createAuthWit(messageHash: Fr): Promise<AuthWitness> {

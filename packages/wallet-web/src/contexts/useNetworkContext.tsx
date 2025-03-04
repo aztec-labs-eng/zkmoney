@@ -3,7 +3,7 @@ import { createPXEClient, waitForPXE } from "@aztec/aztec.js"
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 import { assert } from "ts-essentials"
 import { NetworkStorage } from "src/backend"
-import { L1Clients } from "@aztec/ethereum"
+import type { L1Clients } from "@aztec/ethereum"
 
 interface NetworkContextProps {
   pxe: PXE | null

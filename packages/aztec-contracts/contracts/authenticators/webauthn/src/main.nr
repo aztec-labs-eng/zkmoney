@@ -59,7 +59,7 @@ contract WebauthnModule {
 
         let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
         debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
-
+        
         if (pubkey_index as u32 > PUBKEY_MAX_INDEX as u32) {
             // if this module is uninstalled already, the index was set to 1000 + the last pubkey index,
             // so, we need to find the previous index first by doing PUBKEY_MAX_INDEX - pubkey_index

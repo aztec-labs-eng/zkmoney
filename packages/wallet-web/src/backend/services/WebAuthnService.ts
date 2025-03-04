@@ -38,24 +38,25 @@ export class WebAuthnService {
 
     if (webauthnModuleAddress) {
       try {
+        // just to check if the address is valid
         const webauthnModule = await WebauthnModuleContract.at(webauthnModuleAddress, deployer)
         return webauthnModule.address.toString()
       } catch (error) {
         console.error("Error fetching webauthn module: ", error)
         if (!NetworkStorage.isProd()) {
-          AddressStorage.setWebAuthnModuleAddress("")
+          await AddressStorage.setWebAuthnModuleAddress("")
         }
       }
     } else {
       if (sync) return undefined
-      const options = await getPaymentOptions(this.pxe)
+      const options = await getPaymentOptions(deployer)
       try {
         const webauthnModuleAddress = (
           await WebauthnModuleContract.deploy(deployer).send(options).wait()
         ).contract.address
 
         if (!NetworkStorage.isProd()) {
-          AddressStorage.setWebAuthnModuleAddress(webauthnModuleAddress.toString())
+          await AddressStorage.setWebAuthnModuleAddress(webauthnModuleAddress.toString())
         }
         return webauthnModuleAddress.toString()
       } catch (error) {

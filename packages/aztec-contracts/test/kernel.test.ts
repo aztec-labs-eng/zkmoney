@@ -190,7 +190,7 @@ describe("E2E Batcher setup", () => {
 
     // creating authwit for the tx hash, optionally along with non-tx msg hashes
     const { txRequest, appPayloadHash, feePayloadHash } =
-      await kernelAccount.createTxExecutionRequestReturnPayloadHashes({
+      await kernelAccount.createTxExecutionRequestWithAuthwit({
         calls: [depositCall],
         fee: {
           paymentMethod: new NoFeePaymentMethod(),

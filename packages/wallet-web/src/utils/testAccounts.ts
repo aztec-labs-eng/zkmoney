@@ -1,23 +1,27 @@
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { AccountManager, Fq, Fr, createPXEClient } from "@aztec/aztec.js"
 import { PXE } from "@aztec/circuit-types"
-import { AddressStorage, NetworkStorage } from "src/backend"
-import { getSchnorrWallet, SchnorrAccountContract } from "@aztec/accounts/schnorr"
+import {
+  AddressStorage,
+  NetworkStorage,
+  ObsidionDeployerFPCContractClass,
+  getObsidionDeployerFPCWallet,
+} from "src/backend"
 
 export const getTestAccounts = async (pxe?: PXE) => {
   const network = NetworkStorage.getNetwork()
   pxe = pxe ?? createPXEClient(network.pxeUrl)
 
   if (network.type === "devnet") {
-    const obsidionAccount = await AddressStorage.getObsidionAccount()
-    if (!obsidionAccount) {
-      throw new Error("Obsidian account address not found")
+    const obsidionDeployerFPC = await AddressStorage.getObsidionDeployerFPC()
+    if (!obsidionDeployerFPC) {
+      throw new Error("obsidionDeployerFPC address not found")
     }
 
-    const account = await getSchnorrWallet(
+    const account = await getObsidionDeployerFPCWallet(
       pxe,
-      obsidionAccount.address,
-      Fq.fromString(obsidionAccount.key),
+      obsidionDeployerFPC.address,
+      Fq.fromString(obsidionDeployerFPC.key),
     )
     return [account]
   } else if (network.type === "sandbox") {
@@ -38,7 +42,7 @@ const deployTestAccount = async (pxe: PXE) => {
   const signinigKey = Fq.random()
   console.log("signinigKey:", signinigKey.toString())
 
-  const accountContract = new SchnorrAccountContract(signinigKey)
+  const accountContract = new ObsidionDeployerFPCContractClass(signinigKey)
   const account = await AccountManager.create(pxe, secretKey, accountContract)
   const wallet = await account.register()
   await account.deploy().wait()

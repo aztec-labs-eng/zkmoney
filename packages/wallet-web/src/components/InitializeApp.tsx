@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { AddressStorage, NetworkStorage, DEFAULT_DEVNET_ID } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import { createFeeJuiceDeployer } from "src/utils/deployFeeJuice"
+import { createFeeJuiceDeployer } from "@obsidion/kernel"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { pxe, networkStatus } = useNetworkContext()
@@ -15,7 +15,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
-  //Purpose of this is to initialise the app for local development to deploy the fee juice and and associated accounts to the sandbox/ environment.
+  // Purpose of this is to initialise the app for local development to deploy the fee juice and and associated accounts to the sandbox/ environment.
   // Check if we're in local development
   useEffect(() => {
     const initialize = async () => {
@@ -29,14 +29,25 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
         if (!storedFpcAddress) {
           console.log("Deploying new FeeJuice contract...")
-          const deployer = await createFeeJuiceDeployer(pxe)
-          const { fpcAddress, feeJuiceContract, obsidionAccount } =
-            await deployer.deployAndFundFeeJuice()
+          const network = NetworkStorage.getNetwork()
+          const deployer = await createFeeJuiceDeployer(
+            pxe,
+            network.l1RpcUrl,
+            network.type === "devnet",
+          )
+          const { feeJuiceContract, obsidionDeployerFPC, obsidionDeployerFPCSigningKey } =
+            await deployer.setup()
+
+          await AddressStorage.setFpcAddress(obsidionDeployerFPC.getAddress().toString())
+          await AddressStorage.setObsidionAccount(
+            obsidionDeployerFPC.getAddress().toString(),
+            obsidionDeployerFPCSigningKey,
+          )
 
           console.log("Deployment complete, setting contract in context:", {
-            fpcAddress: fpcAddress.toString(),
+            fpcAddress: obsidionDeployerFPC.getAddress().toString(),
             contractAddress: feeJuiceContract.address.toString(),
-            obsidionAddress: obsidionAccount.getAddress().toString(),
+            obsidionAddress: obsidionDeployerFPC.getAddress().toString(),
           })
         }
         setIsInitialized(true)

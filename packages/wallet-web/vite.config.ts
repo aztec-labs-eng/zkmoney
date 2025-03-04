@@ -26,7 +26,7 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "obsidion_sponsor-ObsidionSponsor.json", chunkName: "obsidion-sponsor-artifact" },
 ]
 
-const aztecVersion = "0.75.0"
+const aztecVersion = "0.76.1"
 
 export default defineConfig({
   plugins: [

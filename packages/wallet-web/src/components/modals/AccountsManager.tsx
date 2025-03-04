@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react"
 import { CompleteAddress } from "@aztec/aztec.js"
 import { shortenAddress } from "src/utils"
-import { X, Trash2 } from "lucide-react"
+import { X, Trash2, Loader2 } from "lucide-react"
 import { useAccountContext, useAssetContext } from "src/contexts"
 import { AccountStorage } from "src/backend"
 
@@ -33,6 +33,8 @@ export function AccountsManager({
   const [currentIndex, setCurrentIndex] = useState<number | undefined>(undefined)
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
 
+  const [isSwitching, setIsSwitching] = useState(false)
+
   useEffect(() => {
     ;(async () => {
       if (!kernelAccount) return
@@ -54,9 +56,11 @@ export function AccountsManager({
   const handleConfirm = async () => {
     if (selectedIndex !== undefined && selectedIndex !== currentIndex) {
       console.log("handleConfirm...")
+      setIsSwitching(true)
       await switchAccount(selectedIndex)
       await abortBalanceLoading()
       onClose()
+      setIsSwitching(false)
     }
   }
 
@@ -121,11 +125,13 @@ export function AccountsManager({
                           AccountStorage.getAccount(index)?.completeAddress
                         if (accountCompleteAddress) {
                           onDeleteAccount(accountCompleteAddress)
-                          await AccountStorage.removeAccount(index)
-                          setAccounts((prev) =>
-                            prev.filter((x) => x.address !== accountCompleteAddress),
-                          )
-                          loadAssets()
+
+                          // TODO: this breaks the app. commented-out for now.
+                          // await AccountStorage.removeAccount(index)
+                          // setAccounts((prev) =>
+                          //   prev.filter((x) => x.address !== accountCompleteAddress),
+                          // )
+                          // loadAssets()
                         }
                       }
                     }}
@@ -164,10 +170,11 @@ export function AccountsManager({
           <button
             type="button"
             onClick={handleConfirm}
-            disabled={selectedIndex === currentIndex || selectedIndex === null}
-            className="text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap px-4 py-2 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+            disabled={selectedIndex === currentIndex || selectedIndex === null || isSwitching}
+            className="text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap px-4 py-2 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
           >
-            Switch Account
+            {isSwitching ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+            {isSwitching ? "Switching..." : "Switch Account"}
           </button>
         </div>
       </div>

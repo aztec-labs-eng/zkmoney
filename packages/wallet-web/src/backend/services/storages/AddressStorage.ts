@@ -2,8 +2,8 @@ import { AztecAddress } from "@aztec/aztec.js"
 import { NetworkStorage, NETWORK, defaultNetworks } from "./NetworkStorage"
 
 type DeployedContractAddresses = {
-  obsidionAccount: string
-  obsidionAccountSigningKey: string
+  obsidionDeployerFPC: string
+  obsidionDeployerFPCSigningKey: string
   webauthnModule: string
   tokens: {
     ETH: string
@@ -15,8 +15,8 @@ type DeployedContractAddresses = {
 }
 
 const emptyDeployedAddresses: DeployedContractAddresses = {
-  obsidionAccount: "",
-  obsidionAccountSigningKey: "",
+  obsidionDeployerFPC: "",
+  obsidionDeployerFPCSigningKey: "",
   webauthnModule: "",
   tokens: {
     ETH: "",
@@ -133,31 +133,36 @@ export class AddressStorage {
     return AztecAddress.fromString(networkAddresses.emailRegistry)
   }
 
-  static async getObsidionAccount(): Promise<{ address: AztecAddress; key: string } | undefined> {
+  static async getObsidionDeployerFPC(): Promise<
+    { address: AztecAddress; key: string } | undefined
+  > {
     const networkAddresses = await this.getCurrentNetworkAddresses()
-    if (!networkAddresses?.obsidionAccount) {
+    if (!networkAddresses?.obsidionDeployerFPC) {
       return undefined
     }
     return {
-      address: AztecAddress.fromString(networkAddresses.obsidionAccount),
-      key: networkAddresses.obsidionAccountSigningKey,
+      address: AztecAddress.fromString(networkAddresses.obsidionDeployerFPC),
+      key: networkAddresses.obsidionDeployerFPCSigningKey,
     }
   }
 
-  static setWebAuthnModuleAddress(address: string) {
-    this.setNetworkAddresses({ webauthnModule: address })
+  static async setWebAuthnModuleAddress(address: string) {
+    await this.setNetworkAddresses({ webauthnModule: address })
   }
 
-  static setFpcAddress(address: string) {
-    this.setNetworkAddresses({ fpcAddress: address })
+  static async setFpcAddress(address: string) {
+    await this.setNetworkAddresses({ fpcAddress: address })
   }
 
-  static setEmailRegistryAddress(address: string) {
-    this.setNetworkAddresses({ emailRegistry: address })
+  static async setEmailRegistryAddress(address: string) {
+    await this.setNetworkAddresses({ emailRegistry: address })
   }
 
-  static setObsidionAccount(address: string, key: string) {
-    this.setNetworkAddresses({ obsidionAccount: address, obsidionAccountSigningKey: key })
+  static async setObsidionAccount(address: string, key: string) {
+    await this.setNetworkAddresses({
+      obsidionDeployerFPC: address,
+      obsidionDeployerFPCSigningKey: key,
+    })
   }
 
   /**

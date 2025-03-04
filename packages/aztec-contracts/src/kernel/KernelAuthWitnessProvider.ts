@@ -4,7 +4,6 @@ import { KernelAuthWitnessProviderInterface } from "./KernelAccountContractClass
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
 
 export class KernelAuthWitnessProvider implements KernelAuthWitnessProviderInterface {
-  private payloadHashes: Fr[] = []
   constructor(private authenticator: KernelAuthenticatorInterface) {}
 
   getAddress() {
@@ -30,9 +29,5 @@ export class KernelAuthWitnessProvider implements KernelAuthWitnessProviderInter
 
   public setAuthenticator(authenticator: KernelAuthenticatorInterface) {
     this.authenticator = authenticator
-  }
-
-  public setPayloadHashes(payloadHashes: Fr[]) {
-    this.payloadHashes = payloadHashes
   }
 }

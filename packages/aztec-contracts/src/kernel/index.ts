@@ -85,8 +85,12 @@ export async function createKernelAccountWallet(
   await accountManager.register()
 
   let options: SendMethodOptions | undefined = undefined
+  // Make options undefined on devnet for now.
+  // when FPC === deployer, we get a "Cannot overwrite non-empty fee_payer" error only on devnet.
+  // skipEmptyTx === true means it's on Devnet and so in that case we don't define options
+  // it's totally fine as obsidion deployer has Fee Juice, essentially paying for the deployment.
 
-  if (feeOps) {
+  if (feeOps && !skipEmptyTx) {
     const fees = await pxe.getCurrentBaseFees()
     const gasSettings = GasSettings.default({
       maxFeesPerGas: fees,
@@ -98,7 +102,6 @@ export async function createKernelAccountWallet(
       : new PublicFeePaymentMethod(fpcAddress, deployer)
 
     options = {
-      skipPublicSimulation: true,
       fee: { gasSettings, paymentMethod },
     }
 
@@ -119,9 +122,10 @@ export async function createKernelAccountWallet(
       args[1],
     )
       .send({
-        ...options,
+        fee: options ? options.fee : undefined,
         contractAddressSalt: SALT,
         universalDeploy: true,
+        skipPublicSimulation: true,
       })
       .wait()
     console.log("deployTx: ", deployTx.txHash.toString())

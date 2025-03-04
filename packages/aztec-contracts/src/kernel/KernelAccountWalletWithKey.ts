@@ -104,11 +104,9 @@ export class KernelAccountWalletWithKey extends AccountWallet {
     }
   }
 
-  public async createTxExecutionRequestReturnPayloadHashes(
+  public async createTxExecutionRequestWithAuthwit(
     exec: ExecutionRequestInit,
   ): Promise<{ txRequest: TxExecutionRequest; appPayloadHash: Fr; feePayloadHash: Fr }> {
-    return (this.account as KernelAccountInterface).createTxExecutionRequestReturnPayloadHashes(
-      exec,
-    )
+    return (this.account as KernelAccountInterface).createTxExecutionRequestWithAuthwit(exec)
   }
 }

@@ -1,10 +1,10 @@
 import { type AuthWitnessProvider } from "@aztec/aztec.js/account"
 import {
-  type EntrypointInterface,
   EntrypointPayload,
+  FeeOptions,
   type ExecutionRequestInit,
 } from "@aztec/aztec.js/entrypoint"
-import { HashedValues, TxExecutionRequest } from "@aztec/circuit-types"
+import { AuthWitness, HashedValues, TxExecutionRequest } from "@aztec/circuit-types"
 import { type AztecAddress, Fr, GeneratorIndex, TxContext } from "@aztec/circuits.js"
 import { type FunctionAbi, FunctionSelector, encodeArguments } from "@aztec/foundation/abi"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
@@ -22,7 +22,7 @@ export interface KernelAccountEntrypointInterface {
    */
   createTxExecutionRequest(execution: ExecutionRequestInit): Promise<TxExecutionRequest>
 
-  createTxExecutionRequestReturnPayloadHashes(
+  createTxExecutionRequestWithAuthwit(
     exec: ExecutionRequestInit,
   ): Promise<{ txRequest: TxExecutionRequest; appPayloadHash: Fr; feePayloadHash: Fr }>
 }
@@ -40,52 +40,54 @@ export class KernelAccountEntrypoint implements KernelAccountEntrypointInterface
   ) {}
 
   async createTxExecutionRequest(exec: ExecutionRequestInit): Promise<TxExecutionRequest> {
-    const { calls, fee, nonce, cancellable, authWitnesses } = exec
+    const { calls, fee, nonce, cancellable } = exec
     const appPayload = await EntrypointPayload.fromAppExecution(calls, nonce)
     const feePayload = await EntrypointPayload.fromFeeOptions(this.address, fee)
 
-    const abi = this.getEntrypointAbi()
-    const rawIntentHashes = authWitnesses?.map((aw) => aw.requestHash) ?? []
-    const intentHashes = [...rawIntentHashes, ...Array(4 - rawIntentHashes.length).fill(Fr.ZERO)]
-
-    const entrypointHashedArgs = await HashedValues.fromValues(
-      encodeArguments(abi, [appPayload, feePayload, intentHashes, !!cancellable]),
-    )
-
-    const combinedPayloadAuthWitness = await this.auth.createAuthWit(
+    return await this.createTxRequest(
+      appPayload,
       // @ts-ignore
-      await computeCombinedPayloadHashWithAuthwit(appPayload, feePayload, intentHashes),
+      feePayload,
+      [],
+      cancellable,
+      fee,
     )
-    const txRequest = TxExecutionRequest.from({
-      firstCallArgsHash: entrypointHashedArgs.hash,
-      origin: this.address,
-      functionSelector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
-      txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
-      argsOfCalls: [
-        ...appPayload.hashedArguments,
-        ...feePayload.hashedArguments,
-        entrypointHashedArgs,
-      ],
-      authWitnesses: [combinedPayloadAuthWitness],
-    })
-
-    return txRequest
   }
 
-  async createTxExecutionRequestReturnPayloadHashes(
+  async createTxExecutionRequestWithAuthwit(
     exec: ExecutionRequestInit,
   ): Promise<{ txRequest: TxExecutionRequest; appPayloadHash: Fr; feePayloadHash: Fr }> {
     const { calls, fee, nonce, cancellable, authWitnesses } = exec
     const appPayload = await EntrypointPayload.fromAppExecution(calls, nonce)
     const feePayload = await EntrypointPayload.fromFeeOptions(this.address, fee)
 
+    const txRequest = await this.createTxRequest(
+      appPayload,
+      // @ts-ignore
+      feePayload,
+      authWitnesses,
+      cancellable,
+      fee,
+    )
+
+    return {
+      txRequest,
+      appPayloadHash: await appPayload.hash(),
+      feePayloadHash: await feePayload.hash(),
+    }
+  }
+
+  private async createTxRequest(
+    appPayload: AppEntrypointPayload,
+    feePayload: FeeEntrypointPayload,
+    authWitnesses: AuthWitness[],
+    cancellable: boolean,
+    fee: FeeOptions,
+  ): Promise<TxExecutionRequest> {
     const abi = this.getEntrypointAbi()
     const rawIntentHashes = authWitnesses?.map((aw) => aw.requestHash) ?? []
     const intentHashes = [...rawIntentHashes, ...Array(4 - rawIntentHashes.length).fill(Fr.ZERO)]
-    console.log(
-      "intentHashes: ",
-      intentHashes.map((h) => h.toString()),
-    )
+
     const entrypointHashedArgs = await HashedValues.fromValues(
       encodeArguments(abi, [appPayload, feePayload, intentHashes, !!cancellable]),
     )
@@ -112,11 +114,7 @@ export class KernelAccountEntrypoint implements KernelAccountEntrypointInterface
       authWitnesses: [combinedPayloadAuthWitness],
     })
 
-    return {
-      txRequest,
-      appPayloadHash: await appPayload.hash(),
-      feePayloadHash: await feePayload.hash(),
-    }
+    return txRequest
   }
 
   private getEntrypointAbi() {

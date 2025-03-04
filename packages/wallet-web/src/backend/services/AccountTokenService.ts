@@ -46,9 +46,9 @@ export class AccountTokenService {
     })
   }
 
-  public removeToken(tokenAddress: string) {
+  public async removeToken(tokenAddress: string): Promise<void> {
     console.log("removeToken...")
-    AccountStorage.removeToken(tokenAddress.toLowerCase())
+    await AccountStorage.removeToken(tokenAddress.toLowerCase())
   }
 
   public getCurrentAccountTokens(): Token[] {
@@ -129,6 +129,8 @@ export class AccountTokenService {
     const tokens = this.tokenService.getTokens()
     console.log("tokens in deployAndFaucet: ", tokens)
 
+    const testAcc = (await getTestAccounts(this.pxe))[0]
+
     if (tokens.length === 0) {
       if (NetworkStorage.isProd()) {
         // Fetch the address from the server
@@ -137,12 +139,14 @@ export class AccountTokenService {
         if (fetchedTokenAddresses) {
           const tokenPromises = Object.entries(fetchedTokenAddresses).map(
             async ([symbol, address]) => {
+              console.log("symbol in deployAndFaucet: ", symbol, "address: ", address)
               // temp measure to skip non ETH tokens
               if (symbol !== "ETH") {
                 return
               }
 
               const asset = faucetAssets.find((asset) => asset.symbol === symbol)
+              console.log("asset in deployAndFaucet: ", asset)
               if (asset) {
                 this.tokenService.addToken({
                   address,
@@ -150,7 +154,7 @@ export class AccountTokenService {
                   symbol: asset.symbol,
                   decimals: asset.decimals,
                 })
-                await this.getFaucet(currentAccount, address, asset.amount, true)
+                await this.getFaucet(currentAccount, address, asset.amount, true, testAcc)
                 await this.addToken(address, asset.name, asset.symbol, asset.decimals)
               }
             },
@@ -159,8 +163,6 @@ export class AccountTokenService {
           await Promise.all(tokenPromises)
         }
       } else {
-        const testAcc = (await getTestAccounts(this.pxe))[0]
-
         // Deploy tokens
         const deployPromises = faucetAssets.map(async (asset) => {
           const { address } = await this.tokenService.setupToken(testAcc, {
@@ -169,7 +171,7 @@ export class AccountTokenService {
             decimals: asset.decimals,
             address: AztecAddress.ZERO.toString(),
           })
-          await this.getFaucet(currentAccount, address.toString(), asset.amount, false)
+          await this.getFaucet(currentAccount, address.toString(), asset.amount, false, testAcc)
           await this.addToken(address.toString(), asset.name, asset.symbol, asset.decimals)
         })
 
@@ -177,7 +179,8 @@ export class AccountTokenService {
       }
     } else {
       const faucetPromises = tokens.map(async (token, i) => {
-        await this.getFaucet(currentAccount, token.address, faucetAssets[i].amount, true)
+        console.log("token in deployAndFaucet: ", token)
+        await this.getFaucet(currentAccount, token.address, faucetAssets[i].amount, true, testAcc)
         await this.addToken(
           token.address,
           faucetAssets[i].name,
@@ -195,14 +198,14 @@ export class AccountTokenService {
     address: string,
     amount: string,
     skipMint: boolean,
+    wallet: AccountWallet,
   ) {
-    const testAcc = (await getTestAccounts(this.pxe))[0]
     const currentAcc = (await CompleteAddress.fromString(account.completeAddress)).address
 
     if (!skipMint) {
       await Promise.all([
-        this.tokenService.mintToken(testAcc, address, amount, true),
-        this.tokenService.mintToken(testAcc, address, amount, false),
+        this.tokenService.mintToken(wallet, address, amount, true),
+        this.tokenService.mintToken(wallet, address, amount, false),
       ])
     }
 
@@ -217,7 +220,7 @@ export class AccountTokenService {
           currentAcc,
           amount,
           true,
-          testAcc,
+          wallet,
         ),
       )
     }
@@ -228,7 +231,7 @@ export class AccountTokenService {
         currentAcc,
         amount,
         false,
-        testAcc,
+        wallet,
       ),
     )
 
