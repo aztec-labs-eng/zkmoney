@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { type RpcRequestMap } from "@shieldswap/wallet-sdk/internal"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
@@ -19,6 +19,24 @@ export function AddToken(params: AddTokenProps) {
   console.log("addTokenParams: ", addTokenParams)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [existingTokens, setExistingTokens] = useState<string[]>([])
+
+  // Check for already existing tokens
+  useEffect(() => {
+    if (accountTokenService) {
+      const currentAccountTokens = accountTokenService.getCurrentAccountTokens()
+      const existingAddresses = currentAccountTokens.map((token) => token.address.toLowerCase())
+      setExistingTokens(existingAddresses)
+    }
+  }, [accountTokenService])
+
+  // Check if any of the tokens being added already exist
+  const alreadyExistingTokens = addTokenParams.assets.filter((asset) =>
+    existingTokens.includes(asset.options.address.toLowerCase()),
+  )
+
+  const hasExistingTokens = alreadyExistingTokens.length > 0
+  const allTokensExist = alreadyExistingTokens.length === addTokenParams.assets.length
 
   // TODO: eventually support some user inputs,
   // like gas price/limit and payment token.
@@ -55,12 +73,25 @@ export function AddToken(params: AddTokenProps) {
           <h2 className="text-xl font-medium text-gray-800 dark:text-white">Add Token</h2>
         </div>
 
-        <div className="bg-blue-50 dark:bg-blue-900/30 rounded-lg p-4 mb-6 flex items-center gap-3">
-          <AlertCircle className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0" />
-          <p className="text-sm text-blue-700 dark:text-blue-300">
-            An application is requesting to add a token to your wallet
-          </p>
-        </div>
+        {!hasExistingTokens && (
+          <div className="bg-blue-50 dark:bg-blue-900/30 rounded-lg p-4 mb-6 flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0" />
+            <p className="text-sm text-blue-700 dark:text-blue-300">
+              An application is requesting to add a token to your wallet
+            </p>
+          </div>
+        )}
+
+        {hasExistingTokens && (
+          <div className="bg-amber-50 dark:bg-amber-900/30 rounded-lg p-4 mb-6 flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0" />
+            <div className="text-sm text-amber-700 dark:text-amber-300">
+              {allTokensExist
+                ? "All requested tokens are already in your wallet. You can safely close this dialog."
+                : "Some requested tokens are already in your wallet and will not be added again."}
+            </div>
+          </div>
+        )}
 
         <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-5 mb-6">
           <div className="flex items-center gap-3 mb-4">
@@ -110,6 +141,12 @@ export function AddToken(params: AddTokenProps) {
                   <p className="text-sm font-medium text-gray-800 dark:text-white break-all">
                     {shortenAddress(asset.options.address)}
                   </p>
+                  {existingTokens.includes(asset.options.address.toLowerCase()) && (
+                    <div className="mt-2 text-xs flex items-center text-amber-600 dark:text-amber-400">
+                      <Check className="w-3.5 h-3.5 mr-1" />
+                      Already in your wallet
+                    </div>
+                  )}
                 </div>
 
                 <div className="bg-gray-50 dark:bg-gray-900/50 p-3 rounded-md">
@@ -139,25 +176,25 @@ export function AddToken(params: AddTokenProps) {
               disabled={isLoading}
               className="flex-1 py-3 text-base font-medium bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors"
             >
-              Cancel
+              {allTokensExist ? "Close" : "Cancel"}
             </button>
             <button
               onClick={handleConfirm}
-              disabled={isLoading || !accountTokenService}
+              disabled={isLoading || !accountTokenService || allTokensExist}
               className={`flex-1 py-3 text-base font-medium rounded-lg transition-all ${
-                !isLoading && accountTokenService
+                !isLoading && accountTokenService && !allTokensExist
                   ? "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700"
                   : "bg-purple-300 dark:bg-blue-800/50 text-white/80 cursor-not-allowed"
               }`}
             >
-              Add Token
+              {allTokensExist ? "Already Added" : "Add Token"}
             </button>
           </div>
         ) : (
           <div className="flex items-center justify-center gap-3 py-3">
             <Loader2 className="w-5 h-5 animate-spin text-purple-500 dark:text-blue-500" />
             <p className="text-base font-medium text-gray-700 dark:text-gray-300">
-              Adding Token...
+              {allTokensExist ? "Confirming..." : "Adding Token..."}
             </p>
           </div>
         )}
