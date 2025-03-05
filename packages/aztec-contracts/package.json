@@ -38,6 +38,7 @@
     "zod": "^3.24.1"
   },
   "devDependencies": {
-    "@types/node": "^18.19.67"
+    "@types/node": "^18.19.67",
+    "jsonwebtoken": "^9.0.2"
   }
 }

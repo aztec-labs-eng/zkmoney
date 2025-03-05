@@ -104,6 +104,8 @@ export class PublicKeyRegistry {
   }
 
   async #getPublicKeysByUrl(url: string): Promise<PublicKey[]> {
+    const response = await fetch(url)
+    const data = await response.json()
     const res = z
       .object({
         keys: z.array(
@@ -114,7 +116,7 @@ export class PublicKeyRegistry {
           }),
         ),
       })
-      .parse(await ky.get(url).json())
+      .parse(data)
     const keys = res.keys.map(async (key) => {
       const publicKey = Bytes.toBigInt(Base64.toBytes(key.n))
       const limbs = {

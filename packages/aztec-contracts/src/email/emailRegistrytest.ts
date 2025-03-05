@@ -215,7 +215,7 @@ export const registerEmail = async (
     console.log("preEmailHash", preEmailHash)
     const preEmailHashHex = "0x" + preEmailHash.toString(16)
     console.log("preEmailHashHex", preEmailHashHex)
-    await sendSubHashToBackend(preEmailHashHex, subHash)
+    // await sendSubHashToBackend(preEmailHashHex, subHash)
 
     try {
       const tx = await emailRegistry

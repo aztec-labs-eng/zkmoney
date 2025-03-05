@@ -1,4 +1,4 @@
-import { beforeAll, it, describe, expect, beforeEach } from "vitest"
+import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { EmailRegistryContract } from "../../src/artifacts/index.js"
 import { AccountWalletWithSecretKey, AztecAddress, createPXEClient, Fr, PXE } from "@aztec/aztec.js"
 import { SANDBOX_URL } from "../constants.js"
@@ -20,6 +20,13 @@ import dotenv from "dotenv"
 import { sendEmptyTxs } from "../../src/kernel/utils/helper.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { decodeJwt } from "../../src/email/utilstest.js"
+import {
+  setupFetchInterceptor,
+  updateInterceptorConfig,
+  restoreFetch,
+} from "../utils/customizableFetchInterceptor"
+import path from "path"
+import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 dotenv.config()
 
 describe("EmailRegistryContract", () => {
@@ -44,11 +51,54 @@ describe("EmailRegistryContract", () => {
   let subHashBigInt2: bigint
 
   beforeAll(async () => {
+    // JWT to sign
+    const jwtPayload1 = {
+      iat: 1740588000,
+      nbf: 1740587700,
+      exp: 2056677414,
+      azp: "123456789-abc123.apps.googleusercontent.com",
+      picture: "https://obsidion.xyz/obsidion-logo.png",
+      jti: "abcdef123456789abcdef123456789abcdef1234",
+      iss: "https://accounts.google.com",
+      email_verified: true,
+      sub: "123456789",
+      aud: "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com",
+      email: "johnny@obsidion.xyz",
+      name: "Johnny Silverhand",
+      family_name: "Silverhand",
+      given_name: "Johnny",
+      nonce: "42",
+    }
+    const jwtPayload2 = {
+      ...jwtPayload1,
+      nonce: "69",
+    }
+
+    // Load keypairs and JWKS
+    const keyFilePath = path.join(__dirname, "../fixtures/jwks.json")
+    const keyPairs = loadKeyPairs(keyFilePath)
+    const jwks = generateJwks(keyPairs)
+    // Use the first key pair for signing
+    const signingKeyPair = keyPairs[0]
+    // Generate JWT tokens
+    jwt = generateJwt(jwtPayload1, signingKeyPair)
+    jwt2 = generateJwt(jwtPayload2, signingKeyPair)
+
+    // Set up the fetch interceptor to intercept the google certs request
+    setupFetchInterceptor({
+      shouldIntercept: (url) => url === "https://www.googleapis.com/oauth2/v3/certs",
+      mockResponse: jwks,
+      statusCode: 200,
+    })
+
     pxe = createPXEClient(SANDBOX_URL)
     registryDeployer = await createAccount(pxe)
     user = await createAccount(pxe)
-    jwt = process.env.JWT!
-    jwt2 = process.env.JWT2!
+
+    // jwt = process.env.JWT!
+    // jwt2 = process.env.JWT2!
+    // console.log("jwt", jwt)
+    // console.log("jwt2", jwt2)
 
     // Initialize EmailRegistryService for contract deployment and Google key management
     emailRegistryService = new EmailRegistryService()
@@ -83,8 +133,9 @@ describe("EmailRegistryContract", () => {
     subHashBigInt2 = BigInt(subHash2)
   })
 
-  beforeEach(async () => {
-    // Empty beforeEach since we moved everything to beforeAll
+  // Restore the original fetch after all tests
+  afterAll(() => {
+    restoreFetch()
   })
 
   //have the same test that fails first.

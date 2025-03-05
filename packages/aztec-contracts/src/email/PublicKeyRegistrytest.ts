@@ -1,7 +1,6 @@
 import { bnToLimbStrArray, bnToRedcLimbStrArray } from "@mach-34/noir-bignum-paramgen"
 import { utils } from "@shield-labs/utils"
 import { decodeJwt } from "./utilstest.js"
-import ky from "ky"
 import { Base64, Bytes, Hash, Hex } from "ox"
 import { z } from "zod"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
@@ -34,7 +33,11 @@ export class PublicKeyRegistry {
     // First find the key by kid
     const key = publicKeys.find((key) => key.kid === decoded.header.kid)
     if (!key) {
-      throw new Error("Public key not found for jwt")
+      throw new Error(
+        `Public key not found for jwt (jwk kids=${publicKeys.map((k) => k.kid).join(",")} jwt kid=${
+          decoded.header.kid
+        })`,
+      )
     }
     // Then derive the jwk_id from the key's n and e
     const jwk_id = await this.deriveJwkId(Base64.toBytes(key.n), Base64.toBytes(key.e))
@@ -104,6 +107,9 @@ export class PublicKeyRegistry {
   }
 
   async #getPublicKeysByUrl(url: string): Promise<PublicKey[]> {
+    const response = await fetch(url)
+    const data = await response.json()
+
     const res = z
       .object({
         keys: z.array(
@@ -114,7 +120,7 @@ export class PublicKeyRegistry {
           }),
         ),
       })
-      .parse(await ky.get(url).json())
+      .parse(data)
     const keys = res.keys.map(async (key) => {
       const publicKey = Bytes.toBigInt(Base64.toBytes(key.n))
       const limbs = {
