@@ -7,7 +7,6 @@ import { useUIConfigContext } from "src/contexts"
 import { AdvancedSettings } from "./settings/AdvancedSettings"
 import { useAdvancedSettingsContext } from "src/contexts/AdvancedSettingsContext"
 import cn from "classnames"
-import { useAdvancedSettingsContext } from "src/contexts/AdvancedSettingsContext"
 
 export function NavBar({
   isSidebarOpen,

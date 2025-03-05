@@ -190,6 +190,17 @@ export const registerEmail = async (
     throw new Error("Email registry not initialized")
   }
 
+  const isValidJwk = await emailRegistry
+    .withWallet(account)
+    .methods.is_valid_jwk(input.jwk_id)
+    .simulate()
+
+  if (!isValidJwk) {
+    throw new Error(
+      `JWT ID ${input.jwk_id} not registered in contract. Please ensure Google keys are properly synchronized.`,
+    )
+  }
+
   try {
     console.log("Starting email registration...")
     const walletAddress = account.getAddress().toString()

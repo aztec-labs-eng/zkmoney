@@ -70,7 +70,6 @@ export async function prepareJwtFromGoogle(
   jwt: string,
   publicKeyRegistry: PublicKeyRegistry,
 ): Promise<{ input: JwtInput; subHash: string }> {
-  console.log("jwt", jwt)
   const [headerBase64Url, payloadBase64Url, signatureBase64Url] = splitJwt(jwt)
 
   const header_and_payload = toBoundedVec(
@@ -95,16 +94,13 @@ export async function prepareJwtFromGoogle(
   const publicKey = await publicKeyRegistry.getPublicKeyByJwt(jwt)
 
   const jwt_iat = jwtDecoded.payload.iat
-  console.log("jwt_iat", jwt_iat)
 
   //get the sub for hashing
   const sub = jwtDecoded.payload.sub
-  console.log("sub", sub)
   const subBytes = Array.from(new TextEncoder().encode(sub))
   const paddedSubBytes = utils.arrayPadEnd(subBytes, 64, 0)
   const subFields = bytesToFields(Uint8Array.from(paddedSubBytes))
   const subHash = await poseidon2Hash(subFields)
-  console.log("subHash", subHash)
 
   const jwt_nonce = blockNumberToNoirNonce(jwtDecoded.payload.nonce)
 
@@ -133,8 +129,6 @@ export async function prepareJwtFromGoogle(
     jwt_nonce,
     email_bytes: emailBytes,
   }
-
-  console.log("input", input)
 
   return { input, subHash }
 }

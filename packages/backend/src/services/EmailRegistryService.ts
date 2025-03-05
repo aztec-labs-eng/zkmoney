@@ -71,6 +71,8 @@ export class EmailRegistryService {
         await contract.withWallet(account).methods.add_jwk(hash).send()
         // Store the new JWK ID
         RegistryStore.addJwkId(hash.toString())
+
+        console.log(`Added JWK ID: ${hash.toString()}`)
       }
     }
 

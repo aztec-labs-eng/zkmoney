@@ -24,23 +24,20 @@ export class KernelAccountWithEmail implements KernelAccountInterface {
   private chainId: Fr
   private version: Fr
   private authWitnessProvider: KernelEmailAuthWitnessProviderInterface
-  private emailRegistryAddress: AztecAddress
-  private hasEmail: boolean
-  private jwt: JwtInput
+  private emailRegistryAddress?: AztecAddress
+  private jwt?: JwtInput
 
   constructor(
     authenticator: EmailAuthenticatorInterface,
     private address: CompleteAddress,
-    addingEmail: boolean,
     nodeInfo: Pick<NodeInfo, "l1ChainId" | "protocolVersion">,
     emailRegistryAddress?: AztecAddress,
     jwt?: JwtInput,
   ) {
     this.chainId = new Fr(nodeInfo.l1ChainId)
     this.version = new Fr(nodeInfo.protocolVersion)
-    this.hasEmail = addingEmail
-    this.emailRegistryAddress = emailRegistryAddress || AztecAddress.fromString("")
-    this.jwt = jwt!
+    this.emailRegistryAddress = emailRegistryAddress
+    this.jwt = jwt
 
     // wrapper for the authenticator
     this.authWitnessProvider = new KernelEmailAuthWitnessProvider(authenticator)

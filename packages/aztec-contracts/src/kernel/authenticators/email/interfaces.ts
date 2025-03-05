@@ -10,7 +10,9 @@ export interface EmailAuthenticatorInterface extends AuthWitnessProvider {
   getAddress(): AztecAddress
   getAuthKey(): any
   getAuthType(): AUTH_TYPE
-  getDeploymentArgs(): Promise<[AztecAddress, Fr[], boolean, AztecAddress, JwtInput]>
+  getDeploymentArgs(): Promise<
+    [AztecAddress, Fr[], AztecAddress] | [AztecAddress, Fr[], AztecAddress, JwtInput]
+  >
   rotate(wallet: KernelAccountWalletWithKey, authKey: any): Promise<void>
   uninstall(): void
   createAuthWit(messageHash: Fr): Promise<AuthWitness>

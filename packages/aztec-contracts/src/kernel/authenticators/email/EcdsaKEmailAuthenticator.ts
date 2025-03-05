@@ -12,11 +12,10 @@ export class EcdsaKEmailAuthenticator extends BaseEmailAuthenticator {
   constructor(
     address: AztecAddress,
     private authKey: Buffer,
-    addingEmail: boolean = false,
     emailRegistryAddress?: AztecAddress,
     jwt?: JwtInput,
   ) {
-    super(address, addingEmail, emailRegistryAddress, jwt)
+    super(address, emailRegistryAddress, jwt)
   }
 
   getAuthKey(): Buffer {
@@ -28,14 +27,26 @@ export class EcdsaKEmailAuthenticator extends BaseEmailAuthenticator {
     return AUTH_TYPE.ECDSA_K256
   }
 
-  async getDeploymentArgs(): Promise<[AztecAddress, Fr[], boolean, AztecAddress, JwtInput]> {
+  async getDeploymentArgs(): Promise<
+    [AztecAddress, Fr[], AztecAddress] | [AztecAddress, Fr[], AztecAddress, JwtInput]
+  > {
     const signingPublicKey = await new Ecdsa().computePublicKey(this.getAuthKey())
+
+    // If we don't have JWT, return deployment args without it
+    if (!this.jwt || !this.emailRegistryAddress) {
+      return [
+        this.getAddress(),
+        padDeploymentArgs(signingPublicKey),
+        this.emailRegistryAddress || AztecAddress.ZERO,
+      ]
+    }
+
+    // Otherwise return full args including JWT
     return [
       this.getAddress(),
       padDeploymentArgs(signingPublicKey),
-      this.addingEmail,
-      this.emailRegistryAddress || AztecAddress.ZERO,
-      this.jwt!,
+      this.emailRegistryAddress,
+      this.jwt,
     ]
   }
 

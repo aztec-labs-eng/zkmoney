@@ -43,10 +43,23 @@ contract KernelAccountWithEmail {
 
     #[private]
     #[initializer]
-    fn constructor(
+    fn constructor_no_email(
         authenticator_address: AztecAddress,
         signing_pubkeys: [Field; INSTALL_KEYS_LEN],
-        addingEmail: bool,
+    ) {
+        debug_log("[KernelAccount] constructor...");
+        Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
+        KernelAccountWithEmail::at(context.this_address())
+            ._enable_authenticator(authenticator_address)
+            .enqueue(&mut context);
+        debug_log("[KernelAccount] enable authenticator done");
+    }
+
+    #[private]
+    #[initializer]
+    fn constructor_email(
+        authenticator_address: AztecAddress,
+        signing_pubkeys: [Field; INSTALL_KEYS_LEN],
         emailRegistryAddress: AztecAddress,
         jwt: JWTInput,
     ) {
@@ -57,10 +70,7 @@ contract KernelAccountWithEmail {
             .enqueue(&mut context);
         debug_log("[KernelAccount] enable authenticator done");
 
-        //msg.sender should become this account
-        if addingEmail {
-            EmailRegistry::at(emailRegistryAddress).add_email(jwt).call(&mut context);
-        }
+        EmailRegistry::at(emailRegistryAddress).add_email(jwt).call(&mut context);
     }
 
     #[private]

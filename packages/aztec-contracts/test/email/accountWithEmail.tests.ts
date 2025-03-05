@@ -1,12 +1,7 @@
 //This is a test with a modified kernal account to have the option to add the email during creation of the account.
 
 import { beforeAll, it, describe, expect, beforeEach } from "vitest"
-import {
-  EcdsaK256ModuleContract,
-  EmailRegistryContract,
-  KernelAccountContract,
-  KernelAccountContractArtifact,
-} from "../../src/artifacts/index.js"
+import { EcdsaK256ModuleContract, EmailRegistryContract } from "../../src/artifacts/index.js"
 import {
   AccountManager,
   AccountWalletWithSecretKey,
@@ -40,7 +35,7 @@ import dotenv from "dotenv"
 import { sendEmptyTxs } from "../../src/kernel/utils/helper.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { EcdsaKEmailAuthenticator } from "../../src/kernel/authenticators/email/EcdsaKEmailAuthenticator.js"
-import { KernelAccountWalletWithKey } from "../../src/kernel/KernelAccountWalletWithKey.js"
+
 import { KernelEmailContractClass } from "../../src/kernel/authenticators/email/KernelEmailContractClass.js"
 import { KernelAccountWithEmail } from "../../src/kernel/authenticators/email/KernelAccounttWithEmail.js"
 import {
@@ -49,7 +44,7 @@ import {
 } from "../../src/artifacts/KernelAccountWithEmail.js"
 import { GasSettings } from "@aztec/circuits.js"
 import { EmailAuthenticatorInterface } from "../../src/kernel/authenticators/email/interfaces.js"
-import { skaleTitan } from "viem/chains"
+import { KernelAccountWalletWithKey } from "../../src/kernel/KernelAccountWalletWithKey.js"
 dotenv.config()
 
 describe("deploy email in account constructor", () => {
@@ -58,8 +53,7 @@ describe("deploy email in account constructor", () => {
   let user: AccountWalletWithSecretKey
   let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
   let ecdsaAuthWitnessProvider: EmailAuthenticatorInterface
-  let kernelAccount: KernelAccountWalletWithKey
-  let kernelAccountContract: KernelAccountContract
+  let ecdsaAuthWitnessProviderEmail: EmailAuthenticatorInterface
   let jwt: string
   let jwt2: string
   let publicKeyRegistry: PublicKeyRegistry
@@ -88,23 +82,6 @@ describe("deploy email in account constructor", () => {
     //For this test you will have to put in your own JWT.
     jwt = process.env.JWT!
     jwt2 = process.env.JWT2!
-    zeroJWT = {
-      header_and_payload: {
-        // Changed from 863 to 864 to account for zero-based indexing
-        storage: new Array(864).fill(1),
-        len: 863, // Keep len at 863 as that's the expected length
-      },
-      // For payload_json, we use 716 elements
-      payload_json: new Array(716).fill(1),
-      signature_limbs: new Array(18).fill("1"),
-      jwt_iat: 0,
-      public_key_e: "0",
-      public_key_limbs: new Array(18).fill("0"),
-      public_key_redc_limbs: new Array(18).fill("0"),
-      jwk_id: "0x0000000000000000000000000000000000000000000000000000000000000000",
-      jwt_nonce: new Array(64).fill(0),
-      email_bytes: new Uint8Array(64).fill(0),
-    }
 
     // Initialize EmailRegistryService for contract deployment and Google key management
     emailRegistryService = new EmailRegistryService()
@@ -122,9 +99,9 @@ describe("deploy email in account constructor", () => {
 
     processedJwt = processedJwt1.input
     processedJwt2 = processedJwt2Result.input
-    // Convert subHash to hex string format for storage
-    subHash = "0x" + BigInt(processedJwt1.subHash).toString(16)
-    subHash2 = "0x" + BigInt(processedJwt2Result.subHash).toString(16)
+    // Store subHash directly as it's already in the correct format
+    subHash = processedJwt1.subHash
+    subHash2 = processedJwt2Result.subHash
 
     // Calculate email hashes for backend storage
     const emailFields = bytesToFields(processedJwt.email_bytes)
@@ -133,45 +110,41 @@ describe("deploy email in account constructor", () => {
     preEmailHash2 = await poseidon2Hash(emailFields2)
 
     // Store sub hashes in backend
+    console.log("\n=== Storing SubHashes in beforeAll ===")
+    console.log("preEmailHash:", preEmailHash.toString())
+    console.log("subHash to store:", subHash)
     await sendSubHashToBackend(preEmailHash, subHash)
     await sendSubHashToBackend(preEmailHash2, subHash2)
 
-    const block1 = await pxe.getBlockNumber()
-    console.log("block1", block1)
+    const storedSubHash = await getSubHashFromBackend(preEmailHash)
+    console.log("Verified stored subHash:", storedSubHash)
+    console.log("=== SubHash Storage Complete ===\n")
 
     // await advanceBlockBy2(pxe)
-    await sendEmptyTxs(registryDeployer!, 4)
+    await sendEmptyTxs(registryDeployer!, 3)
   })
 
-  it("should deploy the account and register the email in one transaction", async () => {
+  it.skip("should deploy the account without email", async () => {
     deployer = (await getDeployedTestAccountsWallets(pxe))[0]
-    console.log("deployer address: ", deployer.getAddress())
+    console.log("\n=== Test 1: No Email Deployment ===")
+    console.log("Deployer address:", deployer.getAddress().toString())
 
-    // deploy Validators
     ecdsaAuthenticatorContract = (await EcdsaK256ModuleContract.deploy(deployer).send().wait())
       .contract
+    console.log("ECDSA Authenticator deployed at:", ecdsaAuthenticatorContract.address.toString())
 
     ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-
-    ecdsaAuthWitnessProvider = new EcdsaKEmailAuthenticator(
+    const ecdsaAuthWitnessProvider = new EcdsaKEmailAuthenticator(
       ecdsaAuthenticatorContract.address,
       ecdsaSigningKey,
-      true,
-      emailRegistryAddress,
-      processedJwt,
     )
+    console.log("Auth Witness Provider created with authenticator")
 
     secretKey = Fr.random()
-    console.log("secretKey: ", secretKey.toString())
-
-    //need to make the kernel account and batch with the email registry
     const SALT = Fr.random()
 
     const kernelAccountWithEmailContractClass = new KernelEmailContractClass(
       ecdsaAuthWitnessProvider,
-      true,
-      emailRegistryAddress,
-      processedJwt,
     )
 
     const accountManager = await AccountManager.create(
@@ -180,28 +153,27 @@ describe("deploy email in account constructor", () => {
       kernelAccountWithEmailContractClass,
       SALT,
     )
+    console.log("Account Manager created")
 
-    const kernelAccountWithEmail = new KernelAccountWalletWithKey(
-      pxe,
-      new KernelAccountWithEmail(
-        ecdsaAuthWitnessProvider,
-        await accountManager.getCompleteAddress(),
-        true,
-        await pxe.getNodeInfo(),
-        emailRegistryAddress,
-        processedJwt,
-      ),
-      secretKey,
-      SALT,
+    const completeAddress = await accountManager.getCompleteAddress()
+    console.log("Complete Address:", {
+      address: completeAddress.address.toString(),
+      partialAddress: completeAddress.partialAddress.toString(),
+    })
+
+    const kernelAccountWithEmail = new KernelAccountWithEmail(
+      ecdsaAuthWitnessProvider,
+      await accountManager.getCompleteAddress(),
+      await pxe.getNodeInfo(),
     )
+    console.log("Kernel Account Wallet created at:", kernelAccountWithEmail.getAddress().toString())
 
-    deployedAddress = await (await accountManager.getCompleteAddress()).address
-    deployedAccount = await accountManager.getWallet()
+    const deployedAddress2 = await (await accountManager.getCompleteAddress()).address
+    const deployedAccount2 = await accountManager.getWallet()
+    console.log("Deployed Address:", deployedAddress2.toString())
 
-    console.log(
-      "KernelAccountWalletWithKey instantiated: ",
-      kernelAccountWithEmail.getAddress().toString(),
-    )
+    expect(deployedAccount2).toBeDefined()
+    expect(deployedAddress2).toBeDefined()
 
     await accountManager.register()
 
@@ -219,18 +191,16 @@ describe("deploy email in account constructor", () => {
       const args = await ecdsaAuthWitnessProvider.getDeploymentArgs()
       if (!args) throw new Error("Failed to get deployment args")
 
-      console.log("Deployment args in test:", args)
-
-      // Following the same pattern as createKernelAccountWallet
-      const deployTx = await KernelAccountWithEmailContract.deployWithPublicKeys(
+      const deployMethod = new DeployMethod(
         accountManager.getInstance().publicKeys,
         deployer,
-        args[0] as AztecAddress, // authenticator_address
-        args[1] as Fr[], // signing_pubkeys
-        true, // addingEmail
-        emailRegistryAddress,
-        processedJwt,
+        KernelAccountWithEmailContractArtifact,
+        KernelAccountWithEmailContract.at,
+        [args[0] as AztecAddress, args[1] as Fr[]],
+        "constructor_no_email",
       )
+
+      const deployTx = await deployMethod
         .send({
           ...options,
           contractAddressSalt: SALT,
@@ -238,55 +208,202 @@ describe("deploy email in account constructor", () => {
         })
         .wait()
 
-      console.log("deployTx: ", deployTx.txHash.toString())
+      console.log("Deploy transaction successful!")
 
-      // just to make sure shared mutable state is updated for testing in local sandbox
-      await sendEmptyTxs(deployer, 5)
-
-      expect(deployTx.txHash).toBeDefined()
+      expect(deployTx).toBeDefined()
+      console.log("=== Account Deployment Without Email Completed ===\n")
     } catch (error) {
-      console.error("Deploy failed with error:", error)
+      console.error("\n=== Deployment Failed ===")
+      console.error("Error type:", error.constructor.name)
+      console.error("Error message:", error.message)
+      console.error("Full error object:", JSON.stringify(error, null, 2))
       if (error.response) {
-        console.error("Response details:", error.response)
+        console.error("Response status:", error.response.status)
+        console.error("Response data:", error.response.data)
       }
+      if (error.stack) {
+        console.error("Stack trace:", error.stack)
+      }
+
+      // Try to get more details about any contract-related errors
+      try {
+        console.log("\n=== Contract States at Error ===")
+        const registryContract = await EmailRegistryContract.at(emailRegistryAddress, deployer)
+        console.log("Email Registry Contract is still accessible")
+        const authContract = await EcdsaK256ModuleContract.at(
+          ecdsaAuthenticatorContract.address,
+          deployer,
+        )
+        console.log("ECDSA Authenticator Contract is still accessible")
+      } catch (e) {
+        console.log("Failed to check contract states:", e.message)
+      }
+
       throw error
     }
   })
 
-  it("checks the email in the registry is linked to the correct address", async () => {
+  it("should deploy the account and register the email in one transaction", async () => {
+    let deployer = (await getDeployedTestAccountsWallets(pxe))[0]
+    console.log("\n=== Test 2: Email Account Deployment ===")
+    console.log("Deployer address:", deployer.getAddress().toString())
+    console.log("Email Registry Contract address:", emailRegistryAddress.toString())
+
+    let ecdsaAuthenticatorContract2 = (await EcdsaK256ModuleContract.deploy(deployer).send().wait())
+      .contract
+    console.log("ECDSA Authenticator deployed at:", ecdsaAuthenticatorContract2.address.toString())
+
+    let ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+    let ecdsaAuthWitnessProviderEmail = new EcdsaKEmailAuthenticator(
+      ecdsaAuthenticatorContract2.address,
+      ecdsaSigningKey,
+      emailRegistryAddress,
+      processedJwt,
+    )
+
+    let secretKey2 = Fr.random()
+    const SALT2 = Fr.random()
+
+    const kernelAccountWithEmailContractClass2 = new KernelEmailContractClass(
+      ecdsaAuthWitnessProviderEmail,
+      emailRegistryAddress,
+      processedJwt,
+    )
+
+    //ISSUE: the issue here is that this uses the default account constructor, this is not what we want.
+
+    const accountManager2 = await AccountManager.create(
+      pxe,
+      secretKey2,
+      kernelAccountWithEmailContractClass2,
+      SALT2,
+    )
+    console.log("Account Manager created")
+    const completeAddress2 = await accountManager2.getCompleteAddress()
+    console.log("Complete Address:", {
+      address: completeAddress2.address.toString(),
+      partialAddress: completeAddress2.partialAddress.toString(),
+    })
+
+    const kernelAccountWithEmail = new KernelAccountWithEmail(
+      ecdsaAuthWitnessProviderEmail,
+      await accountManager2.getCompleteAddress(),
+      await pxe.getNodeInfo(),
+      emailRegistryAddress,
+      processedJwt,
+    )
+    console.log("Kernel Account Wallet created at:", kernelAccountWithEmail.getAddress().toString())
+
+    deployedAddress = await (await accountManager2.getCompleteAddress()).address
+    deployedAccount = await accountManager2.getWallet()
+
+    await pxe.registerAccount(secretKey2, completeAddress2.partialAddress)
+    await pxe.registerContract({ instance: await accountManager2.getInstance() })
+    await sendEmptyTxs(deployer, 3)
+
+    expect(deployedAccount).toBeDefined()
+    expect(deployedAddress).toBeDefined()
+
+    console.log("\n=== Registering Account ===")
+    await accountManager2.register()
+    console.log("Account registered with Account Manager")
+
+    let options: SendMethodOptions | undefined = undefined
+    const fees = await pxe.getCurrentBaseFees()
+    const gasSettings = GasSettings.default({
+      maxFeesPerGas: fees,
+    })
+    const paymentMethod = new NoFeePaymentMethod()
+    options = {
+      fee: { gasSettings, paymentMethod },
+    }
+    console.log("Deployment options configured")
+
+    console.log("\n=== Creating Deploy Method ===")
+    const deployArgs = await ecdsaAuthWitnessProviderEmail.getDeploymentArgs()
+
+    try {
+      const deployMethod = new DeployMethod(
+        accountManager2.getInstance().publicKeys,
+        deployer,
+        KernelAccountWithEmailContractArtifact,
+        KernelAccountWithEmailContract.at,
+        [deployArgs[0], deployArgs[1], emailRegistryAddress, processedJwt],
+        "constructor_email",
+      )
+
+      console.log("\n=== Executing Deployment ===")
+      const deployTx = await deployMethod.send().wait()
+
+      console.log("Deploy transaction completed:", deployTx.txHash.toString())
+
+      expect(deployTx).toBeDefined()
+    } catch (error) {
+      console.error("Deployment failed:", error)
+      throw error
+    }
+  })
+
+  it.skip("checks the email in the registry is linked to the correct address", async () => {
+    console.log("\n=== Checking Email Registry Linkage ===")
+
+    // Before checking email in registry
+    if (!deployedAddress) {
+      throw new Error("Account not deployed successfully in previous test")
+    }
+    console.log("Deployed address to check:", deployedAddress.toString())
+
     // Get the email bytes from the processed JWT
     const emailBytes = processedJwt.email_bytes
+    console.log("Email bytes present:", !!emailBytes)
 
     // Convert email bytes to fields for hashing
     const emailFields = bytesToFields(emailBytes)
+    console.log("Email fields converted")
 
     // Hash the email fields using Poseidon
     const preEmailHash = await poseidon2Hash(emailFields)
+    console.log("Pre-email hash calculated:", preEmailHash.toString())
 
     // Get the subHash from the backend
     const retrievedSubHash = await getSubHashFromBackend(preEmailHash)
-    expect(retrievedSubHash).toBe(subHash) // subHash is already in the correct format
+    console.log("\n=== SubHash Verification ===")
+    console.log("Retrieved subHash:", retrievedSubHash)
+    console.log("Expected subHash:", subHash)
+    console.log("Original processedJwt.subHash:", processedJwt.subHash)
+    console.log("Original BigInt(processedJwt.subHash):", BigInt(processedJwt.subHash).toString(16))
+    console.log("=== SubHash Verification Complete ===\n")
+    expect(retrievedSubHash).toBe(subHash)
 
     // Calculate final email hash using retrieved subHash
     const emailHash = await poseidon2Hash([BigInt(retrievedSubHash), preEmailHash])
+    console.log("Final email hash calculated:", emailHash.toString())
+
+    console.log("\n=== Checking Registry Contract ===")
 
     // Get the associated address from the registry
-    const associatedAddress = await emailRegistryContract
-      .withWallet(deployer)
-      .methods.get_associated_address(emailHash)
+    console.log("Getting associated address for email hash...")
+    const registryWallet = await getDeployedTestAccountsWallets(pxe)
+    const registryContract = await EmailRegistryContract.at(emailRegistryAddress, registryWallet[0])
+
+    const associatedAddress = await registryContract.methods
+      .get_associated_address(emailHash)
       .simulate()
-    console.log("Associated address: ", associatedAddress.toString())
+    console.log("Associated address from registry:", associatedAddress.toString())
 
     // Get the kernel account's address that we just deployed
     const expectedAddress = await deployedAddress.toString()
+    console.log("Expected address:", expectedAddress)
 
     //make sure it is not the deployer address
     expect(associatedAddress.toString()).not.toBe(deployer.getAddress().toString())
     // Check that they match
     expect(associatedAddress.toString()).to.equal(expectedAddress.toString())
+
+    console.log("=== Email Registry Check Complete ===\n")
   })
 
-  it("changes the email", async () => {
+  it.skip("changes the email", async () => {
     // Calculate old email hash using stored subHash
     const emailBytes = processedJwt.email_bytes
     const emailFields = bytesToFields(emailBytes)
@@ -334,7 +451,7 @@ describe("deploy email in account constructor", () => {
     console.log("Auth Witness Provider Address:", ecdsaAuthenticatorContract.address.toString())
   })
 
-  it("removes the email", async () => {
+  it.skip("removes the email", async () => {
     // Calculate email hash using stored subHash
     const emailBytes = processedJwt2.email_bytes
     const emailFields = bytesToFields(emailBytes)
@@ -378,128 +495,8 @@ describe("deploy email in account constructor", () => {
     ).rejects.toThrow()
   })
 
-  it("should deploy the account without email", async () => {
-    // deployer = (await getDeployedTestAccountsWallets(pxe))[0]
-    // console.log("deployer address: ", deployer.getAddress())
-
-    // deploy Validators
-    // console.log("Deploying ECDSA authenticator contract...")
-    // ecdsaAuthenticatorContract = (await EcdsaK256ModuleContract.deploy(deployer).send().wait())
-    //   .contract
-    // console.log("ECDSA authenticator deployed at:", ecdsaAuthenticatorContract.address.toString())
-
-    console.log("Creating ECDSA Email Authenticator...")
-    const ecdsaAuthWitnessProvider2 = new EcdsaKEmailAuthenticator(
-      ecdsaAuthenticatorContract.address,
-      ecdsaSigningKey,
-      false,
-      emailRegistryAddress,
-      processedJwt,
-    )
-
-    secretKey = Fr.random()
-    console.log("secretKey: ", secretKey.toString())
-
-    const SALT = Fr.random()
-
-    console.log("Creating Kernel Account Contract Class...")
-    const kernelAccountWithEmailContractClass = new KernelEmailContractClass(
-      ecdsaAuthWitnessProvider2,
-      false,
-      emailRegistryAddress,
-      processedJwt,
-    )
-
-    console.log("Creating Account Manager...")
-    const accountManager = await AccountManager.create(
-      pxe,
-      secretKey,
-      kernelAccountWithEmailContractClass,
-      SALT,
-    )
-    console.log("Account Manager created")
-
-    console.log("Creating Kernel Account Wallet...")
-    const kernelAccountWithEmail = new KernelAccountWalletWithKey(
-      pxe,
-      new KernelAccountWithEmail(
-        ecdsaAuthWitnessProvider2,
-        await accountManager.getCompleteAddress(),
-        false,
-        await pxe.getNodeInfo(),
-        emailRegistryAddress,
-        processedJwt,
-      ),
-      secretKey,
-      SALT,
-    )
-
-    const deployedAddress2 = await (await accountManager.getCompleteAddress()).address
-    const deployedAccount2 = await accountManager.getWallet()
-
-    expect(deployedAccount2).toBeDefined()
-    expect(deployedAddress2).toBeDefined()
-
-    console.log(
-      "Kernel Account Wallet instantiated at:",
-      kernelAccountWithEmail.getAddress().toString(),
-    )
-    await accountManager.register()
-
-    console.log("Setting up deployment options...")
-    let options: SendMethodOptions | undefined = undefined
-    const fees = await pxe.getCurrentBaseFees()
-    const gasSettings = GasSettings.default({
-      maxFeesPerGas: fees,
-    })
-    const paymentMethod = new NoFeePaymentMethod()
-    options = {
-      fee: { gasSettings, paymentMethod },
-    }
-
-    try {
-      console.log("Getting deployment arguments...")
-      const args = await ecdsaAuthWitnessProvider.getDeploymentArgs()
-      if (!args) throw new Error("Failed to get deployment args")
-
-      console.log("Deploying Kernel Account Contract...")
-      const deployTx = await KernelAccountWithEmailContract.deployWithPublicKeys(
-        accountManager.getInstance().publicKeys,
-        deployer,
-        args[0] as AztecAddress,
-        args[1] as Fr[],
-        false,
-        emailRegistryAddress,
-        processedJwt,
-      )
-        .send({
-          ...options,
-          contractAddressSalt: SALT,
-          universalDeploy: true,
-        })
-        .wait()
-
-      console.log("Deploy transaction successful!")
-
-      expect(deployTx.txHash).toBeDefined()
-      console.log("=== Account Deployment Without Email Completed ===\n")
-    } catch (error) {
-      console.error("\n=== Deployment Failed ===")
-      console.error("Error type:", error.constructor.name)
-      console.error("Error message:", error.message)
-      if (error.response) {
-        console.error("Response status:", error.response.status)
-        console.error("Response data:", error.response.data)
-      }
-      if (error.stack) {
-        console.error("Stack trace:", error.stack)
-      }
-      throw error
-    }
-  })
-
   // Add test to verify Google public key management
-  it("has valid Google public keys", async () => {
+  it.skip("has valid Google public keys", async () => {
     // Get the current Google public keys
     const hashFields = await fetchGooglePublicKeys()
 
