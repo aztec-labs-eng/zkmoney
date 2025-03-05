@@ -19,7 +19,6 @@ import { fetchGooglePublicKeys } from "../../../backend/src/utils/helpers"
 import dotenv from "dotenv"
 import { sendEmptyTxs } from "../../src/kernel/utils/helper.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { decodeJwt } from "../../src/email/utilstest.js"
 import {
   setupFetchInterceptor,
   updateInterceptorConfig,

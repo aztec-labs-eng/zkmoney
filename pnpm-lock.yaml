@@ -56,9 +56,6 @@ importers:
       '@zkpassport/poseidon2':
         specifier: ^0.6.0
         version: 0.6.0
-      jsonwebtoken:
-        specifier: ^9.0.2
-        version: 9.0.2
       jwt-decode:
         specifier: ^4.0.0
         version: 4.0.0
@@ -96,6 +93,9 @@ importers:
       '@types/node':
         specifier: ^18.19.67
         version: 18.19.75
+      jsonwebtoken:
+        specifier: ^9.0.2
+        version: 9.0.2
 
   packages/backend:
     dependencies:
