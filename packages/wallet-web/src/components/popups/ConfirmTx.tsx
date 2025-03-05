@@ -13,7 +13,7 @@ type ConfirmTxProps = {
 
 export function ConfirmTx(params: ConfirmTxProps) {
   const { requestParam, account, uiManager } = params
-  const sendTxParams = requestParam as Parameters<RpcRequestMap["aztec_sendTransaction"]>[0]
+  const sendTxParams = requestParam
   const [showArguments, setShowArguments] = useState(false)
   const toggleArguments = () => setShowArguments(!showArguments)
   const [isLoading, setIsLoading] = useState(false)

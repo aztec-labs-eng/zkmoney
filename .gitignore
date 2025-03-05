@@ -9,4 +9,5 @@ note.md
 dist
 .env
 *storybook.log
+packages/wallet-web/.tsbuildinfo
 

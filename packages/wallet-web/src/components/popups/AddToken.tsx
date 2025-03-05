@@ -15,7 +15,7 @@ export function AddToken(params: AddTokenProps) {
   const { requestParam, accountTokenService, uiManager } = params
   console.log("params: ", params)
   console.log("requestParam: ", requestParam)
-  const addTokenParams = requestParam as Parameters<RpcRequestMap["wallet_watchAssets"]>[0]
+  const addTokenParams = requestParam
   console.log("addTokenParams: ", addTokenParams)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)

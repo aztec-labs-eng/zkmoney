@@ -215,7 +215,7 @@ export function WalletPopup() {
             <ConfirmTx
               requestParam={uiState.params.requestParam}
               uiManager={uiState.params.uiManager}
-              account={uiState.account!}
+              account={uiState.account}
             />
           )}
 

@@ -180,7 +180,7 @@ export class AccountStorage {
 
   public static async removeToken(tokenToRemove: string) {
     console.log("removeToken...: ", tokenToRemove)
-    let currentAccount = this.getCurrentAccount()
+    const currentAccount = this.getCurrentAccount()
     assert(currentAccount, "No account selected")
     const updatedTokens = currentAccount.tokens.filter((token) => token !== tokenToRemove)
     currentAccount.tokens = updatedTokens

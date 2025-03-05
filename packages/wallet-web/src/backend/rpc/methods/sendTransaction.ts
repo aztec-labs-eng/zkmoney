@@ -68,7 +68,7 @@ export const sendTransaction = z
     )
 
     // approve auth witnesses
-    let requestHashes: Fr[] = []
+    const requestHashes: Fr[] = []
     for (const authWitRequest of authWitRequests) {
       const requestHash = await computeAuthWitMessageHash(authWitRequest, {
         chainId: account.getChainId(),
