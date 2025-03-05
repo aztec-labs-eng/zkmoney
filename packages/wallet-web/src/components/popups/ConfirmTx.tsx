@@ -2,7 +2,16 @@ import { KernelAccountWalletWithKey, UIManager } from "src/backend"
 import { type RpcRequestMap } from "@shieldswap/wallet-sdk/internal"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
-import { ChevronUp, Loader2, ChevronDown, X, AlertCircle, FileText, ArrowRight } from "lucide-react"
+import {
+  ChevronUp,
+  Loader2,
+  ChevronDown,
+  X,
+  AlertCircle,
+  FileText,
+  ArrowRight,
+  ArrowDown,
+} from "lucide-react"
 import { useEffect, useState } from "react"
 
 type ConfirmTxProps = {
@@ -109,7 +118,7 @@ export function ConfirmTx(params: ConfirmTxProps) {
               </div>
 
               <div className="flex justify-center my-1">
-                <ArrowRight className="w-5 h-5 text-gray-400" />
+                <ArrowDown className="w-5 h-5 text-gray-400" />
               </div>
 
               <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
