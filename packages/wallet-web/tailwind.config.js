@@ -1,11 +1,11 @@
 /** @type {import('tailwindcss').Config} */
-module.exports = {
+export default {
   content: ["./index.html", "./src/**/*.{js,jsx,ts,tsx}"],
   darkMode: "class",
   theme: {
     extend: {
       colors: {
-        primary: "#6436b4",
+        "primary": "#6436b4",
 
         "dark-active-tab": "#d1c2ff",
         "dark-active-tab-strip": "#6d4ec7",
@@ -23,4 +23,4 @@ module.exports = {
     },
   },
   plugins: [],
-};
+}

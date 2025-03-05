@@ -101,10 +101,9 @@ export function WalletPopup() {
             console.log("pxe not found")
             return
           }
-          const accountTokenService = new AccountTokenService(pxe, account)
           extraParams = {
             ...extraParams,
-            accountTokenService: accountTokenService,
+            accountTokenService: new AccountTokenService(pxe, account),
           }
           break
         default:

@@ -7,7 +7,7 @@ import resolve from "vite-plugin-resolve"
 const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
   return {
     ...nodePolyfills(options),
-    /* @ts-ignore */
+    /* @ts-expect-error - This is a workaround to fix the type error */
     resolveId(source: string) {
       const m = /^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.exec(source)
       if (m) {

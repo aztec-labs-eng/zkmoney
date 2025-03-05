@@ -88,7 +88,7 @@ export const sendTransaction = z
 
     // creating authwit for the tx hash, optionally along with non-tx msg hashes
     const { txRequest, appPayloadHash, feePayloadHash } =
-      await account.createTxExecutionRequestReturnPayloadHashes({
+      await account.createTxExecutionRequestWithAuthwit({
         calls: calls,
         fee: options.fee as FeeOptions,
         authWitnesses: requestHashes.map((requestHash) => new AuthWitness(requestHash, [])),
