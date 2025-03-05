@@ -8,6 +8,7 @@ import {
   AccountStorage,
   KernelAccountWalletWithKey,
   AccountTokenService,
+  NetworkStorage,
 } from "src/backend"
 import { popupAccountManager } from "src/backend/rpc/popupAccountManager"
 import { UIState } from "src/backend/rpc/popupUIManager"
@@ -15,6 +16,7 @@ import { UIManager } from "src/backend/rpc/popupUIManager"
 import { ConnectWallet, ConfirmTx, Login, AddToken } from "src/components"
 import { ConfirmAuthWit } from "src/components/popups/ConfirmAuthWit"
 import { useWC } from "src/hooks/useWC"
+import { GlobeIcon, NetworkIcon } from "lucide-react"
 
 export function WalletPopup() {
   const { pxe, handleGetAccount, handleSendSecretKey } = popupAccountManager()
@@ -22,9 +24,16 @@ export function WalletPopup() {
 
   const [uiState, setUiState] = useState<UIState>({ component: null })
   const [uiManager, setUiManager] = useState<UIManager | undefined>(undefined)
+  const [currentNetwork, setCurrentNetwork] = useState<string>("")
 
   useEffect(() => {
     setUiManager(new UIManager())
+    // Initialize current network
+    const network = NetworkStorage.getNetwork()
+    if (network) {
+      const networkName = network.type.charAt(0).toUpperCase() + network.type.slice(1)
+      setCurrentNetwork(networkName)
+    }
   }, [])
 
   console.log("rpcService.queue:", rpcService?.queue)
@@ -184,6 +193,13 @@ export function WalletPopup() {
         <div className="flex items-center gap-3">
           <img src={obsidionLogoDark2} alt="Obsidion Logo" className="h-7 hidden dark:block" />
           <img src={obsidionLogoLight2} alt="Obsidion Logo" className="h-7 dark:hidden" />
+        </div>
+        {/* Network indicator */}
+        <div className="ml-auto flex items-center">
+          <div className="px-3 py-2 rounded-md text-xs font-medium bg-purple-100 dark:bg-blue-900 text-purple-800 dark:text-blue-200 flex items-center gap-1.5">
+            <NetworkIcon size={14} />
+            {currentNetwork}
+          </div>
         </div>
       </header>
 
