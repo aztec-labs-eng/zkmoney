@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { obsidionLogoDark3 } from "src/assets"
+import { obsidionLogoDark2, obsidionLogoLight2 } from "src/assets"
 import {
   RpcQueueRequest,
   rpcError,
@@ -179,43 +179,74 @@ export function WalletPopup() {
   }
 
   return (
-    <div className="min-h-[540px] relative bg-white dark:bg-gray-800 shadow-xl p-8">
-      <div className="flex flex-col items-center space-y-6">
-        <div className="flex items-center space-x-2">
-          <img src={obsidionLogoDark3} alt="Obsidion Logo" className="md:hidden w-12 h-12" />
-          <h1 className="text-4xl font-normal text-gray-800 dark:text-white">Obsidion Wallet</h1>
+    <div className="w-full min-h-[100svh] h-full flex flex-col overflow-hidden bg-gradient-to-br from-white to-gray-50 dark:from-gray-900 dark:to-gray-800 shadow-2xl">
+      {/* Header - always visible */}
+      <header className="flex items-center pt-3 pb-3 px-6 border-b border-gray-100 dark:border-gray-700">
+        <div className="flex items-center gap-3">
+          <img src={obsidionLogoDark2} alt="Obsidion Logo" className="h-7 hidden dark:block" />
+          <img src={obsidionLogoLight2} alt="Obsidion Logo" className="h-7 dark:hidden" />
         </div>
-        {uiState.component === "ConnectWallet" && (
-          <ConnectWallet uiManager={uiState.params.uiManager} />
-        )}
-        {uiState.component === "ConfirmTx" && (
-          <ConfirmTx
-            requestParam={uiState.params.requestParam}
-            uiManager={uiState.params.uiManager}
-            account={uiState.account!}
-          />
-        )}
-        {uiState.component === "ConfirmAuthWit" && (
-          <ConfirmAuthWit
-            authWitnesses={uiState.params.authWitnesses}
-            account={uiState.account!}
-            uiManager={uiState.params.uiManager}
-          />
-        )}
-        {uiState.component === "AddToken" && (
-          <AddToken
-            requestParam={uiState.params.requestParam}
-            accountTokenService={uiState.params.accountTokenService}
-            uiManager={uiState.params.uiManager}
-          />
-        )}
-        {uiState.component === "Login" && <Login handleLogin={handleLogin} />}
+      </header>
+
+      {/* Main content area */}
+      <main className="relative flex-1 h-full overflow-hidden">
+        {/* Loading state */}
         {uiState.component === null && (
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div className="animate-spin rounded-full h-20 w-20 border-b-2 border-purple-200 dark:border-blue-500" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm">
+            <div className="w-16 h-16 mb-4 relative">
+              <div className="absolute inset-0 rounded-full border-4 border-purple-200 dark:border-blue-900"></div>
+              <div className="absolute inset-0 rounded-full border-4 border-t-purple-600 dark:border-t-blue-500 animate-spin"></div>
+            </div>
+            <p className="text-gray-600 dark:text-gray-400 text-lg">Initializing wallet...</p>
           </div>
         )}
-      </div>
+
+        {/* Component rendering */}
+        <div
+          className={`h-full ${
+            uiState.component === null ? "opacity-0" : "opacity-100"
+          } transition-opacity duration-300`}
+        >
+          {uiState.component === "ConnectWallet" && (
+            <ConnectWallet uiManager={uiState.params.uiManager} />
+          )}
+
+          {uiState.component === "ConfirmTx" && (
+            <ConfirmTx
+              requestParam={uiState.params.requestParam}
+              uiManager={uiState.params.uiManager}
+              account={uiState.account!}
+            />
+          )}
+
+          {uiState.component === "ConfirmAuthWit" && (
+            <ConfirmAuthWit
+              authWitnesses={uiState.params.authWitnesses}
+              account={uiState.account!}
+              uiManager={uiState.params.uiManager}
+            />
+          )}
+
+          {uiState.component === "AddToken" && (
+            <AddToken
+              requestParam={uiState.params.requestParam}
+              accountTokenService={uiState.params.accountTokenService}
+              uiManager={uiState.params.uiManager}
+            />
+          )}
+
+          {uiState.component === "Login" && (
+            <div className="p-6 h-full">
+              <Login handleLogin={handleLogin} />
+            </div>
+          )}
+        </div>
+      </main>
+
+      {/* Footer - optional, could add version info, etc. */}
+      <footer className="text-center py-2 text-xs text-gray-400 dark:text-gray-600 border-t border-gray-100 dark:border-gray-700">
+        Powered by Aztec
+      </footer>
     </div>
   )
 }
