@@ -131,104 +131,38 @@ export class TokenService {
     wallet: AccountWallet,
     token: Token,
   ): Promise<{ contract: TokenContract; address: AztecAddress }> {
-    console.log("Checking account state...")
-    const accountAddress = wallet.getAddress()
-    console.log("Account address:", accountAddress.toString())
-
-    assert(token.name, "Token name is required")
     const address = AztecAddress.fromString(token.address)
-    const isPubliclyDeployed = (await this.pxe.getContractMetadata(address))
-      .isContractPubliclyDeployed
+    const contractMetadata = await this.pxe.getContractMetadata(address)
+
     const TokenContract = (await import("@aztec/noir-contracts.js/Token")).TokenContract
-    if (isPubliclyDeployed) {
+    if (contractMetadata.contractInstance && contractMetadata.isContractPubliclyDeployed) {
       const contract = await this.getTokenContract(AztecAddress.fromString(token.address), wallet)
       return { contract: contract as TokenContract, address }
     }
-    // If the contract doesn't exist, deploy a new one
-    console.log(`Deploying new token contract for ${token.name} (${token.symbol})`)
-    console.log("Wallet address:", wallet.getAddress().toString())
+
     const options = await getPaymentOptions(wallet)
 
     try {
-      console.log("Creating deploy object...")
-      const deploy = TokenContract.deploy(
+      const deploy = await TokenContract.deploy(
         wallet,
         wallet.getAddress(),
         token.name,
         token.symbol,
         token.decimals,
       )
-      console.log("Deploy object created successfully")
+        .send({
+          contractAddressSalt: Fr.random(),
+          universalDeploy: true,
+          ...options,
+        })
+        .wait()
 
-      //retreive the fpc from local storage
-
-      console.log("Creating deploy options...")
-      const deployOpts = {
-        contractAddressSalt: Fr.random(),
-        universalDeploy: true,
-        ...options,
-      }
-      console.log("Deploy options created:", deployOpts)
-
-      console.log("Getting instance address...")
-      const address = (await deploy.getInstance(deployOpts)).address
-      token.address = address.toString()
-      console.log(`Instance address: ${address.toString()}`)
-
-      let contract: TokenContract
-
-      if ((await this.pxe.getContractMetadata(address)).isContractPubliclyDeployed) {
-        console.log(`Token contract at ${address.toString()} already deployed`)
-        await this.registerContract(wallet, address)
-        contract = await TokenContract.at(address, wallet)
-      } else {
-        console.log(`Deploying token contract at ${address.toString()}`)
-        const tx = deploy.send(deployOpts)
-        console.log("Deploy transaction sent. Transaction hash:", await tx.getTxHash())
-        console.log("Waiting for transaction to be mined...")
-        contract = await tx.deployed({ timeout: 120 })
-        console.log(`Token contract successfully deployed at ${address.toString()}`)
-
-        // Register the contract after deployment
-        await this.registerContract(wallet, address)
-      }
-
-      // this.registeredContracts.set(key, address.toString());
+      token.address = deploy.contract.address.toString()
       this.addToken(token)
 
-      return { contract, address }
+      return { contract: deploy.contract, address }
     } catch (error) {
-      console.error(`Error deploying contract for ${token.name} (${token.symbol}):`, error)
-      if (error instanceof Error) {
-        console.error("Error name:", error.name)
-        console.error("Error message:", error.message)
-        console.error("Error stack:", error.stack)
-      }
-      if (typeof error === "object" && error !== null) {
-        console.error("Error details:", JSON.stringify(error, null, 2))
-      }
-      if (error instanceof Error && "response" in error) {
-        console.error("Error response:", (error as any).response)
-      }
-      throw error
-    }
-  }
-
-  // TODO: Import Token should call this method in case the added token is unknown.
-  private async registerContract(wallet: AccountWallet, address: AztecAddress) {
-    try {
-      // const TokenContract = await this.importTokenContract()
-      // const contractInstance = await TokenContract.at(address, wallet)
-      const contractInstance = await this.getTokenContract(address, wallet)
-
-      await this.pxe.registerContract({
-        instance: contractInstance.instance,
-        artifact: contractInstance.artifact,
-      })
-
-      console.log(`Successfully registered contract at ${address.toString()}`)
-    } catch (error) {
-      console.error(`Failed to register contract at ${address.toString()}:`, error)
+      console.error("Error deploying contract:", error)
       throw error
     }
   }
@@ -483,8 +417,6 @@ export class TokenService {
     assert(wallet, "No wallet set. Please call setupTokens first.")
 
     try {
-      // const TokenContract = await this.importTokenContract()
-      // const tokenContract = await TokenContract.at(tokenAddress, wallet)
       const tokenContract = await this.getTokenContract(tokenAddress, wallet)
       const unshieldAmount = this.parseAmount(amount, tokenAddress.toString())
       const options = await getPaymentOptions(wallet)

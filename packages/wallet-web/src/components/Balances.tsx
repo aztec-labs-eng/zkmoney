@@ -163,7 +163,7 @@ export function Balance() {
                       </p>
                     </div>
                   </div>
-                  <button className="group relative">
+                  <div className="group relative">
                     <Info className="w-5 h-5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" />
                     <div className="absolute text-left right-0 bottom-full mb-2 w-72 p-4 bg-white dark:bg-gray-800 shadow-lg rounded-md border border-gray-200 dark:border-gray-700 z-10 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200">
                       <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-3 border-b border-gray-200 dark:border-gray-700 pb-2">
@@ -201,7 +201,7 @@ export function Balance() {
                         </div>
                       </div>
                     </div>
-                  </button>
+                  </div>
                 </div>
 
                 {/* Balance Section */}
