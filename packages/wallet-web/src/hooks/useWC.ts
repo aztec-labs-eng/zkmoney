@@ -22,6 +22,16 @@ export function useWC(kernelAccount?: KernelAccountWalletWithKey) {
     console.log("rpcService: ", rpcService)
     console.log("kernelAccount: ", kernelAccount)
     if (!rpcService) return
+
+    // Check if we're in the main tab or popup
+    const isMainTab = !isPopup()
+
+    // In main tab, we must have kernelAccount
+    if (isMainTab && !kernelAccount) {
+      console.log("Main tab requires kernelAccount for WCService")
+      return
+    }
+
     // in popup, kernelAccount is not needed
     // in main, kernelAccount is needed
     const wcServiceInstance = new WCService(rpcService, kernelAccount)

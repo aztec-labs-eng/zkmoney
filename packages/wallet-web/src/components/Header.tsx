@@ -1,4 +1,4 @@
-import { Moon, Sun, Bell, NetworkIcon, GlobeIcon } from "lucide-react"
+import { Moon, Sun, Bell, GlobeIcon } from "lucide-react"
 import { obsidionLogoDark3 } from "src/assets"
 import { Menu } from "lucide-react"
 import { useNetworkContext, useUIConfigContext } from "src/contexts"

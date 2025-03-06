@@ -1,4 +1,4 @@
-import { Shield, Network, Cog, Wrench, GlobeIcon } from "lucide-react"
+import { Shield, Cog, Wrench, GlobeIcon } from "lucide-react"
 // import { Services } from "./settings/Services"
 import { Security } from "./settings/Security"
 import { General } from "./settings/General"

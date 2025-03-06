@@ -1,30 +1,27 @@
 ## contract deployer
 
-this is the script that automatically deploys necessary contracts for https://obsidion.vercel.app
-such as webauthn module and token contracts.
+this is the script that automatically deploys necessary contracts for https://app.obsidion.xyz such
+as webauthn module and token contracts.
 
-### run
+## run deployment script
 
 ```shell
 node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./index.ts
 ```
 
-### update
+## upload address registry to our server
 
 ```shell
-rsync -av --exclude='.git' --exclude='node_modules' --exclude='*.log' -e "ssh -i ~/.ssh/aws_pixie" ./ ubuntu@13.212.14.44:/home/ubuntu/contract-deployer
+rsync -av -e "ssh -i ~/.ssh/aws_pixie" ./address-registry/ ubuntu@18.143.122.241:/home/ubuntu/address-registry
 ```
 
-## On the PXE server
+## run the script on the server
 
 ```shell
-aztec-up 0.XX.X
-sudo cd ~/contract-deployer && pnpm i && ./scripts/run-pxe.sh
-```
-
-### Free up space
-
-```shell
-docker ps -a -q | xargs -r docker rm
-docker images -a -q | xargs -r docker rmi -f
+# in address-registry
+pnpm i
+# start tmux session
+tmux new -s mysession
+# run the script
+node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./serve.ts
 ```

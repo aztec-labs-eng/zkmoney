@@ -34,13 +34,11 @@ pnpm i
 cp .env.example .env
 ```
 
-| Environment Variable                   | Type   | Example Value            | Description                                               |
-| -------------------------------------- | ------ | ------------------------ | --------------------------------------------------------- |
-| VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE | string | "true"                   | Determines if the secret key is stored locally.           |
-| VITE_ENV                               | string | "development"            | Specifies the environment development or production.      |
-| VITE_RP_ID                             | string | "localhost"              | The webauthn's relying party ID, typically a domain name. |
-| VITE_WALLET_URL                        | string | "http://localhost:5173/" | URL for the wallet app.                                   |
-| VITE_PXE_URL                           | string | "http://localhost:8080/" | URL for the PXE service.                                  |
+| Environment Variable                   | Type   | Example Value            | Description                                          |
+| -------------------------------------- | ------ | ------------------------ | ---------------------------------------------------- |
+| VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE | string | "true"                   | Determines if the secret key is stored locally.      |
+| VITE_ENV                               | string | "development"            | Specifies the environment development or production. |
+| VITE_WALLET_URL                        | string | "http://localhost:5173/" | URL for the wallet app.                              |
 
 It's recommended to set `VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE` to `true` in the `.env` file to
 avoid invoking webAuthn popup at every update in codebase.

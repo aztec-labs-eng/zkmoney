@@ -104,7 +104,6 @@ export const sendTransaction = z
     }
 
     await uiManager.updateLoadingStatus("simulating")
-    // await new Promise((resolve) => setTimeout(resolve, 3000))
 
     const simulatedTx = await account.simulateTx(
       txRequest,

@@ -32,8 +32,9 @@ export function AccountsManager({
   const [accounts, setAccounts] = useState<Account[]>([])
   const [currentIndex, setCurrentIndex] = useState<number | undefined>(undefined)
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
-  const [isSwitching, setIsSwitching] = useState(false)
   const [deleteConfirmation, setDeleteConfirmation] = useState<number | null>(null)
+
+  const [isSwitching, setIsSwitching] = useState(false)
 
   useEffect(() => {
     ;(async () => {
