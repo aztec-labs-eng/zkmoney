@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { AztecAddress, type NodeInfo } from "@aztec/aztec.js"
+import { type NodeInfo } from "@aztec/aztec.js"
 import { useNetworkContext } from "src/contexts"
 import { KeyValueTable } from "./KeyValueTable"
 import { ArrayTable } from "./ArrayTable"

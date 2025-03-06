@@ -1,5 +1,5 @@
 import { Transaction } from "src/types"
-import { AccountStorage, NetworkStorage } from "./storages"
+import { AccountStorage } from "./storages"
 import { TransactionStatus } from "src/types"
 import { TokenInTxService } from "src/types"
 import { TokenAction } from "src/types"

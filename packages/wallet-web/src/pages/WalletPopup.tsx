@@ -16,7 +16,7 @@ import { UIManager } from "src/backend/rpc/popupUIManager"
 import { ConnectWallet, ConfirmTx, Login, AddToken } from "src/components"
 import { ConfirmAuthWit } from "src/components/popups/ConfirmAuthWit"
 import { useWC } from "src/hooks/useWC"
-import { GlobeIcon, NetworkIcon } from "lucide-react"
+import { NetworkIcon } from "lucide-react"
 
 export function WalletPopup() {
   const { pxe, handleGetAccount, handleSendSecretKey } = popupAccountManager()

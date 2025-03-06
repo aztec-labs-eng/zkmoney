@@ -2,18 +2,9 @@ import { KernelAccountWalletWithKey, UIManager } from "src/backend"
 import { type RpcRequestMap } from "@shieldswap/wallet-sdk/internal"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
-import {
-  ChevronUp,
-  Loader2,
-  ChevronDown,
-  X,
-  AlertCircle,
-  FileText,
-  ArrowRight,
-  ArrowDown,
-  RefreshCw,
-} from "lucide-react"
+import { ChevronUp, Loader2, ChevronDown, AlertCircle, FileText, ArrowDown } from "lucide-react"
 import { useEffect, useState } from "react"
+import { formatUnits } from "viem"
 
 type ConfirmTxProps = {
   requestParam: Parameters<RpcRequestMap["aztec_sendTransaction"]>[0]
@@ -29,6 +20,7 @@ export function ConfirmTx(params: ConfirmTxProps) {
   const toggleArguments = () => setShowArguments(!showArguments)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [fees, setFees] = useState<string | null>(null)
 
   const [loadingStatus, setLoadingStatus] = useState<
     "proving" | "signing" | "simulating" | "proving" | "sending" | null
@@ -44,6 +36,9 @@ export function ConfirmTx(params: ConfirmTxProps) {
       setError(null)
       await uiManager.confirm()
       setIsLoading(true)
+      await uiManager.on("feesEstimated", ({ daFees, l2Fees }) => {
+        setFees(formatUnits(BigInt(daFees) + BigInt(l2Fees), 18))
+      })
     } catch (error) {
       console.error("Transaction signing/proving failed:", error)
       setError(error instanceof Error ? error.message : "Failed to sign and prove transaction")
@@ -99,12 +94,6 @@ export function ConfirmTx(params: ConfirmTxProps) {
       ? "Signing Transaction..."
       : "Processing Transaction..."
 
-  // Step-specific messages
-  const stepDescription =
-    component === "SignTx"
-      ? "First, you'll sign and prove the transaction. This prepares it for submission."
-      : "The transaction is ready. Click confirm to submit it to the network."
-
   // Determine if we're in the signing phase (signing, simulating, proving) or the sending phase
   const isSigningPhase = component === "SignTx"
   const isSendingPhase = component === "ConfirmTx"
@@ -122,7 +111,9 @@ export function ConfirmTx(params: ConfirmTxProps) {
         {isSigningPhase && !error && (
           <div className="bg-blue-50 dark:bg-blue-900/30 rounded-lg p-4 mb-6 flex items-center gap-3">
             <AlertCircle className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0" />
-            <p className="text-sm text-blue-700 dark:text-blue-300">{stepDescription}</p>
+            <p className="text-sm text-blue-700 dark:text-blue-300">
+              The transaction won't be sent yet. You'll see the estimated fee after this is done.
+            </p>
           </div>
         )}
 
@@ -130,7 +121,8 @@ export function ConfirmTx(params: ConfirmTxProps) {
           <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4 mb-6 flex items-center gap-3">
             <AlertCircle className="w-5 h-5 text-green-600 dark:text-green-400 flex-shrink-0" />
             <p className="text-sm text-green-700 dark:text-green-300">
-              Transaction successfully signed and proved. Ready to send.
+              The transaction is ready. Check the fees at the bottom and click confirm to submit it
+              to the network.
             </p>
           </div>
         )}
@@ -230,10 +222,12 @@ export function ConfirmTx(params: ConfirmTxProps) {
               )}
             </div>
 
-            <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Network Fee</p>
-              <p className="text-sm font-medium text-gray-800 dark:text-white">0 TST</p>
-            </div>
+            {fees && (
+              <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
+                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Network Fee</p>
+                <p className="text-sm font-medium text-gray-800 dark:text-white">{`${fees} Fee Juice`}</p>
+              </div>
+            )}
           </div>
         </div>
       </div>

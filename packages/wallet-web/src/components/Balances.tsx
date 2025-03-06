@@ -3,7 +3,6 @@ import {
   GlassWater,
   Loader2,
   PlusCircleIcon,
-  RefreshCcw,
   GlobeIcon,
   Shield,
   Send,
@@ -18,7 +17,6 @@ import numeral from "numeral"
 import { Asset } from "src/types"
 import { useUIConfigContext } from "src/contexts"
 import { RemoveTokenModal } from "./modals/RemoveToken"
-import { CopyIconButton } from "."
 import { shortenAddress } from "src/utils"
 import { useCopyText } from "src/hooks"
 

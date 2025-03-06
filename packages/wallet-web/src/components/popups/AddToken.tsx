@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { type RpcRequestMap } from "@shieldswap/wallet-sdk/internal"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
-import { Loader2, Check, X, AlertCircle, CreditCard, Coins } from "lucide-react"
+import { Loader2, Check, AlertCircle, Coins } from "lucide-react"
 import { AccountTokenService, UIManager } from "src/backend"
 
 type AddTokenProps = {

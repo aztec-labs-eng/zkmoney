@@ -111,6 +111,19 @@ export const sendTransaction = z
       true, // simulatePublic
     )
 
+    // This data might be useful later on for other info to display on the popup
+    // beyond just the fees
+    await uiManager.simulationCompleted(simulatedTx)
+
+    const daFees =
+      simulatedTx.gasUsed.totalGas.daGas *
+      (options.fee?.gasSettings?.maxFeesPerGas?.feePerDaGas?.toNumber() ?? 0)
+    const l2Fees =
+      simulatedTx.gasUsed.totalGas.l2Gas *
+      (options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas?.toNumber() ?? 0)
+
+    await uiManager.feesEstimated({ daFees, l2Fees })
+
     await uiManager.updateLoadingStatus("proving")
     // await new Promise((resolve) => setTimeout(resolve, 3000))
     const tx = await account.proveTx(txRequest, simulatedTx.privateExecutionResult)
