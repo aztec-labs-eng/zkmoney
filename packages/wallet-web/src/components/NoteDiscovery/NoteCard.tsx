@@ -1,4 +1,4 @@
-import React from 'react'
+import React from "react"
 import { NoteStore } from "src/types"
 
 interface NoteCardProps {
@@ -6,7 +6,7 @@ interface NoteCardProps {
 }
 
 export const NoteCard: React.FC<NoteCardProps> = ({ note }) => {
-  const truncateMiddle = (str: string, maxLength: number = 25) => {
+  const truncateMiddle = (str: string, maxLength = 25) => {
     if (str.length <= maxLength) return str
     const start = str.slice(0, 13)
     const end = str.slice(-10)
@@ -18,13 +18,9 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note }) => {
       <div className="flex flex-col gap-4">
         {/* Asset Header */}
         <div className="flex items-center gap-2">
-          {note.tokenLogo && (
-            <img src={note.tokenLogo} alt="logo" className="w-8 h-8" />
-          )}
+          {note.tokenLogo && <img src={note.tokenLogo} alt="logo" className="w-8 h-8" />}
           <div>
-            <p className="font-medium text-gray-800 dark:text-gray-200">
-              {note.tokenName}
-            </p>
+            <p className="font-medium text-gray-800 dark:text-gray-200">{note.tokenName}</p>
           </div>
         </div>
 
@@ -38,15 +34,11 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note }) => {
               <p className="text-xs text-gray-400">
                 {truncateMiddle(note.processedNote?.value || "")} {note.tokenSymbol}
               </p>
-              <p className="text-xs text-gray-400">
-                {truncateMiddle(note.owner)}
-              </p>
+              <p className="text-xs text-gray-400">{truncateMiddle(note.owner)}</p>
               <p className="text-xs text-gray-400">
                 {truncateMiddle(note.processedNote?.header.contract_address || "")}
               </p>
-              <p className="text-xs text-gray-400">
-                Block: {note.blockNumber}
-              </p>
+              <p className="text-xs text-gray-400">Block: {note.blockNumber}</p>
             </div>
           </div>
         </div>
@@ -54,4 +46,3 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note }) => {
     </div>
   )
 }
-

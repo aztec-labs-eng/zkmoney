@@ -68,7 +68,7 @@ export const sendTransaction = z
     )
 
     // approve auth witnesses
-    let requestHashes: Fr[] = []
+    const requestHashes: Fr[] = []
     for (const authWitRequest of authWitRequests) {
       const requestHash = await computeAuthWitMessageHash(authWitRequest, {
         chainId: account.getChainId(),
@@ -81,8 +81,8 @@ export const sendTransaction = z
 
     const options = await getPaymentOptions(account)
 
-    const confirmed = await uiManager.changeUIToConfirmTx({ requestParam }, account)
-    assert(confirmed, "User rejected transaction")
+    const signed = await uiManager.changeUIToSignTx({ requestParam }, account)
+    assert(signed, "User rejected signature")
 
     await uiManager.updateLoadingStatus("signing")
 
@@ -110,9 +110,25 @@ export const sendTransaction = z
       true, // simulatePublic
     )
 
+    // This data might be useful later on for other info to display on the popup
+    // beyond just the fees
+    await uiManager.simulationCompleted(simulatedTx)
+
+    const daFees =
+      simulatedTx.gasUsed.totalGas.daGas *
+      (options.fee?.gasSettings?.maxFeesPerGas?.feePerDaGas?.toNumber() ?? 0)
+    const l2Fees =
+      simulatedTx.gasUsed.totalGas.l2Gas *
+      (options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas?.toNumber() ?? 0)
+
+    await uiManager.feesEstimated({ daFees, l2Fees })
+
     await uiManager.updateLoadingStatus("proving")
     // await new Promise((resolve) => setTimeout(resolve, 3000))
     const tx = await account.proveTx(txRequest, simulatedTx.privateExecutionResult)
+
+    const confirmed = await uiManager.changeUIToConfirmTx({ requestParam }, account)
+    assert(confirmed, "User rejected transaction")
 
     await uiManager.updateLoadingStatus("sending")
     await new Promise((resolve) => setTimeout(resolve, 1000))

@@ -98,7 +98,7 @@ export const useAsset = () => {
   const getAssets = async (
     tokens: Token[],
     accountCompleteAddress: string | undefined,
-    isLocal: boolean = false,
+    isLocal = false,
   ) => {
     if (!accountTokenService || !tokenService) {
       console.log("No accountTokenService found in getAssets")
@@ -187,7 +187,7 @@ export const useAsset = () => {
     }
   }
 
-  const loadAssets = async (skipLocal: boolean = false) => {
+  const loadAssets = async (skipLocal = false) => {
     console.log("loadAssets...")
     if (!accountTokenService) return
     setAssetsLoading(true)

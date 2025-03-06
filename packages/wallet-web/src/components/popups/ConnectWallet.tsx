@@ -2,7 +2,7 @@ import { CompleteAddress } from "@aztec/circuits.js"
 import { useEffect, useState } from "react"
 import { AccountStorage, UIManager } from "src/backend"
 import { shortenAddressSm } from "src/utils"
-import { Loader2 } from "lucide-react"
+import { CheckCircle2, Loader2, Shield, X } from "lucide-react"
 
 type ConnectWalletProps = {
   uiManager: UIManager
@@ -19,93 +19,150 @@ export function ConnectWallet({ uiManager }: ConnectWalletProps) {
     | null
   >(null)
   const [isLoading, setIsLoading] = useState(false)
+  const [connectionSite, setConnectionSite] = useState<string>("website.com")
 
   useEffect(() => {
     const getAccounts = async () => {
-      const accountAddrs = await Promise.all(
-        AccountStorage.getAccounts().map(async (acc, index) => ({
-          id: index,
-          address: (await CompleteAddress.fromString(acc.completeAddress)).address.toString(),
-          name: acc.name,
-        })),
-      )
-      setAccounts(accountAddrs)
-      const index = AccountStorage.getCurrentIndex()
-      if (index !== undefined) {
-        setSelectedIndex(index)
+      try {
+        const accountAddrs = await Promise.all(
+          AccountStorage.getAccounts().map(async (acc, index) => ({
+            id: index,
+            address: (await CompleteAddress.fromString(acc.completeAddress)).address.toString(),
+            name: acc.name,
+          })),
+        )
+        setAccounts(accountAddrs)
+        const index = AccountStorage.getCurrentIndex()
+        if (index !== undefined) {
+          setSelectedIndex(index)
+        } else if (accountAddrs.length > 0) {
+          setSelectedIndex(0) // Default select first account if none selected
+        }
+      } catch (error) {
+        console.error("Failed to load accounts:", error)
       }
     }
     getAccounts()
+
+    // In a real implementation, we might get the connection site from the uiManager
+    // This is just a placeholder
+    try {
+      const site = new URL(window.location.href).hostname
+      setConnectionSite(site)
+    } catch (e) {
+      // Keep default
+    }
   }, [])
 
   const handleConfirm = async () => {
-    AccountStorage.setCurrentIndex(selectedIndex)
-    await uiManager.confirm()
-    setIsLoading(true)
+    if (selectedIndex === undefined) return
+
+    try {
+      AccountStorage.setCurrentIndex(selectedIndex)
+      setIsLoading(true)
+      await uiManager.confirm()
+    } catch (error) {
+      console.error("Connection confirmation failed:", error)
+      setIsLoading(false)
+    }
   }
 
   const handleReject = async () => {
-    setIsLoading(true)
-    await uiManager.reject()
-    setIsLoading(false)
+    try {
+      setIsLoading(true)
+      await uiManager.reject()
+    } catch (error) {
+      console.error("Connection rejection failed:", error)
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   return (
-    <>
-      <h2 className="text-xl font-normal text-gray-800 dark:text-white">
-        {accounts && accounts.length > 0
-          ? "Select account and confirm connection"
-          : "Confirm connection"}
-      </h2>
-      {accounts && accounts.length > 0 && (
-        <div className="w-full max-w-md space-y-3 mt-4">
-          {accounts.map((account) => (
-            <div
-              key={account.id}
-              onClick={() => setSelectedIndex(account.id)}
-              className="flex items-center bg-gray-100 dark:bg-white/10 backdrop-blur-sm rounded-lg p-4 transition-colors hover:bg-gray-200 dark:hover:bg-white/30"
-            >
-              <input
-                type="checkbox"
-                id={`account-${account.id}`}
-                checked={account.id === selectedIndex}
-                readOnly
-                className="w-5 h-5 rounded border-gray-300 text-purple-500 dark:text-blue-500 focus:ring-purple-400 dark:focus:ring-blue-400"
-              />
-              <label
-                htmlFor={`account-${account.id}`}
-                className="ml-3 text-base font-medium text-gray-800 dark:text-white"
-              >
-                {account.name}
-                {": "} {shortenAddressSm(account.address)}
-              </label>
-            </div>
-          ))}
+    <div className="flex flex-col h-full">
+      <div className="flex-1 p-6">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-2xl font-semibold text-gray-800 dark:text-white">Connect</h2>
         </div>
-      )}
-      <div className="absolute bottom-8 left-8 right-8">
-        {!isLoading ? (
-          <div className="flex justify-between">
-            <button
-              onClick={handleReject}
-              className="px-12 py-3 text-lg font-normal bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-lg transition-colors"
-            >
-              Reject
-            </button>
-            <button
-              onClick={handleConfirm}
-              className="px-12 py-3 text-lg font-normal bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
-            >
-              Confirm
-            </button>
+
+        <div className="bg-blue-50 dark:bg-blue-900/30 rounded-lg p-4 mb-4 flex items-center gap-3">
+          <Shield className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0" />
+          <p className="text-sm text-blue-700 dark:text-blue-300">
+            <span className="font-medium">{connectionSite}</span> is requesting to connect to your
+            wallet
+          </p>
+        </div>
+
+        {accounts === null ? (
+          <div className="flex justify-center py-8">
+            <Loader2 className="w-8 h-8 animate-spin text-purple-500 dark:text-blue-500" />
           </div>
+        ) : accounts.length > 0 ? (
+          <>
+            <h3 className="text-lg font-medium text-gray-700 dark:text-gray-300 mb-3">
+              Select account
+            </h3>
+            <div className="w-full space-y-2 mb-6 max-h-[240px] overflow-y-auto pr-1">
+              {accounts.map((account) => (
+                <div
+                  key={account.id}
+                  onClick={() => setSelectedIndex(account.id)}
+                  className={`flex items-center rounded-xl p-4 transition-all cursor-pointer border-2 ${
+                    account.id === selectedIndex
+                      ? "border-purple-500 dark:border-blue-500 bg-purple-50 dark:bg-blue-900/30"
+                      : "border-transparent bg-gray-100 dark:bg-white/5 hover:bg-gray-200 dark:hover:bg-white/10"
+                  }`}
+                >
+                  <div className="flex-1">
+                    <p className="font-medium text-gray-900 dark:text-white mb-1">{account.name}</p>
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                      {shortenAddressSm(account.address)}
+                    </p>
+                  </div>
+                  {account.id === selectedIndex && (
+                    <CheckCircle2 className="w-5 h-5 text-purple-500 dark:text-blue-500 flex-shrink-0" />
+                  )}
+                </div>
+              ))}
+            </div>
+          </>
         ) : (
-          <div className="flex items-center justify-center gap-2 mb-2">
-            <Loader2 className="w-6 h-6 mr-1 animate-spin text-gray-800 dark:text-gray-200" />
-            <p className="text-xl text-gray-500 dark:text-gray-400">Connecting...</p>
+          <div className="text-center py-6">
+            <p className="text-gray-500 dark:text-gray-400">
+              No accounts found. Please create an account first.
+            </p>
           </div>
         )}
       </div>
-    </>
+
+      <div className="border-t border-gray-200 dark:border-gray-700 p-6 fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900">
+        {!isLoading ? (
+          <div className="flex justify-between gap-4">
+            <button
+              onClick={handleReject}
+              className="flex-1 py-3 text-base font-medium bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-xl transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleConfirm}
+              disabled={selectedIndex === undefined}
+              className={`flex-1 py-3 text-base font-medium rounded-xl transition-all ${
+                selectedIndex !== undefined
+                  ? "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700"
+                  : "bg-purple-300 dark:bg-blue-800/50 text-white/80 cursor-not-allowed"
+              }`}
+            >
+              Connect
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-center gap-3 py-3">
+            <Loader2 className="w-5 h-5 animate-spin text-purple-500 dark:text-blue-500" />
+            <p className="text-base font-medium text-gray-700 dark:text-gray-300">Connecting...</p>
+          </div>
+        )}
+      </div>
+    </div>
   )
 }

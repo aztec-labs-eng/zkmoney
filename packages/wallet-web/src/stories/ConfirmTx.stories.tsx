@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react"
 import { ConfirmTx } from "../components/popups/ConfirmTx"
+import { UIManager } from "src/backend"
+import { SerializedFunctionCall } from "@shieldswap/wallet-sdk/internal"
 
 const meta = {
   title: "Popups/ConfirmTx",
@@ -34,18 +36,26 @@ const mockSendTxParams = {
   calls: [
     {
       to: "0x2345678901234567890123456789012345678901",
-      name: "transfer_in_public",
+      selector: "transfer_in_public",
       args: ["0x3456789012345678901234567890123456789012", "1000000000000000000"],
-      type: "private",
+    } as SerializedFunctionCall,
+  ],
+  authWitnesses: [
+    {
+      caller: "0x1234567890123456789012345678901234567890",
+      action: {
+        to: "0x2345678901234567890123456789012345678901",
+        selector: "transfer_in_public",
+        args: ["0x3456789012345678901234567890123456789012", "1000000000000000000"],
+      } as SerializedFunctionCall,
     },
   ],
 }
 
 export const Default: Story = {
   args: {
-    params: [mockSendTxParams],
+    requestParam: mockSendTxParams,
     account: mockAccount as any,
-    onConfirm: async () => new Promise((resolve) => setTimeout(resolve, 2000)),
-    onReject: async () => new Promise((resolve) => setTimeout(resolve, 2000)),
+    uiManager: new UIManager(),
   },
 }

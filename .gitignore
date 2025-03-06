@@ -6,6 +6,8 @@ note.md
 dist
 .env
 *storybook.log
+.tsbuildinfo
+.eslintcache
 
 # package-specific ignores
 packages/aztec-contracts/test/test.test.ts

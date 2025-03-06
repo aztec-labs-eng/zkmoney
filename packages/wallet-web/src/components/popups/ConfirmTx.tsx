@@ -2,38 +2,72 @@ import { KernelAccountWalletWithKey, UIManager } from "src/backend"
 import { type RpcRequestMap } from "@shieldswap/wallet-sdk/internal"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
-import { ChevronUp, Loader2, ChevronDown } from "lucide-react"
+import { ChevronUp, Loader2, ChevronDown, AlertCircle, FileText, ArrowDown } from "lucide-react"
 import { useEffect, useState } from "react"
+import { formatUnits } from "viem"
+import numeral from "numeral"
 
 type ConfirmTxProps = {
   requestParam: Parameters<RpcRequestMap["aztec_sendTransaction"]>[0]
   account: KernelAccountWalletWithKey | undefined
   uiManager: UIManager
+  component: "ConfirmTx" | "SignTx"
 }
 
 export function ConfirmTx(params: ConfirmTxProps) {
-  const { requestParam, account, uiManager } = params
-  const sendTxParams = requestParam as Parameters<RpcRequestMap["aztec_sendTransaction"]>[0]
+  const { requestParam, account, uiManager, component } = params
+  const sendTxParams = requestParam
   const [showArguments, setShowArguments] = useState(false)
   const toggleArguments = () => setShowArguments(!showArguments)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [fees, setFees] = useState<string | null>(null)
 
   const [loadingStatus, setLoadingStatus] = useState<
     "proving" | "signing" | "simulating" | "proving" | "sending" | null
   >(null)
 
-  // TODO: eventually support some user inputs,
-  // like gas price/limit and payment token.
+  useEffect(() => {
+    setIsLoading(false)
+  }, [component])
+
+  const handleSign = async () => {
+    try {
+      console.log("handleSign...")
+      setError(null)
+      await uiManager.confirm()
+      setIsLoading(true)
+      await uiManager.on("feesEstimated", ({ daFees, l2Fees }) => {
+        setFees(formatUnits(BigInt(daFees) + BigInt(l2Fees), 18))
+      })
+    } catch (error) {
+      console.error("Transaction signing/proving failed:", error)
+      setError(error instanceof Error ? error.message : "Failed to sign and prove transaction")
+    }
+  }
+
   const handleConfirm = async () => {
-    console.log("handleConfirm...")
-    await uiManager.confirm()
-    setIsLoading(true)
+    try {
+      console.log("handleConfirm...")
+      await uiManager.confirm()
+      setIsLoading(true)
+    } catch (error) {
+      console.error("Transaction confirmation failed:", error)
+      setError(error instanceof Error ? error.message : "Unknown error occurred")
+      setIsLoading(false)
+    }
   }
 
   const handleReject = async () => {
-    console.log("handleReject...")
-    await uiManager.reject()
+    try {
+      console.log("handleReject...")
+      setIsLoading(true)
+      await uiManager.reject()
+    } catch (error) {
+      console.error("Transaction rejection failed:", error)
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   useEffect(() => {
@@ -49,7 +83,7 @@ export function ConfirmTx(params: ConfirmTxProps) {
     }
   }, [uiManager])
 
-  // Update the loading message based on status
+  // Update the loading message based on status and current step
   const loadingMessage =
     loadingStatus === "proving"
       ? "Proving Transaction..."
@@ -59,105 +93,194 @@ export function ConfirmTx(params: ConfirmTxProps) {
       ? "Simulating Transaction..."
       : loadingStatus === "signing"
       ? "Signing Transaction..."
-      : null
+      : "Processing Transaction..."
+
+  // Determine if we're in the signing phase (signing, simulating, proving) or the sending phase
+  const isSigningPhase = component === "SignTx"
+  const isSendingPhase = component === "ConfirmTx"
+
+  // Determine step title
+  const stepTitle = isSigningPhase ? "Sign Transaction" : "Confirm Transaction"
 
   return (
-    <>
-      <h2 className="text-xl font-normal text-gray-800 dark:text-white">Confirm transaction</h2>
+    <div className="flex flex-col h-full">
+      <div className="flex-1 p-6 overflow-auto">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-xl font-medium text-gray-800 dark:text-white">{stepTitle}</h2>
+        </div>
 
-      <div className="w-full max-w-md my-4 p-4 bg-gray-100 dark:bg-white/10 backdrop-blur-sm rounded-lg max-h-[50vh] overflow-y-auto">
-        <h2 className="mb-2 text-md font-semibold text-gray-800 dark:text-white">
-          Transaction Details
-        </h2>
-        <div className="ml-2 flex flex-col space-y-2">
-          <div className="flex items-center space-x-4">
-            <p className="text-sm font-normal text-gray-800 dark:text-white">
-              <strong>Sender: </strong> {shortenAddress(sendTxParams.from)}
+        {isSigningPhase && !error && (
+          <div className="bg-blue-50 dark:bg-blue-900/30 rounded-lg p-4 mb-6 flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0" />
+            <p className="text-sm text-blue-700 dark:text-blue-300">
+              The transaction won't be sent yet. You'll see the estimated fee after this is done.
             </p>
-            <CopyIconButton text={sendTxParams.from} size={4} position={"right"} />
           </div>
-          <div className="flex items-center space-x-4">
-            <p className="text-sm font-normal text-gray-800 dark:text-white">
-              <strong>Contract: </strong> {shortenAddress(sendTxParams.calls[0].to)}
+        )}
+
+        {isSendingPhase && !error && (
+          <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4 mb-6 flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-green-600 dark:text-green-400 flex-shrink-0" />
+            <p className="text-sm text-green-700 dark:text-green-300">
+              The transaction is ready. Check the fees at the bottom and click confirm to submit it
+              to the network.
             </p>
-            <CopyIconButton text={sendTxParams.calls[0].to} size={4} position={"right"} />
           </div>
-          <p className="text-sm font-normal text-gray-800 dark:text-white">
-            <strong>Selector: </strong> {sendTxParams.calls[0].selector}
-          </p>
-          <div className="flex flex-col space-y-2">
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-gray-800 dark:text-white">
-                <strong>Arguments:</strong>
-              </p>
-              <div className="flex items-center space-x-2">
-                <p className="text-sm text-gray-800 opacity-50 dark:text-white">Details</p>
+        )}
+
+        {error && (
+          <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4 mb-6">
+            <div className="flex items-center gap-3 mb-3">
+              <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 flex-shrink-0" />
+              <p className="text-sm text-red-700 dark:text-red-300">{error}</p>
+            </div>
+          </div>
+        )}
+
+        <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-5 mb-6">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="bg-purple-100 dark:bg-blue-900/50 p-2 rounded-full">
+              <FileText className="w-5 h-5 text-purple-600 dark:text-blue-400" />
+            </div>
+            <h3 className="text-lg font-medium text-gray-800 dark:text-white">
+              Transaction Details
+            </h3>
+          </div>
+
+          <div className="space-y-4">
+            <div className="flex flex-col space-y-4">
+              <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">From</p>
+                  <CopyIconButton text={sendTxParams.from} size={4} position="left" />
+                </div>
+                <p className="text-sm font-medium text-gray-800 dark:text-white">
+                  {shortenAddress(sendTxParams.from)}
+                </p>
+              </div>
+
+              <div className="flex justify-center my-1">
+                <ArrowDown className="w-5 h-5 text-gray-400" />
+              </div>
+
+              <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">To (Contract)</p>
+                  <CopyIconButton text={sendTxParams.calls[0].to} size={4} position="left" />
+                </div>
+                <p className="text-sm font-medium text-gray-800 dark:text-white">
+                  {shortenAddress(sendTxParams.calls[0].to)}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
+              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Selector</p>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-medium text-gray-800 dark:text-white">
+                  {sendTxParams.calls[0].selector}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
+              <div className="flex items-center justify-between">
+                <p className="text-xs text-gray-500 dark:text-gray-400">Arguments</p>
                 <button
                   onClick={toggleArguments}
-                  className="pr-1 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-full transition-colors"
+                  className="flex items-center gap-1 text-xs text-purple-600 dark:text-blue-400 hover:underline"
                 >
+                  {showArguments ? "Hide" : "Show"} details
                   {showArguments ? (
-                    <ChevronUp size={16} className="text-gray-600 dark:text-gray-300" />
+                    <ChevronUp size={14} className="text-purple-600 dark:text-blue-400" />
                   ) : (
-                    <ChevronDown size={16} className="text-gray-600 dark:text-gray-300" />
+                    <ChevronDown size={14} className="text-purple-600 dark:text-blue-400" />
                   )}
                 </button>
               </div>
+
+              {showArguments && (
+                <div className="mt-3 space-y-2 border-t border-gray-200 dark:border-gray-700 pt-3">
+                  {sendTxParams.calls[0].args.map((arg, index) => {
+                    const isShorten =
+                      (typeof arg === "string" && arg.startsWith("0x")) ||
+                      (typeof arg === "number" && arg > 100000000)
+                    return (
+                      <div key={index} className="flex items-center justify-between">
+                        <p className="text-xs text-gray-600 dark:text-gray-300">Arg {index + 1}:</p>
+                        <div className="flex items-center gap-2">
+                          <p className="text-xs text-gray-800 dark:text-gray-200 font-mono">
+                            {isShorten ? shortenAddress(arg) : String(arg)}
+                          </p>
+                          {isShorten && (
+                            <CopyIconButton text={String(arg)} size={3} position="left" />
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
             </div>
-            {showArguments &&
-              sendTxParams.calls[0].args.map((arg, index) => {
-                const isShorten =
-                  (typeof arg === "string" && arg.startsWith("0x")) ||
-                  (typeof arg === "number" && arg > 100000000)
-                return (
-                  <div className="flex items-center space-x-4">
-                    <p
-                      key={index}
-                      className="text-xs font-normal text-gray-800 dark:text-white ml-2"
-                    >
-                      {isShorten ? shortenAddress(arg) : arg}
-                    </p>
-                    <CopyIconButton text={sendTxParams.from} size={3} position={"right"} />
-                  </div>
-                )
-              })}
+
+            {fees && (
+              <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
+                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Network Fee</p>
+                <p className="text-sm font-medium text-gray-800 dark:text-white">
+                  {numeral(fees).format("0,0.000000")}{" "}
+                  <span className="text-xs text-gray-500 dark:text-gray-400">Fee Juice</span>
+                </p>
+              </div>
+            )}
           </div>
-          <p className="text-sm font-normal text-gray-800 dark:text-white">
-            <strong>Network Fee:</strong> 0 TST
-          </p>
         </div>
       </div>
 
-      {error && (
-        <div className="mt-4 rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200">
-          {error}
-        </div>
-      )}
-      <div className="absolute bottom-8 left-8 right-8">
-        {!isLoading ? (
-          <div className="flex justify-between">
+      <div className="border-t border-gray-200 dark:border-gray-700 p-6 fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900">
+        {isLoading ? (
+          <div className="flex items-center justify-center gap-3 py-3">
+            <Loader2 className="w-5 h-5 animate-spin text-purple-500 dark:text-blue-500" />
+            <p className="text-base font-medium text-gray-700 dark:text-gray-300">
+              {loadingMessage}
+            </p>
+          </div>
+        ) : (
+          <div className="flex justify-between gap-4">
             <button
               onClick={handleReject}
               disabled={isLoading}
-              className="px-12 py-3 text-lg font-normal bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-lg transition-colors"
+              className="flex-1 py-3 text-base font-medium bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors"
             >
               Reject
             </button>
-            <button
-              onClick={handleConfirm}
-              disabled={isLoading || !account}
-              className="px-12 py-3 text-lg font-normal bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
-            >
-              Confirm
-            </button>
-          </div>
-        ) : (
-          <div className="flex items-center justify-center gap-2 mb-2">
-            <Loader2 className="w-6 h-6 mr-1 animate-spin text-gray-800 dark:text-gray-200" />
-            <p className="text-xl text-gray-500 dark:text-gray-400">{loadingMessage}</p>
+            {isSigningPhase ? (
+              <button
+                onClick={handleSign}
+                disabled={isLoading || !account}
+                className={`flex-1 py-3 text-base font-medium rounded-lg transition-all ${
+                  !isLoading && account
+                    ? "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700"
+                    : "bg-purple-300 dark:bg-blue-800/50 text-white/80 cursor-not-allowed"
+                }`}
+              >
+                Sign & Prove
+              </button>
+            ) : (
+              <button
+                onClick={handleConfirm}
+                disabled={isLoading || !account}
+                className={`flex-1 py-3 text-base font-medium rounded-lg transition-all ${
+                  !isLoading && account
+                    ? "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700"
+                    : "bg-purple-300 dark:bg-blue-800/50 text-white/80 cursor-not-allowed"
+                }`}
+              >
+                Send Transaction
+              </button>
+            )}
           </div>
         )}
       </div>
-    </>
+    </div>
   )
 }

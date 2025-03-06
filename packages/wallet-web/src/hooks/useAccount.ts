@@ -329,7 +329,7 @@ export const useAccount = () => {
           console.log("message.payload in useAccount: ", payload)
           if (payload && payload.secretKey !== "" && accountExists === false) {
             try {
-              await AccountStorage.refreshAccounts()
+              AccountStorage.refreshAccounts()
               setMasterSecretKey(Fr.fromString(payload.secretKey))
             } catch (error) {
               console.error("Error handling LOAD_REQ_FROM_POPUP:", error)

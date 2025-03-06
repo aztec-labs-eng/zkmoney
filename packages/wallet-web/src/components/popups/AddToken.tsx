@@ -1,8 +1,8 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { type RpcRequestMap } from "@shieldswap/wallet-sdk/internal"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
-import { Loader2 } from "lucide-react"
+import { Loader2, Check, AlertCircle, Coins } from "lucide-react"
 import { AccountTokenService, UIManager } from "src/backend"
 
 type AddTokenProps = {
@@ -15,97 +15,190 @@ export function AddToken(params: AddTokenProps) {
   const { requestParam, accountTokenService, uiManager } = params
   console.log("params: ", params)
   console.log("requestParam: ", requestParam)
-  const addTokenParams = requestParam as Parameters<RpcRequestMap["wallet_watchAssets"]>[0]
+  const addTokenParams = requestParam
   console.log("addTokenParams: ", addTokenParams)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [existingTokens, setExistingTokens] = useState<string[]>([])
+
+  // Check for already existing tokens
+  useEffect(() => {
+    if (accountTokenService) {
+      const currentAccountTokens = accountTokenService.getCurrentAccountTokens()
+      const existingAddresses = currentAccountTokens.map((token) => token.address.toLowerCase())
+      setExistingTokens(existingAddresses)
+    }
+  }, [accountTokenService])
+
+  // Check if any of the tokens being added already exist
+  const alreadyExistingTokens = addTokenParams.assets.filter((asset) =>
+    existingTokens.includes(asset.options.address.toLowerCase()),
+  )
+
+  const hasExistingTokens = alreadyExistingTokens.length > 0
+  const allTokensExist = alreadyExistingTokens.length === addTokenParams.assets.length
 
   // TODO: eventually support some user inputs,
   // like gas price/limit and payment token.
   const handleConfirm = async () => {
-    console.log("handleConfirm...")
-
-    await uiManager.confirm()
-    setIsLoading(true)
-    // load 0.5 seconds
-    await new Promise((resolve) => setTimeout(resolve, 500))
+    try {
+      console.log("handleConfirm...")
+      setIsLoading(true)
+      await uiManager.confirm()
+      // Simulated delay to show loading state
+      await new Promise((resolve) => setTimeout(resolve, 500))
+    } catch (error) {
+      console.error("Failed to add token:", error)
+      setError("Failed to add token. Please try again later.")
+      setIsLoading(false)
+    }
   }
 
   const handleReject = async () => {
-    console.log("handleReject...")
-    setIsLoading(true)
-    await uiManager.reject()
-    setIsLoading(false)
+    try {
+      console.log("handleReject...")
+      setIsLoading(true)
+      await uiManager.reject()
+    } catch (error) {
+      console.error("Failed to reject token addition:", error)
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   return (
-    <>
-      <h2 className="text-xl font-normal text-gray-800 dark:text-white">Confirm Asset Addition</h2>
-
-      <div className="w-full max-w-md my-4 p-4 bg-gray-100 dark:bg-white/10 backdrop-blur-sm rounded-lg max-h-[50vh] overflow-y-auto">
-        <h2 className="mb-2 text-md font-semibold text-gray-800 dark:text-white">Token Details</h2>
-        <div className="ml-2 flex flex-col space-y-2">
-          {addTokenParams.assets.map((asset, index) => (
-            <>
-              {addTokenParams.assets.length > 1 && (
-                <h2 className="text-md font-semibold text-gray-800 dark:text-white">
-                  Asset {index + 1}
-                </h2>
-              )}
-              <p className="text-sm font-normal text-gray-800 dark:text-white">
-                <strong>Type: </strong> {asset.type}
-              </p>
-              <p className="text-sm font-normal text-gray-800 dark:text-white">
-                <strong>Name: </strong> {asset.options.name}
-              </p>
-
-              <p className="text-sm font-normal text-gray-800 dark:text-white">
-                <strong>Symbol: </strong> {asset.options.symbol}
-              </p>
-              <div className="flex items-center space-x-4">
-                <p className="text-sm font-normal text-gray-800 dark:text-white">
-                  <strong>Address: </strong> {shortenAddress(asset.options.address)}
-                </p>
-                <CopyIconButton text={asset.options.address} size={4} position={"right"} />
-              </div>
-              <p className="text-sm font-normal text-gray-800 dark:text-white">
-                <strong>Decimals: </strong> {asset.options.decimals}
-              </p>
-            </>
-          ))}
+    <div className="flex flex-col h-full">
+      <div className="flex-1 p-6">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-xl font-medium text-gray-800 dark:text-white">Add Token</h2>
         </div>
-      </div>
 
-      {error && (
-        <div className="mt-4 rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200">
-          {error}
-        </div>
-      )}
-      <div className="absolute bottom-8 left-8 right-8">
-        {!isLoading ? (
-          <div className="flex justify-between">
-            <button
-              onClick={handleReject}
-              disabled={isLoading}
-              className="px-12 py-3 text-lg font-normal bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-lg transition-colors"
-            >
-              Reject
-            </button>
-            <button
-              onClick={handleConfirm}
-              disabled={isLoading || !accountTokenService}
-              className="px-12 py-3 text-lg font-normal bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
-            >
-              Confirm
-            </button>
+        {!hasExistingTokens && (
+          <div className="bg-blue-50 dark:bg-blue-900/30 rounded-lg p-4 mb-6 flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0" />
+            <p className="text-sm text-blue-700 dark:text-blue-300">
+              An application is requesting to add a token to your wallet
+            </p>
           </div>
-        ) : (
-          <div className="flex items-center justify-center gap-2 mb-2">
-            <Loader2 className="w-6 h-6 mr-1 animate-spin text-gray-800 dark:text-gray-200" />
-            <p className="text-xl text-gray-500 dark:text-gray-400">Adding Token...</p>
+        )}
+
+        {hasExistingTokens && (
+          <div className="bg-amber-50 dark:bg-amber-900/30 rounded-lg p-4 mb-6 flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0" />
+            <div className="text-sm text-amber-700 dark:text-amber-300">
+              {allTokensExist
+                ? "All requested tokens are already in your wallet. You can safely close this dialog."
+                : "Some requested tokens are already in your wallet and will not be added again."}
+            </div>
+          </div>
+        )}
+
+        <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-5 mb-6">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="bg-purple-100 dark:bg-blue-900/50 p-2 rounded-full">
+              <Coins className="w-5 h-5 text-purple-600 dark:text-blue-400" />
+            </div>
+            <h3 className="text-lg font-medium text-gray-800 dark:text-white">Token Details</h3>
+          </div>
+
+          <div className="space-y-4">
+            {addTokenParams.assets.map((asset, index) => (
+              <div key={index} className="space-y-3">
+                {addTokenParams.assets.length > 1 && (
+                  <h4 className="text-md font-medium text-gray-700 dark:text-gray-300 pt-2 border-t border-gray-200 dark:border-gray-700">
+                    Asset {index + 1}
+                  </h4>
+                )}
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="bg-gray-50 dark:bg-gray-900/50 p-3 rounded-md">
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Type</p>
+                    <p className="text-sm font-medium text-gray-800 dark:text-white">
+                      {asset.type}
+                    </p>
+                  </div>
+
+                  <div className="bg-gray-50 dark:bg-gray-900/50 p-3 rounded-md">
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Symbol</p>
+                    <p className="text-sm font-medium text-gray-800 dark:text-white">
+                      {asset.options.symbol}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="bg-gray-50 dark:bg-gray-900/50 p-3 rounded-md">
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Name</p>
+                  <p className="text-sm font-medium text-gray-800 dark:text-white">
+                    {asset.options.name}
+                  </p>
+                </div>
+
+                <div className="bg-gray-50 dark:bg-gray-900/50 p-3 rounded-md">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Address</p>
+                    <CopyIconButton text={asset.options.address} size={4} position="left" />
+                  </div>
+                  <p className="text-sm font-medium text-gray-800 dark:text-white break-all">
+                    {shortenAddress(asset.options.address)}
+                  </p>
+                  {existingTokens.includes(asset.options.address.toLowerCase()) && (
+                    <div className="mt-2 text-xs flex items-center text-amber-600 dark:text-amber-400">
+                      <Check className="w-3.5 h-3.5 mr-1" />
+                      Already in your wallet
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-gray-50 dark:bg-gray-900/50 p-3 rounded-md">
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Decimals</p>
+                  <p className="text-sm font-medium text-gray-800 dark:text-white">
+                    {asset.options.decimals}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {error && (
+          <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4 mb-6 flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 flex-shrink-0" />
+            <p className="text-sm text-red-700 dark:text-red-300">{error}</p>
           </div>
         )}
       </div>
-    </>
+
+      <div className="border-t border-gray-200 dark:border-gray-700 p-6 fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900">
+        {!isLoading ? (
+          <div className="flex justify-between gap-4">
+            <button
+              onClick={handleReject}
+              disabled={isLoading}
+              className="flex-1 py-3 text-base font-medium bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors"
+            >
+              {allTokensExist ? "Close" : "Cancel"}
+            </button>
+            <button
+              onClick={handleConfirm}
+              disabled={isLoading || !accountTokenService || allTokensExist}
+              className={`flex-1 py-3 text-base font-medium rounded-lg transition-all ${
+                !isLoading && accountTokenService && !allTokensExist
+                  ? "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700"
+                  : "bg-purple-300 dark:bg-blue-800/50 text-white/80 cursor-not-allowed"
+              }`}
+            >
+              {allTokensExist ? "Already Added" : "Add Token"}
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-center gap-3 py-3">
+            <Loader2 className="w-5 h-5 animate-spin text-purple-500 dark:text-blue-500" />
+            <p className="text-base font-medium text-gray-700 dark:text-gray-300">
+              {allTokensExist ? "Confirming..." : "Adding Token..."}
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
   )
 }
