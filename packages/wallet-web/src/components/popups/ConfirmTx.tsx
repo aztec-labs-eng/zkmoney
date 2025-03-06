@@ -5,6 +5,7 @@ import { CopyIconButton } from ".."
 import { ChevronUp, Loader2, ChevronDown, AlertCircle, FileText, ArrowDown } from "lucide-react"
 import { useEffect, useState } from "react"
 import { formatUnits } from "viem"
+import numeral from "numeral"
 
 type ConfirmTxProps = {
   requestParam: Parameters<RpcRequestMap["aztec_sendTransaction"]>[0]
@@ -225,7 +226,10 @@ export function ConfirmTx(params: ConfirmTxProps) {
             {fees && (
               <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
                 <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Network Fee</p>
-                <p className="text-sm font-medium text-gray-800 dark:text-white">{`${fees} Fee Juice`}</p>
+                <p className="text-sm font-medium text-gray-800 dark:text-white">
+                  {numeral(fees).format("0,0.000000")}{" "}
+                  <span className="text-xs text-gray-500 dark:text-gray-400">Fee Juice</span>
+                </p>
               </div>
             )}
           </div>
