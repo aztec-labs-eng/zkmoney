@@ -220,17 +220,18 @@ export function WalletPopup() {
         <div
           className={`h-full ${
             uiState.component === null ? "opacity-0" : "opacity-100"
-          } transition-opacity duration-300`}
+          } transition-opacity duration-300 mb-20`}
         >
           {uiState.component === "ConnectWallet" && (
             <ConnectWallet uiManager={uiState.params.uiManager} />
           )}
 
-          {uiState.component === "ConfirmTx" && (
+          {(uiState.component === "ConfirmTx" || uiState.component === "SignTx") && (
             <ConfirmTx
               requestParam={uiState.params.requestParam}
               uiManager={uiState.params.uiManager}
               account={uiState.account}
+              component={uiState.component}
             />
           )}
 
@@ -257,11 +258,6 @@ export function WalletPopup() {
           )}
         </div>
       </main>
-
-      {/* Footer - optional, could add version info, etc. */}
-      <footer className="text-center py-2 text-xs text-gray-400 dark:text-gray-600 border-t border-gray-100 dark:border-gray-700">
-        Powered by Aztec
-      </footer>
     </div>
   )
 }

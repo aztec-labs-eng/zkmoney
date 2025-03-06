@@ -81,8 +81,8 @@ export const sendTransaction = z
 
     const options = await getPaymentOptions(account)
 
-    const confirmed = await uiManager.changeUIToConfirmTx({ requestParam }, account)
-    assert(confirmed, "User rejected transaction")
+    const signed = await uiManager.changeUIToSignTx({ requestParam }, account)
+    assert(signed, "User rejected signature")
 
     await uiManager.updateLoadingStatus("signing")
 
@@ -114,6 +114,9 @@ export const sendTransaction = z
     await uiManager.updateLoadingStatus("proving")
     // await new Promise((resolve) => setTimeout(resolve, 3000))
     const tx = await account.proveTx(txRequest, simulatedTx.privateExecutionResult)
+
+    const confirmed = await uiManager.changeUIToConfirmTx({ requestParam }, account)
+    assert(confirmed, "User rejected transaction")
 
     await uiManager.updateLoadingStatus("sending")
     await new Promise((resolve) => setTimeout(resolve, 1000))

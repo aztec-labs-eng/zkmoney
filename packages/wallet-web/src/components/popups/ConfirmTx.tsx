@@ -11,6 +11,7 @@ import {
   FileText,
   ArrowRight,
   ArrowDown,
+  RefreshCw,
 } from "lucide-react"
 import { useEffect, useState } from "react"
 
@@ -18,10 +19,11 @@ type ConfirmTxProps = {
   requestParam: Parameters<RpcRequestMap["aztec_sendTransaction"]>[0]
   account: KernelAccountWalletWithKey | undefined
   uiManager: UIManager
+  component: "ConfirmTx" | "SignTx"
 }
 
 export function ConfirmTx(params: ConfirmTxProps) {
-  const { requestParam, account, uiManager } = params
+  const { requestParam, account, uiManager, component } = params
   const sendTxParams = requestParam
   const [showArguments, setShowArguments] = useState(false)
   const toggleArguments = () => setShowArguments(!showArguments)
@@ -31,6 +33,22 @@ export function ConfirmTx(params: ConfirmTxProps) {
   const [loadingStatus, setLoadingStatus] = useState<
     "proving" | "signing" | "simulating" | "proving" | "sending" | null
   >(null)
+
+  useEffect(() => {
+    setIsLoading(false)
+  }, [component])
+
+  const handleSign = async () => {
+    try {
+      console.log("handleSign...")
+      setError(null)
+      await uiManager.confirm()
+      setIsLoading(true)
+    } catch (error) {
+      console.error("Transaction signing/proving failed:", error)
+      setError(error instanceof Error ? error.message : "Failed to sign and prove transaction")
+    }
+  }
 
   const handleConfirm = async () => {
     try {
@@ -69,7 +87,7 @@ export function ConfirmTx(params: ConfirmTxProps) {
     }
   }, [uiManager])
 
-  // Update the loading message based on status
+  // Update the loading message based on status and current step
   const loadingMessage =
     loadingStatus === "proving"
       ? "Proving Transaction..."
@@ -81,19 +99,50 @@ export function ConfirmTx(params: ConfirmTxProps) {
       ? "Signing Transaction..."
       : "Processing Transaction..."
 
+  // Step-specific messages
+  const stepDescription =
+    component === "SignTx"
+      ? "First, you'll sign and prove the transaction. This prepares it for submission."
+      : "The transaction is ready. Click confirm to submit it to the network."
+
+  // Determine if we're in the signing phase (signing, simulating, proving) or the sending phase
+  const isSigningPhase = component === "SignTx"
+  const isSendingPhase = component === "ConfirmTx"
+
+  // Determine step title
+  const stepTitle = isSigningPhase ? "Sign Transaction" : "Confirm Transaction"
+
   return (
     <div className="flex flex-col h-full">
       <div className="flex-1 p-6 overflow-auto">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-medium text-gray-800 dark:text-white">Confirm Transaction</h2>
+          <h2 className="text-xl font-medium text-gray-800 dark:text-white">{stepTitle}</h2>
         </div>
 
-        <div className="bg-blue-50 dark:bg-blue-900/30 rounded-lg p-4 mb-6 flex items-center gap-3">
-          <AlertCircle className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0" />
-          <p className="text-sm text-blue-700 dark:text-blue-300">
-            You are about to send a transaction on the Aztec network
-          </p>
-        </div>
+        {isSigningPhase && !error && (
+          <div className="bg-blue-50 dark:bg-blue-900/30 rounded-lg p-4 mb-6 flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0" />
+            <p className="text-sm text-blue-700 dark:text-blue-300">{stepDescription}</p>
+          </div>
+        )}
+
+        {isSendingPhase && !error && (
+          <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4 mb-6 flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 text-green-600 dark:text-green-400 flex-shrink-0" />
+            <p className="text-sm text-green-700 dark:text-green-300">
+              Transaction successfully signed and proved. Ready to send.
+            </p>
+          </div>
+        )}
+
+        {error && (
+          <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4 mb-6">
+            <div className="flex items-center gap-3 mb-3">
+              <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 flex-shrink-0" />
+              <p className="text-sm text-red-700 dark:text-red-300">{error}</p>
+            </div>
+          </div>
+        )}
 
         <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-5 mb-6">
           <div className="flex items-center gap-3 mb-4">
@@ -187,17 +236,17 @@ export function ConfirmTx(params: ConfirmTxProps) {
             </div>
           </div>
         </div>
-
-        {error && (
-          <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4 mb-6 flex items-center gap-3">
-            <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 flex-shrink-0" />
-            <p className="text-sm text-red-700 dark:text-red-300">{error}</p>
-          </div>
-        )}
       </div>
 
-      <div className="border-t border-gray-200 dark:border-gray-700 p-6">
-        {!isLoading ? (
+      <div className="border-t border-gray-200 dark:border-gray-700 p-6 fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900">
+        {isLoading ? (
+          <div className="flex items-center justify-center gap-3 py-3">
+            <Loader2 className="w-5 h-5 animate-spin text-purple-500 dark:text-blue-500" />
+            <p className="text-base font-medium text-gray-700 dark:text-gray-300">
+              {loadingMessage}
+            </p>
+          </div>
+        ) : (
           <div className="flex justify-between gap-4">
             <button
               onClick={handleReject}
@@ -206,24 +255,31 @@ export function ConfirmTx(params: ConfirmTxProps) {
             >
               Reject
             </button>
-            <button
-              onClick={handleConfirm}
-              disabled={isLoading || !account}
-              className={`flex-1 py-3 text-base font-medium rounded-lg transition-all ${
-                !isLoading && account
-                  ? "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700"
-                  : "bg-purple-300 dark:bg-blue-800/50 text-white/80 cursor-not-allowed"
-              }`}
-            >
-              Confirm
-            </button>
-          </div>
-        ) : (
-          <div className="flex items-center justify-center gap-3 py-3">
-            <Loader2 className="w-5 h-5 animate-spin text-purple-500 dark:text-blue-500" />
-            <p className="text-base font-medium text-gray-700 dark:text-gray-300">
-              {loadingMessage}
-            </p>
+            {isSigningPhase ? (
+              <button
+                onClick={handleSign}
+                disabled={isLoading || !account}
+                className={`flex-1 py-3 text-base font-medium rounded-lg transition-all ${
+                  !isLoading && account
+                    ? "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700"
+                    : "bg-purple-300 dark:bg-blue-800/50 text-white/80 cursor-not-allowed"
+                }`}
+              >
+                Sign & Prove
+              </button>
+            ) : (
+              <button
+                onClick={handleConfirm}
+                disabled={isLoading || !account}
+                className={`flex-1 py-3 text-base font-medium rounded-lg transition-all ${
+                  !isLoading && account
+                    ? "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700"
+                    : "bg-purple-300 dark:bg-blue-800/50 text-white/80 cursor-not-allowed"
+                }`}
+              >
+                Send Transaction
+              </button>
+            )}
           </div>
         )}
       </div>

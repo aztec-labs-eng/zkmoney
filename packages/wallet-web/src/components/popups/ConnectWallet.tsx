@@ -135,7 +135,7 @@ export function ConnectWallet({ uiManager }: ConnectWalletProps) {
         )}
       </div>
 
-      <div className="border-t border-gray-200 dark:border-gray-700 p-6">
+      <div className="border-t border-gray-200 dark:border-gray-700 p-6 fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900">
         {!isLoading ? (
           <div className="flex justify-between gap-4">
             <button

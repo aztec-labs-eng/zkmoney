@@ -1,7 +1,14 @@
 import { EventEmitter } from "events"
 import { KernelAccountWalletWithKey } from "src/backend"
 export type UIState = {
-  component: "ConnectWallet" | "ConfirmTx" | "AddToken" | "Login" | "ConfirmAuthWit" | null
+  component:
+    | "ConnectWallet"
+    | "ConfirmTx"
+    | "SignTx"
+    | "AddToken"
+    | "Login"
+    | "ConfirmAuthWit"
+    | null
   params?: any // TODO: type this
   account?: KernelAccountWalletWithKey
 }
@@ -31,6 +38,20 @@ export class UIManager extends EventEmitter {
 
       this.once("confirm", handleConfirm)
       this.once("reject", handleReject)
+    })
+  }
+
+  async changeUIToSignTx(params: any, account: KernelAccountWalletWithKey): Promise<boolean> {
+    console.log("changeUIToSignTx...")
+    console.log("params: ", params)
+    console.log("account: ", account)
+    return this.changeUI({
+      component: "SignTx",
+      params: {
+        ...params,
+        uiManager: this,
+      },
+      account,
     })
   }
 
