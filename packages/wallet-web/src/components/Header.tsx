@@ -100,7 +100,7 @@ export function Header({
                 disabled={selectedNetwork?.current}
                 className="w-full py-2 text-sm text-center text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 rounded-md disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {isSwitchingNetwork ? "Switching Network..." : "Switch Network"}
+                {isSwitchingNetwork ? "Switching Network..." : "Confirm"}
               </button>
             </div>
           </div>
