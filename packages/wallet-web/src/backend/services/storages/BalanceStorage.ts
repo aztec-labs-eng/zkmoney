@@ -1,6 +1,6 @@
 import { Balance } from "src/types"
 
-const BALANCE_STORAGE_KEY = "obsidion_balances"
+export const BALANCE_STORAGE_KEY = "obsidion_balances"
 
 type SerializedBalance = { privateBalance: string; publicBalance: string }
 
@@ -56,6 +56,32 @@ export class BalanceStorage {
     }
     balances.delete(token)
     this.saveBalances(accountCompleteAddress, balances)
+  }
+
+  // async and independent of other internal methods
+  public static async removeAllBalances(accountCompleteAddress: string): Promise<void> {
+    try {
+      const accounts = localStorage.getItem(BALANCE_STORAGE_KEY)
+      const allAccounts = accounts ? JSON.parse(accounts) : {}
+
+      if (!allAccounts[accountCompleteAddress]) {
+        console.log("No balances found for account", accountCompleteAddress.slice(0, 6) + "...")
+        return
+      }
+
+      // Delete the account's balances
+      delete allAccounts[accountCompleteAddress]
+
+      // Save the updated accounts back to localStorage
+      await new Promise<void>((resolve) => {
+        setTimeout(() => {
+          localStorage.setItem(BALANCE_STORAGE_KEY, JSON.stringify(allAccounts))
+          resolve()
+        }, 0)
+      })
+    } catch (error) {
+      throw error
+    }
   }
 
   public static getBalance(accountCompleteAddress: string, token: string): Balance | undefined {

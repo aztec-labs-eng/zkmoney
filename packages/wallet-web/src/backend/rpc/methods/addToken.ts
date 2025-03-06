@@ -23,7 +23,10 @@ export const addToken = z
       }),
     ]),
     z.object({
-      accountTokenService: z.instanceof(AccountTokenService),
+      accountTokenService: z.custom<AccountTokenService>(
+        (val) => val instanceof AccountTokenService,
+        { message: "Expected AccountTokenService instance" },
+      ),
       uiManager: z.instanceof(UIManager),
     }),
   )

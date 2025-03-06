@@ -1,7 +1,8 @@
 import { Shield, Bell, Network, Cog, Wrench } from "lucide-react"
-import { Services } from "./settings/Services"
+// import { Services } from "./settings/Services"
 import { Security } from "./settings/Security"
 import { General } from "./settings/General"
+import { Networks } from "./settings/Networks"
 import { AdvancedSettings } from "./settings/AdvancedSettings"
 import cn from "classnames"
 import { useUIConfigContext } from "src/contexts"
@@ -22,11 +23,17 @@ export function Settings() {
       icon: Shield,
       content: <Security />,
     },
+    // {
+    //   id: "services",
+    //   label: "Services",
+    //   icon: Network,
+    //   content: <Services />,
+    // },
     {
-      id: "services",
-      label: "Services",
+      id: "networks",
+      label: "Networks",
       icon: Network,
-      content: <Services />,
+      content: <Networks />,
     },
     // NOTE: comment-out until we have notifications
     // {

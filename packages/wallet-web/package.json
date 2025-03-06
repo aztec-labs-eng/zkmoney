@@ -19,6 +19,7 @@
     "@aztec/circuit-types": "0.76.1",
     "@aztec/circuits.js": "0.76.1",
     "@aztec/entrypoints": "0.76.1",
+    "@aztec/ethereum": "0.76.1",
     "@aztec/foundation": "0.76.1",
     "@aztec/noir-contracts.js": "0.76.1",
     "@noble/curves": "^1.7.0",

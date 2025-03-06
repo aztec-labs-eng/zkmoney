@@ -92,8 +92,8 @@ export function Balance() {
   const handleRemoveToken = async (address: string) => {
     console.log("handleRemoveToken...", address)
     if (!accountTokenService) return
-    accountTokenService.removeToken(address)
-    loadAssets(true)
+    await accountTokenService.removeToken(address)
+    await loadAssets(true)
   }
 
   return (

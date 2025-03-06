@@ -1,9 +1,13 @@
 import { AccountState, SIGN_KEY_TYPE, WebAuthnData } from "src/types"
 import { assert } from "ts-essentials"
-import { NetworkStorage, NetworkWalletData } from "./NetworkStorage"
+import { NetworkStorage } from "./NetworkStorage"
 
-const ACCOUNT_STORAGE_KEY = "obsidion_accounts"
+export const ACCOUNT_STORAGE_KEY = "obsidion_accounts"
 
+interface NetworkWalletData {
+  accounts: [number, AccountState][]
+  currentIndex?: number
+}
 interface WalletData {
   [network: string]: NetworkWalletData
 }
@@ -22,7 +26,7 @@ export class AccountStorage {
   }
 
   private static getCurrentNetworkData(): NetworkWalletData {
-    const network = NetworkStorage.getNetwork()
+    const network = NetworkStorage.getNetwork().name
     const walletData = this.getNetworkWalletData()
     if (!walletData[network]) {
       walletData[network] = {
@@ -36,7 +40,7 @@ export class AccountStorage {
 
   private static saveAccounts(accounts: Map<number, AccountState>) {
     const accountsArray = Array.from(accounts.entries())
-    const network = NetworkStorage.getNetwork()
+    const network = NetworkStorage.getNetwork().name
     const walletData = this.getNetworkWalletData()
     walletData[network] = {
       ...walletData[network],
@@ -93,6 +97,16 @@ export class AccountStorage {
     this.saveAccounts(accountsMap)
   }
 
+  public static clearAllAccountsForCurrentNetwork(networkName: string) {
+    const walletData = this.getNetworkWalletData()
+    walletData[networkName] = {
+      accounts: [],
+      currentIndex: undefined,
+    }
+
+    this.saveNetworkWalletData(walletData)
+  }
+
   public static setAccountName(index: number, name: string) {
     const accountsMap = this.getAccountMap()
     const account = this.getAccount(index)
@@ -108,7 +122,7 @@ export class AccountStorage {
   }
 
   public static setCurrentIndex(index: number | undefined) {
-    const network = NetworkStorage.getNetwork()
+    const network = NetworkStorage.getNetwork().name
     const walletData = this.getNetworkWalletData()
     walletData[network] = {
       ...walletData[network],
@@ -164,7 +178,8 @@ export class AccountStorage {
     return currentAccount.name
   }
 
-  public static removeToken(tokenToRemove: string) {
+  public static async removeToken(tokenToRemove: string) {
+    console.log("removeToken...: ", tokenToRemove)
     let currentAccount = this.getCurrentAccount()
     assert(currentAccount, "No account selected")
     const updatedTokens = currentAccount.tokens.filter((token) => token !== tokenToRemove)

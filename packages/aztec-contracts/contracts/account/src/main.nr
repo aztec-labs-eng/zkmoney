@@ -26,12 +26,9 @@ contract KernelAccount {
     };
 
     use dep::authwit::{
-        // account::AccountActions,
         auth_witness::get_auth_witness,
         entrypoint::{app::AppPayload, fee::FeePayload},
     };
-
-
 
     use dep::authenticator_interface::{Authenticator, INSTALL_KEYS_LEN};
     use crate::account_actions::AccountActions;
@@ -49,6 +46,7 @@ contract KernelAccount {
         signing_pubkeys: [Field; INSTALL_KEYS_LEN]
     ) {
         debug_log("[KernelAccount] constructor...");
+        debug_log_format("authenticator_address: {}", [authenticator_address.to_field() as Field]);
         Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
         KernelAccount::at(context.this_address())._enable_authenticator(authenticator_address).enqueue(&mut context);
         debug_log("[KernelAccount] enable authenticator done");

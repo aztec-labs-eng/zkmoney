@@ -1,7 +1,9 @@
 import { AztecAddress } from "@aztec/aztec.js"
-import { NetworkStorage, NETWORK } from "./NetworkStorage"
+import { NetworkStorage, NETWORK, defaultNetworks } from "./NetworkStorage"
 
 type DeployedContractAddresses = {
+  obsidionDeployerFPC: string
+  obsidionDeployerFPCSigningKey: string
   webauthnModule: string
   tokens: {
     ETH: string
@@ -12,13 +14,27 @@ type DeployedContractAddresses = {
   emailRegistry: string
 }
 
-const ADDRESS_STORAGE_KEY = "obsidion_addresses"
+const emptyDeployedAddresses: DeployedContractAddresses = {
+  obsidionDeployerFPC: "",
+  obsidionDeployerFPCSigningKey: "",
+  webauthnModule: "",
+  tokens: {
+    ETH: "",
+    DAI: "",
+    USDC: "",
+  },
+  fpcAddress: "",
+  emailRegistry: "",
+}
+
+export const ADDRESS_STORAGE_KEY = "obsidion_addresses"
 const SERVER_URL = "https://registry.obsidion.xyz/addresses"
 
 export class AddressStorage {
   private static async fetchDeployedAddresses(network: string): Promise<DeployedContractAddresses> {
-    if (network !== NETWORK.REMOTE_SANDBOX) {
-      throw new Error(`Unsupported network: ${network}`)
+    if (network !== NETWORK.DEVNET) {
+      // throw new Error(`Unsupported network: ${network}`)
+      return emptyDeployedAddresses
     }
 
     let data
@@ -30,7 +46,6 @@ export class AddressStorage {
       }
 
       data = (await response.json()) as Record<string, DeployedContractAddresses>
-      console.log("[AddressStorage] Fetched deployed addresses", data)
     } catch (error) {
       console.error("[AddressStorage] Error fetching deployed addresses", error)
       throw error
@@ -57,18 +72,29 @@ export class AddressStorage {
     }
 
     const network = NetworkStorage.getNetwork()
-    const addresses = await this.fetchDeployedAddresses(network)
-    return { [network]: addresses }
+    const addresses = await this.fetchDeployedAddresses(network.type)
+    return { [network.name]: addresses }
   }
 
   private static async getCurrentNetworkAddresses(): Promise<DeployedContractAddresses> {
     const network = NetworkStorage.getNetwork()
+    const networkKey = network.name
     const addresses = await this.getStoredAddresses()
-    return addresses[network]
+
+    // Check if the current network key exists in addresses
+    if (!addresses[networkKey] && network.id === defaultNetworks[0].id) {
+      // If not, fetch and store addresses for this network
+      // a condiiton: it should be the same devnet
+      const newAddresses = await this.fetchDeployedAddresses(network.type)
+      addresses[networkKey] = newAddresses
+      localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(addresses))
+    }
+
+    return addresses[networkKey]
   }
 
   private static async setNetworkAddresses(updates: Partial<DeployedContractAddresses>) {
-    const network = NetworkStorage.getNetwork()
+    const network = NetworkStorage.getNetwork().name
     const addresses = await this.getStoredAddresses()
     addresses[network] = { ...addresses[network], ...updates }
     localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(addresses))
@@ -107,15 +133,61 @@ export class AddressStorage {
     return AztecAddress.fromString(networkAddresses.emailRegistry)
   }
 
-  static setWebAuthnModuleAddress(address: string) {
-    this.setNetworkAddresses({ webauthnModule: address })
+  static async getObsidionDeployerFPC(): Promise<
+    { address: AztecAddress; key: string } | undefined
+  > {
+    const networkAddresses = await this.getCurrentNetworkAddresses()
+    if (!networkAddresses?.obsidionDeployerFPC) {
+      return undefined
+    }
+    return {
+      address: AztecAddress.fromString(networkAddresses.obsidionDeployerFPC),
+      key: networkAddresses.obsidionDeployerFPCSigningKey,
+    }
   }
 
-  static setFpcAddress(address: string) {
-    this.setNetworkAddresses({ fpcAddress: address })
+  static async setWebAuthnModuleAddress(address: string) {
+    await this.setNetworkAddresses({ webauthnModule: address })
   }
 
-  static setEmailRegistryAddress(address: string) {
-    this.setNetworkAddresses({ emailRegistry: address })
+  static async setFpcAddress(address: string) {
+    await this.setNetworkAddresses({ fpcAddress: address })
+  }
+
+  static async setEmailRegistryAddress(address: string) {
+    await this.setNetworkAddresses({ emailRegistry: address })
+  }
+
+  static async setObsidionAccount(address: string, key: string) {
+    await this.setNetworkAddresses({
+      obsidionDeployerFPC: address,
+      obsidionDeployerFPCSigningKey: key,
+    })
+  }
+
+  /**
+   * Gets deployed contract addresses for a specific network
+   * @param networkName The name of the network to get addresses for
+   * @returns The deployed contract addresses for the specified network
+   */
+  public static async getAddressesByNetwork(
+    networkName: string,
+  ): Promise<DeployedContractAddresses | undefined> {
+    const addresses = await this.getStoredAddresses()
+    return addresses[networkName]
+  }
+
+  /**
+   * Stores deployed contract addresses for a specific network
+   * @param networkName The name of the network to store addresses for
+   * @param addresses The deployed contract addresses to store
+   */
+  public static async setAddressesByNetwork(
+    networkName: string,
+    addresses: DeployedContractAddresses,
+  ): Promise<void> {
+    const storedAddresses = await this.getStoredAddresses()
+    storedAddresses[networkName] = addresses
+    localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(storedAddresses))
   }
 }

@@ -8,33 +8,45 @@ interface RemoveTokenModalProps {
   opened: boolean
   accountTokenService: AccountTokenService | null
   onClose: () => void
-  onSave: (address: string) => void
+  onSave: (address: string) => Promise<void>
 }
 
-export function RemoveTokenModal(
-  { opened, accountTokenService, onClose, onSave }: RemoveTokenModalProps = {
-    opened: false,
-    accountTokenService: null,
-    onClose: () => {},
-    onSave: () => {},
-  },
-) {
+// export function RemoveTokenModal(
+//   { opened, accountTokenService, onClose, onSave }: RemoveTokenModalProps = {
+//     opened: false,
+//     accountTokenService: null,
+//     onClose: () => {},
+//     onSave: () => Promise.resolve(),
+//   },
+// ) {
+
+export function RemoveTokenModal({
+  opened,
+  accountTokenService,
+  onClose,
+  onSave,
+}: RemoveTokenModalProps) {
   const [tokens, setTokens] = useState<Token[]>([])
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
+  console.log("selectedIndex in RemoveTokenModal: ", selectedIndex)
+  console.log("tokens in RemoveTokenModal: ", tokens)
 
-  const handleSubmit = (e: React.FormEvent) => {
-    if (!selectedIndex) {
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault() // Add this line to prevent form submission
+
+    if (selectedIndex === undefined) {
       console.log("No token selected")
       return
     }
-    e.preventDefault()
-    onSave(tokens[selectedIndex].address)
+
+    await onSave(tokens[selectedIndex].address)
     onClose()
   }
 
   useEffect(() => {
     if (opened && accountTokenService) {
       const tokens = accountTokenService.getCurrentAccountTokens()
+      console.log("tokens in RemoveTokenModal: ", tokens)
       setTokens(tokens)
       setSelectedIndex(0)
     }

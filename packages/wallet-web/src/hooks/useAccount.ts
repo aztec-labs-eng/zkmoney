@@ -6,16 +6,17 @@ import {
   KernelAccountWalletWithKey,
   getKernelAccountWallet,
   AddressStorage,
+  NetworkStorage,
 } from "src/backend"
-import { usePXEContext } from "src/contexts"
+import { useNetworkContext } from "src/contexts"
 import { useWebAuthn } from "./index"
-import { ACCOUNT_ADDRESS_SALT, getIsDevNet } from "src/utils/constants"
+import { ACCOUNT_ADDRESS_SALT } from "src/utils/constants"
 import {
   POPUP_MESSAGE_TYPES,
   PopupMessageSecretKey,
   useBroadCastChannel,
 } from "./useBroadCastChannel"
-import { isDefined } from "src/utils"
+import { getTestAccounts, isDefined } from "src/utils"
 import { SIGN_KEY_TYPE } from "src/types"
 import { assert } from "ts-essentials"
 import { useWC } from "./useWC"
@@ -28,7 +29,7 @@ export const useAccount = () => {
   const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
 
   // hooks
-  const { pxe } = usePXEContext()
+  const { pxe } = useNetworkContext()
   const {
     showWebAuthnModal,
     webAuthnService,
@@ -62,7 +63,7 @@ export const useAccount = () => {
     }, 5000)
 
     return () => clearInterval(intervalId)
-  }, [kernelAccount, accountExists, masterSecretKey, webAuthnService])
+  }, [kernelAccount, accountExists, masterSecretKey, webAuthnService, pxe])
 
   const updateKernelAccount = async () => {
     console.log("updateKernelAccount...")
@@ -116,6 +117,8 @@ export const useAccount = () => {
     }
 
     assert(authenticator, "authenticator not found")
+
+    console.log("secretKey in getAccountContract: ", secretKey)
 
     try {
       const kernelAccount = await getKernelAccountWallet(
@@ -191,6 +194,7 @@ export const useAccount = () => {
       )
     } else {
       try {
+        const deployer = (await getTestAccounts(pxe))[0]
         const fpcAddress = await AddressStorage.getFpcAddress()
 
         // Create kernel account
@@ -198,12 +202,13 @@ export const useAccount = () => {
           pxe,
           pendingMasterSecretKey,
           webAuthnAuthenticator,
+          deployer,
           ACCOUNT_ADDRESS_SALT,
-          fpcAddress ? { fpcAddress: fpcAddress } : undefined,
-          getIsDevNet(),
+          fpcAddress ? { fpcAddress } : undefined,
+          NetworkStorage.isProd(),
         )
       } catch (error) {
-        console.error("Failed to check fee juice balance:", error)
+        console.error("Failed to create kernel account:", error)
         throw error
       }
     }

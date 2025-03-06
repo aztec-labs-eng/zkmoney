@@ -88,7 +88,7 @@ export const sendTransaction = z
 
     // creating authwit for the tx hash, optionally along with non-tx msg hashes
     const { txRequest, appPayloadHash, feePayloadHash } =
-      await account.createTxExecutionRequestReturnPayloadHashes({
+      await account.createTxExecutionRequestWithAuthwit({
         calls: calls,
         fee: options.fee as FeeOptions,
         authWitnesses: requestHashes.map((requestHash) => new AuthWitness(requestHash, [])),
@@ -99,10 +99,11 @@ export const sendTransaction = z
       requestHashes.push(Fr.ONE)
     }
 
-    await account.addCapsule([appPayloadHash, feePayloadHash, ...requestHashes])
+    if (requestHashes.length > 0) {
+      await account.addCapsule([appPayloadHash, feePayloadHash, ...requestHashes])
+    }
 
     await uiManager.updateLoadingStatus("simulating")
-    // await new Promise((resolve) => setTimeout(resolve, 3000))
 
     const simulatedTx = await account.simulateTx(
       txRequest,

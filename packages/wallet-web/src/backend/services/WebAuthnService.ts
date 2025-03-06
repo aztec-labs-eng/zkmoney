@@ -14,26 +14,68 @@ import {
   getCredentialSignRequestOptions,
   SignParameters,
 } from "webauthn-p256"
-import { getRPID } from "src/utils/constants"
-import { AccountStorage, NetworkStorage } from "./index"
+import { AccountStorage, AddressStorage, NetworkStorage } from "./index"
 import { assert } from "ts-essentials"
+import { AztecAddress } from "@aztec/circuits.js"
+import { PXE } from "@aztec/aztec.js"
+import { getTestAccounts } from "src/utils/testAccounts"
+import { getPaymentOptions } from "src/utils/paymentOptions"
 
 export class WebAuthnService {
-  private webauthnAuthenticatorContract: WebauthnModuleContract
+  private pxe: PXE
+  constructor(pxe: PXE) {
+    this.pxe = pxe
+  }
 
-  constructor(webauthnAuthenticatorContract: WebauthnModuleContract) {
-    this.webauthnAuthenticatorContract = webauthnAuthenticatorContract
+  private async getWebAuthnModule(sync?: boolean): Promise<string | undefined> {
+    console.debug("getWebAuthnModule...")
+
+    const webauthnModuleAddress = await AddressStorage.getWebAuthnModuleAddress()
+    console.log("webauthnModuleAddress: ", webauthnModuleAddress)
+
+    const deployer = (await getTestAccounts(this.pxe))[0]
+    console.log("deployer: ", deployer.getAddress().toString())
+
+    if (webauthnModuleAddress) {
+      try {
+        // just to check if the address is valid
+        const webauthnModule = await WebauthnModuleContract.at(webauthnModuleAddress, deployer)
+        return webauthnModule.address.toString()
+      } catch (error) {
+        console.error("Error fetching webauthn module: ", error)
+        if (!NetworkStorage.isProd()) {
+          await AddressStorage.setWebAuthnModuleAddress("")
+        }
+      }
+    } else {
+      if (sync) return undefined
+      const options = await getPaymentOptions(deployer)
+      try {
+        const webauthnModuleAddress = (
+          await WebauthnModuleContract.deploy(deployer).send(options).wait()
+        ).contract.address
+
+        if (!NetworkStorage.isProd()) {
+          await AddressStorage.setWebAuthnModuleAddress(webauthnModuleAddress.toString())
+        }
+        return webauthnModuleAddress.toString()
+      } catch (error) {
+        console.error("Error deploying webauthn module: ", error)
+      }
+    }
   }
 
   public async getWebAuthnAuthenticator(): Promise<WebAuthnAuthenticator | undefined> {
     console.log("getWebAuthnAuthenticator...: ")
 
     const webauthnCredential = AccountStorage.getCurrentAccount()?.signKeyConfig.webauthnData
-
     assert(webauthnCredential, "No webauthn data found for current account")
 
+    const webauthnModuleAddress = await this.getWebAuthnModule()
+    assert(webauthnModuleAddress, "No webauthn module address found")
+
     return new WebAuthnAuthenticator(
-      this.webauthnAuthenticatorContract.address,
+      AztecAddress.fromString(webauthnModuleAddress),
       webauthnCredential.credentialId,
       Buffer.from(webauthnCredential.pubkey, "hex"),
     )
@@ -45,9 +87,13 @@ export class WebAuthnService {
     // might fetch cred id from EBS and pass it to sign instead.
     const credential = await this.recoverCredential(credentialId)
     console.log("recovered credential: ", credential)
+
+    const webauthnModuleAddress = await this.getWebAuthnModule()
+    assert(webauthnModuleAddress, "No webauthn module address found")
+
     return {
       webAuthnAuthenticator: new WebAuthnAuthenticator(
-        this.webauthnAuthenticatorContract.address,
+        AztecAddress.fromString(webauthnModuleAddress),
         credential.id,
         Buffer.from(hexToBytes(credential.publicKey)),
       ),
@@ -62,9 +108,12 @@ export class WebAuthnService {
     // Create new WebAuthn account
     const webauthnCredential = await this.createNewWebauthnCredential(secretKey, addressIndex)
 
+    const webauthnModuleAddress = await this.getWebAuthnModule()
+    assert(webauthnModuleAddress, "No webauthn module address found")
+
     if (webauthnCredential.userId !== "") {
       return new WebAuthnAuthenticator(
-        this.webauthnAuthenticatorContract.address,
+        AztecAddress.fromString(webauthnModuleAddress),
         webauthnCredential.credentialId,
         webauthnCredential.pubkey,
       )
@@ -77,9 +126,7 @@ export class WebAuthnService {
   ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }> {
     console.log("createNewWebauthnCredential...: ")
 
-    console.log("getRPID(): ", await getRPID())
-
-    const network = NetworkStorage.getNetwork()
+    const network = NetworkStorage.getNetwork().type.toUpperCase()
     const username = "Obsidion Wallet:" + network + ":" + getFormattedDate() + ":" + addressIndex
 
     const credential: P256Credential = await createWebAuthnCredential({
@@ -109,7 +156,7 @@ export class WebAuthnService {
       // TODO: change to the actual domain in prod
       rp: {
         name: "Obsidion Wallet",
-        id: await getRPID(),
+        id: window.location.hostname,
       },
       // this helps verify that the authenticator being used is a genuine platform-level authenticator
       attestation: "direct",

@@ -1,0 +1,14 @@
+{
+  "devnet": {
+    "obsidionDeployerFPC": "0x17ed960b40991e00124e6ae4103ccab2f6252020bc5989acdefa3d932f3a98a0",
+    "obsidionDeployerFPCSigningKey": "0x178ed2a92a28e9e27df5f3cae20e9c224ab6a3fc3ceaf33668872ac5d1cef21f",
+    "webauthnModule": "0x2908d7559ed6932a6857b3e677ce8741fb728efcac95843bcf839b94d121f4c8",
+    "tokens": {
+      "ETH": "0x131b4d02b60b399f6bf7fd751759d8165bdd77ecaee925e6bc97f68e3caa3225",
+      "DAI": "0x1b814720ac7b5fd6a8c8dfe282cec1f992d15364ff082121d57ac714ad468d80",
+      "USDC": "0x148780a4e36da98d007741a263b6fda1ae585ff6f421e13287bd6adbb8909b42"
+    },
+    "fpcAddress": "0x17ed960b40991e00124e6ae4103ccab2f6252020bc5989acdefa3d932f3a98a0",
+    "emailRegistry": ""
+  }
+}

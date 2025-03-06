@@ -24,7 +24,7 @@ import {
 } from "../src/artifacts/EcdsaK256Module.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { setupSandbox, createAccount, FeesTest, createAztecNode } from "./helper.js"
+import { setupSandbox, createAccount, FeesTest, createAztecNode, getAccount } from "./helper.js"
 import {
   computePartialAddress,
   ContractInstanceWithAddress,
@@ -43,7 +43,8 @@ describe("SponsorBatch", () => {
   let aztecNode1: AztecNode
   let aztecNode2: AztecNode
   let userWallet: AccountWallet
-  let obsidionWallet: AccountWallet
+  let obsidionWalletPXE2: AccountWallet
+  let obsidionWalletPXE1: AccountWallet
   let userAddress: AztecAddress
   let obsidionAddress: AztecAddress
   let fpcAddress_once: AztecAddress
@@ -75,17 +76,26 @@ describe("SponsorBatch", () => {
 
     //create obsision account for pxe2
     const { wallet: obsidionWall, secretKey: obsidionSecretKey } = await createAccount(pxe2)
-    obsidionWallet = obsidionWall
-    obsidionAddress = obsidionWallet.getAddress()
+    obsidionWalletPXE2 = obsidionWall
+    obsidionAddress = obsidionWalletPXE2.getAddress()
+    obsidionWalletPXE1 = await getAccount(pxe1, obsidionSecretKey)
+    // const instance = (await obsidionWallet.getContractMetadata(obsidionWallet.getAddress()))
+    //   .contractInstance
 
-    await t.initialize(pxe2, aztecNode2, "http://localhost:8545", 31337, obsidionWallet)
+    // if (instance) {
+    //   const partialAddress = await computePartialAddress(instance)
+    //   console.log("registering obsidion account to pxe1...")
+    //   await pxe1.registerAccount(obsidionSecretKey, partialAddress)
+    // }
+
+    await t.initialize(pxe2, aztecNode2, "http://localhost:8545", 31337, obsidionWalletPXE2)
     feeJuiceBridgeTestHarness = t.feeJuiceBridgeTestHarness
 
     const {
       protocolContractAddresses: { feeJuice: feeJuiceAddress },
     } = await pxe2.getPXEInfo()
 
-    obsidianFeeJuiceContract = await FeeJuiceContract.at(feeJuiceAddress, obsidionWallet)
+    obsidianFeeJuiceContract = await FeeJuiceContract.at(feeJuiceAddress, obsidionWalletPXE2)
   }, 100000)
 
   it("gets fee juice for obsidion acount", async () => {
@@ -178,7 +188,7 @@ describe("SponsorBatch", () => {
 
       const fpcContractDeployment = FPC_Sponsor_OnceContract.deployWithPublicKeys(
         fpcpublickeys,
-        obsidionWallet,
+        obsidionWalletPXE2,
         obsidionAddress,
       )
       console.log("Created contract deployment instance")
@@ -196,7 +206,7 @@ describe("SponsorBatch", () => {
 
       const obsidianFpcContractInstance = await FPC_Sponsor_OnceContract.at(
         fpcAddress_once,
-        obsidionWallet,
+        obsidionWalletPXE2,
       )
       console.log("Created contract instance for obsidion wallet")
 
@@ -212,11 +222,14 @@ describe("SponsorBatch", () => {
 
       const fpcsponsorContractDeployment = ObsidionSponsorContract.deployWithPublicKeys(
         fpcsponsorpublickeys,
-        obsidionWallet,
+        obsidionWalletPXE2,
         obsidionAddress,
       )
       obsidianFpcSponsorInstance = await fpcsponsorContractDeployment.getInstance()
-      await pxe2.registerAccount(fpcsponsorkeys, await computePartialAddress(obsidianFpcSponsorInstance))
+      await pxe2.registerAccount(
+        fpcsponsorkeys,
+        await computePartialAddress(obsidianFpcSponsorInstance),
+      )
       const fpcsponsorContract = await fpcsponsorContractDeployment.send(options).deployed()
       fpcAddress_sponsor = fpcsponsorContract.address
     } catch (e) {
@@ -258,7 +271,7 @@ describe("SponsorBatch", () => {
     const ecdsaPublicKeys = (await deriveKeys(ecdsaSecretKey)).publicKeys
     const ecdsaDeploy = EcdsaK256ModuleContract.deployWithPublicKeys(
       ecdsaPublicKeys,
-      obsidionWallet,
+      obsidionWalletPXE2,
     )
     ecdsaInstance = await ecdsaDeploy.getInstance()
     const ecdsaContract = await ecdsaDeploy.send(options).deployed()
@@ -277,7 +290,7 @@ describe("SponsorBatch", () => {
     })
 
     //payment options
-    const paymentMethod = new PublicFeePaymentMethod(fpcAddress_once, obsidionWallet)
+    const paymentMethod = new PublicFeePaymentMethod(fpcAddress_once, obsidionWalletPXE2)
     const options: SendMethodOptions = {
       fee: { paymentMethod },
     }
@@ -290,9 +303,17 @@ describe("SponsorBatch", () => {
 
     //expect to throw an error
     await expect(
-      createKernelAccountWallet(pxe1, secretKey, ecdsaAuthWitnessProvider, undefined, {
-        fpcAddress: fpcAddress_once,
-      }),
+      createKernelAccountWallet(
+        pxe1,
+        secretKey,
+        ecdsaAuthWitnessProvider,
+        obsidionWalletPXE1,
+        undefined,
+        {
+          fpcAddress: fpcAddress_once,
+        },
+        false,
+      ),
     ).rejects.toThrow()
 
     // console.log("kernelAccount: ", kernelAccount.getAddress().toString())
@@ -333,10 +354,12 @@ describe("SponsorBatch", () => {
       pxe1,
       secretKey,
       ecdsaAuthWitnessProvider,
+      obsidionWalletPXE1,
       undefined,
       {
         fpcAddress: fpcAddress_once,
       },
+      false,
     )
     console.log("created kernel account")
 
@@ -401,11 +424,13 @@ describe("SponsorBatch", () => {
       pxe1,
       secretKey,
       ecdsaAuthWitnessProvider,
+      obsidionWalletPXE1,
       undefined,
       {
         fpcAddress: fpcAddress_sponsor,
         privateFees: true,
       },
+      false,
     )
     console.log("created kernel account")
 
