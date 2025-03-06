@@ -20,6 +20,20 @@ export default {
         "dark-btn": "linear-gradient(180deg, #6b56ba, #3c2a84)",
         "dark-btn-hover": "linear-gradient(180deg, hsl(253 42% 55% / 1), hsl(252 52% 36% / 1))",
       },
+      keyframes: {
+        fadeIn: {
+          "0%": { opacity: "0" },
+          "100%": { opacity: "1" },
+        },
+        scaleIn: {
+          "0%": { transform: "scale(0.95)", opacity: "0" },
+          "100%": { transform: "scale(1)", opacity: "1" },
+        },
+      },
+      animation: {
+        fadeIn: "fadeIn 0.2s ease-out",
+        scaleIn: "scaleIn 0.3s ease-out",
+      },
     },
   },
   plugins: [],

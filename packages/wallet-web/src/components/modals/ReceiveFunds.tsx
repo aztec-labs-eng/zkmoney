@@ -1,7 +1,9 @@
-import { X } from "lucide-react"
-import { useEffect } from "react"
+import { X, QrCode, Copy, Globe } from "lucide-react"
+import { useEffect, useState } from "react"
 import { CopyIconButton } from ".."
-import { useAccountContext } from "src/contexts"
+import { useAccountContext, useNetworkContext } from "src/contexts"
+import { QRCodeSVG } from "qrcode.react"
+import { NetworkStorage } from "src/backend"
 
 interface ReceiveFundsModalProps {
   opened: boolean
@@ -15,6 +17,18 @@ export function ReceiveFunds(
   },
 ) {
   const { kernelAccount } = useAccountContext()
+  const { networkStatus } = useNetworkContext()
+  const [showQR, setShowQR] = useState(false)
+  const [activeView, setActiveView] = useState<"qr" | "address">("qr")
+  const address = kernelAccount?.getAddress().toString() || ""
+  const network = NetworkStorage.getNetwork()
+
+  // Format address for better readability (first 6 and last 4 chars)
+  const formatAddressForDisplay = (addr: string) => {
+    if (!addr) return ""
+    if (addr.length <= 10) return addr
+    return `${addr.substring(0, 6)}...${addr.substring(addr.length - 4)}`
+  }
 
   useEffect(() => {
     if (!opened) return
@@ -29,33 +43,156 @@ export function ReceiveFunds(
     return () => window.removeEventListener("keydown", handleEscape)
   }, [opened, onClose])
 
+  // Show QR code with animation when modal opens
+  useEffect(() => {
+    if (opened) {
+      const timer = setTimeout(() => setShowQR(true), 300)
+      return () => {
+        clearTimeout(timer)
+        setShowQR(false)
+      }
+    }
+  }, [opened])
+
   if (!opened) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="w-full max-w-[400px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-fadeIn"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-[450px] rounded-xl bg-white p-6 shadow-2xl dark:bg-gray-800 animate-scaleIn"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="mb-6 flex items-center justify-between">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white">Receive Funds</h2>
+          <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Receive Funds</h2>
           <button
             onClick={onClose}
-            className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+            className="rounded-full p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200 transition-colors"
+            aria-label="Close"
           >
-            <X className="h-6 w-6" />
-            <span className="sr-only">Close</span>
+            <X className="h-5 w-5" />
           </button>
         </div>
-        <p className="mt-2 mb-4 text-gray-500 dark:text-gray-400">
-          This is your account address. Deposit funds by copying the address below.
-        </p>
+
+        <div className="mb-6">
+          <p className="text-gray-600 dark:text-gray-300">
+            Share your wallet address to receive funds from other users.
+          </p>
+          <div className="mt-2 flex items-center text-xs text-purple-600 dark:text-blue-400">
+            <Globe className="h-3 w-3 mr-1" />
+            <span>Network: {network.displayName || "Unknown"}</span>
+          </div>
+        </div>
+
+        {/* View Toggle */}
+        <div className="mb-6">
+          <div className="flex p-1 bg-gray-100 dark:bg-gray-700 rounded-lg">
+            <button
+              onClick={() => setActiveView("qr")}
+              className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-md transition-colors ${
+                activeView === "qr"
+                  ? "bg-white dark:bg-gray-600 text-purple-600 dark:text-blue-400 shadow-sm"
+                  : "text-gray-600 dark:text-gray-300 hover:text-purple-600 dark:hover:text-blue-400"
+              }`}
+            >
+              <QrCode className="h-4 w-4" />
+              <span>QR Code</span>
+            </button>
+            <button
+              onClick={() => setActiveView("address")}
+              className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-md transition-colors ${
+                activeView === "address"
+                  ? "bg-white dark:bg-gray-600 text-purple-600 dark:text-blue-400 shadow-sm"
+                  : "text-gray-600 dark:text-gray-300 hover:text-purple-600 dark:hover:text-blue-400"
+              }`}
+            >
+              <Copy className="h-4 w-4" />
+              <span>Address</span>
+            </button>
+          </div>
+        </div>
+
         <div className="space-y-6">
-          <div className="flex items-center justify-between p-3 bg-gray-100 dark:bg-gray-700 rounded-md">
-            <p className="text-sm text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-all">
-              {kernelAccount && kernelAccount.getAddress().toString()}
-            </p>
-            <CopyIconButton text={kernelAccount?.getAddress().toString() ?? ""} size={5} />
+          {/* QR Code Section */}
+          {activeView === "qr" && (
+            <div
+              className={`flex justify-center transition-opacity duration-500 ${
+                showQR ? "opacity-100" : "opacity-0"
+              }`}
+            >
+              <div className="bg-white p-4 rounded-lg">
+                {address && (
+                  <div className="relative">
+                    <QRCodeSVG
+                      value={address}
+                      size={200}
+                      bgColor={"#ffffff"}
+                      fgColor={"#000000"}
+                      level={"H"}
+                      includeMargin={false}
+                      imageSettings={{
+                        src: "/wallet-logo.png",
+                        x: undefined,
+                        y: undefined,
+                        height: 40,
+                        width: 40,
+                        excavate: true,
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Address Section */}
+          <div className={activeView === "address" ? "block" : "hidden"}>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                  Your Wallet Address
+                </label>
+                <span className="text-xs text-purple-600 dark:text-blue-400">
+                  {formatAddressForDisplay(address)}
+                </span>
+              </div>
+              <div className="group flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700 rounded-lg border border-gray-200 dark:border-gray-600 hover:border-purple-300 dark:hover:border-blue-500 transition-all hover:shadow-md">
+                <p className="text-sm text-gray-600 dark:text-gray-300 font-mono whitespace-pre-wrap break-all pr-2">
+                  {address}
+                </p>
+                <CopyIconButton text={address} size={5} position="left" />
+              </div>
+              <p className="text-xs text-center text-gray-500 dark:text-gray-400 mt-1">
+                Click to copy your address
+              </p>
+            </div>
+          </div>
+
+          {/* Action Button */}
+          <div className="pt-2">
+            <button
+              onClick={onClose}
+              className="w-full rounded-lg bg-purple-600 px-4 py-3 text-center font-medium text-white hover:bg-purple-700 dark:bg-blue-600 dark:hover:bg-blue-700 transition-colors"
+            >
+              Done
+            </button>
           </div>
         </div>
       </div>
     </div>
   )
 }
+
+// Add these animations to your global CSS or tailwind config
+// @keyframes fadeIn {
+//   from { opacity: 0; }
+//   to { opacity: 1; }
+// }
+// @keyframes scaleIn {
+//   from { transform: scale(0.95); opacity: 0; }
+//   to { transform: scale(1); opacity: 1; }
+// }
+// .animate-fadeIn { animation: fadeIn 0.2s ease-out; }
+// .animate-scaleIn { animation: scaleIn 0.3s ease-out; }

@@ -1,4 +1,4 @@
-import { Shield, Network, Cog, Wrench } from "lucide-react"
+import { Shield, Network, Cog, Wrench, GlobeIcon } from "lucide-react"
 // import { Services } from "./settings/Services"
 import { Security } from "./settings/Security"
 import { General } from "./settings/General"
@@ -32,7 +32,7 @@ export function Settings() {
     {
       id: "networks",
       label: "Networks",
-      icon: Network,
+      icon: GlobeIcon,
       content: <Networks />,
     },
     // NOTE: comment-out until we have notifications

@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react"
 import { CompleteAddress } from "@aztec/aztec.js"
 import { shortenAddress } from "src/utils"
-import { X, Trash2, Loader2 } from "lucide-react"
+import { X, Trash2, Loader2, UserCircle, PlusCircle, SwitchCamera } from "lucide-react"
 import { useAccountContext, useAssetContext } from "src/contexts"
 import { AccountStorage } from "src/backend"
 
@@ -32,8 +32,8 @@ export function AccountsManager({
   const [accounts, setAccounts] = useState<Account[]>([])
   const [currentIndex, setCurrentIndex] = useState<number | undefined>(undefined)
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
-
   const [isSwitching, setIsSwitching] = useState(false)
+  const [deleteConfirmation, setDeleteConfirmation] = useState<number | null>(null)
 
   useEffect(() => {
     ;(async () => {
@@ -64,84 +64,140 @@ export function AccountsManager({
     }
   }
 
+  const handleDeleteAccount = async (index: number) => {
+    const accountCompleteAddress = AccountStorage.getAccount(index)?.completeAddress
+    if (accountCompleteAddress && onDeleteAccount) {
+      await onDeleteAccount(accountCompleteAddress)
+      setDeleteConfirmation(null)
+    }
+  }
+
   if (!opened) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="w-full max-w-[600px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-fadeIn"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-[600px] rounded-xl bg-white p-6 shadow-2xl dark:bg-gray-800 animate-scaleIn"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="mb-6 flex items-center justify-between">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white">Accounts Manager</h2>
+          <div className="flex items-center space-x-3">
+            <UserCircle className="h-7 w-7 text-purple-600 dark:text-blue-400" />
+            <h2 className="text-2xl font-bold text-gray-900 dark:text-white">My Accounts</h2>
+          </div>
           <button
             onClick={onClose}
-            className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+            className="rounded-full p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200 transition-colors"
+            aria-label="Close"
           >
-            <X className="h-6 w-6" />
-            <span className="sr-only">Close</span>
+            <X className="h-5 w-5" />
           </button>
         </div>
 
+        <div className="mb-4">
+          <p className="text-gray-600 dark:text-gray-300">
+            Manage your accounts or switch between them.
+          </p>
+        </div>
+
         {accounts.length === 0 ? (
-          <p className="text-gray-500 dark:text-gray-400">No accounts available.</p>
+          <div className="flex flex-col items-center justify-center py-10 space-y-4 text-center">
+            <div className="rounded-full bg-gray-100 dark:bg-gray-700 p-4">
+              <UserCircle className="h-12 w-12 text-gray-400 dark:text-gray-500" />
+            </div>
+            <p className="text-gray-500 dark:text-gray-400">No accounts available.</p>
+            <button
+              onClick={() => {
+                if (onAddAccount) {
+                  onAddAccount()
+                }
+                onClose()
+              }}
+              className="mt-2 inline-flex items-center rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white hover:bg-purple-700 dark:bg-blue-600 dark:hover:bg-blue-700 transition-colors"
+            >
+              <PlusCircle className="h-4 w-4 mr-2" />
+              Create Account
+            </button>
+          </div>
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-2 max-h-[350px] overflow-y-auto pr-1 custom-scrollbar">
             {accounts.map((account, index) => (
-              <label
+              <div
                 key={account.address}
-                className={`flex cursor-pointer items-center space-x-3 rounded-md border-2 border-transparent p-3 ${
-                  index === selectedIndex
-                    ? "border-purple-300 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/50"
-                    : "hover:bg-gray-50 dark:hover:bg-gray-700/50"
+                className={`relative transition-all duration-200 ${
+                  deleteConfirmation === index ? "scale-105 z-10" : "scale-100"
                 }`}
               >
-                <input
-                  type="radio"
-                  checked={index === selectedIndex}
-                  onChange={() => setSelectedIndex(index)}
-                  className="h-5 w-5 text-purple-600 dark:text-blue-400"
-                />
-                <div className="flex flex-col flex-grow">
-                  <p className="text-gray-900 dark:text-gray-100">
-                    <span className="font-semibold">{account.name}</span>
-                    {index === currentIndex && (
-                      <span className="ml-2 text-sm text-purple-600 dark:text-blue-400 font-semibold">
-                        Current
-                      </span>
-                    )}
-                  </p>
-                  <p className="text-gray-500 dark:text-gray-100/50">
-                    {shortenAddress(account.address)}
-                  </p>
-                </div>
-                {onDeleteAccount && index !== currentIndex && (
-                  <button
-                    onClick={async (e) => {
-                      e.preventDefault()
-                      if (
-                        window.confirm(
-                          "Are you sure you want to delete this account? This action cannot be undone.",
-                        )
-                      ) {
-                        const accountCompleteAddress =
-                          AccountStorage.getAccount(index)?.completeAddress
-                        if (accountCompleteAddress) {
-                          onDeleteAccount(accountCompleteAddress)
+                {deleteConfirmation === index ? (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center rounded-md bg-red-50 dark:bg-red-900/30 border-2 border-red-200 dark:border-red-700 p-3 z-20">
+                    <p className="text-red-700 dark:text-red-300 font-medium text-center mb-3">
+                      Are you sure you want to delete this account? This action cannot be undone.
+                    </p>
+                    <div className="flex space-x-3">
+                      <button
+                        onClick={() => setDeleteConfirmation(null)}
+                        className="px-3 py-1.5 text-sm font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded-md hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        onClick={() => handleDeleteAccount(index)}
+                        className="px-3 py-1.5 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700 transition-colors"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
 
-                          // TODO: this breaks the app. commented-out for now.
-                          // await AccountStorage.removeAccount(index)
-                          // setAccounts((prev) =>
-                          //   prev.filter((x) => x.address !== accountCompleteAddress),
-                          // )
-                          // loadAssets()
-                        }
-                      }
-                    }}
-                    className="p-2 text-gray-400 hover:text-red-500 dark:text-gray-500 dark:hover:text-red-400 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-                    aria-label="Delete account"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
-              </label>
+                <label
+                  className={`flex cursor-pointer items-center space-x-3 rounded-md border-2 p-3 transition-all duration-200 hover:shadow-md ${
+                    index === selectedIndex
+                      ? "border-purple-300 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/50"
+                      : "border-gray-200 dark:border-gray-700 hover:border-purple-200 dark:hover:border-blue-700 hover:bg-gray-50 dark:hover:bg-gray-700/50"
+                  }`}
+                  style={{
+                    opacity: deleteConfirmation !== null && deleteConfirmation !== index ? 0.5 : 1,
+                  }}
+                >
+                  <input
+                    type="radio"
+                    checked={index === selectedIndex}
+                    onChange={() => setSelectedIndex(index)}
+                    className="h-5 w-5 text-purple-600 dark:text-blue-400 focus:ring-purple-500 dark:focus:ring-blue-400"
+                  />
+                  <div className="flex flex-col flex-grow">
+                    <div className="flex items-center">
+                      <p className="text-gray-900 dark:text-gray-100 font-semibold">
+                        {account.name}
+                      </p>
+                      {index === currentIndex && (
+                        <span className="ml-2 px-2 py-0.5 text-xs text-purple-600 dark:text-blue-400 bg-purple-100 dark:bg-blue-900/60 rounded-full font-medium">
+                          Current
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-sm text-gray-500 dark:text-gray-400 font-mono mt-1">
+                      {shortenAddress(account.address)}
+                    </p>
+                  </div>
+                  {onDeleteAccount && index !== currentIndex && (
+                    <button
+                      onClick={(e) => {
+                        e.preventDefault()
+                        setDeleteConfirmation(index)
+                      }}
+                      className="p-2 text-gray-400 hover:text-red-500 dark:text-gray-500 dark:hover:text-red-400 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                      aria-label="Delete account"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </label>
+              </div>
             ))}
 
             <button
@@ -151,32 +207,45 @@ export function AccountsManager({
                 }
                 onClose()
               }}
-              className="w-full flex items-center justify-center space-x-2 rounded-md border-2 border-dashed border-gray-300 dark:border-gray-600 p-3 hover:border-purple-300 dark:hover:border-blue-500 hover:bg-purple-50 dark:hover:bg-blue-900/50 transition-colors"
+              className="w-full flex items-center justify-center space-x-2 rounded-md border-2 border-dashed border-gray-300 dark:border-gray-600 p-3 hover:border-purple-300 dark:hover:border-blue-500 hover:bg-purple-50 dark:hover:bg-blue-900/50 transition-colors group"
             >
-              <span className="text-2xl text-gray-400 dark:text-gray-500">+</span>
-              <span className="text-gray-600 dark:text-gray-300">Add New Account</span>
+              <PlusCircle className="h-5 w-5 text-gray-400 dark:text-gray-500 group-hover:text-purple-500 dark:group-hover:text-blue-400 transition-colors" />
+              <span className="text-gray-600 dark:text-gray-300 group-hover:text-purple-600 dark:group-hover:text-blue-400 transition-colors font-medium">
+                Add New Account
+              </span>
             </button>
           </div>
         )}
 
-        <div className="mt-6 flex justify-end space-x-4">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-50 dark:text-blue-400 dark:hover:bg-blue-900"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleConfirm}
-            disabled={selectedIndex === currentIndex || selectedIndex === null || isSwitching}
-            className="text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap px-4 py-2 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
-          >
-            {isSwitching ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-            {isSwitching ? "Switching..." : "Switch Account"}
-          </button>
-        </div>
+        {accounts.length > 0 && (
+          <div className="mt-6 flex justify-end space-x-4">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirm}
+              disabled={
+                selectedIndex === currentIndex ||
+                selectedIndex === undefined ||
+                isSwitching ||
+                deleteConfirmation !== null
+              }
+              className="inline-flex items-center rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white hover:bg-purple-700 dark:bg-blue-600 dark:hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isSwitching ? (
+                <Loader2 className="h-4 w-4 animate-spin mr-2" />
+              ) : (
+                <SwitchCamera className="h-4 w-4 mr-2" />
+              )}
+              {isSwitching ? "Switching..." : "Switch Account"}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )

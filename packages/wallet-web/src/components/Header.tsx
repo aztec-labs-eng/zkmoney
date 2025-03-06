@@ -1,4 +1,4 @@
-import { Moon, Sun, Bell, NetworkIcon } from "lucide-react"
+import { Moon, Sun, Bell, NetworkIcon, GlobeIcon } from "lucide-react"
 import { obsidionLogoDark3 } from "src/assets"
 import { Menu } from "lucide-react"
 import { useNetworkContext, useUIConfigContext } from "src/contexts"
@@ -52,7 +52,7 @@ export function Header({
           className="flex items-center gap-2 bg-gray-200 dark:bg-gray-800 rounded-lg px-4 py-2 cursor-pointer hover:bg-gray-300 dark:hover:bg-gray-700"
           onClick={handleVisitNetworkSettings}
         >
-          <NetworkIcon className="w-4 h-4" color={isDarkMode ? "white" : "black"} />
+          <GlobeIcon className="w-4 h-4" color={isDarkMode ? "white" : "black"} />
           <span className="text-sm text-gray-600 dark:text-gray-200">{network}</span>
           {networkStatus === "stable" && <span className="w-2 h-2 bg-green-400 rounded-full" />}
           {networkStatus === "unstable" && <span className="w-2 h-2 bg-red-400 rounded-full" />}
