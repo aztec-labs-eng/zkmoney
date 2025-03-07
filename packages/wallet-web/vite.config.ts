@@ -26,15 +26,15 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "obsidion_sponsor-ObsidionSponsor.json", chunkName: "obsidion-sponsor-artifact" },
 ]
 
-const aztecVersion = "0.76.1"
+// const aztecVersion = "0.76.1"
 
 export default defineConfig({
   plugins: [
-    process.env.NODE_ENV === "production"
-      ? /** @type {any} */ resolve({
-          "@aztec/bb.js": `export * from "https://unpkg.com/@aztec/bb.js@${aztecVersion}/dest/browser/index.js"`,
-        })
-      : undefined,
+    // process.env.NODE_ENV === "production"
+    //   ? /** @type {any} */ resolve({
+    //       "@aztec/bb.js": `export * from "https://unpkg.com/@aztec/bb.js@${aztecVersion}/dest/browser/index.js"`,
+    //     })
+    //   : undefined,
     nodePolyfillsFix({ protocolImports: true }),
     visualizer({
       filename: "dist/stats.html",
