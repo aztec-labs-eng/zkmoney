@@ -19,7 +19,6 @@ export function ConnectWallet({ uiManager }: ConnectWalletProps) {
     | null
   >(null)
   const [isLoading, setIsLoading] = useState(false)
-  const [connectionSite, setConnectionSite] = useState<string>("website.com")
 
   useEffect(() => {
     const getAccounts = async () => {
@@ -43,15 +42,6 @@ export function ConnectWallet({ uiManager }: ConnectWalletProps) {
       }
     }
     getAccounts()
-
-    // In a real implementation, we might get the connection site from the uiManager
-    // This is just a placeholder
-    try {
-      const site = new URL(window.location.href).hostname
-      setConnectionSite(site)
-    } catch (e) {
-      // Keep default
-    }
   }, [])
 
   const handleConfirm = async () => {
@@ -88,8 +78,7 @@ export function ConnectWallet({ uiManager }: ConnectWalletProps) {
         <div className="bg-blue-50 dark:bg-blue-900/30 rounded-lg p-4 mb-4 flex items-center gap-3">
           <Shield className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0" />
           <p className="text-sm text-blue-700 dark:text-blue-300">
-            <span className="font-medium">{connectionSite}</span> is requesting to connect to your
-            wallet
+            An application is requesting to connect to your wallet
           </p>
         </div>
 
