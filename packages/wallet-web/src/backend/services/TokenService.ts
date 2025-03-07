@@ -131,11 +131,19 @@ export class TokenService {
     wallet: AccountWallet,
     token: Token,
   ): Promise<{ contract: TokenContract; address: AztecAddress }> {
+    console.log(
+      "[tokenService.setupToken]...",
+      "wallet: ",
+      wallet.getAddress().toString(),
+      "token: ",
+      token,
+    )
     const address = AztecAddress.fromString(token.address)
     const contractMetadata = await this.pxe.getContractMetadata(address)
 
     const TokenContract = (await import("@aztec/noir-contracts.js/Token")).TokenContract
     if (contractMetadata.contractInstance && contractMetadata.isContractPubliclyDeployed) {
+      console.log("[tokenService.setupToken] contract already exists")
       const contract = await this.getTokenContract(AztecAddress.fromString(token.address), wallet)
       return { contract: contract as TokenContract, address }
     }
@@ -160,7 +168,7 @@ export class TokenService {
       token.address = deploy.contract.address.toString()
       this.addToken(token)
 
-      return { contract: deploy.contract, address }
+      return { contract: deploy.contract, address: deploy.contract.address }
     } catch (error) {
       console.error("Error deploying contract:", error)
       throw error
@@ -173,7 +181,13 @@ export class TokenService {
     signal: AbortSignal,
     wallet: AccountWallet,
   ): Promise<Balances | undefined> {
-    console.log("[tokenService.getBalances]...")
+    console.log(
+      "[tokenService.getBalances]...",
+      "userAddress: ",
+      userAddress.toString(),
+      "tokenAddresses: ",
+      tokenAddresses,
+    )
     assert(this.pxe, "No pxe set. Please call setupTokens first.")
 
     const balances: Balances = {}
@@ -192,18 +206,9 @@ export class TokenService {
         }
 
         const token = tokens.get(address)!
-        console.log("[tokenService.getBalances] token: ", token)
-
         const tokenContract = await this.getTokenContract(
           AztecAddress.fromString(token.address),
           wallet,
-        )
-
-        console.log(
-          "[tokenService.getBalances] userAddress & token & address: ",
-          userAddress.toString(),
-          token.symbol,
-          token.address,
         )
 
         // Fetch private and public balances concurrently
@@ -219,7 +224,6 @@ export class TokenService {
                 .withWallet(wallet)
                 .methods.balance_of_private(userAddress)
                 .simulate()
-              console.log("[tokenService.getBalances] rawPrivateBalance: ", rawPrivateBalance)
               return Number(formatUnits(rawPrivateBalance, token.decimals))
             } catch (error) {
               console.error(`Error fetching private balance for token ${token.address}:`, error)
@@ -265,6 +269,7 @@ export class TokenService {
 
       // Wait for all balance fetches to complete
       const results = await Promise.all(balancePromises)
+      console.log("[tokenService.getBalances] balance results: ", results)
 
       // Populate the balances object
       results.forEach((result) => {
@@ -292,8 +297,21 @@ export class TokenService {
   async mintToken(wallet: AccountWallet, tokenAddress: string, amount: string, isPublic: boolean) {
     assert(wallet, "No wallet available. Please create an account first.")
 
+    console.log(
+      "[tokenService.mintToken]...",
+      "wallet: ",
+      wallet.getAddress().toString(),
+      "tokenAddress: ",
+      tokenAddress,
+      "amount: ",
+      amount,
+      "isPublic: ",
+      isPublic,
+    )
+
     try {
       // const TokenContract = await this.importTokenContract()
+      // const TokenContract = (await import("@aztec/noir-contracts.js/Token")).TokenContract
       // const contract = await TokenContract.at(AztecAddress.fromString(tokenAddress), wallet)
       const contract = await this.getTokenContract(AztecAddress.fromString(tokenAddress), wallet)
 
@@ -350,7 +368,11 @@ export class TokenService {
         console.log(
           "send public:",
           wallet.getAddress().toString(),
+          "tokenAddress: ",
+          tokenAddress.toString(),
+          "recipient: ",
           recipient.toString(),
+          "sendAmount: ",
           sendAmount,
         )
 
@@ -361,7 +383,11 @@ export class TokenService {
         console.log(
           "send private:",
           wallet.getAddress().toString(),
+          "tokenAddress: ",
+          tokenAddress.toString(),
+          "recipient: ",
           recipient.toString(),
+          "sendAmount: ",
           sendAmount,
         )
 
@@ -385,6 +411,18 @@ export class TokenService {
   ) {
     const wallet = sender ?? this.currentWallet
     assert(wallet, "No wallet set. Please call setupTokens first.")
+
+    console.log(
+      "[tokenService.send_to_private]...",
+      "wallet: ",
+      wallet.getAddress().toString(),
+      "tokenAddress: ",
+      tokenAddress.toString(),
+      "recipient: ",
+      recipient.toString(),
+      "amount: ",
+      amount,
+    )
 
     // const TokenContract = await this.importTokenContract()
     // const tokenContract = await TokenContract.at(tokenAddress, wallet)
@@ -415,6 +453,18 @@ export class TokenService {
   ) {
     const wallet = sender ?? this.currentWallet
     assert(wallet, "No wallet set. Please call setupTokens first.")
+
+    console.log(
+      "[tokenService.send_to_public]...",
+      "wallet: ",
+      wallet.getAddress().toString(),
+      "tokenAddress: ",
+      tokenAddress.toString(),
+      "recipient: ",
+      recipient.toString(),
+      "amount: ",
+      amount,
+    )
 
     try {
       const tokenContract = await this.getTokenContract(tokenAddress, wallet)

@@ -2,7 +2,6 @@ import path from "path"
 import { defineConfig } from "vite"
 import { nodePolyfills, PolyfillOptions } from "vite-plugin-node-polyfills"
 import { visualizer } from "rollup-plugin-visualizer"
-import resolve from "vite-plugin-resolve"
 
 const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
   return {
@@ -26,15 +25,8 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "obsidion_sponsor-ObsidionSponsor.json", chunkName: "obsidion-sponsor-artifact" },
 ]
 
-// const aztecVersion = "0.76.1"
-
 export default defineConfig({
   plugins: [
-    // process.env.NODE_ENV === "production"
-    //   ? /** @type {any} */ resolve({
-    //       "@aztec/bb.js": `export * from "https://unpkg.com/@aztec/bb.js@${aztecVersion}/dest/browser/index.js"`,
-    //     })
-    //   : undefined,
     nodePolyfillsFix({ protocolImports: true }),
     visualizer({
       filename: "dist/stats.html",
