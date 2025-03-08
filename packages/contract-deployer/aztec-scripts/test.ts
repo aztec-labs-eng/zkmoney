@@ -63,20 +63,20 @@ const client = createPXEClient(PXE_URL)
 
 // fetchETHBalance()
 
-// async function getBlock() {
-//   console.log("Waiting for PXE...")
-//   await waitForPXE(client)
+async function getBlock() {
+  console.log("Waiting for PXE...")
+  await waitForPXE(client)
 
-//   console.log("Getting first block...")
-//   const blockNumber = await client.getBlockNumber()
-//   if (!blockNumber) {
-//     throw new Error("First block not found")
-//   }
+  console.log("Getting first block...")
+  const blockNumber = await client.getBlockNumber()
+  if (!blockNumber) {
+    throw new Error("First block not found")
+  }
 
-//   console.log("blockNumber: ", blockNumber)
-// }
+  console.log("blockNumber: ", blockNumber)
+}
 
-// getBlock()
+getBlock()
 
 // async function isAuthenticatorEnabled() {
 //   console.log("Waiting for PXE...")
@@ -107,82 +107,82 @@ const client = createPXEClient(PXE_URL)
 
 // isAuthenticatorEnabled()
 
-async function seeGas() {
-  const account = await getObsidionDeployerFPCWallet(
-    client,
-    AztecAddress.fromString("0x17ed960b40991e00124e6ae4103ccab2f6252020bc5989acdefa3d932f3a98a0"),
-    Fq.fromString("0x178ed2a92a28e9e27df5f3cae20e9c224ab6a3fc3ceaf33668872ac5d1cef21f"),
-  )
+// async function seeGas() {
+//   const account = await getObsidionDeployerFPCWallet(
+//     client,
+//     AztecAddress.fromString("0x17ed960b40991e00124e6ae4103ccab2f6252020bc5989acdefa3d932f3a98a0"),
+//     Fq.fromString("0x178ed2a92a28e9e27df5f3cae20e9c224ab6a3fc3ceaf33668872ac5d1cef21f"),
+//   )
 
-  const tokenContract = await TokenContract.at(
-    AztecAddress.fromString("0x131b4d02b60b399f6bf7fd751759d8165bdd77ecaee925e6bc97f68e3caa3225"),
-    account,
-  )
+//   const tokenContract = await TokenContract.at(
+//     AztecAddress.fromString("0x131b4d02b60b399f6bf7fd751759d8165bdd77ecaee925e6bc97f68e3caa3225"),
+//     account,
+//   )
 
-  const feeJuiceContract = await FeeJuiceContract.at(
-    AztecAddress.fromString("0x0000000000000000000000000000000000000000000000000000000000000005"),
-    account,
-  )
+//   const feeJuiceContract = await FeeJuiceContract.at(
+//     AztecAddress.fromString("0x0000000000000000000000000000000000000000000000000000000000000005"),
+//     account,
+//   )
 
-  const balanceBefore = await feeJuiceContract.methods
-    .balance_of_public(account.getAddress())
-    .simulate()
-  console.log("balanceBefore: ", balanceBefore)
+//   const balanceBefore = await feeJuiceContract.methods
+//     .balance_of_public(account.getAddress())
+//     .simulate()
+//   console.log("balanceBefore: ", balanceBefore)
 
-  const gasSettings = GasSettings.default({
-    maxFeesPerGas: await client.getCurrentBaseFees(),
-  })
-  const paymentMethod = new FeeJuicePaymentMethod(
-    AztecAddress.fromString("0x17ed960b40991e00124e6ae4103ccab2f6252020bc5989acdefa3d932f3a98a0"),
-  )
-  const options: SendMethodOptions = {
-    fee: { paymentMethod, gasSettings },
-  }
+//   const gasSettings = GasSettings.default({
+//     maxFeesPerGas: await client.getCurrentBaseFees(),
+//   })
+//   const paymentMethod = new FeeJuicePaymentMethod(
+//     AztecAddress.fromString("0x17ed960b40991e00124e6ae4103ccab2f6252020bc5989acdefa3d932f3a98a0"),
+//   )
+//   const options: SendMethodOptions = {
+//     fee: { paymentMethod, gasSettings },
+//   }
 
-  options.fee?.paymentMethod?.getAsset
+//   options.fee?.paymentMethod?.getAsset
 
-  console.log("<<<<<< creating... >>>>>>")
-  const txReq = await tokenContract.methods
-    .mint_to_private(account.getAddress(), account.getAddress(), BigInt(30e18))
-    .create({ ...options })
+//   console.log("<<<<<< creating... >>>>>>")
+//   const txReq = await tokenContract.methods
+//     .mint_to_private(account.getAddress(), account.getAddress(), BigInt(30e18))
+//     .create({ ...options })
 
-  console.log("gasSettings.gasLimits: ", txReq.txContext.gasSettings.gasLimits)
-  console.log("maxFeesPerGas: ", txReq.txContext.gasSettings.maxFeesPerGas)
-  console.log("maxPriorityFeesPerGas: ", txReq.txContext.gasSettings.maxPriorityFeesPerGas)
-  console.log("teardownGasLimits: ", txReq.txContext.gasSettings.teardownGasLimits)
-  console.log("getFeeLimit: ", txReq.txContext.gasSettings.getFeeLimit())
-  console.log("getSize: ", txReq.txContext.gasSettings.getSize())
+//   console.log("gasSettings.gasLimits: ", txReq.txContext.gasSettings.gasLimits)
+//   console.log("maxFeesPerGas: ", txReq.txContext.gasSettings.maxFeesPerGas)
+//   console.log("maxPriorityFeesPerGas: ", txReq.txContext.gasSettings.maxPriorityFeesPerGas)
+//   console.log("teardownGasLimits: ", txReq.txContext.gasSettings.teardownGasLimits)
+//   console.log("getFeeLimit: ", txReq.txContext.gasSettings.getFeeLimit())
+//   console.log("getSize: ", txReq.txContext.gasSettings.getSize())
 
-  console.log("<<<<<< simulating... >>>>>>")
-  const simulatedTx = await account.simulateTx(
-    txReq,
-    true, // simulatePublic
-  )
+//   console.log("<<<<<< simulating... >>>>>>")
+//   const simulatedTx = await account.simulateTx(
+//     txReq,
+//     true, // simulatePublic
+//   )
 
-  console.log("simulatedTx.gasUsed.publicGas: ", simulatedTx.gasUsed.publicGas)
-  console.log("simulatedTx.gasUsed.teardownGas: ", simulatedTx.gasUsed.teardownGas)
-  console.log("simulatedTx.gasUsed.totalGas: ", simulatedTx.gasUsed.totalGas)
+//   console.log("simulatedTx.gasUsed.publicGas: ", simulatedTx.gasUsed.publicGas)
+//   console.log("simulatedTx.gasUsed.teardownGas: ", simulatedTx.gasUsed.teardownGas)
+//   console.log("simulatedTx.gasUsed.totalGas: ", simulatedTx.gasUsed.totalGas)
 
-  console.log("<<<<<< proving... >>>>>>")
-  const tx = await account.proveTx(txReq, simulatedTx.privateExecutionResult)
+//   console.log("<<<<<< proving... >>>>>>")
+//   const tx = await account.proveTx(txReq, simulatedTx.privateExecutionResult)
 
-  console.log("<<<<<< sending... >>>>>>")
-  const txHash = await new SentTx(account, account.sendTx(tx.toTx())).getTxHash()
-  const txHashStr = txHash.toString()
-  console.log("txHashStr: ", txHashStr)
+//   console.log("<<<<<< sending... >>>>>>")
+//   const txHash = await new SentTx(account, account.sendTx(tx.toTx())).getTxHash()
+//   const txHashStr = txHash.toString()
+//   console.log("txHashStr: ", txHashStr)
 
-  // wait 30 seconds to wait for the tx to be included in a block
-  await new Promise((resolve) => setTimeout(resolve, 30000))
+//   // wait 30 seconds to wait for the tx to be included in a block
+//   await new Promise((resolve) => setTimeout(resolve, 30000))
 
-  const balanceAfter = await feeJuiceContract.methods
-    .balance_of_public(account.getAddress())
-    .simulate()
-  console.log("balanceAfter: ", balanceAfter)
+//   const balanceAfter = await feeJuiceContract.methods
+//     .balance_of_public(account.getAddress())
+//     .simulate()
+//   console.log("balanceAfter: ", balanceAfter)
 
-  console.log("balanceAfter - balanceBefore: ", balanceAfter - balanceBefore)
-}
+//   console.log("balanceAfter - balanceBefore: ", balanceAfter - balanceBefore)
+// }
 
-seeGas()
+// seeGas()
 
 /*
 

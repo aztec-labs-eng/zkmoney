@@ -149,7 +149,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     sendToken,
     shieldToken,
     unshieldToken,
-  } = useTokenAction(tokenService ?? undefined)
+  } = useTokenAction(tokenService ?? null)
 
   const [isShieldOrUnshield, setIsShieldOrUnshield] = useState<boolean>(false)
   const [sendType, setSendType] = useState<"public" | "private">("private")
@@ -270,21 +270,23 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       ? recipient.value
       : (await CompleteAddress.fromString(recipient.value)).address.toString()
 
+    const selectedToken = {
+      address: selectedAsset.address,
+      name: selectedAsset.name,
+      symbol: selectedAsset.symbol,
+      decimals: selectedAsset.decimals,
+    }
+
     switch (transactionType) {
       case "send":
-        result = await sendToken(
-          selectedAsset.address,
-          recipientAddress,
-          amount,
-          sendType === "public",
-        )
+        result = await sendToken(selectedToken, recipientAddress, amount, sendType === "public")
         break
       case "shield":
         setError("shield not supported due to bugs in redeem")
-        result = await shieldToken(selectedAsset.address, recipientAddress, amount)
+        result = await shieldToken(selectedAsset, recipientAddress, amount)
         break
       case "unshield":
-        result = await unshieldToken(selectedAsset.address, recipientAddress, amount)
+        result = await unshieldToken(selectedAsset, recipientAddress, amount)
         break
     }
 

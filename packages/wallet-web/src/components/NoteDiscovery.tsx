@@ -15,8 +15,8 @@ export function NoteDiscovery() {
     handleRefresh,
     handleSwitchAccount,
     pxe,
-    accountTokenService,
-    kernelAccount
+    tokenService,
+    kernelAccount,
   } = useNoteDiscovery()
 
   const [accountSwitchModalOpen, setAccountSwitchModalOpen] = useState<boolean>(false)
@@ -26,7 +26,7 @@ export function NoteDiscovery() {
     return <LoadingState message="Loading PXE service..." />
   }
 
-  if (!accountTokenService) {
+  if (!tokenService) {
     return <LoadingState message="Loading account service..." />
   }
 
@@ -40,11 +40,14 @@ export function NoteDiscovery() {
   }
 
   return (
-    <div id="note-discovery-container" className="w-full min-h-screen px-4 py-6 bg-white dark:bg-gray-900">
+    <div
+      id="note-discovery-container"
+      className="w-full min-h-screen px-4 py-6 bg-white dark:bg-gray-900"
+    >
       <div className="max-w-7xl mx-auto">
-        <Header 
-          kernelAccount={kernelAccount} 
-          onSwitchAccount={() => setAccountSwitchModalOpen(true)} 
+        <Header
+          kernelAccount={kernelAccount}
+          onSwitchAccount={() => setAccountSwitchModalOpen(true)}
         />
 
         <AccountsManager
@@ -84,4 +87,3 @@ export function NoteDiscovery() {
     </div>
   )
 }
-

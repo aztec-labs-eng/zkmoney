@@ -1,6 +1,5 @@
 import { useEffect, useState, useRef } from "react"
-import { AccountStorage, AccountTokenService, ASSET_CONSTANTS, TokenService } from "src/backend"
-import { useTokenAction } from "./useTokenAction"
+import { AccountStorage, ASSET_CONSTANTS, TokenService } from "src/backend"
 import { Asset, Balances, Token } from "src/types"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 
@@ -9,10 +8,7 @@ export const useAsset = () => {
   const { kernelAccount } = useAccountContext()
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
-  const [accountTokenService, setAccountTokenService] = useState<AccountTokenService | null>(null)
   const [globalTokens, setGlobalTokens] = useState<Token[]>([])
-
-  const useTokenActionHook = useTokenAction(tokenService!)
 
   const [assets, setAssets] = useState<Asset[] | null>(null)
   const [selectedAsset, setSelectedAsset] = useState<Asset | undefined>(() => {
@@ -45,16 +41,14 @@ export const useAsset = () => {
   useEffect(() => {
     if (!pxe || !kernelAccount) return
 
-    const _accountTokenService = new AccountTokenService(pxe, kernelAccount)
-    const _tokenService = _accountTokenService.getTokenService()
+    const tokenService = new TokenService(pxe, kernelAccount)
 
-    setAccountTokenService(_accountTokenService)
-    setTokenService(_tokenService)
+    setTokenService(tokenService)
   }, [pxe, kernelAccount])
 
   // Keep track of all tokens across accounts
   useEffect(() => {
-    if (!accountTokenService || !tokenService) return
+    if (!tokenService) return
 
     const allAccounts = AccountStorage.getAccounts() || []
     const allTokens = new Set<string>()
@@ -93,15 +87,15 @@ export const useAsset = () => {
       }
     })
     setGlobalTokens(tokens)
-  }, [accountTokenService, tokenService])
+  }, [tokenService])
 
   const getAssets = async (
     tokens: Token[],
     accountCompleteAddress: string | undefined,
     isLocal = false,
   ) => {
-    if (!accountTokenService || !tokenService) {
-      console.log("No accountTokenService found in getAssets")
+    if (!tokenService) {
+      console.log("No tokenService found in getAssets")
       return
     }
 
@@ -119,9 +113,9 @@ export const useAsset = () => {
 
       let balances: Balances | undefined = {}
       if (isLocal) {
-        balances = await accountTokenService.getAccountBalancesFromLocalStorage()
+        balances = await tokenService.getAccountBalancesFromLocalStorage()
       } else {
-        balances = await accountTokenService.getAccountBalances(signal)
+        balances = await tokenService.getAccountBalances(signal)
       }
 
       // if no balances, likely meaning its aborted, so set assetsLoading to false
@@ -189,11 +183,11 @@ export const useAsset = () => {
 
   const loadAssets = async (skipLocal = false) => {
     console.log("loadAssets...")
-    if (!accountTokenService) return
+    if (!tokenService) return
     setAssetsLoading(true)
     const accountCompleteAddress = AccountStorage.getCurrentAccount()?.completeAddress
 
-    const currentTokens = accountTokenService.getCurrentAccountTokens()
+    const currentTokens = tokenService.getCurrentAccountTokens()
 
     if (!checkIsSameAccount(accountCompleteAddress)) {
       setAssetsLoading(false)
@@ -227,7 +221,6 @@ export const useAsset = () => {
   return {
     // services
     tokenService,
-    accountTokenService,
 
     // assets
     assets,
@@ -237,7 +230,6 @@ export const useAsset = () => {
     assetsLoading,
     globalTokens,
 
-    useTokenActionHook,
     abortBalanceLoading,
   }
 }

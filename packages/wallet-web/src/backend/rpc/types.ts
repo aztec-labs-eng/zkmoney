@@ -1,4 +1,4 @@
-import { AccountTokenService, KernelAccountWalletWithKey } from "../index"
+import { TokenService, KernelAccountWalletWithKey } from "../index"
 import { WCService } from "../services/WCService"
 import { UIManager } from "./popupUIManager"
 
@@ -16,7 +16,7 @@ export type ExtraRequestAccountsParams = {
 }
 
 export type ExtraAddTokenParams = {
-  accountTokenService: AccountTokenService
+  tokenService: TokenService
   uiManager: UIManager
 }
 

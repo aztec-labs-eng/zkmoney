@@ -7,7 +7,7 @@ import {
   ExtraParams,
   AccountStorage,
   KernelAccountWalletWithKey,
-  AccountTokenService,
+  TokenService,
   NetworkStorage,
 } from "src/backend"
 import { popupAccountManager } from "src/backend/rpc/popupAccountManager"
@@ -112,7 +112,7 @@ export function WalletPopup() {
           }
           extraParams = {
             ...extraParams,
-            accountTokenService: new AccountTokenService(pxe, account),
+            tokenService: new TokenService(pxe, account),
           }
           break
         default:
@@ -246,7 +246,7 @@ export function WalletPopup() {
           {uiState.component === "AddToken" && (
             <AddToken
               requestParam={uiState.params.requestParam}
-              accountTokenService={uiState.params.accountTokenService}
+              tokenService={uiState.params.tokenService}
               uiManager={uiState.params.uiManager}
             />
           )}
