@@ -5,6 +5,7 @@ import { decodeFunctionCall } from "@shieldswap/wallet-sdk/internal"
 import { FunctionCall, NoFeePaymentMethod } from "@aztec/aztec.js"
 import { FunctionAbi, ABIParameter, encodeArguments, FunctionType } from "@aztec/foundation/abi"
 import { AztecNode, TxSimulationResult } from "@aztec/circuit-types"
+import { getTestAccounts } from "src/utils"
 
 export const simulateTransaction = z
   .function()
@@ -30,8 +31,7 @@ export const simulateTransaction = z
     console.log("requestParam.from: ", requestParam.from)
 
     const { account } = extraParams
-
-    console.log("account: ", account)
+    console.log("account: ", account.getAddress().toString())
 
     const deserializedCalls = await Promise.all(
       requestParam.calls.map((x) => decodeFunctionCall(account, x)),
@@ -78,15 +78,21 @@ export const simulateTransaction = z
 
     let simulatedTxPromise: Promise<TxSimulationResult> | undefined
     if (indexedCalls.length !== 0) {
-      const txRequest = await account.createTxExecutionRequest({
+      // temp solution: use obsidion deployer fpc to simulate tx
+      // so as to avoid invoking passkey popup.
+      const simulationAccount = (await getTestAccounts())[0]
+      if (!simulationAccount) {
+        throw new Error("simulationAccount not found")
+      }
+      const txRequest = await simulationAccount.createTxExecutionRequest({
         calls: indexedCalls.map(([call]) => call),
-        fee: await getDefaultFee(account),
+        fee: await getDefaultFee(simulationAccount),
       })
-      simulatedTxPromise = account.simulateTx(
+      simulatedTxPromise = simulationAccount.simulateTx(
         txRequest,
         true, // simulatePublic
         undefined, // TODO: use account.getAddress() when fixed https://github.com/AztecProtocol/aztec-packages/issues/11278
-        false, // skipTxValidation
+        true, // skipTxValidation
       )
     }
 

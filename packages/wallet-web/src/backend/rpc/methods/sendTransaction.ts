@@ -38,33 +38,37 @@ export const sendTransaction = z
             }),
           }),
         ),
-        registerContracts: z.array(
-          z.object({
-            address: z.string(),
-            instance: z
-              .object({
-                version: z.string(),
-                salt: z.string(),
-                deployer: z.string(),
-                contractClassId: z.string(),
-                initializationHash: z.string(),
-                publicKeys: z.string(),
-              })
-              .optional(),
-            artifact: z
-              .union([
-                z.object({
-                  type: z.literal("url"),
-                  url: z.string(),
-                }),
-                z.object({
-                  type: z.literal("literal"),
-                  literal: z.object({}).passthrough(),
-                }),
-              ])
-              .optional(),
-          }),
-        ),
+        registerContracts: z
+          .array(
+            z.object({
+              address: z.string(),
+              instance: z
+                .object({
+                  version: z.string(),
+                  salt: z.string(),
+                  deployer: z.string(),
+                  contractClassId: z.string(),
+                  initializationHash: z.string(),
+                  publicKeys: z.string(),
+                })
+                .optional(),
+              artifact: z
+                .union([
+                  z.object({
+                    type: z.literal("url"),
+                    url: z.string(),
+                  }),
+                  z.object({
+                    type: z.literal("literal"),
+                    literal: z.object({}).passthrough(),
+                  }),
+                ])
+                .optional(),
+            }),
+          )
+          .optional()
+          .default([]),
+        capsules: z.array(z.array(z.string())).optional().default([]),
       }),
     ]),
     z.object({

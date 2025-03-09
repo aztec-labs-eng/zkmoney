@@ -1,7 +1,9 @@
 import { AztecNode } from "@aztec/aztec.js"
-import { decodeRegisterContracts } from "@shieldswap/wallet-sdk/internal"
+import {
+  decodeRegisterContracts,
+  SerializedRegisterContract,
+} from "@shieldswap/wallet-sdk/internal"
 import { PXE } from "@aztec/aztec.js"
-import { SerializedRegisterContract } from "@shieldswap/wallet-sdk/internal"
 
 export async function registerContracts(
   aztecNode: AztecNode,

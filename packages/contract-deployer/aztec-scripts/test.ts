@@ -7,11 +7,12 @@ import {
   SentTx,
   waitForPXE,
 } from "@aztec/aztec.js"
-import { GasSettings } from "@aztec/circuits.js"
+import { computeArtifactHash, GasSettings } from "@aztec/circuits.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
+import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
+import { TokenBlacklistContractArtifact } from "@aztec/noir-contracts.js/TokenBlacklist"
 import { getObsidionDeployerFPCWallet, KernelAccountContract } from "@obsidion/kernel"
-
+import { ContractArtifactSchema } from "@aztec/foundation/abi"
 // node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./test.ts
 
 // const PXE_URL = "http://localhost:8080"
@@ -63,20 +64,36 @@ const client = createPXEClient(PXE_URL)
 
 // fetchETHBalance()
 
-async function getBlock() {
-  console.log("Waiting for PXE...")
-  await waitForPXE(client)
+// async function getBlock() {
+//   console.log("Waiting for PXE...")
+//   await waitForPXE(client)
 
-  console.log("Getting first block...")
-  const blockNumber = await client.getBlockNumber()
-  if (!blockNumber) {
-    throw new Error("First block not found")
-  }
+//   console.log("Getting first block...")
+//   const blockNumber = await client.getBlockNumber()
+//   if (!blockNumber) {
+//     throw new Error("First block not found")
+//   }
 
-  console.log("blockNumber: ", blockNumber)
+//   console.log("blockNumber: ", blockNumber)
+// }
+
+// getBlock()
+
+async function calculateTokenArtifact() {
+  const artifact = TokenContractArtifact
+  const artifactHash = await computeArtifactHash(artifact)
+  console.log("artifactHash: ", artifactHash.toString())
+
+  const stringified = JSON.stringify(artifact)
+
+  // const parsed = JSON.parse(stringified)
+  const parsed = ContractArtifactSchema.parse(JSON.parse(stringified))
+
+  const hash = await computeArtifactHash(parsed)
+  console.log("hash: ", hash.toString())
 }
 
-getBlock()
+calculateTokenArtifact()
 
 // async function isAuthenticatorEnabled() {
 //   console.log("Waiting for PXE...")

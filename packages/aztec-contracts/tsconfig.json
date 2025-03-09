@@ -25,5 +25,5 @@
     "noUncheckedIndexedAccess": true
   },
   "include": ["src", "contracts/**/*.json"],
-  "exclude": ["node_modules", "no-commit", "trash"]
+  "exclude": ["node_modules", "dist", "no-commit", "trash"]
 }
