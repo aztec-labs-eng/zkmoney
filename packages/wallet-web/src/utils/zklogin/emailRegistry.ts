@@ -1,11 +1,7 @@
-import { AccountWallet, FieldLike, NoFeePaymentMethod, SendMethodOptions } from "@aztec/aztec.js"
+import { AccountWallet, SendMethodOptions } from "@aztec/aztec.js"
 import { KernelAccountWalletWithKey } from "src/backend"
-import { PXE } from "@aztec/circuit-types"
-import { AztecAddress, deriveKeys, Fr, GasSettings } from "@aztec/circuits.js"
+import { AztecAddress, Fr, GasSettings } from "@aztec/circuits.js"
 import { EmailRegistryContract } from "@obsidion/kernel"
-import { getTestAccounts } from "src/utils/testAccounts"
-import { Fieldable } from "@aztec/foundation/serialize"
-import { jwtDecode } from "jwt-decode"
 import { Base64, Bytes, Hex } from "ox"
 import { bnToLimbStrArray } from "@mach-34/noir-bignum-paramgen"
 import { utils } from "@shield-labs/utils"
@@ -20,8 +16,6 @@ import {
 } from "./utils.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { sendEmptyTxs } from "@obsidion/kernel/dist/src/kernel/utils/helper.js"
-import { createEmailRegistryDeployer } from "../deployers/deployEmailRegistry.js"
 
 const JWT_HEADER_MAX_LEN = 256
 const JWT_PAYLOAD_JSON_MAX_LEN = 768

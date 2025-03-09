@@ -2,7 +2,7 @@ import { X, Search } from "lucide-react"
 import { useState } from "react"
 import { getRegisteredAddress } from "src/utils/zklogin/emailRegistry"
 import { useAccountContext } from "src/contexts/useAccountContext"
-import { usePXEContext } from "src/contexts"
+import { useNetworkContext } from "src/contexts"
 import { AztecAddress } from "@aztec/aztec.js"
 
 interface CreateEntryModalProps {
@@ -18,7 +18,7 @@ export function CreateEntry(
     onSave: () => {},
   },
 ) {
-  const { pxe } = usePXEContext()
+  const { pxe } = useNetworkContext()
   const [name, setName] = useState("")
   const [address, setAddress] = useState("")
   const [email, setEmail] = useState("")

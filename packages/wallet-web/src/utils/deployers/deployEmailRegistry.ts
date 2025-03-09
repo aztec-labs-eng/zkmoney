@@ -1,19 +1,6 @@
-import {
-  AccountWalletWithSecretKey,
-  Fr,
-  PXE,
-  createLogger,
-  deriveKeys,
-  Logger,
-  FeeJuicePaymentMethod,
-  SendMethodOptions,
-} from "@aztec/aztec.js"
-import { GasSettings } from "@aztec/circuits.js"
+import { PXE, createLogger, Logger } from "@aztec/aztec.js"
 import { EmailRegistryContract } from "@obsidion/kernel"
 import { getTestAccounts } from "../testAccounts"
-import { PublicKeyRegistry } from "../zklogin/PublicKeyRegistry"
-import { sendEmptyTxs } from "@obsidion/kernel/dist/src/kernel/utils/helper.js"
-import { AddressGetter } from "../AddressGetter"
 
 const STORAGE_KEY_PREFIX = "obsidion_wallet_"
 const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010"

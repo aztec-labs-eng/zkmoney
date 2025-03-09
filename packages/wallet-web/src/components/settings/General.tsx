@@ -10,14 +10,12 @@ import { getRegisteredEmail } from "src/utils/zklogin/emailRegistry"
 import { CompleteAddress } from "@aztec/aztec.js"
 import { AccountStorage } from "src/backend"
 import { AccountsManager } from "../modals/AccountsManager"
-import { usePXEContext } from "src/contexts/usePXEContext"
 
 export function General() {
   const [currency, setCurrency] = useState("USD")
   const { isDarkMode, toggleTheme } = useUIConfigContext()
   const [showEmailModal, setShowEmailModal] = useState(false)
   const { kernelAccount } = useAccountContext()
-  const { pxe } = usePXEContext()
   const [registeredEmail, setRegisteredEmail] = useState<string | null>(null)
   const [isLoadingEmail, setIsLoadingEmail] = useState(true)
   const [showAccountsModal, setShowAccountsModal] = useState(false)

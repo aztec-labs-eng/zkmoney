@@ -5,7 +5,6 @@ import ky from "ky"
 import { Base64, Bytes, Hash, Hex } from "ox"
 import { z } from "zod"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { AztecAddress } from "@aztec/circuits.js"
 
 export type PublicKey = {
   kid: string
@@ -114,7 +113,6 @@ export class PublicKeyRegistry {
   async #getPublicKeysByUrl(url: string): Promise<PublicKey[]> {
     const response = await fetch(url)
     const data = await response.json()
-    const authProviderId = Bytes.toHex(Hash.keccak256(Bytes.fromString(url)))
     const res = z
       .object({
         keys: z.array(

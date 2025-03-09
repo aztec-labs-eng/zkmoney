@@ -6,7 +6,7 @@ import { useAccountContext } from "src/contexts"
 import { jwtDecode } from "jwt-decode"
 import { getEmailRegistry, prepareJwtFromGoogle, registerEmail, changeEmail, bytesToFields, stringToFixedByteArray } from "src/utils/zklogin/emailRegistry"
 import { EmailRegistryContract } from "@obsidion/kernel"
-import { usePXEContext } from "src/contexts"
+import { useNetworkContext } from "src/contexts"
 import { PublicKeyRegistry } from "src/utils/zklogin/PublicKeyRegistry.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { sendSubHashToBackend } from "src/utils/zklogin/utils"
@@ -20,7 +20,7 @@ interface AddEmailProps {
 
 export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: AddEmailProps) {
   const { kernelAccount } = useAccountContext()
-  const { pxe } = usePXEContext()
+  const { pxe } = useNetworkContext()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [emailAdded, setEmailAdded] = useState(false)

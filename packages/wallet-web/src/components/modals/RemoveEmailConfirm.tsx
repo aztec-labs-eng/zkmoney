@@ -2,7 +2,7 @@ import { useState } from "react"
 import { Loader2, AlertTriangle } from "lucide-react"
 import { useAccountContext } from "src/contexts"
 import { getEmailRegistry, stringToFixedByteArray, bytesToFields, removeEmailFromRegistry } from "src/utils/zklogin/emailRegistry"
-import { usePXEContext } from "src/contexts"
+import { useNetworkContext } from "src/contexts"  
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { Fr } from "@aztec/circuits.js"
 import { getSubHashFromBackend } from "src/utils/zklogin/utils"
@@ -15,7 +15,7 @@ interface RemoveEmailConfirmProps {
 
 export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfirmProps) {
   const { kernelAccount } = useAccountContext()
-  const { pxe } = usePXEContext()
+  const { pxe } = useNetworkContext()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 

@@ -36,7 +36,6 @@ contract KernelAccount {
     use crate::account_actions::AccountActions;
     use crate::{CHANGE_AUTHORIZED_DELAY_BLOCKS, MAX_WITNESS_LEN};
     use dep::authenticator_interface::{Authenticator, INSTALL_KEYS_LEN};
-    use dep::authenticator_interface::{Authenticator, INSTALL_KEYS_LEN};
 
     #[storage]
     struct Storage<Context> {

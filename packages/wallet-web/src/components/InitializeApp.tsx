@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { AddressStorage, NetworkStorage, DEFAULT_DEVNET_ID } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import { createFeeJuiceDeployer } from "@obsidion/kernel"
+import { createEmailRegistryDeployer } from "src/utils/deployers/deployEmailRegistry"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { pxe, networkStatus } = useNetworkContext()

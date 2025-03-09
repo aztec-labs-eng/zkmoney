@@ -18,11 +18,11 @@ import { useAccountContext } from "src/contexts/useAccountContext"
 import { CopyIconButton } from "./CopyIconButton"
 import { assert } from "ts-essentials"
 import { getRegisteredEmail, getRegisteredAddress } from "src/utils/zklogin/emailRegistry"
-import { usePXEContext } from "src/contexts"
+import { useNetworkContext } from "src/contexts"
 
 export function AddressBook() {
   const { kernelAccount } = useAccountContext()
-  const { pxe } = usePXEContext()
+  const { pxe } = useNetworkContext()
   const walletAddress = kernelAccount?.getAddress().toString()
   const [searchTerm, setSearchTerm] = useState("")
   const [addresses, setAddresses] = useState<AddressEntry[]>([])
@@ -161,9 +161,9 @@ export function AddressBook() {
         updatedEntry.email = getRegisteredEmail(updatedEntry.address) || undefined
       }
       // If the email has changed, try to fetch the associated address
-      else if (updatedEntry.email !== addresses[index].email) {
+      else if (updatedEntry.email !== addresses[index].email && kernelAccount) {
         const associatedAddress = updatedEntry.email 
-          ? await getRegisteredAddress(updatedEntry.email, pxe)
+          ? await getRegisteredAddress(updatedEntry.email, kernelAccount)
           : null
         
         if (associatedAddress) {
