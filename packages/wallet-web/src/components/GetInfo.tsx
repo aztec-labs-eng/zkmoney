@@ -15,7 +15,7 @@ export default function GetInfo() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
 
   return (
-    <div className="flex h-screen bg-gradient-to-tr from-[#0c0c0c] to-[#191919] dark:bg-gradient-to-tr dark:from-[#0c0c0c] dark:to-[#191919]">
+    <div className="flex h-screen">
       <div
         className={`relative h-full flex-shrink-0 flex flex-col border-r border-gray-200 dark:border-gray-800 transition-all duration-150 ease-in-out ${
           isSidebarCollapsed ? "w-16" : "w-64"
@@ -31,7 +31,9 @@ export default function GetInfo() {
               PXE Dashboard
             </h2>
             <div
-              className={`relative transition-opacity duration-100 ${isSidebarCollapsed ? "opacity-0" : "opacity-100"}`}
+              className={`relative transition-opacity duration-100 ${
+                isSidebarCollapsed ? "opacity-0" : "opacity-100"
+              }`}
             >
               <Search className="absolute left-2 top-2.5 h-4 w-4 text-gray-500 dark:text-gray-400" />
               <input
@@ -74,4 +76,3 @@ export default function GetInfo() {
     </div>
   )
 }
-

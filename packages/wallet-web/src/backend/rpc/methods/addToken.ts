@@ -23,7 +23,10 @@ export const addToken = z
       }),
     ]),
     z.object({
-      accountTokenService: z.instanceof(AccountTokenService),
+      accountTokenService: z.custom<AccountTokenService>(
+        (val) => val instanceof AccountTokenService,
+        { message: "Expected AccountTokenService instance" },
+      ),
       uiManager: z.instanceof(UIManager),
     }),
   )
@@ -47,9 +50,21 @@ export const addToken = z
       throw new Error("User rejected add token")
     }
 
+    // Get current token addresses to check for existing tokens
+    const currentAccountTokens = accountTokenService.getCurrentAccountTokens()
+    const existingAddresses = currentAccountTokens.map((token) => token.address.toLowerCase())
+
     const assets = requestParam.assets
     for (const asset of assets) {
       if (asset.type === "ARC20") {
+        // Skip if token already exists in wallet
+        if (existingAddresses.includes(asset.options.address.toLowerCase())) {
+          console.log(
+            `Token ${asset.options.symbol} (${asset.options.address}) already exists in wallet, skipping...`,
+          )
+          continue
+        }
+
         await accountTokenService.addToken(
           asset.options.address,
           asset.options.name,

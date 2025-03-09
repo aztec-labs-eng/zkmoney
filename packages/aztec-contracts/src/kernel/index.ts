@@ -6,6 +6,7 @@ import {
   PrivateFeePaymentMethod,
   SendMethodOptions,
   PublicFeePaymentMethod,
+  AccountWallet,
 } from "@aztec/aztec.js"
 import { type Salt } from "@aztec/aztec.js/account"
 import { KernelAccountContractClass } from "./KernelAccountContractClass.js"
@@ -13,9 +14,9 @@ import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
 import { KernelAccountContract, KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
 import { KernelAuthenticatorInterface } from "./authenticators/index.js"
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { GasSettings } from "@aztec/circuits.js"
-import { sendEmptyTx, sendEmptyTxs } from "./utils/helper.js"
+import { sendEmptyTxs } from "./utils/helper.js"
+import { SHARED_MUTABLE_DELAY } from "./utils/constants.js"
 
 export * from "./authenticators/index.js"
 export {
@@ -42,6 +43,7 @@ export async function createKernelAccountWallet(
   pxe: PXE,
   secretKey: Fr,
   authWitnessProvider: KernelAuthenticatorInterface,
+  deployer: AccountWallet,
   salt?: Salt,
   feeOps?: FeeOps,
   skipEmptyTx?: boolean,
@@ -65,6 +67,8 @@ export async function createKernelAccountWallet(
     SALT,
   )
 
+  console.log("accountManager: ", accountManager.getAddress().toString())
+
   // Instanciate KernelAccountWalletWithKey
   const kernelAccount = new KernelAccountWalletWithKey(
     pxe,
@@ -81,10 +85,12 @@ export async function createKernelAccountWallet(
   await accountManager.register()
 
   let options: SendMethodOptions | undefined = undefined
+  // Make options undefined on devnet for now.
+  // when FPC === deployer, we get a "Cannot overwrite non-empty fee_payer" error only on devnet.
+  // skipEmptyTx === true means it's on Devnet and so in that case we don't define options
+  // it's totally fine as obsidion deployer has Fee Juice, essentially paying for the deployment.
 
-  const deployer = (await getDeployedTestAccountsWallets(pxe))[0]!
-
-  if (feeOps) {
+  if (feeOps && !skipEmptyTx) {
     const fees = await pxe.getCurrentBaseFees()
     const gasSettings = GasSettings.default({
       maxFeesPerGas: fees,
@@ -96,7 +102,6 @@ export async function createKernelAccountWallet(
       : new PublicFeePaymentMethod(fpcAddress, deployer)
 
     options = {
-      skipPublicSimulation: true,
       fee: { gasSettings, paymentMethod },
     }
 
@@ -117,16 +122,17 @@ export async function createKernelAccountWallet(
       args[1],
     )
       .send({
-        ...options,
+        fee: options ? options.fee : undefined,
         contractAddressSalt: SALT,
         universalDeploy: true,
+        skipPublicSimulation: true,
       })
       .wait()
     console.log("deployTx: ", deployTx.txHash.toString())
 
     // just to make sure shared mutable state is updated for testing in local sandbox
     if (!skipEmptyTx) {
-      await sendEmptyTxs(deployer, 5)
+      await sendEmptyTxs(deployer, SHARED_MUTABLE_DELAY)
     }
 
     return kernelAccount

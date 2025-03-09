@@ -26,6 +26,16 @@ export const sendEmptyTx = async (wallet: AccountWallet): Promise<TxReceipt> => 
 
 export const sendEmptyTxs = async (wallet: AccountWallet, count: number) => {
   for (let i = 0; i < count; i++) {
+    const currentBlock = await wallet.getBlockNumber()
     await sendEmptyTx(wallet)
+
+    // Wait for block to increment
+    while (true) {
+      await new Promise((resolve) => setTimeout(resolve, 500)) // Wait 0.5 seconds
+      const newBlock = await wallet.getBlockNumber()
+      if (newBlock > currentBlock) {
+        break
+      }
+    }
   }
 }

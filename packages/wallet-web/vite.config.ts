@@ -2,12 +2,11 @@ import path from "path"
 import { defineConfig } from "vite"
 import { nodePolyfills, PolyfillOptions } from "vite-plugin-node-polyfills"
 import { visualizer } from "rollup-plugin-visualizer"
-import resolve from "vite-plugin-resolve"
 
 const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
   return {
     ...nodePolyfills(options),
-    /* @ts-ignore */
+    /* @ts-expect-error - This is a workaround to fix the type error */
     resolveId(source: string) {
       const m = /^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.exec(source)
       if (m) {
@@ -26,15 +25,8 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "obsidion_sponsor-ObsidionSponsor.json", chunkName: "obsidion-sponsor-artifact" },
 ]
 
-const aztecVersion = "0.75.0"
-
 export default defineConfig({
   plugins: [
-    process.env.NODE_ENV === "production"
-      ? /** @type {any} */ resolve({
-          "@aztec/bb.js": `export * from "https://unpkg.com/@aztec/bb.js@${aztecVersion}/dest/browser/index.js"`,
-        })
-      : undefined,
     nodePolyfillsFix({ protocolImports: true }),
     visualizer({
       filename: "dist/stats.html",
@@ -54,10 +46,6 @@ export default defineConfig({
     include: ["@zkpassport/poseidon2"],
   },
   server: {
-    // headers: {
-    //   "Cross-Origin-Opener-Policy": "same-origin",
-    //   "Cross-Origin-Embedder-Policy": "require-corp",
-    // },
     port: 5173,
   },
 

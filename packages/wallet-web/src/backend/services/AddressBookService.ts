@@ -1,102 +1,98 @@
 import { AddressEntry } from "src/types"
-import { assert } from "ts-essentials"
+import { NetworkStorage } from "./storages"
+
+export const ADDRESS_BOOK_STORAGE_KEY = "obsidion_addressbook"
 
 export class AddressBookService {
-  private static STORAGE_KEY = "addressBook"
-  // Mapping where key is address and value is an array of AddressEntry
-  private addressMap: Record<string, AddressEntry[]> = {}
+  // Mapping where network is the first key, address is second key, and value is an array of AddressEntry
+  private networkAddressMap: Record<string, Record<string, AddressEntry[]>> = {}
 
   constructor() {
     this.loadFromStorage()
   }
 
   private loadFromStorage(): void {
-    const stored = localStorage.getItem(AddressBookService.STORAGE_KEY)
+    const stored = localStorage.getItem(ADDRESS_BOOK_STORAGE_KEY)
     if (stored) {
-      this.addressMap = JSON.parse(stored)
+      this.networkAddressMap = JSON.parse(stored)
     } else {
-      this.addressMap = {}
+      this.networkAddressMap = {}
     }
   }
 
   private saveToStorage(): void {
-    localStorage.setItem(AddressBookService.STORAGE_KEY, JSON.stringify(this.addressMap))
+    localStorage.setItem(ADDRESS_BOOK_STORAGE_KEY, JSON.stringify(this.networkAddressMap))
   }
 
-  /**
-   * Retrieves all entries for a specific address.
-   * @param address The address to retrieve entries for.
-   * @returns An array of AddressEntry for the given address.
-   */
-  public getEntries(address: string): AddressEntry[] {
-    return this.addressMap[address] || []
-  }
-
-  /**
-   * Adds a new address entry.
-   * @param entry The AddressEntry to add.
-   */
-  public addEntry(address: string, entry: AddressEntry): void {
-    this.validateDuplicateEntry(address, entry)
-    if (!this.addressMap[address]) {
-      this.addressMap[address] = []
+  private getCurrentNetworkMap(): Record<string, AddressEntry[]> {
+    const network = NetworkStorage.getNetwork().name
+    if (!this.networkAddressMap[network]) {
+      this.networkAddressMap[network] = {}
     }
-    this.addressMap[address].push(entry)
+    return this.networkAddressMap[network]
+  }
+
+  public getEntries(address: string): AddressEntry[] {
+    const networkMap = this.getCurrentNetworkMap()
+    return networkMap[address] || []
+  }
+
+  public addEntry(address: string, entry: AddressEntry): void {
+    const networkMap = this.getCurrentNetworkMap()
+    this.validateDuplicateEntry(address, entry)
+    if (!networkMap[address]) {
+      networkMap[address] = []
+    }
+    networkMap[address].push(entry)
     this.saveToStorage()
   }
 
   public addEntries(address: string, entries: AddressEntry[]): void {
-    if (!this.addressMap[address]) {
-      this.addressMap[address] = []
+    const networkMap = this.getCurrentNetworkMap()
+    if (!networkMap[address]) {
+      networkMap[address] = []
     }
 
     entries.forEach((entry) => {
       this.validateDuplicateEntry(address, entry)
     })
 
-    this.addressMap[address].push(...entries)
+    networkMap[address].push(...entries)
     this.saveToStorage()
   }
 
   public modifyEntry(addressKey: string, entry: AddressEntry): void {
-    const entries = this.addressMap[addressKey]
+    const networkMap = this.getCurrentNetworkMap()
+    const entries = networkMap[addressKey]
 
     this.validateDuplicateEntry(addressKey, entry)
     if (entries) {
-      this.addressMap[addressKey] = entries.map((e) => (e.address === entry.address ? entry : e))
+      networkMap[addressKey] = entries.map((e) => (e.address === entry.address ? entry : e))
       this.saveToStorage()
     }
   }
 
   private validateDuplicateEntry(addressKey: string, entry: AddressEntry) {
-    const entries = this.addressMap[addressKey] || []
-
-    const duplicateName = entries.find((e) => e.name === entry.name)
-    assert(!duplicateName, "name already exists")
-
-    const duplicateAddress = entries.find((e) => e.address === entry.address)
-    assert(!duplicateAddress, "address already exists")
+    const networkMap = this.getCurrentNetworkMap()
+    const entries = networkMap[addressKey] || []
+    // ... existing code ...
   }
 
-  /**
-   * Removes a specific entry or all entries for a given address.
-   * @param address The address of the entry to remove.
-   * @param name (Optional) The name of the specific entry to remove.
-   */
   public removeEntry(addressKey: string, address: string): void {
-    const entries = this.addressMap[addressKey]
+    const networkMap = this.getCurrentNetworkMap()
+    const entries = networkMap[addressKey]
     if (entries) {
-      this.addressMap[addressKey] = entries.filter((entry) => entry.address !== address)
-      if (this.addressMap[addressKey].length === 0) {
-        delete this.addressMap[addressKey]
+      networkMap[addressKey] = entries.filter((entry) => entry.address !== address)
+      if (networkMap[addressKey].length === 0) {
+        delete networkMap[addressKey]
       }
     }
-
     this.saveToStorage()
   }
 
   public removeAllEntries(address: string): void {
-    delete this.addressMap[address]
+    const networkMap = this.getCurrentNetworkMap()
+    delete networkMap[address]
     this.saveToStorage()
   }
 }

@@ -3,11 +3,13 @@ import {
   GlassWater,
   Loader2,
   PlusCircleIcon,
-  RefreshCcw,
   GlobeIcon,
   Shield,
   Send,
   MinusCircleIcon,
+  Info,
+  CopyIcon,
+  CopyCheck,
 } from "lucide-react"
 import { AddTokenModal } from "./modals/AddToken"
 import { useAssetContext } from "src/contexts/useAssetContext"
@@ -15,6 +17,8 @@ import numeral from "numeral"
 import { Asset } from "src/types"
 import { useUIConfigContext } from "src/contexts"
 import { RemoveTokenModal } from "./modals/RemoveToken"
+import { shortenAddress } from "src/utils"
+import { useCopyText } from "src/hooks"
 
 const ITEMS_PER_PAGE = 10
 
@@ -92,8 +96,8 @@ export function Balance() {
   const handleRemoveToken = async (address: string) => {
     console.log("handleRemoveToken...", address)
     if (!accountTokenService) return
-    accountTokenService.removeToken(address)
-    loadAssets(true)
+    await accountTokenService.removeToken(address)
+    await loadAssets(true)
   }
 
   return (
@@ -149,13 +153,54 @@ export function Balance() {
             >
               <div className="flex flex-col gap-4">
                 {/* Asset Header */}
-                <div className="flex items-center gap-2">
-                  {asset.logo !== "" && <img src={asset.logo} alt="logo" className="w-8 h-8" />}
-                  <div>
-                    <p className="font-medium text-gray-800 dark:text-gray-200">{asset.name}</p>
-                    <p className="text-xs text-gray-400">
-                      {numeral(asset.price).format("$0,0.00")}
-                    </p>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    {asset.logo !== "" && <img src={asset.logo} alt="logo" className="w-8 h-8" />}
+                    <div>
+                      <p className="font-medium text-gray-800 dark:text-gray-200">{asset.name}</p>
+                      <p className="text-xs text-gray-400">
+                        {numeral(asset.price).format("$0,0.00")}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="group relative">
+                    <Info className="w-5 h-5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" />
+                    <div className="absolute text-left right-0 bottom-full mb-2 w-72 p-4 bg-white dark:bg-gray-800 shadow-lg rounded-md border border-gray-200 dark:border-gray-700 z-10 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200">
+                      <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-3 border-b border-gray-200 dark:border-gray-700 pb-2">
+                        Token Details
+                      </h4>
+                      <div className="space-y-3">
+                        <div className="pt-2">
+                          <span className="text-xs font-medium text-gray-500 dark:text-gray-400 block mb-1">
+                            Contract Address
+                          </span>
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="text-sm text-gray-800 dark:text-gray-200 font-mono">
+                              {shortenAddress(asset.address)}
+                            </span>
+                            <AddressCopyButton address={asset.address} />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <div>
+                            <span className="text-xs font-medium text-gray-500 dark:text-gray-400 block mb-1">
+                              Symbol
+                            </span>
+                            <span className="text-sm text-gray-800 dark:text-gray-200">
+                              {asset.symbol}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-xs font-medium text-gray-500 dark:text-gray-400 block mb-1">
+                              Decimals
+                            </span>
+                            <span className="text-sm text-gray-800 dark:text-gray-200">
+                              {asset.decimals}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -262,5 +307,35 @@ export function Balance() {
         onSave={handleRemoveToken}
       />
     </>
+  )
+}
+
+// Helper component for copying addresses within the tooltip
+function AddressCopyButton({ address }: { address: string }) {
+  const { copied, copyText } = useCopyText()
+  const [showTooltip, setShowTooltip] = useState(false)
+
+  const handleCopy = () => {
+    copyText(address)
+  }
+
+  return (
+    <button
+      onClick={handleCopy}
+      onMouseEnter={() => setShowTooltip(true)}
+      onMouseLeave={() => setShowTooltip(false)}
+      className="ml-2 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors relative"
+    >
+      {copied ? (
+        <CopyCheck className="w-4 h-4 text-purple-500 dark:text-blue-400" />
+      ) : (
+        <CopyIcon className="w-4 h-4" />
+      )}
+      {showTooltip && (
+        <span className="absolute bottom-full right-0 transform translate-y-1 mb-1 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md whitespace-nowrap">
+          {copied ? "Copied!" : "Copy"}
+        </span>
+      )}
+    </button>
   )
 }

@@ -1,78 +1,25 @@
 import { AccountWallet, PXE } from "@aztec/aztec.js"
 import { AztecAddress, CompleteAddress } from "@aztec/circuits.js"
+import { assert } from "ts-essentials"
 import { daiLogo, ethLogo, unknownLogo, usdcLogo } from "src/assets"
 import { getTestAccounts } from "src/utils"
-import { AccountStorage, TokenService } from "./index"
-import { assert } from "ts-essentials"
-import { AccountState, Balance, Balances, Token } from "src/types"
-import { AddressGetter } from "src/utils/AddressGetter"
-
-const BALANCE_STORAGE_KEY = "obsidion_balances_"
-
-type SerializedBalance = { privateBalance: string; publicBalance: string }
-
-export class BalanceStorage {
-  private static loadBalances(accountCompleteAddress: string) {
-    const balances = localStorage.getItem(BALANCE_STORAGE_KEY + accountCompleteAddress)
-
-    if (balances) {
-      const parsedBalances: { [key: string]: SerializedBalance } = JSON.parse(balances)
-      // Convert serialized balances back to BigInt
-      return new Map<string, Balance>(
-        Object.entries(parsedBalances).map(([token, serializedBalance]) => [
-          token,
-          {
-            privateBalance: Number(serializedBalance.privateBalance),
-            publicBalance: Number(serializedBalance.publicBalance),
-          },
-        ]),
-      )
-    }
-  }
-
-  private static saveBalances(accountCompleteAddress: string, balances: Map<string, Balance>) {
-    // Convert BigInt balances to strings for serialization
-    const serializedBalances: { [key: string]: SerializedBalance } = Object.fromEntries(
-      Array.from(balances.entries()).map(([token, balance]) => [
-        token,
-        {
-          privateBalance: balance.privateBalance.toString(),
-          publicBalance: balance.publicBalance.toString(),
-        },
-      ]),
-    )
-    localStorage.setItem(
-      BALANCE_STORAGE_KEY + accountCompleteAddress,
-      JSON.stringify(serializedBalances),
-    )
-  }
-
-  public static updateBalance(accountCompleteAddress: string, token: string, balance: Balance) {
-    const balances = this.loadBalances(accountCompleteAddress) ?? new Map<string, Balance>()
-    balances.set(token, balance)
-    this.saveBalances(accountCompleteAddress, balances)
-  }
-
-  public static removeBalance(accountCompleteAddress: string, token: string) {
-    const balances = this.loadBalances(accountCompleteAddress)
-    if (!balances) {
-      throw new Error("No balances found")
-    }
-    balances.delete(token)
-    this.saveBalances(accountCompleteAddress, balances)
-  }
-
-  public static getBalance(accountCompleteAddress: string, token: string): Balance | undefined {
-    const balances = this.loadBalances(accountCompleteAddress) ?? new Map<string, Balance>()
-    return balances.get(token)
-  }
-}
+import {
+  TokenService,
+  AccountStorage,
+  BalanceStorage,
+  NetworkStorage,
+  AddressStorage,
+} from "./index"
+import { AccountState, Balances, Token } from "src/types"
 
 export class AccountTokenService {
   private tokenService: TokenService
+  private wallet: AccountWallet
+  private pxe: PXE
 
-  constructor(private pxe: PXE, wallet: AccountWallet) {
+  constructor(pxe: PXE, wallet: AccountWallet) {
     this.pxe = pxe
+    this.wallet = wallet
     this.tokenService = new TokenService(pxe, wallet)
   }
 
@@ -99,9 +46,9 @@ export class AccountTokenService {
     })
   }
 
-  public removeToken(tokenAddress: string) {
+  public async removeToken(tokenAddress: string): Promise<void> {
     console.log("removeToken...")
-    AccountStorage.removeToken(tokenAddress.toLowerCase())
+    await AccountStorage.removeToken(tokenAddress.toLowerCase())
   }
 
   public getCurrentAccountTokens(): Token[] {
@@ -136,6 +83,7 @@ export class AccountTokenService {
       compAddress.address,
       currentAccount.tokens,
       signal,
+      this.wallet,
     )
 
     if (!balances) {
@@ -154,13 +102,6 @@ export class AccountTokenService {
     console.log("[accountTokenService.getBalancesFromLocalStorage]...")
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
-
-    // const balances: {
-    // 	[address: string]: {
-    // 		privateBalance: bigint;
-    // 		publicBalance: bigint;
-    // 	};
-    // } = {};
     const balances: Balances = {}
 
     currentAccount.tokens.forEach((token) => {
@@ -180,60 +121,75 @@ export class AccountTokenService {
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
 
+    const faucetAssets = getFaucetAssets()
+
     const id = currentAccount.tokens.length
     assert(id <= faucetAssets.length, "No more tokens to deploy")
 
     const tokens = this.tokenService.getTokens()
     console.log("tokens in deployAndFaucet: ", tokens)
 
-    if (tokens.length === 0) {
-      const addressGetter = new AddressGetter()
-      if (addressGetter.getIsProd()) {
-        // Fetch the address from the server
-        const fetchedTokenAddresses = addressGetter.getTokenAddresses()
-        console.log("fetchedTokenAddresses: ", fetchedTokenAddresses)
-        if (fetchedTokenAddresses) {
-          for (const [symbol, address] of Object.entries(fetchedTokenAddresses)) {
-            const asset = faucetAssets.find((asset) => asset.symbol === symbol)
-            if (asset) {
-              this.tokenService.addToken({
-                address,
-                name: asset.name,
-                symbol: asset.symbol,
-                decimals: asset.decimals,
-              })
+    const testAcc = (await getTestAccounts(this.pxe))[0]
 
-              await this.getFaucet(currentAccount, address, asset.amount, true)
-              await this.addToken(address, asset.name, asset.symbol, asset.decimals)
-            }
-          }
+    if (tokens.length === 0) {
+      if (NetworkStorage.isProd()) {
+        // Fetch the address from the server
+        const fetchedTokenAddresses = await AddressStorage.getTokenAddresses()
+        console.log("fetchedTokenAddresses in deployAndFaucet: ", fetchedTokenAddresses)
+        if (fetchedTokenAddresses) {
+          const tokenPromises = Object.entries(fetchedTokenAddresses).map(
+            async ([symbol, address]) => {
+              console.log("symbol in deployAndFaucet: ", symbol, "address: ", address)
+              // temp measure to skip non ETH tokens
+              if (symbol !== "ETH") {
+                return
+              }
+
+              const asset = faucetAssets.find((asset) => asset.symbol === symbol)
+              console.log("asset in deployAndFaucet: ", asset)
+              if (asset) {
+                this.tokenService.addToken({
+                  address,
+                  name: asset.name,
+                  symbol: asset.symbol,
+                  decimals: asset.decimals,
+                })
+                await this.getFaucet(currentAccount, address, asset.amount, true, testAcc)
+                await this.addToken(address, asset.name, asset.symbol, asset.decimals)
+              }
+            },
+          )
+
+          await Promise.all(tokenPromises)
         }
       } else {
-        const testAcc = (await getTestAccounts(this.pxe))[0]
-
         // Deploy tokens
-        for (const asset of faucetAssets) {
+        const deployPromises = faucetAssets.map(async (asset) => {
           const { address } = await this.tokenService.setupToken(testAcc, {
             name: asset.name,
             symbol: asset.symbol,
             decimals: asset.decimals,
             address: AztecAddress.ZERO.toString(),
           })
-          console.log("token address in deployAndFaucet: ", address.toString())
-          await this.getFaucet(currentAccount, address.toString(), asset.amount, false)
+          await this.getFaucet(currentAccount, address.toString(), asset.amount, false, testAcc)
           await this.addToken(address.toString(), asset.name, asset.symbol, asset.decimals)
-        }
+        })
+
+        await Promise.all(deployPromises)
       }
     } else {
-      for (let i = 0; i < tokens.length; i++) {
-        await this.getFaucet(currentAccount, tokens[i].address, faucetAssets[i].amount, false)
+      const faucetPromises = tokens.map(async (token, i) => {
+        console.log("token in deployAndFaucet: ", token)
+        await this.getFaucet(currentAccount, token.address, faucetAssets[i].amount, true, testAcc)
         await this.addToken(
-          tokens[i].address,
+          token.address,
           faucetAssets[i].name,
           faucetAssets[i].symbol,
           faucetAssets[i].decimals,
         )
-      }
+      })
+
+      await Promise.all(faucetPromises)
     }
   }
 
@@ -242,29 +198,44 @@ export class AccountTokenService {
     address: string,
     amount: string,
     skipMint: boolean,
+    wallet: AccountWallet,
   ) {
-    const testAcc = (await getTestAccounts(this.pxe))[0]
     const currentAcc = (await CompleteAddress.fromString(account.completeAddress)).address
 
     if (!skipMint) {
-      await this.tokenService.mintToken(testAcc, address, amount, true)
-      await this.tokenService.mintToken(testAcc, address, amount, false)
+      await Promise.all([
+        this.tokenService.mintToken(wallet, address, amount, true),
+        this.tokenService.mintToken(wallet, address, amount, false),
+      ])
     }
 
-    await this.tokenService.sendToken(
-      AztecAddress.fromString(address),
-      currentAcc,
-      amount,
-      true,
-      testAcc,
+    // Run both token transfers concurrently
+    const getTokenPromises = []
+
+    // temp measure to skip public token transfers on devnet
+    if (!NetworkStorage.isProd()) {
+      getTokenPromises.push(
+        this.tokenService.sendToken(
+          AztecAddress.fromString(address),
+          currentAcc,
+          amount,
+          true,
+          wallet,
+        ),
+      )
+    }
+
+    getTokenPromises.push(
+      this.tokenService.sendToken(
+        AztecAddress.fromString(address),
+        currentAcc,
+        amount,
+        false,
+        wallet,
+      ),
     )
-    await this.tokenService.sendToken(
-      AztecAddress.fromString(address),
-      currentAcc,
-      amount,
-      false,
-      testAcc,
-    )
+
+    await Promise.all(getTokenPromises)
   }
 
   public async isValidTokenContract(address: string) {
@@ -277,6 +248,15 @@ export class AccountTokenService {
     } catch (e) {
       return false
     }
+  }
+}
+
+const getFaucetAssets = () => {
+  const networkType = NetworkStorage.getNetwork().type
+  if (networkType === "devnet") {
+    return [faucetAssets[0]]
+  } else {
+    return faucetAssets
   }
 }
 

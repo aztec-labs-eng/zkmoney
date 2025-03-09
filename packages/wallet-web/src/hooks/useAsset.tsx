@@ -2,10 +2,10 @@ import { useEffect, useState, useRef } from "react"
 import { AccountStorage, AccountTokenService, ASSET_CONSTANTS, TokenService } from "src/backend"
 import { useTokenAction } from "./useTokenAction"
 import { Asset, Balances, Token } from "src/types"
-import { useAccountContext, usePXEContext } from "src/contexts"
+import { useAccountContext, useNetworkContext } from "src/contexts"
 
 export const useAsset = () => {
-  const { pxe } = usePXEContext()
+  const { pxe } = useNetworkContext()
   const { kernelAccount } = useAccountContext()
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
@@ -98,7 +98,7 @@ export const useAsset = () => {
   const getAssets = async (
     tokens: Token[],
     accountCompleteAddress: string | undefined,
-    isLocal: boolean = false,
+    isLocal = false,
   ) => {
     if (!accountTokenService || !tokenService) {
       console.log("No accountTokenService found in getAssets")
@@ -187,7 +187,7 @@ export const useAsset = () => {
     }
   }
 
-  const loadAssets = async (skipLocal: boolean = false) => {
+  const loadAssets = async (skipLocal = false) => {
     console.log("loadAssets...")
     if (!accountTokenService) return
     setAssetsLoading(true)

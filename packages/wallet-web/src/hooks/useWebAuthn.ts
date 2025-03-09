@@ -1,13 +1,12 @@
 import { useEffect } from "react"
-import { getWebAuthnModule } from "src/utils/webAuthnModule"
-import { usePXEContext } from "src/contexts"
+import { useNetworkContext } from "src/contexts"
 import { useState } from "react"
 import { WebAuthnAuthenticator } from "src/backend"
 import { WebAuthnService } from "src/backend/services/WebAuthnService"
 import { Fr } from "@aztec/foundation/fields"
 
 export const useWebAuthn = () => {
-  const { pxe } = usePXEContext()
+  const { pxe } = useNetworkContext()
   const [webAuthnService, setWebAuthnService] = useState<WebAuthnService | null>(null)
   const [webAuthnAuthenticator, setWebAuthnAuthenticator] = useState<WebAuthnAuthenticator | null>(
     null,
@@ -21,13 +20,7 @@ export const useWebAuthn = () => {
     if (webAuthnService || !pxe) return
     console.log("initializeWebAuthnService...")
     try {
-      const webAuthnModule = await getWebAuthnModule(pxe, true)
-      if (!webAuthnModule) {
-        console.error("webAuthnModule not found")
-        return
-      }
-
-      const service = new WebAuthnService(webAuthnModule)
+      const service = new WebAuthnService(pxe)
       setWebAuthnService(service)
       console.log("WebAuthnService initialized.")
       return service
@@ -50,18 +43,11 @@ export const useWebAuthn = () => {
 
     let _webAuthnService
     if (!webAuthnService) {
-      const webAuthnModule = await getWebAuthnModule(pxe, false)
-      if (!webAuthnModule) {
-        console.log("webAuthnModule not found")
-        return
-      }
-      _webAuthnService = new WebAuthnService(webAuthnModule)
+      _webAuthnService = new WebAuthnService(pxe)
       setWebAuthnService(_webAuthnService)
     } else {
       _webAuthnService = webAuthnService
     }
-
-    console.log("2")
 
     console.log("createAccountContract...")
     const webAuthnAuthenticator = await _webAuthnService.createWebAuthnAuthenticator(
@@ -69,7 +55,6 @@ export const useWebAuthn = () => {
       index,
     )
 
-    console.log("3")
     console.log(
       "webAuthnAuthenticator in createAccount: ",
       webAuthnAuthenticator?.getAddress().toString(),
@@ -91,8 +76,6 @@ export const useWebAuthn = () => {
       [credentialId]: secretKey,
     })
 
-    console.log("4")
-
     setWebAuthnAuthenticator(webAuthnAuthenticator)
   }
 
@@ -110,12 +93,7 @@ export const useWebAuthn = () => {
 
     let _webAuthnService
     if (!webAuthnService) {
-      const webAuthnModule = await getWebAuthnModule(pxe, false)
-      if (!webAuthnModule) {
-        console.log("webAuthnModule not found")
-        return
-      }
-      _webAuthnService = new WebAuthnService(webAuthnModule)
+      _webAuthnService = new WebAuthnService(pxe)
       setWebAuthnService(_webAuthnService)
     } else {
       _webAuthnService = webAuthnService
@@ -201,10 +179,18 @@ export function isStoreSecretKeyToLocalStorage() {
   return import.meta.env.VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE === "true"
 }
 
+export const SECRET_KEY_STORAGE_KEY = "obsidion_secret_keys"
+
 function storeSecretKeyToLocalStorage(credentialId: string, secretKey: string) {
-  localStorage.setItem(credentialId, secretKey)
+  const existingKeys = localStorage.getItem(SECRET_KEY_STORAGE_KEY)
+  const secretKeys = existingKeys ? JSON.parse(existingKeys) : {}
+  secretKeys[credentialId] = secretKey
+  localStorage.setItem(SECRET_KEY_STORAGE_KEY, JSON.stringify(secretKeys))
 }
 
 export function getSecretKeyFromLocalStorage(credentialId: string) {
-  return localStorage.getItem(credentialId)
+  const secretKeys = localStorage.getItem(SECRET_KEY_STORAGE_KEY)
+  if (!secretKeys) return null
+  const parsedKeys = JSON.parse(secretKeys)
+  return parsedKeys[credentialId] || null
 }

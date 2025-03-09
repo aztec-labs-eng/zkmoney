@@ -9,8 +9,8 @@ import {
 import { AccountStorage, WebAuthnService } from "../services"
 import { useEffect } from "react"
 import { getKernelAccountWallet, KernelAccountWalletWithKey } from "src/backend"
-import { ACCOUNT_ADDRESS_SALT, getWebAuthnModule } from "src/utils"
-import { usePXEContext } from "src/contexts"
+import { ACCOUNT_ADDRESS_SALT } from "src/utils"
+import { useNetworkContext } from "src/contexts"
 import { Fr } from "@aztec/circuits.js"
 import { assert } from "ts-essentials"
 
@@ -19,17 +19,14 @@ import { assert } from "ts-essentials"
 // but lets postpone this for now, as priority is not that high.
 
 export const popupAccountManager = () => {
-  const { pxe } = usePXEContext()
+  const { pxe } = useNetworkContext()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
 
   const recoverKernelAccount = async (secretKey: string) => {
     assert(pxe, "PXE not found")
     assert(secretKey, "Secret key not found")
 
-    const webAuthnModule = await getWebAuthnModule(pxe)
-    assert(webAuthnModule, "WebAuthn module not found")
-
-    const webAuthnService = new WebAuthnService(webAuthnModule)
+    const webAuthnService = new WebAuthnService(pxe)
     const webAuthnAuthenticator = await webAuthnService.getWebAuthnAuthenticator()
     assert(webAuthnAuthenticator, "webAuthnAuthenticator not found")
 

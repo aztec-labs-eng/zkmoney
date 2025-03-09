@@ -2,17 +2,15 @@ import { BrowserRouter, Route, Routes } from "react-router-dom"
 import { Main } from "./pages/Main"
 import "./index.css"
 import { WalletPopup } from "./pages/WalletPopup"
-import { AccountProvider, AssetProvider, PXEProvider, UIConfigProvider } from "src/contexts"
-import { AdvancedSettingsProvider } from "./contexts/AdvancedSettingsContext"
+import { AccountProvider, AssetProvider, NetworkProvider, UIConfigProvider } from "src/contexts"
 import { GoogleOAuthProvider } from "@react-oauth/google";
 const App = () => {
   return (
     <>
-      <AdvancedSettingsProvider>
-        <UIConfigProvider>
-          <PXEProvider>
+      <UIConfigProvider>
+        <NetworkProvider>
           <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID}>
-            <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
               <Routes>
                 <Route
                 path="/"
@@ -39,9 +37,8 @@ const App = () => {
           </BrowserRouter>
           </GoogleOAuthProvider>
 
-          </PXEProvider>
-        </UIConfigProvider>
-      </AdvancedSettingsProvider>
+        </NetworkProvider>
+      </UIConfigProvider>
     </>
   )
 }

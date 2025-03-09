@@ -3,8 +3,8 @@ use dep::sha256;
 mod utils;
 mod base64;
 
-// VERSION=0.75.0 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.75.0 aztec codegen ./ -o ../../../src/artifacts
+// VERSION=0.76.1 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.76.1 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 3;
@@ -59,7 +59,7 @@ contract WebauthnModule {
 
         let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
         debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
-
+        
         if (pubkey_index as u32 > PUBKEY_MAX_INDEX as u32) {
             // if this module is uninstalled already, the index was set to 1000 + the last pubkey index,
             // so, we need to find the previous index first by doing PUBKEY_MAX_INDEX - pubkey_index

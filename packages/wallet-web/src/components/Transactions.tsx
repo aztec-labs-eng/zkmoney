@@ -5,7 +5,7 @@ import { useAccountContext } from "src/contexts"
 import cn from "classnames"
 import { CopyIconButton } from "./CopyIconButton"
 import { Transaction } from "src/types"
-import { TransactionService } from "src/backend"
+import { AccountStorage, TransactionService } from "src/backend"
 // import { dummyTransactions } from "src/utils/dummyTransaction"
 
 const ITEMS_PER_PAGE = 10
@@ -22,6 +22,9 @@ export function Transactions() {
   const currentTransactions = [...transactions].reverse().slice(startIndex, endIndex)
 
   const loadTxs = async () => {
+    const currentIndex = AccountStorage.getCurrentIndex()
+    if (currentIndex === undefined) return
+
     setTransactionsLoading(true)
     const txs = await TransactionService.getTransactions()
     setTransactions(txs)

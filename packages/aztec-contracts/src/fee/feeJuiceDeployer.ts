@@ -1,0 +1,237 @@
+//When testing locally, this will auto deploy.
+//when testing on testnet/ our hosted pxe, this will be already deployed.
+//all deployed on one pxe instance for now.
+
+import {
+  AccountWalletWithSecretKey,
+  AztecAddress,
+  Fr,
+  PXE,
+  L1FeeJuicePortalManager,
+  createLogger,
+  Logger,
+  Fq,
+} from "@aztec/aztec.js"
+import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
+import { AccountManager } from "@aztec/aztec.js"
+import { mnemonicToAccount } from "viem/accounts"
+import { createL1Clients, createEthereumChain } from "./utils.js"
+import { ObsidionDeployerFPCContractClass } from "./ObsidionDeployerFPCContract.js"
+
+//everything is done on one pxe for now.
+
+const MONEYMONEY = 10000000000000000000000000000000n
+const MNEMONIC = "test test test test test test test test test test test junk"
+const logger = createLogger("FeeJuice")
+
+export class FeeJuiceDeployer {
+  private pxe: PXE
+  private logger: Logger
+  private obsidionDeployerFPC: AccountWalletWithSecretKey | null = null
+  private feeJuiceContract: FeeJuiceContract | null = null
+  private l1RpcUrl: string
+  private chainId: number
+
+  constructor(pxe: PXE, l1RpcUrl: string, isDevnet: boolean) {
+    this.pxe = pxe
+    this.logger = createLogger("FeeJuice")
+    this.l1RpcUrl = l1RpcUrl
+    this.chainId = isDevnet ? 1337 : 31337
+  }
+
+  async setup() {
+    console.log("deployAndFundFeeJuice...")
+    // Create obsidion account
+    const { wallet, signingKey } = await this.createObsidionDeployerFPC()
+    this.obsidionDeployerFPC = wallet
+
+    console.log("funding obsidion account...")
+    const { feeJuiceAddress, feeJuicePortalAddress, obsidionFeeJuiceContract } =
+      await this.fundObsdionAccount()
+
+    this.feeJuiceContract = obsidionFeeJuiceContract
+
+    return {
+      obsidionDeployerFPC: this.obsidionDeployerFPC,
+      obsidionDeployerFPCSigningKey: signingKey,
+      feeJuiceAddress,
+      feeJuicePortalAddress,
+      feeJuiceContract: this.feeJuiceContract,
+    }
+  }
+
+  public async createObsidionDeployerFPC() {
+    console.log("creating obsidion account...")
+    const secretKey = new Fr(0)
+    const signinigKey = Fq.random()
+    console.log("signinigKey:", signinigKey.toString())
+
+    const accountContract = new ObsidionDeployerFPCContractClass(signinigKey)
+    const account = await AccountManager.create(this.pxe, secretKey, accountContract)
+    const wallet = await account.register()
+
+    this.logger.info("Obsidion account created:", {
+      address: wallet.getAddress().toString(),
+    })
+
+    // need deployment...?
+    await account.deploy().wait()
+
+    return {
+      wallet,
+      signingKey: signinigKey.toString(),
+    }
+  }
+
+  async getFeeJuiceBalance(address: AztecAddress) {
+    if (!this.feeJuiceContract) {
+      throw new Error("FeeJuice contract not initialized")
+    }
+    const balance = await this.feeJuiceContract.methods.balance_of_public(address).simulate()
+    return balance
+  }
+
+  private async waitForMessageInclusion(
+    feeJuiceAddress: AztecAddress,
+    messageHash: string,
+    claimSecret: Fr,
+    interval = 5000,
+  ) {
+    let witness
+    while (!witness) {
+      await new Promise((resolve) => setTimeout(resolve, interval))
+      try {
+        witness = await this.pxe.getL1ToL2MembershipWitness(
+          feeJuiceAddress,
+          Fr.fromHexString(messageHash),
+          claimSecret,
+        )
+      } catch (err) {
+        this.logger.info(`Error getting witness: ${err}`)
+      }
+      if (!witness) {
+        this.logger.info(`No L1->L2 message found, checking again in ${interval / 1000}s...`)
+      }
+    }
+    this.logger.info("Message included on L2")
+  }
+
+  private async fundObsdionAccount() {
+    console.log("fundObsdionAccount...")
+    if (!this.obsidionDeployerFPC) {
+      throw new Error("Obsidion account not initialized")
+    }
+
+    // Get contract addresses
+    const { protocolContractAddresses, l1ContractAddresses } = await this.pxe.getNodeInfo()
+
+    const feeJuiceAddress = protocolContractAddresses.feeJuice
+    const feeJuicePortalAddress = l1ContractAddresses.feeJuicePortalAddress
+
+    // Setup L1 client
+    const l1Clients = await this.setupL1Clients()
+
+    const portalManager = await L1FeeJuicePortalManager.new(
+      this.obsidionDeployerFPC,
+      l1Clients.publicClient,
+      l1Clients.walletClient,
+      this.logger,
+    )
+
+    console.log("bridging tokens...")
+    // Bridge tokens from L1 to L2
+    const { claimAmount, claimSecret, messageHash, messageLeafIndex } =
+      await portalManager.bridgeTokensPublic(
+        this.obsidionDeployerFPC.getAddress(),
+        MONEYMONEY,
+        true,
+      )
+
+    this.logger.info("Waiting for L1->L2 message inclusion...")
+    await this.waitForMessageInclusion(feeJuiceAddress, messageHash, claimSecret)
+
+    // Initialize the contract instance with obsidion account - this will be our single source of truth
+    this.feeJuiceContract = await FeeJuiceContract.at(feeJuiceAddress, this.obsidionDeployerFPC)
+
+    // Use this.feeJuiceContract from now on
+    await this.feeJuiceContract.methods.check_balance(0n).send().wait()
+    await this.feeJuiceContract.methods.check_balance(0n).send().wait()
+
+    await this.feeJuiceContract.methods
+      .claim(this.obsidionDeployerFPC.getAddress(), claimAmount, claimSecret, messageLeafIndex)
+      .send()
+      .wait()
+
+    const balance = await this.feeJuiceContract.methods
+      .balance_of_public(this.obsidionDeployerFPC.getAddress())
+      .simulate()
+
+    this.logger.info(`Obsidion Deployer FPC funded with ${balance.toString()} fee juice`)
+
+    return {
+      feeJuiceAddress,
+      feeJuicePortalAddress,
+      obsidionFeeJuiceContract: this.feeJuiceContract, // Return the stored instance
+    }
+  }
+
+  private async setupL1Clients() {
+    const hdAccount1 = mnemonicToAccount(MNEMONIC, { addressIndex: 0 })
+    const hdAccount2 = mnemonicToAccount(MNEMONIC, { addressIndex: 1 })
+
+    const l1Clients1 = createL1Clients(
+      this.l1RpcUrl,
+      hdAccount1,
+      createEthereumChain(this.l1RpcUrl, this.chainId).chainInfo,
+    )
+
+    // if sandbox, just return client with index 0 acc
+    if (this.chainId === 31337) return l1Clients1
+
+    // if devnet, return client with index 1 acc funded by index 0 acc
+    const l1Clients2 = createL1Clients(
+      this.l1RpcUrl,
+      hdAccount2,
+      createEthereumChain(this.l1RpcUrl, this.chainId).chainInfo,
+    )
+
+    const balanceInWei = await l1Clients2.publicClient.getBalance({
+      address: l1Clients2.walletClient.account.address,
+    })
+
+    const balanceInEth = Number(balanceInWei) / 1e18
+    console.log("balanceInEth: ", balanceInEth)
+
+    if (balanceInEth < 1) {
+      const txHash = await l1Clients1.walletClient.sendTransaction({
+        to: l1Clients2.walletClient.account.address,
+        value: BigInt(1e18),
+      })
+      console.log("txHash: ", txHash)
+      // wait 10 seconds
+      await new Promise((resolve) => setTimeout(resolve, 5000))
+
+      const balanceInWei = await l1Clients2.publicClient.getBalance({
+        address: l1Clients2.walletClient.account.address,
+      })
+
+      const balanceInEth = Number(balanceInWei) / 1e18
+      console.log("ETG balance after faucet: ", balanceInEth)
+    }
+    console.log("address: ", l1Clients2.walletClient.account.address.toString())
+
+    return l1Clients2
+  }
+
+  // Use this method to get the initialized contract instance
+  getFeeJuiceContract() {
+    if (!this.feeJuiceContract) {
+      throw new Error("FeeJuice contract not initialized")
+    }
+    return this.feeJuiceContract
+  }
+}
+
+export async function createFeeJuiceDeployer(pxe: PXE, l1RpcUrl: string, isDevnet: boolean) {
+  return new FeeJuiceDeployer(pxe, l1RpcUrl, isDevnet)
+}

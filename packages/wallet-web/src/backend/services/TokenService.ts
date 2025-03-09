@@ -13,13 +13,18 @@ import { formatUnits, parseUnits } from "viem"
 import { Balances, Token } from "src/types"
 import { GasSettings } from "@aztec/circuits.js"
 import { getPaymentOptions } from "src/utils/paymentOptions.js"
-import { AddressGetter } from "src/utils/AddressGetter.js"
 import { assert } from "ts-essentials"
+import { AddressStorage, NetworkStorage } from "./storages"
 
 // TODO: add bridge service...?
 // TODO: recieve txs and token add / balance updates should be done between obsidion accounts
 
-const TOKENS_LOCAL_STORAGE_KEY = "obsidion_tokens"
+export const TOKENS_LOCAL_STORAGE_KEY = "obsidion_tokens"
+
+interface NetworkTokenData {
+  [network: string]: [string, Token][] // Array of [address, Token] pairs
+}
+
 export class TokenService {
   constructor(private pxe: PXE, private currentWallet: AccountWallet) {
     this.pxe = pxe
@@ -53,27 +58,43 @@ export class TokenService {
   }
 
   private saveTokensToLocalStorage(tokens: Map<string, Token>) {
+    const network = NetworkStorage.getNetwork().name
     if (tokens) {
-      // Convert the Map to an array of [key, value] pairs
       const tokensArray = Array.from(tokens.entries())
-      localStorage.setItem(TOKENS_LOCAL_STORAGE_KEY, JSON.stringify(tokensArray))
+      const allTokens = this.getAllNetworkTokens()
+      allTokens[network] = tokensArray
+      localStorage.setItem(TOKENS_LOCAL_STORAGE_KEY, JSON.stringify(allTokens))
     } else {
-      // Handle the case where tokens is null
-      localStorage.removeItem(TOKENS_LOCAL_STORAGE_KEY)
+      const allTokens = this.getAllNetworkTokens()
+      delete allTokens[network]
+      if (Object.keys(allTokens).length === 0) {
+        localStorage.removeItem(TOKENS_LOCAL_STORAGE_KEY)
+      } else {
+        localStorage.setItem(TOKENS_LOCAL_STORAGE_KEY, JSON.stringify(allTokens))
+      }
     }
   }
 
-  private loadTokensFromLocalStorage() {
+  private getAllNetworkTokens(): NetworkTokenData {
     try {
-      const storedTokens = localStorage.getItem(TOKENS_LOCAL_STORAGE_KEY)
-      if (storedTokens) {
-        const tokensArray: [string, Token][] = JSON.parse(storedTokens)
-        return new Map(tokensArray)
-      }
+      const stored = localStorage.getItem(TOKENS_LOCAL_STORAGE_KEY)
+      return stored ? JSON.parse(stored) : {}
     } catch (error) {
       console.error("Error loading tokens from localStorage:", error)
+      return {}
     }
-    return new Map<string, Token>()
+  }
+
+  private loadTokensFromLocalStorage(): Map<string, Token> {
+    try {
+      const network = NetworkStorage.getNetwork().name
+      const allTokens = this.getAllNetworkTokens()
+      const networkTokens = allTokens[network] || []
+      return new Map(networkTokens)
+    } catch (error) {
+      console.error("Error loading tokens from localStorage:", error)
+      return new Map<string, Token>()
+    }
   }
 
   public addToken(token: Token) {
@@ -110,104 +131,46 @@ export class TokenService {
     wallet: AccountWallet,
     token: Token,
   ): Promise<{ contract: TokenContract; address: AztecAddress }> {
-    console.log("Checking account state...")
-    const accountAddress = wallet.getAddress()
-    console.log("Account address:", accountAddress.toString())
-
-    assert(token.name, "Token name is required")
+    console.log(
+      "[tokenService.setupToken]...",
+      "wallet: ",
+      wallet.getAddress().toString(),
+      "token: ",
+      token,
+    )
     const address = AztecAddress.fromString(token.address)
-    const isPubliclyDeployed = (await this.pxe.getContractMetadata(address))
-      .isContractPubliclyDeployed
+    const contractMetadata = await this.pxe.getContractMetadata(address)
+
     const TokenContract = (await import("@aztec/noir-contracts.js/Token")).TokenContract
-    if (isPubliclyDeployed) {
+    if (contractMetadata.contractInstance && contractMetadata.isContractPubliclyDeployed) {
+      console.log("[tokenService.setupToken] contract already exists")
       const contract = await this.getTokenContract(AztecAddress.fromString(token.address), wallet)
       return { contract: contract as TokenContract, address }
     }
-    // If the contract doesn't exist, deploy a new one
-    console.log(`Deploying new token contract for ${token.name} (${token.symbol})`)
-    console.log("Wallet address:", wallet.getAddress().toString())
+
     const options = await getPaymentOptions(wallet)
 
     try {
-      console.log("Creating deploy object...")
-      const deploy = TokenContract.deploy(
+      const deploy = await TokenContract.deploy(
         wallet,
         wallet.getAddress(),
         token.name,
         token.symbol,
         token.decimals,
       )
-      console.log("Deploy object created successfully")
+        .send({
+          contractAddressSalt: Fr.random(),
+          universalDeploy: true,
+          ...options,
+        })
+        .wait()
 
-      //retreive the fpc from local storage
-
-      console.log("Creating deploy options...")
-      const deployOpts = {
-        contractAddressSalt: Fr.random(),
-        universalDeploy: true,
-        ...options,
-      }
-      console.log("Deploy options created:", deployOpts)
-
-      console.log("Getting instance address...")
-      const address = (await deploy.getInstance(deployOpts)).address
-      token.address = address.toString()
-      console.log(`Instance address: ${address.toString()}`)
-
-      let contract: TokenContract
-
-      if ((await this.pxe.getContractMetadata(address)).isContractPubliclyDeployed) {
-        console.log(`Token contract at ${address.toString()} already deployed`)
-        await this.registerContract(wallet, address)
-        contract = await TokenContract.at(address, wallet)
-      } else {
-        console.log(`Deploying token contract at ${address.toString()}`)
-        const tx = deploy.send(deployOpts)
-        console.log("Deploy transaction sent. Transaction hash:", await tx.getTxHash())
-        console.log("Waiting for transaction to be mined...")
-        contract = await tx.deployed({ timeout: 120 })
-        console.log(`Token contract successfully deployed at ${address.toString()}`)
-
-        // Register the contract after deployment
-        await this.registerContract(wallet, address)
-      }
-
-      // this.registeredContracts.set(key, address.toString());
+      token.address = deploy.contract.address.toString()
       this.addToken(token)
 
-      return { contract, address }
+      return { contract: deploy.contract, address: deploy.contract.address }
     } catch (error) {
-      console.error(`Error deploying contract for ${token.name} (${token.symbol}):`, error)
-      if (error instanceof Error) {
-        console.error("Error name:", error.name)
-        console.error("Error message:", error.message)
-        console.error("Error stack:", error.stack)
-      }
-      if (typeof error === "object" && error !== null) {
-        console.error("Error details:", JSON.stringify(error, null, 2))
-      }
-      if (error instanceof Error && "response" in error) {
-        console.error("Error response:", (error as any).response)
-      }
-      throw error
-    }
-  }
-
-  // TODO: Import Token should call this method in case the added token is unknown.
-  private async registerContract(wallet: AccountWallet, address: AztecAddress) {
-    try {
-      // const TokenContract = await this.importTokenContract()
-      // const contractInstance = await TokenContract.at(address, wallet)
-      const contractInstance = await this.getTokenContract(address, wallet)
-
-      await this.pxe.registerContract({
-        instance: contractInstance.instance,
-        artifact: contractInstance.artifact,
-      })
-
-      console.log(`Successfully registered contract at ${address.toString()}`)
-    } catch (error) {
-      console.error(`Failed to register contract at ${address.toString()}:`, error)
+      console.error("Error deploying contract:", error)
       throw error
     }
   }
@@ -216,86 +179,145 @@ export class TokenService {
     userAddress: AztecAddress,
     tokenAddresses: string[],
     signal: AbortSignal,
+    wallet: AccountWallet,
   ): Promise<Balances | undefined> {
-    console.log("[tokenService.getBalances]...")
+    console.log(
+      "[tokenService.getBalances]...",
+      "userAddress: ",
+      userAddress.toString(),
+      "tokenAddresses: ",
+      tokenAddresses,
+    )
     assert(this.pxe, "No pxe set. Please call setupTokens first.")
 
     const balances: Balances = {}
     const tokens = this.loadTokensFromLocalStorage()
     assert(tokens, "No tokens found")
-    const randAccount = (await getTestAccounts(this.pxe))[0]
 
-    for (const address of tokenAddresses) {
-      console.log("[tokenService.getBalances] address: ", address)
-      if (address && tokens.has(address)) {
+    // Filter valid token addresses
+    const validTokenAddresses = tokenAddresses.filter((address) => address && tokens.has(address))
+
+    try {
+      // Create an array of promises for all token balance fetches
+      const balancePromises = validTokenAddresses.map(async (address) => {
+        // Check if operation was aborted
+        if (signal.aborted) {
+          throw new Error("Operation aborted")
+        }
+
         const token = tokens.get(address)!
-        console.log("[tokenService.getBalances] token: ", token)
-
         const tokenContract = await this.getTokenContract(
           AztecAddress.fromString(token.address),
-          randAccount,
+          wallet,
         )
 
-        console.log("[tokenService.getBalances] userAddress: ", userAddress.toString())
+        // Fetch private and public balances concurrently
+        const [privateBalanceResult, publicBalanceResult] = await Promise.all([
+          // Private balance
+          (async () => {
+            if (signal.aborted) {
+              throw new Error("Operation aborted")
+            }
 
-        let privateBalance = 0
-        let publicBalance = 0
+            try {
+              const rawPrivateBalance = await tokenContract
+                .withWallet(wallet)
+                .methods.balance_of_private(userAddress)
+                .simulate()
+              return Number(formatUnits(rawPrivateBalance, token.decimals))
+            } catch (error) {
+              console.error(`Error fetching private balance for token ${token.address}:`, error)
+              return 0
+            }
+          })(),
 
-        // Check if the operation was aborted
-        if (signal.aborted) {
-          console.log("Asset loading aborted in getBalances, TokenService")
-          return undefined
+          // Public balance
+
+          (async () => {
+            if (signal.aborted) {
+              throw new Error("Operation aborted")
+            }
+
+            // temp measure to skip public token balance fetching on devnet
+            if (!NetworkStorage.isProd()) {
+              try {
+                const testAccount = (await getTestAccounts(this.pxe))[0]
+                const rawPublicBalance = await tokenContract
+                  .withWallet(testAccount)
+                  .methods.balance_of_public(userAddress)
+                  .simulate()
+                console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
+                return Number(formatUnits(rawPublicBalance, token.decimals))
+              } catch (error) {
+                console.error(`Error fetching public balance for token ${token.address}:`, error)
+                return 0
+              }
+            } else {
+              return 0
+            }
+          })(),
+        ])
+
+        return {
+          address: token.address,
+          balances: {
+            privateBalance: privateBalanceResult,
+            publicBalance: publicBalanceResult,
+          },
         }
+      })
 
-        try {
-          const rawPrivateBalance = await tokenContract
-            .withWallet(randAccount)
-            .methods.balance_of_private(userAddress)
-            .simulate()
-          console.log("[tokenService.getBalances] rawPrivateBalance: ", rawPrivateBalance)
+      // Wait for all balance fetches to complete
+      const results = await Promise.all(balancePromises)
+      console.log("[tokenService.getBalances] balance results: ", results)
 
-          privateBalance = Number(formatUnits(rawPrivateBalance, token.decimals))
-        } catch (error) {
-          console.error(`Error fetching private balance for token ${token.address}:`, error)
-          privateBalance = 0
+      // Populate the balances object
+      results.forEach((result) => {
+        balances[result.address] = result.balances
+      })
+
+      // Add zero balances for invalid addresses
+      tokenAddresses.forEach((address) => {
+        if (!address || !tokens.has(address)) {
+          balances[address] = { privateBalance: 0, publicBalance: 0 }
         }
+      })
 
-        try {
-          const rawPublicBalance = await tokenContract
-            .withWallet(randAccount)
-            .methods.balance_of_public(userAddress)
-            .simulate()
-          console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
-
-          publicBalance = Number(formatUnits(rawPublicBalance, token.decimals))
-        } catch (error) {
-          console.error(`Error fetching public balance for token ${token.address}:`, error)
-          publicBalance = 0
-        }
-
-        balances[token.address] = {
-          privateBalance: privateBalance,
-          publicBalance: publicBalance,
-        }
-      } else {
-        balances[address] = { privateBalance: 0, publicBalance: 0 }
+      return balances
+    } catch (error) {
+      if (signal.aborted) {
+        console.log("Asset loading aborted in getBalances, TokenService")
+        return undefined
       }
+      console.error("Error fetching balances:", error)
+      throw error
     }
-
-    return balances
   }
 
   async mintToken(wallet: AccountWallet, tokenAddress: string, amount: string, isPublic: boolean) {
     assert(wallet, "No wallet available. Please create an account first.")
 
+    console.log(
+      "[tokenService.mintToken]...",
+      "wallet: ",
+      wallet.getAddress().toString(),
+      "tokenAddress: ",
+      tokenAddress,
+      "amount: ",
+      amount,
+      "isPublic: ",
+      isPublic,
+    )
+
     try {
       // const TokenContract = await this.importTokenContract()
+      // const TokenContract = (await import("@aztec/noir-contracts.js/Token")).TokenContract
       // const contract = await TokenContract.at(AztecAddress.fromString(tokenAddress), wallet)
       const contract = await this.getTokenContract(AztecAddress.fromString(tokenAddress), wallet)
 
       const mintAmount = this.parseAmount(amount, tokenAddress)
 
-      const fpcAddress = new AddressGetter().getFpcAddress()
+      const fpcAddress = await AddressStorage.getFpcAddress()
       assert(fpcAddress, "FPC address not found")
 
       const paymentMethod = new FeeJuicePaymentMethod(fpcAddress)
@@ -336,8 +358,6 @@ export class TokenService {
     assert(wallet, "No sender wallet available. Please create an account first.")
 
     try {
-      // const TokenContract = await this.importTokenContract()
-      // const contract = await TokenContract.at(tokenAddress, wallet)
       const tokenContract = await this.getTokenContract(tokenAddress, wallet)
       const sendAmount = this.parseAmount(amount, tokenAddress.toString())
       const options = await getPaymentOptions(wallet)
@@ -348,7 +368,11 @@ export class TokenService {
         console.log(
           "send public:",
           wallet.getAddress().toString(),
+          "tokenAddress: ",
+          tokenAddress.toString(),
+          "recipient: ",
           recipient.toString(),
+          "sendAmount: ",
           sendAmount,
         )
 
@@ -359,7 +383,11 @@ export class TokenService {
         console.log(
           "send private:",
           wallet.getAddress().toString(),
+          "tokenAddress: ",
+          tokenAddress.toString(),
+          "recipient: ",
           recipient.toString(),
+          "sendAmount: ",
           sendAmount,
         )
 
@@ -383,6 +411,18 @@ export class TokenService {
   ) {
     const wallet = sender ?? this.currentWallet
     assert(wallet, "No wallet set. Please call setupTokens first.")
+
+    console.log(
+      "[tokenService.send_to_private]...",
+      "wallet: ",
+      wallet.getAddress().toString(),
+      "tokenAddress: ",
+      tokenAddress.toString(),
+      "recipient: ",
+      recipient.toString(),
+      "amount: ",
+      amount,
+    )
 
     // const TokenContract = await this.importTokenContract()
     // const tokenContract = await TokenContract.at(tokenAddress, wallet)
@@ -414,9 +454,19 @@ export class TokenService {
     const wallet = sender ?? this.currentWallet
     assert(wallet, "No wallet set. Please call setupTokens first.")
 
+    console.log(
+      "[tokenService.send_to_public]...",
+      "wallet: ",
+      wallet.getAddress().toString(),
+      "tokenAddress: ",
+      tokenAddress.toString(),
+      "recipient: ",
+      recipient.toString(),
+      "amount: ",
+      amount,
+    )
+
     try {
-      // const TokenContract = await this.importTokenContract()
-      // const tokenContract = await TokenContract.at(tokenAddress, wallet)
       const tokenContract = await this.getTokenContract(tokenAddress, wallet)
       const unshieldAmount = this.parseAmount(amount, tokenAddress.toString())
       const options = await getPaymentOptions(wallet)
@@ -436,7 +486,14 @@ export class TokenService {
   }
 
   public resetTokens() {
-    localStorage.removeItem(TOKENS_LOCAL_STORAGE_KEY)
+    const network = NetworkStorage.getNetwork().name
+    const allTokens = this.getAllNetworkTokens()
+    delete allTokens[network]
+    if (Object.keys(allTokens).length === 0) {
+      localStorage.removeItem(TOKENS_LOCAL_STORAGE_KEY)
+    } else {
+      localStorage.setItem(TOKENS_LOCAL_STORAGE_KEY, JSON.stringify(allTokens))
+    }
   }
 
   public getTokens(): Token[] {
