@@ -26,12 +26,10 @@ const deployHandler: RequestHandler = async (req, res, next) => {
     // Update Google public keys
     await emailRegistryService.updateContractJWK_ID(contract)
 
-    const contractAddress = contract.address.toString()
-
     res.json({
       success: true,
       message: "Email registry deployed and initialized successfully",
-      contractAddress,
+      contract,
     })
   } catch (error) {
     console.error("Deployment failed:", error)
@@ -119,6 +117,31 @@ const getSubHashHandler: RequestHandler = async (req, res, next) => {
   }
 }
 
+// Update JWK ID handler
+const updateJwkIdHandler: RequestHandler = async (req, res, next) => {
+  try {
+    // Initialize service if not already initialized
+    await emailRegistryService.initialize()
+    const contract = await emailRegistryService.getOrDeployContract()
+
+    // Update the contract JWK IDs
+    await emailRegistryService.updateContractJWK_ID(contract)
+
+    // Return success
+    res.json({
+      success: true,
+      message: "JWK IDs successfully updated",
+      contractAddress: contract.address.toString(),
+    })
+  } catch (error) {
+    console.error("Failed to update JWK IDs:", error)
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error",
+    })
+  }
+}
+
 // Rate limit configuration
 const subHashRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -130,5 +153,6 @@ router.post("/deploy", deployHandler)
 router.get("/address", getAddressHandler)
 router.post("/store-mapping", storeMappingHandler)
 router.get("/get-sub-hash/:emailHash", subHashRateLimit, getSubHashHandler)
+router.post("/update-jwk-id", updateJwkIdHandler)
 
 export default router

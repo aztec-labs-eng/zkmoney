@@ -189,13 +189,34 @@ export const registerEmail = async (
     console.error("Email registry contract address not found in localStorage")
     throw new Error("Email registry not initialized")
   }
+  // Try to update the keys through the backend
+  try {
+    const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010"
+    const response = await fetch(`${BACKEND_URL}/api/email-registry/update-jwk-id`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        contractAddress: emailRegistry.address.toString(),
+      }),
+    })
 
-  const isValidJwk = await emailRegistry
-    .withWallet(account)
-    .methods.is_valid_jwk(input.jwk_id)
-    .simulate()
+    if (response.ok) {
+      console.log("JWK IDs updated, retrying validation...")
+      // Try the validation again
+      const isNowValid = await emailRegistry.methods.is_valid_jwk(input.jwk_id).simulate()
+      console.log(`Rechecked JWK ID ${input.jwk_id} - Valid: ${isNowValid}`)
 
-  if (!isValidJwk) {
+      if (!isNowValid) {
+        throw new Error(
+          `JWT ID ${input.jwk_id} still not registered in contract after update. Please try again later.`,
+        )
+      }
+    } else {
+      throw new Error(`JWT ID ${input.jwk_id} not registered in contract. Failed to update keys.`)
+    }
+  } catch (error) {
     throw new Error(
       `JWT ID ${input.jwk_id} not registered in contract. Please ensure Google keys are properly synchronized.`,
     )
@@ -225,10 +246,7 @@ export const registerEmail = async (
     }
 
     try {
-      const tx = await emailRegistry
-        .withWallet(account)
-        .methods.add_email(input)
-        .send({ ...sendOptions })
+      const tx = await emailRegistry.methods.add_email(input).send({ ...sendOptions })
 
       // Wait for transaction confirmation
       await tx.wait()
@@ -260,10 +278,6 @@ export const getEmailRegistry = async (
   const backendUrl = import.meta.env.VITE_BACKEND_URL
 
   try {
-    console.log(
-      "Attempting to fetch email registry from:",
-      `${backendUrl}/api/email-registry/address`,
-    )
     const response = await fetch(`${backendUrl}/api/email-registry/address`, {
       method: "GET",
       headers: {
@@ -275,17 +289,7 @@ export const getEmailRegistry = async (
       throw new Error(`Backend server error: ${response.status} ${response.statusText}`)
     }
 
-    let data
-    try {
-      data = await response.json()
-    } catch (e) {
-      console.error("Failed to parse backend response:", e)
-      const text = await response.text()
-      console.error("Raw response:", text)
-      throw new Error(
-        "Backend returned invalid JSON. Check if the backend server is running correctly.",
-      )
-    }
+    const data = await response.json()
 
     if (!data || !data.success) {
       console.log("No existing registry found, attempting to deploy new one...")

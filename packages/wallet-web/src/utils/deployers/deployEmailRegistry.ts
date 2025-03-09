@@ -32,7 +32,7 @@ export class EmailRegistryDeployer {
     this.logger = createLogger("EmailRegistry")
   }
 
-  async deployAndInitialize() {
+  async fetchEmailRegistry() {
     this.logger.info("Starting email registry deployment...")
 
     try {
@@ -49,22 +49,54 @@ export class EmailRegistryDeployer {
         throw new Error(`Deployment failed: ${error.error || "Unknown error"}`)
       }
 
-      const { contractAddress } = await response.json()
-      this.logger.info("Successfully deployed email registry at:", contractAddress)
+      const { contract } = await response.json()
+      this.logger.info("Successfully deployed email registry at:", contract.address)
 
       // Store the address
-      localStorage.setItem(storageKey.emailRegistry, contractAddress)
+      localStorage.setItem(storageKey.emailRegistry, contract.address)
 
       // Create contract instance
       const deployer = (await getTestAccounts(this.pxe))[0]
-      this.emailRegistry = await EmailRegistryContract.at(contractAddress, deployer)
 
       return {
-        emailRegistryAddress: contractAddress,
-        emailRegistry: this.emailRegistry,
+        emailRegistryAddress: contract.address,
+        emailRegistry: contract,
       }
     } catch (error) {
       this.logger.error("Failed to deploy email registry:", error)
+      throw error
+    }
+  }
+
+  async updateContractJWK_ID(contract: EmailRegistryContract) {
+    try {
+      // Only send the contract address as string, not the entire contract object
+      const response = await fetch(`${BACKEND_URL}/api/email-registry/update-jwk-id`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          contractAddress: contract.address.toString(),
+        }),
+      })
+
+      if (!response.ok) {
+        // Handle non-JSON responses (like HTML error pages)
+        const contentType = response.headers.get("content-type")
+        if (contentType && contentType.includes("application/json")) {
+          const error = await response.json()
+          throw new Error(`Update failed: ${error.error || "Unknown error"}`)
+        } else {
+          throw new Error(`Update failed with status: ${response.status}`)
+        }
+      }
+
+      const result = await response.json()
+      this.logger.info("Successfully updated contract JWK ID", result)
+      return result
+    } catch (error) {
+      this.logger.error("Failed to update contract JWK ID:", error)
       throw error
     }
   }

@@ -1,3 +1,5 @@
+"use client"
+
 import { useState, useEffect } from "react"
 import { ChevronDown, ToggleLeft, ToggleRight, Trash2, Settings } from "lucide-react"
 import { useUIConfigContext } from "src/contexts"
@@ -29,21 +31,21 @@ export function General() {
       console.log("Loading current account...")
       const currentIndex = AccountStorage.getCurrentIndex()
       console.log("Current index:", currentIndex)
-      
+
       if (currentIndex !== undefined) {
         const account = AccountStorage.getAccount(currentIndex)
         console.log("Found account:", account)
-        
+
         if (account) {
           try {
             // Parse the complete address string to get the actual address
             const completeAddress = await CompleteAddress.fromString(account.completeAddress.toString())
             const address = completeAddress.address.toString()
             console.log("Parsed address:", address)
-            
+
             setCurrentAccount({
               name: account.name,
-              address: address
+              address: address,
             })
             setSelectedAccountIndex(currentIndex)
           } catch (error) {
@@ -51,7 +53,7 @@ export function General() {
             // If we can't parse the address, at least show the account name
             setCurrentAccount({
               name: account.name,
-              address: "Address unavailable"
+              address: "Address unavailable",
             })
           }
         } else {
@@ -80,7 +82,7 @@ export function General() {
         const email = getRegisteredEmail(currentAccount.address)
         setRegisteredEmail(email)
       } catch (error) {
-        console.error('Error loading registered email:', error)
+        console.error("Error loading registered email:", error)
       } finally {
         setIsLoadingEmail(false)
       }
@@ -110,7 +112,7 @@ export function General() {
       const email = getRegisteredEmail(currentAccount.address)
       setRegisteredEmail(email)
     } catch (error) {
-      console.error('Error loading registered email:', error)
+      console.error("Error loading registered email:", error)
     } finally {
       setIsLoadingEmail(false)
     }
@@ -130,9 +132,7 @@ export function General() {
           <div className="px-4 flex flex-col md:flex-row md:items-center md:justify-between mb-4">
             <div>
               <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-200">Currency</h3>
-              <p className="text-sm text-gray-500 dark:text-gray-400">
-                Choose your preferred currency.
-              </p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">Choose your preferred currency.</p>
             </div>
 
             <div className="relative mt-2 md:mt-0 md:ml-4">
@@ -141,9 +141,15 @@ export function General() {
                 onChange={(e) => setCurrency(e.target.value)}
                 className="block w-full md:w-auto px-4 py-2 pr-10 text-gray-900 bg-white border border-purple-500 dark:border-blue-500 rounded-md appearance-none focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-800 dark:text-gray-200"
               >
-                <option className="pl-2" value="USD">USD - United States Dollar</option>
-                <option className="pl-2" value="EUR">EUR - Euro</option>
-                <option className="pl-2" value="GBP">GBP - British Pound</option>
+                <option className="pl-2" value="USD">
+                  USD - United States Dollar
+                </option>
+                <option className="pl-2" value="EUR">
+                  EUR - Euro
+                </option>
+                <option className="pl-2" value="GBP">
+                  GBP - British Pound
+                </option>
               </select>
               <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-700 dark:text-gray-300">
                 <ChevronDown className="h-4 w-4" />
@@ -178,18 +184,14 @@ export function General() {
 
         {/* Email Section */}
         <div className="border-b border-gray-200 dark:border-gray-700 pb-6">
-          <div>
+          <div className="px-4">
             <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-200">Email</h3>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
-              Manage your email settings.
-            </p>
+            <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">Manage your email settings.</p>
           </div>
-          <div className="flex flex-col items-start gap-4">
+          <div className="flex flex-col items-start gap-4 px-4">
             {/* Account Selector */}
             <div className="w-full">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Account
-              </label>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Account</label>
               <div className="flex items-center gap-4 w-full">
                 <input
                   type="text"
@@ -208,15 +210,15 @@ export function General() {
             </div>
 
             {/* Email Display and Actions */}
-            <div className="flex items-center gap-4 w-full">
+            <div className="flex items-center justify-between gap-4 w-full">
               <input
                 type="text"
                 value={isLoadingEmail ? "Loading..." : registeredEmail || ""}
                 readOnly
-                className="w-96 p-3 bg-transparent border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 text-gray-800 dark:text-gray-200"
+                className="flex-1 p-3 bg-transparent border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 text-gray-800 dark:text-gray-200"
                 placeholder="No email registered"
               />
-              <div className="flex items-center space-x-2">
+              <div className="flex items-center space-x-2 ml-auto">
                 <button
                   onClick={() => setShowEmailModal(true)}
                   disabled={isLoadingEmail || !currentAccount}
@@ -225,7 +227,7 @@ export function General() {
                       ? "bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white hover:bg-purple-100 dark:hover:bg-blue-800"
                       : "bg-purple-500 dark:bg-blue-600 text-white hover:bg-purple-600 dark:hover:bg-blue-700"
                   } rounded-lg cursor-pointer transition-colors whitespace-nowrap ${
-                    (isLoadingEmail || !currentAccount) ? "opacity-50 cursor-not-allowed" : ""
+                    isLoadingEmail || !currentAccount ? "opacity-50 cursor-not-allowed" : ""
                   }`}
                 >
                   {registeredEmail ? "Change Email" : "Add Email"}
@@ -245,13 +247,10 @@ export function General() {
           </div>
         </div>
       </div>
-      <AccountsManager
-        opened={showAccountsModal}
-        onClose={() => setShowAccountsModal(false)}
-      />
-      <AddEmail 
-        opened={showEmailModal} 
-        onClose={handleEmailModalClose} 
+      <AccountsManager opened={showAccountsModal} onClose={() => setShowAccountsModal(false)} />
+      <AddEmail
+        opened={showEmailModal}
+        onClose={handleEmailModalClose}
         currentEmail={registeredEmail}
         selectedAddress={currentAccount?.address}
       />
@@ -265,3 +264,4 @@ export function General() {
     </>
   )
 }
+

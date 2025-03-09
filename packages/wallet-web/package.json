@@ -10,6 +10,7 @@
     "dev": "pnpm build:kernel && vite",
     "build": "pnpm build:kernel && NODE_OPTIONS=--max-old-space-size=8192 vite build",
     "build:kernel": "pnpm --prefix ../aztec-contracts build && pnpm update @obsidion/kernel",
+    "build:backend": "pnpm --prefix ../backend build && pnpm update @obsidion/backend",
     "preview": "vite preview",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build"

@@ -35,11 +35,11 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
           console.log("Deploying new Email Registry contract...")
           const emailRegistryDeployer = await createEmailRegistryDeployer(pxe)
-          const { emailRegistryAddress, emailRegistry } = await emailRegistryDeployer.deployAndInitialize()
+          const { emailRegistryAddress, emailRegistry } = await emailRegistryDeployer.fetchEmailRegistry()
+          
 
           console.log("Email Registry deployment complete:", {
             emailRegistryAddress,
-            contractAddress: emailRegistry.address.toString(),
           })
         } else {
           console.log("Using existing contract addresses")

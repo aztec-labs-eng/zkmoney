@@ -68,7 +68,7 @@ export class EmailRegistryService {
       const isValid = await contract.withWallet(account).methods.is_valid_jwk(hash).simulate()
 
       if (!isValid) {
-        await contract.withWallet(account).methods.add_jwk(hash).send()
+        await contract.withWallet(account).methods.add_jwk(hash).send().wait()
         // Store the new JWK ID
         RegistryStore.addJwkId(hash.toString())
 
@@ -77,7 +77,7 @@ export class EmailRegistryService {
     }
 
     // After adding new keys, check and remove old ones
-    await this.removeOldJWK_ID(contract)
+    // await this.removeOldJWK_ID(contract)
   }
 
   private async removeOldJWK_ID(contract: EmailRegistryContract) {
