@@ -8,6 +8,8 @@ import { getPaymentOptions } from "src/utils/paymentOptions"
 import { FeeOptions } from "@aztec/aztec.js/entrypoint"
 import { UIManager } from "../popupUIManager"
 import { assert } from "ts-essentials"
+import { registerContracts } from "./registerContract"
+import { type AztecNode } from "@aztec/circuit-types"
 
 // TODO: display function name on popup: still unsure how to do but most likely possible.
 // TODO: store tx data in localstorage, i.e. ContractCall
@@ -36,9 +38,37 @@ export const sendTransaction = z
             }),
           }),
         ),
+        registerContracts: z.array(
+          z.object({
+            address: z.string(),
+            instance: z
+              .object({
+                version: z.string(),
+                salt: z.string(),
+                deployer: z.string(),
+                contractClassId: z.string(),
+                initializationHash: z.string(),
+                publicKeys: z.string(),
+              })
+              .optional(),
+            artifact: z
+              .union([
+                z.object({
+                  type: z.literal("url"),
+                  url: z.string(),
+                }),
+                z.object({
+                  type: z.literal("literal"),
+                  literal: z.object({}).passthrough(),
+                }),
+              ])
+              .optional(),
+          }),
+        ),
       }),
     ]),
     z.object({
+      aztecNode: z.custom<AztecNode>((val) => !!val),
       account: z.instanceof(KernelAccountWalletWithKey),
       uiManager: z.instanceof(UIManager),
     }),
@@ -47,9 +77,10 @@ export const sendTransaction = z
     console.log("sendTransaction...")
     console.log("requestParam: ", requestParam)
 
-    const { account, uiManager } = extraParams
-
+    const { aztecNode, account, uiManager } = extraParams
     assert(account.getAddress().toString() === requestParam.from, "Invalid account")
+
+    await registerContracts(aztecNode, account, requestParam.registerContracts ?? [])
 
     if (requestParam.authWitnesses.length > 0) {
       const authwitConfirmed = await uiManager.changeUIToConfirmAuthWit(

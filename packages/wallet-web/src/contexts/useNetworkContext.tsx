@@ -1,4 +1,4 @@
-import { AztecNode, PXE } from "@aztec/circuit-types"
+import { AztecNode, createAztecNodeClient, PXE } from "@aztec/circuit-types"
 import { createPXEClient, waitForPXE } from "@aztec/aztec.js"
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 import { assert } from "ts-essentials"
@@ -7,7 +7,7 @@ import type { L1Clients } from "@aztec/ethereum"
 
 interface NetworkContextProps {
   pxe: PXE | null
-  node: AztecNode | null
+  aztecNode: AztecNode | null
   l1Client: L1Clients | null
   networkStatus: NetworkStatus | null
 }
@@ -18,7 +18,7 @@ const NetworkContext = createContext<NetworkContextProps | undefined>(undefined)
 
 export const NetworkProvider = ({ children }: { children: ReactNode }) => {
   const [pxe, setPXE] = useState<PXE | null>(null)
-  const [node, setNode] = useState<AztecNode | null>(null)
+  const [aztecNode, setAztecNode] = useState<AztecNode | null>(null)
   const [l1Client, setL1Client] = useState<L1Clients | null>(null)
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus | null>(null)
 
@@ -37,6 +37,9 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
       await Promise.race([waitForPXE(client), timeoutPromise])
 
       setPXE(client)
+      const aztecNode = createAztecNodeClient(pxeURL)
+      setAztecNode(aztecNode)
+
       setNetworkStatus("stable")
     } catch (error) {
       console.error("Error initializing PXE", error)
@@ -52,7 +55,7 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
     <NetworkContext.Provider
       value={{
         pxe,
-        node,
+        aztecNode,
         l1Client,
         networkStatus,
       }}

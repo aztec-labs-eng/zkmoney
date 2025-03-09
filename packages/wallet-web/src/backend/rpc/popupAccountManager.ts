@@ -162,7 +162,6 @@ export const popupAccountManager = () => {
   }, [channelRef])
 
   return {
-    pxe,
     handleSendSecretKey,
     handleGetAccount,
   }
