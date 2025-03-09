@@ -1,12 +1,9 @@
 import { AztecAddress, deriveKeys, Fr, type PXE } from "@aztec/aztec.js"
 import { EmailRegistryContract } from "@obsidion/kernel"
-import {
-  initalisePXE,
-  getDefaultFeeOptions,
-  getTestAccount,
-  fetchGooglePublicKeys,
-} from "../utils/helpers"
+import { initalisePXE, getDefaultFeeOptions, getTestAccount } from "../utils/helpers"
 import RegistryStore from "../utils/registryStore"
+import { PublicKeyRegistry } from "../utils/PublicKeyRegistry"
+import { Base64 } from "ox"
 
 export class EmailRegistryService {
   public contract: EmailRegistryContract | null = null
@@ -61,7 +58,7 @@ export class EmailRegistryService {
     if (!contract) throw new Error("Registry address is required")
 
     const account = await this.getObsidionAccount()
-    const hashFields = await fetchGooglePublicKeys()
+    const hashFields = await this.fetchGooglePublicKeys()
 
     // Check each hash and add if not already whitelisted
     for (const hash of hashFields) {
@@ -77,29 +74,33 @@ export class EmailRegistryService {
     }
 
     // After adding new keys, check and remove old ones
-    // await this.removeOldJWK_ID(contract)
+    await this.removeOldJWK_ID(contract)
   }
 
+  //TODO: not working correctly
   private async removeOldJWK_ID(contract: EmailRegistryContract) {
     if (!this.pxe) throw new Error("PXE not initialized")
     if (!contract) throw new Error("Registry address is required")
 
     const account = await this.getObsidionAccount()
-    const currentGoogleKeys = await fetchGooglePublicKeys()
+    const currentGoogleKeys = await this.fetchGooglePublicKeys()
+    const convertedCurrentGoogleKeys = currentGoogleKeys.map((key) => `${key.toString()}`)
+    console.log("currentGoogleKeys", convertedCurrentGoogleKeys)
     const storedJwkIds = RegistryStore.getJwkIds()
+    console.log("storedJwkIds", storedJwkIds)
 
     // Convert current Google keys to strings for comparison
-    const currentKeyStrings = currentGoogleKeys.map((key) => `0x${key.toString()}`)
 
     // Check each stored JWK ID and remove only the outdated ones
     for (const storedJwkId of storedJwkIds) {
-      if (!currentKeyStrings.includes(storedJwkId)) {
+      if (!convertedCurrentGoogleKeys.includes(storedJwkId)) {
         const isStillValid = await contract
           .withWallet(account)
           .methods.is_valid_jwk(Fr.fromString(storedJwkId))
           .simulate()
 
         if (isStillValid) {
+          console.log("removing", storedJwkId)
           await contract.withWallet(account).methods.remove_jwk(Fr.fromString(storedJwkId)).send()
           RegistryStore.removeJwkId(storedJwkId) // Remove only this specific JWK ID
         }
@@ -107,7 +108,7 @@ export class EmailRegistryService {
     }
 
     // Add any new keys that aren't already stored
-    currentKeyStrings.forEach((key) => {
+    convertedCurrentGoogleKeys.forEach((key) => {
       if (!storedJwkIds.includes(key as `0x${string}`)) {
         RegistryStore.addJwkId(key as `0x${string}`)
       }
@@ -117,6 +118,28 @@ export class EmailRegistryService {
   private async getObsidionAccount() {
     if (!this.pxe) throw new Error("PXE not initialized")
     return await getTestAccount(this.pxe)
+  }
+
+  private async fetchGooglePublicKeys(): Promise<Fr[]> {
+    const publicKeyRegistry = new PublicKeyRegistry()
+    const response = await fetch("https://www.googleapis.com/oauth2/v3/certs")
+    const { keys } = await response.json()
+
+    const firstkey = keys[0]
+    const secondkey = keys[1]
+
+    const first_jwk_id = await publicKeyRegistry.deriveJwkId(
+      Base64.toBytes(firstkey.n),
+      Base64.toBytes(firstkey.e),
+    )
+    const second_jwk_id = await publicKeyRegistry.deriveJwkId(
+      Base64.toBytes(secondkey.n),
+      Base64.toBytes(secondkey.e),
+    )
+
+    const hashFields = [Fr.fromString(first_jwk_id), Fr.fromString(second_jwk_id)]
+
+    return hashFields
   }
 
   public async getContractAddress() {

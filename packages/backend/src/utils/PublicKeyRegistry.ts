@@ -1,8 +1,6 @@
 import { bnToLimbStrArray, bnToRedcLimbStrArray } from "@mach-34/noir-bignum-paramgen"
-import { utils } from "@shield-labs/utils"
 import { decodeJwt } from "./registryUtils"
-import ky from "ky"
-import { Base64, Bytes, Hash, Hex } from "ox"
+import { Base64, Bytes } from "ox"
 import { z } from "zod"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 

@@ -1,11 +1,5 @@
-import { AztecAddress, deriveKeys, Fr, type PXE } from "@aztec/aztec.js"
 import type { Request, Response } from "express"
 import dotenv from "dotenv"
-import { getDefaultFeeOptions, getTestAccount, fetchGooglePublicKeys } from "../utils/helpers"
-import { initalisePXE } from "../utils/helpers"
-import { EmailRegistryContract } from "@obsidion/kernel"
-import { PublicKeyRegistry } from "../utils/PublicKeyRegistry"
-import RegistryStore from "../utils/registryStore"
 import { EmailRegistryService } from "../services/EmailRegistryService"
 
 dotenv.config()
