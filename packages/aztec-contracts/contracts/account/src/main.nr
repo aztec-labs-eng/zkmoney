@@ -1,7 +1,9 @@
 use dep::aztec::macros::aztec;
+mod account_actions;
+mod capsule;
 
-// VERSION=0.75.0 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.75.0 aztec codegen ./ -o ../../src/artifacts
+// VERSION=0.76.1 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.76.1 aztec codegen ./ -o ../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 
@@ -27,11 +29,12 @@ contract KernelAccount {
     };
 
     use dep::authwit::{
-        account::AccountActions,
+        // account::AccountActions,
         auth_witness::get_auth_witness,
         entrypoint::{app::AppPayload, fee::FeePayload},
     };
 
+    use crate::account_actions::AccountActions;
     use crate::{CHANGE_AUTHORIZED_DELAY_BLOCKS, MAX_WITNESS_LEN};
     use dep::authenticator_interface::{Authenticator, INSTALL_KEYS_LEN};
 
@@ -57,17 +60,23 @@ contract KernelAccount {
     #[private]
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
+        debug_log("verify_private_authwit()...");
         let actions = AccountActions::init(&mut context, is_valid_impl);
         actions.verify_private_authwit(inner_hash)
     }
 
     #[private]
-    fn entrypoint(app_payload: AppPayload, fee_payload: FeePayload, cancellable: bool) {
+    fn entrypoint(
+        app_payload: AppPayload,
+        fee_payload: FeePayload,
+        intent_hashes: [Field; 4],
+        cancellable: bool,
+    ) {
         debug_log("[KernelAccount] entrypoint...");
         let actions = AccountActions::init(&mut context, is_valid_impl);
         debug_log("[KernelAccount] actions initialized");
 
-        actions.entrypoint(app_payload, fee_payload, cancellable);
+        actions.entrypoint(app_payload, fee_payload, intent_hashes, cancellable);
         debug_log("[KernelAccount] actions entrypoint done");
 
         // TODO: add cancel/nonce logic
@@ -76,6 +85,7 @@ contract KernelAccount {
     #[contract_library_method]
     fn is_valid_impl(context: &mut PrivateContext, outer_hash: Field) -> bool {
         debug_log("[KernelAccount] is_valid_impl...");
+        debug_log_format("outer_hash: {}", [outer_hash]);
 
         let storage = Storage::init(context);
 

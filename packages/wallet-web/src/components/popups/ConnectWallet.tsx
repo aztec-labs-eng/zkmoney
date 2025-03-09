@@ -1,25 +1,14 @@
 import { CompleteAddress } from "@aztec/circuits.js"
 import { useEffect, useState } from "react"
-import { AccountStorage, RequestAccountsParams } from "src/backend"
+import { AccountStorage, UIManager } from "src/backend"
 import { shortenAddressSm } from "src/utils"
-import { WCService } from "src/backend/services/WCService"
 import { Loader2 } from "lucide-react"
 
 type ConnectWalletProps = {
-  reownUri: string | null
-  wcService: WCService
-  onConnected: () => Promise<void>
-  onConfirm: (extraParams: RequestAccountsParams) => void
-  onReject: () => void
+  uiManager: UIManager
 }
 
-export function ConnectWallet({
-  reownUri,
-  wcService,
-  onConnected,
-  onConfirm,
-  onReject,
-}: ConnectWalletProps) {
+export function ConnectWallet({ uiManager }: ConnectWalletProps) {
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
   const [accounts, setAccounts] = useState<
     | {
@@ -36,7 +25,7 @@ export function ConnectWallet({
       const accountAddrs = await Promise.all(
         AccountStorage.getAccounts().map(async (acc, index) => ({
           id: index,
-          address: (await CompleteAddress.fromString(acc.completeAddress)).toString(),
+          address: (await CompleteAddress.fromString(acc.completeAddress)).address.toString(),
           name: acc.name,
         })),
       )
@@ -50,18 +39,14 @@ export function ConnectWallet({
   }, [])
 
   const handleConfirm = async () => {
-    setIsLoading(true)
     AccountStorage.setCurrentIndex(selectedIndex)
+    await uiManager.confirm()
+    setIsLoading(true)
+  }
 
-    if (!reownUri) {
-      throw new Error("Reown URI is required")
-    }
-
-    await onConfirm({
-      wcService: wcService,
-      reownUri: reownUri,
-    })
-    await onConnected()
+  const handleReject = async () => {
+    setIsLoading(true)
+    await uiManager.reject()
     setIsLoading(false)
   }
 
@@ -102,7 +87,7 @@ export function ConnectWallet({
         {!isLoading ? (
           <div className="flex justify-between">
             <button
-              onClick={onReject}
+              onClick={handleReject}
               className="px-12 py-3 text-lg font-normal bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-lg transition-colors"
             >
               Reject
@@ -116,8 +101,8 @@ export function ConnectWallet({
           </div>
         ) : (
           <div className="flex items-center justify-center gap-2 mb-2">
-            <Loader2 className="w-5 h-4 animate-spin text-gray-800 dark:text-gray-200" />
-            <p className="text-md text-gray-500 dark:text-gray-400">Connecting...</p>
+            <Loader2 className="w-6 h-6 mr-1 animate-spin text-gray-800 dark:text-gray-200" />
+            <p className="text-xl text-gray-500 dark:text-gray-400">Connecting...</p>
           </div>
         )}
       </div>

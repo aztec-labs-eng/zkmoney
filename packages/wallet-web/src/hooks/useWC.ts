@@ -1,37 +1,32 @@
 import { useState, useEffect } from "react"
 import { RpcService } from "src/backend/rpc/RpcService"
 import { WCService } from "src/backend/services/WCService"
-import { AccountStorage } from "src/backend/services/AccountStorage"
 import { KernelAccountWalletWithKey } from "src/backend"
 import { POPUP_MESSAGE_TYPES, PopupMessage, useBroadCastChannel } from "./useBroadCastChannel"
 
 export function useWC(kernelAccount?: KernelAccountWalletWithKey) {
   const [rpcService, setRpcService] = useState<RpcService | null>(null)
   const [wcService, setWcService] = useState<WCService | null>(null)
-  const [accountStorage, setAccountStorage] = useState<AccountStorage | null>(null)
+
   const { sendMessage } = useBroadCastChannel()
   const [reownUri, setReownUri] = useState<string | null>(null)
 
-  const handleReownUri = (uri: string) => {
-    setReownUri(uri)
-  }
-
   useEffect(() => {
+    // not used in popup but main
     const rpcServiceInstance = new RpcService()
     setRpcService(rpcServiceInstance)
   }, [])
 
   useEffect(() => {
-    const accountStorage = new AccountStorage()
-    setAccountStorage(accountStorage)
-  }, [])
-
-  useEffect(() => {
+    console.log("useWC useEffect, rpcService: ", rpcService, kernelAccount)
     console.log("rpcService: ", rpcService)
-    if (!rpcService || !accountStorage) return
+    console.log("kernelAccount: ", kernelAccount)
+    if (!rpcService) return
+    // in popup, kernelAccount is not needed
+    // in main, kernelAccount is needed
     const wcServiceInstance = new WCService(rpcService, kernelAccount)
     setWcService(wcServiceInstance)
-  }, [rpcService, accountStorage, kernelAccount])
+  }, [rpcService, kernelAccount])
 
   const sendWCLoadReq = async () => {
     if (!isPopup()) return
@@ -56,6 +51,7 @@ export function useWC(kernelAccount?: KernelAccountWalletWithKey) {
 
   useEffect(() => {
     function handleMessage(event: MessageEvent) {
+      console.log("handleMessage in useWC...")
       if (event.origin === window.location.origin) {
         console.warn("same origin")
         return
@@ -87,6 +83,5 @@ export function useWC(kernelAccount?: KernelAccountWalletWithKey) {
     isPopup,
     reloadWC,
     reownUri,
-    handleReownUri,
   }
 }

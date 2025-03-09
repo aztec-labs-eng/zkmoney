@@ -60,10 +60,9 @@ contract Deposit {
         note_hash_for_read_request
     }
 
-
     #[private]
     fn get_everything() -> [Field; 4] {
-       let shared_mutable = storage.shared_mutable.get_current_value();
+       // let shared_mutable = storage.shared_mutable.get_current_value();
 
         let private_immutable = storage.private_immutable.get_note().value;
 
@@ -74,7 +73,8 @@ contract Deposit {
         let private_mutable = note_emission.note.value;
 
         let mut result = [0; 4];
-        result[0] = shared_mutable;
+        // result[0] = shared_mutable;
+        result[0] = 0;
         result[1] = private_immutable;
         result[2] = private_mutable;
         result[3] = dep::std::hash::poseidon2::Poseidon2::hash([result[0], result[1], result[2]], 3); // 78 lol

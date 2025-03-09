@@ -1,10 +1,10 @@
 import { useEffect } from "react"
 import { Asset } from "src/types"
-import { Settings, LayoutGrid, Book, Home, History, Info } from "lucide-react"
+import { Settings, LayoutGrid, Book, Home, History, Info, NotebookPen } from "lucide-react"
 import { ArrowLeft } from "lucide-react"
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
-import { useUIConfigContext } from "src/contexts"
-import { AdvancedSettings } from "./settings/AdvancedSettings"
+import { useUIConfigContext} from "src/contexts"
+import cn from "classnames"
 import { useAdvancedSettingsContext } from "src/contexts/AdvancedSettingsContext"
 import cn from "classnames"
 
@@ -18,7 +18,7 @@ export function NavBar({
   saveSelectedAsset: (asset: Asset | undefined) => void
 }) {
   const { isMobile, isDarkMode, selectedPage, updateSelectedPage } = useUIConfigContext()
-  const { showGetInfo } = useAdvancedSettingsContext()
+  const { showGetInfo, showNotes } = useAdvancedSettingsContext()
   useEffect(() => {
     setIsSidebarOpen(!isMobile)
   }, [isMobile])
@@ -96,6 +96,15 @@ export function NavBar({
               <Book className="w-5 h-5 mr-3" />
               Contacts
             </button>
+            {showNotes && (
+            <button
+              onClick={() => handleSidebarItemClick("note_discovery")}
+              className={getButtonClass("note_discovery")}
+            >
+              <NotebookPen className="w-5 h-5 mr-3" />
+              Note Discovery
+              </button>
+            )}
             {showGetInfo && (
               <button
                 onClick={() => handleSidebarItemClick("getinfo")}

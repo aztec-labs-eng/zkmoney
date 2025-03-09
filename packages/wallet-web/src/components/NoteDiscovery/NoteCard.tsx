@@ -33,13 +33,16 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note }) => {
           <div className="flex gap-2 justify-between">
             <div className="flex flex-col">
               <p className="text-sm text-primary/80 font-semibold dark:text-white">
-                {note.processedNote?.value}
+                {truncateMiddle(note.processedNote?.value || "")}
               </p>
               <p className="text-xs text-gray-400">
-                {note.processedNote?.value} {note.tokenSymbol}
+                {truncateMiddle(note.processedNote?.value || "")} {note.tokenSymbol}
               </p>
               <p className="text-xs text-gray-400">
                 {truncateMiddle(note.owner)}
+              </p>
+              <p className="text-xs text-gray-400">
+                {truncateMiddle(note.processedNote?.header.contract_address || "")}
               </p>
               <p className="text-xs text-gray-400">
                 Block: {note.blockNumber}

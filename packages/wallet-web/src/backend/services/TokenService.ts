@@ -4,6 +4,7 @@ import {
   AztecAddress,
   FeeJuicePaymentMethod,
   SendMethodOptions,
+  Contract,
 } from "@aztec/aztec.js"
 import { type TokenContract } from "@aztec/noir-contracts.js/Token"
 import { PXE } from "@aztec/circuit-types"
@@ -25,12 +26,33 @@ export class TokenService {
     this.currentWallet = currentWallet
   }
 
-  private async importTokenContract() {
-    return (await import("@aztec/noir-contracts.js/Token")).TokenContract
+  private async importTokenContract(address: AztecAddress) {
+    const tokenContractMetadata = await this.pxe.getContractMetadata(address)
+    if (!tokenContractMetadata.contractInstance) {
+      throw new Error("Token contract not found")
+    }
+
+    const tokenContractClass = await this.pxe.getContractClassMetadata(
+      tokenContractMetadata.contractInstance.contractClassId,
+      true,
+    )
+
+    if (!tokenContractClass.artifact) {
+      throw new Error("Token contract artifact not found")
+    }
+
+    return {
+      instance: tokenContractMetadata.contractInstance,
+      artifact: tokenContractClass.artifact,
+    }
+  }
+
+  private async getTokenContract(address: AztecAddress, wallet: AccountWallet) {
+    const { instance, artifact } = await this.importTokenContract(address)
+    return await Contract.at(instance.address, artifact, wallet)
   }
 
   private saveTokensToLocalStorage(tokens: Map<string, Token>) {
-    console.log("Saving tokens to localStorage:", tokens)
     if (tokens) {
       // Convert the Map to an array of [key, value] pairs
       const tokensArray = Array.from(tokens.entries())
@@ -56,7 +78,7 @@ export class TokenService {
 
   public addToken(token: Token) {
     const tokens = this.loadTokensFromLocalStorage() ?? new Map<string, Token>()
-    assert(token.name, "Token name is required")
+    // assert(token.name, "Token name is required")
     const existingTokenIndex = tokens.has(token.address)
     if (!existingTokenIndex) {
       tokens.set(token.address, token)
@@ -94,13 +116,13 @@ export class TokenService {
 
     assert(token.name, "Token name is required")
     const address = AztecAddress.fromString(token.address)
-    const isRegistered = (await this.pxe.getContractMetadata(address)).isContractPubliclyDeployed
-    const TokenContract = await this.importTokenContract()
-    if (isRegistered) {
-      const contract = await TokenContract.at(address, wallet)
-      return { contract, address }
+    const isPubliclyDeployed = (await this.pxe.getContractMetadata(address))
+      .isContractPubliclyDeployed
+    const TokenContract = (await import("@aztec/noir-contracts.js/Token")).TokenContract
+    if (isPubliclyDeployed) {
+      const contract = await this.getTokenContract(AztecAddress.fromString(token.address), wallet)
+      return { contract: contract as TokenContract, address }
     }
-
     // If the contract doesn't exist, deploy a new one
     console.log(`Deploying new token contract for ${token.name} (${token.symbol})`)
     console.log("Wallet address:", wallet.getAddress().toString())
@@ -174,8 +196,9 @@ export class TokenService {
   // TODO: Import Token should call this method in case the added token is unknown.
   private async registerContract(wallet: AccountWallet, address: AztecAddress) {
     try {
-      const TokenContract = await this.importTokenContract()
-      const contractInstance = await TokenContract.at(address, wallet)
+      // const TokenContract = await this.importTokenContract()
+      // const contractInstance = await TokenContract.at(address, wallet)
+      const contractInstance = await this.getTokenContract(address, wallet)
 
       await this.pxe.registerContract({
         instance: contractInstance.instance,
@@ -189,11 +212,13 @@ export class TokenService {
     }
   }
 
-  public async getBalances(userAddress: AztecAddress, tokenAddresses: string[]): Promise<Balances> {
+  public async getBalances(
+    userAddress: AztecAddress,
+    tokenAddresses: string[],
+    signal: AbortSignal,
+  ): Promise<Balances | undefined> {
     console.log("[tokenService.getBalances]...")
     assert(this.pxe, "No pxe set. Please call setupTokens first.")
-
-    const TokenContract = await this.importTokenContract()
 
     const balances: Balances = {}
     const tokens = this.loadTokensFromLocalStorage()
@@ -205,15 +230,22 @@ export class TokenService {
       if (address && tokens.has(address)) {
         const token = tokens.get(address)!
         console.log("[tokenService.getBalances] token: ", token)
-        const tokenContract = await TokenContract.at(
+
+        const tokenContract = await this.getTokenContract(
           AztecAddress.fromString(token.address),
-          this.currentWallet,
+          randAccount,
         )
 
         console.log("[tokenService.getBalances] userAddress: ", userAddress.toString())
 
         let privateBalance = 0
         let publicBalance = 0
+
+        // Check if the operation was aborted
+        if (signal.aborted) {
+          console.log("Asset loading aborted in getBalances, TokenService")
+          return undefined
+        }
 
         try {
           const rawPrivateBalance = await tokenContract
@@ -257,8 +289,9 @@ export class TokenService {
     assert(wallet, "No wallet available. Please create an account first.")
 
     try {
-      const TokenContract = await this.importTokenContract()
-      const contract = await TokenContract.at(AztecAddress.fromString(tokenAddress), wallet)
+      // const TokenContract = await this.importTokenContract()
+      // const contract = await TokenContract.at(AztecAddress.fromString(tokenAddress), wallet)
+      const contract = await this.getTokenContract(AztecAddress.fromString(tokenAddress), wallet)
 
       const mintAmount = this.parseAmount(amount, tokenAddress)
 
@@ -303,8 +336,9 @@ export class TokenService {
     assert(wallet, "No sender wallet available. Please create an account first.")
 
     try {
-      const TokenContract = await this.importTokenContract()
-      const contract = await TokenContract.at(tokenAddress, wallet)
+      // const TokenContract = await this.importTokenContract()
+      // const contract = await TokenContract.at(tokenAddress, wallet)
+      const tokenContract = await this.getTokenContract(tokenAddress, wallet)
       const sendAmount = this.parseAmount(amount, tokenAddress.toString())
       const options = await getPaymentOptions(wallet)
 
@@ -318,7 +352,7 @@ export class TokenService {
           sendAmount,
         )
 
-        sendTx = contract.methods
+        sendTx = tokenContract.methods
           .transfer_in_public(wallet.getAddress(), recipient, sendAmount, 0)
           .send(options)
       } else {
@@ -329,7 +363,7 @@ export class TokenService {
           sendAmount,
         )
 
-        sendTx = contract.methods.transfer(recipient, sendAmount).send(options)
+        sendTx = tokenContract.methods.transfer(recipient, sendAmount).send(options)
       }
 
       return await sendTx.wait()
@@ -350,8 +384,9 @@ export class TokenService {
     const wallet = sender ?? this.currentWallet
     assert(wallet, "No wallet set. Please call setupTokens first.")
 
-    const TokenContract = await this.importTokenContract()
-    const tokenContract = await TokenContract.at(tokenAddress, wallet)
+    // const TokenContract = await this.importTokenContract()
+    // const tokenContract = await TokenContract.at(tokenAddress, wallet)
+    const tokenContract = await this.getTokenContract(tokenAddress, wallet)
     const options = await getPaymentOptions(wallet)
 
     // Convert the amount to a number, multiply by 1e9, then convert to BigInt
@@ -380,8 +415,9 @@ export class TokenService {
     assert(wallet, "No wallet set. Please call setupTokens first.")
 
     try {
-      const TokenContract = await this.importTokenContract()
-      const tokenContract = await TokenContract.at(tokenAddress, wallet)
+      // const TokenContract = await this.importTokenContract()
+      // const tokenContract = await TokenContract.at(tokenAddress, wallet)
+      const tokenContract = await this.getTokenContract(tokenAddress, wallet)
       const unshieldAmount = this.parseAmount(amount, tokenAddress.toString())
       const options = await getPaymentOptions(wallet)
 

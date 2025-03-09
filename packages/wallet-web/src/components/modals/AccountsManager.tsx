@@ -27,7 +27,7 @@ export function AccountsManager({
   onDeleteAccount,
 }: AccountsManagerProps) {
   const { kernelAccount, switchAccount } = useAccountContext()
-  const { loadAssets } = useAssetContext()
+  const { loadAssets, abortBalanceLoading } = useAssetContext()
 
   const [accounts, setAccounts] = useState<Account[]>([])
   const [currentIndex, setCurrentIndex] = useState<number | undefined>(undefined)
@@ -53,7 +53,9 @@ export function AccountsManager({
 
   const handleConfirm = async () => {
     if (selectedIndex !== undefined && selectedIndex !== currentIndex) {
+      console.log("handleConfirm...")
       await switchAccount(selectedIndex)
+      await abortBalanceLoading()
       onClose()
     }
   }

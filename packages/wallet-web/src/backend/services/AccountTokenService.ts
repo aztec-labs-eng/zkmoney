@@ -1,9 +1,8 @@
 import { AccountWallet, PXE } from "@aztec/aztec.js"
 import { AztecAddress, CompleteAddress } from "@aztec/circuits.js"
-import { daiLogo, ethLogo, usdcLogo } from "src/assets"
+import { daiLogo, ethLogo, unknownLogo, usdcLogo } from "src/assets"
 import { getTestAccounts } from "src/utils"
-import { AccountStorage } from "./AccountStorage"
-import { TokenService } from "./TokenService"
+import { AccountStorage, TokenService } from "./index"
 import { assert } from "ts-essentials"
 import { AccountState, Balance, Balances, Token } from "src/types"
 import { AddressGetter } from "src/utils/AddressGetter"
@@ -82,6 +81,7 @@ export class AccountTokenService {
   }
 
   public async addToken(address: string, name: string, symbol: string, decimals: number) {
+    console.log("[AccountTokenService] Adding token to account...")
     const isValid = await this.isValidTokenContract(address)
     assert(isValid, "Invalid token contract")
 
@@ -90,6 +90,7 @@ export class AccountTokenService {
 
     currentAccount.tokens.push(address)
     AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+
     this.tokenService.addToken({
       address,
       name,
@@ -99,10 +100,8 @@ export class AccountTokenService {
   }
 
   public removeToken(tokenAddress: string) {
-    const currentAccount = AccountStorage.getCurrentAccount()
-    assert(currentAccount, "No account selected")
-    currentAccount.tokens = currentAccount.tokens.filter((token) => token !== tokenAddress)
-    AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+    console.log("removeToken...")
+    AccountStorage.removeToken(tokenAddress.toLowerCase())
   }
 
   public getCurrentAccountTokens(): Token[] {
@@ -120,7 +119,7 @@ export class AccountTokenService {
     return currentAccountTokens
   }
 
-  public async getAccountBalances() {
+  public async getAccountBalances(signal: AbortSignal) {
     console.log("[accountTokenService.getBalances]...")
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
@@ -133,7 +132,17 @@ export class AccountTokenService {
     const compAddress = await CompleteAddress.fromString(currentAccount.completeAddress)
     console.log("[accountTokenService.getBalances] address: ", compAddress.address.toString())
 
-    const balances = await this.tokenService.getBalances(compAddress.address, currentAccount.tokens)
+    const balances = await this.tokenService.getBalances(
+      compAddress.address,
+      currentAccount.tokens,
+      signal,
+    )
+
+    if (!balances) {
+      console.log("No balances found in getAccountBalances")
+      return
+    }
+
     for (const [token, balance] of Object.entries(balances)) {
       BalanceStorage.updateBalance(currentAccount.completeAddress, token, balance)
     }
@@ -172,7 +181,7 @@ export class AccountTokenService {
     assert(currentAccount, "No account selected")
 
     const id = currentAccount.tokens.length
-    assert(id < faucetAssets.length, "No more tokens to deploy")
+    assert(id <= faucetAssets.length, "No more tokens to deploy")
 
     const tokens = this.tokenService.getTokens()
     console.log("tokens in deployAndFaucet: ", tokens)
@@ -315,6 +324,6 @@ export const ASSET_CONSTANTS = {
     price: 1.0,
     change: 0.1,
     changeAmount: 5,
-    logo: "",
+    logo: unknownLogo,
   },
 }

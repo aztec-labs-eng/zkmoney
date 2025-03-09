@@ -1,15 +1,14 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { Fr } from "@aztec/aztec.js"
 import {
   AccountStorage,
   createKernelAccountWallet,
-  TransactionService,
   KernelAccountWalletWithKey,
   getKernelAccountWallet,
 } from "src/backend"
 import { usePXEContext } from "src/contexts"
 import { useWebAuthn } from "./index"
-import { ACCOUNT_ADDRESS_SALT } from "src/utils/constants"
+import { ACCOUNT_ADDRESS_SALT, getIsDevNet } from "src/utils/constants"
 import {
   POPUP_MESSAGE_TYPES,
   PopupMessageSecretKey,
@@ -27,12 +26,7 @@ export const useAccount = () => {
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
   const [masterSecretKey, setMasterSecretKey] = useState<Fr | undefined>(undefined)
   const [pendingMasterSecretKey, setPendingMasterSecretKey] = useState<Fr | undefined>(undefined)
-
   const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
-
-  // services
-  //const accountStorageRef = useRef<AccountStorage>(new AccountStorage())
-  //const accountStorage = accountStorageRef.current
 
   // hooks
   const { pxe } = usePXEContext()
@@ -205,7 +199,7 @@ export const useAccount = () => {
           webAuthnAuthenticator,
           ACCOUNT_ADDRESS_SALT,
           { fpcAddress: new AddressGetter().getFpcAddress()! },
-          false,
+          getIsDevNet(),
         )
       } catch (error) {
         console.error("Failed to check fee juice balance:", error)

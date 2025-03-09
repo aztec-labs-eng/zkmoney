@@ -6,7 +6,6 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
   const [sendTxHash, setSendTxHash] = useState<string | undefined>()
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | undefined>()
-  console.log("error: ", error)
 
   const validateAddress = (address: string): boolean => {
     try {

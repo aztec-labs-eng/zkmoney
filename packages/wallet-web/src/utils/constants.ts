@@ -72,3 +72,7 @@ export async function getRPID() {
 export function getWalletURL() {
   return "http://localhost:5173"
 }
+
+export function getIsDevNet() {
+  return localStorage.getItem("obsidion_is_devnet") === "true"
+}

@@ -1,19 +1,12 @@
 import { useEffect, useState } from "react"
 import {
-  PlusCircle,
-  Trash,
-  ArrowUpDown,
   RefreshCcw,
-  ArrowDown,
   GlobeIcon,
   Shield,
-  Pencil,
   WalletCards,
   Loader2,
   ArrowDownLeft,
   ArrowUpRight,
-  View,
-  Eye,
 } from "lucide-react"
 import { AccountsManager, AccountCreate, AccountRename, ReceiveFunds } from "./modals"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
@@ -23,8 +16,7 @@ import { AccountStorage } from "src/backend"
 
 export function Account() {
   const { showWebAuthnModal, kernelAccount, accountExists, recoverSecretKey } = useAccountContext()
-  const { assets, loadAssets, accountTokenService, assetsLoading, saveSelectedAsset } =
-    useAssetContext()
+  const { assets, loadAssets, assetsLoading, saveSelectedAsset } = useAssetContext()
 
   const [totalBalanceValue, setTotalBalanceValue] = useState<TotalBalanceValues | null>(null)
 
@@ -126,14 +118,19 @@ export function Account() {
               <div className="flex flex-col sm:flex-row sm:gap-2 sm:justify-between w-full">
                 <div className="flex flex-col gap-2 mb-4 w-full">
                   <div className="flex gap-2 mb-2 items-center w-full">
-                    <button
-                      onClick={() => setAccountRenameModalOpen(true)}
-                      className="flex items-center gap-1 hover:bg-gray-100/10 transition-colors duration-200 rounded-lg p-1"
-                    >
-                      <h2 className="text-xl font-semibold text-white whitespace-nowrap">
-                        {account.name}
-                      </h2>
-                    </button>
+                    <div className="group relative">
+                      <button
+                        onClick={() => setAccountRenameModalOpen(true)}
+                        className="flex items-center gap-1 hover:bg-gray-100/10 transition-colors duration-200 rounded-lg p-1"
+                      >
+                        <h2 className="text-xl font-semibold text-white whitespace-nowrap">
+                          {account.name}
+                        </h2>
+                      </button>
+                      <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                        Rename Account
+                      </span>
+                    </div>
                     <div className="flex gap-2 items-center w-full">
                       <div className="group relative">
                         <button
@@ -159,7 +156,7 @@ export function Account() {
                           )}
                         </button>
                         <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                          Refresh
+                          {assetsLoading ? "Loading..." : "Refresh"}
                         </span>
                       </div>
                     </div>

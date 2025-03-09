@@ -131,7 +131,14 @@ type SendTokenInput = {
 export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { selectedAction, updateSelectedAction } = useUIConfigContext()
   const { kernelAccount } = useAccountContext()
-  const { loadAssets, selectedAsset, saveSelectedAsset, assets, tokenService } = useAssetContext()
+  const {
+    loadAssets,
+    selectedAsset,
+    saveSelectedAsset,
+    assets,
+    tokenService,
+    abortBalanceLoading,
+  } = useAssetContext()
 
   const {
     sendTxHash,
@@ -237,6 +244,9 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
   const handleConfirm = async () => {
     console.log("recipient: ", recipient)
+
+    await abortBalanceLoading()
+
     if (!selectedAsset) {
       setError("No asset selected")
       return

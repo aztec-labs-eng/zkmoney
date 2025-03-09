@@ -141,6 +141,21 @@ export class AccountStorage {
     return currentAccount.name
   }
 
+  public static removeToken(tokenToRemove: string) {
+    let currentAccount = this.getCurrentAccount()
+    assert(currentAccount, "No account selected")
+
+    console.log("tokenToRemove in removeToken: ", tokenToRemove)
+
+    console.log("currentAccount.tokens in removeToken: ", currentAccount.tokens)
+    const updatedTokens = currentAccount.tokens.filter((token) => token !== tokenToRemove)
+    console.log("updatedTokens in removeToken: ", updatedTokens)
+    currentAccount.tokens = updatedTokens
+    console.log("currentAccount.tokens in removeToken after filter: ", currentAccount.tokens)
+
+    this.updateAccount(currentAccount.completeAddress, currentAccount)
+  }
+
   public static getWebAuthnDataForCurrentAccount(): WebAuthnData | undefined {
     const currentAccount = this.getCurrentAccount()
     if (!currentAccount) return undefined

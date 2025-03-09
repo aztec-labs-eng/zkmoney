@@ -1,0 +1,96 @@
+import { EventEmitter } from "events"
+import { KernelAccountWalletWithKey } from "src/backend"
+export type UIState = {
+  component: "ConnectWallet" | "ConfirmTx" | "AddToken" | "Login" | "ConfirmAuthWit" | null
+  params?: any // TODO: type this
+  account?: KernelAccountWalletWithKey
+}
+
+export class UIManager extends EventEmitter {
+  private currentState: UIState = { component: null }
+  constructor() {
+    super()
+  }
+
+  async changeUI<T = boolean>(newState: UIState): Promise<T> {
+    return new Promise((resolve) => {
+      this.currentState = newState
+      this.emit("stateChanged", newState)
+
+      const handleConfirm = (value?: T) => {
+        this.removeListener("confirm", handleConfirm)
+        this.removeListener("reject", handleReject)
+        resolve(value ?? (true as T))
+      }
+
+      const handleReject = () => {
+        this.removeListener("confirm", handleConfirm)
+        this.removeListener("reject", handleReject)
+        resolve(false as T)
+      }
+
+      this.once("confirm", handleConfirm)
+      this.once("reject", handleReject)
+    })
+  }
+
+  async changeUIToConfirmTx(params: any, account: KernelAccountWalletWithKey): Promise<boolean> {
+    console.log("changeUIToConfirmTx...")
+    console.log("params: ", params)
+    console.log("account: ", account)
+    return this.changeUI({
+      component: "ConfirmTx",
+      params: {
+        ...params,
+        uiManager: this,
+      },
+      account,
+    })
+  }
+
+  async changeUIToConfirmAuthWit(
+    params: any,
+    account: KernelAccountWalletWithKey,
+  ): Promise<boolean> {
+    return this.changeUI({
+      component: "ConfirmAuthWit",
+      params: {
+        ...params,
+        uiManager: this,
+      },
+      account,
+    })
+  }
+
+  async changeUIToAddToken(params: any): Promise<boolean> {
+    return this.changeUI({
+      component: "AddToken",
+      params: {
+        ...params,
+        uiManager: this,
+      },
+    })
+  }
+
+  async changeUIToConnectWallet(params: any): Promise<{ approved: boolean; address?: string }> {
+    return this.changeUI<{ approved: boolean; address?: string }>({
+      component: "ConnectWallet",
+      params: {
+        ...params,
+        uiManager: this,
+      },
+    })
+  }
+
+  async confirm(value?: any) {
+    this.emit("confirm", value)
+  }
+
+  async reject() {
+    this.emit("reject")
+  }
+
+  async updateLoadingStatus(status: "proving" | "sending" | "simulating" | "signing" | null) {
+    this.emit("loadingStatusChanged", status)
+  }
+}
