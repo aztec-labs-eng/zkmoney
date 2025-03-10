@@ -85,9 +85,7 @@ export const sendTransaction = z
     assert(account.getAddress().toString() === requestParam.from, "Invalid account")
 
     try {
-      console.log("registering contracts:" + new Date().toDateString())
       await registerContracts(aztecNode, account, requestParam.registerContracts ?? [])
-      console.log("contracts registered: " + new Date().toDateString())
 
       if (requestParam.authWitnesses.length > 0) {
         const authwitConfirmed = await uiManager.changeUIToConfirmAuthWit(
