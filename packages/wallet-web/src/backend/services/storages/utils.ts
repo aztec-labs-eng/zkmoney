@@ -11,10 +11,9 @@ import {
 import { SECRET_KEY_STORAGE_KEY } from "src/hooks/useWebAuthn"
 import {
   ObsidionDeployerFPCContractClass,
-  ObsidionSponsorContractArtifact,
+  ObsidionDeployerFPCContractArtifact,
   WebauthnModuleContractArtifact,
 } from "@obsidion/kernel"
-import { TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 
 export const resetStorageForNetwork = async (networkName: string) => {
   // Get accounts before clearing to handle balance and WebAuthn data
@@ -168,7 +167,7 @@ export const synchNetwork = async (networkFrom: NetworkConfig, networkTo: Networ
 
         await pxeTo.registerContract({
           instance: fpcContractMetadata.contractInstance,
-          artifact: ObsidionSponsorContractArtifact,
+          artifact: ObsidionDeployerFPCContractArtifact,
         })
       }
     })(),
@@ -204,6 +203,8 @@ export const synchNetwork = async (networkFrom: NetworkConfig, networkTo: Networ
     // Tokens (already using Promise.all internally)
     (async () => {
       if (addressesFrom.tokens) {
+        const TokenContractArtifact = (await import("@aztec/noir-contracts.js/Token"))
+          .TokenContractArtifact
         await Promise.all(
           Object.entries(addressesFrom.tokens).map(async ([symbol, address]) => {
             const tokenContractInstanceExists = (

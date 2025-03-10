@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { AccountStorage, AccountTokenService } from "src/backend"
+import { AccountStorage, TokenService } from "src/backend"
 import { assert } from "ts-essentials"
 import { UIManager } from "../popupUIManager"
 
@@ -23,15 +23,14 @@ export const addToken = z
       }),
     ]),
     z.object({
-      accountTokenService: z.custom<AccountTokenService>(
-        (val) => val instanceof AccountTokenService,
-        { message: "Expected AccountTokenService instance" },
-      ),
+      tokenService: z.custom<TokenService>((val) => val instanceof TokenService, {
+        message: "Expected TokenService instance",
+      }),
       uiManager: z.instanceof(UIManager),
     }),
   )
   .implement(async ([requestParam], extraParams) => {
-    const { accountTokenService, uiManager } = extraParams
+    const { tokenService, uiManager } = extraParams
 
     console.log("requestParam: ", requestParam)
     console.log("extraParams: ", extraParams)
@@ -43,7 +42,7 @@ export const addToken = z
 
     const confirmed = await uiManager.changeUIToAddToken({
       requestParam,
-      accountTokenService,
+      tokenService,
     })
 
     if (!confirmed) {
@@ -51,7 +50,7 @@ export const addToken = z
     }
 
     // Get current token addresses to check for existing tokens
-    const currentAccountTokens = accountTokenService.getCurrentAccountTokens()
+    const currentAccountTokens = tokenService.getCurrentAccountTokens()
     const existingAddresses = currentAccountTokens.map((token) => token.address.toLowerCase())
 
     const assets = requestParam.assets
@@ -65,12 +64,12 @@ export const addToken = z
           continue
         }
 
-        await accountTokenService.addToken(
-          asset.options.address,
-          asset.options.name,
-          asset.options.symbol,
-          asset.options.decimals,
-        )
+        await tokenService.addTokenToAccount({
+          address: asset.options.address,
+          name: asset.options.name,
+          symbol: asset.options.symbol,
+          decimals: asset.options.decimals,
+        })
       }
     }
 

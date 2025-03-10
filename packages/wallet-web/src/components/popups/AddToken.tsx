@@ -3,16 +3,16 @@ import { type RpcRequestMap } from "@shieldswap/wallet-sdk/internal"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
 import { Loader2, Check, AlertCircle, Coins } from "lucide-react"
-import { AccountTokenService, UIManager } from "src/backend"
+import { TokenService, UIManager } from "src/backend"
 
 type AddTokenProps = {
   requestParam: Parameters<RpcRequestMap["wallet_watchAssets"]>[0]
-  accountTokenService: AccountTokenService
+  tokenService: TokenService
   uiManager: UIManager
 }
 
 export function AddToken(params: AddTokenProps) {
-  const { requestParam, accountTokenService, uiManager } = params
+  const { requestParam, tokenService, uiManager } = params
   console.log("params: ", params)
   console.log("requestParam: ", requestParam)
   const addTokenParams = requestParam
@@ -23,12 +23,12 @@ export function AddToken(params: AddTokenProps) {
 
   // Check for already existing tokens
   useEffect(() => {
-    if (accountTokenService) {
-      const currentAccountTokens = accountTokenService.getCurrentAccountTokens()
+    if (tokenService) {
+      const currentAccountTokens = tokenService.getCurrentAccountTokens()
       const existingAddresses = currentAccountTokens.map((token) => token.address.toLowerCase())
       setExistingTokens(existingAddresses)
     }
-  }, [accountTokenService])
+  }, [tokenService])
 
   // Check if any of the tokens being added already exist
   const alreadyExistingTokens = addTokenParams.assets.filter((asset) =>
@@ -180,9 +180,9 @@ export function AddToken(params: AddTokenProps) {
             </button>
             <button
               onClick={handleConfirm}
-              disabled={isLoading || !accountTokenService || allTokensExist}
+              disabled={isLoading || !tokenService || allTokensExist}
               className={`flex-1 py-3 text-base font-medium rounded-lg transition-all ${
-                !isLoading && accountTokenService && !allTokensExist
+                !isLoading && tokenService && !allTokensExist
                   ? "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700"
                   : "bg-purple-300 dark:bg-blue-800/50 text-white/80 cursor-not-allowed"
               }`}

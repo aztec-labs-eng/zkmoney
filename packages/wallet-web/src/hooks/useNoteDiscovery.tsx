@@ -11,7 +11,7 @@ import { NoteStore } from "../types"
 import { AccountStorage } from "src/backend"
 
 export const useNoteDiscovery = () => {
-  const { assets, loadAssets, accountTokenService, globalTokens } = useAssetContext()
+  const { assets, loadAssets, tokenService, globalTokens } = useAssetContext()
   const { kernelAccount, switchAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
   const { showNotes } = useUIConfigContext()
@@ -81,7 +81,7 @@ export const useNoteDiscovery = () => {
   )
 
   const fetchNotes = useCallback(async () => {
-    if (!kernelAccount || !pxe || !showNotes || !accountTokenService) {
+    if (!kernelAccount || !pxe || !showNotes || !tokenService) {
       return
     }
 
@@ -153,7 +153,7 @@ export const useNoteDiscovery = () => {
     } finally {
       setIsLoading(false)
     }
-  }, [kernelAccount, pxe, showNotes, accountTokenService, loadAssets, linkNoteWithAsset])
+  }, [kernelAccount, pxe, showNotes, tokenService, loadAssets, linkNoteWithAsset])
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -191,7 +191,7 @@ export const useNoteDiscovery = () => {
 
   useEffect(() => {
     const loadInitialAssets = async () => {
-      if (!accountTokenService || !assets || assets.length === 0) {
+      if (!tokenService || !assets || assets.length === 0) {
         try {
           await loadAssets()
           setShouldRefetch(true)
@@ -202,10 +202,10 @@ export const useNoteDiscovery = () => {
       }
     }
     loadInitialAssets()
-  }, [accountTokenService])
+  }, [tokenService])
 
   useEffect(() => {
-    if (shouldRefetch && kernelAccount && accountTokenService) {
+    if (shouldRefetch && kernelAccount && tokenService) {
       fetchNotes().catch((error) => {
         console.error("Error in notes fetch:", error)
         setError("Failed to fetch notes. Please try refreshing.")
@@ -213,7 +213,7 @@ export const useNoteDiscovery = () => {
       })
       setShouldRefetch(false)
     }
-  }, [kernelAccount, accountTokenService, assets, fetchNotes, shouldRefetch])
+  }, [kernelAccount, tokenService, assets, fetchNotes, shouldRefetch])
 
   const handleSwitchAccount = async (newAccountIndex: number) => {
     if (!AccountStorage.getCurrentAccount()) return
@@ -244,7 +244,7 @@ export const useNoteDiscovery = () => {
     handleRefresh,
     handleSwitchAccount,
     pxe,
-    accountTokenService,
+    tokenService,
     kernelAccount,
   }
 }

@@ -1,8 +1,9 @@
 import { AccountWallet, AztecAddress, FieldsOf, TxReceipt } from "@aztec/aztec.js"
 import { useState } from "react"
 import { TokenService } from "src/backend"
+import { Token } from "src/types"
 
-export const useTokenAction = (tokenService: TokenService | undefined) => {
+export const useTokenAction = (tokenService: TokenService | null) => {
   const [sendTxHash, setSendTxHash] = useState<string | undefined>()
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | undefined>()
@@ -21,7 +22,7 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
   }
 
   const sendToken = async (
-    token: string,
+    token: Token,
     to: string,
     amount: string,
     pub: boolean,
@@ -43,12 +44,7 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
       setSendTxHash(undefined)
       setIsLoading(true)
 
-      const sentTx = await tokenService.sendToken(
-        AztecAddress.fromString(token),
-        AztecAddress.fromString(to),
-        amount,
-        pub,
-      )
+      const sentTx = await tokenService.sendToken(token, AztecAddress.fromString(to), amount, pub)
 
       console.log("sentTx: ", sentTx)
 
@@ -63,7 +59,7 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
   }
 
   const shieldToken = async (
-    token: string,
+    token: Token,
     to: string,
     amount: string,
   ): Promise<FieldsOf<TxReceipt> | undefined> => {
@@ -79,11 +75,7 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
       setSendTxHash(undefined)
       setIsLoading(true)
 
-      const sentTx = await tokenService.shieldToken(
-        AztecAddress.fromString(token),
-        AztecAddress.fromString(to),
-        amount,
-      )
+      const sentTx = await tokenService.shieldToken(token, AztecAddress.fromString(to), amount)
       console.log("sentTx: ", sentTx)
 
       setSendTxHash(sentTx.txHash.toString())
@@ -97,7 +89,7 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
   }
 
   const unshieldToken = async (
-    token: string,
+    token: Token,
     to: string,
     amount: string,
     sender?: AccountWallet,
@@ -120,7 +112,7 @@ export const useTokenAction = (tokenService: TokenService | undefined) => {
       setIsLoading(true)
 
       const sentTx = await tokenService.unshieldToken(
-        AztecAddress.fromString(token),
+        token,
         AztecAddress.fromString(to),
         amount,
         sender,
