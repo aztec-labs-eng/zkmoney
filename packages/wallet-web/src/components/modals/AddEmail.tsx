@@ -18,6 +18,8 @@ interface AddEmailProps {
   selectedAddress?: string
 }
 
+const EMAIL_LENGTH = 64
+
 export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: AddEmailProps) {
   const { kernelAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
@@ -96,11 +98,6 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
 
       let result
       if (isChangingEmail && currentEmail) {
-        // Hash the current email using the same process as in CreateEntry
-        const emailBytes = stringToFixedByteArray(currentEmail)
-        const emailFields = bytesToFields(emailBytes)
-        const emailHash = await poseidon2Hash([BigInt(subHash), preEmailHash])
-        
         result = await changeEmail(emailRegistry, kernelAccount, currentEmail, input)
       } else {
         result = await registerEmail(emailRegistry, kernelAccount, input)

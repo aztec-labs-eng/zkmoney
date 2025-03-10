@@ -4,6 +4,9 @@ import { initalisePXE, getDefaultFeeOptions, getTestAccount } from "../utils/hel
 import RegistryStore from "../utils/registryStore"
 import { PublicKeyRegistry } from "../utils/PublicKeyRegistry"
 import { Base64 } from "ox"
+import dotenv from "dotenv"
+
+dotenv.config()
 
 export class EmailRegistryService {
   public contract: EmailRegistryContract | null = null
@@ -101,7 +104,11 @@ export class EmailRegistryService {
 
         if (isStillValid) {
           console.log("removing", storedJwkId)
-          await contract.withWallet(account).methods.remove_jwk(Fr.fromString(storedJwkId)).send()
+          await contract
+            .withWallet(account)
+            .methods.remove_jwk(Fr.fromString(storedJwkId))
+            .send()
+            .wait()
           RegistryStore.removeJwkId(storedJwkId) // Remove only this specific JWK ID
         }
       }
@@ -120,7 +127,7 @@ export class EmailRegistryService {
     return await getTestAccount(this.pxe)
   }
 
-  private async fetchGooglePublicKeys(): Promise<Fr[]> {
+  public async fetchGooglePublicKeys(): Promise<Fr[]> {
     const publicKeyRegistry = new PublicKeyRegistry()
     const response = await fetch("https://www.googleapis.com/oauth2/v3/certs")
     const { keys } = await response.json()
@@ -140,6 +147,52 @@ export class EmailRegistryService {
     const hashFields = [Fr.fromString(first_jwk_id), Fr.fromString(second_jwk_id)]
 
     return hashFields
+  }
+
+  public async addAudToContract(aud: string) {
+    const publicKeyRegistry = new PublicKeyRegistry()
+    if (!this.pxe) throw new Error("PXE not initialized")
+    if (!this.contract) throw new Error("Contract not initialized")
+
+    const account = await this.getObsidionAccount()
+
+    //check if aud is already in the contract
+    const audHash = await publicKeyRegistry.processAud(aud)
+    try {
+      const isAudInContract = await this.contract
+        .withWallet(account)
+        .methods.is_aud_allowed(Fr.fromString(audHash))
+        .simulate()
+      if (isAudInContract) {
+        console.log("Aud already in contract")
+        return
+      }
+
+      await this.contract.withWallet(account).methods.add_aud(Fr.fromString(audHash)).send().wait()
+      console.log("Aud added to contract")
+    } catch (error) {
+      console.error("Error adding aud to contract:", error)
+    }
+  }
+
+  public async removeAudFromContract(aud: string) {
+    const publicKeyRegistry = new PublicKeyRegistry()
+    if (!this.pxe) throw new Error("PXE not initialized")
+    if (!this.contract) throw new Error("Contract not initialized")
+
+    const account = await this.getObsidionAccount()
+
+    try {
+      const audHash = await publicKeyRegistry.processAud(aud)
+      await this.contract
+        .withWallet(account)
+        .methods.remove_aud(Fr.fromString(audHash))
+        .send()
+        .wait()
+      console.log("Aud removed from contract")
+    } catch (error) {
+      console.error("Error removing aud from contract:", error)
+    }
   }
 
   public async getContractAddress() {

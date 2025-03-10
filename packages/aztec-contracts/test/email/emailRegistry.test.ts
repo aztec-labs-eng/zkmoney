@@ -15,7 +15,6 @@ import {
 } from "../../src/email/emailRegistrytest.js"
 import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistrytest.js"
 import { EmailRegistryService } from "../../../backend/src/services/EmailRegistryService"
-import { fetchGooglePublicKeys } from "../../../backend/src/utils/helpers"
 import dotenv from "dotenv"
 import { sendEmptyTxs } from "../../src/kernel/utils/helper.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
@@ -52,7 +51,7 @@ describe("EmailRegistryContract", () => {
   beforeAll(async () => {
     // JWT to sign
     const jwtPayload1 = {
-      iat: 1740588000,
+      iat: 1741636565,
       nbf: 1740587700,
       exp: 2056677414,
       azp: "123456789-abc123.apps.googleusercontent.com",
@@ -107,7 +106,7 @@ describe("EmailRegistryContract", () => {
 
     // Update Google public keys using the service
     await emailRegistryService.updateContractJWK_ID(emailRegistryContract)
-
+    await emailRegistryService.addAudToContract(process.env.GOOGLE_CLIENT_ID!)
     // Setup for JWT processing
     publicKeyRegistry = new PublicKeyRegistry()
     const processedJwt1 = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
@@ -357,7 +356,7 @@ describe("EmailRegistryContract", () => {
   // Add tests to verify Google public key management
   it("has valid Google public keys", async () => {
     // Get the current Google public keys
-    const hashFields = await fetchGooglePublicKeys()
+    const hashFields = await emailRegistryService.fetchGooglePublicKeys()
 
     // Verify each key is valid in the contract
     for (const hash of hashFields) {

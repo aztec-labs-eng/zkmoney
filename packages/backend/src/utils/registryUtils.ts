@@ -67,3 +67,17 @@ export function blockNumberToNoirNonce(blockNumber: string | number | bigint): n
   const nonceBytes = Array.from(Bytes.fromString(blockStr))
   return utils.arrayPadEnd(nonceBytes, JWT_NONCE_LEN, 0)
 }
+
+export function bytesToFields(bytes: Uint8Array): bigint[] {
+  return Array.from(bytes, (byte) => BigInt(byte))
+}
+
+export function stringToFixedByteArray(string: string, length: number): Uint8Array {
+  const encoder = new TextEncoder() // UTF-8 encoder
+  const encoded = encoder.encode(string) // Encode the email (e.g., 23 bytes for "niallcheetham@gmail.com")
+  const fixedArray = new Uint8Array(length) // Initializes 64-byte array filled with zeros
+
+  // Copy the encoded email into the fixed array
+  fixedArray.set(encoded.slice(0, length)) // Truncate if necessary
+  return fixedArray
+}

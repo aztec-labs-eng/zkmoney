@@ -1,5 +1,5 @@
 import { bnToLimbStrArray, bnToRedcLimbStrArray } from "@mach-34/noir-bignum-paramgen"
-import { decodeJwt } from "./registryUtils"
+import { bytesToFields, decodeJwt, stringToFixedByteArray } from "./registryUtils"
 import { Base64, Bytes } from "ox"
 import { z } from "zod"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
@@ -10,6 +10,8 @@ type JWTHeader = {
   n: string
   e: string
 }
+
+const JWT_AUD_MAX_LEN = 128
 
 export type PublicKey = {
   kid: string
@@ -152,5 +154,12 @@ export class PublicKeyRegistry {
       hash: await this.getPublicKeyHash(limbs, key.e),
       jwk_id,
     }
+  }
+
+  async processAud(aud: string): Promise<`0x${string}`> {
+    const audBytes = stringToFixedByteArray(aud, JWT_AUD_MAX_LEN)
+    const audFields = bytesToFields(audBytes)
+    const audHash = await poseidon2Hash(audFields)
+    return ("0x" + audHash.toString(16).padStart(64, "0")) as `0x${string}`
   }
 }

@@ -1,6 +1,6 @@
 import { bnToLimbStrArray, bnToRedcLimbStrArray } from "@mach-34/noir-bignum-paramgen"
 import { utils } from "@shield-labs/utils"
-import { decodeJwt, HOSTED_SERVICE_URL } from "./utils.js"
+import { decodeJwt } from "./utils.js"
 import ky from "ky"
 import { Base64, Bytes, Hash, Hex } from "ox"
 import { z } from "zod"
@@ -25,40 +25,6 @@ export type EmailRegistryInfo = {
 }
 
 export class PublicKeyRegistry {
-  constructor(private apiUrl = HOSTED_SERVICE_URL) {}
-
-  async getEmailRegistryInfo(chainId: number): Promise<EmailRegistryInfo | null> {
-    try {
-      const response = await ky
-        .get(utils.joinUrl(this.apiUrl, `/api/email-registry/${chainId}`))
-        .json<EmailRegistryInfo>()
-      return response
-    } catch (error) {
-      console.error("Failed to fetch email registry info:", error)
-      return null
-    }
-  }
-
-  // TODO: more specific chainId type
-  async requestPublicKeysUpdate(chainId: number) {
-    const { hash } = await ky
-      .post(utils.joinUrl(this.apiUrl, "/api/register-public-keys"), {
-        json: {
-          chainId,
-        },
-      })
-      .json<{ hash: Hex.Hex | null }>()
-
-    if (!hash) {
-      return
-    }
-
-    return hash
-
-    // TODO: wait for transaction
-    // await provider.waitForTransaction(hash);
-  }
-
   async getPublicKeyByJwt(jwt: string) {
     const decoded = decodeJwt(jwt)
     const publicKeys = await this.getPublicKeys()

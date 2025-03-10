@@ -1,3 +1,4 @@
+use dep::aztec::prelude::{Map, PrivateContext, SharedMutable};
 use bignum::{params::BigNumParams, RuntimeBigNum};
 use rsa::{rsa::verify_sha256_pkcs1v15, types::RBN2048};
 
@@ -19,6 +20,7 @@ global JWT_AUD_MAX_LEN: u32 = 128;
 global JWT_ISS_MAX_LEN: u32 = 32;
 comptime global JWT_PAYLOAD_JSON_MAX_LEN: u32 = 768;
 global JWT_PAYLOAD_MAX_LEN: u32 = comptime { nodash::div_ceil(JWT_PAYLOAD_JSON_MAX_LEN, 3) * 4 };
+global SCHEDULED_DELAY_CHANGE: u32 = 3; //3 blocks to align with porcos findings with devnet
 
 global AUD_BYTES: [u8; JWT_AUD_MAX_LEN] = [
     // "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
@@ -77,10 +79,10 @@ pub fn assert_verify_jwt_payload<let N: u32>(
 
     //assert the aud is ours, just to make it permissioned from us in the contract
     //we can have this option where it is hardcoded or we can allow other people to use it
-    {
-        let check_aud_bytes: [u8; JWT_AUD_MAX_LEN] = extract_jwt_payload_field_str(haystack, "aud");
-        assert(check_aud_bytes == AUD_BYTES, "aud mismatch");
-    }
+    // {
+    //     let check_aud_bytes: [u8; JWT_AUD_MAX_LEN] = extract_jwt_payload_field_str(haystack, "aud");
+    //     assert(check_aud_bytes == AUD_BYTES, "aud mismatch");
+    // }
 
     {
         //verify email
@@ -153,6 +155,21 @@ pub fn get_sub_hash<let N: u32>(payload_json: [u8; N]) -> Field {
     let data_fields: [Field; JWT_SUB_MAX_LEN] = bytes_to_fields(data);
     let sub_hash = poseidon2::Poseidon2::hash(data_fields, JWT_SUB_MAX_LEN);
     sub_hash
+}
+
+pub fn verify_aud<let N: u32>(
+    location_aud: Map<Field, SharedMutable<bool, SCHEDULED_DELAY_CHANGE, &mut PrivateContext>, &mut PrivateContext>,
+    payload_json_padded: [u8; N],
+) {
+    assert(N <= 1024, "payload_json length must be less than 1024");
+    let haystack: string_search::StringBody1024 =
+        string_search::StringBody::new(payload_json_padded, payload_json_padded.len());
+
+    let check_aud_bytes: [u8; JWT_AUD_MAX_LEN] = extract_jwt_payload_field_str(haystack, "aud");
+    let aud_fields: [Field; JWT_AUD_MAX_LEN] = bytes_to_fields(check_aud_bytes);
+    let aud_hash = poseidon2::Poseidon2::hash(aud_fields, JWT_AUD_MAX_LEN);
+    let aud_allowed = location_aud.at(aud_hash).get_current_value();
+    assert(aud_allowed, "aud not whitelisted");
 }
 
 fn extract_jwt_payload_field_str<let N: u32, let H: u32>(

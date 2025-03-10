@@ -140,12 +140,12 @@ export async function prepareJwtFromGoogle(
   const jwt_iat = jwtDecoded.payload.iat
 
   const sub = jwtDecoded.payload.sub
-  const subBytes = stringToFixedByteArray(sub)
+  const subBytes = stringToFixedByteArray(sub, JWT_SUB_MAX_LEN)
   const subHash = await poseidon2Hash(bytesToFields(subBytes))
   const jwt_nonce = blockNumberToNoirNonce(jwtDecoded.payload.nonce)
 
   const email = jwtDecoded.payload.email
-  const emailBytes = stringToFixedByteArray(email)
+  const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
   const emailHash = await poseidon2Hash(bytesToFields(emailBytes))
 
   // Convert Base64 exponent to bigint
@@ -343,13 +343,13 @@ export function paddedByte32(bytes: Uint8Array): Uint8Array {
  * Converts an email string into a fixed 64-byte Uint8Array.
  * Pads with zeros if shorter, truncates if longer.
  */
-export function stringToFixedByteArray(string: string): Uint8Array {
+export function stringToFixedByteArray(string: string, length: number): Uint8Array {
   const encoder = new TextEncoder() // UTF-8 encoder
   const encoded = encoder.encode(string) // Encode the email (e.g., 23 bytes for "niallcheetham@gmail.com")
-  const fixedArray = new Uint8Array(EMAIL_LEN) // Initializes 64-byte array filled with zeros
+  const fixedArray = new Uint8Array(length) // Initializes 64-byte array filled with zeros
 
   // Copy the encoded email into the fixed array
-  fixedArray.set(encoded.slice(0, EMAIL_LEN)) // Truncate if necessary
+  fixedArray.set(encoded.slice(0, length)) // Truncate if necessary
   return fixedArray
 }
 
@@ -369,7 +369,7 @@ export const changeEmail = async (
     throw new Error("Email registry not initialized")
   }
 
-  const emailBytes = stringToFixedByteArray(currentEmail)
+  const emailBytes = stringToFixedByteArray(currentEmail, EMAIL_LEN)
   console.log("old emailBytes: ", emailBytes)
   const emailFields = bytesToFields(emailBytes)
   console.log("old emailFields: ", emailFields)
@@ -462,7 +462,7 @@ export async function getRegisteredAddress(
     }
 
     // Hash the email using the same method as in the contract
-    const emailBytes = stringToFixedByteArray(email)
+    const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
     const emailFields = bytesToFields(emailBytes)
     const preEmailHash = poseidon2Hash(emailFields)
 

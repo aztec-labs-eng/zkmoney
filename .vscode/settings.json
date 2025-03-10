@@ -1,3 +1,4 @@
 {
+  "prettier.tabWidth": 2,
   "noir.nargoPath": "/Users/niallcheetham/.aztec/bin/aztec-nargo"
 }

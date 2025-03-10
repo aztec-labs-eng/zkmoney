@@ -28,7 +28,12 @@ const updateGoogleKeys = async () => {
       await emailRegistryService.getOrDeployContract()
       isInitialized = true
     }
+    const aud = process.env.GOOGLE_CLIENT_ID
+    if (!aud) {
+      throw new Error("GOOGLE_CLIENT_ID is not set")
+    }
     await emailRegistryService.updateContractJWK_ID(emailRegistryService.contract!)
+    await emailRegistryService.addAudToContract(aud)
     console.log("Scheduled Google keys update completed")
   } catch (error) {
     console.error("Error updating Google keys:", error)

@@ -13,6 +13,8 @@ interface RemoveEmailConfirmProps {
   email: string
 }
 
+const EMAIL_LEN = 64
+
 export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfirmProps) {
   const { kernelAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
@@ -34,7 +36,7 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
         throw new Error("Email registry not initialized")
       }
 
-      const emailBytes = stringToFixedByteArray(email)
+      const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
       const emailFields = bytesToFields(emailBytes)
       const preEmailHash = poseidon2Hash(emailFields)
       const subHash = await getSubHashFromBackend(preEmailHash)

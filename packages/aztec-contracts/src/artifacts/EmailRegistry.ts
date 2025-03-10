@@ -109,7 +109,7 @@ export class EmailRegistryContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'admin' | 'emails' | 'jwks_allowlist'> {
+  public static get storage(): ContractStorageLayout<'admin' | 'emails' | 'jwks_allowlist' | 'aud_allowlist'> {
       return {
         admin: {
       slot: new Fr(1n),
@@ -119,8 +119,11 @@ emails: {
     },
 jwks_allowlist: {
       slot: new Fr(3n),
+    },
+aud_allowlist: {
+      slot: new Fr(4n),
     }
-      } as ContractStorageLayout<'admin' | 'emails' | 'jwks_allowlist'>;
+      } as ContractStorageLayout<'admin' | 'emails' | 'jwks_allowlist' | 'aud_allowlist'>;
     }
     
 
@@ -129,6 +132,9 @@ jwks_allowlist: {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
+    /** add_aud(aud: field) */
+    add_aud: ((aud: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** add_email(jwt: struct) */
     add_email: ((jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: FieldLike[], jwt_iat: (bigint | number), public_key_e: FieldLike, public_key_limbs: FieldLike[], public_key_redc_limbs: FieldLike[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
@@ -147,6 +153,9 @@ jwks_allowlist: {
     /** get_associated_address(email_hash: field) */
     get_associated_address: ((email_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
+    /** is_aud_allowed(aud: field) */
+    is_aud_allowed: ((aud: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** is_valid_jwk(jwk_id: field) */
     is_valid_jwk: ((jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
@@ -155,6 +164,9 @@ jwks_allowlist: {
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** remove_aud(aud: field) */
+    remove_aud: ((aud: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** remove_email(email_hash: field) */
     remove_email: ((email_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

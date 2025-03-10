@@ -12,7 +12,7 @@ use dep::aztec::macros::aztec;
 #[aztec]
 contract EmailRegistry {
     use crate::jwt::helpers::{bytes_to_fields, emailHashFromBytes, verify_public_key};
-    use crate::jwt::lib::get_sub_hash;
+    use crate::jwt::lib::{get_sub_hash, verify_aud};
     use crate::jwt::verifyJwt::{JWTInput, verify_jwt};
     use dep::aztec::{
         macros::{functions::{initializer, internal, private, public, view}, storage::storage},
@@ -34,13 +34,14 @@ contract EmailRegistry {
     global GOOGLE_PUBLIC_KEY_LIMBS_LEN: u32 = 36;
 
     //TODO: change, this is for testing
-    global ALLOWED_DELAY: u64 = 1000000;
+    global ALLOWED_DELAY: u64 = 10000;
 
     #[storage]
     struct Storage<Context> {
         admin: PublicMutable<AztecAddress, Context>, //for futureproofing
         emails: Map<Field, PublicMutable<AztecAddress, Context>, Context>,
         jwks_allowlist: Map<Field, SharedMutable<bool, SCHEDULED_DELAY_CHANGE, Context>, Context>,
+        aud_allowlist: Map<Field, SharedMutable<bool, SCHEDULED_DELAY_CHANGE, Context>, Context>,
     }
 
     #[public]
@@ -48,6 +49,8 @@ contract EmailRegistry {
     fn constructor(admin: AztecAddress) {
         storage.admin.write(admin);
     }
+
+    //--------------------------JWK--------------------------
 
     #[public]
     fn add_jwk(jwk_id: Field) {
@@ -71,20 +74,49 @@ contract EmailRegistry {
         storage.jwks_allowlist.at(jwk_id).get_current_value()
     }
 
+    //--------------------------AUD--------------------------
+
+    #[public]
+    fn add_aud(aud: Field) {
+        let admin = storage.admin.read();
+        assert(context.msg_sender() == admin, "only admin can add a aud to the allowlist");
+
+        storage.aud_allowlist.at(aud).schedule_value_change(true);
+    }
+
+    #[public]
+    fn remove_aud(aud: Field) {
+        let admin = storage.admin.read();
+        assert(context.msg_sender() == admin, "only admin can remove a aud from the allowlist");
+
+        storage.aud_allowlist.at(aud).schedule_value_change(false);
+    }
+
+    #[view]
+    #[public]
+    fn is_aud_allowed(aud: Field) -> bool {
+        storage.aud_allowlist.at(aud).get_current_value()
+    }
+
+    //--------------------------ADD_EMAIL--------------------------
+
     #[private]
     fn add_email(jwt: JWTInput) {
         let address = context.msg_sender();
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
         //get the google public key hash from storage
-        let location = storage.jwks_allowlist.at(jwt.jwk_id);
+        let location_jwk = storage.jwks_allowlist.at(jwt.jwk_id);
         verify_public_key(
-            location,
+            location_jwk,
             jwt.jwk_id,
             jwt.public_key_limbs,
             jwt.public_key_redc_limbs,
             jwt.public_key_e,
         );
+
+        let location_aud = storage.aud_allowlist;
+        verify_aud(location_aud, jwt.payload_json);
 
         verify_jwt(jwt);
         let sub_hash = get_sub_hash(jwt.payload_json);
@@ -111,6 +143,8 @@ contract EmailRegistry {
 
         storage.emails.at(email_hash).write(address);
     }
+
+    //--------------------------CHANGE_EMAIL--------------------------
 
     #[private]
     fn change_email(old_email_hash: Field, jwt: JWTInput) {
@@ -164,6 +198,8 @@ contract EmailRegistry {
         storage.emails.at(new_email_hash).write(address);
     }
 
+    //--------------------------REMOVE_EMAIL--------------------------
+
     #[public]
     fn remove_email(email_hash: Field) {
         assert(context.msg_sender() != ZERO_ADDRESS, "cannot be zero address");
@@ -175,6 +211,8 @@ contract EmailRegistry {
 
         storage.emails.at(email_hash).write(ZERO_ADDRESS);
     }
+
+    //--------------------------GET_ASSOCIATED_ADDRESS--------------------------
 
     #[view]
     #[public]
