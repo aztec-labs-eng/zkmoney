@@ -152,27 +152,27 @@ export function WalletPopup() {
       } catch (error) {
         console.log("error: ", error)
 
-        // const message = error instanceof Error ? error.message : String(error)
-        // console.log("message: ", message)
+        const message = error instanceof Error ? error.message : String(error)
+        console.log("message: ", message)
 
-        // const rpcErrorResult = rpcError(
-        //   { id: latestRequest.rpcRequest.id },
-        //   {
-        //     code: -32000,
-        //     message,
-        //   },
-        // )
+        const rpcErrorResult = rpcError(
+          { id: latestRequest.rpcRequest.id },
+          {
+            code: -32000,
+            message,
+          },
+        )
 
-        // console.log("rpcErrorResult: ", rpcErrorResult)
+        console.log("rpcErrorResult: ", rpcErrorResult)
 
-        // // Send error response back to the app
-        // rpcService.postMessage(
-        //   { requestId: latestRequest.requestId, data: rpcErrorResult },
-        //   latestRequest.requesterId,
-        //   latestRequest.source,
-        // )
+        // Send error response back to the app
+        rpcService.postMessage(
+          { requestId: latestRequest.requestId, data: rpcErrorResult },
+          latestRequest.requesterId,
+          latestRequest.source,
+        )
 
-        // latestRequest.promise.reject(error)
+        latestRequest.promise.reject(error)
       } finally {
         rpcService.removeFromQueue(latestRequest.id)
       }
