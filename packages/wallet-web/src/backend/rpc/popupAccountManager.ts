@@ -74,8 +74,6 @@ export const popupAccountManager = () => {
       // just fetch it from local storage
       if (isStoreSecretKeyToLocalStorage()) {
         try {
-          assert(pxe, "PXE not found")
-
           const currentAccount = AccountStorage.getCurrentAccount()
           assert(currentAccount, "No current account found")
 
