@@ -7,12 +7,12 @@ import {
   SentTx,
   waitForPXE,
 } from "@aztec/aztec.js"
-import { computeArtifactHash, GasSettings } from "@aztec/circuits.js"
+import { computeArtifactHash, Fr, GasSettings } from "@aztec/circuits.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 import { TokenBlacklistContractArtifact } from "@aztec/noir-contracts.js/TokenBlacklist"
 import { getObsidionDeployerFPCWallet, KernelAccountContract } from "@obsidion/kernel"
-import { ContractArtifactSchema } from "@aztec/foundation/abi"
+import { ContractArtifactSchema, FunctionSelector } from "@aztec/foundation/abi"
 // node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./test.ts
 
 // const PXE_URL = "http://localhost:8080"
@@ -93,7 +93,28 @@ async function calculateTokenArtifact() {
   console.log("hash: ", hash.toString())
 }
 
-calculateTokenArtifact()
+// calculateTokenArtifact()
+
+async function getFunctionName() {
+  const address = AztecAddress.fromString(
+    "0x1005648a13b75d98816ae869a5ac19bb5c008da76c37c811e5663c6dcb491eed",
+  )
+  const selector = Fr.fromString("0x2a6e303d")
+  const functionName = "transfer_in_private"
+  const artifact = TokenContractArtifact
+
+  const parameters = artifact.functions.find((f) => f.name === functionName)?.parameters
+  console.log("parameters: ", parameters)
+
+  if (!parameters) {
+    throw new Error("Parameters not found")
+  }
+
+  const functionSelector = await FunctionSelector.fromNameAndParameters(functionName, parameters)
+  console.log("functionSelector: ", functionSelector.toString())
+}
+
+getFunctionName()
 
 // async function isAuthenticatorEnabled() {
 //   console.log("Waiting for PXE...")

@@ -24,7 +24,7 @@
     "@aztec/noir-contracts.js": "0.76.1",
     "@noble/curves": "^1.7.0",
     "@obsidion/kernel": "workspace:*",
-    "@shieldswap/wallet-sdk": "0.76.1-next.8",
+    "@shieldswap/wallet-sdk": "0.76.1-next.9",
     "@types/lodash-es": "^4.17.12",
     "@walletconnect/core": "^2.15.1",
     "@walletconnect/utils": "^2.15.1",
