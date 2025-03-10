@@ -84,93 +84,100 @@ export const sendTransaction = z
     const { aztecNode, account, uiManager } = extraParams
     assert(account.getAddress().toString() === requestParam.from, "Invalid account")
 
-    await registerContracts(aztecNode, account, requestParam.registerContracts ?? [])
+    try {
+      console.log("registering contracts:" + new Date().toDateString())
+      await registerContracts(aztecNode, account, requestParam.registerContracts ?? [])
+      console.log("contracts registered: " + new Date().toDateString())
 
-    if (requestParam.authWitnesses.length > 0) {
-      const authwitConfirmed = await uiManager.changeUIToConfirmAuthWit(
-        { authWitnesses: requestParam.authWitnesses },
-        account,
+      if (requestParam.authWitnesses.length > 0) {
+        const authwitConfirmed = await uiManager.changeUIToConfirmAuthWit(
+          { authWitnesses: requestParam.authWitnesses },
+          account,
+        )
+
+        assert(authwitConfirmed, "User rejected auth witness")
+      }
+
+      const authWitRequests: IntentAction[] = await Promise.all(
+        requestParam.authWitnesses.map(async (authWitness) => ({
+          caller: AztecAddress.fromString(authWitness.caller),
+          action: await decodeFunctionCall(account, authWitness.action),
+        })),
       )
 
-      assert(authwitConfirmed, "User rejected auth witness")
+      // approve auth witnesses
+      const requestHashes: Fr[] = []
+      for (const authWitRequest of authWitRequests) {
+        const requestHash = await computeAuthWitMessageHash(authWitRequest, {
+          chainId: account.getChainId(),
+          version: account.getVersion(),
+        })
+        requestHashes.push(requestHash)
+      }
+
+      const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(account, x)))
+
+      const options = await getPaymentOptions(account)
+
+      const signed = await uiManager.changeUIToSignTx({ requestParam }, account)
+      assert(signed, "User rejected signature")
+
+      await uiManager.updateLoadingStatus("signing")
+
+      // creating authwit for the tx hash, optionally along with non-tx msg hashes
+      const { txRequest, appPayloadHash, feePayloadHash } =
+        await account.createTxExecutionRequestWithAuthwit({
+          calls: calls,
+          fee: options.fee as FeeOptions,
+          authWitnesses: requestHashes.map((requestHash) => new AuthWitness(requestHash, [])),
+        })
+
+      // pad requestHashes to 4
+      while (requestHashes.length < 4) {
+        requestHashes.push(Fr.ONE)
+      }
+
+      if (requestHashes.length > 0) {
+        await account.addCapsule([appPayloadHash, feePayloadHash, ...requestHashes])
+      }
+
+      await uiManager.updateLoadingStatus("simulating")
+
+      const simulatedTx = await account.simulateTx(
+        txRequest,
+        true, // simulatePublic
+      )
+
+      // This data might be useful later on for other info to display on the popup
+      // beyond just the fees
+      await uiManager.simulationCompleted(simulatedTx)
+
+      const daFees =
+        simulatedTx.gasUsed.totalGas.daGas *
+        (options.fee?.gasSettings?.maxFeesPerGas?.feePerDaGas?.toNumber() ?? 0)
+      const l2Fees =
+        simulatedTx.gasUsed.totalGas.l2Gas *
+        (options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas?.toNumber() ?? 0)
+
+      await uiManager.feesEstimated({ daFees, l2Fees })
+
+      await uiManager.updateLoadingStatus("proving")
+      // await new Promise((resolve) => setTimeout(resolve, 3000))
+      const tx = await account.proveTx(txRequest, simulatedTx.privateExecutionResult)
+
+      const confirmed = await uiManager.changeUIToConfirmTx({ requestParam }, account)
+      assert(confirmed, "User rejected transaction")
+
+      await uiManager.updateLoadingStatus("sending")
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+
+      const txHash = await new SentTx(account, account.sendTx(tx.toTx())).getTxHash()
+      const txHashStr = txHash.toString()
+
+      console.log("txHashStr: ", txHashStr)
+      return txHashStr
+    } catch (e) {
+      console.error("Error in sendTransaction: ", e)
+      throw e
     }
-
-    const authWitRequests: IntentAction[] = await Promise.all(
-      requestParam.authWitnesses.map(async (authWitness) => ({
-        caller: AztecAddress.fromString(authWitness.caller),
-        action: await decodeFunctionCall(account, authWitness.action),
-      })),
-    )
-
-    // approve auth witnesses
-    const requestHashes: Fr[] = []
-    for (const authWitRequest of authWitRequests) {
-      const requestHash = await computeAuthWitMessageHash(authWitRequest, {
-        chainId: account.getChainId(),
-        version: account.getVersion(),
-      })
-      requestHashes.push(requestHash)
-    }
-
-    const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(account, x)))
-
-    const options = await getPaymentOptions(account)
-
-    const signed = await uiManager.changeUIToSignTx({ requestParam }, account)
-    assert(signed, "User rejected signature")
-
-    await uiManager.updateLoadingStatus("signing")
-
-    // creating authwit for the tx hash, optionally along with non-tx msg hashes
-    const { txRequest, appPayloadHash, feePayloadHash } =
-      await account.createTxExecutionRequestWithAuthwit({
-        calls: calls,
-        fee: options.fee as FeeOptions,
-        authWitnesses: requestHashes.map((requestHash) => new AuthWitness(requestHash, [])),
-      })
-
-    // pad requestHashes to 4
-    while (requestHashes.length < 4) {
-      requestHashes.push(Fr.ONE)
-    }
-
-    if (requestHashes.length > 0) {
-      await account.addCapsule([appPayloadHash, feePayloadHash, ...requestHashes])
-    }
-
-    await uiManager.updateLoadingStatus("simulating")
-
-    const simulatedTx = await account.simulateTx(
-      txRequest,
-      true, // simulatePublic
-    )
-
-    // This data might be useful later on for other info to display on the popup
-    // beyond just the fees
-    await uiManager.simulationCompleted(simulatedTx)
-
-    const daFees =
-      simulatedTx.gasUsed.totalGas.daGas *
-      (options.fee?.gasSettings?.maxFeesPerGas?.feePerDaGas?.toNumber() ?? 0)
-    const l2Fees =
-      simulatedTx.gasUsed.totalGas.l2Gas *
-      (options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas?.toNumber() ?? 0)
-
-    await uiManager.feesEstimated({ daFees, l2Fees })
-
-    await uiManager.updateLoadingStatus("proving")
-    // await new Promise((resolve) => setTimeout(resolve, 3000))
-    const tx = await account.proveTx(txRequest, simulatedTx.privateExecutionResult)
-
-    const confirmed = await uiManager.changeUIToConfirmTx({ requestParam }, account)
-    assert(confirmed, "User rejected transaction")
-
-    await uiManager.updateLoadingStatus("sending")
-    await new Promise((resolve) => setTimeout(resolve, 1000))
-
-    const txHash = await new SentTx(account, account.sendTx(tx.toTx())).getTxHash()
-    const txHashStr = txHash.toString()
-
-    console.log("txHashStr: ", txHashStr)
-    return txHashStr
   })

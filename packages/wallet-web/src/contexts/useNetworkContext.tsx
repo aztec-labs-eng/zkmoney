@@ -23,10 +23,10 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus | null>(null)
 
   const initPXE = async () => {
-    const pxeURL = NetworkStorage.getNetwork().pxeUrl
+    const network = NetworkStorage.getNetwork()
     // Instantiate pxe with the new pxeURL
     try {
-      const client = createPXEClient(pxeURL)
+      const client = createPXEClient(network.pxeUrl)
 
       // Create a promise that rejects after 10 seconds
       const timeoutPromise = new Promise((_, reject) => {
@@ -37,7 +37,7 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
       await Promise.race([waitForPXE(client), timeoutPromise])
 
       setPXE(client)
-      const aztecNode = createAztecNodeClient(pxeURL)
+      const aztecNode = createAztecNodeClient(network.nodeUrl)
       setAztecNode(aztecNode)
 
       setNetworkStatus("stable")
