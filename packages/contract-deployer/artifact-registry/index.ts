@@ -54,13 +54,14 @@ app.post("/artifacts", async (req: Request, res: Response) => {
   try {
     const artifact = ContractArtifactSchema.parse(req.body)
 
-    const fileName = artifact.name.replace(/ /g, "_")
+    const artifactHash = (await computeArtifactHash(artifact)).toString()
+    console.log("artifactHash: ", artifactHash)
+
+    const fileName = artifact.name.replace(/ /g, "_") + "-" + artifactHash.slice(0, 8)
     const filePath = path.join(artifactsDir, `${fileName}.json`)
 
-    const artifactHash = await computeArtifactHash(artifact)
-    console.log("artifactHash: ", artifactHash.toString())
     // Store the hash and file name in the map
-    artifactHashMap.set(artifactHash.toString(), fileName)
+    artifactHashMap.set(artifactHash, fileName)
 
     // Save the updated hash map to disk
     await saveArtifactHashMap()
@@ -68,13 +69,13 @@ app.post("/artifacts", async (req: Request, res: Response) => {
     await fs.writeFile(filePath, JSON.stringify(artifact, null, 2))
 
     // Return the download URL
-    const downloadUrl = `${downloadURLHead}/${artifactHash.toString()}`
+    const downloadUrl = `${downloadURLHead}/${artifactHash}`
     console.log(
       "Storing artifact:",
       "downloadUrl",
       downloadUrl,
       "artifactHash",
-      artifactHash.toString(),
+      artifactHash,
       "fileName",
       fileName,
     )

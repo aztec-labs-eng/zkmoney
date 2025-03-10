@@ -52,10 +52,7 @@ export class RpcService extends EventEmitter {
     aztec_sendTransaction: (requestParam: unknown, extraParams: ExtraParams) =>
       sendTransaction(requestParam as any, extraParams as ExtraSendTransactionParams),
     aztec_call: (requestParam: unknown, extraParams: ExtraParams) =>
-      simulateTransaction(
-        requestParam as Parameters<RpcRequestMap["aztec_call"]>,
-        extraParams as ExtraSimulateTxParams,
-      ),
+      simulateTransaction(requestParam as any, extraParams as ExtraSimulateTxParams),
     wallet_watchAssets: (requestParam: unknown, extraParams: ExtraParams) =>
       addToken(
         requestParam as Parameters<RpcRequestMap["wallet_watchAssets"]>,
