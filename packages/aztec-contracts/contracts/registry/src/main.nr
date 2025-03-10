@@ -6,10 +6,9 @@
 mod jwt;
 use dep::aztec::macros::aztec;
 
-//TODO:
-// Have some storage that stored the current google public keys to verify that the jwt comes from google
-//something the admin can update
-//otherwise the anyone can register an email with their own signed email.
+// VERSION=0.76.1 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.76.1 aztec codegen ./ -o ../../src/artifacts
+
 #[aztec]
 contract EmailRegistry {
     use crate::jwt::helpers::{bytes_to_fields, emailHashFromBytes, verify_public_key};
