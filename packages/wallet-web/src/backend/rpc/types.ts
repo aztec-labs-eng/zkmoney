@@ -22,7 +22,6 @@ export type ExtraAddTokenParams = {
 }
 
 export type ExtraSendTransactionParams = {
-  aztecNode: AztecNode
   account: KernelAccountWalletWithKey
   uiManager: UIManager
 }

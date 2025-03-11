@@ -37,8 +37,6 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
       await Promise.race([waitForPXE(client), timeoutPromise])
 
       setPXE(client)
-      const aztecNode = createAztecNodeClient(network.nodeUrl)
-      setAztecNode(aztecNode)
 
       setNetworkStatus("stable")
     } catch (error) {

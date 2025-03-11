@@ -19,7 +19,7 @@ import { useWC } from "src/hooks"
 import { useNetworkContext } from "src/contexts"
 
 export function WalletPopup() {
-  const { pxe, aztecNode } = useNetworkContext()
+  const { pxe } = useNetworkContext()
   const { handleGetAccount, handleSendSecretKey } = popupAccountManager()
   const { rpcService, wcService, sendWCLoadReq, reownUri } = useWC()
 
