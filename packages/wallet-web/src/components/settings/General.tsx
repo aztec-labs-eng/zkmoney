@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { ChevronDown, ToggleLeft, ToggleRight } from "lucide-react"
 import { useUIConfigContext } from "src/contexts"
+import { ZKPassportVerification } from "./ZKPassportVerification"
 
 export function General() {
   const [currency, setCurrency] = useState("USD")
@@ -42,7 +43,6 @@ export function General() {
       </div>
 
       {/* Theme Toggle Section */}
-      {/* <div className="border-b border-gray-200 dark:border-gray-700 pb-6 mb-6"> */}
       <div className="px-4 flex justify-between items-start mb-2">
         <div className="flex flex-col mb-4">
           <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-200">Dark Mode</h3>
@@ -63,7 +63,9 @@ export function General() {
           </button>
         </div>
       </div>
+
+      {/* ZKPassport Section */}
+      <ZKPassportVerification />
     </div>
-    // </div>
   )
 }
