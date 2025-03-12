@@ -6,9 +6,8 @@ import { useUIConfigContext } from "src/contexts"
 import { AddEmail } from "../modals/AddEmail"
 import { RemoveEmailConfirm } from "../modals/RemoveEmailConfirm"
 import { useAccountContext } from "src/contexts/useAccountContext"
-import { getRegisteredEmail } from "src/utils/zklogin/emailRegistry"
 import { CompleteAddress } from "@aztec/aztec.js"
-import { AccountStorage } from "src/backend"
+import { AccountStorage, EmailStorage } from "src/backend"
 import { AccountsManager } from "../modals/AccountsManager"
 
 export function General() {
@@ -21,7 +20,9 @@ export function General() {
   const [showAccountsModal, setShowAccountsModal] = useState(false)
   const [selectedAccountIndex, setSelectedAccountIndex] = useState<number | undefined>()
   const [showRemoveEmailModal, setShowRemoveEmailModal] = useState(false)
-  const [currentAccount, setCurrentAccount] = useState<{ name: string; address: string } | null>(null)
+  const [currentAccount, setCurrentAccount] = useState<{ name: string; address: string } | null>(
+    null,
+  )
 
   // Load current account
   useEffect(() => {
@@ -37,7 +38,9 @@ export function General() {
         if (account) {
           try {
             // Parse the complete address string to get the actual address
-            const completeAddress = await CompleteAddress.fromString(account.completeAddress.toString())
+            const completeAddress = await CompleteAddress.fromString(
+              account.completeAddress.toString(),
+            )
             const address = completeAddress.address.toString()
             console.log("Parsed address:", address)
 
@@ -77,7 +80,7 @@ export function General() {
 
       setIsLoadingEmail(true)
       try {
-        const email = getRegisteredEmail(currentAccount.address)
+        const email = EmailStorage.getRegisteredEmail(currentAccount.address)
         setRegisteredEmail(email)
       } catch (error) {
         console.error("Error loading registered email:", error)
@@ -107,7 +110,7 @@ export function General() {
 
     setIsLoadingEmail(true)
     try {
-      const email = getRegisteredEmail(currentAccount.address)
+      const email = EmailStorage.getRegisteredEmail(currentAccount.address)
       setRegisteredEmail(email)
     } catch (error) {
       console.error("Error loading registered email:", error)
@@ -119,7 +122,11 @@ export function General() {
   // Update the account display to show both name and address
   const getAccountDisplay = (account: { name: string; address: string } | null) => {
     if (!account) return "Loading..."
-    return `${account.name} (${account.address === "Address unavailable" ? "..." : account.address.slice(0, 6) + "..." + account.address.slice(-4)})`
+    return `${account.name} (${
+      account.address === "Address unavailable"
+        ? "..."
+        : account.address.slice(0, 6) + "..." + account.address.slice(-4)
+    })`
   }
 
   return (
@@ -130,7 +137,9 @@ export function General() {
           <div className="px-4 flex flex-col md:flex-row md:items-center md:justify-between mb-4">
             <div>
               <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-200">Currency</h3>
-              <p className="text-sm text-gray-500 dark:text-gray-400">Choose your preferred currency.</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">
+                Choose your preferred currency.
+              </p>
             </div>
 
             <div className="relative mt-2 md:mt-0 md:ml-4">
@@ -184,12 +193,16 @@ export function General() {
         <div className="border-b border-gray-200 dark:border-gray-700 pb-6">
           <div className="px-4">
             <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-200">Email</h3>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">Manage your email settings.</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
+              Manage your email settings.
+            </p>
           </div>
           <div className="flex flex-col items-start gap-4 px-4">
             {/* Account Selector */}
             <div className="w-full">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Account</label>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                Account
+              </label>
               <div className="flex items-center gap-4 w-full">
                 <input
                   type="text"
@@ -262,4 +275,3 @@ export function General() {
     </>
   )
 }
-

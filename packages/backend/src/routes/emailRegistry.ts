@@ -1,64 +1,71 @@
 import express from "express"
 import type { RequestHandler } from "express"
-import { EmailRegistryService } from "../services/EmailRegistryService"
+// import { EmailRegistryService } from "../services/EmailRegistryService"
 import RegistryStore from "../utils/registryStore"
 import rateLimit from "express-rate-limit"
 
 const router = express.Router()
-const emailRegistryService = new EmailRegistryService()
+// const emailRegistryService = new EmailRegistryService()
 
-// Initialize the service
-let isInitialized = false
-const initializeService = async () => {
-  if (!isInitialized) {
-    await emailRegistryService.initialize()
-    await emailRegistryService.getOrDeployContract()
-    isInitialized = true
-  }
-}
+// TOODO : add fetchGooglePublicKeys here.
 
-// Deploy and initialize email registry
-const deployHandler: RequestHandler = async (req, res, next) => {
-  try {
-    await emailRegistryService.initialize()
-    const contract = await emailRegistryService.getOrDeployContract()
+// // Initialize the service
+// let isInitialized = false
+// const initializeService = async () => {
+//   if (!isInitialized) {
+//     await emailRegistryService.initialize()
+//     await emailRegistryService.getOrDeployContract()
+//     isInitialized = true
+//   }
+// }
 
-    // Update Google public keys
-    await emailRegistryService.updateContractJWK_ID(contract)
+// // Deploy and initialize email registry
+// const deployHandler: RequestHandler = async (req, res, next) => {
+//   try {
+//     await emailRegistryService.initialize()
+//     const contract = await emailRegistryService.getOrDeployContract()
 
-    res.json({
-      success: true,
-      message: "Email registry deployed and initialized successfully",
-      contract,
-    })
-  } catch (error) {
-    console.error("Deployment failed:", error)
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
-    })
-  }
-}
+//     // Update Google public keys
+//     await emailRegistryService.updateContractJWK_ID(contract)
 
-// Get contract address
-const getAddressHandler: RequestHandler = async (req, res, next) => {
-  try {
-    const address = RegistryStore.getAddress()
-    if (!address) {
-      res.status(404).json({
-        success: false,
-        error: "Contract not deployed",
-      })
-      return
-    }
-    res.json({ success: true, address })
-  } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
-    })
-  }
-}
+//     res.json({
+//       success: true,
+//       message: "Email registry deployed and initialized successfully",
+//       contract,
+//     })
+//   } catch (error) {
+//     console.error("Deployment failed:", error)
+//     res.status(500).json({
+//       success: false,
+//       error: error instanceof Error ? error.message : "Unknown error",
+//     })
+//   }
+// }
+
+// // Get contract address
+// const getAddressHandler: RequestHandler = async (req, res, next) => {
+//   try {
+//     const address = RegistryStore.getAddress()
+//     if (!address) {
+//       res.status(404).json({
+//         success: false,
+//         error: "Contract not deployed",
+//       })
+//       return
+//     }
+//     res.json({ success: true, address })
+//   } catch (error) {
+//     res.status(500).json({
+//       success: false,
+//       error: error instanceof Error ? error.message : "Unknown error",
+//     })
+//   }
+// }
+
+// TOODO:
+// - addJwkId
+// - removeJwkId
+// - getJwkIds
 
 // Store mapping handler
 const storeMappingHandler: RequestHandler = async (req, res, next) => {
@@ -117,30 +124,30 @@ const getSubHashHandler: RequestHandler = async (req, res, next) => {
   }
 }
 
-// Update JWK ID handler
-const updateJwkIdHandler: RequestHandler = async (req, res, next) => {
-  try {
-    // Initialize service if not already initialized
-    await emailRegistryService.initialize()
-    const contract = await emailRegistryService.getOrDeployContract()
+// // Update JWK ID handler
+// const updateJwkIdHandler: RequestHandler = async (req, res, next) => {
+//   try {
+//     // Initialize service if not already initialized
+//     await emailRegistryService.initialize()
+//     const contract = await emailRegistryService.getOrDeployContract()
 
-    // Update the contract JWK IDs
-    await emailRegistryService.updateContractJWK_ID(contract)
+//     // Update the contract JWK IDs
+//     await emailRegistryService.updateContractJWK_ID(contract)
 
-    // Return success
-    res.json({
-      success: true,
-      message: "JWK IDs successfully updated",
-      contractAddress: contract.address.toString(),
-    })
-  } catch (error) {
-    console.error("Failed to update JWK IDs:", error)
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : "Unknown error",
-    })
-  }
-}
+//     // Return success
+//     res.json({
+//       success: true,
+//       message: "JWK IDs successfully updated",
+//       contractAddress: contract.address.toString(),
+//     })
+//   } catch (error) {
+//     console.error("Failed to update JWK IDs:", error)
+//     res.status(500).json({
+//       success: false,
+//       error: error instanceof Error ? error.message : "Unknown error",
+//     })
+//   }
+// }
 
 // Rate limit configuration
 const subHashRateLimit = rateLimit({
@@ -148,11 +155,14 @@ const subHashRateLimit = rateLimit({
   max: 100, // limit each IP to 100 requests per windowMs
 })
 
+// no need
+// router.post("/deploy", deployHandler)
+// router.get("/address", getAddressHandler)
+
+// router.post("/update-jwk-id", updateJwkIdHandler)
+
 // Routes
-router.post("/deploy", deployHandler)
-router.get("/address", getAddressHandler)
 router.post("/store-mapping", storeMappingHandler)
 router.get("/get-sub-hash/:emailHash", subHashRateLimit, getSubHashHandler)
-router.post("/update-jwk-id", updateJwkIdHandler)
 
 export default router

@@ -104,6 +104,11 @@ export class RpcService extends EventEmitter {
       return
     }
 
+    if (event.origin === "https://accounts.google.com") {
+      console.log("ignore google accounts event...")
+      return
+    }
+
     // event.data.data.id = event.data.requestId;
     if (this.isPopupRequest(event.data.requestId, event.source)) {
       console.log("isPopupRequest...")

@@ -25,6 +25,7 @@ export const getTestAccounts = async (pxe?: PXE) => {
     )
     return [account]
   } else if (network.type === "sandbox") {
+    // TOODO: use obsidion deployer even in sandbox.
     const accs = await getDeployedTestAccountsWallets(pxe)
 
     if (accs.length === 0) {

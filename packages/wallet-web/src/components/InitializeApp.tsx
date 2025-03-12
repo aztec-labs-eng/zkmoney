@@ -2,12 +2,13 @@ import { useEffect, useState } from "react"
 import { AddressStorage, NetworkStorage, DEFAULT_DEVNET_ID } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import { createFeeJuiceDeployer } from "@obsidion/kernel"
-import { createEmailRegistryDeployer } from "src/utils/deployers/deployEmailRegistry"
+import { useEmail } from "src/hooks"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { pxe, networkStatus } = useNetworkContext()
   const [isInitialized, setIsInitialized] = useState(false)
   const [error, setError] = useState<string>()
+  const { emailRegistryService } = useEmail()
 
   useEffect(() => {
     const network = NetworkStorage.getNetwork()
@@ -26,41 +27,47 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         // fetch address regardless of whether we're in prod or not
         // if undefined, initialize everything
         const storedFpcAddress = await AddressStorage.getFpcAddress()
+        const storedEmailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
         console.log("storedFpcAddress: ", storedFpcAddress)
 
-        if (!storedFpcAddress) {
+        if (!storedFpcAddress || !storedEmailRegistryAddress) {
           console.log("Deploying new FeeJuice contract...")
           const network = NetworkStorage.getNetwork()
-          const deployer = await createFeeJuiceDeployer(
-            pxe,
-            network.l1RpcUrl,
-            network.type === "devnet",
-          )
-          const { feeJuiceContract, obsidionDeployerFPC, obsidionDeployerFPCSigningKey } =
-            await deployer.setup()
 
-          await AddressStorage.setFpcAddress(obsidionDeployerFPC.getAddress().toString())
-          await AddressStorage.setObsidionAccount(
-            obsidionDeployerFPC.getAddress().toString(),
-            obsidionDeployerFPCSigningKey,
-          )
+          if (!storedFpcAddress) {
+            const feeJuicedeployer = await createFeeJuiceDeployer(
+              pxe,
+              network.l1RpcUrl,
+              network.type === "devnet",
+            )
+            const { feeJuiceContract, obsidionDeployerFPC, obsidionDeployerFPCSigningKey } =
+              await feeJuicedeployer.setup()
 
-          console.log("Deployment complete, setting contract in context:", {
-            fpcAddress: obsidionDeployerFPC.getAddress().toString(),
-            contractAddress: feeJuiceContract.address.toString(),
-            obsidionAddress: obsidionDeployerFPC.getAddress().toString(),
-          })
+            await AddressStorage.setFpcAddress(obsidionDeployerFPC.getAddress().toString())
+            await AddressStorage.setObsidionAccount(
+              obsidionDeployerFPC.getAddress().toString(),
+              obsidionDeployerFPCSigningKey,
+            )
 
-          console.log("Deploying new Email Registry contract...")
-          const emailRegistryDeployer = await createEmailRegistryDeployer(pxe)
-          const { emailRegistryAddress, emailRegistry } = await emailRegistryDeployer.fetchEmailRegistry()
-          
+            console.log("Deployment complete, setting contract in context:", {
+              fpcAddress: obsidionDeployerFPC.getAddress().toString(),
+              contractAddress: feeJuiceContract.address.toString(),
+              obsidionAddress: obsidionDeployerFPC.getAddress().toString(),
+            })
+          }
 
-          console.log("Email Registry deployment complete:", {
-            emailRegistryAddress,
-          })
-        } else {
-          console.log("Using existing contract addresses")
+          console.log("storedEmailRegistryAddress: ", storedEmailRegistryAddress?.toString())
+          console.log("emailRegistryService: ", emailRegistryService)
+
+          if (!storedEmailRegistryAddress && emailRegistryService) {
+            console.log("Deploying new Email Registry contract...")
+
+            const emailRegistry = await emailRegistryService.deployEmailRegistryAndInitialize()
+
+            const emailRegistryAddress = emailRegistry.address.toString()
+            console.log("Email Registry deployment complete:", emailRegistryAddress)
+            await AddressStorage.setEmailRegistryAddress(emailRegistryAddress)
+          }
         }
         setIsInitialized(true)
       } catch (err) {
@@ -72,7 +79,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     if (!isInitialized) {
       initialize()
     }
-  }, [pxe, isInitialized, networkStatus])
+  }, [pxe, isInitialized, emailRegistryService])
 
   const handleSwitchNetwork = async () => {
     const network = NetworkStorage.getNetwork()

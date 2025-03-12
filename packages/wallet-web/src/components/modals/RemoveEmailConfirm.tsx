@@ -1,11 +1,9 @@
 import { useState } from "react"
 import { Loader2, AlertTriangle } from "lucide-react"
 import { useAccountContext } from "src/contexts"
-import { getEmailRegistry, stringToFixedByteArray, bytesToFields, removeEmailFromRegistry } from "src/utils/zklogin/emailRegistry"
-import { useNetworkContext } from "src/contexts"  
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { Fr } from "@aztec/circuits.js"
-import { getSubHashFromBackend } from "src/utils/zklogin/utils"
+import { useNetworkContext } from "src/contexts"
+import { EmailStorage } from "src/backend"
+import { useEmail } from "src/hooks"
 
 interface RemoveEmailConfirmProps {
   opened: boolean
@@ -17,12 +15,13 @@ const EMAIL_LEN = 64
 
 export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfirmProps) {
   const { kernelAccount } = useAccountContext()
+  const { emailRegistryService } = useEmail()
   const { pxe } = useNetworkContext()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const handleRemoveEmail = async () => {
-    if (!kernelAccount || !pxe) {
+    if (!emailRegistryService || !kernelAccount || !pxe) {
       setError("Wallet not initialized")
       return
     }
@@ -31,30 +30,9 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
     setError(null)
 
     try {
-      const emailRegistry = await getEmailRegistry(kernelAccount)
-      if (!emailRegistry) {
-        throw new Error("Email registry not initialized")
-      }
-
-      const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
-      const emailFields = bytesToFields(emailBytes)
-      const preEmailHash = poseidon2Hash(emailFields)
-      const subHash = await getSubHashFromBackend(preEmailHash)
-      const emailHash = await poseidon2Hash([BigInt(subHash), preEmailHash])
-
-
-      // Call the remove_email function
-      const tx = await emailRegistry
-        .withWallet(kernelAccount)
-        .methods.remove_email(emailHash)
-        .send()
-
-      await tx.wait()
-      console.log("Email removed successfully from contract")
-
+      await emailRegistryService.removeEmail(kernelAccount, email)
       // Remove from local storage
-      const walletAddress = kernelAccount.getAddress().toString()
-      removeEmailFromRegistry(walletAddress)
+      EmailStorage.removeEmailFromRegistry(kernelAccount.getAddress().toString())
       console.log("Email removed successfully from local storage")
 
       onClose()
@@ -131,4 +109,4 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
       </div>
     </div>
   )
-} 
+}

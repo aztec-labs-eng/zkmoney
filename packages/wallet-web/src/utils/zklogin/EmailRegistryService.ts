@@ -1,0 +1,392 @@
+import { AccountWallet, SendMethodOptions } from "@aztec/aztec.js"
+import { AztecAddress, deriveKeys, Fr, GasSettings } from "@aztec/circuits.js"
+import { EmailRegistryContract } from "@obsidion/kernel"
+import { stringToFixedByteArray, bytesToFields, EMAIL_LEN, processAud, JwtInput } from "./utils.js"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { EmailRegistryStoreClient } from "./registryStoreClient.js"
+import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
+import { Base64 } from "ox"
+
+// How to move this to obsidion/kernel?
+// as long as  AddressStorage, EmailStorage are here, its impossible
+// address storage can be replaced by optional address
+// but email storage can't be there...
+
+export class EmailRegistryService {
+  private admin: AccountWallet
+  private emailRegistryStoreClient: EmailRegistryStoreClient
+  private googleClientId: string
+  private emailRegistryAddress: AztecAddress | undefined
+
+  constructor(
+    admin: AccountWallet,
+    backendUrl: string,
+    googleClientId: string,
+    emailRegistryAddress?: AztecAddress,
+  ) {
+    this.admin = admin
+    this.emailRegistryAddress = emailRegistryAddress
+    this.emailRegistryStoreClient = new EmailRegistryStoreClient(backendUrl)
+    this.googleClientId = googleClientId
+  }
+
+  public async getEmailRegistry() {
+    if (!this.emailRegistryAddress) {
+      throw new Error("Email registry address not found")
+    }
+    return await EmailRegistryContract.at(this.emailRegistryAddress, this.admin)
+  }
+
+  public async registerEmail(
+    account: AccountWallet,
+    input: JwtInput, //TODO: add the type
+    preEmailHash: bigint,
+    subHash: bigint,
+    options?: SendMethodOptions,
+  ) {
+    const emailRegistry = await this.getEmailRegistry()
+
+    // TOODO: can just be called by admin to update the keys
+    try {
+      console.log("Updating JWK IDs...")
+      await this.updateContractJWK_ID()
+
+      console.log("JWK IDs updated, retrying validation...")
+      // Try the validation again
+      const isNowValid = await emailRegistry
+        .withWallet(this.admin)
+        .methods.is_valid_jwk(Fr.fromString(input.jwk_id))
+        .simulate()
+      console.log(`Rechecked JWK ID ${input.jwk_id} - Valid: ${isNowValid}`)
+
+      if (!isNowValid) {
+        throw new Error(
+          `JWT ID ${input.jwk_id} still not registered in contract after update. Please try again later.`,
+        )
+      }
+    } catch (error: unknown) {
+      if (error instanceof Error) {
+        throw new Error(
+          `JWT ID ${input.jwk_id} not registered in contract. Please ensure Google keys are properly synchronized.`,
+        )
+      }
+      throw error
+    }
+
+    try {
+      console.log("Starting email registration...")
+
+      // Decode the email being registered
+      const decoder = new TextDecoder()
+      const nullIndex = input.email_bytes.indexOf(0)
+      const cleanBytes =
+        nullIndex === -1 ? input.email_bytes : input.email_bytes.slice(0, nullIndex)
+      const email = decoder.decode(cleanBytes)
+
+      // Send transaction to register email in contract
+      const sendOptions: SendMethodOptions = options ?? {
+        fee: {
+          gasSettings: GasSettings.default({
+            maxFeesPerGas: await account.getCurrentBaseFees(),
+          }),
+        },
+        nonce: Fr.random(),
+        cancellable: true,
+      }
+
+      try {
+        const tx = emailRegistry
+          .withWallet(account)
+          .methods.add_email(input as any)
+          .send({ ...sendOptions })
+
+        // Wait for transaction confirmation
+        await tx.wait()
+
+        await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
+
+        return { txHash: await tx.getTxHash(), email }
+      } catch (error: unknown) {
+        if (error instanceof Error && error.message?.includes("authenticator not installed")) {
+          throw new Error(
+            "This account needs to be set up with authentication before registering an email. Please create a new account first.",
+          )
+        }
+        throw error
+      }
+    } catch (error) {
+      console.error("Email registration failed:", error)
+      throw new Error(error instanceof Error ? error.message : "Email registration failed")
+    }
+  }
+
+  public async changeEmail(
+    account: AccountWallet,
+    currentEmail: string,
+    input: JwtInput, // TODO: add type,
+    preEmailHash: bigint,
+    subHash: bigint,
+    options?: SendMethodOptions,
+  ) {
+    const emailRegistry = await this.getEmailRegistry()
+
+    const emailBytes = stringToFixedByteArray(currentEmail, EMAIL_LEN)
+    console.log("old emailBytes: ", emailBytes)
+    const emailFields = bytesToFields(emailBytes)
+    console.log("old emailFields: ", emailFields)
+    const oldEmailHashFr = poseidon2Hash(emailFields)
+    console.log("oldEmailHashFr: ", oldEmailHashFr)
+
+    //get the subHash from the backend
+    const oldSubHash = await this.emailRegistryStoreClient.getSubHashFromBackend(oldEmailHashFr)
+    console.log("oldSubHash: ", oldSubHash)
+    const oldEmailHash = poseidon2Hash([BigInt(oldSubHash), oldEmailHashFr])
+
+    try {
+      console.log("Starting email change...")
+      console.log("Account address:", account.getAddress().toString())
+
+      const sendOptions: SendMethodOptions = options ?? {
+        fee: {
+          gasSettings: GasSettings.default({
+            maxFeesPerGas: await account.getCurrentBaseFees(),
+          }),
+        },
+        nonce: Fr.random(),
+        cancellable: true,
+      }
+
+      console.log("Preparing contract call...")
+      const call = emailRegistry
+        .withWallet(account)
+        .methods.change_email(oldEmailHash, input as any)
+      console.log("Contract call details:", {
+        from: account.getAddress().toString(),
+        to: emailRegistry.address.toString(),
+      })
+
+      console.log("Sending transaction...")
+      const tx = call.send({ ...sendOptions })
+      const txHash = await tx.getTxHash()
+      console.log("Transaction hash:", txHash)
+
+      // Wait for transaction to be included in a block
+      console.log("Waiting for transaction confirmation...")
+      await tx.wait()
+      console.log("Transaction confirmed")
+
+      // Update email in local registry after successful transaction
+      const decoder = new TextDecoder()
+      const nullIndex = input.email_bytes.indexOf(0)
+      const cleanBytes =
+        nullIndex === -1 ? input.email_bytes : input.email_bytes.slice(0, nullIndex)
+      const email = decoder.decode(cleanBytes)
+      console.log("Updating email in registry...")
+
+      /// TOODO: update email in backend..?
+      await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
+
+      return {
+        txHash,
+        email,
+      }
+    } catch (error) {
+      console.error("Email change failed:", error)
+      throw new Error(error instanceof Error ? error.message : "Email change failed")
+    }
+  }
+
+  public async removeEmail(account: AccountWallet, email: string) {
+    try {
+      const emailRegistry = await this.getEmailRegistry()
+      if (!emailRegistry) {
+        throw new Error("Email registry not found")
+      }
+
+      const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
+      const emailFields = bytesToFields(emailBytes)
+      const preEmailHash = poseidon2Hash(emailFields)
+      const subHash = await this.emailRegistryStoreClient.getSubHashFromBackend(preEmailHash)
+      const emailHash = poseidon2Hash([BigInt(subHash), preEmailHash])
+
+      // Call the remove_email function
+      const tx = emailRegistry.withWallet(account).methods.remove_email(emailHash).send()
+
+      await tx.wait()
+      console.log("Email removed successfully from contract")
+    } catch (err) {
+      console.error("Failed to remove email:", err)
+    }
+  }
+
+  public async getRegisteredAddress(email: string): Promise<string | null> {
+    try {
+      const emailRegistry = await this.getEmailRegistry()
+      if (!emailRegistry) {
+        throw new Error("Email registry not found")
+      }
+
+      // Hash the email using the same method as in the contract
+      const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
+      const emailFields = bytesToFields(emailBytes)
+      const preEmailHash = poseidon2Hash(emailFields)
+
+      //get the subHash from the backend
+      const subHash = await this.emailRegistryStoreClient.getSubHashFromBackend(preEmailHash)
+
+      const emailHash = poseidon2Hash([BigInt(subHash), preEmailHash])
+
+      // Query the registry
+      const associatedAddress = await emailRegistry
+        .withWallet(this.admin)
+        .methods.get_associated_address(emailHash)
+        .simulate()
+
+      return associatedAddress ? associatedAddress.toString() : null
+    } catch (error) {
+      console.error("Failed to get address from registry:", error)
+      return null
+    }
+  }
+
+  public async updateContractJWK_ID() {
+    const hashFields = await this.fetchGooglePublicKeys() // TOODO: fetch from backend
+
+    // Check each hash and add if not already whitelisted
+    for (const hash of hashFields) {
+      const emailRegistry = await this.getEmailRegistry()
+      const isValid = await emailRegistry
+        .withWallet(this.admin)
+        .methods.is_valid_jwk(hash)
+        .simulate()
+
+      if (!isValid) {
+        await emailRegistry.withWallet(this.admin).methods.add_jwk(hash).send().wait()
+        await this.emailRegistryStoreClient.addJwtToBackend(hash.toString())
+
+        console.log(`Added JWK ID: ${hash.toString()}`)
+      }
+    }
+
+    // After adding new keys, check and remove old ones
+    await this.removeOldJWK_ID(hashFields)
+  }
+
+  //TODO: not working correctly
+  private async removeOldJWK_ID(googlePublicKeys: Fr[]) {
+    const convertedCurrentGoogleKeys = googlePublicKeys.map((key) => `${key.toString()}`)
+    console.log("currentGoogleKeys", convertedCurrentGoogleKeys)
+
+    const storedJwkIds = await this.emailRegistryStoreClient.getJwtFromBackend()
+    console.log("storedJwkIds", storedJwkIds)
+
+    // Check each stored JWK ID and remove only the outdated ones
+    for (const storedJwkId of storedJwkIds) {
+      if (!convertedCurrentGoogleKeys.includes(storedJwkId)) {
+        const emailRegistry = await this.getEmailRegistry()
+        const isStillValid = await emailRegistry
+          .withWallet(this.admin)
+          .methods.is_valid_jwk(Fr.fromString(storedJwkId))
+          .simulate()
+
+        if (isStillValid) {
+          console.log("removing", storedJwkId)
+          await emailRegistry
+            .withWallet(this.admin)
+            .methods.remove_jwk(Fr.fromString(storedJwkId))
+            .send()
+            .wait()
+
+          await this.emailRegistryStoreClient.removeJwtFromBackend(storedJwkId)
+        }
+      }
+    }
+
+    // Add any new keys that aren't already stored
+    convertedCurrentGoogleKeys.forEach(async (key) => {
+      if (!storedJwkIds.includes(key as `0x${string}`)) {
+        await this.emailRegistryStoreClient.addJwtToBackend(key as `0x${string}`)
+      }
+    })
+  }
+
+  public async addAudToContract() {
+    //check if aud is already in the contract
+    const audHashFr = Fr.fromString(processAud(this.googleClientId))
+    try {
+      const emailRegistry = await this.getEmailRegistry()
+      const isAudInContract = await emailRegistry.methods.is_aud_allowed(audHashFr).simulate()
+      if (isAudInContract) {
+        console.log("Aud already in contract")
+        return
+      }
+
+      await emailRegistry.methods.add_aud(audHashFr).send().wait()
+      console.log("Aud added to contract")
+    } catch (error) {
+      console.error("Error adding aud to contract:", error)
+    }
+  }
+
+  public async removeAudFromContract(aud: string) {
+    try {
+      const emailRegistry = await this.getEmailRegistry()
+      await emailRegistry.methods
+        .remove_aud(Fr.fromString(processAud(aud)))
+        .send()
+        .wait()
+      console.log("Aud removed from contract")
+    } catch (error) {
+      console.error("Error removing aud from contract:", error)
+    }
+  }
+
+  public async fetchGooglePublicKeys(): Promise<Fr[]> {
+    const publicKeyRegistry = new PublicKeyRegistry()
+    const response = await fetch("https://www.googleapis.com/oauth2/v3/certs")
+    const { keys } = await response.json()
+
+    const firstkey = keys[0]
+    const secondkey = keys[1]
+
+    const first_jwk_id = await publicKeyRegistry.deriveJwkId(
+      Base64.toBytes(firstkey.n),
+      Base64.toBytes(firstkey.e),
+    )
+    const second_jwk_id = await publicKeyRegistry.deriveJwkId(
+      Base64.toBytes(secondkey.n),
+      Base64.toBytes(secondkey.e),
+    )
+
+    const hashFields = [Fr.fromString(first_jwk_id), Fr.fromString(second_jwk_id)]
+
+    return hashFields
+  }
+
+  // no need for fee options as admin has fees
+  async deployEmailRegistry() {
+    console.log("Deploying new registry contract...")
+
+    const emailRegistrySecretKey = Fr.random()
+    const emailRegistryPublicKeys = (await deriveKeys(emailRegistrySecretKey)).publicKeys
+
+    const contract = EmailRegistryContract.deployWithPublicKeys(
+      emailRegistryPublicKeys,
+      this.admin,
+      this.admin.getAddress(),
+    )
+
+    // TOODO: store registry address in backend...?
+
+    const deployed = await contract.send().deployed()
+    this.emailRegistryAddress = deployed.address
+    return deployed
+  }
+
+  async deployEmailRegistryAndInitialize() {
+    const emailRegistry = await this.deployEmailRegistry()
+    await this.updateContractJWK_ID()
+    await this.addAudToContract()
+    return emailRegistry
+  }
+}

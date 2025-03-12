@@ -1,8 +1,6 @@
 import { bnToLimbStrArray, bnToRedcLimbStrArray } from "@mach-34/noir-bignum-paramgen"
-import { utils } from "@shield-labs/utils"
 import { decodeJwt } from "./utils.js"
-import ky from "ky"
-import { Base64, Bytes, Hash, Hex } from "ox"
+import { Base64, Bytes } from "ox"
 import { z } from "zod"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 
@@ -25,7 +23,8 @@ export type EmailRegistryInfo = {
 }
 
 export class PublicKeyRegistry {
-  async getPublicKeyByJwt(jwt: string) {
+  // used in emailRegistry.ts
+  public async getPublicKeyByJwt(jwt: string) {
     const decoded = decodeJwt(jwt)
     const publicKeys = await this.getPublicKeys()
     // First find the key by kid
@@ -42,16 +41,17 @@ export class PublicKeyRegistry {
     }
   }
 
-  async getPublicKeyByKid(kid: string) {
-    const keys = await this.getPublicKeys()
-    const key = keys.find((key) => key.kid === kid)
-    if (!key) {
-      throw new Error(`Public key not found for kid ${kid}`)
-    }
-    return key
-  }
+  // async getPublicKeyByKid(kid: string) {
+  //   const keys = await this.getPublicKeys()
+  //   const key = keys.find((key) => key.kid === kid)
+  //   if (!key) {
+  //     throw new Error(`Public key not found for kid ${kid}`)
+  //   }
+  //   return key
+  // }
 
-  async deriveJwkId(n: Uint8Array, e: Uint8Array): Promise<`0x${string}`> {
+  // used in deployEmailRegistry.ts
+  public async deriveJwkId(n: Uint8Array, e: Uint8Array): Promise<`0x${string}`> {
     const publicKey = Bytes.toBigInt(n)
     const eBigInt = Bytes.toBigInt(e)
     const limbs = {
@@ -66,17 +66,17 @@ export class PublicKeyRegistry {
       eBigInt,
     ]
 
-    const hash = await poseidon2Hash(allLimbs)
+    const hash = poseidon2Hash(allLimbs)
     return ("0x" + hash.toString(16).padStart(64, "0")) as `0x${string}`
   }
 
-  async getPublicKeys() {
+  private async getPublicKeys() {
     const urls = ["https://www.googleapis.com/oauth2/v3/certs"]
-    const keys = await Promise.all(urls.map(async (url) => this.#getPublicKeysByUrl(url)))
+    const keys = await Promise.all(urls.map(async (url) => this.getPublicKeysByUrl(url)))
     return keys.flat()
   }
 
-  async #getPublicKeysByUrl(url: string): Promise<PublicKey[]> {
+  private async getPublicKeysByUrl(url: string): Promise<PublicKey[]> {
     const response = await fetch(url)
     const data = await response.json()
     const res = z
@@ -107,7 +107,7 @@ export class PublicKeyRegistry {
     return await Promise.all(keys)
   }
 
-  async getPublicKeyHash(
+  private async getPublicKeyHash(
     publicKey: {
       public_key_limbs: string[]
       public_key_redc_limbs: string[]
@@ -121,7 +121,7 @@ export class PublicKeyRegistry {
       Bytes.toBigInt(Base64.toBytes(e)),
     ]
 
-    const hash = await poseidon2Hash(allLimbs)
+    const hash = poseidon2Hash(allLimbs)
     const hexString = ("0x" + hash.toString(16).padStart(64, "0")) as `0x${string}`
 
     console.log("Resulting hash:", hexString)

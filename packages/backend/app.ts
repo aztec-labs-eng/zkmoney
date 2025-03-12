@@ -4,7 +4,6 @@ import cors from "cors"
 import cron from "node-cron"
 import googlePubKeyRouter from "./src/routes/googlePubKey"
 import emailRegistryRouter from "./src/routes/emailRegistry"
-import { EmailRegistryService } from "./src/services/EmailRegistryService"
 
 dotenv.config()
 
@@ -18,22 +17,24 @@ app.use("/api/google", googlePubKeyRouter)
 app.use("/api/email-registry", emailRegistryRouter)
 
 // Initialize the service for scheduled updates
-const emailRegistryService = new EmailRegistryService()
+// const emailRegistryService = new EmailRegistryService()
 let isInitialized = false
 
+// TOODO: implements time counter and its endpoint for google key updates
 const updateGoogleKeys = async () => {
   try {
-    if (!isInitialized) {
-      await emailRegistryService.initialize()
-      await emailRegistryService.getOrDeployContract()
-      isInitialized = true
-    }
-    const aud = process.env.GOOGLE_CLIENT_ID
-    if (!aud) {
-      throw new Error("GOOGLE_CLIENT_ID is not set")
-    }
-    await emailRegistryService.updateContractJWK_ID(emailRegistryService.contract!)
-    await emailRegistryService.addAudToContract(aud)
+    // TOODO: this part can be moved to contract-deployer?
+    // if (!isInitialized) {
+    //   await emailRegistryService.initialize()
+    //   await emailRegistryService.getOrDeployContract()
+    isInitialized = true
+    // }
+    // const aud = process.env.GOOGLE_CLIENT_ID
+    // if (!aud) {
+    //   throw new Error("GOOGLE_CLIENT_ID is not set")
+    // }
+    // await emailRegistryService.updateContractJWK_ID(emailRegistryService.contract!)
+    // await emailRegistryService.addAudToContract(aud)
     console.log("Scheduled Google keys update completed")
   } catch (error) {
     console.error("Error updating Google keys:", error)

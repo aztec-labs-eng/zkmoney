@@ -1,3 +1,5 @@
+// TOODO: store this class in map of sandbox id -> registry store
+
 class RegistryStore {
   private static contractAddress: string | null = null
   private static jwkIds: Set<`0x${string}`> = new Set()
