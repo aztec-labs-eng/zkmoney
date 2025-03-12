@@ -2,10 +2,8 @@ import { useState, useEffect } from "react"
 import { Loader2, Mail, Info } from "lucide-react"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { useAccountContext } from "src/contexts"
-import { prepareJwtFromGoogle } from "src/utils/zklogin/utils"
-import { EmailRegistryContract } from "@obsidion/kernel"
 import { useNetworkContext } from "src/contexts"
-import { PublicKeyRegistry } from "src/utils/zklogin/PublicKeyRegistry.js"
+import { PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/kernel"
 import { EmailStorage } from "src/backend/services/storages/EmailStorage"
 import { useEmail } from "src/hooks"
 import { getPaymentOptions } from "src/utils"
@@ -25,7 +23,6 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [emailAdded, setEmailAdded] = useState(false)
-  const [emailRegistry, setEmailRegistry] = useState<EmailRegistryContract | undefined>()
   const [nonce, setNonce] = useState("")
 
   const isChangingEmail = !!currentEmail
@@ -38,27 +35,6 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
     }
     getNonce()
   }, [pxe])
-
-  // // Initialize email registry when modal opens
-  // useEffect(() => {
-  //   const initializeEmailRegistry = async () => {
-  //     if (!opened || !pxe || !kernelAccount) return
-
-  //     try {
-  //       setLoading(true)
-  //       const registry = await getEmailRegistry(kernelAccount)
-  //       console.log("registry", registry)
-  //       setEmailRegistry(registry)
-  //     } catch (err) {
-  //       console.error("Failed to initialize email registry:", err)
-  //       setError("Failed to initialize email registry. Please try again.")
-  //     } finally {
-  //       setLoading(false)
-  //     }
-  //   }
-
-  //   initializeEmailRegistry()
-  // }, [opened, pxe])
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
@@ -77,7 +53,7 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
   }
 
   const handleGoogleSuccess = async (credentialResponse: CredentialResponse) => {
-    if (!emailRegistryService || !emailRegistry || !kernelAccount || !pxe) {
+    if (!emailRegistryService || !kernelAccount || !pxe) {
       setError("Email registry not initialized")
       return
     }

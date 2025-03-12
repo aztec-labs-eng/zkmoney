@@ -1,15 +1,78 @@
-# backend_pub_keys
+## backend
 
-To install dependencies:
+pxe.obsidion.xyz backend doc.
 
-```bash
-bun install
+## Log-in to the server
+
+```shell
+ssh -i ~/.ssh/aws_pixie ubuntu@pxe.obsidion.xyz
 ```
 
-To run:
+## Run PXE For Devnet in the server
 
-```bash
+```shell
+# in pxe
+aztec start --pxe --pxe.nodeUrl=http://35.227.171.86:8080 --l1-rpc-url=http://34.169.23.8:8545 --l1-chain-id=1337
+```
+
+## Deployment to Devnet PXE
+
+## Address Registry
+
+upload address registry to our server
+
+```shell
+rsync -av -e "ssh -i ~/.ssh/aws_pixie" ./address-registry/ ubuntu@18.143.122.241:/home/ubuntu/address-registry
+```
+
+run script locally ( not on the server )
+
+```shell
+node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./index.ts
+```
+
+### run the script on the server
+
+```shell
+# in address-registry
+pnpm i
+# start tmux session
+tmux new -s address
+# run the script
+node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./serve.ts
+```
+
+## Artifact Registry
+
+upload address registry to our server
+
+```shell
+rsync -av -e "ssh -i ~/.ssh/aws_pixie" ./artifact-registry/ ubuntu@18.143.122.241:/home/ubuntu/artifact-registry
+```
+
+### run the script on the server
+
+```shell
+# in artifact-registry
+pnpm i
+# start tmux session
+tmux new -s artifact
+# run the script
+node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./index.ts
+```
+
+## Email Registry
+
+upload email registry to our server
+
+```shell
+rsync -av -e "ssh -i ~/.ssh/aws_pixie" ./email-registry/ ubuntu@18.143.122.241:/home/ubuntu/email-registry
+```
+
+### run the script on the server
+
+```shell
+# in email-registry
+bun install
 bun run app.ts
 ```
-
-This project was created using `bun init` in bun v1.2.2. [Bun](https://bun.sh) is a fast all-in-one JavaScript runtime.

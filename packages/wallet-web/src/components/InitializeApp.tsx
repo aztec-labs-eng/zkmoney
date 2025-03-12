@@ -6,80 +6,106 @@ import { useEmail } from "src/hooks"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { pxe, networkStatus } = useNetworkContext()
-  const [isInitialized, setIsInitialized] = useState(false)
+  const [isFeeJuiceInitialized, setIsFeeJuiceInitialized] = useState(false)
+  const [isEmailRegistryInitialized, setIsEmailRegistryInitialized] = useState(false)
   const [error, setError] = useState<string>()
   const { emailRegistryService } = useEmail()
 
   useEffect(() => {
     const network = NetworkStorage.getNetwork()
     if (network.type === "devnet" && network.id === DEFAULT_DEVNET_ID) {
-      setIsInitialized(true)
+      setIsFeeJuiceInitialized(true)
+      setIsEmailRegistryInitialized(true)
     }
   }, [])
 
   // Purpose of this is to initialise the app for local development to deploy the fee juice and and associated accounts to the sandbox/ environment.
   // Check if we're in local development
+
   useEffect(() => {
-    const initialize = async () => {
+    const initializeFPC = async () => {
       if (!pxe) return
 
       try {
         // fetch address regardless of whether we're in prod or not
         // if undefined, initialize everything
         const storedFpcAddress = await AddressStorage.getFpcAddress()
-        const storedEmailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
         console.log("storedFpcAddress: ", storedFpcAddress)
 
-        if (!storedFpcAddress || !storedEmailRegistryAddress) {
-          console.log("Deploying new FeeJuice contract...")
-          const network = NetworkStorage.getNetwork()
+        console.log("Deploying new FeeJuice contract...")
+        const network = NetworkStorage.getNetwork()
 
-          if (!storedFpcAddress) {
-            const feeJuicedeployer = await createFeeJuiceDeployer(
-              pxe,
-              network.l1RpcUrl,
-              network.type === "devnet",
-            )
-            const { feeJuiceContract, obsidionDeployerFPC, obsidionDeployerFPCSigningKey } =
-              await feeJuicedeployer.setup()
+        if (!storedFpcAddress) {
+          const feeJuicedeployer = await createFeeJuiceDeployer(
+            pxe,
+            network.l1RpcUrl,
+            network.type === "devnet",
+          )
+          const { feeJuiceContract, obsidionDeployerFPC, obsidionDeployerFPCSigningKey } =
+            await feeJuicedeployer.setup()
 
-            await AddressStorage.setFpcAddress(obsidionDeployerFPC.getAddress().toString())
-            await AddressStorage.setObsidionAccount(
-              obsidionDeployerFPC.getAddress().toString(),
-              obsidionDeployerFPCSigningKey,
-            )
+          await AddressStorage.setFpcAddress(obsidionDeployerFPC.getAddress().toString())
+          await AddressStorage.setObsidionAccount(
+            obsidionDeployerFPC.getAddress().toString(),
+            obsidionDeployerFPCSigningKey,
+          )
 
-            console.log("Deployment complete, setting contract in context:", {
-              fpcAddress: obsidionDeployerFPC.getAddress().toString(),
-              contractAddress: feeJuiceContract.address.toString(),
-              obsidionAddress: obsidionDeployerFPC.getAddress().toString(),
-            })
-          }
+          console.log("Deployment complete, setting contract in context:", {
+            fpcAddress: obsidionDeployerFPC.getAddress().toString(),
+            contractAddress: feeJuiceContract.address.toString(),
+            obsidionAddress: obsidionDeployerFPC.getAddress().toString(),
+          })
 
-          console.log("storedEmailRegistryAddress: ", storedEmailRegistryAddress?.toString())
-          console.log("emailRegistryService: ", emailRegistryService)
-
-          if (!storedEmailRegistryAddress && emailRegistryService) {
-            console.log("Deploying new Email Registry contract...")
-
-            const emailRegistry = await emailRegistryService.deployEmailRegistryAndInitialize()
-
-            const emailRegistryAddress = emailRegistry.address.toString()
-            console.log("Email Registry deployment complete:", emailRegistryAddress)
-            await AddressStorage.setEmailRegistryAddress(emailRegistryAddress)
-          }
+          setIsFeeJuiceInitialized(true)
+        } else {
+          setIsFeeJuiceInitialized(true)
         }
-        setIsInitialized(true)
       } catch (err) {
         console.error("Initialization failed:", err)
         setError(err instanceof Error ? err.message : "Failed to initialize app")
       }
     }
 
-    if (!isInitialized) {
-      initialize()
+    if (!isFeeJuiceInitialized) {
+      initializeFPC()
     }
-  }, [pxe, isInitialized, emailRegistryService])
+  }, [pxe, isFeeJuiceInitialized])
+
+  useEffect(() => {
+    const initializeEmail = async () => {
+      if (!pxe) return
+
+      try {
+        const storedEmailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
+
+        console.log("storedEmailRegistryAddress: ", storedEmailRegistryAddress?.toString())
+        console.log("emailRegistryService: ", emailRegistryService)
+
+        if (!storedEmailRegistryAddress) {
+          console.log("Deploying new Email Registry contract...")
+
+          if (!emailRegistryService) return
+
+          const emailRegistry = await emailRegistryService.deployEmailRegistryAndInitialize()
+
+          const emailRegistryAddress = emailRegistry.address.toString()
+          console.log("Email Registry deployment complete:", emailRegistryAddress)
+          await AddressStorage.setEmailRegistryAddress(emailRegistryAddress)
+
+          setIsEmailRegistryInitialized(true)
+        } else {
+          setIsEmailRegistryInitialized(true)
+        }
+      } catch (err) {
+        console.error("Initialization failed:", err)
+        setError(err instanceof Error ? err.message : "Failed to initialize app")
+      }
+    }
+
+    if (!isEmailRegistryInitialized) {
+      initializeEmail()
+    }
+  }, [isEmailRegistryInitialized, emailRegistryService])
 
   const handleSwitchNetwork = async () => {
     const network = NetworkStorage.getNetwork()
@@ -94,7 +120,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     return <div>Error initializing app: {error}</div>
   }
 
-  if (!isInitialized) {
+  if (!isFeeJuiceInitialized || !isEmailRegistryInitialized) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-white dark:bg-black">
         <div className="flex flex-col items-center justify-center space-y-8">

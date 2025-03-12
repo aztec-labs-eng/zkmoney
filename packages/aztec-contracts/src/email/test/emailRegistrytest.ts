@@ -1,25 +1,16 @@
-import { AccountWallet, FieldLike, NoFeePaymentMethod, SendMethodOptions } from "@aztec/aztec.js"
-import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
+import { AccountWallet, SendMethodOptions } from "@aztec/aztec.js"
+import { KernelAccountWalletWithKey } from "../../kernel/KernelAccountWalletWithKey.js"
 import { PXE } from "@aztec/circuit-types"
-import { AztecAddress, deriveKeys, Fr, GasSettings } from "@aztec/circuits.js"
-import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
-import { Fieldable } from "@aztec/foundation/serialize"
-import { jwtDecode } from "jwt-decode"
+import { AztecAddress, Fr, GasSettings } from "@aztec/circuits.js"
+import { EmailRegistryContract } from "../../artifacts/EmailRegistry.js"
 import { Base64, Bytes, Hex } from "ox"
 import { bnToLimbStrArray } from "@mach-34/noir-bignum-paramgen"
 import { utils } from "@shield-labs/utils"
-import {
-  noirPackBytes,
-  toBoundedVec,
-  splitJwt,
-  decodeJwt,
-  blockNumberToNoirNonce,
-} from "./utilstest.js"
+import { toBoundedVec, splitJwt, decodeJwt, blockNumberToNoirNonce } from "./utilstest.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistrytest.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { sendEmptyTxs } from "../kernel/utils/helper.js"
-import { createEmailRegistryDeployer } from "./emailHelpers.js"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { createEmailRegistryDeployer } from "./emailHelpers.js"
 
 const JWT_HEADER_MAX_LEN = 256
 const JWT_PAYLOAD_JSON_MAX_LEN = 768

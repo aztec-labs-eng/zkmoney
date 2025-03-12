@@ -3,7 +3,7 @@ import {
   createPXEClient,
   FeeJuicePaymentMethod,
   Fq,
-  SendMethodOptions,
+  type SendMethodOptions,
   SentTx,
   waitForPXE,
 } from "@aztec/aztec.js"

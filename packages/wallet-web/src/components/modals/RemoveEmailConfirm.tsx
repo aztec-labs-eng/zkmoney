@@ -1,7 +1,6 @@
 import { useState } from "react"
 import { Loader2, AlertTriangle } from "lucide-react"
-import { useAccountContext } from "src/contexts"
-import { useNetworkContext } from "src/contexts"
+import { useAccountContext, useNetworkContext } from "src/contexts"
 import { EmailStorage } from "src/backend"
 import { useEmail } from "src/hooks"
 

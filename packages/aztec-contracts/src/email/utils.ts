@@ -2,7 +2,7 @@ import { utils } from "@shield-labs/utils"
 import { Base64, Bytes, Hex } from "ox"
 import { assert } from "ts-essentials"
 import { z } from "zod"
-import { PublicKeyRegistry } from "./PublicKeyRegistry"
+import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { bnToLimbStrArray } from "@mach-34/noir-bignum-paramgen"
 

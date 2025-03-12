@@ -1,38 +1,33 @@
 {
-  "name": "backend_pub_keys",
-  "module": "app.ts",
+  "name": "@obsidion/contract-deployer",
+  "version": "1.0.0",
+  "main": "index.js",
+  "author": "porco",
+  "license": "MIT",
   "type": "module",
   "scripts": {
-    "build": "tsc",
-    "dev": "tsc --watch",
-    "start": "npx tsx app.ts"
-  },
-  "devDependencies": {
-    "@types/bun": "latest",
-    "@types/cors": "^2.8.17",
-    "@types/express": "^5.0.0"
-  },
-  "peerDependencies": {
-    "typescript": "^5.0.0"
+    "build": "pnpm clean && tsc -b",
+    "clean": "rm -rf ./dest .tsbuildinfo",
+    "test": "vitest run"
   },
   "dependencies": {
     "@aztec/accounts": "0.76.1",
     "@aztec/aztec.js": "0.76.1",
+    "@aztec/circuit-types": "0.76.1",
     "@aztec/circuits.js": "0.76.1",
-    "@mach-34/noir-bignum-paramgen": "^1.1.2",
+    "@aztec/ethereum": "0.76.1",
+    "@aztec/noir-contracts.js": "0.76.1",
     "@obsidion/kernel": "workspace:*",
-    "@shield-labs/utils": "^0.1.0",
-    "@types/node-cron": "^3.0.11",
-    "@zkpassport/poseidon2": "^0.6.0",
+    "@types/node": "^18.7.23",
     "cors": "^2.8.5",
-    "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "ky": "^1.7.5",
-    "node-cron": "^3.0.3",
-    "ox": "^0.1.1",
-    "ts-essentials": "^10.0.4",
-    "tsx": "^4.19.1",
-    "zod": "^3.23.8",
-    "express-rate-limit": "^7.1.5"
+    "node-fetch": "^3.3.2",
+    "ts-node": "10.9.1",
+    "typescript": "^5.0.4",
+    "viem": "^2.22.8"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0"
   }
 }

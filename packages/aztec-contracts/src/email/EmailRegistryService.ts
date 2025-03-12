@@ -1,9 +1,9 @@
 import { AccountWallet, SendMethodOptions } from "@aztec/aztec.js"
 import { AztecAddress, deriveKeys, Fr, GasSettings } from "@aztec/circuits.js"
-import { EmailRegistryContract } from "@obsidion/kernel"
+import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
 import { stringToFixedByteArray, bytesToFields, EMAIL_LEN, processAud, JwtInput } from "./utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { EmailRegistryStoreClient } from "./registryStoreClient.js"
+import { EmailRegistryStoreClient } from "./RegistryStoreClient.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { Base64 } from "ox"
 
@@ -22,11 +22,12 @@ export class EmailRegistryService {
     admin: AccountWallet,
     backendUrl: string,
     googleClientId: string,
+    networkId: string,
     emailRegistryAddress?: AztecAddress,
   ) {
     this.admin = admin
     this.emailRegistryAddress = emailRegistryAddress
-    this.emailRegistryStoreClient = new EmailRegistryStoreClient(backendUrl)
+    this.emailRegistryStoreClient = new EmailRegistryStoreClient(backendUrl, networkId)
     this.googleClientId = googleClientId
   }
 

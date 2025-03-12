@@ -1,11 +1,10 @@
-import { useState } from "react"
-import { useEffect } from "react"
-import { AddressStorage } from "src/backend"
+import { useState, useEffect } from "react"
+import { AddressStorage, NetworkStorage } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import { getTestAccounts } from "src/utils/testAccounts"
-import { EmailRegistryService } from "src/utils/zklogin/EmailRegistryService"
+import { EmailRegistryService } from "@obsidion/kernel"
 
-const backendUrl = import.meta.env.VITE_BACKEND_URL || "https://pxe.obsidion.xyz/email-registry"
+const backendUrl = import.meta.env.VITE_BACKEND_URL || "https://registry.obsidion.xyz/email"
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
 
 export const useEmail = () => {
@@ -17,16 +16,24 @@ export const useEmail = () => {
     const initEmailService = async () => {
       if (!pxe) return
       const admin = (await getTestAccounts(pxe))[0]
+      const networkId = NetworkStorage.getNetwork().id
+      console.log("backendUrl:")
 
       const emailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
       let emailRegistryService
       if (!emailRegistryAddress) {
-        emailRegistryService = new EmailRegistryService(admin, backendUrl, googleClientId)
+        emailRegistryService = new EmailRegistryService(
+          admin,
+          backendUrl,
+          googleClientId,
+          networkId,
+        )
       } else {
         emailRegistryService = new EmailRegistryService(
           admin,
           backendUrl,
           googleClientId,
+          networkId,
           emailRegistryAddress,
         )
       }

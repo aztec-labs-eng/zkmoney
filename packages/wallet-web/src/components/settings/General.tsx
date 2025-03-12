@@ -2,13 +2,10 @@
 
 import { useState, useEffect } from "react"
 import { ChevronDown, ToggleLeft, ToggleRight, Trash2, Settings } from "lucide-react"
-import { useUIConfigContext } from "src/contexts"
-import { AddEmail } from "../modals/AddEmail"
-import { RemoveEmailConfirm } from "../modals/RemoveEmailConfirm"
-import { useAccountContext } from "src/contexts/useAccountContext"
+import { useUIConfigContext, useAccountContext } from "src/contexts"
+import { AddEmail, RemoveEmailConfirm, AccountsManager } from "../modals"
 import { CompleteAddress } from "@aztec/aztec.js"
 import { AccountStorage, EmailStorage } from "src/backend"
-import { AccountsManager } from "../modals/AccountsManager"
 
 export function General() {
   const [currency, setCurrency] = useState("USD")

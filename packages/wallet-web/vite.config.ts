@@ -2,7 +2,6 @@ import path from "path"
 import { defineConfig } from "vite"
 import { nodePolyfills, PolyfillOptions } from "vite-plugin-node-polyfills"
 import { visualizer } from "rollup-plugin-visualizer"
-import fs from "fs"
 
 const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
   return {
@@ -48,10 +47,6 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    // https: {
-    //   key: fs.readFileSync("./localhost-key.pem"),
-    //   cert: fs.readFileSync("./localhost.pem"),
-    // },
   },
 
   build: {

@@ -9,9 +9,9 @@ import {
   NoFeePaymentMethod,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/circuits.js"
-import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
+import { EmailRegistryContract } from "../../artifacts/EmailRegistry.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistrytest.js"
-import { sendEmptyTxs } from "../kernel/utils/helper.js"
+import { sendEmptyTxs } from "../../kernel/utils/helper.js"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { Base64 } from "ox"
 

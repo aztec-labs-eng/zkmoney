@@ -1,8 +1,10 @@
 export class EmailRegistryStoreClient {
   private backendUrl: string
+  private networkId: string
 
-  constructor(backendUrl: string) {
-    this.backendUrl = backendUrl
+  constructor(backendUrl: string, networkId: string) {
+    this.backendUrl = backendUrl + "/api"
+    this.networkId = networkId
   }
 
   async sendSubHashToBackend(emailHash: string | bigint, subHash: string | bigint) {
@@ -11,12 +13,16 @@ export class EmailRegistryStoreClient {
       const emailHashHex = typeof emailHash === "bigint" ? "0x" + emailHash.toString(16) : emailHash
       const subHashHex = typeof subHash === "bigint" ? "0x" + subHash.toString(16) : subHash
 
-      const response = await fetch(`${this.backendUrl}/api/email-registry/store-mapping`, {
+      const response = await fetch(`${this.backendUrl}/email-registry/store-mapping`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ emailHash: emailHashHex, subHash: subHashHex }),
+        body: JSON.stringify({
+          emailHash: emailHashHex,
+          subHash: subHashHex,
+          networkId: this.networkId,
+        }),
       })
 
       if (!response.ok) {
@@ -41,7 +47,13 @@ export class EmailRegistryStoreClient {
       console.log("Looking up subHash for emailHash:", emailHashHex)
 
       const response = await fetch(
-        `${this.backendUrl}/api/email-registry/get-sub-hash/${emailHashHex}`,
+        `${this.backendUrl}/email-registry/get-sub-hash/${emailHashHex}/${this.networkId}`,
+        {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+          },
+        },
       )
 
       if (!response.ok) {
@@ -57,10 +69,10 @@ export class EmailRegistryStoreClient {
   }
 
   async getJwtFromBackend(): Promise<string[]> {
-    const response = await fetch(`${this.backendUrl}/api/google/get-jwk`, {
+    const response = await fetch(`${this.backendUrl}/google/get-jwk/${this.networkId}`, {
       method: "GET",
       headers: {
-        "Content-Type": "application/json",
+        Accept: "application/json",
       },
     })
     if (!response.ok) {
@@ -72,12 +84,12 @@ export class EmailRegistryStoreClient {
   }
 
   async addJwtToBackend(jwkId: string) {
-    const response = await fetch(`${this.backendUrl}/api/google/add-jwk`, {
+    const response = await fetch(`${this.backendUrl}/google/add-jwk`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ jwkId }),
+      body: JSON.stringify({ jwkId, networkId: this.networkId }),
     })
     if (!response.ok) {
       throw new Error("Failed to add jwkId")
@@ -85,12 +97,12 @@ export class EmailRegistryStoreClient {
   }
 
   async removeJwtFromBackend(jwkId: string) {
-    const response = await fetch(`${this.backendUrl}/api/google/remove-jwk`, {
+    const response = await fetch(`${this.backendUrl}/google/remove-jwk`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ jwkId }),
+      body: JSON.stringify({ jwkId, networkId: this.networkId }),
     })
     if (!response.ok) {
       throw new Error("Failed to remove jwkId")
