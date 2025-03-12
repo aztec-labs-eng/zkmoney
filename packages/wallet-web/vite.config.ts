@@ -48,10 +48,10 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    https: {
-      key: fs.readFileSync("./localhost-key.pem"),
-      cert: fs.readFileSync("./localhost.pem"),
-    },
+    // https: {
+    //   key: fs.readFileSync("./localhost-key.pem"),
+    //   cert: fs.readFileSync("./localhost.pem"),
+    // },
   },
 
   build: {
