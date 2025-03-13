@@ -14,9 +14,8 @@
 Can be verified outside of circuit proof with correct pre-image
 */
 
-use std::verify_proof;
 use dep::aztec::protocol_types::traits::{Deserialize, Serialize};
-
+use std::verify_proof;
 
 fn prepare_proof_c_inputs<let DATE_LEN: u32>(
     current_date: str<DATE_LEN>,
@@ -112,13 +111,13 @@ pub fn verify_subproofs(
     // Current date as a string, e.g. 20241103
     current_date: str<8>,
     // A mask representing which bytes of DG1 to reveal
-    dg1_mask: [u8; 95],
+    dg1_mask: [u8; 95], //0 for this
     // The revealed bytes of DG1
-    dg1_reveal: [u8; 95],
-    // The nullifier service scope (a Pederson hash of the domain)
+    dg1_reveal: [u8; 95], //0 for this
+    // The nullifier service scope (a Pederson hash of the domain)  //poseidon2hash of the domain name
     service_scope: Field,
     // The service sub-scope
-    service_subscope: Field,
+    service_subscope: Field, //dont wont same nullifier for poll, set to 0
     // The scoped nullifier: H(private_nullifier,service_scope,service_subscope)
     scoped_nullifier: Field,
     proof_a: SubCircuitA,

@@ -22,8 +22,8 @@ export function ZKPassportVerification() {
     const initZKPassport = async () => {
       try {
         setIsLoading(true)
-        const siteUrl = "localhost"
-        const zkPassport = new ZKPassport(siteUrl)
+        // const siteUrl = "localhost"
+        const zkPassport = new ZKPassport()
         const serviceScope = "obsidion-wallet-personhood"
 
         const queryBuilder = await zkPassport.request({

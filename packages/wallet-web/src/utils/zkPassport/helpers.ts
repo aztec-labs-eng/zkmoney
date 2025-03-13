@@ -912,10 +912,10 @@ async function formatProofsForContract(proofs: ProofResult[]): Promise<
       circuit_registry_root: bigint
       certificate_registry_root: bigint
       current_date: string
-      dg1_mask: Uint8Array
-      dg1_reveal: Uint8Array
-      service_scope: bigint
-      service_subscope: bigint
+      dg1_mask: Uint8Array //0
+      dg1_reveal: Uint8Array //0
+      service_scope: bigint ////poseidon2hash of the domain name
+      service_subscope: bigint //
       scoped_nullifier: bigint
       proof_a: any
       proof_b: any
