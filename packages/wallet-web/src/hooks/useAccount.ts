@@ -20,7 +20,6 @@ import { getTestAccounts, isDefined } from "src/utils"
 import { SIGN_KEY_TYPE } from "src/types"
 import { assert } from "ts-essentials"
 import { useWC } from "./useWC"
-import { sendEmptyTxs } from "@obsidion/kernel/dist/src/kernel/utils"
 
 export const useAccount = () => {
   // states
@@ -239,9 +238,6 @@ export const useAccount = () => {
 
       setMasterSecretKey(pendingMasterSecretKey)
       setKernelAccount(kernelAccount)
-
-      const deployer = (await getTestAccounts(pxe))[0]
-      await sendEmptyTxs(deployer, 3)
 
       return kernelAccount.getAddress().toString()
     }

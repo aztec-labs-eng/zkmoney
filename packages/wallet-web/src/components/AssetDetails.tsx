@@ -3,7 +3,7 @@ import { ArrowDownIcon, ArrowUpIcon, XIcon } from "lucide-react"
 import { AztecAddress, CompleteAddress, FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
 import { shortenAddress } from "src/utils"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
-import { AddressInput } from "."
+import { AddressInput, CopyIconButton } from "."
 import cn from "classnames"
 import { Asset, TokenAction, TokenInTxService } from "src/types"
 import Loader from "./animated/Loader"
@@ -85,6 +85,14 @@ function SendComponent({
           disabled={isLoading}
           placeholder="e.g. Account 1"
         />
+        {recipient.label !== recipient.value && (
+          <div className="flex justify-end mr-2 -mb-4">
+            <div className="text-xs text-gray-500 text-end dark:text-gray-400">
+              {shortenAddress(recipient.value)}
+            </div>
+            <CopyIconButton size={3} text={recipient.value} />
+          </div>
+        )}
       </div>
       <div className="flex flex-col gap-2">
         <p className="text-sm font-bold text-gray-500 dark:text-gray-400">Amount</p>
@@ -159,6 +167,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     label: "",
     value: "",
   })
+
+  console.log("recipient in AssetDetails.tsx", recipient)
 
   useEffect(() => {
     if (typeof window !== "undefined") {
