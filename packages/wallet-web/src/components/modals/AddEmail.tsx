@@ -1,10 +1,9 @@
 import { useState, useEffect } from "react"
 import { Loader2, Mail, Info } from "lucide-react"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
-import { useAccountContext } from "src/contexts"
-import { useNetworkContext } from "src/contexts"
 import { PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/kernel"
-import { EmailStorage } from "src/backend/services/storages/EmailStorage"
+import { useAccountContext, useNetworkContext } from "src/contexts"
+import { EmailStorage } from "src/backend"
 import { useEmail } from "src/hooks"
 import { getPaymentOptions } from "src/utils"
 interface AddEmailProps {
