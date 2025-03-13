@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { obsidionLogoDark2, obsidionLogoLight2 } from "src/assets"
+import { GlobeIcon } from "lucide-react"
 import {
   RpcQueueRequest,
   rpcError,
@@ -7,19 +8,19 @@ import {
   ExtraParams,
   AccountStorage,
   KernelAccountWalletWithKey,
-  AccountTokenService,
+  TokenService,
   NetworkStorage,
+  popupAccountManager,
+  UIState,
+  UIManager,
 } from "src/backend"
-import { popupAccountManager } from "src/backend/rpc/popupAccountManager"
-import { UIState } from "src/backend/rpc/popupUIManager"
-import { UIManager } from "src/backend/rpc/popupUIManager"
-import { ConnectWallet, ConfirmTx, Login, AddToken } from "src/components"
-import { ConfirmAuthWit } from "src/components/popups/ConfirmAuthWit"
-import { useWC } from "src/hooks/useWC"
-import { GlobeIcon, NetworkIcon } from "lucide-react"
+import { ConnectWallet, ConfirmTx, Login, AddToken, ConfirmAuthWit } from "src/components"
+import { useWC } from "src/hooks"
+import { useNetworkContext } from "src/contexts"
 
 export function WalletPopup() {
-  const { pxe, handleGetAccount, handleSendSecretKey } = popupAccountManager()
+  const { pxe } = useNetworkContext()
+  const { handleGetAccount, handleSendSecretKey } = popupAccountManager()
   const { rpcService, wcService, sendWCLoadReq, reownUri } = useWC()
 
   const [uiState, setUiState] = useState<UIState>({ component: null })
@@ -98,21 +99,30 @@ export function WalletPopup() {
 
           break
         case "aztec_sendTransaction":
-          account = await handleGetAccount()
-          extraParams = {
-            ...extraParams,
-            account: account,
-          }
-          break
-        case "wallet_watchAssets":
-          account = await handleGetAccount()
+          // handleGetAccount needs pxe. otherwise it throws
           if (!pxe) {
             console.log("pxe not found")
             return
           }
+          account = await handleGetAccount()
+
           extraParams = {
             ...extraParams,
-            accountTokenService: new AccountTokenService(pxe, account),
+            account: account,
+          }
+
+          break
+        case "wallet_watchAssets":
+          if (!pxe) {
+            console.log("pxe not found")
+            return
+          }
+
+          account = await handleGetAccount()
+
+          extraParams = {
+            ...extraParams,
+            tokenService: new TokenService(pxe, account),
           }
           break
         default:
@@ -246,7 +256,7 @@ export function WalletPopup() {
           {uiState.component === "AddToken" && (
             <AddToken
               requestParam={uiState.params.requestParam}
-              accountTokenService={uiState.params.accountTokenService}
+              tokenService={uiState.params.tokenService}
               uiManager={uiState.params.uiManager}
             />
           )}

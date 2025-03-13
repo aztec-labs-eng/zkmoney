@@ -23,22 +23,27 @@ export const popupAccountManager = () => {
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
 
   const recoverKernelAccount = async (secretKey: string) => {
-    assert(pxe, "PXE not found")
-    assert(secretKey, "Secret key not found")
+    try {
+      assert(pxe, "PXE not found")
+      assert(secretKey, "Secret key not found")
 
-    const webAuthnService = new WebAuthnService(pxe)
-    const webAuthnAuthenticator = await webAuthnService.getWebAuthnAuthenticator()
-    assert(webAuthnAuthenticator, "webAuthnAuthenticator not found")
+      const webAuthnService = new WebAuthnService(pxe)
+      const webAuthnAuthenticator = await webAuthnService.getWebAuthnAuthenticator()
+      assert(webAuthnAuthenticator, "webAuthnAuthenticator not found")
 
-    const account = await getKernelAccountWallet(
-      pxe,
-      Fr.fromString(secretKey),
-      webAuthnAuthenticator,
-      ACCOUNT_ADDRESS_SALT,
-    )
+      const account = await getKernelAccountWallet(
+        pxe,
+        Fr.fromString(secretKey),
+        webAuthnAuthenticator,
+        ACCOUNT_ADDRESS_SALT,
+      )
 
-    console.log("kernel account recovered: ", account.getAddress().toString())
-    return account
+      console.log("kernel account recovered: ", account.getAddress().toString())
+      return account
+    } catch (e) {
+      console.error("Error in recoverKernelAccount: ", e)
+      throw e
+    }
   }
 
   const handleSendSecretKey = async (secretKey: string) => {
@@ -69,8 +74,6 @@ export const popupAccountManager = () => {
       // just fetch it from local storage
       if (isStoreSecretKeyToLocalStorage()) {
         try {
-          assert(pxe, "PXE not found")
-
           const currentAccount = AccountStorage.getCurrentAccount()
           assert(currentAccount, "No current account found")
 
@@ -162,7 +165,6 @@ export const popupAccountManager = () => {
   }, [channelRef])
 
   return {
-    pxe,
     handleSendSecretKey,
     handleGetAccount,
   }

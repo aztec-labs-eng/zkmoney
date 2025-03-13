@@ -11,8 +11,7 @@ export const useWebAuthn = () => {
   const [webAuthnAuthenticator, setWebAuthnAuthenticator] = useState<WebAuthnAuthenticator | null>(
     null,
   )
-  // TODO: Delete this state after a certain period of time for security.
-  // TODO: move this into account storag..?
+
   const [secretKeyMapping, setSecretKeyMapping] = useState<Record<string, string>>({})
   const [showWebAuthnModal, setShowWebAuthnModal] = useState<boolean>(false)
 

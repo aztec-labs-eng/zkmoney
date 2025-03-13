@@ -178,6 +178,19 @@ export class AccountStorage {
     return currentAccount.name
   }
 
+  public static async addToken(tokenToAdd: string) {
+    console.log("addToken...: ", tokenToAdd)
+    const currentAccount = this.getCurrentAccount()
+    assert(currentAccount, "No account selected")
+
+    // Only add the token if it doesn't already exist
+    if (!currentAccount.tokens.includes(tokenToAdd)) {
+      const updatedTokens = [...currentAccount.tokens, tokenToAdd]
+      currentAccount.tokens = updatedTokens
+      this.updateAccount(currentAccount.completeAddress, currentAccount)
+    }
+  }
+
   public static async removeToken(tokenToRemove: string) {
     console.log("removeToken...: ", tokenToRemove)
     const currentAccount = this.getCurrentAccount()
