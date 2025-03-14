@@ -26,7 +26,7 @@ export class FaucetService {
     const tokens = this.tokenService.getTokens()
     console.log("tokens in deployAndFaucet: ", tokens)
 
-    const testAcc = (await getTestAccounts(this.tokenService.pxe))[0]
+    const testAcc = await getTestAccounts(this.tokenService.pxe)
 
     if (tokens.length === 0) {
       if (NetworkStorage.isProd()) {
@@ -120,7 +120,7 @@ export class FaucetService {
 }
 
 const getFaucetAssets = () => {
-  const networkType = NetworkStorage.getNetwork().type
+  const networkType = NetworkStorage.getNetworkSync().type
   if (networkType === "devnet") {
     return [faucetAssets[0]]
   } else {

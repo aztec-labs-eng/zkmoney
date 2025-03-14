@@ -1,4 +1,6 @@
-const EMAIL_STORAGE_KEY = "obsidion_emails"
+import { NetworkStorage } from "src/backend"
+
+export const EMAIL_STORAGE_KEY = "obsidion_emails"
 
 interface EmailEntry {
   email: string
@@ -61,12 +63,40 @@ export class EmailStorage {
     }
   }
 
-  public static removeEmailFromRegistry(walletAddress: string) {
+  public static async removeEmailFromRegistry(walletAddress: string) {
     const stored = localStorage.getItem(EMAIL_STORAGE_KEY)
     if (!stored) return
 
     let emailAccounts: EmailEntry[] = JSON.parse(stored)
     emailAccounts = emailAccounts.filter((entry) => entry.address !== walletAddress)
     localStorage.setItem(EMAIL_STORAGE_KEY, JSON.stringify(emailAccounts))
+  }
+}
+
+export const LAST_JWK_ID_UPDATE_CHECK_KEY = "obsidion_last_jwk_id_update_check"
+
+export class LastJwkIdUpdateStorage {
+  public static async getLastJwkIdUpdateCheck(): Promise<number | null> {
+    const network = await NetworkStorage.getNetwork()
+    const networkId = network.id
+    const stored = localStorage.getItem(LAST_JWK_ID_UPDATE_CHECK_KEY)
+    if (!stored) return null
+
+    const updateMap = JSON.parse(stored)
+    return updateMap[networkId] || null
+  }
+
+  public static async setLastJwkIdUpdateCheck(timestamp: number) {
+    const network = await NetworkStorage.getNetwork()
+    const networkId = network.id
+    const stored = localStorage.getItem(LAST_JWK_ID_UPDATE_CHECK_KEY)
+
+    let updateMap: Record<string, number> = {}
+    if (stored) {
+      updateMap = JSON.parse(stored)
+    }
+
+    updateMap[networkId] = timestamp
+    localStorage.setItem(LAST_JWK_ID_UPDATE_CHECK_KEY, JSON.stringify(updateMap))
   }
 }

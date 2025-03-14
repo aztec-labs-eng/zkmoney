@@ -1,22 +1,30 @@
 import { useEffect, useState } from "react"
-import { AddressStorage, NetworkStorage, DEFAULT_DEVNET_ID } from "src/backend"
+import {
+  AddressStorage,
+  NetworkStorage,
+  DEFAULT_DEVNET_ID,
+  LastJwkIdUpdateStorage,
+} from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import { createFeeJuiceDeployer } from "@obsidion/kernel"
 import { useEmail } from "src/hooks"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
-  const { pxe, networkStatus } = useNetworkContext()
+  const { pxe, networkStatus, currentNetwork } = useNetworkContext()
   const [isFeeJuiceInitialized, setIsFeeJuiceInitialized] = useState(false)
   const [isEmailRegistryInitialized, setIsEmailRegistryInitialized] = useState(false)
   const [error, setError] = useState<string>()
-  const { emailRegistryService } = useEmail()
+  const { emailRegistryService } = useEmail(!isFeeJuiceInitialized)
 
   useEffect(() => {
-    const network = NetworkStorage.getNetwork()
-    if (network.type === "devnet" && network.id === DEFAULT_DEVNET_ID) {
-      setIsFeeJuiceInitialized(true)
-      setIsEmailRegistryInitialized(true)
+    const initializeAppIfDevnet = async () => {
+      const network = await NetworkStorage.getNetwork()
+      if (network.type === "devnet" && network.id === DEFAULT_DEVNET_ID) {
+        setIsFeeJuiceInitialized(true)
+        setIsEmailRegistryInitialized(true)
+      }
     }
+    initializeAppIfDevnet()
   }, [])
 
   // Purpose of this is to initialise the app for local development to deploy the fee juice and and associated accounts to the sandbox/ environment.
@@ -33,7 +41,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         console.log("storedFpcAddress: ", storedFpcAddress)
 
         console.log("Deploying new FeeJuice contract...")
-        const network = NetworkStorage.getNetwork()
+        const network = NetworkStorage.getNetworkSync()
 
         if (!storedFpcAddress) {
           const feeJuicedeployer = await createFeeJuiceDeployer(
@@ -73,7 +81,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initializeEmail = async () => {
-      if (!pxe) return
+      if (!pxe && isFeeJuiceInitialized) return
 
       try {
         const storedEmailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
@@ -87,6 +95,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           if (!emailRegistryService) return
 
           const emailRegistry = await emailRegistryService.deployEmailRegistryAndInitialize()
+          await LastJwkIdUpdateStorage.setLastJwkIdUpdateCheck(Date.now())
 
           const emailRegistryAddress = emailRegistry.address.toString()
           console.log("Email Registry deployment complete:", emailRegistryAddress)
@@ -105,10 +114,10 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     if (!isEmailRegistryInitialized) {
       initializeEmail()
     }
-  }, [isEmailRegistryInitialized, emailRegistryService])
+  }, [isEmailRegistryInitialized, emailRegistryService, isFeeJuiceInitialized])
 
   const handleSwitchNetwork = async () => {
-    const network = NetworkStorage.getNetwork()
+    const network = await NetworkStorage.getNetwork()
     if (network.type === "devnet") {
       await NetworkStorage.switchNetwork("sandbox_(local_pxe)")
     } else {
@@ -127,7 +136,8 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           {networkStatus === "unstable" ? (
             <>
               <h3 className="text-2xl font-bold text-black dark:text-white">
-                PXE might be down. Please check the status of {NetworkStorage.getNetwork().type}.
+                PXE might be down. Please check the status of{" "}
+                {currentNetwork && currentNetwork.type}.
               </h3>
 
               <button
@@ -135,7 +145,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
                 onClick={handleSwitchNetwork}
               >
                 Switch Network to{" "}
-                {NetworkStorage.getNetwork().type === "devnet" ? "sandbox" : "devnet"}
+                {currentNetwork && currentNetwork.type === "devnet" ? "sandbox" : "devnet"}
               </button>
             </>
           ) : (

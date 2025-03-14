@@ -28,22 +28,6 @@ interface EmailEntry {
   address: string
   timestamp: number
 }
-
-// /**
-//  * Gets the registered email for a given wallet address from local storage
-//  */
-// export function getRegisteredEmail(address: string): string | null {
-//   try {
-
-//     const emailAccounts: EmailEntry[] = JSON.parse(stored)
-//     const normalizedAddress = address.toLowerCase()
-//     const entry = emailAccounts.find((entry) => entry.address.toLowerCase() === normalizedAddress)
-//     return entry?.email || null
-//   } catch (error) {
-//     console.error("Failed to get email from local storage:", error)
-//     return null
-//   }
-// }
 export interface JwtInput {
   header_and_payload: { storage: number[]; len: number }
   payload_json: number[]

@@ -88,7 +88,7 @@ export const sendTransaction = z
 
       if (contractsRegistered) {
         console.time("registerContracts")
-        const nodeUrl = NetworkStorage.getNetwork().nodeUrl
+        const nodeUrl = NetworkStorage.getNetworkSync().nodeUrl
         const aztecNode = createAztecNodeClient(nodeUrl)
         await registerContracts(aztecNode, account, requestParam.registerContracts)
         console.timeEnd("registerContracts")

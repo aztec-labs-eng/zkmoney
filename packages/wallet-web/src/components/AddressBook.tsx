@@ -87,10 +87,7 @@ export function AddressBook() {
 
   const handleCreateEntry = async (name: string, address: string, email?: string) => {
     console.log("handleCreateEntry...")
-    if (!walletAddress) {
-      assert(false, "Wallet is not found")
-      return
-    }
+    if (!walletAddress) return
 
     assert(name && address, "Name and Address cannot be empty.")
 
@@ -119,6 +116,7 @@ export function AddressBook() {
 
   const handleRemoveAddress = (address: string) => {
     if (!walletAddress) return
+
     addressBookService.removeEntry(walletAddress.toString(), address)
     setAddresses(addressBookService.getEntries(walletAddress.toString()))
   }

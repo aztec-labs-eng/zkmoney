@@ -12,7 +12,7 @@ router.get("/get-jwk/:networkId", async (req, res) => {
   try {
     const { networkId } = req.params
 
-    console.log("Getting JWK IDs for network:", networkId)
+    console.log("Getting JWK IDs for network:", networkId.slice(0, 8))
 
     const jwkIds = RegistryStore.getJwkIds(networkId)
     console.log("Successfully got JWK IDs:", jwkIds)
@@ -31,7 +31,7 @@ router.post("/add-jwk", async (req, res) => {
       res.status(400).json({ success: false, error: "jwkId is required" })
     }
 
-    console.log("Adding JWK ID:", jwkId, "for network:", networkId)
+    console.log("Adding JWK ID:", jwkId, "for network:", networkId.slice(0, 8))
 
     // Ensure the jwkId is in the correct format
     if (!jwkId.startsWith("0x")) {
@@ -54,7 +54,7 @@ router.delete("/remove-jwk", async (req, res) => {
       res.status(400).json({ success: false, error: "jwkId is required" })
     }
 
-    console.log("Removing JWK ID:", jwkId, "for network:", networkId)
+    console.log("Removing JWK ID:", jwkId, "for network:", networkId.slice(0, 8))
 
     if (!jwkId.startsWith("0x")) {
       res.status(400).json({ success: false, error: "jwkId must start with 0x" })

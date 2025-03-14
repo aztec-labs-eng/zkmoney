@@ -1,3 +1,7 @@
+type JwkId = {
+  id: `0x${string}`
+  lastUpdated: number
+}
 export class EmailRegistryStoreClient {
   private backendUrl: string
   private networkId: string
@@ -68,13 +72,14 @@ export class EmailRegistryStoreClient {
     }
   }
 
-  async getJwtFromBackend(): Promise<string[]> {
+  async getJwksFromBackend(): Promise<JwkId[]> {
     const response = await fetch(`${this.backendUrl}/google/get-jwk/${this.networkId}`, {
       method: "GET",
       headers: {
         Accept: "application/json",
       },
     })
+
     if (!response.ok) {
       throw new Error("Failed to retrieve jwkId")
     }

@@ -16,7 +16,7 @@ export const useNetworks = () => {
   // Load networks from storage on initial load
   useEffect(() => {
     const loadNetworks = async () => {
-      const storedNetworks = NetworkStorage.getAllNetworkConfigs()
+      const storedNetworks = await NetworkStorage.getAllNetworkConfigs()
       setNetworks(Object.values(storedNetworks))
 
       const current = Object.values(storedNetworks).find((n) => n.current)
@@ -74,7 +74,7 @@ export const useNetworks = () => {
 
   const handleAddNetwork = async (network: NetworkConfig) => {
     try {
-      NetworkStorage.addNetwork(network)
+      await NetworkStorage.addNetwork(network)
       const newNetworks = [...networks, network]
       setNetworks(newNetworks)
       setIsAddModalOpen(false)
@@ -119,7 +119,7 @@ export const useNetworks = () => {
       try {
         await resetStorageForNetwork(selectedNetwork.name)
 
-        const currentNetwork = NetworkStorage.getNetwork()
+        const currentNetwork = await NetworkStorage.getNetwork()
         const newNetworkId = await NetworkStorage.getNetworkId(currentNetwork.pxeUrl)
 
         if (currentNetwork.id !== newNetworkId) {

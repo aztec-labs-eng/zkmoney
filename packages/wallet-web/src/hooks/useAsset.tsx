@@ -4,7 +4,7 @@ import { Asset, Balances, Token } from "src/types"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 
 export const useAsset = () => {
-  const { pxe } = useNetworkContext()
+  const { pxe, currentNetwork } = useNetworkContext()
   const { kernelAccount } = useAccountContext()
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
@@ -39,12 +39,12 @@ export const useAsset = () => {
 
   // Initialize services and load global tokens
   useEffect(() => {
-    if (!pxe || !kernelAccount) return
+    if (!pxe || !kernelAccount || !currentNetwork) return
 
-    const tokenService = new TokenService(pxe, kernelAccount)
+    const tokenService = new TokenService(pxe, kernelAccount, currentNetwork)
 
     setTokenService(tokenService)
-  }, [pxe, kernelAccount])
+  }, [pxe, kernelAccount, currentNetwork])
 
   // Keep track of all tokens across accounts
   useEffect(() => {

@@ -7,10 +7,7 @@ import { EmailRegistryStoreClient } from "./RegistryStoreClient.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { Base64 } from "ox"
 
-// How to move this to obsidion/kernel?
-// as long as  AddressStorage, EmailStorage are here, its impossible
-// address storage can be replaced by optional address
-// but email storage can't be there...
+export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 
 export class EmailRegistryService {
   private admin: AccountWallet
@@ -250,12 +247,28 @@ export class EmailRegistryService {
     }
   }
 
-  public async updateContractJWK_ID() {
-    const hashFields = await this.fetchGooglePublicKeys() // TOODO: fetch from backend
+  public async checkAndUpdateJWK_ID() {
+    const storedJwkIds = await this.emailRegistryStoreClient.getJwksFromBackend()
+    if (!storedJwkIds) return
+
+    const lastUpdateds = storedJwkIds.map((jwkId) => jwkId.lastUpdated)
+    // if 24 hours have passed, update the contract
+    let shouldUpdate = false
+    for (const lastUpdated of lastUpdateds) {
+      if (Date.now() - Number(lastUpdated) > JWK_UPDATE_INTERVAL) {
+        shouldUpdate = true
+      }
+    }
+
+    if (shouldUpdate) await this.updateContractJWK_ID()
+  }
+
+  public async updateContractJWK_ID(init?: boolean) {
+    const hashFields = await this.fetchGooglePublicKeys()
+    const emailRegistry = await this.getEmailRegistry()
 
     // Check each hash and add if not already whitelisted
     for (const hash of hashFields) {
-      const emailRegistry = await this.getEmailRegistry()
       const isValid = await emailRegistry
         .withWallet(this.admin)
         .methods.is_valid_jwk(hash)
@@ -269,16 +282,23 @@ export class EmailRegistryService {
       }
     }
 
-    // After adding new keys, check and remove old ones
-    await this.removeOldJWK_ID(hashFields)
+    if (!init) {
+      // After adding new keys, check and remove old ones
+      await this.removeOldJWK_ID(hashFields)
+    }
   }
 
-  //TODO: not working correctly
   private async removeOldJWK_ID(googlePublicKeys: Fr[]) {
     const convertedCurrentGoogleKeys = googlePublicKeys.map((key) => `${key.toString()}`)
     console.log("currentGoogleKeys", convertedCurrentGoogleKeys)
 
-    const storedJwkIds = await this.emailRegistryStoreClient.getJwtFromBackend()
+    const jwkResponse = await this.emailRegistryStoreClient.getJwksFromBackend()
+    if (!jwkResponse || !jwkResponse.length) {
+      console.log("No stored JWK IDs found")
+      return
+    }
+
+    const storedJwkIds = jwkResponse.map((jwkId) => jwkId.id)
     console.log("storedJwkIds", storedJwkIds)
 
     // Check each stored JWK ID and remove only the outdated ones
@@ -386,7 +406,7 @@ export class EmailRegistryService {
 
   async deployEmailRegistryAndInitialize() {
     const emailRegistry = await this.deployEmailRegistry()
-    await this.updateContractJWK_ID()
+    await this.updateContractJWK_ID(true)
     await this.addAudToContract()
     return emailRegistry
   }
