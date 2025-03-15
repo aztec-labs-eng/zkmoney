@@ -8,14 +8,12 @@ pxe.obsidion.xyz backend doc.
 ssh -i ~/.ssh/aws_pixie ubuntu@pxe.obsidion.xyz
 ```
 
-## Run PXE For Devnet in the server
+Run PXE For Devnet in the server
 
 ```shell
 # in pxe
 aztec start --pxe --pxe.nodeUrl=http://35.227.171.86:8080 --l1-rpc-url=http://34.169.23.8:8545 --l1-chain-id=1337
 ```
-
-## Deployment to Devnet PXE
 
 ## Address Registry
 
@@ -66,13 +64,24 @@ node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings
 upload email registry to our server
 
 ```shell
-rsync -av -e "ssh -i ~/.ssh/aws_pixie" ./email-registry/ ubuntu@18.143.122.241:/home/ubuntu/email-registry
+rsync -av --exclude='.git' --exclude='node_modules'  --exclude='data' --exclude='*.log' -e "ssh -i ~/.ssh/aws_pixie" ./email-registry/ ubuntu@18.143.122.241:/home/ubuntu/email-registry/
 ```
 
 ### run the script on the server
 
 ```shell
 # in email-registry
+
+# install dependencies
 bun install
+# start tmux session
+tmux new -s email
+# run the script
 bun run app.ts
+```
+
+## See server logs
+
+```shell
+tmux a -t email # or address or artifact
 ```

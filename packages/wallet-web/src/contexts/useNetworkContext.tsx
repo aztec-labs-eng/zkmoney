@@ -1,4 +1,4 @@
-import { AztecNode, createAztecNodeClient, PXE } from "@aztec/circuit-types"
+import { AztecNode, PXE } from "@aztec/circuit-types"
 import { createPXEClient, waitForPXE } from "@aztec/aztec.js"
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 import { assert } from "ts-essentials"
@@ -11,6 +11,9 @@ interface NetworkContextProps {
   l1Client: L1Clients | null
   networkStatus: NetworkStatus | null
   currentNetwork: NetworkConfig | null
+  setCurrentNetwork: (network: NetworkConfig) => void
+  networks: NetworkConfig[]
+  setNetworks: (networks: NetworkConfig[]) => void
 }
 
 type NetworkStatus = "stable" | "unstable"
@@ -22,14 +25,30 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
   const [aztecNode, setAztecNode] = useState<AztecNode | null>(null)
   const [l1Client, setL1Client] = useState<L1Clients | null>(null)
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus | null>(null)
+
+  const [networks, setNetworks] = useState<NetworkConfig[]>([])
   const [currentNetwork, setCurrentNetwork] = useState<NetworkConfig | null>(null)
 
+  // Load networks from storage on initial load
   useEffect(() => {
-    const initNetwork = async () => {
-      const network = await NetworkStorage.getNetwork()
-      setCurrentNetwork(network)
+    const loadNetworks = async () => {
+      const storedNetworks = await NetworkStorage.getAllNetworkConfigs()
+      setNetworks(Object.values(storedNetworks))
+
+      const current = Object.values(storedNetworks).find((n) => n.current)
+      if (current) {
+        setCurrentNetwork(current)
+      }
     }
-    initNetwork()
+
+    loadNetworks()
+  }, [])
+
+  useEffect(() => {
+    const current = networks.find((n) => n.current)
+    if (current) {
+      setCurrentNetwork(current)
+    }
   }, [])
 
   useEffect(() => {
@@ -67,6 +86,9 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
         l1Client,
         networkStatus,
         currentNetwork,
+        setCurrentNetwork,
+        networks,
+        setNetworks,
       }}
     >
       {children}

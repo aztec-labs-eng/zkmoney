@@ -230,19 +230,6 @@ export class NetworkStorage {
     return this.getNetworkSync().type === NETWORK.DEVNET
   }
 
-  private static isSameNetworkInstance(id: string): string {
-    // find network with the same first block hash
-    const network = Object.values(NetworkStorage.getAllNetworkConfigs()).find(
-      (network: NetworkConfig) => network.id === id,
-    )
-
-    if (!network) {
-      return ""
-    }
-
-    return network.id
-  }
-
   public static async getNetworkId(pxeUrl: string): Promise<string> {
     const pxe = createPXEClient(pxeUrl)
 

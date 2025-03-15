@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react"
-import { AddressStorage, NetworkStorage, LastJwkIdUpdateStorage } from "src/backend"
+import { AddressStorage, LastJwkIdUpdateStorage } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import { getTestAccounts } from "src/utils/testAccounts"
 import { EmailRegistryService, JWK_UPDATE_INTERVAL } from "@obsidion/kernel"
@@ -16,9 +16,7 @@ export const useEmail = (wait?: boolean) => {
     const initEmailService = async () => {
       if (!pxe || !currentNetwork || wait) return
       const admin = await getTestAccounts(pxe)
-      const networkId = currentNetwork?.id
-      console.log("backendUrl:", backendUrl)
-      console.log("networkId: ", networkId)
+      const networkId = currentNetwork.id
 
       const emailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
       let emailRegistryService

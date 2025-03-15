@@ -1,40 +1,39 @@
-import { useEffect } from "react"
-import { useState } from "react"
-import { NetworkConfig, synchNetwork } from "src/backend"
-import { NetworkStorage, resetStorageForNetwork } from "src/backend"
+import { useEffect, useState } from "react"
+import { NetworkConfig, synchNetwork, NetworkStorage, resetStorageForNetwork } from "src/backend"
+import { useNetworkContext } from "src/contexts"
 
 export const useNetworks = () => {
-  const [networks, setNetworks] = useState<NetworkConfig[]>([])
+  const {
+    pxe,
+    currentNetwork: selectedNetwork,
+    setCurrentNetwork: setSelectedNetwork,
+    networks,
+    setNetworks,
+  } = useNetworkContext()
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [editingNetwork, setEditingNetwork] = useState<NetworkConfig | null>(null)
-  const [selectedNetwork, setSelectedNetwork] = useState<NetworkConfig | null>(
-    networks.find((n) => n.current) || null,
-  )
   const [isSwitchingNetwork, setIsSwitchingNetwork] = useState(false)
 
-  // Load networks from storage on initial load
   useEffect(() => {
-    const loadNetworks = async () => {
-      const storedNetworks = await NetworkStorage.getAllNetworkConfigs()
-      setNetworks(Object.values(storedNetworks))
+    const initNetworkId = async () => {
+      if (!pxe) return
+      const network = NetworkStorage.getNetworkSync()
+      // only apply to sandbox network
+      if (network.type !== "sandbox" && network.id !== "") return
+      const firstBlock = await pxe.getBlock(1)
+      if (!firstBlock) {
+        throw new Error("Failed to get first block")
+      }
 
-      const current = Object.values(storedNetworks).find((n) => n.current)
-      if (current) {
-        setSelectedNetwork(current)
+      const firstBlockHash = await firstBlock.hash()
+
+      if (network.id !== firstBlockHash.toString()) {
+        await handleResetNetwork(true)
       }
     }
-
-    loadNetworks()
-  }, [])
-
-  // Find current network on initial load
-  useEffect(() => {
-    const current = networks.find((n) => n.current)
-    if (current) {
-      setSelectedNetwork(current)
-    }
-  }, [])
+    initNetworkId()
+  }, [pxe, selectedNetwork])
 
   // Sort networks to show current network at the top
   const sortedNetworks = [...networks].sort((a, b) => {
@@ -108,13 +107,14 @@ export const useNetworks = () => {
     }
   }
 
-  const handleResetNetwork = async () => {
+  const handleResetNetwork = async (sandboxRestart: boolean = false) => {
     if (!selectedNetwork) return
-    if (
-      window.confirm(
-        `Are you sure you want to reset all data for ${selectedNetwork.displayName}? This will clear all accounts, balances, tokens, and contacts for this network.`,
-      )
-    ) {
+
+    const message = sandboxRestart
+      ? `It seems that you restarted sandbox "${selectedNetwork.displayName}". Reset all data, e.g. accounts, contracts, tokens, etc?`
+      : `Are you sure you want to reset all data for ${selectedNetwork.displayName}? This will clear all accounts, balances, tokens, and contacts for this network.`
+
+    if (window.confirm(message)) {
       // Check if the network ID has changed and update accordingly
       try {
         await resetStorageForNetwork(selectedNetwork.name)

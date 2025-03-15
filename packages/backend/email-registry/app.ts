@@ -1,11 +1,10 @@
 import express from "express"
 import dotenv from "dotenv"
 import cors from "cors"
-import cron from "node-cron"
 import googlePubKeyRouter from "./src/routes/googlePubKey"
 import emailRegistryRouter from "./src/routes/emailRegistry"
 
-// rsync -av --exclude='.git' --exclude='node_modules' --exclude='*.log' -e "ssh -i ~/.ssh/aws_pixie" ./email-registry/ ubuntu@18.143.122.241:/home/ubuntu/email-registry/
+// rsync -av --exclude='.git' --exclude='node_modules'  --exclude='data' --exclude='*.log' -e "ssh -i ~/.ssh/aws_pixie" ./email-registry/ ubuntu@18.143.122.241:/home/ubuntu/email-registry/
 
 dotenv.config()
 
@@ -33,9 +32,6 @@ app.use(express.json())
 
 app.use("/email/api/google", googlePubKeyRouter)
 app.use("/email/api/email-registry", emailRegistryRouter)
-
-// Schedule Google key updates every 24 hours
-// cron.schedule("0 0 * * *", updateGoogleKeys)
 
 app.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`)
