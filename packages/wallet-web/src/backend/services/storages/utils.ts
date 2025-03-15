@@ -1,4 +1,11 @@
-import { AccountManager, AztecAddress, createPXEClient, Fq, Fr } from "@aztec/aztec.js"
+import {
+  AccountManager,
+  AztecAddress,
+  CompleteAddress,
+  createPXEClient,
+  Fq,
+  Fr,
+} from "@aztec/aztec.js"
 import { NetworkConfig, NetworkStorage } from "./NetworkStorage"
 import {
   ADDRESS_STORAGE_KEY,
@@ -39,7 +46,9 @@ export const resetStorageForNetwork = async (networkName: string) => {
       await BalanceStorage.removeAllBalances(account.completeAddress)
 
       // Clear EmailStorage data for accounts
-      await EmailStorage.removeEmailFromRegistry(account.completeAddress)
+      await EmailStorage.removeEmailFromRegistry(
+        (await CompleteAddress.fromString(account.completeAddress)).address.toString(),
+      )
     }),
   )
 
