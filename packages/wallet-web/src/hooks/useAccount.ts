@@ -44,7 +44,6 @@ export const useAccount = () => {
   console.log("wcService in useAccount: ", wcService)
   console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString())
   console.log("kernelAccount in useAccount: ", kernelAccount?.getAddress().toString())
-  console.log("authenticatorService in useAccount: ", authenticatorService)
 
   useEffect(() => {
     updateKernelAccount()
@@ -103,21 +102,19 @@ export const useAccount = () => {
       return
     }
 
-    let authenticator
-    if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.WEB_AUTHN) {
-      if (!isDefined(authenticatorService, "authenticatorService")) return
-
-      authenticator = await authenticatorService.getAuthenticator()
-      console.log("authenticator in getAccountContract: ", authenticator)
-    } else if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.MULTISIG) {
-      // NOT SUPPORTED YET
-    }
+    if (!isDefined(authenticatorService, "authenticatorService")) return
+    const authenticator = await authenticatorService.getAuthenticator()
 
     if (!isDefined(authenticator, "authenticator not found")) return
+    console.log("authenticator getAuthType in getAccountContract: ", authenticator?.getAuthType())
+    console.log(
+      "authenticator getAddress in getAccountContract: ",
+      authenticator?.getAddress().toString(),
+    )
 
     console.log("authenticator.getAuthKey() in getAccountContract: ", authenticator.getAuthKey())
 
-    console.log("secretKey in getAccountContract: ", secretKey)
+    console.log("secretKey in getAccountContract: ", secretKey.toString())
 
     try {
       const kernelAccount = await getKernelAccountWallet(
@@ -133,7 +130,11 @@ export const useAccount = () => {
 
       // TODO: don't remove this as it's gonna be necessary in prod.
       const compAddress = kernelAccount?.getCompleteAddress().toString()
-      assert(compAddress === currentAccount.completeAddress, "Address mismatch")
+      // assert(compAddress === currentAccount.completeAddress, "Address mismatch")
+      if (compAddress !== currentAccount.completeAddress) {
+        console.log("Address mismatch")
+        return
+      }
 
       return kernelAccount
     } catch (error) {
@@ -151,6 +152,7 @@ export const useAccount = () => {
     // instead of using the current account's type
     const authenticatorService = await getAuthenticatorService(signKeyType)
     if (!authenticatorService) return
+    console.log("authenticatorService in createSecretKey: ", authenticatorService)
 
     let secretKey
     let kernelAuthenticator
@@ -161,6 +163,7 @@ export const useAccount = () => {
       kernelAuthenticator = recoveredAuthenticator.authenticator
     } else {
       secretKey = Fr.random()
+      console.log("secretKey in createSecretKey: ", secretKey.toString())
       kernelAuthenticator = await authenticatorService.createAuthenticator(
         latestIndex.toString(),
         secretKey.toString(),
@@ -168,9 +171,9 @@ export const useAccount = () => {
     }
 
     assert(kernelAuthenticator, "kernelAuthenticator not found")
-
+    console.log("kernelAuthenticator in createSecretKey: ", kernelAuthenticator)
     setPendingMasterSecretKey(secretKey)
-    setPendingSignKeyType(SIGN_KEY_TYPE.WEB_AUTHN)
+    setPendingSignKeyType(signKeyType)
     setKernelAuthenticator(kernelAuthenticator)
 
     if (!isDefined(pxe, "pxe")) return
@@ -236,7 +239,7 @@ export const useAccount = () => {
       const authKey = kernelAuthenticator.getAuthKey()
 
       if (pendingSignKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
-        AccountStorage.addAccountWithWebauthn(
+        AccountStorage.addWebauthnAccount(
           accountName,
           kernelAccount.getCompleteAddress().toString(),
           {
@@ -246,6 +249,11 @@ export const useAccount = () => {
         )
       } else if (pendingSignKeyType === SIGN_KEY_TYPE.DEV) {
         // NOT SUPPORTED YET
+        AccountStorage.addDevAccount(
+          accountName,
+          kernelAccount.getCompleteAddress().toString(),
+          pendingMasterSecretKey.toString(),
+        )
       }
 
       AccountStorage.setCurrentIndex(latestIndex)
@@ -281,19 +289,19 @@ export const useAccount = () => {
     // this change should come first. otherwise, the secret key will be different in the following processes
     AccountStorage.setCurrentIndex(_index)
 
+    const currentAccount = AccountStorage.getCurrentAccount()
+    console.log("currentAccount in switchAccount: ", currentAccount?.name)
+    assert(currentAccount, "currentAccount not found")
+
+    const authenticatorService = await getAuthenticatorService(currentAccount.signKeyConfig.type)
+
     if (!isDefined(authenticatorService, "authenticatorService")) return
     const masterSecretKey = await authenticatorService.getSecretKey()
+    console.log("masterSecretKey in switchAccount: ", masterSecretKey?.toString())
 
     if (!isDefined(masterSecretKey, "masterSecretKey")) return
 
     setMasterSecretKey(masterSecretKey) // necessary?
-
-    const newAccount = await getAccountContract(masterSecretKey)
-    if (!isDefined(newAccount, "newAccount")) return
-
-    console.log("newAccount in switchAccount: ", newAccount.getAddress().toString())
-
-    setKernelAccount(newAccount)
   }
 
   // When popup newly creates an account, this event listener is triggered

@@ -27,7 +27,11 @@ export const popupAccountManager = () => {
     try {
       assert(pxe, "PXE not found")
       assert(secretKey, "Secret key not found")
-      assert(authenticatorService, "authenticatorService not found")
+
+      if (!authenticatorService) {
+        console.log("authenticatorService not found")
+        return
+      }
 
       const kernelAuthenticator = await authenticatorService.getAuthenticator()
       assert(kernelAuthenticator, "kernelAuthenticator not found")
@@ -75,32 +79,50 @@ export const popupAccountManager = () => {
       // just fetch it from local storage
 
       // TOODO: replace this with authenticatorService.getSecretKey()?
-      if (isStoreSecretKeyToLocalStorage()) {
-        try {
-          const currentAccount = AccountStorage.getCurrentAccount()
-          assert(currentAccount, "No current account found")
+      // if (isStoreSecretKeyToLocalStorage()) {
+      //   try {
+      //     const currentAccount = AccountStorage.getCurrentAccount()
+      //     assert(currentAccount, "No current account found")
 
-          const credentialId = currentAccount.signKeyConfig.webauthnData.credentialId
-          console.log("credentialId: ", credentialId)
-          assert(credentialId, "No credential id found")
+      //     const credentialId = currentAccount.signKeyConfig.webauthnData.credentialId
+      //     console.log("credentialId: ", credentialId)
+      //     assert(credentialId, "No credential id found")
 
-          const secretKey = getSecretKeyFromLocalStorage(credentialId)
-          console.log("secretKey: ", secretKey)
-          if (secretKey) {
-            recoverKernelAccount(secretKey)
-              .then((account) => resolve(account))
-              .catch(reject)
-            return
-          } else {
-            console.warn("secret key not found in local storage")
-            reject(new Error("Secret key not found in local storage"))
-            return
-          }
-        } catch (error) {
-          reject(error)
+      //     const secretKey = getSecretKeyFromLocalStorage(credentialId)
+      //     console.log("secretKey: ", secretKey)
+      //     if (secretKey) {
+      //       recoverKernelAccount(secretKey)
+      //         .then((account) => resolve(account))
+      //         .catch(reject)
+      //       return
+      //     } else {
+      //       console.warn("secret key not found in local storage")
+      //       reject(new Error("Secret key not found in local storage"))
+      //       return
+      //     }
+      //   } catch (error) {
+      //     reject(error)
+      //     return
+      //   }
+      // }
+
+      authenticatorService?.getSecretKey().then((secretKey) => {
+        if (!secretKey) {
+          console.error("secretKey not found")
           return
         }
-      }
+
+        console.log("secretKey in handleGetAccount: ", secretKey.toString())
+        recoverKernelAccount(secretKey.toString())
+          .then((account) => {
+            if (!account) {
+              console.log("account not found")
+              return
+            }
+            resolve(account)
+          })
+          .catch(reject)
+      })
 
       // Set up message handler for the response
       const messageHandler = async (event: MessageEvent) => {
@@ -115,6 +137,10 @@ export const popupAccountManager = () => {
           if (payload && payload.secretKey !== "") {
             try {
               const account = await recoverKernelAccount(payload.secretKey)
+              if (!account) {
+                console.log("account not found")
+                return
+              }
               resolve(account)
             } catch (error) {
               reject(error)
@@ -168,6 +194,7 @@ export const popupAccountManager = () => {
   }, [channelRef])
 
   return {
+    authenticatorService,
     handleSendSecretKey,
     handleGetAccount,
   }

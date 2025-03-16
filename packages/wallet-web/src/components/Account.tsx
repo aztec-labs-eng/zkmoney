@@ -20,8 +20,6 @@ export function Account() {
 
   const [totalBalanceValue, setTotalBalanceValue] = useState<TotalBalanceValues | null>(null)
 
-  console.log("totalBalanceValue in Account.tsx: ", totalBalanceValue)
-
   const { isMobile, updateSelectedAction } = useUIConfigContext()
 
   const [account, setAccount] = useState<Account | null>(null)
@@ -46,8 +44,6 @@ export function Account() {
       if (!currentAccount) return
 
       const address = currentAccount.completeAddress
-
-      console.log("address in Account.tsx", address)
       setAccount({
         name: showUnlockModal ? " " : currentAccount.name,
         completeAddress: address,

@@ -1,9 +1,10 @@
 import { useState, useEffect } from "react"
 import { CompleteAddress } from "@aztec/aztec.js"
-import { shortenAddress } from "src/utils"
+import { shortenAddress, getSignKeyTypeIdToName } from "src/utils"
 import { X, Trash2, Loader2, UserCircle, PlusCircle, SwitchCamera } from "lucide-react"
 import { useAccountContext, useAssetContext } from "src/contexts"
 import { AccountStorage } from "src/backend"
+import { SIGN_KEY_TYPE } from "src/types"
 
 type AccountsManagerProps = {
   opened: boolean
@@ -17,6 +18,7 @@ type AccountsManagerProps = {
 type Account = {
   address: string
   name: string
+  type: string
 }
 
 export function AccountsManager({
@@ -45,6 +47,7 @@ export function AccountsManager({
         loadedAccounts.map(async (acc) => ({
           address: (await CompleteAddress.fromString(acc.completeAddress)).address.toString(),
           name: acc.name,
+          type: getSignKeyTypeIdToName(acc.signKeyConfig.type),
         })),
       )
       setAccounts(accounts)
@@ -183,6 +186,9 @@ export function AccountsManager({
                     </div>
                     <p className="text-sm text-gray-500 dark:text-gray-400 font-mono mt-1">
                       {shortenAddress(account.address)}
+                    </p>
+                    <p className="text-xs text-purple-600 dark:text-blue-400 mt-1">
+                      Type: {account.type}
                     </p>
                   </div>
                   {onDeleteAccount && index !== currentIndex && (

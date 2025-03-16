@@ -14,8 +14,6 @@ interface RemoveTokenModalProps {
 export function RemoveTokenModal({ opened, tokenService, onClose, onSave }: RemoveTokenModalProps) {
   const [tokens, setTokens] = useState<Token[]>([])
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
-  console.log("selectedIndex in RemoveTokenModal: ", selectedIndex)
-  console.log("tokens in RemoveTokenModal: ", tokens)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault() // Add this line to prevent form submission

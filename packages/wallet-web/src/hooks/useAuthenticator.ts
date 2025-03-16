@@ -3,15 +3,18 @@ import { useNetworkContext } from "src/contexts"
 import {
   AccountStorage,
   KernelAuthenticatorInterface,
-  KernelAuthenticatorService,
   WebAuthnServiceService,
+  KernelAuthenticatorService,
+  DevModeAuthenticatorService,
 } from "src/backend"
 import { SIGN_KEY_TYPE } from "src/types"
 
 export const useAuthenticator = () => {
   const { pxe } = useNetworkContext()
-  const [webAuthnService, setWebAuthnService] = useState<WebAuthnServiceService | null>(null)
-
+  const [webAuthnAuthenticatorService, setWebAuthnService] =
+    useState<WebAuthnServiceService | null>(null)
+  const [devModeAuthenticatorService, setDevModeAuthenticatorService] =
+    useState<DevModeAuthenticatorService | null>(null)
   const [showUnlockModal, setShowUnlockModal] = useState<boolean>(false)
   const [kernelAuthenticator, setKernelAuthenticator] =
     useState<KernelAuthenticatorInterface | null>(null)
@@ -33,19 +36,30 @@ export const useAuthenticator = () => {
   }, [pxe])
 
   useEffect(() => {
+    const initDevModeAuthenticatorService = () => {
+      if (!pxe) return
+      const service = new DevModeAuthenticatorService(pxe)
+      setDevModeAuthenticatorService(service)
+    }
+
+    initDevModeAuthenticatorService()
+  }, [pxe])
+
+  useEffect(() => {
     const initAuthenticatorService = () => {
       const currentAccount = AccountStorage.getCurrentAccount()
       if (!currentAccount) return
       if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.WEB_AUTHN) {
-        if (!webAuthnService) return
-        setAuthenticatorService(webAuthnService)
+        if (!webAuthnAuthenticatorService) return
+        setAuthenticatorService(webAuthnAuthenticatorService)
       } else if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.DEV) {
-        // TODO: implement other auth types
+        if (!devModeAuthenticatorService) return
+        setAuthenticatorService(devModeAuthenticatorService)
       }
     }
 
     initAuthenticatorService()
-  }, [webAuthnService])
+  }, [webAuthnAuthenticatorService, devModeAuthenticatorService])
 
   useEffect(() => {
     // Handle WebAuthn modal visibility events
@@ -64,10 +78,13 @@ export const useAuthenticator = () => {
     console.log("getAuthenticator...")
 
     if (signKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
-      if (!webAuthnService) return null
-      return webAuthnService
+      if (!webAuthnAuthenticatorService) return null
+      setAuthenticatorService(webAuthnAuthenticatorService)
+      return webAuthnAuthenticatorService
     } else if (signKeyType === SIGN_KEY_TYPE.DEV) {
-      // TODO: implement other auth types
+      if (!devModeAuthenticatorService) return null
+      setAuthenticatorService(devModeAuthenticatorService)
+      return devModeAuthenticatorService
     }
   }
 
@@ -79,6 +96,3 @@ export const useAuthenticator = () => {
     setKernelAuthenticator,
   }
 }
-
-//// For testing purposes ////
-// avoid invoking webAuthn at every update.

@@ -18,24 +18,13 @@ import {
   getCredentialSignRequestOptions,
   SignParameters,
 } from "webauthn-p256"
-import { AccountStorage, AddressStorage, NetworkStorage } from "./index"
+import { AccountStorage, AddressStorage, NetworkStorage } from "../index"
 import { assert } from "ts-essentials"
 import { AztecAddress, Fr } from "@aztec/circuits.js"
 import { PXE } from "@aztec/aztec.js"
 import { getTestAccount } from "src/utils/testAccounts"
 import { getPaymentOptions } from "src/utils/paymentOptions"
-
-export interface KernelAuthenticatorService {
-  getAuthenticator(): Promise<KernelAuthenticatorInterface | undefined>
-  getSecretKey(): Promise<Fr | undefined>
-  recoverAuthenticator(): Promise<
-    { authenticator: KernelAuthenticatorInterface; secretkey?: string } | undefined
-  >
-  createAuthenticator(
-    addressIndex: string,
-    secretKey: string,
-  ): Promise<KernelAuthenticatorInterface | undefined>
-}
+import { KernelAuthenticatorService } from "./interface"
 
 let webAuthnInProgress = false
 

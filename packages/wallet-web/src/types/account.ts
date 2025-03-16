@@ -18,6 +18,7 @@ export type SignKeyConfig = {
   webauthnData: WebAuthnData
   ecdsaKey: string
   schnorrKey: string
+  devKey: string
 }
 
 export type AccountState = {

@@ -374,9 +374,6 @@ export function Example() {
                   Add Token
                 </Button>
               </div>
-              <Button color="gray" mt={10} onClick={() => sdk.disconnect()}>
-                Disconnect
-              </Button>
               {error && <Text color="red">{error}</Text>}
             </>
           ) : (
@@ -405,6 +402,9 @@ export function Example() {
               {error && <Text color="red">{error}</Text>}
             </>
           )}
+          <Button color="gray" mt={10} onClick={() => sdk.disconnect()}>
+            Disconnect
+          </Button>
         </>
       ) : (
         <Button

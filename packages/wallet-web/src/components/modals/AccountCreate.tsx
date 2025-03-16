@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react"
-import { Loader2, PartyPopper } from "lucide-react"
+import { Loader2, PartyPopper, Info, CheckCircle2 } from "lucide-react"
 import { useAccountContext, useAssetContext } from "src/contexts"
 import { shortenAddress, shortenAddressSm } from "src/utils"
 import { obsidionLogoDark3 } from "src/assets"
@@ -18,6 +18,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   const [accountAddress, setAccountAddress] = useState<string | null>(null)
   const [IsImportAccount, setIsImportAccount] = useState(false)
   const [precomputedAddress, setPrecomputedAddress] = useState<string | null>(null)
+  const [devMode, setDevMode] = useState(false)
 
   const buttonRef = useRef<HTMLButtonElement>(null)
 
@@ -59,13 +60,14 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       console.log("step 1")
       try {
         setIsLoading(true)
-        const precomputedAddr = await createSecretKey(1, IsImportAccount)
+        const precomputedAddr = await createSecretKey(devMode ? 5 : 1, IsImportAccount)
         console.log("precomputedAddr in AccountCreate: ", precomputedAddr)
         if (precomputedAddr) {
           setPrecomputedAddress(precomputedAddr)
         }
         setStep(2)
       } catch (err) {
+        console.error("Failed to create secret key: ", err)
         setError(IsImportAccount ? "Failed to recover Passkey" : "Failed to create new Passkey")
       } finally {
         setIsLoading(false)
@@ -198,6 +200,35 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                           Learn more about keys in Aztec.
                         </a>
                       </p>
+                      <div className="flex items-center gap-2 mt-4">
+                        <div className="relative group">
+                          <Info className="h-4 w-4 text-gray-500 cursor-help" />
+                          <div className="absolute bottom-full transform mb-2 hidden group-hover:block w-96 p-4 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-xs rounded shadow-lg border border-gray-200 dark:border-gray-700">
+                            Devmode deploys passkey-less account with no tx signature validation.
+                            Suitable not only for device with no passkey support but also for
+                            testing and development.
+                          </div>
+                        </div>
+                        <p className="text-sm dark:text-white">Enable Dev Mode</p>
+                        <div>
+                          <input
+                            type="checkbox"
+                            checked={devMode}
+                            onChange={() => setDevMode(!devMode)}
+                            className="sr-only" // Hide actual checkbox but keep it accessible
+                          />
+                          <div
+                            onClick={() => setDevMode(!devMode)}
+                            className={`w-4 h-4 flex items-center justify-center rounded-sm border ${
+                              devMode
+                                ? "border-purple-500 dark:border-blue-500 bg-purple-500 dark:bg-blue-500"
+                                : "border-gray-400 dark:border-gray-600"
+                            }`}
+                          >
+                            {devMode && <CheckCircle2 className="h-3 w-3 text-white" />}
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -212,6 +243,8 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                     <p className="text-gray-600 dark:text-gray-400">
                       {IsImportAccount
                         ? "Your passkey credential is recovered. Complete the import process?"
+                        : devMode
+                        ? "You're creating a dev mode account without passkey. Proceed to create an account?"
                         : "Your passkey credential is created. Proceed to create an account?"}
                     </p>
                     {precomputedAddress && (
@@ -254,6 +287,8 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                     {step === 1
                       ? IsImportAccount
                         ? "Recovering Passkey..."
+                        : devMode
+                        ? "Preparing Dev Account..."
                         : "Creating Passkey..."
                       : step === 2
                       ? IsImportAccount
