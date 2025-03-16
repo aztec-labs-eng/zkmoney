@@ -44,7 +44,6 @@ export class EmailRegistryService {
   ) {
     const emailRegistry = await this.getEmailRegistry()
 
-    // TOODO: can just be called by admin to update the keys
     try {
       console.log("Updating JWK IDs...")
       await this.updateContractJWK_ID()
@@ -181,7 +180,6 @@ export class EmailRegistryService {
       const email = decoder.decode(cleanBytes)
       console.log("Updating email in registry...")
 
-      /// TOODO: update email in backend..?
       await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
 
       return {
@@ -396,8 +394,6 @@ export class EmailRegistryService {
       this.admin,
       this.admin.getAddress(),
     )
-
-    // TOODO: store registry address in backend...?
 
     const deployed = await contract.send().deployed()
     this.emailRegistryAddress = deployed.address

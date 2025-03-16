@@ -3,10 +3,6 @@ import RegistryStore from "../registryStore"
 
 const router = express.Router()
 
-// todo:
-// - every add jwk, record last updated time
-// - every get jwk, check if 24 hours passed and return some flag for frontend to update
-
 // Get current stored JWK IDs
 router.get("/get-jwk/:networkId", async (req, res) => {
   try {

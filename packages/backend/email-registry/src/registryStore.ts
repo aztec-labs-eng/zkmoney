@@ -1,8 +1,5 @@
 // Store by network ID to support multiple sandboxes/networks
 
-// todo:
-// if its devnet network id, better to store it in json file instead of in memory
-// so then we can avoid the risk of losing all the data after the server restarts / crashes
 import * as fs from "fs"
 import * as path from "path"
 

@@ -16,7 +16,6 @@ const JWT_AUD_MAX_LEN = 128
 const JWT_ISS_MAX_LEN = 32
 export const EMAIL_LEN = 64
 
-// TOODO: move to types?
 export interface JwtInput {
   header_and_payload: { storage: number[]; len: number }
   payload_json: number[]
