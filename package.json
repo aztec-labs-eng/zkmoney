@@ -11,7 +11,9 @@
     "build-contracts": "scripts/build_contracts.sh",
     "preview:wallet-web": "pnpm --filter ./packages/wallet-web preview",
     "build:wallet-web": "pnpm --filter ./packages/wallet-web build",
-    "build:kernel": "pnpm --filter ./packages/aztec-contracts build"
+    "preview:backend": "pnpm --filter ./packages/backend preview",
+    "build:backend": "pnpm --filter ./packages/backend build",
+    "build": "pnpm build:wallet-web && pnpm build:backend"
   },
   "engines": {
     "node": ">=18.0.0"
@@ -28,4 +30,3 @@
     }
   }
 }
-

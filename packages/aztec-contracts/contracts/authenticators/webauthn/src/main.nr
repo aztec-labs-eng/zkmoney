@@ -40,8 +40,8 @@ contract WebauthnModule {
     use crate::base64::base64_encode_url_safe_no_pad;
     use crate::utils::concat;
     use dep::parser::{
-        concat_u8_32, extract_pubkeys_32, u8_134_to_field_array, u8_243_to_field_array,
-        u8_32_to_field_array, u8_43_to_field_array, u8_64_to_field_array, parse_witness_to_key_webauthn,
+        concat_u8_32, extract_pubkeys_32, parse_witness_to_key_webauthn, u8_134_to_field_array,
+        u8_243_to_field_array, u8_32_to_field_array, u8_43_to_field_array, u8_64_to_field_array,
     };
 
     #[storage]
@@ -90,7 +90,6 @@ contract WebauthnModule {
 
         debug_log("[WebAuthnModule] install done");
     }
-
 
     #[private]
     fn uninstall() {

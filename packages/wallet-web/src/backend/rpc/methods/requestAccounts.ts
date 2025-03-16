@@ -32,8 +32,8 @@ export const requestAccounts = z
     const wc = await wcService.getWeb3Wallet()
     console.log("wc in requestAccounts: ", wc)
     await wc.pair({ uri: reownUri })
-    await new Promise((resolve) => setTimeout(resolve, 2000))
 
+    await new Promise((resolve) => setTimeout(resolve, 2000))
     await sendWCLoadReq()
 
     const aztecAddress = (await CompleteAddress.fromString(currentAccount.completeAddress)).address

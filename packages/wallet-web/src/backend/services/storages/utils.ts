@@ -1,5 +1,12 @@
-import { AccountManager, AztecAddress, createPXEClient, Fq, Fr } from "@aztec/aztec.js"
-import { NetworkConfig } from "./NetworkStorage"
+import {
+  AccountManager,
+  AztecAddress,
+  CompleteAddress,
+  createPXEClient,
+  Fq,
+  Fr,
+} from "@aztec/aztec.js"
+import { NetworkConfig, NetworkStorage } from "./NetworkStorage"
 import {
   ADDRESS_STORAGE_KEY,
   TOKENS_LOCAL_STORAGE_KEY,
@@ -7,14 +14,15 @@ import {
   AccountStorage,
   BalanceStorage,
   AddressStorage,
+  LAST_JWK_ID_UPDATE_CHECK_KEY,
+  EmailStorage,
 } from "src/backend/services"
 import { SECRET_KEY_STORAGE_KEY } from "src/hooks/useWebAuthn"
 import {
   ObsidionDeployerFPCContractClass,
-  ObsidionSponsorContractArtifact,
+  ObsidionDeployerFPCContractArtifact,
   WebauthnModuleContractArtifact,
 } from "@obsidion/kernel"
-import { TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 
 export const resetStorageForNetwork = async (networkName: string) => {
   // Get accounts before clearing to handle balance and WebAuthn data
@@ -36,6 +44,11 @@ export const resetStorageForNetwork = async (networkName: string) => {
 
       // Remove balance for each account being deleted
       await BalanceStorage.removeAllBalances(account.completeAddress)
+
+      // Clear EmailStorage data for accounts
+      await EmailStorage.removeEmailFromRegistry(
+        (await CompleteAddress.fromString(account.completeAddress)).address.toString(),
+      )
     }),
   )
 
@@ -64,6 +77,24 @@ export const resetStorageForNetwork = async (networkName: string) => {
     const parsedData = JSON.parse(addressBookData)
     delete parsedData[networkName]
     localStorage.setItem(ADDRESS_BOOK_STORAGE_KEY, JSON.stringify(parsedData))
+  }
+
+  // Clear LastJwkIdUpdateStorage data for current network
+  const lastJwkIdUpdateCheck = localStorage.getItem(LAST_JWK_ID_UPDATE_CHECK_KEY)
+  if (lastJwkIdUpdateCheck) {
+    const parsedData = JSON.parse(lastJwkIdUpdateCheck)
+    let network = NetworkStorage.getNetworkSync()
+
+    if (network.id) {
+      delete parsedData[network.id]
+    } else {
+      const networkId = await NetworkStorage.getNetworkId(network.pxeUrl)
+      if (networkId) {
+        delete parsedData[networkId]
+      }
+    }
+
+    localStorage.setItem(LAST_JWK_ID_UPDATE_CHECK_KEY, JSON.stringify(parsedData))
   }
 }
 
@@ -168,7 +199,7 @@ export const synchNetwork = async (networkFrom: NetworkConfig, networkTo: Networ
 
         await pxeTo.registerContract({
           instance: fpcContractMetadata.contractInstance,
-          artifact: ObsidionSponsorContractArtifact,
+          artifact: ObsidionDeployerFPCContractArtifact,
         })
       }
     })(),
@@ -204,6 +235,8 @@ export const synchNetwork = async (networkFrom: NetworkConfig, networkTo: Networ
     // Tokens (already using Promise.all internally)
     (async () => {
       if (addressesFrom.tokens) {
+        const TokenContractArtifact = (await import("@aztec/noir-contracts.js/Token"))
+          .TokenContractArtifact
         await Promise.all(
           Object.entries(addressesFrom.tokens).map(async ([symbol, address]) => {
             const tokenContractInstanceExists = (

@@ -8,8 +8,10 @@ dist
 *storybook.log
 .tsbuildinfo
 .eslintcache
+*.pem
 
 # package-specific ignores
 packages/aztec-contracts/test/test.test.ts
 packages/aztec-contracts/contracts/**/*/*.json.bak
 packages/aztec-contracts/contracts/authenticators/interface/target/authenticator_interface-Authenticator.json
+packages/backend/email-registry/data/*.json

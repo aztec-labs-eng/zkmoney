@@ -28,6 +28,18 @@ VERSION=0.76.1 aztec start --sandbox
 pnpm i
 ```
 
+### Build Backend
+
+```shell
+pnpm build:backend
+```
+
+### Build Frontend
+
+```shell
+pnpm build:wallet-web
+```
+
 #### run wallet web app
 
 ```shell

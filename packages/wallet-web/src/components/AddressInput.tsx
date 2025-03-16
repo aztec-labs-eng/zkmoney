@@ -27,7 +27,7 @@ export const AddressInput: React.FC<{
         value: acc.address,
       })),
       ...entries.map((entry) => ({
-        label: entry.name,
+        label: entry.email ? `${entry.name} (${entry.email})` : entry.name,
         value: entry.address,
       })),
     ])

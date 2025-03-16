@@ -1,32 +1,62 @@
-import { X } from "lucide-react"
+import { X, Search } from "lucide-react"
 import { useState } from "react"
+import { useAccountContext } from "src/contexts/useAccountContext"
+import { useNetworkContext } from "src/contexts"
+import { AztecAddress } from "@aztec/aztec.js"
+import { useEmail } from "src/hooks"
 
 interface CreateEntryModalProps {
   opened: boolean
   onClose: () => void
-  onSave: (name: string, address: string) => void
+  onSave: (name: string, address: string, email?: string) => void
 }
 
-export function CreateEntry({ opened, onClose, onSave }: CreateEntryModalProps) {
+export function CreateEntry(
+  { opened, onClose, onSave }: CreateEntryModalProps = {
+    opened: false,
+    onClose: () => {},
+    onSave: () => {},
+  },
+) {
+  const { pxe } = useNetworkContext()
   const [name, setName] = useState("")
   const [address, setAddress] = useState("")
+  const [email, setEmail] = useState("")
+  const [isSearching, setIsSearching] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
+  const { kernelAccount } = useAccountContext()
+  const { emailRegistryService } = useEmail()
   if (!opened) return null
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleFindAddress = async () => {
+    if (!emailRegistryService || !email || !pxe || !kernelAccount) return
+
+    setIsSearching(true)
+    setError(null) // Clear any previous errors
+
     try {
-      onSave(name, address)
-      handleClose()
-    } catch (error: any) {
-      setError(error.message)
+      const associatedAddress = await emailRegistryService.getRegisteredAddress(email)
+      if (associatedAddress) {
+        const aztecAddress = AztecAddress.fromString(associatedAddress)
+        await pxe.registerSender(aztecAddress)
+        setAddress(associatedAddress)
+      } else {
+        throw new Error("No account found with this email address")
+      }
+    } catch (error) {
+      console.error("Failed to find address:", error)
+      setError(error instanceof Error ? error.message : "Failed to find address")
+    } finally {
+      setIsSearching(false)
     }
   }
 
-  const handleClose = () => {
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    onSave(name, address, email || undefined)
     setName("")
     setAddress("")
+    setEmail("")
     onClose()
   }
 
@@ -36,7 +66,7 @@ export function CreateEntry({ opened, onClose, onSave }: CreateEntryModalProps) 
         <div className="mb-6 flex items-center justify-between">
           <h2 className="text-xl font-bold text-gray-900 dark:text-white">Add contact</h2>
           <button
-            onClick={handleClose}
+            onClick={onClose}
             className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
           >
             <X className="h-6 w-6" />
@@ -64,10 +94,37 @@ export function CreateEntry({ opened, onClose, onSave }: CreateEntryModalProps) 
 
           <div className="space-y-2">
             <label
+              htmlFor="email"
+              className="block text-sm font-medium text-gray-700 dark:text-gray-300"
+            >
+              Email
+            </label>
+            <div className="flex gap-2">
+              <input
+                id="email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="flex-1 rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-purple-300 focus:ring focus:ring-purple-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200"
+              />
+              <button
+                type="button"
+                onClick={handleFindAddress}
+                disabled={!email || isSearching}
+                className="flex items-center gap-2 rounded-md bg-purple-50 px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-100 disabled:opacity-50 disabled:cursor-not-allowed dark:bg-blue-900 dark:text-white dark:hover:bg-blue-800"
+              >
+                <Search className="h-4 w-4" />
+                {isSearching ? "Finding..." : "Find"}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label
               htmlFor="address"
               className="block text-sm font-medium text-gray-700 dark:text-gray-300"
             >
-              Address
+              Address <span className="text-purple-600 dark:text-blue-400">*</span>
             </label>
             <input
               id="address"
@@ -88,7 +145,7 @@ export function CreateEntry({ opened, onClose, onSave }: CreateEntryModalProps) 
           <div className="mt-6 flex justify-end space-x-4">
             <button
               type="button"
-              onClick={handleClose}
+              onClick={onClose}
               className="rounded-lg px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-50 dark:text-blue-400 dark:hover:bg-blue-900"
             >
               Cancel

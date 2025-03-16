@@ -21,8 +21,15 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "webauthn_authenticator-WebauthnModule.json", chunkName: "webauthn-module-artifact" },
   { pattern: "ecdsa_k256_authenticator-EcdsaK256Module.json", chunkName: "ecdsa-module-artifact" },
   { pattern: "FeeJuice.json", chunkName: "fee-juice-artifact" },
-  { pattern: "fpc_contract-FPC_Sponsor_Once.json", chunkName: "fpc-contract-artifact" },
-  { pattern: "obsidion_sponsor-ObsidionSponsor.json", chunkName: "obsidion-sponsor-artifact" },
+  {
+    pattern: "obsidion_deployer_fpc-ObsidionDeployerFPC.json",
+    chunkName: "obsidion-deployer-fpc-artifact",
+  },
+  {
+    pattern: "SchnorrAccount.json",
+    chunkName: "schnorr-account-artifact",
+  },
+  { pattern: "email_registry-EmailRegistry.json", chunkName: "email-registry-artifact" },
 ]
 
 export default defineConfig({
@@ -43,6 +50,7 @@ export default defineConfig({
   base: "/",
   optimizeDeps: {
     exclude: ["@noir-lang/acvm_js", "@noir-lang/noirc_abi", "@aztec/bb-prover"],
+    include: ["@zkpassport/poseidon2"],
   },
   server: {
     port: 5173,

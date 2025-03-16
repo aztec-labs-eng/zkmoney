@@ -21,7 +21,6 @@ export function ReceiveFunds(
   const [showQR, setShowQR] = useState(false)
   const [activeView, setActiveView] = useState<"qr" | "address">("qr")
   const address = kernelAccount?.getAddress().toString() || ""
-  const network = NetworkStorage.getNetwork()
 
   // Format address for better readability (first 6 and last 4 chars)
   const formatAddressForDisplay = (addr: string) => {
@@ -82,7 +81,7 @@ export function ReceiveFunds(
           </p>
           <div className="mt-2 flex items-center text-xs text-purple-600 dark:text-blue-400">
             <Globe className="h-3 w-3 mr-1" />
-            <span>Network: {network.displayName || "Unknown"}</span>
+            <span>Network: {NetworkStorage.getNetworkSync().displayName || "Unknown"}</span>
           </div>
         </div>
 

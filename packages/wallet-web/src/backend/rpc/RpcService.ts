@@ -50,15 +50,9 @@ export class RpcService extends EventEmitter {
     aztec_requestAccounts: (requestParam: unknown, extraParams: ExtraParams) =>
       requestAccounts(extraParams as ExtraRequestAccountsParams),
     aztec_sendTransaction: (requestParam: unknown, extraParams: ExtraParams) =>
-      sendTransaction(
-        requestParam as Parameters<RpcRequestMap["aztec_sendTransaction"]>,
-        extraParams as ExtraSendTransactionParams,
-      ),
+      sendTransaction(requestParam as any, extraParams as ExtraSendTransactionParams),
     aztec_call: (requestParam: unknown, extraParams: ExtraParams) =>
-      simulateTransaction(
-        requestParam as Parameters<RpcRequestMap["aztec_call"]>,
-        extraParams as ExtraSimulateTxParams,
-      ),
+      simulateTransaction(requestParam as any, extraParams as ExtraSimulateTxParams),
     wallet_watchAssets: (requestParam: unknown, extraParams: ExtraParams) =>
       addToken(
         requestParam as Parameters<RpcRequestMap["wallet_watchAssets"]>,
@@ -101,6 +95,11 @@ export class RpcService extends EventEmitter {
         event.origin,
         event.source,
       )
+      return
+    }
+
+    if (event.origin === "https://accounts.google.com") {
+      console.log("ignore google accounts event...")
       return
     }
 

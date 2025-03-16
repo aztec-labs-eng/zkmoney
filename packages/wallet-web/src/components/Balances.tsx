@@ -11,38 +11,21 @@ import {
   CopyIcon,
   CopyCheck,
 } from "lucide-react"
-import { AddTokenModal } from "./modals/AddToken"
-import { useAssetContext } from "src/contexts/useAssetContext"
 import numeral from "numeral"
 import { Asset } from "src/types"
-import { useUIConfigContext } from "src/contexts"
-import { RemoveTokenModal } from "./modals/RemoveToken"
+import { useAssetContext, useUIConfigContext } from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { useCopyText } from "src/hooks"
+import { FaucetService } from "src/backend"
+import { AddTokenModal, RemoveTokenModal } from "./modals"
 
 const ITEMS_PER_PAGE = 10
 
-// create dummy assets
-// const dummyAssets: Asset[] = Array.from({ length: 14 }, (_, index) => ({
-// 	name: `Asset ${index}`,
-// 	symbol: `ASSET${index}`,
-// 	address: `0x${(Math.random() * 1e18).toString(16).padStart(40, "0")}`,
-// 	decimals: 18,
-// 	balance: 100,
-// 	publicBalance: 100,
-// 	privateBalance: 100,
-// 	price: parseFloat((Math.random() * 100).toFixed(2)),
-// 	change: parseFloat((Math.random() * 20 - 10).toFixed(2)),
-// 	changeAmount: parseFloat((Math.random() * 20 - 10).toFixed(2)),
-// 	logo: ``,
-// }));
-
 export function Balance() {
-  const { assets, loadAssets, assetsLoading, saveSelectedAsset, accountTokenService } =
-    useAssetContext()
+  const { assets, loadAssets, assetsLoading, saveSelectedAsset, tokenService } = useAssetContext()
   const { updateSelectedAction } = useUIConfigContext()
-  // const { loadAssets, setSelectedAsset, tokenService } = useAssetContext;
-  // const assets = dummyAssets;
+
+  const [faucetService, setFaucetService] = useState<FaucetService | null>(null)
 
   const [isFaucetLoading, setIsFaucetLoading] = useState(false)
 
@@ -55,20 +38,27 @@ export function Balance() {
   const currentAssets = assets?.slice(startIndex, endIndex) || []
 
   useEffect(() => {
-    handleGetAssets()
-  }, [accountTokenService])
+    const handleGetAssets = async () => {
+      console.log("handleGetAssets...")
+      await loadAssets(false)
+    }
 
-  const handleGetAssets = async () => {
-    console.log("handleGetAssets...")
-    await loadAssets(false)
-  }
+    handleGetAssets()
+  }, [tokenService])
+
+  useEffect(() => {
+    if (!tokenService) return
+
+    const faucetService = new FaucetService(tokenService)
+    setFaucetService(faucetService)
+  }, [tokenService])
 
   const handleFaucet = async () => {
     console.log("handleFaucet...")
-    if (!accountTokenService) return
-    console.log("accountTokenService in Balances.tsx", accountTokenService)
+    if (!faucetService) return
+    console.log("faucetService in Balances.tsx", faucetService)
     setIsFaucetLoading(true)
-    await accountTokenService.deployAndFaucet()
+    await faucetService.deployAndFaucet()
     setIsFaucetLoading(false)
     console.log("handleFaucet after await")
     await loadAssets(true)
@@ -80,8 +70,8 @@ export function Balance() {
     symbol: string,
     decimals: number,
   ) => {
-    if (!accountTokenService) return
-    await accountTokenService.addToken(address, name, symbol, decimals)
+    if (!tokenService) return
+    await tokenService.addTokenToAccount({ address, name, symbol, decimals })
     loadAssets(true)
     setIsAddTokenModalOpen(false)
   }
@@ -95,8 +85,8 @@ export function Balance() {
 
   const handleRemoveToken = async (address: string) => {
     console.log("handleRemoveToken...", address)
-    if (!accountTokenService) return
-    await accountTokenService.removeToken(address)
+    if (!tokenService) return
+    await tokenService.removeTokenFromAccount(address)
     await loadAssets(true)
   }
 
@@ -302,7 +292,7 @@ export function Balance() {
       />
       <RemoveTokenModal
         opened={isRemoveTokenModalOpen}
-        accountTokenService={accountTokenService}
+        tokenService={tokenService}
         onClose={() => setIsRemoveTokenModalOpen(false)}
         onSave={handleRemoveToken}
       />

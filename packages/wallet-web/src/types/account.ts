@@ -35,4 +35,5 @@ export type Account = {
 export interface AddressEntry {
   name: string
   address: string
+  email?: string
 }
