@@ -36,7 +36,7 @@ export const EMAIL_LEN = 64
 const JWT_ISS_MAX_LEN = 32
 
 const STORAGE_KEY_PREFIX = "obsidion_wallet_"
-const BACKEND_URL = "http://localhost:5010"
+const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010"
 
 export class EmailRegistryDeployer {
   private pxe: PXE

@@ -52,10 +52,10 @@ const faucetAssets = [
 const PXE_URL = "https://pxe.obsidion.xyz"
 const pxe = createPXEClient(PXE_URL)
 
-// const L1_RPC_URL = "http://localhost:8545"
-// const NETWORK_NAME = "sandbox"
-const L1_RPC_URL = "http://34.169.23.8:8545"
-const NETWORK_NAME = "devnet"
+const L1_RPC_URL = "http://localhost:8545"
+const NETWORK_NAME = "sandbox"
+// const L1_RPC_URL = "http://34.169.23.8:8545"
+// const NETWORK_NAME = "devnet"
 
 async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) {
   try {
@@ -131,13 +131,13 @@ async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) 
       { ETH: "", DAI: "", USDC: "" } as DeployedContractAddresses["tokens"],
     )
 
-    if (!process.env.GOOGLE_CLIENT_ID) {
-      throw new Error("GOOGLE_CLIENT_ID is not set")
+    if (!process.env.GOOGLE_CLIENT_ID || !process.env.BACKEND_URL) {
+      throw new Error("GOOGLE_CLIENT_ID or BACKEND_URL is not set")
     }
 
     const emailRegistryService = new EmailRegistryService(
       obsidionDeployerFPC,
-      "https://registry.obsidion.xyz/email",
+      process.env.BACKEND_URL || "https://registry.obsidion.xyz/email",
       process.env.GOOGLE_CLIENT_ID,
       "0x1540b8a1fbdb253aaa157418d1b83b57e69ab1bd59d36ff851fca1ee4ee792fc", // devnet id
     )

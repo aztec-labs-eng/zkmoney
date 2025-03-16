@@ -362,24 +362,8 @@ export class EmailRegistryService {
 
   public async fetchGooglePublicKeys(): Promise<Fr[]> {
     const publicKeyRegistry = new PublicKeyRegistry()
-    const response = await fetch("https://www.googleapis.com/oauth2/v3/certs")
-    const { keys } = await response.json()
-
-    const firstkey = keys[0]
-    const secondkey = keys[1]
-
-    const first_jwk_id = await publicKeyRegistry.deriveJwkId(
-      Base64.toBytes(firstkey.n),
-      Base64.toBytes(firstkey.e),
-    )
-    const second_jwk_id = await publicKeyRegistry.deriveJwkId(
-      Base64.toBytes(secondkey.n),
-      Base64.toBytes(secondkey.e),
-    )
-
-    const hashFields = [Fr.fromString(first_jwk_id), Fr.fromString(second_jwk_id)]
-
-    return hashFields
+    const publicKeys = await publicKeyRegistry.getPublicKeys()
+    return publicKeys.map((key) => Fr.fromString(key.hash))
   }
 
   // no need for fee options as admin has fees

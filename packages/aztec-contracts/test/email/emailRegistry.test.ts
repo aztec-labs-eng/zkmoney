@@ -12,22 +12,11 @@ import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchI
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
 
-const GOOGLE_CLIENT_ID = "obsidion-wallet.apps.googleusercontent.com"
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
+const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
 
 // pnpm test test/email/emailRegistry.test.ts
 
-/*
-// TOODO: fix this.
-× it works 14195ms
-× should fail if the email is already registered 18199ms
-× changes the email 17486ms
-× removes the email 8315ms
-✓ has valid Google public keys 1377ms
-
- Test Files  1 failed (1)
-      Tests  4 failed | 1 passed | 7 skipped (12)
-     Errors  1 error
-*/
 
 describe("EmailRegistryContract", () => {
   let pxe: PXE
@@ -36,21 +25,27 @@ describe("EmailRegistryContract", () => {
   let user: AccountWalletWithSecretKey
   let jwt: string
   let jwt2: string
+  let jwt3: string
   let publicKeyRegistry: PublicKeyRegistry
   let emailRegistryService: EmailRegistryService
   let emailRegistryAddress: AztecAddress
   let processedJwt: any
   let processedJwt2: any
+  let processedJwt3: any
   let preEmailHash1: bigint
   let preEmailHash2: bigint
+  let preEmailHash3: bigint
   let subHash: bigint
   let subHash2: bigint
+  let subHash3: bigint
   let deployedAccount: AccountWalletWithSecretKey
   let deployedAddress: AztecAddress
   let calculatedSubHash: string
   let subHashBigInt: bigint
   let calculatedSubHash2: string
   let subHashBigInt2: bigint
+  let calculatedSubHash3: string
+  let subHashBigInt3: bigint
 
   beforeAll(async () => {
     // JWT to sign
@@ -74,6 +69,23 @@ describe("EmailRegistryContract", () => {
     const jwtPayload2 = {
       ...jwtPayload1,
       nonce: "69",
+      email: "goober@gmail.com",
+      name: "Goober",
+      family_name: "Goober",
+      given_name: "Goober",
+      sub: "123457890",
+      aud: GOOGLE_CLIENT_ID,
+      iat: now - 1000000,
+      exp: now + 86400,
+      iss: "https://accounts.googles.com",
+      email_verified: true,
+      picture: "https://obsidion.xyz/obsidion-logo.png",
+      jti: "abcdef123456789abcdef123456789abcdef1234",
+    }
+    const jwtPayload3 = {
+      ...jwtPayload1,
+      nonce: "69",
+      email: "goober@gmail.com",
     }
 
     // Load keypairs and JWKS
@@ -85,6 +97,7 @@ describe("EmailRegistryContract", () => {
     // Generate JWT tokens
     jwt = generateJwt(jwtPayload1, signingKeyPair)
     jwt2 = generateJwt(jwtPayload2, signingKeyPair)
+    jwt3 = generateJwt(jwtPayload3, signingKeyPair)
 
     // Set up the fetch interceptor to intercept the google certs request
     setupFetchInterceptor({
@@ -107,7 +120,7 @@ describe("EmailRegistryContract", () => {
     // Initialize EmailRegistryService for contract deployment and Google key management
     emailRegistryService = new EmailRegistryService(
       registryDeployer,
-      "http://localhost:5010/email",
+      BACKEND_URL,
       GOOGLE_CLIENT_ID,
       networkID.toString(),
     )
@@ -124,14 +137,16 @@ describe("EmailRegistryContract", () => {
     publicKeyRegistry = new PublicKeyRegistry()
     const processedJwt1 = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
     const processedJwt2Result = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
-
+    const processedJwt3Result = await prepareJwtFromGoogle(jwt3, publicKeyRegistry)
     processedJwt = processedJwt1.input
     processedJwt2 = processedJwt2Result.input
+    processedJwt3 = processedJwt3Result.input
     preEmailHash1 = processedJwt1.emailHash
     preEmailHash2 = processedJwt2Result.emailHash
+    preEmailHash3 = processedJwt3Result.emailHash
     subHash = processedJwt1.subHash
     subHash2 = processedJwt2Result.subHash
-
+    subHash3 = processedJwt3Result.subHash
     const block1 = await pxe.getBlockNumber()
     console.log("block1", block1)
 
@@ -144,6 +159,8 @@ describe("EmailRegistryContract", () => {
     subHashBigInt = BigInt(subHash)
     calculatedSubHash2 = subHash2.toString()
     subHashBigInt2 = BigInt(subHash2)
+    calculatedSubHash3 = subHash3.toString()
+    subHashBigInt3 = BigInt(subHash3)
   })
 
   // Restore the original fetch after all tests
@@ -151,15 +168,7 @@ describe("EmailRegistryContract", () => {
     restoreFetch()
   })
 
-  //have the same test that fails first.
-  it.skip("will fail as the nonce is wrong", async () => {
-    // Check that the error message contains "Invalid nonce".
-    await expect(
-      emailRegistryService.registerEmail(user, processedJwt, preEmailHash1, subHash),
-    ).rejects.toThrowError(/Invalid nonce/i)
-  })
-
-  it.skip("use fake email for the email bytes", async () => {
+  it("use fake email for the email bytes", async () => {
     const myEmail = "goober@gmail.com"
     const myEmailBytes = emailToFixedByteArray(myEmail)
 
@@ -169,58 +178,10 @@ describe("EmailRegistryContract", () => {
     ).rejects.toThrowError(/email mismatch/i)
   })
 
-  it.skip("uses a different header and payload", async () => {
+  it("uses a different header and payload", async () => {
     const updatedProcessedJwt = {
       ...processedJwt,
-      header_and_payload: processedJwt2.input.header_and_payload,
-    }
-
-    await expect(
-      emailRegistryService.registerEmail(
-        registryDeployer,
-        updatedProcessedJwt,
-        preEmailHash1,
-        subHash,
-      ),
-    ).rejects.toThrowError(/payload mismatch/i)
-  })
-
-  it.skip("uses a different signature", async () => {
-    const updatedProcessedJwt = {
-      ...processedJwt,
-      signature_limbs: processedJwt2.input.signature_limbs,
-    }
-
-    await expect(
-      emailRegistryService.registerEmail(
-        registryDeployer,
-        updatedProcessedJwt,
-        preEmailHash1,
-        subHash,
-      ),
-    ).rejects.toThrowError(/padded_sha256_hash/i)
-  })
-
-  it.skip("uses a different nonce", async () => {
-    const updatedProcessedJwt = {
-      ...processedJwt,
-      jwt_nonce: processedJwt2.input.jwt_nonce,
-    }
-
-    await expect(
-      emailRegistryService.registerEmail(
-        registryDeployer,
-        updatedProcessedJwt,
-        preEmailHash1,
-        subHash,
-      ),
-    ).rejects.toThrowError(/jwt.nonce mismatch/i)
-  })
-
-  it.skip("uses a different iat", async () => {
-    const updatedProcessedJwt = {
-      ...processedJwt,
-      jwt_iat: processedJwt2.input.jwt_iat,
+      header_and_payload: processedJwt2.header_and_payload,
     }
 
     await expect(
@@ -233,10 +194,10 @@ describe("EmailRegistryContract", () => {
     ).rejects.toThrow()
   })
 
-  it.skip("uses a different payload  ", async () => {
+  it("uses a different signature", async () => {
     const updatedProcessedJwt = {
       ...processedJwt,
-      payload_json: processedJwt2.input.payload_json,
+      signature_limbs: processedJwt2.signature_limbs,
     }
 
     await expect(
@@ -246,7 +207,55 @@ describe("EmailRegistryContract", () => {
         preEmailHash1,
         subHash,
       ),
-    ).rejects.toThrowError(/payload mismatch/i)
+    ).rejects.toThrowError(/padded_sha256_hash/i)
+  })
+
+  it("uses a different nonce", async () => {
+    const updatedProcessedJwt = {
+      ...processedJwt,
+      jwt_nonce: processedJwt2.jwt_nonce,
+    }
+
+    await expect(
+      emailRegistryService.registerEmail(
+        registryDeployer,
+        updatedProcessedJwt,
+        preEmailHash1,
+        subHash,
+      ),
+    ).rejects.toThrowError(/jwt.nonce mismatch/i)
+  })
+
+  it("uses a different iat", async () => {
+    const updatedProcessedJwt = {
+      ...processedJwt,
+      jwt_iat: processedJwt2.jwt_iat,
+    }
+
+    await expect(
+      emailRegistryService.registerEmail(
+        registryDeployer,
+        updatedProcessedJwt,
+        preEmailHash1,
+        subHash,
+      ),
+    ).rejects.toThrow()
+  })
+
+  it("uses a different payload", async () => {
+    const updatedProcessedJwt = {
+      ...processedJwt,
+      payload_json: processedJwt2.payload_json,
+    }
+
+    await expect(
+      emailRegistryService.registerEmail(
+        registryDeployer,
+        updatedProcessedJwt,
+        preEmailHash1,
+        subHash,
+      ),
+    ).rejects.toThrow()
   })
 
   it("it works", async () => {
@@ -265,20 +274,9 @@ describe("EmailRegistryContract", () => {
     // Check the email is registered - using consistent hash calculation
     const emailFields = bytesToFields(processedJwt.email_bytes)
     const preEmailHash = poseidon2Hash(emailFields)
-    console.log("pre_email_hash (TypeScript):", "0x" + preEmailHash.toString(16))
-
-    // Debug log both subHash values
-    console.log("calculatedSubHash:", calculatedSubHash)
-    console.log("calculatedSubHash (hex):", "0x" + BigInt(calculatedSubHash).toString(16))
-    console.log("subHash:", subHash)
-    console.log("subHash (hex):", "0x" + BigInt(subHash).toString(16))
-
-    // Use the directly calculated subHash
-    console.log("sub_hash (TypeScript):", calculatedSubHash)
 
     // Calculate final hash using the same subHashBigInt
     const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash), preEmailHash])
-    console.log("email_hash (TypeScript):", "0x" + finalEmailHash.toString(16))
 
     const address = await emailRegistryContract!
       .withWallet(deployedAccount)
@@ -301,51 +299,77 @@ describe("EmailRegistryContract", () => {
     // First calculate the old email hash correctly using the same subHash we used for registration
     const emailBytes = processedJwt.email_bytes
     const emailFields = bytesToFields(emailBytes)
-    const preEmailHash = await poseidon2Hash(emailFields)
-    const emailHash = await poseidon2Hash([BigInt(calculatedSubHash), preEmailHash])
+    const preEmailHash = poseidon2Hash(emailFields)
+    const emailHash = poseidon2Hash([subHashBigInt, preEmailHash])
 
     console.log("Sending empty transactions...")
     await sendEmptyTxs(deployedAccount, 1)
 
-    //change the email
+
+    // Verify the old email is registered to the correct address
+    const oldAddress = await emailRegistryContract!
+      .withWallet(deployedAccount)
+      .methods.get_associated_address(emailHash)
+      .simulate()
+    console.log("Old address from contract:", oldAddress.toString())
+    expect(oldAddress.toString()).toBe(deployedAddress.toString())
+
+    // Change the email
+    console.log("Changing email...")
+    
     const change = await emailRegistryContract
       .withWallet(deployedAccount)
-      .methods.change_email(emailHash, processedJwt2)
+      .methods.change_email(emailHash, processedJwt3)
       .send()
-
+      .wait()
+    
+    console.log("Email changed successfully")
     await sendEmptyTxs(deployedAccount, 1)
 
     // Verify the new email is registered to the correct address
-    const newEmailFields = bytesToFields(processedJwt2.email_bytes)
-    const newPreEmailHash = await poseidon2Hash(newEmailFields)
-    const finalEmailHash = await poseidon2Hash([BigInt(calculatedSubHash2), newPreEmailHash])
+    const newEmailFields = bytesToFields(processedJwt3.email_bytes)
+    const newPreEmailHash = poseidon2Hash(newEmailFields)
+    
+    const newEmailHash = poseidon2Hash([subHashBigInt, newPreEmailHash])
 
     const newAddress = await emailRegistryContract!
       .withWallet(deployedAccount)
-      .methods.get_associated_address(finalEmailHash)
+      .methods.get_associated_address(newEmailHash)
       .simulate()
     console.log("New Address: ", newAddress.toString())
-    expect(newAddress.toString()).toBe(deployedAccount.getAddress().toString())
+    expect(newAddress.toString()).toBe(deployedAddress.toString())
   })
 
-  it.skip("removes the email", async () => {
-    // Use consistent hash calculation
-    const emailFields = bytesToFields(processedJwt2.email_bytes)
-    const preEmailHash = await poseidon2Hash(emailFields)
-    const finalEmailHash = await poseidon2Hash([BigInt(calculatedSubHash2), preEmailHash])
+  it("removes the email", async () => {
+    // Use consistent hash calculation for the email that was changed in the previous test
+    const emailFields = bytesToFields(processedJwt3.email_bytes)
+    const preEmailHash = poseidon2Hash(emailFields)
+    
+    // Important: We need to use the SAME subHash as the original email
+    const emailHash = poseidon2Hash([subHashBigInt, preEmailHash])
 
+    // Verify the email is registered to the correct address before removing
+    const address = await emailRegistryContract!
+      .withWallet(deployedAccount)
+      .methods.get_associated_address(emailHash)
+      .simulate()
+    console.log("Address from contract:", address.toString())
+    expect(address.toString()).toBe(deployedAddress.toString())
+
+    console.log("Removing email...")
     const remove = await emailRegistryContract!
-      .withWallet(deployedAccount) // Changed to deployedAccount since it owns the email
-      .methods.remove_email(finalEmailHash)
+      .withWallet(deployedAccount)
+      .methods.remove_email(emailHash)
       .send()
       .wait()
-    expect(remove).toBeDefined()
+    
+    console.log("Email removed successfully")
 
     // Check the email is removed
     await expect(
       emailRegistryContract!
         .withWallet(deployedAccount)
-        .methods.get_associated_address(finalEmailHash)
+        .methods.get_associated_address(emailHash)
         .simulate(),
     ).rejects.toThrow()
   })

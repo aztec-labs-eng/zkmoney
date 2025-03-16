@@ -3,7 +3,7 @@
   "module": "app.ts",
   "type": "module",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc -p tsconfig.build.json",
     "dev": "tsc --watch",
     "start": "npx tsx app.ts"
   },
@@ -21,6 +21,7 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
+    "express-rate-limit": "^7.1.5",
     "express-rate-limit": "^7.1.5",
     "ky": "^1.7.5",
     "ox": "^0.1.1",

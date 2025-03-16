@@ -1,9 +1,9 @@
 import express from "express"
-import type { RequestHandler } from "express"
-import RegistryStore from "../registryStore"
+import type { RequestHandler, Router } from "express"
+import RegistryStore from "../registryStore.js"
 import rateLimit from "express-rate-limit"
 
-const router = express.Router()
+const router: Router = express.Router()
 
 // Store mapping handler
 const storeMappingHandler: RequestHandler = async (req, res, next) => {

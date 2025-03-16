@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/contract-deployer",
+  "name": "@obsidion/backend",
   "version": "1.0.0",
   "main": "index.js",
   "author": "porco",
@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "build": "pnpm clean && tsc -b",
-    "clean": "rm -rf ./dest .tsbuildinfo",
+    "clean": "rm -rf ./dist .tsbuildinfo",
     "test": "vitest run"
   },
   "dependencies": {
@@ -22,6 +22,7 @@
     "@types/node": "^18.7.23",
     "cors": "^2.8.5",
     "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
     "node-fetch": "^3.3.2",
     "ts-node": "10.9.1",
     "typescript": "^5.0.4",

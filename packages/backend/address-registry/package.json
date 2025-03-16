@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "build": "pnpm clean && tsc -b",
-    "clean": "rm -rf ./dest .tsbuildinfo",
+    "clean": "rm -rf ./dist .tsbuildinfo",
     "test": "vitest run"
   },
   "dependencies": {
