@@ -25,7 +25,7 @@ export class AddressBookService {
   }
 
   private getCurrentNetworkMap(): Record<string, AddressEntry[]> {
-    const network = NetworkStorage.getNetwork().name
+    const network = NetworkStorage.getNetworkSync().name
     if (!this.networkAddressMap[network]) {
       this.networkAddressMap[network] = {}
     }

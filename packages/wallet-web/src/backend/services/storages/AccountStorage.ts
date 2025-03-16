@@ -26,7 +26,7 @@ export class AccountStorage {
   }
 
   private static getCurrentNetworkData(): NetworkWalletData {
-    const network = NetworkStorage.getNetwork().name
+    const network = NetworkStorage.getNetworkSync().name
     const walletData = this.getNetworkWalletData()
     if (!walletData[network]) {
       walletData[network] = {
@@ -39,8 +39,8 @@ export class AccountStorage {
   }
 
   private static saveAccounts(accounts: Map<number, AccountState>) {
+    const network = NetworkStorage.getNetworkSync().name
     const accountsArray = Array.from(accounts.entries())
-    const network = NetworkStorage.getNetwork().name
     const walletData = this.getNetworkWalletData()
     walletData[network] = {
       ...walletData[network],
@@ -122,7 +122,7 @@ export class AccountStorage {
   }
 
   public static setCurrentIndex(index: number | undefined) {
-    const network = NetworkStorage.getNetwork().name
+    const network = NetworkStorage.getNetworkSync().name
     const walletData = this.getNetworkWalletData()
     walletData[network] = {
       ...walletData[network],

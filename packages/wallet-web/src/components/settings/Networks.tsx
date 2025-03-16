@@ -65,7 +65,7 @@ export function Networks() {
                           <button
                             type="button"
                             className="p-2 text-gray-400 hover:text-yellow-500 dark:text-gray-500 dark:hover:text-yellow-400 rounded-md hover:bg-yellow-50 dark:hover:bg-yellow-900/20 transition-colors mr-2"
-                            onClick={handleResetNetwork}
+                            onClick={() => handleResetNetwork(false)}
                             aria-label="Reset network"
                           >
                             <ListRestart className="w-4 h-4" />

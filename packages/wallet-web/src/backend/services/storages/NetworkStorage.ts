@@ -51,23 +51,8 @@ export const defaultNetworks: NetworkConfig[] = [
 const NETWORK_STORAGE_KEY = "obsidion_network"
 
 export class NetworkStorage {
-  public static getNetwork(): NetworkConfig {
-    const networkConfigsJson = localStorage.getItem(NETWORK_STORAGE_KEY)
-
-    if (!networkConfigsJson) {
-      // Initialize with default networks
-      const configs = this.createNetworkConfigsMap(defaultNetworks)
-      localStorage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(configs))
-
-      // Return the default current network
-      const currentNetwork = defaultNetworks.find((network) => network.current)
-      if (!currentNetwork) {
-        throw new Error("No current network found")
-      }
-      return currentNetwork
-    }
-
-    const networkConfigs = JSON.parse(networkConfigsJson) as Record<string, NetworkConfig>
+  public static async getNetwork(): Promise<NetworkConfig> {
+    const networkConfigs = await this.getAllNetworkConfigs()
 
     // Find the current network
     const currentNetwork = Object.values(networkConfigs).find((config) => config.current)
@@ -79,8 +64,30 @@ export class NetworkStorage {
     return currentNetwork
   }
 
-  public static addNetwork(network: NetworkConfig) {
-    const networkConfigs = this.getAllNetworkConfigs()
+  // special method for getting the network name without async
+  public static getNetworkSync(): NetworkConfig {
+    const configsJson = localStorage.getItem(NETWORK_STORAGE_KEY)
+    if (!configsJson) {
+      // search for network with current being true from defaultNetworks
+      const currentNetwork = defaultNetworks.find((network) => network.current)
+      if (!currentNetwork) {
+        throw new Error("No current network found")
+      }
+      return currentNetwork
+    }
+
+    const configs = JSON.parse(configsJson) as Record<string, NetworkConfig>
+    const currentNetwork = Object.values(configs).find((config) => config.current)
+
+    if (!currentNetwork) {
+      throw new Error("No current network found")
+    }
+
+    return currentNetwork
+  }
+
+  public static async addNetwork(network: NetworkConfig) {
+    const networkConfigs = await this.getAllNetworkConfigs()
 
     // Check for duplicate name
     if (Object.values(networkConfigs).some((config) => config.name === network.name)) {
@@ -96,6 +103,11 @@ export class NetworkStorage {
       throw new Error("Devnet network must use default URLs")
     }
 
+    // if network id is not found, get the network id
+    if (!network.id) {
+      network.id = await this.getNetworkId(network.pxeUrl)
+    }
+
     // Add the new network (not setting it as current)
     network.current = false
     networkConfigs[network.name] = network
@@ -105,7 +117,7 @@ export class NetworkStorage {
   }
 
   public static async updateNetwork(oldName: string, updatedNetwork: NetworkConfig) {
-    const networkConfigs = this.getAllNetworkConfigs()
+    const networkConfigs = await this.getAllNetworkConfigs()
 
     // Check if the network to update exists
     if (!networkConfigs[oldName]) {
@@ -152,7 +164,7 @@ export class NetworkStorage {
   }
 
   public static async switchNetwork(networkName: string) {
-    const networkConfigs = this.getAllNetworkConfigs()
+    const networkConfigs = await this.getAllNetworkConfigs()
 
     // Check if network exists
     if (!networkConfigs[networkName]) {
@@ -171,11 +183,22 @@ export class NetworkStorage {
     localStorage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(networkConfigs))
   }
 
-  public static getAllNetworkConfigs(): Record<string, NetworkConfig> {
+  public static async getAllNetworkConfigs(): Promise<Record<string, NetworkConfig>> {
     const configsJson = localStorage.getItem(NETWORK_STORAGE_KEY)
     if (!configsJson) {
       // Initialize with default networks
-      const configs = this.createNetworkConfigsMap(defaultNetworks)
+      // Check if any default networks don't have network.id
+      const networksWithIds = await Promise.all(
+        defaultNetworks.map(async (network) => {
+          if (!network.id) {
+            // Get network id if it doesn't exist
+            network.id = await this.getNetworkId(network.pxeUrl)
+          }
+          return network
+        }),
+      )
+
+      const configs = this.createNetworkConfigsMap(networksWithIds)
       localStorage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(configs))
       return configs
     }
@@ -183,8 +206,8 @@ export class NetworkStorage {
     return JSON.parse(configsJson)
   }
 
-  public static removeNetworkConfig(name: string) {
-    const configs = this.getAllNetworkConfigs()
+  public static async removeNetworkConfig(name: string) {
+    const configs = await this.getAllNetworkConfigs()
     if (configs[name]) {
       // Don't allow removing the current network
       if (configs[name].current) {
@@ -203,26 +226,8 @@ export class NetworkStorage {
     }, {} as Record<string, NetworkConfig>)
   }
 
-  public static getStorageKeyPrefix() {
-    const network = this.getNetwork()
-    return `${network.type}_`
-  }
-
-  public static isProd() {
-    return this.getNetwork().type === NETWORK.DEVNET
-  }
-
-  private static isSameNetworkInstance(id: string): string {
-    // find network with the same first block hash
-    const network = Object.values(NetworkStorage.getAllNetworkConfigs()).find(
-      (network: NetworkConfig) => network.id === id,
-    )
-
-    if (!network) {
-      return ""
-    }
-
-    return network.id
+  public static isProd(): boolean {
+    return this.getNetworkSync().type === NETWORK.DEVNET
   }
 
   public static async getNetworkId(pxeUrl: string): Promise<string> {

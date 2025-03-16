@@ -28,7 +28,7 @@ pub fn extract_pubkeys_32(witness: [Field; 500]) -> pub ([u8; KEY_LEN], [u8; KEY
 pub fn parse_witness_to_key(witness: [Field; 500]) -> pub ([u8; 32], [u8; 32]) {
     let mut x: [u8; 32] = [0; 32];
     let mut y: [u8; 32] = [0; 32];
-    
+
     for i in 0..32 {
         x[i] = witness[i + 66] as u8;
         y[i] = witness[i + 98] as u8;
@@ -45,7 +45,7 @@ pub fn parse_witness_to_key(witness: [Field; 500]) -> pub ([u8; 32], [u8; 32]) {
 pub fn parse_witness_to_key_webauthn(witness: [Field; 500]) -> pub ([u8; 32], [u8; 32]) {
     let mut x: [u8; 32] = [0; 32];
     let mut y: [u8; 32] = [0; 32];
-    
+
     for i in 0..32 {
         x[i] = witness[i + 2] as u8;
         y[i] = witness[i + 35] as u8;

@@ -8,6 +8,10 @@ set -e
 # -----------------------------
 # Usage:
 #    scripts/update_versions.sh <oldVersion> <newVersion>
+
+#. Make sure t0 run this first.
+#chmod +x scripts/update_versions.sh
+
 #
 # This updates:
 #  1) Nargo.toml lines like:   tag = 'aztec-packages-v0.67.0' --> tag = 'aztec-packages-v0.68.0'
@@ -86,5 +90,4 @@ done
 echo "package.json updates complete."
 echo ""
 echo "All done!"
-
 

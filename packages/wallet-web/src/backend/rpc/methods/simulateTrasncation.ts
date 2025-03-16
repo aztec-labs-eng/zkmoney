@@ -68,7 +68,7 @@ export const simulateTransaction = z
       const contractsRegistered = requestParam.registerContracts.length > 0
       if (contractsRegistered) {
         console.time("registerContracts")
-        const nodeUrl = NetworkStorage.getNetwork().nodeUrl
+        const nodeUrl = NetworkStorage.getNetworkSync().nodeUrl
         const aztecNode = createAztecNodeClient(nodeUrl)
         await registerContracts(aztecNode, account, requestParam.registerContracts)
         console.timeEnd("registerContracts")
@@ -126,7 +126,7 @@ export const simulateTransaction = z
       if (indexedCalls.length !== 0) {
         // temp solution: use obsidion deployer fpc to simulate tx
         // so as to avoid invoking passkey popup.
-        const simulationAccount = (await getTestAccounts())[0]
+        const simulationAccount = await getTestAccounts()
         if (!simulationAccount) {
           throw new Error("simulationAccount not found")
         }

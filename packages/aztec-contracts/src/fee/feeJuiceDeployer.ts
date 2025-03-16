@@ -68,17 +68,16 @@ export class FeeJuiceDeployer {
 
     const accountContract = new ObsidionDeployerFPCContractClass(signinigKey)
     const account = await AccountManager.create(this.pxe, secretKey, accountContract)
-    const wallet = await account.register()
 
     this.logger.info("Obsidion account created:", {
-      address: wallet.getAddress().toString(),
+      address: account.getAddress().toString(),
     })
 
     // need deployment...?
     await account.deploy().wait()
 
     return {
-      wallet,
+      wallet: await account.getWallet(),
       signingKey: signinigKey.toString(),
     }
   }

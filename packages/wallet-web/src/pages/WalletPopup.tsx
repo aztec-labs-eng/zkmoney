@@ -25,15 +25,14 @@ export function WalletPopup() {
 
   const [uiState, setUiState] = useState<UIState>({ component: null })
   const [uiManager, setUiManager] = useState<UIManager | undefined>(undefined)
-  const [currentNetwork, setCurrentNetwork] = useState<string>("")
+  const [currentNetworkName, setCurrentNetworkName] = useState<string>("")
 
   useEffect(() => {
     setUiManager(new UIManager())
-    // Initialize current network
-    const network = NetworkStorage.getNetwork()
+    const network = NetworkStorage.getNetworkSync()
     if (network) {
       const networkName = network.type.charAt(0).toUpperCase() + network.type.slice(1)
-      setCurrentNetwork(networkName)
+      setCurrentNetworkName(networkName)
     }
   }, [])
 
@@ -208,7 +207,7 @@ export function WalletPopup() {
         <div className="ml-auto flex items-center">
           <div className="px-3 py-2 rounded-md text-xs font-medium bg-purple-100 dark:bg-blue-900 text-purple-800 dark:text-blue-200 flex items-center gap-1.5">
             <GlobeIcon size={14} />
-            {currentNetwork}
+            {currentNetworkName}
           </div>
         </div>
       </header>

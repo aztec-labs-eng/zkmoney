@@ -12,7 +12,13 @@ import { formatUnits, parseUnits } from "viem"
 import { getTestAccounts, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
-import { AccountStorage, AddressStorage, BalanceStorage, NetworkStorage } from "./storages"
+import {
+  AccountStorage,
+  AddressStorage,
+  BalanceStorage,
+  NetworkStorage,
+  NetworkConfig,
+} from "./storages"
 
 export const TOKENS_LOCAL_STORAGE_KEY = "obsidion_tokens"
 
@@ -28,7 +34,7 @@ export class TokenService {
 
   private loadTokensFromLocalStorage(): Map<string, Token> {
     try {
-      const network = NetworkStorage.getNetwork().name
+      const network = NetworkStorage.getNetworkSync().name
       const allTokens = this.getAllNetworkTokens()
       const networkTokens = allTokens[network] || []
       return new Map(networkTokens)
@@ -39,7 +45,7 @@ export class TokenService {
   }
 
   private saveTokensToLocalStorage(tokens: Map<string, Token>) {
-    const network = NetworkStorage.getNetwork().name
+    const network = NetworkStorage.getNetworkSync().name
     const allTokens = this.getAllNetworkTokens()
 
     if (tokens) {
@@ -276,7 +282,7 @@ export class TokenService {
             // temp measure to skip public token balance fetching on devnet
             if (!NetworkStorage.isProd()) {
               try {
-                const testAccount = (await getTestAccounts(this.pxe))[0]
+                const testAccount = await getTestAccounts(this.pxe)
                 const rawPublicBalance = await tokenContract
                   .withWallet(testAccount)
                   .methods.balance_of_public(userAddress)
