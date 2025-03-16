@@ -14,6 +14,8 @@ import path from "path"
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 dotenv.config()
 
+const GOOGLE_CLIENT_ID = "obsidion-wallet.apps.googleusercontent.com"
+
 // pnpm test test/email/emailRegistry.test.ts
 
 /*
@@ -54,17 +56,17 @@ describe("EmailRegistryContract", () => {
 
   beforeAll(async () => {
     // JWT to sign
+    const now = Math.floor(Date.now() / 1000)
     const jwtPayload1 = {
-      iat: 1741636565,
-      nbf: 1740587700,
-      exp: 2056677414,
+      iat: now,
+      exp: now + 86400,
       azp: "123456789-abc123.apps.googleusercontent.com",
       picture: "https://obsidion.xyz/obsidion-logo.png",
       jti: "abcdef123456789abcdef123456789abcdef1234",
       iss: "https://accounts.google.com",
       email_verified: true,
       sub: "123456789",
-      aud: "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com",
+      aud: GOOGLE_CLIENT_ID,
       email: "johnny@obsidion.xyz",
       name: "Johnny Silverhand",
       family_name: "Silverhand",
@@ -108,7 +110,7 @@ describe("EmailRegistryContract", () => {
     emailRegistryService = new EmailRegistryService(
       registryDeployer,
       "http://localhost:5010/email",
-      process.env.GOOGLE_CLIENT_ID!,
+      GOOGLE_CLIENT_ID,
       networkID.toString(),
     )
     // await emailRegistryService.initialize()
@@ -118,7 +120,7 @@ describe("EmailRegistryContract", () => {
     emailRegistryAddress = emailRegistryContract.address
     // Update Google public keys using the service
     // await emailRegistryService.updateContractJWK_ID(emailRegistryContract)
-    // await emailRegistryService.addAudToContract(process.env.GOOGLE_CLIENT_ID!)
+    await emailRegistryService.addAudToContract()
 
     // Setup for JWT processing
     publicKeyRegistry = new PublicKeyRegistry()
