@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from "react"
 import { Loader2, PartyPopper } from "lucide-react"
 import { useAccountContext, useAssetContext } from "src/contexts"
-import { shortenAddressSm } from "src/utils"
+import { shortenAddress, shortenAddressSm } from "src/utils"
 import { obsidionLogoDark3 } from "src/assets"
+import { CopyIconButton } from ".."
 
 // TODO: add option "use existing passkey" in account create flow...?
 // then ppl can use their yubikey or face id or something for a new obsidion account.
@@ -16,6 +17,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   const [accountCreated, setAccountCreated] = useState(false)
   const [accountAddress, setAccountAddress] = useState<string | null>(null)
   const [IsImportAccount, setIsImportAccount] = useState(false)
+  const [precomputedAddress, setPrecomputedAddress] = useState<string | null>(null)
 
   const buttonRef = useRef<HTMLButtonElement>(null)
 
@@ -27,7 +29,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   }, [step])
 
   useEffect(() => {
-    let timer: NodeJS.Timeout
+    let timer: ReturnType<typeof setTimeout>
     if (accountCreated) {
       timer = setTimeout(() => {
         handleClose()
@@ -38,7 +40,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
 
   // when popup creates a new accs, this modal in the original page should be closed
   useEffect(() => {
-    let timer: NodeJS.Timeout
+    let timer: ReturnType<typeof setTimeout>
     if (accountExists && !accountCreated) {
       timer = setTimeout(() => {
         handleClose()
@@ -57,7 +59,11 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       console.log("step 1")
       try {
         setIsLoading(true)
-        await createSecretKey(IsImportAccount)
+        const precomputedAddr = await createSecretKey(1, IsImportAccount)
+        console.log("precomputedAddr in AccountCreate: ", precomputedAddr)
+        if (precomputedAddr) {
+          setPrecomputedAddress(precomputedAddr)
+        }
         setStep(2)
       } catch (err) {
         setError(IsImportAccount ? "Failed to recover Passkey" : "Failed to create new Passkey")
@@ -81,6 +87,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       if (!accountAddress) return
       setAccountAddress(accountAddress)
     } catch (err) {
+      console.error("Failed to create account: ", err)
       setError("Failed to create account. Please try again.")
     } finally {
       setIsLoading(false)
@@ -201,11 +208,21 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                   <h3 className="text-xl font-bold text-gray-800 dark:text-gray-200">
                     Confirm Account {IsImportAccount ? "Import" : "Creation"}
                   </h3>
-                  <p className="text-gray-600 dark:text-gray-400">
-                    {IsImportAccount
-                      ? "Your passkey credential is recovered. Complete the import process?"
-                      : "Your passkey credential is created. Proceed to create an account?"}
-                  </p>
+                  <div className="flex flex-col gap-2">
+                    <p className="text-gray-600 dark:text-gray-400">
+                      {IsImportAccount
+                        ? "Your passkey credential is recovered. Complete the import process?"
+                        : "Your passkey credential is created. Proceed to create an account?"}
+                    </p>
+                    {precomputedAddress && (
+                      <div className="flex items-center gap-1">
+                        <p className="text-sm text-gray-600 dark:text-gray-400">
+                          Precomputed Address: {shortenAddress(precomputedAddress)}
+                        </p>
+                        <CopyIconButton size={4} text={precomputedAddress} />
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 

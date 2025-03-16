@@ -48,14 +48,14 @@ export class EmailRegistryDeployer {
     this.logger = createLogger("EmailRegistry")
   }
 
-  async getTestAccounts() {
+  async getTestAccount() {
     const accs = await getDeployedTestAccountsWallets(this.pxe)
     return accs
   }
 
   async deployAndInitialize() {
     this.logger.info("Starting email registry deployment...")
-    const deployer = (await this.getTestAccounts())[0]
+    const deployer = (await this.getTestAccount())[0]
     this.logger.info("Got deployer account:", await deployer!.getPXEInfo())
 
     // Deploy new email registry contract

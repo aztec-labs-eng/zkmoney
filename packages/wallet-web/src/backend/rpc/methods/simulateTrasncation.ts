@@ -5,7 +5,7 @@ import { decodeFunctionCall } from "@shieldswap/wallet-sdk/internal"
 import { FunctionCall, NoFeePaymentMethod } from "@aztec/aztec.js"
 import { FunctionAbi, ABIParameter, encodeArguments, FunctionType } from "@aztec/foundation/abi"
 import { AztecNode, createAztecNodeClient, TxSimulationResult } from "@aztec/circuit-types"
-import { getTestAccounts } from "src/utils"
+import { getTestAccount } from "src/utils"
 import { registerContracts } from "./registerContract"
 
 export const simulateTransaction = z
@@ -126,7 +126,7 @@ export const simulateTransaction = z
       if (indexedCalls.length !== 0) {
         // temp solution: use obsidion deployer fpc to simulate tx
         // so as to avoid invoking passkey popup.
-        const simulationAccount = await getTestAccounts()
+        const simulationAccount = await getTestAccount()
         if (!simulationAccount) {
           throw new Error("simulationAccount not found")
         }

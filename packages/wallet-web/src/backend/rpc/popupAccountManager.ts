@@ -2,11 +2,11 @@ import {
   POPUP_MESSAGE_TYPES,
   PopupMessage,
   PopupMessageSecretKey,
+  useAuthenticator,
   useBroadCastChannel,
-  getSecretKeyFromLocalStorage,
-  isStoreSecretKeyToLocalStorage,
 } from "src/hooks"
-import { AccountStorage, WebAuthnService } from "../services"
+import { isStoreSecretKeyToLocalStorage, getSecretKeyFromLocalStorage } from "src/backend/services"
+import { AccountStorage } from "../services"
 import { useEffect } from "react"
 import { getKernelAccountWallet, KernelAccountWalletWithKey } from "src/backend"
 import { ACCOUNT_ADDRESS_SALT } from "src/utils"
@@ -21,20 +21,21 @@ import { assert } from "ts-essentials"
 export const popupAccountManager = () => {
   const { pxe } = useNetworkContext()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
+  const { authenticatorService } = useAuthenticator()
 
   const recoverKernelAccount = async (secretKey: string) => {
     try {
       assert(pxe, "PXE not found")
       assert(secretKey, "Secret key not found")
+      assert(authenticatorService, "authenticatorService not found")
 
-      const webAuthnService = new WebAuthnService(pxe)
-      const webAuthnAuthenticator = await webAuthnService.getWebAuthnAuthenticator()
-      assert(webAuthnAuthenticator, "webAuthnAuthenticator not found")
+      const kernelAuthenticator = await authenticatorService.getAuthenticator()
+      assert(kernelAuthenticator, "kernelAuthenticator not found")
 
       const account = await getKernelAccountWallet(
         pxe,
         Fr.fromString(secretKey),
-        webAuthnAuthenticator,
+        kernelAuthenticator,
         ACCOUNT_ADDRESS_SALT,
       )
 
@@ -72,6 +73,8 @@ export const popupAccountManager = () => {
     return new Promise<KernelAccountWalletWithKey>((resolve, reject) => {
       // In test where VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE = true,
       // just fetch it from local storage
+
+      // TOODO: replace this with authenticatorService.getSecretKey()?
       if (isStoreSecretKeyToLocalStorage()) {
         try {
           const currentAccount = AccountStorage.getCurrentAccount()
