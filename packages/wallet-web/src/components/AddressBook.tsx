@@ -9,7 +9,7 @@ import {
   X,
   Check,
 } from "lucide-react"
-import { AddressBookService } from "src/backend"
+import { AddressBookService, EmailStorage } from "src/backend"
 import { AddressEntry } from "src/types"
 import { shortenAddress } from "src/utils"
 import { AztecAddress } from "@aztec/aztec.js"
@@ -17,8 +17,8 @@ import { CreateEntry } from "./modals/CreateEntry"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { CopyIconButton } from "./CopyIconButton"
 import { assert } from "ts-essentials"
-import { getRegisteredEmail, getRegisteredAddress } from "src/utils/zklogin/emailRegistry"
 import { useNetworkContext } from "src/contexts"
+import { useEmail } from "src/hooks"
 
 export function AddressBook() {
   const { kernelAccount } = useAccountContext()
@@ -33,6 +33,7 @@ export function AddressBook() {
   const [editedAddress, setEditedAddress] = useState("")
   const [showEmailModal, setShowEmailModal] = useState(false)
   const [editedEmail, setEditedEmail] = useState("")
+  const { emailRegistryService } = useEmail()
 
   useEffect(() => {
     const getAddresses = async () => {
@@ -73,10 +74,10 @@ export function AddressBook() {
         .filter((row) => row.trim())
         .map((row) => {
           const [name, address, email] = row.split(",")
-          return { 
-            name: name.trim(), 
+          return {
+            name: name.trim(),
             address: address.trim(),
-            email: email?.trim() // Optional email field
+            email: email?.trim(), // Optional email field
           }
         })
       setAddresses([...addresses, ...newAddresses])
@@ -86,10 +87,7 @@ export function AddressBook() {
 
   const handleCreateEntry = async (name: string, address: string, email?: string) => {
     console.log("handleCreateEntry...")
-    if (!walletAddress) {
-      assert(false, "Wallet is not found")
-      return
-    }
+    if (!walletAddress) return
 
     assert(name && address, "Name and Address cannot be empty.")
 
@@ -97,14 +95,14 @@ export function AddressBook() {
     assert(aztecAddress, "Invalid Aztec Address")
 
     // Use the provided email or fetch from registry if not provided
-    const contactEmail = email || getRegisteredEmail(address)
+    const contactEmail = email || EmailStorage.getRegisteredEmail(address)
     console.log("Using email for address:", contactEmail)
 
     // Create the new entry with the email if found
-    const newEntry: AddressEntry = { 
-      name, 
+    const newEntry: AddressEntry = {
+      name,
       address,
-      email: contactEmail || undefined 
+      email: contactEmail || undefined,
     }
 
     try {
@@ -118,6 +116,7 @@ export function AddressBook() {
 
   const handleRemoveAddress = (address: string) => {
     if (!walletAddress) return
+
     addressBookService.removeEntry(walletAddress.toString(), address)
     setAddresses(addressBookService.getEntries(walletAddress.toString()))
   }
@@ -138,7 +137,7 @@ export function AddressBook() {
 
     // Check if any changes were actually made
     const currentEntry = addresses[index]
-    const hasChanges = 
+    const hasChanges =
       updatedEntry.name !== currentEntry.name ||
       updatedEntry.address !== currentEntry.address ||
       updatedEntry.email !== currentEntry.email
@@ -158,14 +157,14 @@ export function AddressBook() {
 
       // If the address has changed, fetch the new email
       if (updatedEntry.address !== addresses[index].address) {
-        updatedEntry.email = getRegisteredEmail(updatedEntry.address) || undefined
+        updatedEntry.email = EmailStorage.getRegisteredEmail(updatedEntry.address) || undefined
       }
       // If the email has changed, try to fetch the associated address
       else if (updatedEntry.email !== addresses[index].email && kernelAccount) {
-        const associatedAddress = updatedEntry.email 
-          ? await getRegisteredAddress(updatedEntry.email, kernelAccount)
+        const associatedAddress = updatedEntry.email
+          ? await emailRegistryService?.getRegisteredAddress(updatedEntry.email)
           : null
-        
+
         if (associatedAddress) {
           updatedEntry.address = associatedAddress
         } else if (updatedEntry.email) {
@@ -188,11 +187,12 @@ export function AddressBook() {
       }
     } catch (error) {
       console.error(error)
-      const errorMessage = error instanceof Error 
-        ? error.message
-        : typeof error === 'string' 
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : typeof error === "string"
           ? error
-          : 'An unknown error occurred'
+          : "An unknown error occurred"
 
       // Check for specific contract error
       if (errorMessage.includes("address does not exist")) {
@@ -222,7 +222,7 @@ export function AddressBook() {
 
   const handleEmailModalClose = () => {
     setShowEmailModal(false)
-    localStorage.setItem('hasSeenEmailModal', 'true')
+    localStorage.setItem("hasSeenEmailModal", "true")
   }
 
   return (
@@ -353,7 +353,7 @@ export function AddressBook() {
                           />
                         </div>
                       ) : (
-                        entry.email || '-'
+                        entry.email || "-"
                       )}
                     </td>
                     <td className="py-3 px-4">

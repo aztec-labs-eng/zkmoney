@@ -2,14 +2,18 @@ import { AztecNode, PXE } from "@aztec/circuit-types"
 import { createPXEClient, waitForPXE } from "@aztec/aztec.js"
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 import { assert } from "ts-essentials"
-import { NetworkStorage } from "src/backend"
+import { NetworkConfig, NetworkStorage } from "src/backend"
 import type { L1Clients } from "@aztec/ethereum"
 
 interface NetworkContextProps {
   pxe: PXE | null
-  node: AztecNode | null
+  aztecNode: AztecNode | null
   l1Client: L1Clients | null
   networkStatus: NetworkStatus | null
+  currentNetwork: NetworkConfig | null
+  setCurrentNetwork: (network: NetworkConfig) => void
+  networks: NetworkConfig[]
+  setNetworks: (networks: NetworkConfig[]) => void
 }
 
 type NetworkStatus = "stable" | "unstable"
@@ -18,43 +22,73 @@ const NetworkContext = createContext<NetworkContextProps | undefined>(undefined)
 
 export const NetworkProvider = ({ children }: { children: ReactNode }) => {
   const [pxe, setPXE] = useState<PXE | null>(null)
-  const [node, setNode] = useState<AztecNode | null>(null)
+  const [aztecNode, setAztecNode] = useState<AztecNode | null>(null)
   const [l1Client, setL1Client] = useState<L1Clients | null>(null)
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus | null>(null)
 
-  const initPXE = async () => {
-    const pxeURL = NetworkStorage.getNetwork().pxeUrl
-    // Instantiate pxe with the new pxeURL
-    try {
-      const client = createPXEClient(pxeURL)
+  const [networks, setNetworks] = useState<NetworkConfig[]>([])
+  const [currentNetwork, setCurrentNetwork] = useState<NetworkConfig | null>(null)
 
-      // Create a promise that rejects after 10 seconds
-      const timeoutPromise = new Promise((_, reject) => {
-        setTimeout(() => reject(new Error("PXE connection timeout after 10 seconds")), 10000)
-      })
+  // Load networks from storage on initial load
+  useEffect(() => {
+    const loadNetworks = async () => {
+      const storedNetworks = await NetworkStorage.getAllNetworkConfigs()
+      setNetworks(Object.values(storedNetworks))
 
-      // Race between the waitForPXE and the timeout
-      await Promise.race([waitForPXE(client), timeoutPromise])
-
-      setPXE(client)
-      setNetworkStatus("stable")
-    } catch (error) {
-      console.error("Error initializing PXE", error)
-      setNetworkStatus("unstable")
+      const current = Object.values(storedNetworks).find((n) => n.current)
+      if (current) {
+        setCurrentNetwork(current)
+      }
     }
-  }
+
+    loadNetworks()
+  }, [])
 
   useEffect(() => {
-    initPXE()
+    const current = networks.find((n) => n.current)
+    if (current) {
+      setCurrentNetwork(current)
+    }
   }, [])
+
+  useEffect(() => {
+    const initPXE = async () => {
+      const network = currentNetwork
+      if (!network) return
+      // Instantiate pxe with the new pxeURL
+      try {
+        const client = createPXEClient(network.pxeUrl)
+
+        // Create a promise that rejects after 10 seconds
+        const timeoutPromise = new Promise((_, reject) => {
+          setTimeout(() => reject(new Error("PXE connection timeout after 10 seconds")), 10000)
+        })
+
+        // Race between the waitForPXE and the timeout
+        await Promise.race([waitForPXE(client), timeoutPromise])
+
+        setPXE(client)
+
+        setNetworkStatus("stable")
+      } catch (error) {
+        console.error("Error initializing PXE", error)
+        setNetworkStatus("unstable")
+      }
+    }
+    initPXE()
+  }, [currentNetwork])
 
   return (
     <NetworkContext.Provider
       value={{
         pxe,
-        node,
+        aztecNode,
         l1Client,
         networkStatus,
+        currentNetwork,
+        setCurrentNetwork,
+        networks,
+        setNetworks,
       }}
     >
       {children}

@@ -26,7 +26,7 @@ export class AccountStorage {
   }
 
   private static getCurrentNetworkData(): NetworkWalletData {
-    const network = NetworkStorage.getNetwork().name
+    const network = NetworkStorage.getNetworkSync().name
     const walletData = this.getNetworkWalletData()
     if (!walletData[network]) {
       walletData[network] = {
@@ -39,8 +39,8 @@ export class AccountStorage {
   }
 
   private static saveAccounts(accounts: Map<number, AccountState>) {
+    const network = NetworkStorage.getNetworkSync().name
     const accountsArray = Array.from(accounts.entries())
-    const network = NetworkStorage.getNetwork().name
     const walletData = this.getNetworkWalletData()
     walletData[network] = {
       ...walletData[network],
@@ -122,7 +122,7 @@ export class AccountStorage {
   }
 
   public static setCurrentIndex(index: number | undefined) {
-    const network = NetworkStorage.getNetwork().name
+    const network = NetworkStorage.getNetworkSync().name
     const walletData = this.getNetworkWalletData()
     walletData[network] = {
       ...walletData[network],
@@ -176,6 +176,19 @@ export class AccountStorage {
     const currentAccount = this.getCurrentAccount()
     assert(currentAccount, "No account selected")
     return currentAccount.name
+  }
+
+  public static async addToken(tokenToAdd: string) {
+    console.log("addToken...: ", tokenToAdd)
+    const currentAccount = this.getCurrentAccount()
+    assert(currentAccount, "No account selected")
+
+    // Only add the token if it doesn't already exist
+    if (!currentAccount.tokens.includes(tokenToAdd)) {
+      const updatedTokens = [...currentAccount.tokens, tokenToAdd]
+      currentAccount.tokens = updatedTokens
+      this.updateAccount(currentAccount.completeAddress, currentAccount)
+    }
   }
 
   public static async removeToken(tokenToRemove: string) {

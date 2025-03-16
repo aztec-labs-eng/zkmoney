@@ -20,7 +20,6 @@ import { getTestAccounts, isDefined } from "src/utils"
 import { SIGN_KEY_TYPE } from "src/types"
 import { assert } from "ts-essentials"
 import { useWC } from "./useWC"
-import { sendEmptyTxs } from "@obsidion/kernel/dist/src/kernel/utils"
 
 export const useAccount = () => {
   // states
@@ -195,7 +194,7 @@ export const useAccount = () => {
       )
     } else {
       try {
-        const deployer = (await getTestAccounts(pxe))[0]
+        const deployer = await getTestAccounts(pxe)
         const fpcAddress = await AddressStorage.getFpcAddress()
 
         // Create kernel account
@@ -206,7 +205,7 @@ export const useAccount = () => {
           deployer,
           ACCOUNT_ADDRESS_SALT,
           fpcAddress ? { fpcAddress } : undefined,
-          NetworkStorage.isProd(),
+          await NetworkStorage.isProd(),
         )
       } catch (error) {
         console.error("Failed to create kernel account:", error)
@@ -239,9 +238,6 @@ export const useAccount = () => {
 
       setMasterSecretKey(pendingMasterSecretKey)
       setKernelAccount(kernelAccount)
-
-      const deployer = (await getTestAccounts(pxe))[0]
-      await sendEmptyTxs(deployer, 3)
 
       return kernelAccount.getAddress().toString()
     }

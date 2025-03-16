@@ -30,7 +30,7 @@
     "@obsidion/kernel": "workspace:*",
     "@react-oauth/google": "^0.12.1",
     "@shield-labs/utils": "0.1.0",
-    "@shieldswap/wallet-sdk": "0.76.1-obsidion.9",
+    "@shieldswap/wallet-sdk": "0.76.1-next.12",
     "@types/lodash-es": "^4.17.12",
     "@walletconnect/core": "^2.15.1",
     "@walletconnect/utils": "^2.15.1",

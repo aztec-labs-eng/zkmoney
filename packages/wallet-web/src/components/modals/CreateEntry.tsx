@@ -1,9 +1,9 @@
 import { X, Search } from "lucide-react"
 import { useState } from "react"
-import { getRegisteredAddress } from "src/utils/zklogin/emailRegistry"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { useNetworkContext } from "src/contexts"
 import { AztecAddress } from "@aztec/aztec.js"
+import { useEmail } from "src/hooks"
 
 interface CreateEntryModalProps {
   opened: boolean
@@ -25,16 +25,17 @@ export function CreateEntry(
   const [isSearching, setIsSearching] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const { kernelAccount } = useAccountContext()
+  const { emailRegistryService } = useEmail()
   if (!opened) return null
 
   const handleFindAddress = async () => {
-    if (!email || !pxe || !kernelAccount) return
-    
+    if (!emailRegistryService || !email || !pxe || !kernelAccount) return
+
     setIsSearching(true)
     setError(null) // Clear any previous errors
 
     try {
-      const associatedAddress = await getRegisteredAddress(email, kernelAccount)
+      const associatedAddress = await emailRegistryService.getRegisteredAddress(email)
       if (associatedAddress) {
         const aztecAddress = AztecAddress.fromString(associatedAddress)
         await pxe.registerSender(aztecAddress)
@@ -113,7 +114,7 @@ export function CreateEntry(
                 className="flex items-center gap-2 rounded-md bg-purple-50 px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-100 disabled:opacity-50 disabled:cursor-not-allowed dark:bg-blue-900 dark:text-white dark:hover:bg-blue-800"
               >
                 <Search className="h-4 w-4" />
-                {isSearching ? 'Finding...' : 'Find'}
+                {isSearching ? "Finding..." : "Find"}
               </button>
             </div>
           </div>

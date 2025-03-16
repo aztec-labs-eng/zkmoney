@@ -1,18 +1,15 @@
+import cn from "classnames"
 import { useEffect, useState } from "react"
-import { ArrowDownIcon, ArrowUpIcon, XIcon } from "lucide-react"
+import { ArrowDownIcon, ArrowUpIcon, XIcon, Shield, GlobeIcon } from "lucide-react"
 import { AztecAddress, CompleteAddress, FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
 import { shortenAddress } from "src/utils"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
-import { AddressInput } from "."
-import cn from "classnames"
 import { Asset, TokenAction, TokenInTxService } from "src/types"
-import Loader from "./animated/Loader"
-import Error from "./animated/Error"
-import Valid from "./animated/Valid"
-import { AssetDropdown } from "./AssetDropdown"
-import { Shield, GlobeIcon } from "lucide-react"
 import { AccountStorage, TransactionService } from "src/backend"
-import { useTokenAction } from "src/hooks/useTokenAction"
+import { useTokenAction } from "src/hooks"
+import { Loader, Error, Valid } from "./animated"
+import { AddressInput, CopyIconButton } from "."
+import { AssetDropdown } from "./AssetDropdown"
 
 function SendComponent({
   sendType,
@@ -85,6 +82,14 @@ function SendComponent({
           disabled={isLoading}
           placeholder="e.g. Account 1"
         />
+        {recipient.label !== recipient.value && (
+          <div className="flex justify-end mr-2 -mb-4">
+            <div className="text-xs text-gray-500 text-end dark:text-gray-400">
+              {shortenAddress(recipient.value)}
+            </div>
+            <CopyIconButton size={3} text={recipient.value} />
+          </div>
+        )}
       </div>
       <div className="flex flex-col gap-2">
         <p className="text-sm font-bold text-gray-500 dark:text-gray-400">Amount</p>
@@ -149,7 +154,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     sendToken,
     shieldToken,
     unshieldToken,
-  } = useTokenAction(tokenService ?? undefined)
+  } = useTokenAction(tokenService ?? null)
 
   const [isShieldOrUnshield, setIsShieldOrUnshield] = useState<boolean>(false)
   const [sendType, setSendType] = useState<"public" | "private">("private")
@@ -159,6 +164,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     label: "",
     value: "",
   })
+
+  console.log("recipient in AssetDetails.tsx", recipient)
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -270,21 +277,23 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       ? recipient.value
       : (await CompleteAddress.fromString(recipient.value)).address.toString()
 
+    const selectedToken = {
+      address: selectedAsset.address,
+      name: selectedAsset.name,
+      symbol: selectedAsset.symbol,
+      decimals: selectedAsset.decimals,
+    }
+
     switch (transactionType) {
       case "send":
-        result = await sendToken(
-          selectedAsset.address,
-          recipientAddress,
-          amount,
-          sendType === "public",
-        )
+        result = await sendToken(selectedToken, recipientAddress, amount, sendType === "public")
         break
       case "shield":
         setError("shield not supported due to bugs in redeem")
-        result = await shieldToken(selectedAsset.address, recipientAddress, amount)
+        result = await shieldToken(selectedAsset, recipientAddress, amount)
         break
       case "unshield":
-        result = await unshieldToken(selectedAsset.address, recipientAddress, amount)
+        result = await unshieldToken(selectedAsset, recipientAddress, amount)
         break
     }
 

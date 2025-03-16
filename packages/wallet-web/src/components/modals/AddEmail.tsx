@@ -1,16 +1,11 @@
 import { useState, useEffect } from "react"
 import { Loader2, Mail, Info } from "lucide-react"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
-import AppleSignin from "react-apple-signin-auth"
-import { useAccountContext } from "src/contexts"  
-import { jwtDecode } from "jwt-decode"
-import { getEmailRegistry, prepareJwtFromGoogle, registerEmail, changeEmail, bytesToFields, stringToFixedByteArray } from "src/utils/zklogin/emailRegistry"
-import { EmailRegistryContract } from "@obsidion/kernel"
-import { useNetworkContext } from "src/contexts"
-import { PublicKeyRegistry } from "src/utils/zklogin/PublicKeyRegistry.js"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { sendSubHashToBackend } from "src/utils/zklogin/utils"
-
+import { PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/kernel"
+import { useAccountContext, useNetworkContext } from "src/contexts"
+import { EmailStorage } from "src/backend"
+import { useEmail } from "src/hooks"
+import { getPaymentOptions } from "src/utils"
 interface AddEmailProps {
   opened: boolean
   onClose: () => void
@@ -22,11 +17,11 @@ const EMAIL_LENGTH = 64
 
 export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: AddEmailProps) {
   const { kernelAccount } = useAccountContext()
+  const { emailRegistryService } = useEmail()
   const { pxe } = useNetworkContext()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [emailAdded, setEmailAdded] = useState(false)
-  const [emailRegistry, setEmailRegistry] = useState<EmailRegistryContract | undefined>()
   const [nonce, setNonce] = useState("")
 
   const isChangingEmail = !!currentEmail
@@ -39,27 +34,6 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
     }
     getNonce()
   }, [pxe])
-
-  // Initialize email registry when modal opens
-  useEffect(() => {
-    const initializeEmailRegistry = async () => {
-      if (!opened || !pxe || !kernelAccount) return
-      
-      try {
-        setLoading(true)
-        const registry = await getEmailRegistry(kernelAccount)
-        console.log("registry", registry)
-        setEmailRegistry(registry)
-      } catch (err) {
-        console.error("Failed to initialize email registry:", err)
-        setError("Failed to initialize email registry. Please try again.")
-      } finally {
-        setLoading(false)
-      }
-    }
-
-    initializeEmailRegistry()
-  }, [opened, pxe])
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
@@ -78,7 +52,7 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
   }
 
   const handleGoogleSuccess = async (credentialResponse: CredentialResponse) => {
-    if (!emailRegistry || !kernelAccount || !pxe) {
+    if (!emailRegistryService || !kernelAccount || !pxe) {
       setError("Email registry not initialized")
       return
     }
@@ -93,30 +67,55 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
     try {
       console.log("credentialResponse", credentialResponse)
       const publicKeyRegistry = new PublicKeyRegistry()
-      const { input, subHash, emailHash: preEmailHash } = await prepareJwtFromGoogle(credentialResponse.credential, publicKeyRegistry)
+      const {
+        input,
+        subHash,
+        emailHash: preEmailHash,
+      } = await prepareJwtFromGoogle(credentialResponse.credential, publicKeyRegistry)
       console.log("input", input)
 
       let result
+      const paymentOptions = await getPaymentOptions(pxe)
       if (isChangingEmail && currentEmail) {
-        result = await changeEmail(emailRegistry, kernelAccount, currentEmail, input)
+        result = await emailRegistryService.changeEmail(
+          kernelAccount,
+          currentEmail,
+          input,
+          preEmailHash,
+          subHash,
+          paymentOptions,
+        )
       } else {
-        result = await registerEmail(emailRegistry, kernelAccount, input)
+        result = await emailRegistryService.registerEmail(
+          kernelAccount,
+          input,
+          preEmailHash,
+          subHash,
+          paymentOptions,
+        )
       }
 
-      //send the subHash to the backend to store
-      await sendSubHashToBackend(preEmailHash, subHash)
-      
+      EmailStorage.saveEmailToCache(kernelAccount.getAddress().toString(), result.email)
+
       if (!result) {
         throw new Error(isChangingEmail ? "Email change failed" : "Email registration failed")
       }
-      
+
       const { txHash } = result
       console.log("txHash", txHash)
-      console.log(isChangingEmail ? "Email change transaction completed" : "Email registration transaction completed")
+      console.log(
+        isChangingEmail
+          ? "Email change transaction completed"
+          : "Email registration transaction completed",
+      )
       setEmailAdded(true)
     } catch (err) {
       console.error(isChangingEmail ? "Failed to change email:" : "Failed to add email:", err)
-      setError(isChangingEmail ? "Failed to change email. Please try again." : "Failed to add email. Please try again.")
+      setError(
+        isChangingEmail
+          ? "Failed to change email. Please try again."
+          : "Failed to add email. Please try again.",
+      )
     } finally {
       setLoading(false)
     }
@@ -126,29 +125,29 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
     setError("Google login failed. Please try again.")
   }
 
-  const handleAppleSuccess = async (response: any) => {
-    if (!emailRegistry || !kernelAccount || !pxe) {
-      setError("Email registry not initialized")
-      return
-    }
+  // const handleAppleSuccess = async (response: any) => {
+  //   if (!emailRegistry || !kernelAccount || !pxe) {
+  //     setError("Email registry not initialized")
+  //     return
+  //   }
 
-    setLoading(true)
-    setError(null)
-    try {
-      // TODO: Implement Apple-specific JWT handling
-      // For now, show an error message
-      setError("Apple Sign-in integration is coming soon!")
-    } catch (err) {
-      console.error(isChangingEmail ? "Failed to change email:" : "Failed to add email:", err)
-      setError(isChangingEmail ? "Failed to change email. Please try again." : "Failed to add email. Please try again.")
-    } finally {
-      setLoading(false)
-    }
-  }
+  //   setLoading(true)
+  //   setError(null)
+  //   try {
+  //     // TODO: Implement Apple-specific JWT handling
+  //     // For now, show an error message
+  //     setError("Apple Sign-in integration is coming soon!")
+  //   } catch (err) {
+  //     console.error(isChangingEmail ? "Failed to change email:" : "Failed to add email:", err)
+  //     setError(isChangingEmail ? "Failed to change email. Please try again." : "Failed to add email. Please try again.")
+  //   } finally {
+  //     setLoading(false)
+  //   }
+  // }
 
-  const handleAppleError = () => {
-    setError("Apple login failed. Please try again.")
-  }
+  // const handleAppleError = () => {
+  //   setError("Apple login failed. Please try again.")
+  // }
 
   if (!opened) return null
 
@@ -157,7 +156,11 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
       <div className="w-full max-w-[600px] rounded-lg bg-white dark:bg-gray-900 p-6 text-gray-900 dark:text-white shadow-xl">
         <div className="mb-6 flex items-center justify-between">
           <h2 className="text-2xl font-bold text-gray-800 dark:text-gray-200">
-            {emailAdded ? "Email Updated" : isChangingEmail ? "Change Email" : "Add Email to Registry"}
+            {emailAdded
+              ? "Email Updated"
+              : isChangingEmail
+              ? "Change Email"
+              : "Add Email to Registry"}
           </h2>
           <button
             onClick={handleClose}
@@ -181,7 +184,7 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
               {isChangingEmail ? "Email Successfully Changed" : "Email Successfully Added"}
             </h3>
             <p className="text-gray-600 dark:text-gray-400">
-              {isChangingEmail 
+              {isChangingEmail
                 ? "Your email has been successfully updated!"
                 : "Your email has been successfully added to your account!"}
             </p>
@@ -199,7 +202,7 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
               {isChangingEmail ? "Change Email in Registry" : "Add Email to Registry"}
             </h3>
             <p className="text-gray-600 dark:text-gray-400">
-              {isChangingEmail 
+              {isChangingEmail
                 ? "Update your email using Google login. Your old email will be replaced with the new one."
                 : "Add your email to your Aztec account using Google login. This will allow others to find and send assets to you using your email address."}
             </p>

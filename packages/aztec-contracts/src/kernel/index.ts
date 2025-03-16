@@ -90,28 +90,30 @@ export async function createKernelAccountWallet(
   // skipEmptyTx === true means it's on Devnet and so in that case we don't define options
   // it's totally fine as obsidion deployer has Fee Juice, essentially paying for the deployment.
 
-  if (feeOps && !skipEmptyTx) {
-    const fees = await pxe.getCurrentBaseFees()
-    const gasSettings = GasSettings.default({
-      maxFeesPerGas: fees,
-    })
+  // TODO: now that deployer is always obsidion deployer regardless of the network, we don't pass feeOps
+  // once we get rid of obsidion deployer, we can uncomment this again
+  // if (feeOps && !skipEmptyTx) {
+  //   const fees = await pxe.getCurrentBaseFees()
+  //   const gasSettings = GasSettings.default({
+  //     maxFeesPerGas: fees,
+  //   })
 
-    const fpcAddress = feeOps.fpcAddress
-    const paymentMethod = feeOps.privateFees
-      ? new PrivateFeePaymentMethod(fpcAddress, deployer)
-      : new PublicFeePaymentMethod(fpcAddress, deployer)
+  //   const fpcAddress = feeOps.fpcAddress
+  //   const paymentMethod = feeOps.privateFees
+  //     ? new PrivateFeePaymentMethod(fpcAddress, deployer)
+  //     : new PublicFeePaymentMethod(fpcAddress, deployer)
 
-    options = {
-      fee: { gasSettings, paymentMethod },
-    }
+  //   options = {
+  //     fee: { gasSettings, paymentMethod },
+  //   }
 
-    console.log("Deploying with options:", {
-      gasSettings: {
-        maxFeesPerGas: gasSettings.maxFeesPerGas.toString(),
-      },
-      fpcAddress: fpcAddress.toString(),
-    })
-  }
+  //   console.log("Deploying with options:", {
+  //     gasSettings: {
+  //       maxFeesPerGas: gasSettings.maxFeesPerGas.toString(),
+  //     },
+  //     fpcAddress: fpcAddress.toString(),
+  //   })
+  // }
 
   try {
     const args = (await authWitnessProvider.getDeploymentArgs()) ?? []
@@ -122,7 +124,7 @@ export async function createKernelAccountWallet(
       args[1],
     )
       .send({
-        fee: options ? options.fee : undefined,
+        fee: options ? options : undefined,
         contractAddressSalt: SALT,
         universalDeploy: true,
         skipPublicSimulation: true,

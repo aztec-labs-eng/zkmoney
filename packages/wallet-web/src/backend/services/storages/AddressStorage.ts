@@ -71,13 +71,13 @@ export class AddressStorage {
       return JSON.parse(stored)
     }
 
-    const network = NetworkStorage.getNetwork()
+    const network = NetworkStorage.getNetworkSync()
     const addresses = await this.fetchDeployedAddresses(network.type)
     return { [network.name]: addresses }
   }
 
   private static async getCurrentNetworkAddresses(): Promise<DeployedContractAddresses> {
-    const network = NetworkStorage.getNetwork()
+    const network = NetworkStorage.getNetworkSync()
     const networkKey = network.name
     const addresses = await this.getStoredAddresses()
 
@@ -94,7 +94,7 @@ export class AddressStorage {
   }
 
   private static async setNetworkAddresses(updates: Partial<DeployedContractAddresses>) {
-    const network = NetworkStorage.getNetwork().name
+    const network = NetworkStorage.getNetworkSync().name
     const addresses = await this.getStoredAddresses()
     addresses[network] = { ...addresses[network], ...updates }
     localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(addresses))

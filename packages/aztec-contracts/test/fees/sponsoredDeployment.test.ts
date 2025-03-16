@@ -14,8 +14,14 @@ import {
   SendMethodOptions,
   PublicFeePaymentMethod,
 } from "@aztec/aztec.js"
-import { FPC_Sponsor_OnceContractArtifact, FPC_Sponsor_OnceContract } from "../../src/artifacts"
-import { ObsidionSponsorContractArtifact, ObsidionSponsorContract } from "../../src/artifacts"
+import {
+  FPC_Sponsor_OnceContractArtifact,
+  FPC_Sponsor_OnceContract,
+} from "../../src/artifacts/FPC_Sponsor_Once.js"
+import {
+  ObsidionSponsorContractArtifact,
+  ObsidionSponsorContract,
+} from "../../src/artifacts/ObsidionSponsor.js"
 import { EcdsaKAuthenticator } from "../../src/kernel/authenticators/EcdsaKAuthenticator.js"
 import { KernelAccountWalletWithKey } from "../../src/kernel/KernelAccountWalletWithKey.js"
 import {
@@ -24,7 +30,7 @@ import {
 } from "../../src/artifacts/EcdsaK256Module.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { setupSandbox, createAccount, FeesTest, createAztecNode, getAccount } from "./helper.js"
+import { setupSandbox, createAccount, FeesTest, createAztecNode, getAccount } from "../helper.js"
 import {
   computePartialAddress,
   ContractInstanceWithAddress,

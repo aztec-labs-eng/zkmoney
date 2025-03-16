@@ -33,7 +33,7 @@ export class WebAuthnService {
     const webauthnModuleAddress = await AddressStorage.getWebAuthnModuleAddress()
     console.log("webauthnModuleAddress: ", webauthnModuleAddress)
 
-    const deployer = (await getTestAccounts(this.pxe))[0]
+    const deployer = await getTestAccounts(this.pxe)
     console.log("deployer: ", deployer.getAddress().toString())
 
     if (webauthnModuleAddress) {
@@ -126,7 +126,7 @@ export class WebAuthnService {
   ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }> {
     console.log("createNewWebauthnCredential...: ")
 
-    const network = NetworkStorage.getNetwork().type.toUpperCase()
+    const network = NetworkStorage.getNetworkSync().type.toUpperCase()
     const username = "Obsidion Wallet:" + network + ":" + getFormattedDate() + ":" + addressIndex
 
     const credential: P256Credential = await createWebAuthnCredential({

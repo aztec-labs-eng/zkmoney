@@ -1,31 +1,17 @@
 import { X } from "lucide-react"
 import { useEffect, useState } from "react"
-import { AccountTokenService } from "src/backend"
+import { TokenService } from "src/backend"
 import { Token } from "src/types"
 import { shortenAddress } from "src/utils"
 
 interface RemoveTokenModalProps {
   opened: boolean
-  accountTokenService: AccountTokenService | null
+  tokenService: TokenService | null
   onClose: () => void
   onSave: (address: string) => Promise<void>
 }
 
-// export function RemoveTokenModal(
-//   { opened, accountTokenService, onClose, onSave }: RemoveTokenModalProps = {
-//     opened: false,
-//     accountTokenService: null,
-//     onClose: () => {},
-//     onSave: () => Promise.resolve(),
-//   },
-// ) {
-
-export function RemoveTokenModal({
-  opened,
-  accountTokenService,
-  onClose,
-  onSave,
-}: RemoveTokenModalProps) {
+export function RemoveTokenModal({ opened, tokenService, onClose, onSave }: RemoveTokenModalProps) {
   const [tokens, setTokens] = useState<Token[]>([])
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
   console.log("selectedIndex in RemoveTokenModal: ", selectedIndex)
@@ -44,13 +30,13 @@ export function RemoveTokenModal({
   }
 
   useEffect(() => {
-    if (opened && accountTokenService) {
-      const tokens = accountTokenService.getCurrentAccountTokens()
+    if (opened && tokenService) {
+      const tokens = tokenService.getCurrentAccountTokens()
       console.log("tokens in RemoveTokenModal: ", tokens)
       setTokens(tokens)
       setSelectedIndex(0)
     }
-  }, [opened, accountTokenService])
+  }, [opened, tokenService])
 
   if (!opened) return null
   return (
