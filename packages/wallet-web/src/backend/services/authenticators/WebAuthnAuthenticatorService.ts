@@ -27,11 +27,13 @@ import { getPaymentOptions } from "src/utils/paymentOptions"
 import { KernelAuthenticatorService } from "./interface"
 
 let webAuthnInProgress = false
+let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
 
 export class WebAuthnServiceService implements KernelAuthenticatorService {
   private pxe: PXE
   private webauthnModuleAddress: AztecAddress | undefined
   private secretKey: Map<string, Fr> = new Map()
+  private authenticator: WebAuthnAuthenticator | undefined
   constructor(pxe: PXE) {
     this.pxe = pxe
   }
@@ -41,12 +43,31 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
       return this.webauthnModuleAddress
     }
 
-    const moduleAddress =
-      (await AddressStorage.getWebAuthnModuleAddress()) || (await this.deployModule())
-    if (!moduleAddress) return
+    const storedAddress = await AddressStorage.getWebAuthnModuleAddress()
+    if (storedAddress) {
+      this.webauthnModuleAddress = storedAddress
+      return storedAddress
+    }
 
-    this.webauthnModuleAddress = moduleAddress
-    return moduleAddress
+    // If deployment is already in progress, wait for it instead of starting a new one
+    if (deploymentInProgress) {
+      console.log("WebAuthn module deployment already in progress, waiting...")
+      return deploymentInProgress
+    }
+
+    // Start deployment and store the promise globally
+    deploymentInProgress = this.deployModule()
+
+    try {
+      const moduleAddress = await deploymentInProgress
+      if (!moduleAddress) return undefined
+
+      this.webauthnModuleAddress = moduleAddress
+      return moduleAddress
+    } finally {
+      // Clear the global deployment promise when done
+      deploymentInProgress = null
+    }
   }
 
   private async deployModule(): Promise<AztecAddress | undefined> {
@@ -73,6 +94,10 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
   public async getAuthenticator(): Promise<WebAuthnAuthenticator | undefined> {
     console.log("getWebAuthnAuthenticator...: ")
 
+    if (this.authenticator) {
+      return this.authenticator
+    }
+
     const webauthnCredential = AccountStorage.getCurrentAccount()?.signKeyConfig.webauthnData
     assert(webauthnCredential, "No webauthn data found for current account")
 
@@ -96,7 +121,9 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
 
     let secretKeyString
     if (isStoreSecretKeyToLocalStorage()) {
+      console.log("ebauthnCredential.credentialId: ", webauthnCredential.credentialId)
       secretKeyString = getSecretKeyFromLocalStorage(webauthnCredential.credentialId)
+      console.log("secretKeyString: ", secretKeyString)
     } else {
       // Check if WebAuthn is already in progress
       if (webAuthnInProgress) {
@@ -146,11 +173,13 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
       storeSecretKeyToLocalStorage(webauthnCredential.credentialId, secretKey)
     }
 
-    return new WebAuthnAuthenticator(
+    this.authenticator = new WebAuthnAuthenticator(
       webauthnModuleAddress,
       webauthnCredential.credentialId,
       webauthnCredential.pubkey,
     )
+
+    return this.authenticator
   }
 
   /// only used in import flow
@@ -163,12 +192,14 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
     const webauthnModuleAddress = await this.getModuleAddress()
     assert(webauthnModuleAddress, "No webauthn module address found")
 
+    this.authenticator = new WebAuthnAuthenticator(
+      webauthnModuleAddress,
+      credential.id,
+      Buffer.from(hexToBytes(credential.publicKey)),
+    )
+
     return {
-      authenticator: new WebAuthnAuthenticator(
-        webauthnModuleAddress,
-        credential.id,
-        Buffer.from(hexToBytes(credential.publicKey)),
-      ),
+      authenticator: this.authenticator,
       secretkey: credential.userHandle,
     }
   }

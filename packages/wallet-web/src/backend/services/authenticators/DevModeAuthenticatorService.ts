@@ -6,9 +6,12 @@ import { assert } from "ts-essentials"
 import { getTestAccount, getPaymentOptions } from "src/utils"
 import { KernelAuthenticatorService } from "./interface"
 
+let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
+
 export class DevModeAuthenticatorService implements KernelAuthenticatorService {
   private pxe: PXE
   private devModuleAddress: AztecAddress | undefined
+  private authenticator: DevAuthenticator | undefined
   constructor(pxe: PXE) {
     this.pxe = pxe
   }
@@ -18,12 +21,31 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
       return this.devModuleAddress
     }
 
-    const moduleAddress =
-      (await AddressStorage.getDevModuleAddress()) || (await this.deployModule())
-    if (!moduleAddress) return
+    const storedAddress = await AddressStorage.getDevModuleAddress()
+    if (storedAddress) {
+      this.devModuleAddress = storedAddress
+      return storedAddress
+    }
 
-    this.devModuleAddress = moduleAddress
-    return moduleAddress
+    // If deployment is already in progress, wait for it instead of starting a new one
+    if (deploymentInProgress) {
+      console.log("Dev module deployment already in progress, waiting...")
+      return deploymentInProgress
+    }
+
+    // Start deployment and store the promise globally
+    deploymentInProgress = this.deployModule()
+
+    try {
+      const moduleAddress = await deploymentInProgress
+      if (!moduleAddress) return undefined
+
+      this.devModuleAddress = moduleAddress
+      return moduleAddress
+    } finally {
+      // Clear the global deployment promise when done
+      deploymentInProgress = null
+    }
   }
 
   private async deployModule(): Promise<AztecAddress | undefined> {
@@ -49,6 +71,10 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
   public async getAuthenticator(): Promise<DevAuthenticator | undefined> {
     console.log("getDevAuthenticator...: ")
 
+    if (this.authenticator) {
+      return this.authenticator
+    }
+
     const devModuleAddress = await this.getModuleAddress()
     assert(devModuleAddress, "No dev module address found")
 
@@ -71,7 +97,8 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
     const devModuleAddress = await this.getModuleAddress()
     assert(devModuleAddress, "No dev module address found")
 
-    return new DevAuthenticator(devModuleAddress, Buffer.from([]))
+    this.authenticator = new DevAuthenticator(devModuleAddress, Buffer.from([]))
+    return this.authenticator
   }
 
   /// only used in import flow
@@ -84,8 +111,9 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
     const devKey = AccountStorage.getDevKeyForCurrentAccount()
     assert(devKey, "No dev key found")
 
+    this.authenticator = new DevAuthenticator(devModuleAddress, Buffer.from([]))
     return {
-      authenticator: new DevAuthenticator(devModuleAddress, Buffer.from([])),
+      authenticator: this.authenticator,
       secretkey: devKey,
     }
   }

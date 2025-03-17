@@ -20,7 +20,7 @@ import { useNetworkContext } from "src/contexts"
 
 export function WalletPopup() {
   const { pxe } = useNetworkContext()
-  const { handleGetAccount, handleSendSecretKey, authenticatorService } = popupAccountManager()
+  const { handleGetAccount, handleSendSecretKey } = popupAccountManager()
   const { rpcService, wcService, sendWCLoadReq, reownUri } = useWC()
 
   const [uiState, setUiState] = useState<UIState>({ component: null })
@@ -187,7 +187,7 @@ export function WalletPopup() {
     return () => {
       rpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [rpcService, wcService, pxe, reownUri, uiManager, authenticatorService])
+  }, [rpcService, wcService, pxe, reownUri, uiManager])
 
   const handleLogin = async (secretKey: string) => {
     console.log("handleLogin...")

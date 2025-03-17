@@ -2,12 +2,12 @@ import { useEffect, useState } from "react"
 import { useNetworkContext } from "src/contexts"
 import {
   AccountStorage,
-  KernelAuthenticatorInterface,
   WebAuthnServiceService,
   KernelAuthenticatorService,
   DevModeAuthenticatorService,
 } from "src/backend"
 import { SIGN_KEY_TYPE } from "src/types"
+import { PXE } from "@aztec/aztec.js"
 
 export const useAuthenticator = () => {
   const { pxe } = useNetworkContext()
@@ -16,8 +16,7 @@ export const useAuthenticator = () => {
   const [devModeAuthenticatorService, setDevModeAuthenticatorService] =
     useState<DevModeAuthenticatorService | null>(null)
   const [showUnlockModal, setShowUnlockModal] = useState<boolean>(false)
-  const [kernelAuthenticator, setKernelAuthenticator] =
-    useState<KernelAuthenticatorInterface | null>(null)
+
   const [authenticatorService, setAuthenticatorService] = useState<
     KernelAuthenticatorService | undefined
   >(undefined)
@@ -32,34 +31,36 @@ export const useAuthenticator = () => {
       console.log("WebAuthnService initialized.")
     }
 
-    initiWebAuthnService()
-  }, [pxe])
-
-  useEffect(() => {
     const initDevModeAuthenticatorService = () => {
       if (!pxe) return
       const service = new DevModeAuthenticatorService(pxe)
       setDevModeAuthenticatorService(service)
     }
 
+    initiWebAuthnService()
     initDevModeAuthenticatorService()
   }, [pxe])
 
   useEffect(() => {
-    const initAuthenticatorService = () => {
-      const currentAccount = AccountStorage.getCurrentAccount()
-      if (!currentAccount) return
-      if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.WEB_AUTHN) {
-        if (!webAuthnAuthenticatorService) return
-        setAuthenticatorService(webAuthnAuthenticatorService)
-      } else if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.DEV) {
-        if (!devModeAuthenticatorService) return
-        setAuthenticatorService(devModeAuthenticatorService)
-      }
-    }
+    if (!pxe) return
+    const currentAccount = AccountStorage.getCurrentAccount()
+    if (!currentAccount) return
 
-    initAuthenticatorService()
-  }, [webAuthnAuthenticatorService, devModeAuthenticatorService])
+    getAuthenticatorService(currentAccount.signKeyConfig.type, pxe)
+  }, [webAuthnAuthenticatorService, devModeAuthenticatorService, pxe])
+
+  async function getAuthenticatorService(signKeyType: SIGN_KEY_TYPE, pxe: PXE) {
+    console.log("getAuthenticator...")
+
+    let service
+    if (signKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
+      service = webAuthnAuthenticatorService ?? new WebAuthnServiceService(pxe)
+    } else if (signKeyType === SIGN_KEY_TYPE.DEV) {
+      service = devModeAuthenticatorService ?? new DevModeAuthenticatorService(pxe)
+    }
+    setAuthenticatorService(service)
+    return service
+  }
 
   useEffect(() => {
     // Handle WebAuthn modal visibility events
@@ -74,25 +75,9 @@ export const useAuthenticator = () => {
     }
   }, [])
 
-  async function getAuthenticatorService(signKeyType: SIGN_KEY_TYPE) {
-    console.log("getAuthenticator...")
-
-    if (signKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
-      if (!webAuthnAuthenticatorService) return null
-      setAuthenticatorService(webAuthnAuthenticatorService)
-      return webAuthnAuthenticatorService
-    } else if (signKeyType === SIGN_KEY_TYPE.DEV) {
-      if (!devModeAuthenticatorService) return null
-      setAuthenticatorService(devModeAuthenticatorService)
-      return devModeAuthenticatorService
-    }
-  }
-
   return {
     showUnlockModal,
     authenticatorService,
-    kernelAuthenticator,
     getAuthenticatorService,
-    setKernelAuthenticator,
   }
 }
