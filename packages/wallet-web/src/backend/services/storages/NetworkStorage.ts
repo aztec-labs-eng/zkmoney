@@ -233,12 +233,17 @@ export class NetworkStorage {
   public static async getNetworkId(pxeUrl: string): Promise<string> {
     const pxe = createPXEClient(pxeUrl)
 
-    const firstBlock = await pxe.getBlock(1)
-    if (!firstBlock) {
-      throw new Error("Failed to get first block")
-    }
+    try {
+      const firstBlock = await pxe.getBlock(1)
+      if (!firstBlock) {
+        throw new Error("Failed to get first block")
+      }
 
-    const firstBlockHash = await firstBlock.hash()
-    return firstBlockHash.toString()
+      const firstBlockHash = await firstBlock.hash()
+      return firstBlockHash.toString()
+    } catch (error) {
+      console.error("Failed to get network id", error)
+      return ""
+    }
   }
 }
