@@ -12,7 +12,7 @@ export function padWitness(witness: Witness): Witness {
 }
 
 export function padDeploymentArgs(args: Buffer | Fr[]): Fr[] {
-  console.log("padDeploymentArgs...")
+  // console.log("padDeploymentArgs...")
   if (!args) {
     console.error("args is undefined or null")
     return new Array(MAX_WITNESS_LEN).fill(Fr.ZERO)
@@ -27,7 +27,6 @@ export function padDeploymentArgs(args: Buffer | Fr[]): Fr[] {
   }
 
   if (!Array.isArray(fieldArray) || fieldArray.length === 0) {
-    console.error("fieldArray is not a valid array")
     return new Array(MAX_WITNESS_LEN).fill(Fr.ZERO)
   }
 

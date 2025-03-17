@@ -16,8 +16,8 @@ import {
   AddressStorage,
   LAST_JWK_ID_UPDATE_CHECK_KEY,
   EmailStorage,
+  SECRET_KEY_STORAGE_KEY,
 } from "src/backend/services"
-import { SECRET_KEY_STORAGE_KEY } from "src/hooks/useWebAuthn"
 import {
   ObsidionDeployerFPCContractClass,
   ObsidionDeployerFPCContractArtifact,

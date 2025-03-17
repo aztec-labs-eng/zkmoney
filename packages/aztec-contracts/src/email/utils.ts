@@ -184,3 +184,13 @@ export function processAud(aud: string): `0x${string}` {
   const audHash = poseidon2Hash(audFields)
   return ("0x" + audHash.toString(16).padStart(64, "0")) as `0x${string}`
 }
+
+export function emailToFixedByteArray(email: string): Uint8Array {
+  const encoder = new TextEncoder() // UTF-8 encoder
+  const encoded = encoder.encode(email) // Encode the email (e.g., 23 bytes for "niallcheetham@gmail.com")
+  const fixedArray = new Uint8Array(EMAIL_LEN) // Initializes 64-byte array filled with zeros
+
+  // Copy the encoded email into the fixed array
+  fixedArray.set(encoded.slice(0, EMAIL_LEN)) // Truncate if necessary
+  return fixedArray
+}

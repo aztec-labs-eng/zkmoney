@@ -5,6 +5,7 @@ export enum SIGN_KEY_TYPE {
   ECDSA_K256 = 2,
   SCHNORR = 3,
   MULTISIG = 4,
+  DEV = 5,
 }
 
 export type WebAuthnData = {
@@ -17,6 +18,7 @@ export type SignKeyConfig = {
   webauthnData: WebAuthnData
   ecdsaKey: string
   schnorrKey: string
+  devKey: string
 }
 
 export type AccountState = {

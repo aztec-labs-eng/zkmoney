@@ -64,6 +64,48 @@ export class AccountStorage {
     this.saveAccounts(new Map(accounts.map((account, index) => [index, account])))
   }
 
+  public static addWebauthnAccount(
+    name: string,
+    completeAddress: string,
+    webauthnData: WebAuthnData,
+  ) {
+    const accountState: AccountState = {
+      name,
+      completeAddress,
+      signKeyConfig: {
+        type: SIGN_KEY_TYPE.WEB_AUTHN,
+        webauthnData,
+        ecdsaKey: "",
+        schnorrKey: "",
+        devKey: "",
+      },
+      tokens: [],
+      transactions: [],
+    }
+
+    this.addAccount(accountState)
+  }
+
+  public static addDevAccount(name: string, completeAddress: string, devKey: string) {
+    const accountState: AccountState = {
+      name,
+      completeAddress,
+      signKeyConfig: {
+        type: SIGN_KEY_TYPE.DEV,
+        webauthnData: {
+          credentialId: "",
+          pubkey: "",
+        },
+        ecdsaKey: "",
+        schnorrKey: "",
+        devKey,
+      },
+      tokens: [],
+      transactions: [],
+    }
+    this.addAccount(accountState)
+  }
+
   public static addAccount(accountState: AccountState) {
     const accountsLen = this.getTotalAccountLen()
     const newIndex = accountsLen
@@ -205,5 +247,11 @@ export class AccountStorage {
     const currentAccount = this.getCurrentAccount()
     if (!currentAccount) return undefined
     return currentAccount.signKeyConfig.webauthnData
+  }
+
+  public static getDevKeyForCurrentAccount(): string | undefined {
+    const currentAccount = this.getCurrentAccount()
+    if (!currentAccount) return undefined
+    return currentAccount.signKeyConfig.devKey
   }
 }
