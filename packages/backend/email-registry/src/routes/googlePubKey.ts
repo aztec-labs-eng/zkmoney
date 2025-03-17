@@ -1,7 +1,8 @@
 import express from "express"
-import RegistryStore from "../registryStore"
+import type { Router } from "express"
+import RegistryStore from "../registryStore.js"
 
-const router = express.Router()
+const router: Router = express.Router()
 
 // Get current stored JWK IDs
 router.get("/get-jwk/:networkId", async (req, res) => {

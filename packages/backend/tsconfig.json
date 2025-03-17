@@ -17,6 +17,9 @@
     "sourceMap": true,
     "declaration": true,
     "declarationMap": true,
+    
+    // output
+    "outDir": "./dist",
 
     // strictness
     "strict": true

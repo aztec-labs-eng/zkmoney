@@ -230,7 +230,7 @@ export const useAccount = () => {
           deployer,
           ACCOUNT_ADDRESS_SALT,
           fpcAddress ? { fpcAddress } : undefined,
-          NetworkStorage.isProd(),
+          await NetworkStorage.isProd(),
         )
       } catch (error) {
         console.error("Failed to create kernel account:", error)

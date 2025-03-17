@@ -70,7 +70,7 @@ export class PublicKeyRegistry {
     return ("0x" + hash.toString(16).padStart(64, "0")) as `0x${string}`
   }
 
-  private async getPublicKeys() {
+  public async getPublicKeys() {
     const urls = ["https://www.googleapis.com/oauth2/v3/certs"]
     const keys = await Promise.all(urls.map(async (url) => this.getPublicKeysByUrl(url)))
     return keys.flat()
