@@ -55,7 +55,7 @@ importers:
         version: 0.1.0(typescript@5.0.4)
       '@zkpassport/poseidon2':
         specifier: ^0.6.0
-        version: 0.6.0
+        version: 0.6.1
       jwt-decode:
         specifier: ^4.0.0
         version: 4.0.0
@@ -9598,6 +9598,11 @@ snapshots:
       '@zkpassport/poseidon2': 0.6.1
       date-fns: 4.1.0
       i18n-iso-countries: 7.14.0
+
+  abitype@1.0.7(typescript@5.0.4)(zod@3.24.1):
+    optionalDependencies:
+      typescript: 5.0.4
+      zod: 3.24.1
 
   abitype@1.0.7(typescript@5.0.4)(zod@3.24.2):
     optionalDependencies:

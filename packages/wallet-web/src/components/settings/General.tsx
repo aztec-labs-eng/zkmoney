@@ -270,6 +270,7 @@ export function General() {
           email={registeredEmail}
         />
       )}
+      <ZKPassportVerification />
     </>
   )
 }

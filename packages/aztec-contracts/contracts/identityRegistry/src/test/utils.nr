@@ -39,3 +39,4 @@ unconstrained fn deploy_contract() {
     println(f"ir_address: {ir_address}");
     assert(ir_address != ZERO_ADDRESS);
 }
+

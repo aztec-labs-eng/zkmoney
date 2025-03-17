@@ -66,156 +66,31 @@ function isLikelyBase64(str: string): boolean {
 
 // Helper function to decode base64-encoded verification keys
 function decodeBase64VerificationKey(base64Str: string): bigint[] {
-  console.log("Attempting to decode base64-encoded verification key")
-
-  try {
-    // Decode the base64 string to a buffer
-    const buffer = Buffer.from(base64Str, "base64")
-    console.log("Decoded buffer length:", buffer.length)
-
-    // First approach: Try to parse as JSON
-    try {
-      const jsonStr = buffer.toString("utf-8")
-      // Check if it looks like JSON
-      if (jsonStr.startsWith("[") || jsonStr.startsWith("{")) {
-        console.log("Attempting to parse as JSON")
-        const jsonData = JSON.parse(jsonStr)
-
-        if (Array.isArray(jsonData)) {
-          console.log("Successfully parsed as JSON array with", jsonData.length, "elements")
-          // Convert array elements to BigInt
-          const result = jsonData.map((item) => safeBigIntConversion(String(item)))
-
-          // Log some sample values
-          if (result.length > 0) {
-            console.log(
-              "Sample values:",
-              result.slice(0, 3).map((n) => n.toString()),
-            )
-          }
-
-          // Ensure we have exactly 128 elements
-          if (result.length < 128) {
-            console.log(`Padding array from ${result.length} to 128 elements`)
-            return [...result, ...Array(128 - result.length).fill(BigInt(0))]
-          } else if (result.length > 128) {
-            console.log(`Truncating array from ${result.length} to 128 elements`)
-            return result.slice(0, 128)
-          }
-
-          return result
-        }
-      }
-    } catch (jsonError) {
-      console.log("Not valid JSON, trying other approaches")
+  console.log("Decoding base64-encoded verification key")
+  
+  // Decode the base64 string to a buffer
+  const buffer = Buffer.from(base64Str, "base64")
+  
+  // For BN254 curve, field elements are typically 32 bytes each
+  if (buffer.length % 32 === 0) {
+    const numElements = buffer.length / 32
+    console.log(`Decoded buffer contains ${numElements} field elements`)
+    
+    const result: bigint[] = []
+    for (let i = 0; i < numElements; i++) {
+      const fieldBytes = buffer.slice(i * 32, (i + 1) * 32)
+      // Convert bytes to BigInt (assuming big-endian format)
+      result.push(BigInt(`0x${fieldBytes.toString("hex")}`))
     }
-
-    // Second approach: Try to interpret as a binary field element array
-    // For BN254 curve, field elements are typically 32 bytes each
-    if (buffer.length % 32 === 0) {
-      console.log("Buffer length is a multiple of 32, parsing as 32-byte field elements")
-      const numElements = Math.min(buffer.length / 32, 128)
-      const result: bigint[] = []
-
-      for (let i = 0; i < numElements; i++) {
-        const fieldBytes = buffer.slice(i * 32, (i + 1) * 32)
-        // Convert bytes to BigInt (assuming big-endian format)
-        result.push(BigInt(`0x${fieldBytes.toString("hex")}`))
-      }
-
-      // Log some sample values
-      if (result.length > 0) {
-        console.log(
-          "Sample values:",
-          result.slice(0, 3).map((n) => n.toString()),
-        )
-      }
-
-      // Ensure we have exactly 128 elements
-      if (result.length < 128) {
-        console.log(`Padding array from ${result.length} to 128 elements`)
-        return [...result, ...Array(128 - result.length).fill(BigInt(0))]
-      }
-
-      return result
-    }
-
-    // Third approach: Try to interpret as a hex string
-    try {
-      const hexStr = buffer.toString("hex")
-      console.log("Interpreting as hex string, length:", hexStr.length)
-
-      // If the hex string is very long, divide it into 64-char chunks (32 bytes)
-      // Each chunk represents one field element
-      const chunkSize = Math.max(2, Math.floor(hexStr.length / 128))
-      console.log(`Using chunk size of ${chunkSize} characters`)
-
-      const result: bigint[] = []
-      for (let i = 0; i < 128 && i * chunkSize < hexStr.length; i++) {
-        const chunk = hexStr.slice(i * chunkSize, (i + 1) * chunkSize)
-        if (chunk.length > 0) {
-          result.push(BigInt(`0x${chunk}`))
-        } else {
-          result.push(BigInt(0))
-        }
-      }
-
-      // Log some sample values
-      if (result.length > 0) {
-        console.log(
-          "Sample values:",
-          result.slice(0, 3).map((n) => n.toString()),
-        )
-      }
-
-      // Ensure we have exactly 128 elements
-      if (result.length < 128) {
-        console.log(`Padding array from ${result.length} to 128 elements`)
-        return [...result, ...Array(128 - result.length).fill(BigInt(0))]
-      }
-
-      return result
-    } catch (hexError) {
-      console.error("Error interpreting as hex string:", hexError)
-    }
-
-    // Fourth approach: Try to interpret as a comma-separated string
-    try {
-      const str = buffer.toString("utf-8")
-      if (str.includes(",")) {
-        console.log("Interpreting as comma-separated string")
-        const values = str.split(",").map((item) => safeBigIntConversion(item.trim()))
-
-        // Log some sample values
-        if (values.length > 0) {
-          console.log(
-            "Sample values:",
-            values.slice(0, 3).map((n) => n.toString()),
-          )
-        }
-
-        // Ensure we have exactly 128 elements
-        if (values.length < 128) {
-          console.log(`Padding array from ${values.length} to 128 elements`)
-          return [...values, ...Array(128 - values.length).fill(BigInt(0))]
-        } else if (values.length > 128) {
-          console.log(`Truncating array from ${values.length} to 128 elements`)
-          return values.slice(0, 128)
-        }
-
-        return values
-      }
-    } catch (csvError) {
-      console.error("Error interpreting as comma-separated string:", csvError)
-    }
-
-    // If all approaches fail, use a fallback
-    console.warn("All decoding approaches failed, using fallback")
-    return Array(128).fill(BigInt(0))
-  } catch (error) {
-    console.error("Error decoding base64 verification key:", error)
-    return Array(128).fill(BigInt(0))
+    
+    return result
   }
+  
+  // If not divisible by 32, try to parse as a structured format
+  // (implementation depends on the expected format)
+  
+  console.warn("Buffer length not divisible by 32, may not be a valid field element array")
+  return []
 }
 
 // Get verification key for a circuit using name and hash
@@ -771,6 +646,7 @@ async function formatSubCircuit(
     } catch (extractionError) {
       console.error(`Error extracting public inputs for SubCircuit${circuitType}:`, extractionError)
       publicInputs = circuitType === "A" ? [BigInt(0)] : [BigInt(0), BigInt(0)]
+      
     }
 
     // Get Merkle tree data for the circuit
@@ -871,7 +747,17 @@ async function formatSubCircuitD(proofResult: ProofResult): Promise<any> {
 // Helper function to safely convert a string to BigInt
 function safeBigIntConversion(input: string): bigint {
   try {
-    // Remove any non-numeric characters (except for negative sign)
+    // If input looks like a hex string
+    if (input.startsWith("0x")) {
+      return BigInt(input)
+    }
+    
+    // If input is a decimal number
+    if (/^-?\d+$/.test(input)) {
+      return BigInt(input)
+    }
+    
+    // If all else fails, try to clean it up
     const cleanedInput = input.trim().replace(/[^0-9-]/g, "")
     return cleanedInput ? BigInt(cleanedInput) : BigInt(0)
   } catch (error) {

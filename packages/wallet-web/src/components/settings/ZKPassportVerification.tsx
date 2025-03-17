@@ -2,7 +2,11 @@ import { useState, useEffect, useRef } from "react"
 import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpassport/sdk"
 import { QRCodeSVG } from "qrcode.react"
 import { ScopedNullifier } from "@aztec/circuits.js"
-import { formatProofsForContract } from "src/utils/zkPassport/helpers"
+import { 
+  formatProofsForContract, 
+  calculateServiceScope, 
+  getCircuitRegistryRoot 
+} from "src/utils/zkPassport/helpersNEW"
 
 export function ZKPassportVerification() {
   const [showQRCode, setShowQRCode] = useState(false)
@@ -126,18 +130,42 @@ export function ZKPassportVerification() {
                     // Here you would call your contract with this data
                     // Example:
                     // const tx = await identityRegistryContract.add_zkID(
-                    //   contractProofData.circuit_registry_root,
-                    //   contractProofData.certificate_registry_root,
-                    //   contractProofData.current_date,
-                    //   contractProofData.dg1_mask,
-                    //   contractProofData.dg1_reveal,
-                    //   contractProofData.service_scope,
-                    //   contractProofData.service_subscope,
-                    //   contractProofData.scoped_nullifier,
-                    //   contractProofData.proof_a,
-                    //   contractProofData.proof_b,
-                    //   contractProofData.proof_c,
-                    //   contractProofData.proof_d
+                    //   circuitRegistryRoot, // You'll need to get this from elsewhere
+                    //   certificateRegistryRoot, // You'll need to get this from elsewhere
+                    //   getCurrentDateString(), // You can use the helper function below
+                    //   new Uint8Array(95), // dg1_mask placeholder
+                    //   new Uint8Array(95), // dg1_reveal placeholder
+                    //   calculateServiceScope("obsidion-wallet-personhood"), // You'll need to import this
+                    //   BigInt(0), // service_subscope
+                    //   scopedNullifier, // You'll need to get this from elsewhere
+                    //   {
+                    //     vkey: contractProofData.vkeys.vkey_a,
+                    //     proof: contractProofData.proofs.proof_a,
+                    //     public_inputs: contractProofData.public_inputs.circuit_a,
+                    //     key_hash: BigInt(0),
+                    //     proof_b: contractProofData.proofs.proof_a // Same as proof for now
+                    //   },
+                    //   {
+                    //     vkey: contractProofData.vkeys.vkey_b,
+                    //     proof: contractProofData.proofs.proof_b,
+                    //     public_inputs: contractProofData.public_inputs.circuit_b,
+                    //     key_hash: BigInt(0),
+                    //     proof_b: contractProofData.proofs.proof_b // Same as proof for now
+                    //   },
+                    //   {
+                    //     vkey: contractProofData.vkeys.vkey_c,
+                    //     proof: contractProofData.proofs.proof_c,
+                    //     public_inputs: contractProofData.public_inputs.circuit_c,
+                    //     key_hash: BigInt(0),
+                    //     proof_b: contractProofData.proofs.proof_c // Same as proof for now
+                    //   },
+                    //   {
+                    //     vkey: contractProofData.vkeys.vkey_d,
+                    //     proof: contractProofData.proofs.proof_d,
+                    //     public_inputs: contractProofData.public_inputs.circuit_d,
+                    //     key_hash: BigInt(0),
+                    //     proof_b: contractProofData.proofs.proof_d // Same as proof for now
+                    //   }
                     // )
                     
                 } catch (error) {

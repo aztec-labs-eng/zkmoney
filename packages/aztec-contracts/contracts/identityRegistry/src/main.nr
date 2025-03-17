@@ -1,5 +1,5 @@
 mod test;
-mod verifyPassport;
+mod verifyPassportOLD;
 
 use dep::aztec::macros::aztec;
 
@@ -9,31 +9,68 @@ use dep::aztec::macros::aztec;
 
 #[aztec]
 contract IdentityRegistry {
-    use crate::verifyPassport::{
-        SubCircuitA, SubCircuitB, SubCircuitC, SubCircuitD, verify_subproofs,
+    use crate::verifyPassportOLD::{
+        verify_subproofs,
     };
     use dep::aztec::{
+        prelude::{AztecAddress, Map, PublicMutable, SharedMutable},
         macros::{functions::{initializer, internal, private, public, view}, storage::storage},
         note::{lifecycle::{create_note, destroy_note_unsafe}, note_emission::NoteEmission},
-        protocol_types::{abis::function_selector::FunctionSelector, address::AztecAddress},
-        state_vars::{Map, PrivateMutable, PublicImmutable, PublicMutable, SharedMutable},
+        protocol_types::{abis::function_selector::FunctionSelector, traits::{Deserialize, Serialize}},
     };
-    use std::verify_proof;
+    use std::{verify_proof, verify_proof_with_type};
     global ZERO_ADDRESS: AztecAddress = AztecAddress::from_field(
         0x0000000000000000000000000000000000000000000000000000000000000000,
     );
+    global HONK_IDENTIFIER: u32 = 1;
+    global PROOF_SIZE: u32 = 459;
+    global VKEY_SIZE: u32 = 128;
+    global KEY_HASH: Field = 0;
+    global PUBLIC_INPUT_SIZE: u32 = 2;
+    global SCHEDULED_DELAY_CHANGE: u32 = 3; 
 
-    global VALID_CERTIFICATE_REGISTRY_ROOT: [Field; 3] = [
-        (20192042006788880778219739574377003123593792072535937278552252195461520776494),
-        (21301853597069384763054217328384418971999152625381818922211526730996340553696),
-        (10839898448097753834842514286432152806152415606387598803678317315409344029817),
-    ];
+    // global VALID_CERTIFICATE_REGISTRY_ROOT: [Field; 3] = [
+    //     (20192042006788880778219739574377003123593792072535937278552252195461520776494),
+    //     (21301853597069384763054217328384418971999152625381818922211526730996340553696),
+    //     (10839898448097753834842514286432152806152415606387598803678317315409344029817),
+    // ];
+
+    #[derive(Serialize, Deserialize)]
+    pub struct SubProofInputs {
+        vkeys: Vkeys,
+        proofs: Proofs,
+        public_inputs: PubInputs
+    }
+
+    #[derive(Serialize, Deserialize)]
+    pub struct Vkeys{
+        vkey_a: [Field; VKEY_SIZE],
+        vkey_b: [Field; VKEY_SIZE],
+        vkey_c: [Field; VKEY_SIZE],
+        vkey_d: [Field; VKEY_SIZE],
+    }
+
+    #[derive(Serialize, Deserialize)]
+    pub struct Proofs{
+        proof_a: [Field; PROOF_SIZE],
+        proof_b: [Field; PROOF_SIZE],
+        proof_c: [Field; PROOF_SIZE],
+        proof_d: [Field; PROOF_SIZE],
+    }
+
+    #[derive(Serialize, Deserialize)]
+    pub struct PubInputs{
+        input_a: [Field; PUBLIC_INPUT_SIZE],
+        input_b: [Field; PUBLIC_INPUT_SIZE],
+        input_c: [Field; PUBLIC_INPUT_SIZE],
+        input_d: [Field; PUBLIC_INPUT_SIZE],
+    }
 
     #[storage]
     struct Storage<Context> {
         admin: PublicMutable<AztecAddress, Context>,
-        zkPassportID: Map<Field, PublicMutable<AztecAddress, Context>, Context>,
-        //2-way mapping
+        zkPassportIDtoAddress: Map<Field, SharedMutable<AztecAddress, SCHEDULED_DELAY_CHANGE, Context>, Context>,
+        addressToZKPassportID: Map<AztecAddress, SharedMutable<Field, SCHEDULED_DELAY_CHANGE, Context>, Context>,
     }
 
     #[public]
@@ -43,64 +80,93 @@ contract IdentityRegistry {
     }
 
     #[public]
-    fn add_zkID(
-        circuit_registry_root: Field,
-        certificate_registry_root: Field,
-        current_date: str<8>,
-        dg1_mask: [u8; 95],
-        dg1_reveal: [u8; 95],
-        service_scope: Field,
-        service_subscope: Field,
-        scoped_nullifier: Field,
-        proof_a: SubCircuitA,
-        proof_b: SubCircuitB,
-        proof_c: SubCircuitC,
-        proof_d: SubCircuitD,
-    ) {
-        verify_subproofs(
-            circuit_registry_root,
-            certificate_registry_root,
-            current_date,
-            dg1_mask,
-            dg1_reveal,
-            service_scope,
-            service_subscope,
-            scoped_nullifier,
-            proof_a,
-            proof_b,
-            proof_c,
-            proof_d,
-        )
+    #[view]
+    fn is_valid_zkID(zkID: Field) -> bool {
+        let address = storage.zkPassportIDtoAddress.at(zkID).get_current_value();
+        if address != ZERO_ADDRESS {
+            true
+        }
+        else {
+            false
+        }
     }
 
+    #[public]
+    #[view]
+    fn get_address_from_zkID(zkID: Field) -> AztecAddress {
+        storage.zkPassportIDtoAddress.at(zkID).get_current_value()
+    }
+
+    #[public]
+    #[view]
+    fn get_zkID_from_address(address: AztecAddress) -> Field {
+        storage.addressToZKPassportID.at(address).get_current_value()
+    }
+
+    #[private]
+    fn add_zkID(
+        circuitInputs: SubProofInputs,
+        zk_id: Field
+    ) {
+        assert(circuitInputs.public_inputs.input_a[1] == circuitInputs.public_inputs.input_b[0], "comm_out of proof_a does not match comm_in of proof_b");
+        assert(circuitInputs.public_inputs.input_b[1] == circuitInputs.public_inputs.input_c[0], "comm_out of proof_c does not match comm_in of proof_d");
+        // assert(circuitInputs.public_inputs.input_c[1] == circuitInputs.public_inputs.input_d[0], "comm_out of proof_d does not match comm_in of proof_c");
+        assert(circuitInputs.public_inputs.input_d[1] == zk_id, "scoped nullifier of proof_d does not match zk_id");
+        // Verify all proofs
+        std::verify_proof_with_type(
+            circuitInputs.vkeys.vkey_a,
+            circuitInputs.proofs.proof_a,
+            circuitInputs.public_inputs.input_a,
+            KEY_HASH,
+            HONK_IDENTIFIER,
+        );
+
+        std::verify_proof_with_type(
+            circuitInputs.vkeys.vkey_b,
+            circuitInputs.proofs.proof_b,
+            circuitInputs.public_inputs.input_b,
+            KEY_HASH,
+            HONK_IDENTIFIER,
+        );
+        std::verify_proof_with_type(
+            circuitInputs.vkeys.vkey_c,
+            circuitInputs.proofs.proof_c,
+            circuitInputs.public_inputs.input_c,
+            KEY_HASH,
+            HONK_IDENTIFIER,
+        );
+        std::verify_proof_with_type(
+            circuitInputs.vkeys.vkey_d,
+            circuitInputs.proofs.proof_d,
+            circuitInputs.public_inputs.input_d,
+            KEY_HASH,
+            HONK_IDENTIFIER,
+        );
+        
+        // Add the zkID to storage
+        let address = context.msg_sender();
+
+        IdentityRegistry::at(context.this_address())._add_zkID(zk_id, address).enqueue(&mut context);
+    }
+
+    #[public]
+    #[internal]
+    fn _add_zkID(zk_id: Field, address: AztecAddress) {
+        storage.zkPassportIDtoAddress.at(zk_id).schedule_value_change(address);
+        storage.addressToZKPassportID.at(address).schedule_value_change(zk_id);
+    }
+
+    #[public]
+    fn remove_zkID() {
+        let address = context.msg_sender();
+        let passport_id = storage.addressToZKPassportID.at(address).get_current_value();
+        if passport_id != 0 {
+            storage.zkPassportIDtoAddress.at(passport_id).schedule_value_change(ZERO_ADDRESS);
+            storage.addressToZKPassportID.at(address).schedule_value_change(0);
+        }
+        else {
+            assert(false, "No zkID found for address");
+        }
+    }
 }
 
-//actual one
-// This circuit aggregates two Honk proof from `assert_statement`.
-global SIZE_OF_PROOF_IF_LOGN_IS_28: u32 = 459;
-global HONK_IDENTIFIER: u32 = 1;
-fn main(
-    verification_key: [Field; 128],
-    // This is the proof without public inputs attached.
-    // This means: the size of this does not change with the number of public inputs.
-    proof: [Field; SIZE_OF_PROOF_IF_LOGN_IS_28],
-    public_inputs: pub [Field; 1],
-    key_hash: Field,
-    // The second proof, currently set to be identical
-    proof_b: [Field; SIZE_OF_PROOF_IF_LOGN_IS_28],
-) {
-    let public_input_one = std::verify_proof_with_type(
-        verification_key,
-        proof,
-        public_inputs,
-        key_hash,
-        HONK_IDENTIFIER,
-    );
-    std::verify_proof_with_type(
-        verification_key,
-        proof_b,
-        public_inputs,
-        key_hash,
-        HONK_IDENTIFIER,
-    );
-}
