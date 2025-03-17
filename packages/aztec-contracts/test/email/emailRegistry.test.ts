@@ -3,8 +3,11 @@ import { EmailRegistryContract } from "../../src/artifacts/index.js"
 import { AccountWalletWithSecretKey, AztecAddress, createPXEClient, Fr, PXE } from "@aztec/aztec.js"
 import { SANDBOX_URL } from "../constants.js"
 import { createAccount } from "@aztec/accounts/testing"
-import { bytesToFields, prepareJwtFromGoogle } from "../../src/email/utils.js"
-import { emailToFixedByteArray } from "../email/helpers/emailHelpers.js"
+import {
+  bytesToFields,
+  emailToFixedByteArray,
+  prepareJwtFromGoogle,
+} from "../../src/email/utils.js"
 import { PublicKeyRegistry, EmailRegistryService } from "../../src/email"
 import { sendEmptyTxs } from "../../src/kernel/utils/helper.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
@@ -388,5 +391,3 @@ describe("EmailRegistryContract", () => {
     }
   })
 })
-
-//TODO:include the tests for removing and changing the email
