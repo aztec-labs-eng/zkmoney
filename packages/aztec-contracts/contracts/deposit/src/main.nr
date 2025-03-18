@@ -1,13 +1,17 @@
 use dep::aztec::macros::aztec;
 
+// VERSION=0.81.0 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.81.0 aztec codegen ./ -o ../../src/artifacts
+
 #[aztec]
-contract Deposit {
+pub contract Deposit {
     use dep::aztec::{
         encrypted_logs::log_assembly_strategies::default_aes128::note::encode_and_encrypt_note,
         prelude::{AztecAddress, PrivateContext, PrivateImmutable, PrivateMutable, SharedMutable},
         macros::{functions::{private, public, internal}, storage::storage},
         oracle::debug_log::{debug_log, debug_log_format},
         note::note_getter::get_note,
+        note::retrieved_note::RetrievedNote,
         state_vars::storage::Storage::get_storage_slot,
     };
 
@@ -24,7 +28,7 @@ contract Deposit {
     #[private]
     fn deposit_private(
         from: AztecAddress,
-        amount: U128,
+        amount: u128,
         nonce: Field,
         asset: AztecAddress,
     ) {
@@ -55,7 +59,7 @@ contract Deposit {
     #[private]
     fn get_private_mutable_no_emit() -> Field {
         let storage_slot = storage.private_mutable.storage_slot;    
-        let mut (authenticator_note, note_hash_for_read_request):(ValueNote, Field) = get_note(&mut context, storage_slot);
+        let mut (authenticator_note, note_hash_for_read_request):(RetrievedNote<ValueNote>, Field) = get_note(&mut context, storage_slot);
 
         note_hash_for_read_request
     }

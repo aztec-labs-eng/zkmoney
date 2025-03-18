@@ -70,7 +70,11 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   if should_skip "$CONTRACT_DIR"; then
     echo "Skipping aztec codegen for: $CONTRACT_DIR"
   else
-    aztec codegen ./ -o $ARTIFACTS_DIR
+    # Run codegen with error handling - if it fails, log the error but continue
+    echo "Running codegen for: $CONTRACT_DIR"
+    if ! aztec codegen ./ -o $ARTIFACTS_DIR; then
+      echo "WARNING: Codegen failed for $CONTRACT_DIR but continuing with other contracts"
+    fi
   fi
 
   cd - > /dev/null

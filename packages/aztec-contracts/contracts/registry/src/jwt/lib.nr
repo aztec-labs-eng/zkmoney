@@ -1,6 +1,7 @@
 use dep::aztec::prelude::{Map, PrivateContext, SharedMutable};
 use bignum::{params::BigNumParams, RuntimeBigNum};
 use rsa::{rsa::verify_sha256_pkcs1v15, types::RBN2048};
+use dep::sha256::sha256_var;
 
 // TODO: use official noir base64 library when it supports base64url
 mod noir_base64;
@@ -43,9 +44,9 @@ pub fn assert_verify_jwt<let HeaderAndPayloadMaxLen: u32, let PayloadJsonMaxLen:
     header_and_payload: BoundedVec<u8, HeaderAndPayloadMaxLen>,
     // padded with spaces, so JSON parser can parse it
     payload_json_padded: [u8; PayloadJsonMaxLen],
-    pubkey_limbs: [Field; 18],
-    pubkey_redc_limbs: [Field; 18],
-    signature: [Field; 18],
+    pubkey_limbs: [u128; 18],
+    pubkey_redc_limbs: [u128; 18],
+    signature: [u128; 18],
 ) {
     assert_payloads_match::<HeaderAndPayloadMaxLen, PayloadJsonMaxLen, PayloadJsonBase64MaxLen>(
         header_and_payload,
@@ -53,7 +54,7 @@ pub fn assert_verify_jwt<let HeaderAndPayloadMaxLen: u32, let PayloadJsonMaxLen:
     );
 
     // Verify RSA signature
-    let hash = std::hash::sha256_var(header_and_payload.storage, header_and_payload.len() as u64);
+    let hash = sha256_var(header_and_payload.storage, header_and_payload.len() as u64);
     let params: BigNumParams<18, 2048> = BigNumParams::new(false, pubkey_limbs, pubkey_redc_limbs);
     let signature: RBN2048 = RBN2048::from_array(params, signature);
     let result = verify_sha256_pkcs1v15(hash, signature, 65537);

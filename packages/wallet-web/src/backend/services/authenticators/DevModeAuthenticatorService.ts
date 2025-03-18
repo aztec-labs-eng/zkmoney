@@ -1,10 +1,10 @@
-import { AztecAddress, Fr } from "@aztec/circuits.js"
-import { PXE } from "@aztec/aztec.js"
+import { AztecAddress, PXE } from "@aztec/aztec.js"
 import { DevAuthenticator, DevModuleContract, KernelAuthenticatorInterface } from "@obsidion/kernel"
 import { AccountStorage, AddressStorage } from "../index"
 import { assert } from "ts-essentials"
 import { getTestAccount, getPaymentOptions } from "src/utils"
 import { KernelAuthenticatorService } from "./interface"
+import { Fr } from "@aztec/foundation/fields"
 
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
 

@@ -1,9 +1,8 @@
 use dep::aztec::macros::aztec;
 mod account_actions;
-mod capsule;
 
-// VERSION=0.76.1 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.76.1 aztec codegen ./ -o ../../src/artifacts
+// VERSION=0.81.0 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.81.0 aztec codegen ./ -o ../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 
@@ -26,12 +25,14 @@ contract KernelAccount {
         note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
         oracle::debug_log::{debug_log, debug_log_format},
         prelude::{AztecAddress, Map, PrivateContext, SharedMutable},
+        protocol_types::traits::{ToField, FromField},
     };
 
     use dep::authwit::{
         auth_witness::get_auth_witness,
         entrypoint::{app::AppPayload, fee::FeePayload},
     };
+
 
     use crate::account_actions::AccountActions;
     use crate::{CHANGE_AUTHORIZED_DELAY_BLOCKS, MAX_WITNESS_LEN};

@@ -1,13 +1,15 @@
-import { AccountWallet, SentTx, TxReceipt } from "@aztec/aztec.js"
-import { NoFeePaymentMethod } from "@aztec/aztec.js"
-import { Fr, GasSettings } from "@aztec/circuits.js"
+import { AccountWallet, Fr, SentTx, TxReceipt } from "@aztec/aztec.js"
+import { SponsoredFeePaymentMethod } from "../../fee/sponsored_feepament_method.js"
+import { GasSettings } from "@aztec/stdlib/gas"
 
 export const sendEmptyTx = async (wallet: AccountWallet): Promise<TxReceipt> => {
   console.log("sendEmptyTx...")
+  const paymentMethod = await SponsoredFeePaymentMethod.new(wallet)
+
   const txRequest = await wallet.createTxExecutionRequest({
     calls: [],
     fee: {
-      paymentMethod: new NoFeePaymentMethod(),
+      paymentMethod,
       gasSettings: GasSettings.default({
         maxFeesPerGas: await wallet.getCurrentBaseFees(),
       }),

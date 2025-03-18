@@ -15,7 +15,7 @@ import {
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { AccountManager } from "@aztec/aztec.js"
 import { mnemonicToAccount } from "viem/accounts"
-import { createL1Clients, createEthereumChain } from "./utils.js"
+import { createL1Clients, createEthereumChain, L1Clients } from "./utils.js"
 import { ObsidionDeployerFPCContractClass } from "./ObsidionDeployerFPCContract.js"
 
 //everything is done on one pxe for now.
@@ -132,6 +132,7 @@ export class FeeJuiceDeployer {
 
     const portalManager = await L1FeeJuicePortalManager.new(
       this.obsidionDeployerFPC,
+      // @ts-ignore
       l1Clients.publicClient,
       l1Clients.walletClient,
       this.logger,
@@ -174,14 +175,14 @@ export class FeeJuiceDeployer {
     }
   }
 
-  private async setupL1Clients() {
+  private async setupL1Clients(): Promise<L1Clients> {
     const hdAccount1 = mnemonicToAccount(MNEMONIC, { addressIndex: 0 })
     const hdAccount2 = mnemonicToAccount(MNEMONIC, { addressIndex: 1 })
 
     const l1Clients1 = createL1Clients(
-      this.l1RpcUrl,
+      [this.l1RpcUrl],
       hdAccount1,
-      createEthereumChain(this.l1RpcUrl, this.chainId).chainInfo,
+      createEthereumChain([this.l1RpcUrl], this.chainId).chainInfo,
     )
 
     // if sandbox, just return client with index 0 acc
@@ -189,9 +190,9 @@ export class FeeJuiceDeployer {
 
     // if devnet, return client with index 1 acc funded by index 0 acc
     const l1Clients2 = createL1Clients(
-      this.l1RpcUrl,
+      [this.l1RpcUrl],
       hdAccount2,
-      createEthereumChain(this.l1RpcUrl, this.chainId).chainInfo,
+      createEthereumChain([this.l1RpcUrl], this.chainId).chainInfo,
     )
 
     const balanceInWei = await l1Clients2.publicClient.getBalance({
@@ -219,7 +220,7 @@ export class FeeJuiceDeployer {
     }
     console.log("address: ", l1Clients2.walletClient.account.address.toString())
 
-    return l1Clients2
+    return l1Clients2 as L1Clients
   }
 
   // Use this method to get the initialized contract instance

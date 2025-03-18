@@ -1,6 +1,4 @@
 import { type ExecutionRequestInit } from "@aztec/aztec.js/entrypoint"
-import { AuthWitness, type TxExecutionRequest } from "@aztec/circuit-types"
-import { type AztecAddress, type CompleteAddress, Fr, NodeInfo } from "@aztec/circuits.js"
 import { KernelAuthWitnessProviderInterface } from "./KernelAccountContractClass.js"
 import { KernelAuthWitnessProvider } from "./KernelAuthWitnessProvider.js"
 import { AccountInterface } from "@aztec/aztec.js/account"
@@ -9,6 +7,14 @@ import {
   KernelAccountEntrypoint,
   KernelAccountEntrypointInterface,
 } from "./KernelAccountEntrypoint.js"
+import { Fr } from "@aztec/foundation/fields"
+import {
+  AuthWitness,
+  NodeInfo,
+  CompleteAddress,
+  TxExecutionRequest,
+  AztecAddress,
+} from "@aztec/aztec.js"
 
 export interface KernelAccountInterface extends AccountInterface, KernelAccountEntrypointInterface {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>

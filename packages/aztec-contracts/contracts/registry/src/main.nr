@@ -18,6 +18,7 @@ contract EmailRegistry {
         macros::{functions::{initializer, internal, private, public, view}, storage::storage},
         oracle::debug_log::{debug_log, debug_log_format},
         prelude::{AztecAddress, Map, PublicImmutable, PublicMutable, SharedMutable},
+        protocol_types::traits::{ToField, FromField},
     };
     use std::hash::poseidon2;
 

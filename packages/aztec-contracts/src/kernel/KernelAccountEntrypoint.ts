@@ -1,13 +1,22 @@
+import {
+  AuthWitness,
+  AztecAddress,
+  encodeArguments,
+  FunctionAbi,
+  FunctionSelector,
+  HashedValues,
+} from "@aztec/aztec.js"
+import { TxExecutionRequest } from "@aztec/aztec.js"
 import { type AuthWitnessProvider } from "@aztec/aztec.js/account"
 import {
   EntrypointPayload,
   FeeOptions,
   type ExecutionRequestInit,
 } from "@aztec/aztec.js/entrypoint"
-import { AuthWitness, HashedValues, TxExecutionRequest } from "@aztec/circuit-types"
-import { type AztecAddress, Fr, GeneratorIndex, TxContext } from "@aztec/circuits.js"
-import { type FunctionAbi, FunctionSelector, encodeArguments } from "@aztec/foundation/abi"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
+import { Fr } from "@aztec/foundation/fields"
+import { TxContext } from "@aztec/stdlib/tx"
+import { GeneratorIndex } from "@aztec/constants"
 
 /** Default L1 chain ID to use when constructing txs (matches hardhat and anvil's default). */
 export const DEFAULT_CHAIN_ID = 31337
@@ -106,6 +115,7 @@ export class KernelAccountEntrypoint implements KernelAccountEntrypointInterface
       origin: this.address,
       functionSelector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
       txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
+      capsules: [],
       argsOfCalls: [
         ...appPayload.hashedArguments,
         ...feePayload.hashedArguments,

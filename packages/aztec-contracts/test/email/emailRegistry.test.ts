@@ -2,7 +2,6 @@ import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { EmailRegistryContract } from "../../src/artifacts/index.js"
 import { AccountWalletWithSecretKey, AztecAddress, createPXEClient, Fr, PXE } from "@aztec/aztec.js"
 import { SANDBOX_URL } from "../constants.js"
-import { createAccount } from "@aztec/accounts/testing"
 import {
   bytesToFields,
   emailToFixedByteArray,
@@ -14,6 +13,7 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchInterceptor"
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
+import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -110,8 +110,10 @@ describe("EmailRegistryContract", () => {
     })
 
     pxe = createPXEClient(SANDBOX_URL)
-    registryDeployer = await createAccount(pxe)
-    user = await createAccount(pxe)
+    // registryDeployer = await createAccount(pxe)
+    // user = await createAccount(pxe)
+    registryDeployer = await getDeployedTestAccountsWallets(pxe)[0]
+    user = await getDeployedTestAccountsWallets(pxe)[1]
 
     // jwt = process.env.JWT!
     // jwt2 = process.env.JWT2!
@@ -155,7 +157,7 @@ describe("EmailRegistryContract", () => {
 
     await sendEmptyTxs(registryDeployer!, 4)
 
-    deployedAccount = await createAccount(pxe)
+    deployedAccount = await getDeployedTestAccountsWallets(pxe)[2]
     deployedAddress = deployedAccount.getAddress()
 
     calculatedSubHash = subHash.toString()
@@ -290,7 +292,7 @@ describe("EmailRegistryContract", () => {
   })
 
   it("should fail if the email is already registered", async () => {
-    const new_account = await createAccount(pxe)
+    const new_account = await getDeployedTestAccountsWallets(pxe)[2]
     //check the email in the registry to advance the block
 
     await expect(

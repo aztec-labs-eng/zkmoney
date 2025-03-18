@@ -1,7 +1,8 @@
 use dep::aztec::macros::aztec;
+use dep::sha256;
 
-// VERSION=0.76.1 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.76.1 aztec codegen ./ -o ../../../src/artifacts
+// VERSION=0.81.0 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.81.0 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 3;
@@ -16,14 +17,16 @@ contract EcdsaK256Module {
         note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
         oracle::debug_log::{debug_log, debug_log_format},
         prelude::{
-            AztecAddress, FunctionSelector, Map, NoteGetterOptions, NoteHeader, PublicContext, PrivateContext,
+            AztecAddress, FunctionSelector, Map, NoteGetterOptions, PublicContext, PrivateContext,
             PrivateMutable, SharedMutable, PrivateImmutable,
         },
+        protocol_types::traits::{ToField, FromField},
     };
 
     use dep::authwit::auth_witness::get_auth_witness;
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
     use dep::std;
+    use dep::sha256::sha256_var;
 
     use crate::{MAX_WITNESS_LEN, CHANGE_AUTHORIZED_DELAY_BLOCKS, PUBKEY_MAX_INDEX};
     use dep::parser::{field_32_to_u8_32, concat_u8_32, extract_pubkeys_32, u8_32_to_field_array, u8_64_to_field_array, parse_witness_to_key};
@@ -68,7 +71,7 @@ contract EcdsaK256Module {
         let mut pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
 
         // initialize the public key in the storage
-        storage.public_keys.at(sender).at(pubkey_index).initialize(&mut pubkey_note).emit(
+        storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
             encode_and_encrypt_note(&mut context, sender, sender),
         );
 
@@ -112,7 +115,7 @@ contract EcdsaK256Module {
         let mut pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
 
         // initialize the public key in the storage
-        storage.public_keys.at(sender).at(pubkey_index).initialize(&mut pubkey_note).emit(
+        storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
             encode_and_encrypt_note(&mut context, sender, sender),
         );
 
@@ -155,7 +158,7 @@ contract EcdsaK256Module {
         // Verify payload signature using Ethereum's signing scheme
         // Note that noir expects the hash of the message/challenge as input to the ECDSA verification.
         let outer_hash_bytes: [u8; 32] = outer_hash.to_be_bytes();
-        let hashed_message: [u8; 32] = std::hash::sha256(outer_hash_bytes);
+        let hashed_message: [u8; 32] = sha256_var(outer_hash_bytes, outer_hash_bytes.len() as u64);
 
         std::ecdsa_secp256k1::verify_signature(
             public_key.x,

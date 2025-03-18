@@ -1,6 +1,6 @@
-import { computeArtifactHash } from "@aztec/circuits.js"
-import { ContractArtifactSchema } from "@aztec/foundation/abi"
 import express, { Request, Response, RequestHandler } from "express"
+import { ContractArtifactSchema } from "@aztec/stdlib/abi"
+import { computeArtifactHash } from "@aztec/stdlib/contract"
 import { promises as fs } from "fs"
 import path from "path"
 import { fileURLToPath } from "url"

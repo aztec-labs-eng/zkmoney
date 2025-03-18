@@ -3,20 +3,21 @@ import {
   PXE,
   AccountManager,
   AztecAddress,
-  PrivateFeePaymentMethod,
   SendMethodOptions,
+  PrivateFeePaymentMethod,
   PublicFeePaymentMethod,
   AccountWallet,
 } from "@aztec/aztec.js"
+import { GasSettings } from "@aztec/stdlib/gas"
 import { type Salt } from "@aztec/aztec.js/account"
 import { KernelAccountContractClass } from "./KernelAccountContractClass.js"
 import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
 import { KernelAccountContract, KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
 import { KernelAuthenticatorInterface } from "./authenticators/index.js"
-import { GasSettings } from "@aztec/circuits.js"
 import { sendEmptyTxs } from "./utils/helper.js"
 import { SHARED_MUTABLE_DELAY } from "./utils/constants.js"
+import { getDeployedSponsoredFPCAddress, SponsoredFeePaymentMethod } from "../fee/index.js"
 
 export * from "./authenticators/index.js"
 export {
@@ -83,8 +84,6 @@ export async function createKernelAccountWallet(
   console.log("KernelAccountWalletWithKey instanciated: ", kernelAccount.getAddress().toString())
 
   await accountManager.register()
-
-  let options: SendMethodOptions | undefined = undefined
   // Make options undefined on devnet for now.
   // when FPC === deployer, we get a "Cannot overwrite non-empty fee_payer" error only on devnet.
   // skipEmptyTx === true means it's on Devnet and so in that case we don't define options
@@ -92,39 +91,19 @@ export async function createKernelAccountWallet(
 
   // TODO: now that deployer is always obsidion deployer regardless of the network, we don't pass feeOps
   // once we get rid of obsidion deployer, we can uncomment this again
-  // if (feeOps && !skipEmptyTx) {
-  //   const fees = await pxe.getCurrentBaseFees()
-  //   const gasSettings = GasSettings.default({
-  //     maxFeesPerGas: fees,
-  //   })
-
-  //   const fpcAddress = feeOps.fpcAddress
-  //   const paymentMethod = feeOps.privateFees
-  //     ? new PrivateFeePaymentMethod(fpcAddress, deployer)
-  //     : new PublicFeePaymentMethod(fpcAddress, deployer)
-
-  //   options = {
-  //     fee: { gasSettings, paymentMethod },
-  //   }
-
-  //   console.log("Deploying with options:", {
-  //     gasSettings: {
-  //       maxFeesPerGas: gasSettings.maxFeesPerGas.toString(),
-  //     },
-  //     fpcAddress: fpcAddress.toString(),
-  //   })
-  // }
+  const options = await constructOptions(pxe, deployer, feeOps, skipEmptyTx)
 
   try {
-    const args = (await authWitnessProvider.getDeploymentArgs()) ?? []
+    const { constructorArgs } = (await authWitnessProvider.getDeploymentFunctionAndArgs()) ?? []
+
     const deployTx = await KernelAccountContract.deployWithPublicKeys(
       accountManager.getInstance().publicKeys,
       deployer,
-      args[0],
-      args[1],
+      AztecAddress.fromField(constructorArgs[0] ?? Fr.ZERO),
+      constructorArgs[1],
     )
       .send({
-        fee: options ? options : undefined,
+        fee: options?.fee,
         contractAddressSalt: SALT,
         universalDeploy: true,
         skipPublicSimulation: true,
@@ -144,6 +123,45 @@ export async function createKernelAccountWallet(
       console.error("Response details:", error.response)
     }
     throw error
+  }
+}
+
+const constructOptions = async (
+  pxe: PXE,
+  deployer: AccountWallet,
+  feeOps?: FeeOps,
+  skipEmptyTx?: boolean,
+): Promise<SendMethodOptions | undefined> => {
+  if (feeOps && !skipEmptyTx) {
+    const fees = await pxe.getCurrentBaseFees()
+    const gasSettings = GasSettings.default({
+      maxFeesPerGas: fees,
+    })
+
+    if (feeOps.fpcAddress.equals(await getDeployedSponsoredFPCAddress(pxe))) {
+      return {
+        fee: {
+          gasSettings,
+          paymentMethod: await SponsoredFeePaymentMethod.new(pxe),
+        },
+      }
+    }
+
+    const fpcAddress = feeOps.fpcAddress
+    const paymentMethod = feeOps.privateFees
+      ? new PrivateFeePaymentMethod(fpcAddress, deployer)
+      : new PublicFeePaymentMethod(fpcAddress, deployer)
+
+    console.log("Deploying with options:", {
+      gasSettings: {
+        maxFeesPerGas: gasSettings.maxFeesPerGas.toString(),
+      },
+      fpcAddress: fpcAddress.toString(),
+    })
+
+    return {
+      fee: { gasSettings, paymentMethod },
+    }
   }
 }
 

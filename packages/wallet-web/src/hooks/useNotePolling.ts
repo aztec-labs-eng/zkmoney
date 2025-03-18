@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react"
 import { AztecAddress } from "@aztec/circuits.js"
-import { IncomingNotesFilter } from "@aztec/circuit-types"
 import { NoteStore, Account } from "src/types"
+import { NotesFilter } from "@aztec/stdlib"
 
 export function useNotePolling(
   pxe: any,
@@ -22,11 +22,11 @@ export function useNotePolling(
 
     const checkForNewNotes = async () => {
       try {
-        const filter: IncomingNotesFilter = {
+        const filter: NotesFilter = {
           owner: AztecAddress.fromString(account.address),
         }
 
-        const newNotes = await pxe.getIncomingNotes(filter)
+        const newNotes = await pxe.getNotes(filter)
         if (!newNotes) return
 
         for (const note of newNotes) {

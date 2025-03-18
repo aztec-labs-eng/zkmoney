@@ -3,8 +3,8 @@ use dep::sha256;
 mod utils;
 mod base64;
 
-// VERSION=0.76.1 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.76.1 aztec codegen ./ -o ../../../src/artifacts
+// VERSION=0.81.0 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.81.0 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 3;
@@ -23,10 +23,11 @@ contract WebauthnModule {
         macros::{functions::{initializer, noinitcheck, private, public, view, internal}, storage::storage},
         oracle::debug_log::{debug_log, debug_log_format},
         prelude::{
-            AztecAddress, FunctionSelector, Map, NoteGetterOptions, NoteHeader, PrivateContext,
+            AztecAddress, FunctionSelector, Map, NoteGetterOptions, PrivateContext,
             PrivateMutable, SharedMutable, PrivateImmutable,
         },
         state_vars::storage::Storage::get_storage_slot,
+        protocol_types::traits::{ToField, FromField},
     };
 
     use dep::authwit::auth_witness::get_auth_witness;
@@ -81,7 +82,7 @@ contract WebauthnModule {
         let mut pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
 
         // initialize the public key in the storage
-        storage.public_keys.at(sender).at(pubkey_index).initialize(&mut pubkey_note).emit(
+        storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
             encode_and_encrypt_note(&mut context, sender, sender),
         );
 
@@ -125,7 +126,7 @@ contract WebauthnModule {
         let mut pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
 
         // initialize the public key in the storage
-        storage.public_keys.at(sender).at(pubkey_index).initialize(&mut pubkey_note).emit(
+        storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
             encode_and_encrypt_note(&mut context, sender, sender),
         );
 

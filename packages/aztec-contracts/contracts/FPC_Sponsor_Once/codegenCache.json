@@ -2,5 +2,9 @@
   "fpc_contract-FPC_Sponsor_Once.json": {
     "contractName": "FPC_Sponsor_Once",
     "hash": "f560f22526e12e7b634144f3a0fa003e62222c6f09452ff467ce96c1468be534"
+  },
+  "fpc_sponsor_once-FPC_Sponsor_Once.json": {
+    "contractName": "FPC_Sponsor_Once",
+    "hash": "f20da979f6b7c059246727528f5e964f78efa37d06791ec549da510fd3a3df4e"
   }
 }

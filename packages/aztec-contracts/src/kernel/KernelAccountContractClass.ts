@@ -1,15 +1,24 @@
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
-import { type CompleteAddress } from "@aztec/circuit-types"
-import { type ContractArtifact } from "@aztec/foundation/abi"
 import { KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
-import { Fr, AuthWitness, AztecAddress } from "@aztec/aztec.js"
+import {
+  Fr,
+  AuthWitness,
+  AztecAddress,
+  CompleteAddress,
+  type ContractArtifact,
+} from "@aztec/aztec.js"
 import { AuthWitnessProvider } from "@aztec/aztec.js"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
 
 export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
   getAuthType(): number
-  getDeploymentArgs(): Promise<any[] | undefined>
+  getDeploymentFunctionAndArgs(): Promise<{
+    /** The name of the function used to deploy the contract */
+    constructorName: string
+    /** The args to the function used to deploy the contract */
+    constructorArgs: any[]
+  }>
   getAddress(): AztecAddress
   getAuthenticator(): KernelAuthenticatorInterface
   setAuthenticator(authenticator: KernelAuthenticatorInterface): void
@@ -17,11 +26,15 @@ export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider 
 
 export class KernelAccountContractClass extends DefaultAccountContract {
   constructor(private authWitnessProvider: KernelAuthenticatorInterface) {
-    super(KernelAccountContractArtifact as ContractArtifact)
+    super()
   }
 
-  getDeploymentArgs() {
-    return this.authWitnessProvider.getDeploymentArgs()
+  getContractArtifact(): Promise<ContractArtifact> {
+    return Promise.resolve(KernelAccountContractArtifact)
+  }
+
+  async getDeploymentFunctionAndArgs() {
+    return this.authWitnessProvider.getDeploymentFunctionAndArgs()
   }
 
   getAuthWitnessProvider(address: CompleteAddress): KernelAuthenticatorInterface {

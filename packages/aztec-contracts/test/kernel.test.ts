@@ -5,12 +5,11 @@ import {
   createPXEClient,
   AccountWalletWithSecretKey,
   TxStatus,
-  NoFeePaymentMethod,
   computeAuthWitMessageHash,
   AuthWitness,
   SentTx,
+  AztecAddress,
 } from "@aztec/aztec.js"
-import { Ecdsa } from "@aztec/circuits.js/barretenberg"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { CounterContract } from "@aztec/noir-contracts.js/Counter"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
@@ -23,12 +22,15 @@ import {
 } from "../src/kernel/index.js"
 import { KernelAccountContract, EcdsaK256ModuleContract } from "../src/artifacts/index.js"
 import { DepositContract } from "../src/artifacts/Deposit.js"
-import { sendEmptyTxs } from "../src/kernel/utils/index.js"
-import { GasSettings } from "@aztec/circuits.js"
+import { CAPSULE_SLOT, sendEmptyTxs, SHARED_MUTABLE_DELAY } from "../src/kernel/utils/index.js"
+import { Ecdsa } from "@aztec/foundation/crypto"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { SponsoredFeePaymentMethod } from "../src/fee/sponsored_feepament_method.js"
 
 // pnpm test test/kernel.test.ts
 
 let pxe: PXE
+let feePaymentMethod: SponsoredFeePaymentMethod
 let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
 let ecdsaAuthWitnessProvider: KernelAuthenticatorInterface
 let deployer: AccountWalletWithSecretKey
@@ -44,6 +46,8 @@ beforeAll(async () => {
   pxe = createPXEClient(SANDBOX_URL)
   deployer = (await getDeployedTestAccountsWallets(pxe))[0]
   console.log("deployer address: ", deployer.getAddress())
+
+  feePaymentMethod = await SponsoredFeePaymentMethod.new(pxe)
 
   // deploy Validators
   ecdsaAuthenticatorContract = (await EcdsaK256ModuleContract.deploy(deployer).send().wait())
@@ -102,9 +106,12 @@ describe("E2E Batcher setup", () => {
     console.log("public_keys: ", public_keys)
 
     const contractMetadata = await pxe.getContractMetadata(kernelAccount.getAddress())
-    if (contractMetadata.contractInstance && contractMetadata.contractInstance.contractClassId) {
+    if (
+      contractMetadata.contractInstance &&
+      contractMetadata.contractInstance.originalContractClassId
+    ) {
       const contractClassMetadata = await pxe.getContractClassMetadata(
-        contractMetadata.contractInstance.contractClassId,
+        contractMetadata.contractInstance.originalContractClassId,
       )
 
       console.log(
@@ -123,7 +130,9 @@ describe("E2E Batcher setup", () => {
 
   it("transact with ecdsa authenticator", async () => {
     const counter = (
-      await CounterContract.deploy(deployer, 0, kernelAccount.getAddress()).send().wait()
+      await CounterContract.deploy(deployer, 0, kernelAccount.getAddress())
+        .send({ fee: { paymentMethod: feePaymentMethod } })
+        .wait()
     ).contract
 
     console.log("counter: ", counter.address)
@@ -134,7 +143,7 @@ describe("E2E Batcher setup", () => {
     const tx = await counter
       .withWallet(kernelAccount)
       .methods.increment(kernelAccount.getAddress(), kernelAccount.getAddress())
-      .send()
+      .send({ fee: { paymentMethod: feePaymentMethod } })
       .wait()
 
     expect(tx.status).toBe(TxStatus.SUCCESS)
@@ -146,12 +155,16 @@ describe("E2E Batcher setup", () => {
   })
 
   it("transact with private authwit", async () => {
-    const depositContract = (await DepositContract.deploy(deployer).send().wait()).contract
+    const depositContract = (
+      await DepositContract.deploy(deployer)
+        .send({ fee: { paymentMethod: feePaymentMethod } })
+        .wait()
+    ).contract
     console.log("depositContract: ", depositContract.address)
 
     const tokenContract = (
       await TokenContract.deploy(kernelAccount, kernelAccount.getAddress(), "Token", "TKN", 18)
-        .send()
+        .send({ fee: { paymentMethod: feePaymentMethod } })
         .wait()
     ).contract
 
@@ -159,7 +172,7 @@ describe("E2E Batcher setup", () => {
 
     await tokenContract.methods
       .mint_to_private(kernelAccount.getAddress(), kernelAccount.getAddress(), 1000e18)
-      .send()
+      .send({ fee: { paymentMethod: feePaymentMethod } })
       .wait()
 
     const kernel_balance = await tokenContract.methods
@@ -191,9 +204,9 @@ describe("E2E Batcher setup", () => {
     // creating authwit for the tx hash, optionally along with non-tx msg hashes
     const { txRequest, appPayloadHash, feePayloadHash } =
       await kernelAccount.createTxExecutionRequestWithAuthwit({
-        calls: [depositCall],
+        calls: depositCall.calls,
         fee: {
-          paymentMethod: new NoFeePaymentMethod(),
+          paymentMethod: await SponsoredFeePaymentMethod.new(pxe),
           gasSettings: GasSettings.default({
             maxFeesPerGas: await pxe.getCurrentBaseFees(),
           }),
@@ -201,7 +214,7 @@ describe("E2E Batcher setup", () => {
         authWitnesses: [new AuthWitness(requestHash, [])],
       })
 
-    await kernelAccount.addCapsule([
+    await kernelAccount.storeCapsule(kernelAccount.getAddress(), new Fr(CAPSULE_SLOT), [
       appPayloadHash,
       feePayloadHash,
       requestHash,
@@ -231,10 +244,10 @@ describe("E2E Batcher setup", () => {
 
   it("rotate key", async () => {
     const newSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-    await kernelAccount.rotateAuthKey(newSigningKey)
+    await kernelAccount.rotateAuthKey(newSigningKey, { fee: { paymentMethod: feePaymentMethod } })
 
     // process 1 block to make sure the change is reflected
-    await sendEmptyTxs(deployer, 3)
+    await sendEmptyTxs(deployer, SHARED_MUTABLE_DELAY)
 
     const newPubKeys = await ecdsaAuthenticatorContract
       .withWallet(kernelAccount)
@@ -256,7 +269,7 @@ describe("E2E Batcher setup", () => {
   })
 
   it("uninstall", async () => {
-    await kernelAccount.uninstallAuthenticator()
+    await kernelAccount.uninstallAuthenticator({ fee: { paymentMethod: feePaymentMethod } })
 
     await sendEmptyTxs(deployer, 3)
 
