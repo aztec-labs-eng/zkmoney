@@ -23,7 +23,7 @@ export async function registerContracts(
       const artifact =
         c.artifact ??
         // TODO: try to fetch artifact from aztecscan or a similar service
-        (await pxe.getContractClassMetadata(instance.contractClassId, true)).artifact
+        (await pxe.getContractClassMetadata(instance.currentContractClassId, true)).artifact
       if (!artifact) {
         // fails the whole RPC call if artifact not found
         throw new Error(`no contract artifact found for ${c.address}`)

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react"
-import { AztecAddress } from "@aztec/circuits.js"
+import { CompleteAddress } from "@aztec/aztec.js"
 import { NoteStore, Account } from "src/types"
-import { NotesFilter } from "@aztec/stdlib"
+import { NotesFilter } from "@aztec/stdlib/note"
 
 export function useNotePolling(
   pxe: any,
@@ -22,8 +22,9 @@ export function useNotePolling(
 
     const checkForNewNotes = async () => {
       try {
+        const address = (await CompleteAddress.fromString(account.completeAddress)).address
         const filter: NotesFilter = {
-          owner: AztecAddress.fromString(account.address),
+          recipient: address,
         }
 
         const newNotes = await pxe.getNotes(filter)
@@ -35,11 +36,11 @@ export function useNotePolling(
 
           const blockNumber = await pxe.getBlockNumber()
           const noteRecord: NoteStore = {
-            owner: account.address,
+            owner: address.toString(),
             note: {
               contractAddress: note.contractAddress.toString(),
               storageSlot: note.storageSlot.toString(),
-              noteTypeId: note.noteTypeId.toString(),
+              recipient: note.recipient.toString(),
               txHash,
               nonce: note.nonce.toString(),
               items: note.note?.items.map((item: any) => item.toString()) || [],
@@ -71,5 +72,5 @@ export function useNotePolling(
     if (account) {
       processedNoteHashes.current.clear()
     }
-  }, [account?.address])
+  }, [account?.completeAddress])
 }

@@ -20,10 +20,8 @@ import {
 } from "webauthn-p256"
 import { AccountStorage, AddressStorage, NetworkStorage } from "../index"
 import { assert } from "ts-essentials"
-import { AztecAddress, Fr } from "@aztec/circuits.js"
-import { PXE } from "@aztec/aztec.js"
-import { getTestAccount } from "src/utils/testAccounts"
-import { getPaymentOptions } from "src/utils/paymentOptions"
+import { AztecAddress, Fr, PXE } from "@aztec/aztec.js"
+import { getTestAccount, getPaymentOptions } from "src/utils"
 import { KernelAuthenticatorService } from "./interface"
 
 let webAuthnInProgress = false

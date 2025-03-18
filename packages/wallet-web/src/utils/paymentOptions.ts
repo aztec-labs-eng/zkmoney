@@ -1,5 +1,5 @@
-import { GasSettings } from "@aztec/circuits.js"
 import { AccountWallet, FeeJuicePaymentMethod, PXE, SendMethodOptions } from "@aztec/aztec.js"
+import { GasSettings } from "@aztec/stdlib/gas"
 import { AddressStorage } from "src/backend"
 import { assert } from "ts-essentials"
 

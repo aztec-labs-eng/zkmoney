@@ -1,5 +1,4 @@
-import { AztecNode, PXE } from "@aztec/circuit-types"
-import { createPXEClient, waitForPXE } from "@aztec/aztec.js"
+import { AztecNode, createPXEClient, PXE, waitForPXE } from "@aztec/aztec.js"
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 import { assert } from "ts-essentials"
 import { NetworkConfig, NetworkStorage } from "src/backend"

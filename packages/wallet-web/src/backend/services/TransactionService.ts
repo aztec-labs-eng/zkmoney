@@ -1,8 +1,5 @@
-import { Transaction } from "src/types"
+import { Transaction, TokenInTxService, TransactionStatus, TokenAction } from "src/types"
 import { AccountStorage } from "./storages"
-import { TransactionStatus } from "src/types"
-import { TokenInTxService } from "src/types"
-import { TokenAction } from "src/types"
 import { assert } from "ts-essentials"
 
 export class TransactionService {

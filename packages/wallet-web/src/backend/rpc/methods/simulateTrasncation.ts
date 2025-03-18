@@ -1,10 +1,18 @@
 import { z } from "zod"
-import { Fr, GasSettings } from "@aztec/circuits.js"
-import { KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
+import {
+  ABIParameter,
+  createAztecNodeClient,
+  encodeArguments,
+  Fr,
+  FunctionAbi,
+  FunctionCall,
+  FunctionType,
+  PXE,
+} from "@aztec/aztec.js"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { TxSimulationResult } from "@aztec/stdlib/tx"
 import { decodeFunctionCall } from "@shieldswap/wallet-sdk/internal"
-import { FunctionCall, NoFeePaymentMethod } from "@aztec/aztec.js"
-import { FunctionAbi, ABIParameter, encodeArguments, FunctionType } from "@aztec/foundation/abi"
-import { AztecNode, createAztecNodeClient, TxSimulationResult } from "@aztec/circuit-types"
+import { KernelAccountWalletWithKey, NetworkStorage, SponsoredFeePaymentMethod } from "src/backend"
 import { getTestAccount } from "src/utils"
 import { registerContracts } from "./registerContract"
 
@@ -30,7 +38,8 @@ export const simulateTransaction = z
                   version: z.string(),
                   salt: z.string(),
                   deployer: z.string(),
-                  contractClassId: z.string(),
+                  originalContractClassId: z.string(),
+                  currentContractClassId: z.string(),
                   initializationHash: z.string(),
                   publicKeys: z.string(),
                 })
@@ -186,11 +195,11 @@ export const simulateTransaction = z
     }
   })
 
-async function getDefaultFee(aztecNode: Pick<AztecNode, "getCurrentBaseFees">) {
+async function getDefaultFee(pxe: PXE) {
   return {
     gasSettings: GasSettings.default({
-      maxFeesPerGas: await aztecNode.getCurrentBaseFees(),
+      maxFeesPerGas: await pxe.getCurrentBaseFees(),
     }),
-    paymentMethod: new NoFeePaymentMethod(),
+    paymentMethod: await SponsoredFeePaymentMethod.new(pxe),
   }
 }

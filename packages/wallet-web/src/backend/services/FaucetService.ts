@@ -1,5 +1,4 @@
-import { AccountWallet } from "@aztec/aztec.js"
-import { AztecAddress, CompleteAddress } from "@aztec/circuits.js"
+import { AccountWallet, AztecAddress, CompleteAddress } from "@aztec/aztec.js"
 import { assert } from "ts-essentials"
 import { daiLogo, ethLogo, unknownLogo, usdcLogo } from "src/assets"
 import { getTestAccount } from "src/utils"

@@ -1,11 +1,10 @@
-import { AccountWallet, SendMethodOptions } from "@aztec/aztec.js"
-import { AztecAddress, deriveKeys, Fr, GasSettings } from "@aztec/circuits.js"
+import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
+import { GasSettings } from "@aztec/stdlib/gas"
 import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
 import { stringToFixedByteArray, bytesToFields, EMAIL_LEN, processAud, JwtInput } from "./utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { EmailRegistryStoreClient } from "./RegistryStoreClient.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
-import { Base64 } from "ox"
 
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 

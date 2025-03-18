@@ -11,12 +11,14 @@ import {
   createLogger,
   Logger,
   Fq,
+  WaitOpts,
 } from "@aztec/aztec.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { AccountManager } from "@aztec/aztec.js"
 import { mnemonicToAccount } from "viem/accounts"
 import { createL1Clients, createEthereumChain, L1Clients } from "./utils.js"
 import { ObsidionDeployerFPCContractClass } from "./ObsidionDeployerFPCContract.js"
+import { SponsoredFeePaymentMethod } from "./sponsored_feepament_method.js"
 
 //everything is done on one pxe for now.
 
@@ -73,8 +75,10 @@ export class FeeJuiceDeployer {
       address: account.getAddress().toString(),
     })
 
-    // need deployment...?
-    await account.deploy().wait()
+    // // need deployment...?
+    await account
+      .deploy({ fee: { paymentMethod: await SponsoredFeePaymentMethod.new(this.pxe) } })
+      .wait()
 
     return {
       wallet: await account.getWallet(),
@@ -94,7 +98,7 @@ export class FeeJuiceDeployer {
     feeJuiceAddress: AztecAddress,
     messageHash: string,
     claimSecret: Fr,
-    interval = 5000,
+    interval = 10000,
   ) {
     let witness
     while (!witness) {
@@ -105,6 +109,8 @@ export class FeeJuiceDeployer {
           Fr.fromHexString(messageHash),
           claimSecret,
         )
+        console.log("witness:", witness)
+        // witness = await this.pxe.isL1ToL2MessageSynced(Fr.fromHexString(messageHash))
       } catch (err) {
         this.logger.info(`Error getting witness: ${err}`)
       }
@@ -147,20 +153,35 @@ export class FeeJuiceDeployer {
         true,
       )
 
-    this.logger.info("Waiting for L1->L2 message inclusion...")
-    await this.waitForMessageInclusion(feeJuiceAddress, messageHash, claimSecret)
-
     // Initialize the contract instance with obsidion account - this will be our single source of truth
     this.feeJuiceContract = await FeeJuiceContract.at(feeJuiceAddress, this.obsidionDeployerFPC)
 
     // Use this.feeJuiceContract from now on
-    await this.feeJuiceContract.methods.check_balance(0n).send().wait()
-    await this.feeJuiceContract.methods.check_balance(0n).send().wait()
+    console.log("unrelated balance check...")
+    await this.feeJuiceContract.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod: await SponsoredFeePaymentMethod.new(this.pxe) } })
+      .wait()
+    await this.feeJuiceContract.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod: await SponsoredFeePaymentMethod.new(this.pxe) } })
+      .wait()
+
+    this.logger.info("Waiting for L1->L2 message inclusion...")
+    console.log("messageHash: ", messageHash)
+    await this.waitForMessageInclusion(feeJuiceAddress, messageHash, claimSecret)
+
+    console.log("claiming...")
+    const waitOpts: WaitOpts = {
+      timeout: 120,
+      provenTimeout: 4800,
+      interval: 1,
+    }
 
     await this.feeJuiceContract.methods
       .claim(this.obsidionDeployerFPC.getAddress(), claimAmount, claimSecret, messageLeafIndex)
-      .send()
-      .wait()
+      .send({ fee: { paymentMethod: await SponsoredFeePaymentMethod.new(this.pxe) } })
+      .wait(waitOpts)
 
     const balance = await this.feeJuiceContract.methods
       .balance_of_public(this.obsidionDeployerFPC.getAddress())

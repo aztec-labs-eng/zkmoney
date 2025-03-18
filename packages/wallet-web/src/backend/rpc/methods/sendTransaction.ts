@@ -1,15 +1,22 @@
 import { z } from "zod"
-import { AztecAddress, Fr } from "@aztec/circuits.js"
 import { KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
 import { decodeFunctionCall } from "@shieldswap/wallet-sdk/internal"
-import { AuthWitness, SentTx, computeAuthWitMessageHash } from "@aztec/aztec.js"
-import { IntentAction } from "node_modules/@aztec/aztec.js/dest/utils/authwit"
+import {
+  AuthWitness,
+  AztecAddress,
+  Fr,
+  IntentAction,
+  SentTx,
+  computeAuthWitMessageHash,
+  createAztecNodeClient,
+} from "@aztec/aztec.js"
+// import { IntentAction } from "node_modules/@aztec/aztec.js/dest/utils/authwit"
 import { getPaymentOptions } from "src/utils/paymentOptions"
 import { FeeOptions } from "@aztec/aztec.js/entrypoint"
 import { UIManager } from "../popupUIManager"
 import { assert } from "ts-essentials"
 import { registerContracts } from "./registerContract"
-import { createAztecNodeClient } from "@aztec/circuit-types"
+import { CAPSULE_SLOT } from "@obsidion/kernel/dist/src/kernel/utils"
 
 // TODO: display function name on popup: still unsure how to do but most likely possible.
 // TODO: store tx data in localstorage, i.e. ContractCall
@@ -47,7 +54,8 @@ export const sendTransaction = z
                   version: z.string(),
                   salt: z.string(),
                   deployer: z.string(),
-                  contractClassId: z.string(),
+                  originalContractClassId: z.string(),
+                  currentContractClassId: z.string(),
                   initializationHash: z.string(),
                   publicKeys: z.string(),
                 })
@@ -143,7 +151,12 @@ export const sendTransaction = z
       }
 
       if (requestHashes.length > 0) {
-        await account.addCapsule([appPayloadHash, feePayloadHash, ...requestHashes])
+        // await account.addCapsule([appPayloadHash, feePayloadHash, ...requestHashes])
+        await account.storeCapsule(account.getAddress(), new Fr(CAPSULE_SLOT), [
+          appPayloadHash,
+          feePayloadHash,
+          ...requestHashes,
+        ])
       }
 
       await uiManager.updateLoadingStatus("simulating")

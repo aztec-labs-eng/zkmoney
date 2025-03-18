@@ -6,8 +6,9 @@ import {
   SendMethodOptions,
   Contract,
   PXE,
+  CompleteAddress,
 } from "@aztec/aztec.js"
-import { CompleteAddress, GasSettings } from "@aztec/circuits.js"
+import { GasSettings } from "@aztec/stdlib/gas"
 import { formatUnits, parseUnits } from "viem"
 import { getTestAccount, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"
@@ -551,7 +552,7 @@ export class TokenService {
     }
 
     const tokenContractClass = await this.pxe.getContractClassMetadata(
-      tokenContractMetadata.contractInstance.contractClassId,
+      tokenContractMetadata.contractInstance.originalContractClassId,
       true,
     )
     if (!tokenContractClass.artifact) {
