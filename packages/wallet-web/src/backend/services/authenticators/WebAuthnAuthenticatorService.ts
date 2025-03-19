@@ -109,6 +109,10 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
     )
   }
 
+  public clearAuthenticator() {
+    this.authenticator = undefined
+  }
+
   public async getSecretKey(): Promise<Fr | undefined> {
     const webauthnCredential = AccountStorage.getCurrentAccount()?.signKeyConfig.webauthnData
     assert(webauthnCredential, "No webauthn data found for current account")

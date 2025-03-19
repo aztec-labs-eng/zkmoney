@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Fr } from "@aztec/aztec.js"
+import { AztecAddress, Fr } from "@aztec/aztec.js"
 import {
   AccountStorage,
   createKernelAccountWallet,
@@ -8,6 +8,7 @@ import {
   AddressStorage,
   NetworkStorage,
   precomputeAccountAddress,
+  AZETC_FPC_ADDRESS,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import {
@@ -221,6 +222,8 @@ export const useAccount = () => {
       try {
         const deployer = await getTestAccount(pxe)
         const fpcAddress = await AddressStorage.getFpcAddress()
+        const isProd = NetworkStorage.isProd()
+        const fpcAddressToUse = isProd ? fpcAddress : AztecAddress.fromString(AZETC_FPC_ADDRESS)
 
         // Create kernel account
         kernelAccount = await createKernelAccountWallet(
@@ -229,8 +232,8 @@ export const useAccount = () => {
           kernelAuthenticator,
           deployer,
           ACCOUNT_ADDRESS_SALT,
-          fpcAddress ? { fpcAddress } : undefined,
-          await NetworkStorage.isProd(),
+          fpcAddressToUse ? { fpcAddress: fpcAddressToUse } : undefined,
+          isProd,
         )
       } catch (error) {
         console.error("Failed to create kernel account:", error)
@@ -309,6 +312,8 @@ export const useAccount = () => {
     )
 
     if (!isDefined(authenticatorService, "authenticatorService")) return
+
+    authenticatorService.clearAuthenticator()
     const masterSecretKey = await authenticatorService.getSecretKey()
     console.log("masterSecretKey in switchAccount: ", masterSecretKey?.toString())
 

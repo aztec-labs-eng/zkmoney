@@ -12,6 +12,7 @@ import {
   Logger,
   Fq,
   WaitOpts,
+  retryUntil,
 } from "@aztec/aztec.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { AccountManager } from "@aztec/aztec.js"
@@ -94,33 +95,6 @@ export class FeeJuiceDeployer {
     return balance
   }
 
-  private async waitForMessageInclusion(
-    feeJuiceAddress: AztecAddress,
-    messageHash: string,
-    claimSecret: Fr,
-    interval = 10000,
-  ) {
-    let witness
-    while (!witness) {
-      await new Promise((resolve) => setTimeout(resolve, interval))
-      try {
-        witness = await this.pxe.getL1ToL2MembershipWitness(
-          feeJuiceAddress,
-          Fr.fromHexString(messageHash),
-          claimSecret,
-        )
-        console.log("witness:", witness)
-        // witness = await this.pxe.isL1ToL2MessageSynced(Fr.fromHexString(messageHash))
-      } catch (err) {
-        this.logger.info(`Error getting witness: ${err}`)
-      }
-      if (!witness) {
-        this.logger.info(`No L1->L2 message found, checking again in ${interval / 1000}s...`)
-      }
-    }
-    this.logger.info("Message included on L2")
-  }
-
   private async fundObsdionAccount() {
     console.log("fundObsdionAccount...")
     if (!this.obsidionDeployerFPC) {
@@ -144,14 +118,20 @@ export class FeeJuiceDeployer {
       this.logger,
     )
 
+    const fpcAddress = this.obsidionDeployerFPC.getAddress()
+    console.log("fpcAddress: ", fpcAddress.toString())
+
     console.log("bridging tokens...")
     // Bridge tokens from L1 to L2
     const { claimAmount, claimSecret, messageHash, messageLeafIndex } =
-      await portalManager.bridgeTokensPublic(
-        this.obsidionDeployerFPC.getAddress(),
-        MONEYMONEY,
-        true,
-      )
+      await portalManager.bridgeTokensPublic(fpcAddress, MONEYMONEY, true)
+
+    await retryUntil(
+      async () => await this.pxe.isL1ToL2MessageSynced(Fr.fromHexString(messageHash)),
+      "message sync",
+      600,
+      1,
+    )
 
     // Initialize the contract instance with obsidion account - this will be our single source of truth
     this.feeJuiceContract = await FeeJuiceContract.at(feeJuiceAddress, this.obsidionDeployerFPC)
@@ -168,8 +148,6 @@ export class FeeJuiceDeployer {
       .wait()
 
     this.logger.info("Waiting for L1->L2 message inclusion...")
-    console.log("messageHash: ", messageHash)
-    await this.waitForMessageInclusion(feeJuiceAddress, messageHash, claimSecret)
 
     console.log("claiming...")
     const waitOpts: WaitOpts = {
@@ -179,7 +157,7 @@ export class FeeJuiceDeployer {
     }
 
     await this.feeJuiceContract.methods
-      .claim(this.obsidionDeployerFPC.getAddress(), claimAmount, claimSecret, messageLeafIndex)
+      .claim(fpcAddress, claimAmount, claimSecret, messageLeafIndex)
       .send({ fee: { paymentMethod: await SponsoredFeePaymentMethod.new(this.pxe) } })
       .wait(waitOpts)
 

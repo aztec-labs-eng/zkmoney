@@ -47,6 +47,9 @@ beforeAll(async () => {
   deployer = (await getDeployedTestAccountsWallets(pxe))[0]
   console.log("deployer address: ", deployer.getAddress())
 
+  console.log("pxe info: ", await pxe.getPXEInfo())
+  console.log("pxe node info: ", await pxe.getNodeInfo())
+
   feePaymentMethod = await SponsoredFeePaymentMethod.new(pxe)
 
   // deploy Validators

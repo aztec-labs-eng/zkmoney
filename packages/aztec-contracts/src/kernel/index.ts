@@ -19,6 +19,7 @@ import { sendEmptyTxs } from "./utils/helper.js"
 import { SHARED_MUTABLE_DELAY } from "./utils/constants.js"
 import { getDeployedSponsoredFPCAddress, SponsoredFeePaymentMethod } from "../fee/index.js"
 
+export * from "./utils/index.js"
 export * from "./authenticators/index.js"
 export {
   KernelAccountContractArtifact,
@@ -126,45 +127,6 @@ export async function createKernelAccountWallet(
   }
 }
 
-const constructOptions = async (
-  pxe: PXE,
-  deployer: AccountWallet,
-  feeOps?: FeeOps,
-  skipEmptyTx?: boolean,
-): Promise<SendMethodOptions | undefined> => {
-  if (feeOps && !skipEmptyTx) {
-    const fees = await pxe.getCurrentBaseFees()
-    const gasSettings = GasSettings.default({
-      maxFeesPerGas: fees,
-    })
-
-    if (feeOps.fpcAddress.equals(await getDeployedSponsoredFPCAddress(pxe))) {
-      return {
-        fee: {
-          gasSettings,
-          paymentMethod: await SponsoredFeePaymentMethod.new(pxe),
-        },
-      }
-    }
-
-    const fpcAddress = feeOps.fpcAddress
-    const paymentMethod = feeOps.privateFees
-      ? new PrivateFeePaymentMethod(fpcAddress, deployer)
-      : new PublicFeePaymentMethod(fpcAddress, deployer)
-
-    console.log("Deploying with options:", {
-      gasSettings: {
-        maxFeesPerGas: gasSettings.maxFeesPerGas.toString(),
-      },
-      fpcAddress: fpcAddress.toString(),
-    })
-
-    return {
-      fee: { gasSettings, paymentMethod },
-    }
-  }
-}
-
 /**
  * Creates an Account that relies on an ECDSA signing key for authentication.
  * @param pxe - An PXE server instance.
@@ -217,4 +179,43 @@ export async function precomputeAccountAddress(
     salt,
   )
   return accountManager.getAddress()
+}
+
+const constructOptions = async (
+  pxe: PXE,
+  deployer: AccountWallet,
+  feeOps?: FeeOps,
+  skipEmptyTx?: boolean,
+): Promise<SendMethodOptions | undefined> => {
+  if (feeOps && !skipEmptyTx) {
+    const fees = await pxe.getCurrentBaseFees()
+    const gasSettings = GasSettings.default({
+      maxFeesPerGas: fees,
+    })
+
+    if (feeOps.fpcAddress && feeOps.fpcAddress.equals(await getDeployedSponsoredFPCAddress(pxe))) {
+      return {
+        fee: {
+          gasSettings,
+          paymentMethod: await SponsoredFeePaymentMethod.new(pxe),
+        },
+      }
+    }
+
+    const fpcAddress = feeOps.fpcAddress
+    const paymentMethod = feeOps.privateFees
+      ? new PrivateFeePaymentMethod(fpcAddress, deployer)
+      : new PublicFeePaymentMethod(fpcAddress, deployer)
+
+    console.log("Deploying with options:", {
+      gasSettings: {
+        maxFeesPerGas: gasSettings.maxFeesPerGas.toString(),
+      },
+      fpcAddress: fpcAddress.toString(),
+    })
+
+    return {
+      fee: { gasSettings, paymentMethod },
+    }
+  }
 }

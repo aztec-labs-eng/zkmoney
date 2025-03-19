@@ -13,7 +13,7 @@ use dep::authwit::{
 
 use dep::aztec::oracle::capsules;
 
-global CAPSULE_SLOT: Field = 1;
+global CAPSULE_SLOT: Field = 1234;
 
 pub struct AccountActions<Context> {
     context: Context,
