@@ -52,7 +52,7 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
     console.debug("deployDevModule...")
 
     const deployer = await getTestAccount(this.pxe)
-    const options = await getPaymentOptions(this.pxe)
+    const options = await getPaymentOptions(this.pxe, true)
     console.log("deployer: ", deployer.getAddress().toString())
 
     try {

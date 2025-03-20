@@ -72,7 +72,7 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
     console.debug("deployWebAuthnModule...")
 
     const deployer = await getTestAccount(this.pxe)
-    const options = await getPaymentOptions(this.pxe)
+    const options = await getPaymentOptions(this.pxe, true)
     console.log("deployer: ", deployer.getAddress().toString())
 
     try {

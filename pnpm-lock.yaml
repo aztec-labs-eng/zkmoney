@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   '@aztec/aztec.js':
-    hash: jitzotwej4tesvopsaxsauxmly
+    hash: dwd4pz7n7yji2wc2yne2tsm37m
     path: patches/@aztec__aztec.js.patch
   '@aztec/entrypoints':
     hash: nhtka4x7hj3iud7aw4yyumd4p4
@@ -23,7 +23,7 @@ importers:
         version: 0.81.0(typescript@5.0.4)(zod@3.24.2)
       '@aztec/aztec.js':
         specifier: 0.81.0
-        version: 0.81.0(patch_hash=jitzotwej4tesvopsaxsauxmly)(typescript@5.0.4)(zod@3.24.2)
+        version: 0.81.0(patch_hash=dwd4pz7n7yji2wc2yne2tsm37m)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/constants':
         specifier: 0.81.0
         version: 0.81.0
@@ -105,7 +105,7 @@ importers:
         version: 0.81.0(typescript@5.0.4)(zod@3.24.2)
       '@aztec/aztec.js':
         specifier: 0.81.0
-        version: 0.81.0(patch_hash=jitzotwej4tesvopsaxsauxmly)(typescript@5.0.4)(zod@3.24.2)
+        version: 0.81.0(patch_hash=dwd4pz7n7yji2wc2yne2tsm37m)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/ethereum':
         specifier: 0.81.0
         version: 0.81.0(typescript@5.0.4)
@@ -127,6 +127,9 @@ importers:
       cors:
         specifier: ^2.8.5
         version: 2.8.5
+      dotenv:
+        specifier: ^16.4.7
+        version: 16.4.7
       express:
         specifier: ^4.21.2
         version: 4.21.2
@@ -160,7 +163,7 @@ importers:
         version: 0.81.0(typescript@5.0.4)(zod@3.24.2)
       '@aztec/aztec.js':
         specifier: 0.81.0
-        version: 0.81.0(patch_hash=jitzotwej4tesvopsaxsauxmly)(typescript@5.0.4)(zod@3.24.2)
+        version: 0.81.0(patch_hash=dwd4pz7n7yji2wc2yne2tsm37m)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/noir-contracts.js':
         specifier: 0.81.0
         version: 0.81.0(typescript@5.0.4)(zod@3.24.2)
@@ -275,7 +278,7 @@ importers:
         version: 0.81.0(typescript@5.0.4)(zod@3.24.2)
       '@aztec/aztec.js':
         specifier: 0.81.0
-        version: 0.81.0(patch_hash=jitzotwej4tesvopsaxsauxmly)(typescript@5.0.4)(zod@3.24.2)
+        version: 0.81.0(patch_hash=dwd4pz7n7yji2wc2yne2tsm37m)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/bb.js':
         specifier: 0.81.0
         version: 0.81.0
@@ -6515,7 +6518,7 @@ snapshots:
 
   '@aztec/accounts@0.81.0(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
-      '@aztec/aztec.js': 0.81.0(patch_hash=jitzotwej4tesvopsaxsauxmly)(typescript@5.0.4)(zod@3.24.2)
+      '@aztec/aztec.js': 0.81.0(patch_hash=dwd4pz7n7yji2wc2yne2tsm37m)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/entrypoints': 0.81.0(patch_hash=nhtka4x7hj3iud7aw4yyumd4p4)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/ethereum': 0.81.0(typescript@5.0.4)
       '@aztec/foundation': 0.81.0
@@ -6529,7 +6532,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/aztec.js@0.81.0(patch_hash=jitzotwej4tesvopsaxsauxmly)(typescript@5.0.4)(zod@3.24.2)':
+  '@aztec/aztec.js@0.81.0(patch_hash=dwd4pz7n7yji2wc2yne2tsm37m)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
       '@aztec/constants': 0.81.0
       '@aztec/ethereum': 0.81.0(typescript@5.0.4)
@@ -6611,7 +6614,7 @@ snapshots:
 
   '@aztec/entrypoints@0.81.0(patch_hash=nhtka4x7hj3iud7aw4yyumd4p4)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
-      '@aztec/aztec.js': 0.81.0(patch_hash=jitzotwej4tesvopsaxsauxmly)(typescript@5.0.4)(zod@3.24.2)
+      '@aztec/aztec.js': 0.81.0(patch_hash=dwd4pz7n7yji2wc2yne2tsm37m)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/foundation': 0.81.0
       '@aztec/protocol-contracts': 0.81.0(typescript@5.0.4)
       '@aztec/stdlib': 0.81.0(typescript@5.0.4)
@@ -6732,7 +6735,7 @@ snapshots:
 
   '@aztec/noir-contracts.js@0.81.0(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
-      '@aztec/aztec.js': 0.81.0(patch_hash=jitzotwej4tesvopsaxsauxmly)(typescript@5.0.4)(zod@3.24.2)
+      '@aztec/aztec.js': 0.81.0(patch_hash=dwd4pz7n7yji2wc2yne2tsm37m)(typescript@5.0.4)(zod@3.24.2)
       tslib: 2.8.1
     transitivePeerDependencies:
       - bufferutil
@@ -8350,7 +8353,7 @@ snapshots:
 
   '@shieldswap/wallet-sdk@0.81.0-next.0(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
-      '@aztec/aztec.js': 0.81.0(patch_hash=jitzotwej4tesvopsaxsauxmly)(typescript@5.0.4)(zod@3.24.2)
+      '@aztec/aztec.js': 0.81.0(patch_hash=dwd4pz7n7yji2wc2yne2tsm37m)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/constants': 0.81.0
       '@aztec/protocol-contracts': 0.81.0(typescript@5.0.4)
       '@aztec/stdlib': 0.81.0(typescript@5.0.4)
@@ -8834,11 +8837,11 @@ snapshots:
   '@types/body-parser@1.19.5':
     dependencies:
       '@types/connect': 3.4.38
-      '@types/node': 22.13.1
+      '@types/node': 18.19.80
 
   '@types/connect@3.4.38':
     dependencies:
-      '@types/node': 22.13.1
+      '@types/node': 18.19.80
 
   '@types/cors@2.8.17':
     dependencies:
@@ -8850,7 +8853,7 @@ snapshots:
 
   '@types/express-serve-static-core@5.0.6':
     dependencies:
-      '@types/node': 22.13.1
+      '@types/node': 18.19.80
       '@types/qs': 6.9.18
       '@types/range-parser': 1.2.7
       '@types/send': 0.17.4
@@ -8914,12 +8917,12 @@ snapshots:
   '@types/send@0.17.4':
     dependencies:
       '@types/mime': 1.3.5
-      '@types/node': 22.13.1
+      '@types/node': 18.19.80
 
   '@types/serve-static@1.15.7':
     dependencies:
       '@types/http-errors': 2.0.4
-      '@types/node': 22.13.1
+      '@types/node': 18.19.80
       '@types/send': 0.17.4
 
   '@types/trusted-types@2.0.7': {}
@@ -10102,7 +10105,7 @@ snapshots:
 
   acorn-walk@8.3.4:
     dependencies:
-      acorn: 8.14.0
+      acorn: 8.14.1
 
   acorn@8.14.0: {}
 

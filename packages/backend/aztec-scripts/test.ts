@@ -7,12 +7,14 @@ import {
   SentTx,
   waitForPXE,
 } from "@aztec/aztec.js"
-import { computeArtifactHash, Fr, GasSettings } from "@aztec/circuits.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 import { TokenBlacklistContractArtifact } from "@aztec/noir-contracts.js/TokenBlacklist"
-import { getObsidionDeployerFPCWallet, KernelAccountContract } from "@obsidion/kernel"
-import { ContractArtifactSchema, FunctionSelector } from "@aztec/foundation/abi"
+import {
+  getDeployedSponsoredFPCAddress,
+  getObsidionDeployerFPCWallet,
+  KernelAccountContract,
+} from "@obsidion/kernel"
 // node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./test.ts
 
 // const PXE_URL = "http://localhost:8080"
@@ -36,45 +38,69 @@ const client = createPXEClient(PXE_URL)
 
 // 0x1bf729d6820c7353a18c2da120b9f2155fd319aa6e563ed03ba0bf17297e539c
 
-async function fetchETHBalance() {
-  const account = await getObsidionDeployerFPCWallet(
-    client,
-    AztecAddress.fromString("0x17ed960b40991e00124e6ae4103ccab2f6252020bc5989acdefa3d932f3a98a0"),
-    Fq.fromString("0x178ed2a92a28e9e27df5f3cae20e9c224ab6a3fc3ceaf33668872ac5d1cef21f"),
-  )
+// async function fetchETHBalance() {
+//   const account = await getObsidionDeployerFPCWallet(
+//     client,
+//     AztecAddress.fromString("0x17ed960b40991e00124e6ae4103ccab2f6252020bc5989acdefa3d932f3a98a0"),
+//     Fq.fromString("0x178ed2a92a28e9e27df5f3cae20e9c224ab6a3fc3ceaf33668872ac5d1cef21f"),
+//   )
 
-  const tokenContract = await TokenContract.at(
-    AztecAddress.fromString("0x131b4d02b60b399f6bf7fd751759d8165bdd77ecaee925e6bc97f68e3caa3225"),
-    account,
-  )
+//   const tokenContract = await TokenContract.at(
+//     AztecAddress.fromString("0x131b4d02b60b399f6bf7fd751759d8165bdd77ecaee925e6bc97f68e3caa3225"),
+//     account,
+//   )
 
-  const balance = await tokenContract.methods.balance_of_private(account.getAddress()).simulate()
-  console.log("balance: ", balance)
+//   const balance = await tokenContract.methods.balance_of_private(account.getAddress()).simulate()
+//   console.log("balance: ", balance)
 
-  // await tokenContract.methods
-  //   .mint_to_private(account.getAddress(), account.getAddress(), BigInt(30e18))
-  //   .send()
-  //   .wait()
+//   // await tokenContract.methods
+//   //   .mint_to_private(account.getAddress(), account.getAddress(), BigInt(30e18))
+//   //   .send()
+//   //   .wait()
 
-  // const balanceAfterMint = await tokenContract.methods
-  //   .balance_of_private(account.getAddress())
-  //   .simulate()
-  // console.log("balanceAfterMint: ", balanceAfterMint)
-}
+//   // const balanceAfterMint = await tokenContract.methods
+//   //   .balance_of_private(account.getAddress())
+//   //   .simulate()
+//   // console.log("balanceAfterMint: ", balanceAfterMint)
+// }
 
-fetchETHBalance()
+// fetchETHBalance()
 
+// async function getBlock() {
+//   console.log("Waiting for PXE...")
+//   await waitForPXE(client)
+
+//   console.log("Getting first block...")
+//   const blockNumber = await client.getBlockNumber()
+//   if (!blockNumber) {
+//     throw new Error("First block not found")
+//   }
+
+//   console.log("blockNumber: ", blockNumber)
+// }
+
+// getBlock()
 async function getBlock() {
   console.log("Waiting for PXE...")
   await waitForPXE(client)
 
   console.log("Getting first block...")
-  const blockNumber = await client.getBlockNumber()
-  if (!blockNumber) {
+  const nodeInfo = await client.getNodeInfo()
+  if (!nodeInfo) {
     throw new Error("First block not found")
   }
 
-  console.log("blockNumber: ", blockNumber)
+  console.log("nodeInfo: ", nodeInfo)
+
+  const pxeInfo = await client.getPXEInfo()
+  if (!pxeInfo) {
+    throw new Error("PXE not found")
+  }
+
+  console.log("pxeInfo: ", pxeInfo)
+
+  const address = await getDeployedSponsoredFPCAddress(client)
+  console.log("address: ", address)
 }
 
 getBlock()
