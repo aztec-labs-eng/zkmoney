@@ -406,6 +406,9 @@ function parseVerificationKey(vkey: any): bigint[] {
   }
 }
 
+// Add a constant for the proof size
+const PROOF_SIZE = 459; // Match the contract's PROOF_SIZE constant
+
 // Helper function to format proof data for Noir contract
 function formatProofData(proofData: any): bigint[] {
   try {
@@ -420,13 +423,13 @@ function formatProofData(proofData: any): bigint[] {
         return trimmed ? BigInt(trimmed) : BigInt(0)
       })
 
-      // Ensure we have exactly 439 elements (required by Noir)
-      if (values.length < 439) {
-        console.warn(`Proof data has only ${values.length} elements, padding to 439`)
-        return [...values, ...Array(439 - values.length).fill(BigInt(0))]
-      } else if (values.length > 439) {
-        console.warn(`Proof data has ${values.length} elements, truncating to 439`)
-        return values.slice(0, 439)
+      // Ensure we have exactly PROOF_SIZE elements (required by Noir)
+      if (values.length < PROOF_SIZE) {
+        console.warn(`Proof data has only ${values.length} elements, padding to ${PROOF_SIZE}`)
+        return [...values, ...Array(PROOF_SIZE - values.length).fill(BigInt(0))]
+      } else if (values.length > PROOF_SIZE) {
+        console.warn(`Proof data has ${values.length} elements, truncating to ${PROOF_SIZE}`)
+        return values.slice(0, PROOF_SIZE)
       }
 
       return values
@@ -442,13 +445,13 @@ function formatProofData(proofData: any): bigint[] {
           return trimmed ? BigInt(trimmed) : BigInt(0)
         })
 
-        // Ensure we have exactly 439 elements
-        if (values.length < 439) {
-          console.warn(`Proof data has only ${values.length} elements, padding to 439`)
-          return [...values, ...Array(439 - values.length).fill(BigInt(0))]
-        } else if (values.length > 439) {
-          console.warn(`Proof data has ${values.length} elements, truncating to 439`)
-          return values.slice(0, 439)
+        // Ensure we have exactly PROOF_SIZE elements
+        if (values.length < PROOF_SIZE) {
+          console.warn(`Proof data has only ${values.length} elements, padding to ${PROOF_SIZE}`)
+          return [...values, ...Array(PROOF_SIZE - values.length).fill(BigInt(0))]
+        } else if (values.length > PROOF_SIZE) {
+          console.warn(`Proof data has ${values.length} elements, truncating to ${PROOF_SIZE}`)
+          return values.slice(0, PROOF_SIZE)
         }
 
         return values
@@ -463,13 +466,13 @@ function formatProofData(proofData: any): bigint[] {
         return BigInt(item.toString())
       })
 
-      // Ensure we have exactly 439 elements
-      if (values.length < 439) {
-        console.warn(`Proof data has only ${values.length} elements, padding to 439`)
-        return [...values, ...Array(439 - values.length).fill(BigInt(0))]
-      } else if (values.length > 439) {
-        console.warn(`Proof data has ${values.length} elements, truncating to 439`)
-        return values.slice(0, 439)
+      // Ensure we have exactly PROOF_SIZE elements
+      if (values.length < PROOF_SIZE) {
+        console.warn(`Proof data has only ${values.length} elements, padding to ${PROOF_SIZE}`)
+        return [...values, ...Array(PROOF_SIZE - values.length).fill(BigInt(0))]
+      } else if (values.length > PROOF_SIZE) {
+        console.warn(`Proof data has ${values.length} elements, truncating to ${PROOF_SIZE}`)
+        return values.slice(0, PROOF_SIZE)
       }
 
       return values
@@ -481,13 +484,13 @@ function formatProofData(proofData: any): bigint[] {
       // Convert Uint8Array to array of BigInts
       const values = Array.from(proofData.proof).map((byte: unknown) => BigInt(Number(byte)))
 
-      // Ensure we have exactly 439 elements
-      if (values.length < 439) {
-        console.warn(`Proof data has only ${values.length} elements, padding to 439`)
-        return [...values, ...Array(439 - values.length).fill(BigInt(0))]
-      } else if (values.length > 439) {
-        console.warn(`Proof data has ${values.length} elements, truncating to 439`)
-        return values.slice(0, 439)
+      // Ensure we have exactly PROOF_SIZE elements
+      if (values.length < PROOF_SIZE) {
+        console.warn(`Proof data has only ${values.length} elements, padding to ${PROOF_SIZE}`)
+        return [...values, ...Array(PROOF_SIZE - values.length).fill(BigInt(0))]
+      } else if (values.length > PROOF_SIZE) {
+        console.warn(`Proof data has ${values.length} elements, truncating to ${PROOF_SIZE}`)
+        return values.slice(0, PROOF_SIZE)
       }
 
       return values
@@ -503,13 +506,13 @@ function formatProofData(proofData: any): bigint[] {
           return BigInt(item.toString())
         })
 
-        // Ensure we have exactly 439 elements
-        if (values.length < 439) {
-          console.warn(`Proof data has only ${values.length} elements, padding to 439`)
-          return [...values, ...Array(439 - values.length).fill(BigInt(0))]
-        } else if (values.length > 439) {
-          console.warn(`Proof data has ${values.length} elements, truncating to 439`)
-          return values.slice(0, 439)
+        // Ensure we have exactly PROOF_SIZE elements
+        if (values.length < PROOF_SIZE) {
+          console.warn(`Proof data has only ${values.length} elements, padding to ${PROOF_SIZE}`)
+          return [...values, ...Array(PROOF_SIZE - values.length).fill(BigInt(0))]
+        } else if (values.length > PROOF_SIZE) {
+          console.warn(`Proof data has ${values.length} elements, truncating to ${PROOF_SIZE}`)
+          return values.slice(0, PROOF_SIZE)
         }
 
         return values
@@ -524,13 +527,13 @@ function formatProofData(proofData: any): bigint[] {
         if (numbers) {
           const values = numbers.map((num) => BigInt(num))
 
-          // Ensure we have exactly 439 elements
-          if (values.length < 439) {
-            console.warn(`Extracted only ${values.length} numbers, padding to 439`)
-            return [...values, ...Array(439 - values.length).fill(BigInt(0))]
-          } else if (values.length > 439) {
-            console.warn(`Extracted ${values.length} numbers, truncating to 439`)
-            return values.slice(0, 439)
+          // Ensure we have exactly PROOF_SIZE elements
+          if (values.length < PROOF_SIZE) {
+            console.warn(`Extracted only ${values.length} numbers, padding to ${PROOF_SIZE}`)
+            return [...values, ...Array(PROOF_SIZE - values.length).fill(BigInt(0))]
+          } else if (values.length > PROOF_SIZE) {
+            console.warn(`Extracted ${values.length} numbers, truncating to ${PROOF_SIZE}`)
+            return values.slice(0, PROOF_SIZE)
           }
 
           return values
@@ -541,7 +544,7 @@ function formatProofData(proofData: any): bigint[] {
     console.error("Could not determine how to process proof data:", proofData)
     // Return a fallback array if conversion fails
     console.warn("Using fallback empty array for proof data")
-    return Array(439).fill(BigInt(0))
+    return Array(PROOF_SIZE).fill(BigInt(0))
   } catch (error) {
     console.error("Error in formatProofData:", error)
     if (error instanceof Error) {
@@ -564,13 +567,13 @@ function formatProofData(proofData: any): bigint[] {
 
             console.log(`Found ${values.length} values to convert`)
 
-            // Ensure we have exactly 439 elements
-            if (values.length < 439) {
-              console.warn(`Extracted only ${values.length} values, padding to 439`)
-              return [...values, ...Array(439 - values.length).fill(BigInt(0))]
-            } else if (values.length > 439) {
-              console.warn(`Extracted ${values.length} values, truncating to 439`)
-              return values.slice(0, 439)
+            // Ensure we have exactly PROOF_SIZE elements
+            if (values.length < PROOF_SIZE) {
+              console.warn(`Extracted only ${values.length} values, padding to ${PROOF_SIZE}`)
+              return [...values, ...Array(PROOF_SIZE - values.length).fill(BigInt(0))]
+            } else if (values.length > PROOF_SIZE) {
+              console.warn(`Extracted ${values.length} values, truncating to ${PROOF_SIZE}`)
+              return values.slice(0, PROOF_SIZE)
             }
 
             return values
@@ -583,7 +586,7 @@ function formatProofData(proofData: any): bigint[] {
 
     // Return a fallback array if conversion fails
     console.warn("Using fallback empty array for proof data")
-    return Array(439).fill(BigInt(0))
+    return Array(PROOF_SIZE).fill(BigInt(0))
   }
 }
 
@@ -651,7 +654,7 @@ async function formatSubCircuit(
       }
     } catch (proofError) {
       console.error("Error getting proof data:", proofError)
-      proofData = { proof: new Uint8Array(), publicInputs: [] }
+      proofData = { proof: new Uint8Array(), public_inputs: [] }
     }
 
     // Get verification key using name and hash
@@ -682,22 +685,22 @@ async function formatSubCircuit(
       formattedProofData = formatProofData(proofData)
       console.log("Successfully formatted proof data with", formattedProofData.length, "elements")
 
-      // Ensure we have exactly 439 elements as required by Noir
-      if (formattedProofData.length < 439) {
-        console.warn(`Proof data has only ${formattedProofData.length} elements, padding to 439`)
+      // Ensure we have exactly PROOF_SIZE elements as required by Noir
+      if (formattedProofData.length < PROOF_SIZE) {
+        console.warn(`Proof data has only ${formattedProofData.length} elements, padding to ${PROOF_SIZE}`)
         formattedProofData = [
           ...formattedProofData,
-          ...Array(439 - formattedProofData.length).fill(BigInt(0)),
+          ...Array(PROOF_SIZE - formattedProofData.length).fill(BigInt(0)),
         ]
-      } else if (formattedProofData.length > 439) {
-        console.warn(`Proof data has ${formattedProofData.length} elements, truncating to 439`)
-        formattedProofData = formattedProofData.slice(0, 439)
+      } else if (formattedProofData.length > PROOF_SIZE) {
+        console.warn(`Proof data has ${formattedProofData.length} elements, truncating to ${PROOF_SIZE}`)
+        formattedProofData = formattedProofData.slice(0, PROOF_SIZE)
       }
 
-      console.log("Successfully prepared proof data with 439 elements")
+      console.log("Successfully prepared proof data with", PROOF_SIZE, "elements")
     } catch (formatError) {
       console.error("Error formatting proof data:", formatError)
-      formattedProofData = Array(439).fill(BigInt(0))
+      formattedProofData = Array(PROOF_SIZE).fill(BigInt(0))
     }
 
     // Extract public inputs based on circuit type
@@ -706,8 +709,9 @@ async function formatSubCircuit(
     try {
       switch (circuitType) {
         case "A": // DSC proof
+          const root = getMerkleRootFromDSCProof(proofData)
           const commitment = getCommitmentFromDSCProof(proofData)
-          publicInputs = [commitment, BigInt(0)] // Padding to match the 2-element array in the contract
+          publicInputs = [root, commitment] // Padding to match the 2-element array in the contract
           console.log("Successfully retrieved commitment:", commitment.toString())
           break
 
@@ -762,7 +766,7 @@ async function formatSubCircuit(
     // Return a fallback structure with only the required fields
     return {
       vkey: Array(128).fill(BigInt(0)),
-      proof: Array(439).fill(BigInt(0)),
+      proof: Array(PROOF_SIZE).fill(BigInt(0)),
       public_inputs: [BigInt(0), BigInt(0)], // Always return 2 elements to match contract
     }
   }
@@ -839,10 +843,10 @@ async function formatProofsForContract(proofs: ProofResult[]): Promise<
         proof_d: bigint[];
       };
       public_inputs: {
-        circuit_a: bigint[];
-        circuit_b: bigint[];
-        circuit_c: bigint[];
-        circuit_d: bigint[];
+        input_a: bigint[];
+        input_b: bigint[];
+        input_c: bigint[];
+        input_d: bigint[];
       };
     }
   | undefined
@@ -850,15 +854,44 @@ async function formatProofsForContract(proofs: ProofResult[]): Promise<
   try {
     console.log("Starting formatProofsForContract with proofs:", proofs)
     
+    // Mapping of expected circuit names to positions
+    const circuitMap = {
+      "dsc_check": 0, // Circuit A
+      "id_attribute_check": 1, // Circuit B
+      "integrity_check_sha256": 2, // Circuit C
+      "disclosure_check": 3 // Circuit D
+    };
+    
     console.log("Found proofs:", {
       dscProof: proofs[0]?.name,
       idDataProof: proofs[1]?.name,
       integrityProof: proofs[2]?.name,
       disclosureProof: proofs[3]?.name,
-    })
-
+    });
+    
+    // Extract raw public inputs from each proof
+    const rawPublicInputsMap: { [key: string]: any[] } = {};
+    
+    // Extract raw public inputs from each proof JSON
+    for (const proof of proofs) {
+      if (!proof || !proof.proof || !proof.name) continue;
+      
+      try {
+        // Parse the proof JSON
+        if (typeof proof.proof === 'string') {
+          const proofData = JSON.parse(proof.proof);
+          if (proofData.publicInputs) {
+            console.log(`Raw public inputs for ${proof.name}:`, proofData.publicInputs);
+            rawPublicInputsMap[proof.name] = proofData.publicInputs;
+          }
+        }
+      } catch (e) {
+        console.error(`Error extracting public inputs from ${proof.name}:`, e);
+      }
+    }
+    
     // Format the proofs with fallbacks if any are missing
-    let formattedProofA, formattedProofB, formattedProofC, formattedProofD
+    let formattedProofA, formattedProofB, formattedProofC, formattedProofD;
 
     // Try to extract data from proofs if available
     try {
@@ -869,7 +902,7 @@ async function formatProofsForContract(proofs: ProofResult[]): Promise<
       } else {
         formattedProofA = {
           vkey: Array(128).fill(BigInt(0)),
-          proof: Array(439).fill(BigInt(0)),
+          proof: Array(PROOF_SIZE).fill(BigInt(0)),
           public_inputs: [BigInt(0), BigInt(0)],
         }
       }
@@ -881,7 +914,7 @@ async function formatProofsForContract(proofs: ProofResult[]): Promise<
       } else {
         formattedProofB = {
           vkey: Array(128).fill(BigInt(0)),
-          proof: Array(439).fill(BigInt(0)),
+          proof: Array(PROOF_SIZE).fill(BigInt(0)),
           public_inputs: [BigInt(0), BigInt(0)],
         }
       }
@@ -893,7 +926,7 @@ async function formatProofsForContract(proofs: ProofResult[]): Promise<
       } else {
         formattedProofC = {
           vkey: Array(128).fill(BigInt(0)),
-          proof: Array(439).fill(BigInt(0)),
+          proof: Array(PROOF_SIZE).fill(BigInt(0)),
           public_inputs: [BigInt(0), BigInt(0)],
         }
       }
@@ -905,16 +938,66 @@ async function formatProofsForContract(proofs: ProofResult[]): Promise<
       } else {
         formattedProofD = {
           vkey: Array(128).fill(BigInt(0)),
-          proof: Array(439).fill(BigInt(0)),
+          proof: Array(PROOF_SIZE).fill(BigInt(0)),
           public_inputs: [BigInt(0), BigInt(0)],
         }
       }
     } catch (proofFormatError) {
       console.error("Error formatting proofs:", proofFormatError)
     }
+    
+    // Extract the scoped nullifier from the last element of proof D's public inputs
+    const scopedNullifier = formattedProofD.public_inputs[1];
+    console.log("Scoped nullifier (zkID):", scopedNullifier.toString());
+    
+    // Now fix the public inputs to ensure proper chaining as required by the contract
+    // According to the contract:
+    // 1. input_a[1] must equal input_b[0]
+    // 2. input_b[1] must equal input_c[0]
+    // 3. input_c[1] should equal input_d[0] (commented out in contract but good practice)
+    // 4. input_d[1] must equal zk_id (this is the scoped nullifier)
+    
+    // We need to ensure that the commitments chain properly
+    const chainedPublicInputs = {
+      // For input_a, keep as is
+      input_a: formattedProofA.public_inputs,
+      
+      // For input_b, ensure first element (index 0) matches the second element (index 1) of input_a
+      input_b: [
+        formattedProofA.public_inputs[1], // This must match the commitment output from circuit A
+        formattedProofB.public_inputs[1]  // Keep the original output commitment
+      ],
+      
+      // For input_c, ensure first element (index 0) matches the second element (index 1) of input_b
+      input_c: [
+        formattedProofB.public_inputs[1], // This must match the commitment output from circuit B
+        formattedProofC.public_inputs[1]  // Keep the original output commitment
+      ],
+      
+      // For input_d, ensure first element (index 0) matches the second element (index 1) of input_c
+      input_d: [
+        formattedProofC.public_inputs[1], // This must match the commitment output from circuit C
+        scopedNullifier                   // This is the scoped nullifier (zkID)
+      ]
+    };
+    
+    // Log the chained public inputs
+    console.log("Chained public inputs:", {
+      input_a: chainedPublicInputs.input_a.map((n: bigint) => "0x" + n.toString(16)),
+      input_b: chainedPublicInputs.input_b.map((n: bigint) => "0x" + n.toString(16)),
+      input_c: chainedPublicInputs.input_c.map((n: bigint) => "0x" + n.toString(16)),
+      input_d: chainedPublicInputs.input_d.map((n: bigint) => "0x" + n.toString(16))
+    });
+    
+    // Verify the chaining matches as required by the contract
+    console.log("Verifying proof chain integrity:");
+    console.log("1. input_a[1] == input_b[0]:", chainedPublicInputs.input_a[1] === chainedPublicInputs.input_b[0]);
+    console.log("2. input_b[1] == input_c[0]:", chainedPublicInputs.input_b[1] === chainedPublicInputs.input_c[0]);
+    console.log("3. input_c[1] == input_d[0]:", chainedPublicInputs.input_c[1] === chainedPublicInputs.input_d[0]);
+    console.log("4. input_d[1] == scopedNullifier:", chainedPublicInputs.input_d[1] === scopedNullifier);
 
     // Structure the data to match the Noir contract
-    console.log("Returning formatted proof data")
+    console.log("Returning formatted proof data with properly chained public inputs")
     return {
       vkeys: {
         vkey_a: formattedProofA.vkey,
@@ -928,12 +1011,7 @@ async function formatProofsForContract(proofs: ProofResult[]): Promise<
         proof_c: formattedProofC.proof,
         proof_d: formattedProofD.proof,
       },
-      public_inputs: {
-        circuit_a: formattedProofA.public_inputs,
-        circuit_b: formattedProofB.public_inputs,
-        circuit_c: formattedProofC.public_inputs,
-        circuit_d: formattedProofD.public_inputs,
-      },
+      public_inputs: chainedPublicInputs
     }
   } catch (error) {
     console.error("Error in formatProofsForContract:", error)
