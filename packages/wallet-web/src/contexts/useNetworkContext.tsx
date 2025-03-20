@@ -1,11 +1,12 @@
-import { AztecNode, createPXEClient, PXE, waitForPXE } from "@aztec/aztec.js"
+import { type AztecNode, createAztecNodeClient, type PXE, waitForPXE } from "@aztec/aztec.js"
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 import { assert } from "ts-essentials"
 import { NetworkConfig, NetworkStorage } from "src/backend"
 import type { L1Clients } from "@aztec/ethereum"
+import { createPXEService, getPXEServiceConfig, PXEService } from "@aztec/pxe/client/lazy"
 
 interface NetworkContextProps {
-  pxe: PXE | null
+  pxe: PXEService | null
   aztecNode: AztecNode | null
   l1Client: L1Clients | null
   networkStatus: NetworkStatus | null
@@ -56,7 +57,12 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
       if (!network) return
       // Instantiate pxe with the new pxeURL
       try {
-        const client = createPXEClient(network.pxeUrl)
+        const node = await createAztecNodeClient(network.nodeUrl)
+
+        const config = getPXEServiceConfig()
+        config.dataDirectory = "pxe"
+        config.proverEnabled = true
+        const pxe = await createPXEService(node, config)
 
         // Create a promise that rejects after 10 seconds
         const timeoutPromise = new Promise((_, reject) => {
@@ -64,9 +70,9 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
         })
 
         // Race between the waitForPXE and the timeout
-        await Promise.race([waitForPXE(client), timeoutPromise])
+        await Promise.race([waitForPXE(pxe), timeoutPromise])
 
-        setPXE(client)
+        setPXE(pxe)
 
         setNetworkStatus("stable")
       } catch (error) {

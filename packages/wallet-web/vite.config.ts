@@ -1,5 +1,5 @@
 import path from "path"
-import { defineConfig } from "vite"
+import { defineConfig, searchForWorkspaceRoot } from "vite"
 import { nodePolyfills, PolyfillOptions } from "vite-plugin-node-polyfills"
 import { visualizer } from "rollup-plugin-visualizer"
 
@@ -50,11 +50,26 @@ export default defineConfig({
   },
   base: "/",
   optimizeDeps: {
-    exclude: ["@noir-lang/acvm_js", "@noir-lang/noirc_abi", "@aztec/bb-prover"],
+    exclude: ["@noir-lang/acvm_js", "@noir-lang/noirc_abi"],
     include: ["@zkpassport/poseidon2"],
   },
   server: {
     port: 5173,
+    // Headers needed for bb WASM to work in multithreaded mode
+    headers: {
+      "Cross-Origin-Opener-Policy": "same-origin",
+      "Cross-Origin-Embedder-Policy": "require-corp",
+    },
+    // Allow vite to serve files from these directories, since they are symlinked
+    // These are the protocol circuit artifacts, noir WASMs and bb WASMs.
+    fs: {
+      allow: [
+        searchForWorkspaceRoot(process.cwd()),
+        "../noir/packages/noirc_abi/web",
+        "../noir/packages/acvm_js/web",
+        "../barretenberg/ts/dest/browser",
+      ],
+    },
   },
 
   build: {
