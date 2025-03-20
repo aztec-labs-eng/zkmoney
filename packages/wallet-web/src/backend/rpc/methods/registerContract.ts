@@ -29,6 +29,10 @@ export async function registerContracts(
         throw new Error(`no contract artifact found for ${c.address}`)
       }
 
+      if (!artifact.nonDispatchPublicFunctions) {
+        artifact.nonDispatchPublicFunctions = []
+      }
+
       return {
         instance: {
           ...instance,

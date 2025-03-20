@@ -312,3 +312,428 @@ index 3b3fccfb1bb8fbd3ebb93f1a3599728e2b195c86..d8a2e1321a1edf9c37eb46b6c655d48c
      }
 +  }
  }
+diff --git a/dest/wallet/account_wallet.js b/dest/wallet/account_wallet.js
+index 21d414f44e432a2e815e130fd83f0051abdfd17c..56d0532fefdf36a5616ff73c54151b933d62dc06 100644
+--- a/dest/wallet/account_wallet.js
++++ b/dest/wallet/account_wallet.js
+@@ -1,31 +1,30 @@
+-import { Fr } from '@aztec/foundation/fields';
+-import { ProtocolContractAddress } from '@aztec/protocol-contracts';
+-import { FunctionType } from '@aztec/stdlib/abi';
+-import { ContractFunctionInteraction } from '../contract/contract_function_interaction.js';
+-import { computeAuthWitMessageHash, computeInnerAuthWitHashFromAction } from '../utils/authwit.js';
+-import { BaseWallet } from './base_wallet.js';
++import { Fr } from "@aztec/foundation/fields"
++import { ProtocolContractAddress } from "@aztec/protocol-contracts"
++import { FunctionType } from "@aztec/stdlib/abi"
++import { ContractFunctionInteraction } from "../contract/contract_function_interaction.js"
++import { computeAuthWitMessageHash, computeInnerAuthWitHashFromAction } from "../utils/authwit.js"
++import { BaseWallet } from "./base_wallet.js"
+ /**
+  * A wallet implementation that forwards authentication requests to a provided account.
+  */ export class AccountWallet extends BaseWallet {
+-    account;
+-    constructor(pxe, account){
+-        super(pxe, [
+-            account.getAddress()
+-        ]), this.account = account;
+-    }
+-    createTxExecutionRequest(exec) {
+-        return this.account.createTxExecutionRequest(exec);
+-    }
+-    getChainId() {
+-        return this.account.getChainId();
+-    }
+-    getVersion() {
+-        return this.account.getVersion();
+-    }
+-    isL1ToL2MessageSynced(l1ToL2Message) {
+-        return this.pxe.isL1ToL2MessageSynced(l1ToL2Message);
+-    }
+-    /**
++  account
++  constructor(pxe, account) {
++    super(pxe, [account.getAddress()]), (this.account = account)
++  }
++  createTxExecutionRequest(exec) {
++    return this.account.createTxExecutionRequest(exec)
++  }
++  getChainId() {
++    return this.account.getChainId()
++  }
++  getVersion() {
++    // return this.account.getVersion();
++    return 1
++  }
++  isL1ToL2MessageSynced(l1ToL2Message) {
++    return this.pxe.isL1ToL2MessageSynced(l1ToL2Message)
++  }
++  /**
+    * Computes an authentication witness from either a message hash or an intent.
+    *
+    * If a message hash is provided, it will create a witness for the hash directly.
+@@ -35,19 +34,19 @@ import { BaseWallet } from './base_wallet.js';
+    * @param messageHashOrIntent - The message hash of the intent to approve
+    * @returns The authentication witness
+    */ async createAuthWit(messageHashOrIntent) {
+-        let messageHash;
+-        if (Buffer.isBuffer(messageHashOrIntent)) {
+-            messageHash = Fr.fromBuffer(messageHashOrIntent);
+-        } else if (messageHashOrIntent instanceof Fr) {
+-            messageHash = messageHashOrIntent;
+-        } else {
+-            messageHash = await this.getMessageHash(messageHashOrIntent);
+-        }
+-        const witness = await this.account.createAuthWit(messageHash);
+-        await this.pxe.addAuthWitness(witness);
+-        return witness;
++    let messageHash
++    if (Buffer.isBuffer(messageHashOrIntent)) {
++      messageHash = Fr.fromBuffer(messageHashOrIntent)
++    } else if (messageHashOrIntent instanceof Fr) {
++      messageHash = messageHashOrIntent
++    } else {
++      messageHash = await this.getMessageHash(messageHashOrIntent)
+     }
+-    /**
++    const witness = await this.account.createAuthWit(messageHash)
++    await this.pxe.addAuthWitness(witness)
++    return witness
++  }
++  /**
+    * Returns a function interaction to set a message hash as authorized or revoked in this account.
+    *
+    * Public calls can then consume this authorization.
+@@ -56,51 +55,56 @@ import { BaseWallet } from './base_wallet.js';
+    * @param authorized - True to authorize, false to revoke authorization.
+    * @returns - A function interaction.
+    */ async setPublicAuthWit(messageHashOrIntent, authorized) {
+-        let messageHash;
+-        if (Buffer.isBuffer(messageHashOrIntent)) {
+-            messageHash = Fr.fromBuffer(messageHashOrIntent);
+-        } else if (messageHashOrIntent instanceof Fr) {
+-            messageHash = messageHashOrIntent;
+-        } else {
+-            messageHash = await this.getMessageHash(messageHashOrIntent);
+-        }
+-        return new ContractFunctionInteraction(this, ProtocolContractAddress.AuthRegistry, this.getSetAuthorizedAbi(), [
+-            messageHash,
+-            authorized
+-        ]);
++    let messageHash
++    if (Buffer.isBuffer(messageHashOrIntent)) {
++      messageHash = Fr.fromBuffer(messageHashOrIntent)
++    } else if (messageHashOrIntent instanceof Fr) {
++      messageHash = messageHashOrIntent
++    } else {
++      messageHash = await this.getMessageHash(messageHashOrIntent)
++    }
++    return new ContractFunctionInteraction(
++      this,
++      ProtocolContractAddress.AuthRegistry,
++      this.getSetAuthorizedAbi(),
++      [messageHash, authorized],
++    )
++  }
++  async getInnerHashAndConsumer(intent) {
++    if ("caller" in intent && "action" in intent) {
++      const action =
++        intent.action instanceof ContractFunctionInteraction
++          ? (await intent.action.request()).calls[0]
++          : intent.action
++      return {
++        innerHash: await computeInnerAuthWitHashFromAction(intent.caller, action),
++        consumer: action.to,
++      }
++    } else if (Buffer.isBuffer(intent.innerHash)) {
++      return {
++        innerHash: Fr.fromBuffer(intent.innerHash),
++        consumer: intent.consumer,
++      }
+     }
+-    async getInnerHashAndConsumer(intent) {
+-        if ('caller' in intent && 'action' in intent) {
+-            const action = intent.action instanceof ContractFunctionInteraction ? (await intent.action.request()).calls[0] : intent.action;
+-            return {
+-                innerHash: await computeInnerAuthWitHashFromAction(intent.caller, action),
+-                consumer: action.to
+-            };
+-        } else if (Buffer.isBuffer(intent.innerHash)) {
+-            return {
+-                innerHash: Fr.fromBuffer(intent.innerHash),
+-                consumer: intent.consumer
+-            };
+-        }
+-        return {
+-            innerHash: intent.innerHash,
+-            consumer: intent.consumer
+-        };
++    return {
++      innerHash: intent.innerHash,
++      consumer: intent.consumer,
+     }
+-    /**
++  }
++  /**
+    * Returns the message hash for the given intent
+    *
+    * @param intent - A tuple of (consumer and inner hash) or (caller and action)
+    * @returns The message hash
+    */ getMessageHash(intent) {
+-        const chainId = this.getChainId();
+-        const version = this.getVersion();
+-        return computeAuthWitMessageHash(intent, {
+-            chainId,
+-            version
+-        });
+-    }
+-    /**
++    const chainId = this.getChainId()
++    const version = this.getVersion()
++    return computeAuthWitMessageHash(intent, {
++      chainId,
++      version,
++    })
++  }
++  /**
+    * Lookup the validity of an authwit in private and public contexts.
+    *
+    * Uses the chain id and version of the wallet.
+@@ -110,122 +114,126 @@ import { BaseWallet } from './base_wallet.js';
+    *
+    * @returns - A struct containing the validity of the authwit in private and public contexts.
+    */ async lookupValidity(onBehalfOf, intent) {
+-        const { innerHash, consumer } = await this.getInnerHashAndConsumer(intent);
+-        const messageHash = await this.getMessageHash(intent);
+-        const results = {
+-            isValidInPrivate: false,
+-            isValidInPublic: false
+-        };
+-        // Check private
+-        const witness = await this.getAuthWitness(messageHash);
+-        if (witness !== undefined) {
+-            results.isValidInPrivate = await new ContractFunctionInteraction(this, onBehalfOf, this.getLookupValidityAbi(), [
+-                consumer,
+-                innerHash
+-            ]).simulate();
+-        }
+-        // check public
+-        results.isValidInPublic = await new ContractFunctionInteraction(this, ProtocolContractAddress.AuthRegistry, this.getIsConsumableAbi(), [
+-            onBehalfOf,
+-            messageHash
+-        ]).simulate();
+-        return results;
++    const { innerHash, consumer } = await this.getInnerHashAndConsumer(intent)
++    const messageHash = await this.getMessageHash(intent)
++    const results = {
++      isValidInPrivate: false,
++      isValidInPublic: false,
+     }
+-    /** Returns the complete address of the account that implements this wallet. */ getCompleteAddress() {
+-        return this.account.getCompleteAddress();
++    // Check private
++    const witness = await this.getAuthWitness(messageHash)
++    if (witness !== undefined) {
++      results.isValidInPrivate = await new ContractFunctionInteraction(
++        this,
++        onBehalfOf,
++        this.getLookupValidityAbi(),
++        [consumer, innerHash],
++      ).simulate()
+     }
+-    /** Returns the address of the account that implements this wallet. */ getAddress() {
+-        return this.getCompleteAddress().address;
++    // check public
++    results.isValidInPublic = await new ContractFunctionInteraction(
++      this,
++      ProtocolContractAddress.AuthRegistry,
++      this.getIsConsumableAbi(),
++      [onBehalfOf, messageHash],
++    ).simulate()
++    return results
++  }
++  /** Returns the complete address of the account that implements this wallet. */ getCompleteAddress() {
++    return this.account.getCompleteAddress()
++  }
++  /** Returns the address of the account that implements this wallet. */ getAddress() {
++    return this.getCompleteAddress().address
++  }
++  getSetAuthorizedAbi() {
++    return {
++      name: "set_authorized",
++      isInitializer: false,
++      functionType: FunctionType.PUBLIC,
++      isInternal: true,
++      isStatic: false,
++      parameters: [
++        {
++          name: "message_hash",
++          type: {
++            kind: "field",
++          },
++          visibility: "private",
++        },
++        {
++          name: "authorize",
++          type: {
++            kind: "boolean",
++          },
++          visibility: "private",
++        },
++      ],
++      returnTypes: [],
++      errorTypes: {},
+     }
+-    getSetAuthorizedAbi() {
+-        return {
+-            name: 'set_authorized',
+-            isInitializer: false,
+-            functionType: FunctionType.PUBLIC,
+-            isInternal: true,
+-            isStatic: false,
+-            parameters: [
+-                {
+-                    name: 'message_hash',
+-                    type: {
+-                        kind: 'field'
+-                    },
+-                    visibility: 'private'
+-                },
+-                {
+-                    name: 'authorize',
+-                    type: {
+-                        kind: 'boolean'
+-                    },
+-                    visibility: 'private'
+-                }
+-            ],
+-            returnTypes: [],
+-            errorTypes: {}
+-        };
+-    }
+-    getLookupValidityAbi() {
+-        return {
+-            name: 'lookup_validity',
+-            isInitializer: false,
+-            functionType: FunctionType.UNCONSTRAINED,
+-            isInternal: false,
+-            isStatic: false,
+-            parameters: [
+-                {
+-                    name: 'message_hash',
+-                    type: {
+-                        kind: 'field'
+-                    },
+-                    visibility: 'private'
+-                }
+-            ],
+-            returnTypes: [
+-                {
+-                    kind: 'boolean'
+-                }
+-            ],
+-            errorTypes: {}
+-        };
++  }
++  getLookupValidityAbi() {
++    return {
++      name: "lookup_validity",
++      isInitializer: false,
++      functionType: FunctionType.UNCONSTRAINED,
++      isInternal: false,
++      isStatic: false,
++      parameters: [
++        {
++          name: "message_hash",
++          type: {
++            kind: "field",
++          },
++          visibility: "private",
++        },
++      ],
++      returnTypes: [
++        {
++          kind: "boolean",
++        },
++      ],
++      errorTypes: {},
+     }
+-    getIsConsumableAbi() {
+-        return {
+-            name: 'unconstrained_is_consumable',
+-            isInitializer: false,
+-            functionType: FunctionType.UNCONSTRAINED,
+-            isInternal: false,
+-            isStatic: false,
+-            parameters: [
+-                {
+-                    name: 'address',
+-                    type: {
+-                        fields: [
+-                            {
+-                                name: 'inner',
+-                                type: {
+-                                    kind: 'field'
+-                                }
+-                            }
+-                        ],
+-                        kind: 'struct',
+-                        path: 'authwit::aztec::protocol_types::address::aztec_address::AztecAddress'
+-                    },
+-                    visibility: 'private'
++  }
++  getIsConsumableAbi() {
++    return {
++      name: "unconstrained_is_consumable",
++      isInitializer: false,
++      functionType: FunctionType.UNCONSTRAINED,
++      isInternal: false,
++      isStatic: false,
++      parameters: [
++        {
++          name: "address",
++          type: {
++            fields: [
++              {
++                name: "inner",
++                type: {
++                  kind: "field",
+                 },
+-                {
+-                    name: 'message_hash',
+-                    type: {
+-                        kind: 'field'
+-                    },
+-                    visibility: 'private'
+-                }
+-            ],
+-            returnTypes: [
+-                {
+-                    kind: 'boolean'
+-                }
++              },
+             ],
+-            errorTypes: {}
+-        };
++            kind: "struct",
++            path: "authwit::aztec::protocol_types::address::aztec_address::AztecAddress",
++          },
++          visibility: "private",
++        },
++        {
++          name: "message_hash",
++          type: {
++            kind: "field",
++          },
++          visibility: "private",
++        },
++      ],
++      returnTypes: [
++        {
++          kind: "boolean",
++        },
++      ],
++      errorTypes: {},
+     }
++  }
+ }

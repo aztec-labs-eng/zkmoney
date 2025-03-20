@@ -13,13 +13,7 @@ import { formatUnits, parseUnits } from "viem"
 import { getTestAccount, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
-import {
-  AccountStorage,
-  AddressStorage,
-  BalanceStorage,
-  NetworkStorage,
-  NetworkConfig,
-} from "./storages"
+import { AccountStorage, AddressStorage, BalanceStorage, NetworkStorage } from "./storages"
 
 export const TOKENS_LOCAL_STORAGE_KEY = "obsidion_tokens"
 
@@ -190,7 +184,7 @@ export class TokenService {
       token.name,
     )
     const TokenContract = (await import("@aztec/noir-contracts.js/Token")).TokenContract
-    const options = await getPaymentOptions(wallet)
+    const options = await getPaymentOptions(wallet, true)
 
     try {
       const deploy = await TokenContract.deploy(
@@ -386,7 +380,6 @@ export class TokenService {
   }
 
   public async sendToken(
-    // tokenAddress: AztecAddress,
     token: Token,
     recipient: AztecAddress,
     amount: string,
@@ -402,7 +395,7 @@ export class TokenService {
         wallet,
       )
       const sendAmount = this.parseAmount(amount, token.address, token.decimals)
-      const options = await getPaymentOptions(wallet)
+      const options = await getPaymentOptions(wallet, sender !== undefined)
 
       // TODO: save pending tx with tx service
       let sendTx
@@ -470,7 +463,7 @@ export class TokenService {
       AztecAddress.fromString(token.address),
       wallet,
     )
-    const options = await getPaymentOptions(wallet)
+    const options = await getPaymentOptions(wallet, sender !== undefined)
 
     // Convert the amount to a number, multiply by 1e9, then convert to BigInt
     const shieldAmount = this.parseAmount(amount, token.address, token.decimals)
@@ -515,7 +508,7 @@ export class TokenService {
         wallet,
       )
       const unshieldAmount = this.parseAmount(amount, token.address, token.decimals)
-      const options = await getPaymentOptions(wallet)
+      const options = await getPaymentOptions(wallet, sender !== undefined)
 
       // Perform the unshield transaction
       const unshieldTx = tokenContract.methods
