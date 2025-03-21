@@ -10,11 +10,7 @@ import {
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 import { TokenBlacklistContractArtifact } from "@aztec/noir-contracts.js/TokenBlacklist"
-import {
-  getDeployedSponsoredFPCAddress,
-  getObsidionDeployerFPCWallet,
-  KernelAccountContract,
-} from "@obsidion/kernel"
+import { getObsidionDeployerFPCWallet, KernelAccountContract } from "@obsidion/kernel"
 // node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./test.ts
 
 // const PXE_URL = "http://localhost:8080"
@@ -98,9 +94,6 @@ async function getBlock() {
   }
 
   console.log("pxeInfo: ", pxeInfo)
-
-  const address = await getDeployedSponsoredFPCAddress(client)
-  console.log("address: ", address)
 }
 
 getBlock()

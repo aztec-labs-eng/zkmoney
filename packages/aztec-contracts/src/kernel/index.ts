@@ -17,7 +17,6 @@ import { KernelAccountContract, KernelAccountContractArtifact } from "../artifac
 import { KernelAuthenticatorInterface } from "./authenticators/index.js"
 import { sendEmptyTxs } from "./utils/helper.js"
 import { SHARED_MUTABLE_DELAY } from "./utils/constants.js"
-import { getDeployedSponsoredFPCAddress, SponsoredFeePaymentMethod } from "../fee/index.js"
 
 export * from "./utils/index.js"
 export * from "./authenticators/index.js"
@@ -48,7 +47,7 @@ export async function createKernelAccountWallet(
   deployer: AccountWallet,
   salt?: Salt,
   feeOps?: FeeOps,
-  skipEmptyTx?: boolean,
+  isDevnet?: boolean,
 ): Promise<KernelAccountWalletWithKey> {
   const SALT = salt ? new Fr(salt) : Fr.random()
 
@@ -92,7 +91,7 @@ export async function createKernelAccountWallet(
 
   // TODO: now that deployer is always obsidion deployer regardless of the network, we don't pass feeOps
   // once we get rid of obsidion deployer, we can uncomment this again
-  const options = await constructOptions(pxe, deployer, feeOps, skipEmptyTx)
+  const options = await constructOptions(pxe, deployer, feeOps, isDevnet)
 
   try {
     const { constructorArgs } = (await authWitnessProvider.getDeploymentFunctionAndArgs()) ?? []
@@ -113,7 +112,7 @@ export async function createKernelAccountWallet(
     console.log("deployTx: ", deployTx.txHash.toString())
 
     // just to make sure shared mutable state is updated for testing in local sandbox
-    if (!skipEmptyTx) {
+    if (!isDevnet) {
       await sendEmptyTxs(deployer, SHARED_MUTABLE_DELAY)
     }
 
@@ -185,22 +184,13 @@ const constructOptions = async (
   pxe: PXE,
   deployer: AccountWallet,
   feeOps?: FeeOps,
-  skipEmptyTx?: boolean,
+  isDevnet?: boolean,
 ): Promise<SendMethodOptions | undefined> => {
-  if (feeOps && !skipEmptyTx) {
+  if (feeOps && !isDevnet) {
     const fees = await pxe.getCurrentBaseFees()
     const gasSettings = GasSettings.default({
       maxFeesPerGas: fees,
     })
-
-    if (feeOps.fpcAddress && feeOps.fpcAddress.equals(await getDeployedSponsoredFPCAddress(pxe))) {
-      return {
-        fee: {
-          gasSettings,
-          paymentMethod: await SponsoredFeePaymentMethod.new(pxe),
-        },
-      }
-    }
 
     const fpcAddress = feeOps.fpcAddress
     const paymentMethod = feeOps.privateFees
