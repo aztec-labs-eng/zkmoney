@@ -4,6 +4,8 @@ import { assert } from "ts-essentials"
 import { NetworkConfig, NetworkStorage } from "src/backend"
 import type { L1Clients } from "@aztec/ethereum"
 import { createPXEService, getPXEServiceConfig, PXEService } from "@aztec/pxe/client/lazy"
+import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
+import { SchnorrAccountContractArtifact } from "@aztec/noir-contracts.js/SchnorrAccount"
 
 interface NetworkContextProps {
   pxe: PXEService | null
@@ -21,7 +23,7 @@ type NetworkStatus = "stable" | "unstable"
 const NetworkContext = createContext<NetworkContextProps | undefined>(undefined)
 
 export const NetworkProvider = ({ children }: { children: ReactNode }) => {
-  const [pxe, setPXE] = useState<PXE | null>(null)
+  const [pxe, setPXE] = useState<PXEService | null>(null)
   const [aztecNode, setAztecNode] = useState<AztecNode | null>(null)
   const [l1Client, setL1Client] = useState<L1Clients | null>(null)
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus | null>(null)
@@ -71,6 +73,26 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
 
         // Race between the waitForPXE and the timeout
         await Promise.race([waitForPXE(pxe), timeoutPromise])
+
+        const testAccounts = await getInitialTestAccountsWallets(pxe)
+        const testAccount = testAccounts[0]
+
+        console.log("testAccount.address", testAccount.getAddress())
+        await pxe.registerAccount(
+          testAccount.getSecretKey(),
+          (
+            await testAccount.getCompleteAddress()
+          ).partialAddress,
+        )
+
+        const contract = await node.getContract(testAccount.getAddress())
+        console.log("testAccount contract", contract)
+        if (contract) {
+          await pxe.registerContract({
+            instance: contract,
+            artifact: SchnorrAccountContractArtifact,
+          })
+        }
 
         setPXE(pxe)
 
