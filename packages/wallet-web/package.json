@@ -8,6 +8,7 @@
   "scripts": {
     "lint:check": "eslint src",
     "dev": "pnpm build:kernel && vite",
+    "dev:start": "pnpm build && vite preview",
     "build": "rm -rf dist && pnpm lint:check && pnpm build:kernel && NODE_OPTIONS=--max-old-space-size=8192 vite build",
     "build:kernel": "pnpm --prefix ../aztec-contracts build && pnpm update @obsidion/kernel",
     "build:backend": "pnpm --prefix ../backend build && pnpm update @obsidion/backend",

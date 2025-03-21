@@ -59,6 +59,7 @@ export default defineConfig({
     headers: {
       "Cross-Origin-Opener-Policy": "same-origin",
       "Cross-Origin-Embedder-Policy": "require-corp",
+      "Cache-Control": "no-cache",
     },
     // Allow vite to serve files from these directories, since they are symlinked
     // These are the protocol circuit artifacts, noir WASMs and bb WASMs.
