@@ -1,7 +1,7 @@
 import { createPXEClient } from "@aztec/aztec.js"
 
 export const DEFAULT_DEVNET_ID =
-  "0x1540b8a1fbdb253aaa157418d1b83b57e69ab1bd59d36ff851fca1ee4ee792fc" // first block hash of devnet
+  "0x14d6bc75f23ef442f5b9a527dc034ed47422baa3cdcc87f33c204bab3374accd" // first block hash of devnet
 export const DEFAULT_DEVNET_PXE_URL = "https://pxe.obsidion.xyz"
 export const DEFAULT_DEVNET_NODE_URL = "http://104.198.9.16:8080"
 export const DEFAULT_DEVNET_L1_RPC_URL = "http://35.233.242.32:8545"
@@ -29,7 +29,8 @@ export const defaultNetworks: NetworkConfig[] = [
   {
     name: "devnet_(remote_pxe)",
     displayName: "Devnet (Remote PXE)",
-    id: DEFAULT_DEVNET_ID,
+    // id: DEFAULT_DEVNET_ID,
+    id: "",
     type: "devnet",
     pxeUrl: DEFAULT_DEVNET_PXE_URL,
     nodeUrl: DEFAULT_DEVNET_NODE_URL,

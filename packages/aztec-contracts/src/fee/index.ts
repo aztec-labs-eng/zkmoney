@@ -1,6 +1,4 @@
 export * from "./feeJuiceDeployer.js"
 export * from "./ObsidionDeployerFPCContract.js"
 export * from "./obsidion_feepayment_method.js"
-export * from "./sponsored_feepament_method.js"
-export * from "./sponsored_fpc.js"
 export * from "./utils.js"

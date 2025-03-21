@@ -25,7 +25,7 @@ export function Security() {
 
       const signKeyType = AccountStorage.getSignKeyTypeForCurrentAccount()
 
-      setSignKeyType(signKeyType === SIGN_KEY_TYPE.WEB_AUTHN ? "Passkey" : "Multisig")
+      setSignKeyType(signKeyType === SIGN_KEY_TYPE.WEB_AUTHN ? "Passkey" : "Dev")
     } catch (error) {
       console.error("Error fetching key types: ", error)
     }

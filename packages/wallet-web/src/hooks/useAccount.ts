@@ -8,7 +8,6 @@ import {
   AddressStorage,
   NetworkStorage,
   precomputeAccountAddress,
-  AZETC_FPC_ADDRESS,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import {
@@ -223,7 +222,6 @@ export const useAccount = () => {
         const deployer = await getTestAccount(pxe)
         const fpcAddress = await AddressStorage.getFpcAddress()
         const isProd = NetworkStorage.isProd()
-        const fpcAddressToUse = isProd ? fpcAddress : AztecAddress.fromString(AZETC_FPC_ADDRESS)
 
         // Create kernel account
         kernelAccount = await createKernelAccountWallet(
@@ -232,7 +230,7 @@ export const useAccount = () => {
           kernelAuthenticator,
           deployer,
           ACCOUNT_ADDRESS_SALT,
-          fpcAddressToUse ? { fpcAddress: fpcAddressToUse } : undefined,
+          fpcAddress ? { fpcAddress: fpcAddress } : undefined,
           isProd,
         )
       } catch (error) {

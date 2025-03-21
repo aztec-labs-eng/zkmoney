@@ -1,8 +1,10 @@
 import { z } from "zod"
 import {
   ABIParameter,
+  AccountWallet,
   createAztecNodeClient,
   encodeArguments,
+  FeeJuicePaymentMethod,
   Fr,
   FunctionAbi,
   FunctionCall,
@@ -12,7 +14,7 @@ import {
 import { GasSettings } from "@aztec/stdlib/gas"
 import { TxSimulationResult } from "@aztec/stdlib/tx"
 import { decodeFunctionCall } from "@shieldswap/wallet-sdk/internal"
-import { KernelAccountWalletWithKey, NetworkStorage, SponsoredFeePaymentMethod } from "src/backend"
+import { KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
 import { getTestAccount } from "src/utils"
 import { registerContracts } from "./registerContract"
 
@@ -195,11 +197,11 @@ export const simulateTransaction = z
     }
   })
 
-async function getDefaultFee(pxe: PXE) {
+async function getDefaultFee(wallet: AccountWallet) {
   return {
     gasSettings: GasSettings.default({
-      maxFeesPerGas: await pxe.getCurrentBaseFees(),
+      maxFeesPerGas: await wallet.getCurrentBaseFees(),
     }),
-    paymentMethod: await SponsoredFeePaymentMethod.new(pxe),
+    paymentMethod: new FeeJuicePaymentMethod(wallet.getAddress()),
   }
 }
