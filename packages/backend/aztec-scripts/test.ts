@@ -76,27 +76,60 @@ const client = createPXEClient(PXE_URL)
 // }
 
 // getBlock()
-async function getBlock() {
+
+// async function getBlock() {
+//   console.log("Waiting for PXE...")
+//   await waitForPXE(client)
+
+//   console.log("Getting first block...")
+//   const nodeInfo = await client.getNodeInfo()
+//   if (!nodeInfo) {
+//     throw new Error("First block not found")
+//   }
+
+//   console.log("nodeInfo: ", nodeInfo)
+
+//   const pxeInfo = await client.getPXEInfo()
+//   if (!pxeInfo) {
+//     throw new Error("PXE not found")
+//   }
+
+//   console.log("pxeInfo: ", pxeInfo)
+// }
+
+// getBlock()
+
+async function getNetworkId() {
   console.log("Waiting for PXE...")
   await waitForPXE(client)
 
   console.log("Getting first block...")
-  const nodeInfo = await client.getNodeInfo()
-  if (!nodeInfo) {
+  const block = await client.getBlock(1)
+  if (!block) {
     throw new Error("First block not found")
   }
 
-  console.log("nodeInfo: ", nodeInfo)
-
-  const pxeInfo = await client.getPXEInfo()
-  if (!pxeInfo) {
-    throw new Error("PXE not found")
-  }
-
-  console.log("pxeInfo: ", pxeInfo)
+  console.log("first hash: ", (await block.hash()).toString())
 }
 
-getBlock()
+getNetworkId()
+
+// async function getContractMetadata() {
+//   console.log("Waiting for PXE...")
+//   await waitForPXE(client)
+
+//   console.log("Getting first block...")
+//   const contractMetadata = await client.getContractMetadata(
+//     AztecAddress.fromString("0x09c30e14977c68af5cc74eae7074b2a26fa3b77308517451b5ded82fd6b8ca61"),
+//   )
+//   if (!contractMetadata) {
+//     throw new Error("First block not found")
+//   }
+
+//   console.log("contractMetadata: ", contractMetadata)
+// }
+
+// getContractMetadata()
 
 // async function calculateTokenArtifact() {
 //   const artifact = TokenContractArtifact

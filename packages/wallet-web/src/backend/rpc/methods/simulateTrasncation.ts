@@ -137,7 +137,7 @@ export const simulateTransaction = z
       if (indexedCalls.length !== 0) {
         // temp solution: use obsidion deployer fpc to simulate tx
         // so as to avoid invoking passkey popup.
-        const simulationAccount = await getTestAccount()
+        const simulationAccount = await getTestAccount(account)
         if (!simulationAccount) {
           throw new Error("simulationAccount not found")
         }

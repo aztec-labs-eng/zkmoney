@@ -1,14 +1,18 @@
-import { type AztecNode, createAztecNodeClient, type PXE, waitForPXE } from "@aztec/aztec.js"
+import {
+  type AztecNode,
+  createAztecNodeClient,
+  createPXEClient,
+  type PXE,
+  waitForPXE,
+} from "@aztec/aztec.js"
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 import { assert } from "ts-essentials"
 import { NetworkConfig, NetworkStorage } from "src/backend"
 import type { L1Clients } from "@aztec/ethereum"
-import { createPXEService, getPXEServiceConfig, PXEService } from "@aztec/pxe/client/lazy"
-import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
-import { SchnorrAccountContractArtifact } from "@aztec/noir-contracts.js/SchnorrAccount"
+import { createPXEService, getPXEServiceConfig } from "@aztec/pxe/client/lazy"
 
 interface NetworkContextProps {
-  pxe: PXEService | null
+  pxe: PXE | null
   aztecNode: AztecNode | null
   l1Client: L1Clients | null
   networkStatus: NetworkStatus | null
@@ -23,7 +27,7 @@ type NetworkStatus = "stable" | "unstable"
 const NetworkContext = createContext<NetworkContextProps | undefined>(undefined)
 
 export const NetworkProvider = ({ children }: { children: ReactNode }) => {
-  const [pxe, setPXE] = useState<PXEService | null>(null)
+  const [pxe, setPXE] = useState<PXE | null>(null)
   const [aztecNode, setAztecNode] = useState<AztecNode | null>(null)
   const [l1Client, setL1Client] = useState<L1Clients | null>(null)
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus | null>(null)
@@ -60,11 +64,15 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
       // Instantiate pxe with the new pxeURL
       try {
         const node = createAztecNodeClient(network.nodeUrl)
-
+        const l1Contracts = await node.getL1ContractAddresses()
         const config = getPXEServiceConfig()
         config.dataDirectory = "pxe"
+        config.l1ChainId = network.type === "devnet" ? 1337 : 31337
+        config.l1Contracts = l1Contracts
         config.proverEnabled = false
+        console.log("creating pxe with config: ", config)
         const pxe = await createPXEService(node, config)
+        // const pxe = createPXEClient(network.pxeUrl)
 
         // Create a promise that rejects after 10 seconds
         const timeoutPromise = new Promise((_, reject) => {

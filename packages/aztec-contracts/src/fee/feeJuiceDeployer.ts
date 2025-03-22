@@ -11,6 +11,7 @@ import {
   createLogger,
   Logger,
   Fq,
+  FeeJuicePaymentMethodWithClaim,
 } from "@aztec/aztec.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { AccountManager } from "@aztec/aztec.js"
@@ -81,13 +82,22 @@ export class FeeJuiceDeployer {
       address: this.accountManager.getAddress().toString(),
     })
 
-    await this.accountManager
-      .deploy({
-        fee: {
-          paymentMethod: await SponsoredFeePaymentMethod.new(this.pxe),
-        },
-      })
-      .wait()
+    // register the contract. not sure if this is needed given deploy() below might do the same.
+    await this.accountManager.register()
+
+    if (!this.isDevnet) {
+      this.logger.info("sandbox: deploying obsidion deployer fpc...")
+      // deploy the contract
+      await this.accountManager
+        .deploy({
+          fee: {
+            paymentMethod: await SponsoredFeePaymentMethod.new(this.pxe),
+          },
+          skipClassRegistration: false,
+          skipPublicDeployment: false,
+        })
+        .wait()
+    }
 
     return {
       wallet: await this.accountManager.getWallet(),
@@ -130,8 +140,18 @@ export class FeeJuiceDeployer {
 
   private async waitForStateRootChange() {
     if (this.isDevnet) {
-      // if devnet, wait 1 block
-      await new Promise((resolve) => setTimeout(resolve, 80000))
+      // if devnet, wait 2 block, i.e. 80 seconds
+      // if devnet, wait until block number increases by 2
+      const initialBlock = await this.pxe.getBlockNumber()
+      this.logger.info(`Initial block: ${initialBlock}`)
+      const targetBlock = initialBlock + 2
+      let currentBlock = initialBlock
+
+      while (currentBlock < targetBlock) {
+        await new Promise((resolve) => setTimeout(resolve, 10000))
+        currentBlock = await this.pxe.getBlockNumber()
+        this.logger.info(`Waiting for blocks: current=${currentBlock}, target=${targetBlock}`)
+      }
     } else {
       if (!this.obsidionDeployerFPC) {
         throw new Error("Obsidion account not initialized")
@@ -171,9 +191,6 @@ export class FeeJuiceDeployer {
     const { claimAmount, claimSecret, messageHash, messageLeafIndex } =
       await portalManager.bridgeTokensPublic(fpcAddress, MONEYMONEY, true)
 
-    // Initialize the contract instance with obsidion account - this will be our single source of truth
-    this.feeJuiceContract = await FeeJuiceContract.at(feeJuiceAddress, this.obsidionDeployerFPC)
-
     this.logger.info("Waiting for L1->L2 message inclusion...")
     await this.waitForMessageInclusion(feeJuiceAddress, messageHash, claimSecret)
     this.logger.info("Message inclusion confirmed")
@@ -181,23 +198,48 @@ export class FeeJuiceDeployer {
     this.logger.info("waiting for state root change...")
     await this.waitForStateRootChange()
 
-    if (!this.accountManager) {
-      throw new Error("Account manager not initialized")
-    }
-
     this.logger.info("deploying account along with claim...")
 
-    const tx = await this.feeJuiceContract.methods
-      .claim(this.obsidionDeployerFPC.getAddress(), claimAmount, claimSecret, messageLeafIndex)
-      .send({
-        fee: {
-          paymentMethod: await SponsoredFeePaymentMethod.new(this.pxe),
-          gasSettings: GasSettings.default({
-            maxFeesPerGas: await this.obsidionDeployerFPC.getCurrentBaseFees(),
-          }),
-        },
-      })
-      .wait()
+    let tx
+    if (this.isDevnet) {
+      if (!this.accountManager) {
+        throw new Error("Account manager not initialized")
+      }
+
+      tx = await this.accountManager
+        .deploy({
+          fee: {
+            paymentMethod: new FeeJuicePaymentMethodWithClaim(this.obsidionDeployerFPC, {
+              claimAmount,
+              claimSecret,
+              messageLeafIndex,
+            }),
+            gasSettings: GasSettings.default({
+              maxFeesPerGas: await this.obsidionDeployerFPC.getCurrentBaseFees(),
+            }),
+          },
+          skipClassRegistration: false,
+          skipPublicDeployment: false,
+        })
+        .wait()
+
+      this.feeJuiceContract = await FeeJuiceContract.at(feeJuiceAddress, this.obsidionDeployerFPC)
+    } else {
+      // Initialize the contract instance with obsidion account - this will be our single source of truth
+      this.feeJuiceContract = await FeeJuiceContract.at(feeJuiceAddress, this.obsidionDeployerFPC)
+
+      tx = await this.feeJuiceContract.methods
+        .claim(this.obsidionDeployerFPC.getAddress(), claimAmount, claimSecret, messageLeafIndex)
+        .send({
+          fee: {
+            paymentMethod: await SponsoredFeePaymentMethod.new(this.pxe),
+            gasSettings: GasSettings.default({
+              maxFeesPerGas: await this.obsidionDeployerFPC.getCurrentBaseFees(),
+            }),
+          },
+        })
+        .wait()
+    }
 
     this.logger.info("tx: ", [tx.status, tx.txHash.toString()])
 

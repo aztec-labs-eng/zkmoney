@@ -20,17 +20,18 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "kernel_account-KernelAccount.json", chunkName: "kernel-account-artifact" },
   { pattern: "webauthn_authenticator-WebauthnModule.json", chunkName: "webauthn-module-artifact" },
   { pattern: "ecdsa_k256_authenticator-EcdsaK256Module.json", chunkName: "ecdsa-module-artifact" },
-  { pattern: "FeeJuice.json", chunkName: "fee-juice-artifact" },
+  { pattern: "fee_juice_contract-FeeJuice.json", chunkName: "fee-juice-artifact" },
   {
     pattern: "obsidion_deployer_fpc-ObsidionDeployerFPC.json",
     chunkName: "obsidion-deployer-fpc-artifact",
   },
   {
-    pattern: "SchnorrAccount.json",
+    pattern: "schnorr_account_contract-SchnorrAccount.json",
     chunkName: "schnorr-account-artifact",
   },
   { pattern: "email_registry-EmailRegistry.json", chunkName: "email-registry-artifact" },
   { pattern: "dev_authenticator-DevModule.json", chunkName: "dev-module-artifact" },
+  { pattern: "sponsored_fpc_contract-SponsoredFPC.json", chunkName: "sponsored-fpc-artifact" },
 ]
 
 export default defineConfig({
