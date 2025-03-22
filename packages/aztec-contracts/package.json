@@ -25,6 +25,7 @@
     "@mach-34/noir-bignum-paramgen": "^1.1.2",
     "@shield-labs/utils": "0.1.0",
     "@zkpassport/poseidon2": "^0.6.0",
+    "@zkpassport/utils": "^0.2.30",
     "jwt-decode": "^4.0.0",
     "ky": "^1.7.4",
     "ox": "^0.6.9",
@@ -38,7 +39,7 @@
     "zod": "^3.24.1"
   },
   "devDependencies": {
-    "@types/node": "^18.19.67",
+    "@types/node": "^18.19.81",
     "jsonwebtoken": "^9.0.2"
   }
 }

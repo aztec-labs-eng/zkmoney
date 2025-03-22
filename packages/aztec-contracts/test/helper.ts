@@ -199,6 +199,7 @@ export class FeesTest {
     this.aliceWallet = aliceWallet
     // Create L1 clients
     const { publicClient, walletClient } = createL1Clients(l1RpcUrl, MNEMONIC)
+    //@ts-ignore
     this.publicClient = publicClient
     this.walletClient = walletClient
 

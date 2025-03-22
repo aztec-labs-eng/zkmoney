@@ -1,5 +1,6 @@
 import * as fs from 'fs'
 import * as path from 'path'
+import { proofToFields } from "@zkpassport/utils"
 
 //public inputs
 //proof_a: [0] - certificate_registry_root
@@ -213,11 +214,24 @@ export async function getProofsFromFixture() {
   }
 
   // Extract the proofs
+  // Process the hex strings with proofToFields
+    const fieldsA = proofToFields(proofData.proof_a.proof);
+    const fieldsB = proofToFields(proofData.proof_b.proof);
+    const fieldsC = proofToFields(proofData.proof_c.proof);
+    const fieldsD = proofToFields(proofData.proof_d.proof);
+  console.log("Fields A:", fieldsA.length);
+  console.log("Fields B:", fieldsB.length);
+  console.log("Fields C:", fieldsC.length);
+  console.log("Fields D:", fieldsD.length);
+
+  // Extract proofs and public inputs
+  // proofToFields already gives us field elements in hex format
+  // We need to convert these to BigInt for the contract
   const proofs = {
-    proof_a: ensureProofSize(proofData.proof_a.proof.map((value: number) => BigInt(value)), 459),
-    proof_b: ensureProofSize(proofData.proof_b.proof.map((value: number) => BigInt(value)), 459),
-    proof_c: ensureProofSize(proofData.proof_c.proof.map((value: number) => BigInt(value)), 459),
-    proof_d: ensureProofSize(proofData.proof_d.proof.map((value: number) => BigInt(value)), 459)
+    proof_a: ensureProofSize(fieldsA.map(f => BigInt('0x' + f)), 459),
+    proof_b: ensureProofSize(fieldsB.map(f => BigInt('0x' + f)), 459),
+    proof_c: ensureProofSize(fieldsC.map(f => BigInt('0x' + f)), 459),
+    proof_d: ensureProofSize(fieldsD.map(f => BigInt('0x' + f)), 459)
   }
 
   // Log the raw public inputs data
@@ -241,13 +255,7 @@ export async function getProofsFromFixture() {
   //          [last] = 0x1bfd265994cb65a416919af9caa803b6e2c80f96a6b83a1354b37b932576829c
 
   // Extract the scoped nullifier from the last element of proof D public inputs
-  const dInputsLength = proofData.proof_d.publicInputs.length;
-  const scopedNullifier = dInputsLength > 0 ? 
-    BigInt(proofData.proof_d.publicInputs[dInputsLength - 1]) : 
-    BigInt(1); // Default to 1 if not found
   
-  console.log("Scoped nullifier (last element of proof_d):", scopedNullifier.toString());
-  console.log("Scoped nullifier in hex:", "0x" + scopedNullifier.toString(16));
 
   // The proof chain according to the contract (main.nr) should be:
   // assert(circuitInputs.public_inputs.input_a[1] == circuitInputs.public_inputs.input_b[0]);
@@ -274,10 +282,16 @@ export async function getProofsFromFixture() {
     BigInt(proofData.proof_c.publicInputs[9])  // The 10th element from proof C
   ];
   
+  // Extract the scoped nullifier from the last element of proof D public inputs
+  const dInputsLength = proofData.proof_d.publicInputs.length;
+  const scopedNullifier = dInputsLength > 0 ? 
+    BigInt(proofData.proof_d.publicInputs[dInputsLength - 1]) : 
+    BigInt(1); // Default to 1 if not found
+
   // For proof D, we need the first element and the last element (scoped nullifier)
   const input_d = [
     BigInt(proofData.proof_d.publicInputs[0]), // The first element from proof D
-    scopedNullifier                            // The scoped nullifier (last element)
+    scopedNullifier                           // The scoped nullifier (last element)
   ];
 
   const public_inputs = {
