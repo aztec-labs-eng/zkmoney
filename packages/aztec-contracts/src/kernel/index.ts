@@ -3,13 +3,14 @@ import {
   PXE,
   AccountManager,
   AztecAddress,
-  SendMethodOptions,
   PrivateFeePaymentMethod,
   PublicFeePaymentMethod,
   AccountWallet,
+  FeeJuicePaymentMethod,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { type Salt } from "@aztec/aztec.js/account"
+import { FeeOptions } from "@aztec/aztec.js/entrypoint"
 import { KernelAccountContractClass } from "./KernelAccountContractClass.js"
 import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
@@ -17,6 +18,8 @@ import { KernelAccountContract, KernelAccountContractArtifact } from "../artifac
 import { KernelAuthenticatorInterface } from "./authenticators/index.js"
 import { sendEmptyTxs } from "./utils/helper.js"
 import { SHARED_MUTABLE_DELAY } from "./utils/constants.js"
+import { getDeployedSponsoredFPCAddress } from "../fee/index.js"
+import { SponsoredFeePaymentMethod } from "../fee/index.js"
 
 export * from "./utils/index.js"
 export * from "./authenticators/index.js"
@@ -91,7 +94,8 @@ export async function createKernelAccountWallet(
 
   // TODO: now that deployer is always obsidion deployer regardless of the network, we don't pass feeOps
   // once we get rid of obsidion deployer, we can uncomment this again
-  const options = await constructOptions(pxe, deployer, feeOps, isDevnet)
+  const feeOptions = await constructFeeOptions(pxe, deployer, feeOps, isDevnet)
+  console.log("feeOptions: ", feeOptions)
 
   try {
     const { constructorArgs } = (await authWitnessProvider.getDeploymentFunctionAndArgs()) ?? []
@@ -103,10 +107,9 @@ export async function createKernelAccountWallet(
       constructorArgs[1],
     )
       .send({
-        fee: options?.fee,
+        fee: feeOptions,
         contractAddressSalt: SALT,
         universalDeploy: true,
-        skipPublicSimulation: true,
       })
       .wait()
     console.log("deployTx: ", deployTx.txHash.toString())
@@ -181,32 +184,57 @@ export async function precomputeAccountAddress(
   return accountManager.getAddress()
 }
 
-const constructOptions = async (
+/**
+ * Constructs the options for the deploy transaction.
+ * @param pxe - An PXE server instance.
+ * @param deployer - The deployer account.
+ * @param feeOps - The fee options.
+ * @param skipEmptyTx - Whether to skip the empty transaction.
+ */
+export const constructFeeOptions = async (
   pxe: PXE,
   deployer: AccountWallet,
   feeOps?: FeeOps,
   isDevnet?: boolean,
-): Promise<SendMethodOptions | undefined> => {
-  if (feeOps && !isDevnet) {
-    const fees = await pxe.getCurrentBaseFees()
-    const gasSettings = GasSettings.default({
-      maxFeesPerGas: fees,
-    })
+): Promise<FeeOptions | undefined> => {
+  if (!feeOps) {
+    console.log("constructFeeOptions: No fee options provided, using default fee payment method")
+    return undefined
+  }
 
-    const fpcAddress = feeOps.fpcAddress
-    const paymentMethod = feeOps.privateFees
-      ? new PrivateFeePaymentMethod(fpcAddress, deployer)
-      : new PublicFeePaymentMethod(fpcAddress, deployer)
+  const fees = await pxe.getCurrentBaseFees()
+  const gasSettings = GasSettings.default({
+    maxFeesPerGas: fees,
+  })
 
-    console.log("Deploying with options:", {
-      gasSettings: {
-        maxFeesPerGas: gasSettings.maxFeesPerGas.toString(),
-      },
-      fpcAddress: fpcAddress.toString(),
-    })
-
+  // if fpc address is the same as the deployer, use the fee juice payment method
+  // e.g. obsidion deployer fpc
+  if (feeOps.fpcAddress.equals(deployer.getAddress())) {
     return {
-      fee: { gasSettings, paymentMethod },
+      gasSettings,
+      paymentMethod: new FeeJuicePaymentMethod(feeOps.fpcAddress),
+    }
+    // if fpc address is the same as the deployed sponsored fpc, use the sponsored fee payment method
+  } else if (feeOps.fpcAddress.equals(await getDeployedSponsoredFPCAddress(pxe)) && !isDevnet) {
+    return {
+      gasSettings,
+      paymentMethod: await SponsoredFeePaymentMethod.new(pxe),
     }
   }
+
+  // otherwise, use the private or public fee payment method
+  // as long as obsidion deployer == our fpc, we probably don't reach here
+  const fpcAddress = feeOps.fpcAddress
+  const paymentMethod = feeOps.privateFees
+    ? new PrivateFeePaymentMethod(fpcAddress, deployer)
+    : new PublicFeePaymentMethod(fpcAddress, deployer)
+
+  console.log("Deploying with options:", {
+    gasSettings: {
+      maxFeesPerGas: gasSettings.maxFeesPerGas.toString(),
+    },
+    fpcAddress: fpcAddress.toString(),
+  })
+
+  return { gasSettings, paymentMethod }
 }

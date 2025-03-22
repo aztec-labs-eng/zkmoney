@@ -29,8 +29,7 @@ export const defaultNetworks: NetworkConfig[] = [
   {
     name: "devnet_(remote_pxe)",
     displayName: "Devnet (Remote PXE)",
-    // id: DEFAULT_DEVNET_ID,
-    id: "",
+    id: DEFAULT_DEVNET_ID,
     type: "devnet",
     pxeUrl: DEFAULT_DEVNET_PXE_URL,
     nodeUrl: DEFAULT_DEVNET_NODE_URL,

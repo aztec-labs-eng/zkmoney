@@ -1,10 +1,7 @@
-import { Fq, createPXEClient, PXE } from "@aztec/aztec.js"
-import { AddressStorage, NetworkStorage, getObsidionDeployerFPCWallet } from "src/backend"
+import { Fq, PXE } from "@aztec/aztec.js"
+import { AddressStorage, getObsidionDeployerFPCWallet } from "src/backend"
 
-export const getTestAccount = async (pxe?: PXE) => {
-  const network = NetworkStorage.getNetworkSync()
-  pxe = pxe ?? createPXEClient(network.pxeUrl)
-
+export const getTestAccount = async (pxe: PXE) => {
   const obsidionDeployerFPC = await AddressStorage.getObsidionDeployerFPC()
   if (!obsidionDeployerFPC) {
     throw new Error("obsidionDeployerFPC address not found")

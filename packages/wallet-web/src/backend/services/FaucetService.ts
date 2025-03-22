@@ -123,7 +123,7 @@ const getFaucetAssets = () => {
   if (networkType === "devnet") {
     return [faucetAssets[0]]
   } else {
-    return faucetAssets
+    return [faucetAssets[0]]
   }
 }
 

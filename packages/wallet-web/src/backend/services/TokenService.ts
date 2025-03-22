@@ -8,12 +8,11 @@ import {
   PXE,
   CompleteAddress,
 } from "@aztec/aztec.js"
-import { GasSettings } from "@aztec/stdlib/gas"
 import { formatUnits, parseUnits } from "viem"
 import { getTestAccount, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
-import { AccountStorage, AddressStorage, BalanceStorage, NetworkStorage } from "./storages"
+import { AccountStorage, BalanceStorage, NetworkStorage } from "./storages"
 
 export const TOKENS_LOCAL_STORAGE_KEY = "obsidion_tokens"
 
@@ -349,18 +348,7 @@ export class TokenService {
       const contract = await this.getTokenContract(AztecAddress.fromString(token.address), wallet)
       const mintAmount = this.parseAmount(amount, token.address, token.decimals)
 
-      const fpcAddress = await AddressStorage.getFpcAddress()
-      assert(fpcAddress, "FPC address not found")
-
-      const paymentMethod = new FeeJuicePaymentMethod(fpcAddress)
-
-      const gasSettings = GasSettings.default({
-        maxFeesPerGas: await wallet.getCurrentBaseFees(),
-      })
-
-      const options: SendMethodOptions = {
-        fee: { paymentMethod, gasSettings },
-      }
+      const options = await getPaymentOptions(this.pxe, true)
 
       let mintTx
       if (isPublic) {
