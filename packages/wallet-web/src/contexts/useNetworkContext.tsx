@@ -59,11 +59,11 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
       if (!network) return
       // Instantiate pxe with the new pxeURL
       try {
-        const node = await createAztecNodeClient(network.nodeUrl)
+        const node = createAztecNodeClient(network.nodeUrl)
 
         const config = getPXEServiceConfig()
         config.dataDirectory = "pxe"
-        config.proverEnabled = true
+        config.proverEnabled = false
         const pxe = await createPXEService(node, config)
 
         // Create a promise that rejects after 10 seconds
@@ -74,27 +74,8 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
         // Race between the waitForPXE and the timeout
         await Promise.race([waitForPXE(pxe), timeoutPromise])
 
-        const testAccounts = await getInitialTestAccountsWallets(pxe)
-        const testAccount = testAccounts[0]
-
-        console.log("testAccount.address", testAccount.getAddress())
-        await pxe.registerAccount(
-          testAccount.getSecretKey(),
-          (
-            await testAccount.getCompleteAddress()
-          ).partialAddress,
-        )
-
-        const contract = await node.getContract(testAccount.getAddress())
-        console.log("testAccount contract", contract)
-        if (contract) {
-          await pxe.registerContract({
-            instance: contract,
-            artifact: SchnorrAccountContractArtifact,
-          })
-        }
-
         setPXE(pxe)
+        setAztecNode(node)
 
         setNetworkStatus("stable")
       } catch (error) {

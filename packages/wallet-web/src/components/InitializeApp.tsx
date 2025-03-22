@@ -6,11 +6,12 @@ import {
   LastJwkIdUpdateStorage,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import { createFeeJuiceDeployer } from "@obsidion/kernel"
+import { createFeeJuiceDeployer, getSponsoredFPCAddress } from "@obsidion/kernel"
 import { useEmail } from "src/hooks"
+import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
-  const { pxe, networkStatus, currentNetwork } = useNetworkContext()
+  const { pxe, aztecNode, networkStatus, currentNetwork } = useNetworkContext()
   const [isFeeJuiceInitialized, setIsFeeJuiceInitialized] = useState(false)
   const [isEmailRegistryInitialized, setIsEmailRegistryInitialized] = useState(false)
   const [error, setError] = useState<string>()
@@ -32,7 +33,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initializeFPC = async () => {
-      if (!pxe) return
+      if (!pxe || !aztecNode) return
 
       try {
         // fetch address regardless of whether we're in prod or not
@@ -44,6 +45,21 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         const network = NetworkStorage.getNetworkSync()
 
         if (!storedFpcAddress) {
+          const sponsoredFPCAddress = await getSponsoredFPCAddress()
+          console.log("sponsoredFPCAddress", sponsoredFPCAddress)
+
+          const contract = await aztecNode.getContract(sponsoredFPCAddress)
+          console.log("contract", contract)
+
+          if (!contract) {
+            throw new Error("Contract not found")
+          }
+
+          await pxe.registerContract({
+            instance: contract,
+            artifact: SponsoredFPCContractArtifact,
+          })
+
           const feeJuicedeployer = await createFeeJuiceDeployer(
             pxe,
             network.l1RpcUrl,
@@ -77,7 +93,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     if (!isFeeJuiceInitialized) {
       initializeFPC()
     }
-  }, [pxe, isFeeJuiceInitialized])
+  }, [pxe, aztecNode, isFeeJuiceInitialized])
 
   useEffect(() => {
     const initializeEmail = async () => {

@@ -11,7 +11,6 @@ import {
   createLogger,
   Logger,
   Fq,
-  FeeJuicePaymentMethodWithClaim,
 } from "@aztec/aztec.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { AccountManager } from "@aztec/aztec.js"
@@ -20,7 +19,7 @@ import { createL1Clients, createEthereumChain, L1Clients } from "./utils.js"
 import { ObsidionDeployerFPCContractClass } from "./ObsidionDeployerFPCContract.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { sendEmptyTxs } from "../kernel/utils/index.js"
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { SponsoredFeePaymentMethod } from "./sponsored_feepament_method.js"
 //everything is done on one pxe for now.
 
 const MONEYMONEY = 10000000000000000000000000000000n
@@ -82,9 +81,13 @@ export class FeeJuiceDeployer {
       address: this.accountManager.getAddress().toString(),
     })
 
-    await this.accountManager.register()
-
-    this.logger.info("account registered...")
+    await this.accountManager
+      .deploy({
+        fee: {
+          paymentMethod: await SponsoredFeePaymentMethod.new(this.pxe),
+        },
+      })
+      .wait()
 
     return {
       wallet: await this.accountManager.getWallet(),
@@ -130,12 +133,10 @@ export class FeeJuiceDeployer {
       // if devnet, wait 1 block
       await new Promise((resolve) => setTimeout(resolve, 80000))
     } else {
-      // if sandbox, send 2 empty txs to advance block
-      const account = (await getDeployedTestAccountsWallets(this.pxe))[0]
-      if (!account) {
-        throw new Error("Test Account not found")
+      if (!this.obsidionDeployerFPC) {
+        throw new Error("Obsidion account not initialized")
       }
-      await sendEmptyTxs(account, 2)
+      await sendEmptyTxs(this.obsidionDeployerFPC, 2)
     }
   }
 
@@ -185,14 +186,12 @@ export class FeeJuiceDeployer {
     }
 
     this.logger.info("deploying account along with claim...")
-    const tx = await this.accountManager
-      .deploy({
+
+    const tx = await this.feeJuiceContract.methods
+      .claim(this.obsidionDeployerFPC.getAddress(), claimAmount, claimSecret, messageLeafIndex)
+      .send({
         fee: {
-          paymentMethod: new FeeJuicePaymentMethodWithClaim(this.obsidionDeployerFPC, {
-            claimAmount,
-            claimSecret,
-            messageLeafIndex,
-          }),
+          paymentMethod: await SponsoredFeePaymentMethod.new(this.pxe),
           gasSettings: GasSettings.default({
             maxFeesPerGas: await this.obsidionDeployerFPC.getCurrentBaseFees(),
           }),
