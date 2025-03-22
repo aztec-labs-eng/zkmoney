@@ -37,7 +37,7 @@ import {
   GasBridgingTestHarness,
 } from "./aztec/gas_portal_test_harness.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { SponsoredFeePaymentMethod } from "./fees/utils/sponsored_feepament_method.js"
+import { SponsoredFeePaymentMethod } from "../src/fee/sponsored_feepament_method.js"
 //test for the fee paying contract, will be similar to the tests in the main repo.
 const LITTLEMONEY = 1000
 const MONEY = 1000000000000000000000000000
@@ -117,7 +117,15 @@ describe("FeePay", () => {
     // Deploy tokens
     console.log("deploying banana coin")
     console.log("aliceWallet", aliceWallet.getAddress())
-    const { contract } = await deployToken(aliceWallet, BigInt(MONEY), logger, "Banana", "BAN", 18, pxe)
+    const { contract } = await deployToken(
+      aliceWallet,
+      BigInt(MONEY),
+      logger,
+      "Banana",
+      "BAN",
+      18,
+      pxe,
+    )
     bananaCoin = contract
     console.log("deployed banana coin x")
 
@@ -131,9 +139,18 @@ describe("FeePay", () => {
 
     //mint tokens to bob, alice mints and sends. and mint in public
     //banana
-    await aliceBananaInstance.methods.mint_to_private(aliceAddress, bobAddress, MONEY).send({ fee: { paymentMethod: sponsor } }).wait()
-    await aliceBananaInstance.methods.mint_to_public(aliceAddress, MONEY).send({ fee: { paymentMethod: sponsor } }).wait()
-    await aliceBananaInstance.methods.mint_to_public(bobAddress, MONEY).send({ fee: { paymentMethod: sponsor } }).wait()
+    await aliceBananaInstance.methods
+      .mint_to_private(aliceAddress, bobAddress, MONEY)
+      .send({ fee: { paymentMethod: sponsor } })
+      .wait()
+    await aliceBananaInstance.methods
+      .mint_to_public(aliceAddress, MONEY)
+      .send({ fee: { paymentMethod: sponsor } })
+      .wait()
+    await aliceBananaInstance.methods
+      .mint_to_public(bobAddress, MONEY)
+      .send({ fee: { paymentMethod: sponsor } })
+      .wait()
 
     // await t.setup()
   }, 100000)
@@ -158,8 +175,14 @@ describe("FeePay", () => {
       true,
       5000,
     )
-    await aliceFeeJuiceContractInstance.methods.check_balance(0n).send({ fee: { paymentMethod: sponsor } }).wait()
-    await aliceFeeJuiceContractInstance.methods.check_balance(0n).send({ fee: { paymentMethod: sponsor } }).wait()
+    await aliceFeeJuiceContractInstance.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod: sponsor } })
+      .wait()
+    await aliceFeeJuiceContractInstance.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod: sponsor } })
+      .wait()
     console.log("Bridge complete. Claim details:", {
       claimAmount: claimAmount.toString(),
       messageLeafIndex: messageLeafIndex.toString(),

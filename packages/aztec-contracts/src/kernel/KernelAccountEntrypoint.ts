@@ -110,11 +110,14 @@ export class KernelAccountEntrypoint implements KernelAccountEntrypointInterface
       combinedPayloadAuthWitness.requestHash.toString(),
     )
 
+    console.log("this.version in createTxRequest: ", this.version)
+
     const txRequest = TxExecutionRequest.from({
       firstCallArgsHash: entrypointHashedArgs.hash,
       origin: this.address,
       functionSelector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
-      txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
+      // txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
+      txContext: new TxContext(this.chainId, new Fr(1), fee.gasSettings),
       capsules: [],
       argsOfCalls: [
         ...appPayload.hashedArguments,

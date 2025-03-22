@@ -31,12 +31,10 @@ import { createL1Clients, L1Clients } from "@aztec/ethereum"
 import { getSchnorrAccount } from "@aztec/accounts/schnorr"
 import { computePartialAddress } from "@aztec/stdlib/contract"
 import { ViemPublicClient, ViemWalletClient } from "@aztec/ethereum"
-import { SponsoredFPCContract } from "@aztec/noir-contracts.js/SponsoredFPC";
+import { SponsoredFPCContract } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { ObsidionFeeJuicePaymentMethod } from "../src/fee/obsidion_feepayment_method"
-import { SponsoredFeePaymentMethod } from "./fees/utils/sponsored_feepament_method.js"
-const SPONSORED_FPC_SALT = new Fr(0);
-
-
+import { SponsoredFeePaymentMethod } from "../src/fee/sponsored_feepament_method.js"
+const SPONSORED_FPC_SALT = new Fr(0)
 
 const MNEMONIC = "test test test test test test test test test test test junk"
 
@@ -134,14 +132,20 @@ export async function deployToken(
   const tokenInstance = await deployment.getInstance()
   await pxe.registerAccount(secretKey, await computePartialAddress(tokenInstance))
 
-  // Create payment method using feeMan parameter 
-  const paymentMethod = await SponsoredFeePaymentMethod.new(pxe);
-  
+  // Create payment method using feeMan parameter
+  const paymentMethod = await SponsoredFeePaymentMethod.new(pxe)
+
   const contract = await deployment.send({ fee: { paymentMethod } }).deployed()
 
   if (initialAdminBalance > 0n) {
     // Minter is minting to herself so contract as minter is the same as contract as recipient
-    await mintTokensToPrivate(contract, adminWallet, adminWallet.getAddress(), initialAdminBalance, pxe)
+    await mintTokensToPrivate(
+      contract,
+      adminWallet,
+      adminWallet.getAddress(),
+      initialAdminBalance,
+      pxe,
+    )
   }
 
   logger.info("L2 contract deployed")
@@ -158,8 +162,11 @@ export async function mintTokensToPrivate(
 ) {
   const tokenAsMinter = await TokenContract.at(token.address, minterWallet)
   const from = minterWallet.getAddress() // we are setting from to minter here because of TODO(#9887)
-  const paymentMethod = await SponsoredFeePaymentMethod.new(pxe);
-  await tokenAsMinter.methods.mint_to_private(from, recipient, amount).send({ fee: { paymentMethod } }).wait()
+  const paymentMethod = await SponsoredFeePaymentMethod.new(pxe)
+  await tokenAsMinter.methods
+    .mint_to_private(from, recipient, amount)
+    .send({ fee: { paymentMethod } })
+    .wait()
 }
 
 export async function expectTokenBalance(

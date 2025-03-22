@@ -8,12 +8,11 @@ import {
   computeAuthWitMessageHash,
   AuthWitness,
   SentTx,
-  AztecAddress,
 } from "@aztec/aztec.js"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { CounterContract } from "@aztec/noir-contracts.js/Counter"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
-import { SANDBOX_URL, TIMEOUT } from "./constants.js"
+import { SANDBOX_URL, SPONSORED_FPC_ADDRESS, TIMEOUT } from "./constants.js"
 import {
   createKernelAccountWallet,
   EcdsaKAuthenticator,
@@ -25,7 +24,7 @@ import { DepositContract } from "../src/artifacts/Deposit.js"
 import { CAPSULE_SLOT, sendEmptyTxs, SHARED_MUTABLE_DELAY } from "../src/kernel/utils/index.js"
 import { Ecdsa } from "@aztec/foundation/crypto"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { SponsoredFeePaymentMethod } from "./fees/utils/sponsored_feepament_method.js"
+import { SponsoredFeePaymentMethod } from "../src/fee/sponsored_feepament_method.js"
 
 // pnpm test test/kernel.test.ts
 
@@ -53,8 +52,11 @@ beforeAll(async () => {
   feePaymentMethod = await SponsoredFeePaymentMethod.new(pxe)
 
   // deploy Validators
-  ecdsaAuthenticatorContract = (await EcdsaK256ModuleContract.deploy(deployer).send({ fee: { paymentMethod: feePaymentMethod } }).wait())
-    .contract
+  ecdsaAuthenticatorContract = (
+    await EcdsaK256ModuleContract.deploy(deployer)
+      .send({ fee: { paymentMethod: feePaymentMethod } })
+      .wait()
+  ).contract
 
   console.log("ecdsaAuthenticator: ", ecdsaAuthenticatorContract.address.toString())
 
@@ -76,7 +78,7 @@ beforeAll(async () => {
     ecdsaAuthWitnessProvider,
     deployer,
     SALT,
-    undefined,
+    { fpcAddress: SPONSORED_FPC_ADDRESS },
     false,
   )
 

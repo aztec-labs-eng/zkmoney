@@ -24,11 +24,10 @@ import { GasBridgingTestHarness } from "../aztec/gas_portal_test_harness.js"
 import { getSchnorrAccount } from "@aztec/accounts/schnorr"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { getDeployedSponsoredFPCAddress } from "./utils/sponsored_fpc.js"
-import { SponsoredFeePaymentMethod } from "./utils/sponsored_feepament_method.js"
+import { getDeployedSponsoredFPCAddress } from "../../src/fee/sponsored_fpc.js"
+import { SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepament_method.js"
 import { sendEmptyTx } from "../../src/kernel/index.js"
 import { ObsidionFeeJuicePaymentMethod } from "../../src/fee/obsidion_feepayment_method.js"
-
 
 //test for aztecs fee paying contract
 
@@ -99,13 +98,15 @@ describe("FeePay", () => {
     console.log("Number of deployed wallets:", wallets.length)
 
     if (wallets.length === 0) {
-      throw new Error("No deployed test wallets found. Please ensure test accounts are properly set up.")
+      throw new Error(
+        "No deployed test wallets found. Please ensure test accounts are properly set up.",
+      )
     }
 
     // Use the first wallet as fee man
     const feeMan = wallets[0].getAddress()
     console.log("fee man", feeMan)
-    
+
     // Create accounts
     aliceWallet = aliceWalletCreated
     aliceAddress = aliceWallet.getAddress()
@@ -157,7 +158,7 @@ describe("FeePay", () => {
       aliceAddress,
     )
     const feePayInstance = await feePayContractDeployment.getInstance()
-    paymentMethod = await SponsoredFeePaymentMethod.new(pxe1);
+    paymentMethod = await SponsoredFeePaymentMethod.new(pxe1)
     feePayContract = await feePayContractDeployment.send({ fee: { paymentMethod } }).deployed()
     console.log("deployed fee pay contract x")
 
@@ -181,16 +182,31 @@ describe("FeePay", () => {
 
     //mint tokens to bob, alice mints and sends. and mint in public
     //banana
-    await aliceBananaInstance.methods.mint_to_private(aliceAddress, bobAddress, MONEY).send({ fee: { paymentMethod } }).wait()
-    await aliceBananaInstance.methods.mint_to_public(aliceAddress, MONEY).send({ fee: { paymentMethod } }).wait()
-    await aliceBananaInstance.methods.mint_to_public(bobAddress, MONEY).send({ fee: { paymentMethod } }).wait()
+    await aliceBananaInstance.methods
+      .mint_to_private(aliceAddress, bobAddress, MONEY)
+      .send({ fee: { paymentMethod } })
+      .wait()
+    await aliceBananaInstance.methods
+      .mint_to_public(aliceAddress, MONEY)
+      .send({ fee: { paymentMethod } })
+      .wait()
+    await aliceBananaInstance.methods
+      .mint_to_public(bobAddress, MONEY)
+      .send({ fee: { paymentMethod } })
+      .wait()
     //fee token
     await aliceFeeTokenInstance.methods
       .mint_to_private(aliceAddress, bobAddress, MONEY)
       .send({ fee: { paymentMethod } })
       .wait()
-    await aliceFeeTokenInstance.methods.mint_to_public(aliceAddress, MONEY).send({ fee: { paymentMethod } }).wait()
-    await aliceFeeTokenInstance.methods.mint_to_public(bobAddress, MONEY).send({ fee: { paymentMethod } }).wait()
+    await aliceFeeTokenInstance.methods
+      .mint_to_public(aliceAddress, MONEY)
+      .send({ fee: { paymentMethod } })
+      .wait()
+    await aliceFeeTokenInstance.methods
+      .mint_to_public(bobAddress, MONEY)
+      .send({ fee: { paymentMethod } })
+      .wait()
   }, 100000)
 
   it("bob has tokens", async () => {
@@ -204,7 +220,7 @@ describe("FeePay", () => {
 
   it("register protocol contracts on pxe 2", async () => {
     // Get the FeeJuiceSponsor contract info from PXE1
-   const sponsoredFPC = await getDeployedSponsoredFPCAddress(pxe1)
+    const sponsoredFPC = await getDeployedSponsoredFPCAddress(pxe1)
 
     // Get the contract metadata from PXE1 to register it on PXE2
     const sponsoredFPCContractMetadata = await pxe1.getContractMetadata(sponsoredFPC)
@@ -215,9 +231,8 @@ describe("FeePay", () => {
     // Register the FeeJuice contract on PXE2
     await pxe2.registerContract({
       instance: sponsoredFPCContractMetadata.contractInstance,
-      artifact: SponsoredFPCContract.artifact
+      artifact: SponsoredFPCContract.artifact,
     })
-
   })
 
   it("gets juice for alice", async () => {
@@ -234,8 +249,14 @@ describe("FeePay", () => {
     //block num
     const blockNumber = await pxe1.getBlockNumber()
     console.log("block number", blockNumber)
-    await aliceFeeJuiceContractInstance.methods.check_balance(0n).send({ fee: { paymentMethod } }).wait()
-    await aliceFeeJuiceContractInstance.methods.check_balance(0n).send({ fee: { paymentMethod } }).wait()
+    await aliceFeeJuiceContractInstance.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod } })
+      .wait()
+    await aliceFeeJuiceContractInstance.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod } })
+      .wait()
     const blockNumber2 = await pxe1.getBlockNumber()
     console.log("block number 2", blockNumber2)
     console.log("Bridge complete. Claim details:", {
@@ -245,7 +266,10 @@ describe("FeePay", () => {
 
     try {
       // call initializer
-      await aliceFeeJuiceContractInstance.methods.set_portal(feeJuicePortalAddress).send({ fee: { paymentMethod } }).wait()
+      await aliceFeeJuiceContractInstance.methods
+        .set_portal(feeJuicePortalAddress)
+        .send({ fee: { paymentMethod } })
+        .wait()
       console.log("set portal")
     } catch (e) {
       console.log("error", e)
@@ -304,11 +328,16 @@ describe("FeePay", () => {
     const blockNumber = await pxe2.getBlockNumber()
     const paymentMethodpxe2 = await SponsoredFeePaymentMethod.new(pxe2)
     console.log("block number", blockNumber)
-    await aliceFeeJuiceContractInstance.methods.check_balance(0n).send({ fee: { paymentMethod: paymentMethod } }).wait()
-    await aliceFeeJuiceContractInstance.methods.check_balance(0n).send({ fee: { paymentMethod: paymentMethod } }).wait()
+    await aliceFeeJuiceContractInstance.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod: paymentMethod } })
+      .wait()
+    await aliceFeeJuiceContractInstance.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod: paymentMethod } })
+      .wait()
     const blockNumber2 = await pxe2.getBlockNumber()
     console.log("block number 2", blockNumber2)
-
 
     await bobFeeJuiceContractInstance.methods
       .claim(bobAddress, claimAmount, claimSecret, messageLeafIndex)
@@ -471,9 +500,14 @@ describe("FeePay", () => {
     )
 
     // Force block creation and claim tokens
-    await aliceFeeJuiceContractInstance.methods.check_balance(0n).send({ fee: { paymentMethod: paymentMethod } }).wait()
-    await aliceFeeJuiceContractInstance.methods.check_balance(0n).send({ fee: { paymentMethod: paymentMethod } }).wait()
-   
+    await aliceFeeJuiceContractInstance.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod: paymentMethod } })
+      .wait()
+    await aliceFeeJuiceContractInstance.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod: paymentMethod } })
+      .wait()
 
     const {
       protocolContractAddresses: { feeJuice: feeJuiceAddress },
@@ -538,6 +572,5 @@ describe("FeePay", () => {
     console.log("New account successfully deployed using gas payer's fee juice")
   })
 })
-
 
 //final two tests failing due to Fee payer can't be empty, when fee payer is deffo set

@@ -37,7 +37,7 @@ import { GasBridgingTestHarness } from "../aztec/gas_portal_test_harness.js"
 import { createKernelAccountWallet } from "../../src/kernel/index.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { computePartialAddress } from "@aztec/stdlib/contract"
-import { SponsoredFeePaymentMethod } from "./utils/sponsored_feepament_method.js"
+import { SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepament_method.js"
 
 const LITTLEMONEY = 1000
 const MONEYMONEY = 10000000000000000000000
@@ -117,8 +117,14 @@ describe("SponsorBatch", () => {
     console.log("Successfully bridged fee juice on L1")
 
     console.log("Checking initial balance...")
-    await obsidianFeeJuiceContract.methods.check_balance(0n).send({ fee: { paymentMethod: sponsor } }).wait()
-    await obsidianFeeJuiceContract.methods.check_balance(0n).send({ fee: { paymentMethod: sponsor } }).wait()
+    await obsidianFeeJuiceContract.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod: sponsor } })
+      .wait()
+    await obsidianFeeJuiceContract.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod: sponsor } })
+      .wait()
     console.log("Balance checks completed")
 
     console.log("Bridge complete. Claim details:", {
@@ -130,7 +136,10 @@ describe("SponsorBatch", () => {
 
     try {
       // call initializer
-      await obsidianFeeJuiceContract.methods.set_portal(feeJuicePortalAddress).send({ fee: { paymentMethod: sponsor } }).wait()
+      await obsidianFeeJuiceContract.methods
+        .set_portal(feeJuicePortalAddress)
+        .send({ fee: { paymentMethod: sponsor } })
+        .wait()
       console.log("set portal")
     } catch (e) {
       console.log("error", e)
@@ -371,12 +380,19 @@ describe("SponsorBatch", () => {
     console.log("created kernel account")
 
     console.log("kernelAccount: ", kernelAccount.getAddress().toString())
-    
-    await obsidianFeeJuiceContract.methods.check_balance(0n).send({ fee: { paymentMethod: sponsor } }).wait()
-    await obsidianFeeJuiceContract.methods.check_balance(0n).send({ fee: { paymentMethod: sponsor } }).wait()
-    await obsidianFeeJuiceContract.methods.check_balance(0n).send({ fee: { paymentMethod: sponsor } }).wait()
 
-
+    await obsidianFeeJuiceContract.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod: sponsor } })
+      .wait()
+    await obsidianFeeJuiceContract.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod: sponsor } })
+      .wait()
+    await obsidianFeeJuiceContract.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod: sponsor } })
+      .wait()
 
     // const userfpcinstance = await FPC_SponsorContract.at(fpcAddress, kernelAccount)
     // // const counter = await userfpcinstance.methods.get_counter(kernelAccount.getAddress()).simulate()
