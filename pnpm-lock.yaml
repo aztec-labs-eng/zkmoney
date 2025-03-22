@@ -390,9 +390,6 @@ importers:
       viem:
         specifier: 2.23.7
         version: 2.23.7(typescript@5.0.4)(zod@3.24.2)
-      vite-plugin-wasm:
-        specifier: ^3.3.0
-        version: 3.4.1(vite@5.4.14(@types/node@18.19.80)(sugarss@4.0.1(postcss@8.5.2)))
       zod:
         specifier: ^3.24.2
         version: 3.24.2

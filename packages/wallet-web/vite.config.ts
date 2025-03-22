@@ -1,17 +1,37 @@
 import path from "path"
-import { defineConfig, searchForWorkspaceRoot } from "vite"
+import { defineConfig, Plugin } from "vite"
 import { nodePolyfills, PolyfillOptions } from "vite-plugin-node-polyfills"
 import { visualizer } from "rollup-plugin-visualizer"
 
 const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
   return {
     ...nodePolyfills(options),
-    /* @ts-expect-error - This is a workaround to fix the type error */
     resolveId(source: string) {
       const m = /^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.exec(source)
       if (m) {
         return `node_modules/vite-plugin-node-polyfills/shims/${m[1]}/dist/index.cjs`
       }
+    },
+  }
+}
+
+// Custom plugin: force WASM requests to load from /wasm/ folder in dev mode
+function rewriteWasmRequest(): Plugin {
+  return {
+    name: "rewrite-wasm-request",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        // If the library tries to fetch this exact .wasm path:
+        if (req.url?.includes("node_modules/.vite/deps/noirc_abi_wasm_bg.wasm")) {
+          // Rewrite the request to your public folder asset
+          req.url = "/wasm/noirc_abi_wasm_bg.wasm"
+        }
+        if (req.url?.includes("node_modules/.vite/deps/acvm_js_bg.wasm")) {
+          // Rewrite the request to your public folder asset
+          req.url = "/wasm/acvm_js_bg.wasm"
+        }
+        next()
+      })
     },
   }
 }
@@ -33,55 +53,49 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "dev_authenticator-DevModule.json", chunkName: "dev-module-artifact" },
   { pattern: "sponsored_fpc_contract-SponsoredFPC.json", chunkName: "sponsored-fpc-artifact" },
 ]
+export default defineConfig(() => {
+  const isDev = process.env.NODE_ENV === "development"
+  console.log("isDev", isDev)
 
-export default defineConfig({
-  plugins: [
-    nodePolyfillsFix({ protocolImports: true }),
-    visualizer({
-      filename: "dist/stats.html",
-      open: true,
-      gzipSize: true,
-      brotliSize: true,
-    }),
-  ],
-  resolve: {
-    alias: {
-      src: path.resolve(__dirname, "src"),
+  return {
+    plugins: [
+      nodePolyfillsFix({ protocolImports: true }),
+      visualizer({
+        filename: "dist/stats.html",
+        open: true,
+        gzipSize: true,
+        brotliSize: true,
+      }),
+      // Only add our WASM path rewriting plugin in dev
+      isDev && rewriteWasmRequest(),
+    ].filter(Boolean),
+    resolve: {
+      alias: {
+        src: path.resolve(__dirname, "src"),
+      },
     },
-  },
-  base: "/",
-  optimizeDeps: {
-    exclude: ["@noir-lang/acvm_js", "@noir-lang/noirc_abi"],
-    include: ["@zkpassport/poseidon2"],
-  },
-  server: {
-    port: 5173,
-    // Headers needed for bb WASM to work in multithreaded mode
-    headers: {
-      "Cross-Origin-Opener-Policy": "same-origin",
-      "Cross-Origin-Embedder-Policy": "require-corp",
+    base: "/",
+    optimizeDeps: {
+      exclude: ["@noir-lang/acvm_js", "@noir-lang/noirc_abi"],
+      include: ["@zkpassport/poseidon2"],
     },
-    // Allow vite to serve files from these directories, since they are symlinked
-    // These are the protocol circuit artifacts, noir WASMs and bb WASMs.
-    fs: {
-      allow: [
-        searchForWorkspaceRoot(process.cwd()),
-        "../noir/packages/noirc_abi/web",
-        "../noir/packages/acvm_js/web",
-        "../barretenberg/ts/dest/browser",
-      ],
+    server: {
+      port: 5173,
+      // Headers needed for multithreaded WASM to work
+      headers: {
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Cross-Origin-Embedder-Policy": "require-corp",
+      },
     },
-  },
-
-  build: {
-    rollupOptions: {
-      output: {
-        // split chunks to improve performance at run-time
-        manualChunks: (id) => {
-          const mapping = chunkMappings.find((mapping) => id.includes(mapping.pattern))
-          return mapping ? mapping.chunkName : undefined
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: (id) => {
+            const mapping = chunkMappings.find((mapping) => id.includes(mapping.pattern))
+            return mapping ? mapping.chunkName : undefined
+          },
         },
       },
     },
-  },
+  }
 })
