@@ -49,6 +49,7 @@ describe("EmailRegistryContract", () => {
   let subHashBigInt2: bigint
   let calculatedSubHash3: string
   let subHashBigInt3: bigint
+  let wallets: AccountWalletWithSecretKey[]
 
   beforeAll(async () => {
     // JWT to sign
@@ -112,8 +113,11 @@ describe("EmailRegistryContract", () => {
     pxe = createPXEClient(SANDBOX_URL)
     // registryDeployer = await createAccount(pxe)
     // user = await createAccount(pxe)
-    registryDeployer = await getDeployedTestAccountsWallets(pxe)[0]
-    user = await getDeployedTestAccountsWallets(pxe)[1]
+    wallets = await getDeployedTestAccountsWallets(pxe)
+    registryDeployer = wallets[0]
+    console.log("registryDeployer", registryDeployer.getCompleteAddress().address)
+    user = wallets[1]
+    console.log("user", user)
 
     // jwt = process.env.JWT!
     // jwt2 = process.env.JWT2!
@@ -157,7 +161,7 @@ describe("EmailRegistryContract", () => {
 
     await sendEmptyTxs(registryDeployer!, 4)
 
-    deployedAccount = await getDeployedTestAccountsWallets(pxe)[2]
+    deployedAccount = wallets[2]
     deployedAddress = deployedAccount.getAddress()
 
     calculatedSubHash = subHash.toString()
@@ -292,7 +296,7 @@ describe("EmailRegistryContract", () => {
   })
 
   it("should fail if the email is already registered", async () => {
-    const new_account = await getDeployedTestAccountsWallets(pxe)[2]
+    const new_account = wallets[2]
     //check the email in the registry to advance the block
 
     await expect(

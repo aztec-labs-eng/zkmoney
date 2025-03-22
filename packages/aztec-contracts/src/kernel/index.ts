@@ -112,6 +112,7 @@ export async function createKernelAccountWallet(
     console.log("deployTx: ", deployTx.txHash.toString())
 
     // just to make sure shared mutable state is updated for testing in local sandbox
+    //these are causing a failure in multiple PXE tests as proving is disabled,
     if (!isDevnet) {
       await sendEmptyTxs(deployer, SHARED_MUTABLE_DELAY)
     }

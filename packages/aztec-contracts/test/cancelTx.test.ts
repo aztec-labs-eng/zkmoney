@@ -17,20 +17,8 @@ import {
   FeeJuicePaymentMethod,
   SendMethodOptions,
   SentTx,
+  EthAddress,
 } from "@aztec/aztec.js"
-import { getL1ContractAddresses } from "node_modules/@aztec/aztec.js/dest/utils/l1_contracts.js"
-
-import { Ecdsa } from "@aztec/circuits.js/barretenberg"
-import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
-import { SANDBOX_URL, TIMEOUT } from "./constants.js"
-import { EcdsaKAuthenticator } from "../src/kernel/authenticators/EcdsaKAuthenticator.js"
-import { KernelAccountWalletWithKey } from "../src/kernel/KernelAccountWalletWithKey.js"
-import { EcdsaK256ModuleContract } from "../src/artifacts/EcdsaK256Module.js"
-import { FPCContractArtifact } from "../src/artifacts/FPC.js"
-import {
-  deployAndGetKernelAccountWallet,
-  getKernelAccountWalletWithKey,
-} from "../src/kernel/index.js"
 import { KernelAccountContract } from "../src/artifacts/KernelAccount.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { FPCContract } from "@aztec/noir-contracts.js/FPC"
@@ -42,20 +30,14 @@ import {
   deployToken,
   mintTokensToPrivate,
   createSchnorrAccount,
+  createAztecNode,
 } from "./helper.js"
-import {
-  computePartialAddress,
-  EthAddress,
-  FunctionSelector,
-  GasFees,
-  GasSettings,
-} from "@aztec/circuits.js"
 import {
   FeeJuicePortalTestingHarnessFactory,
   GasBridgingTestHarness,
 } from "./aztec/gas_portal_test_harness.js"
-import { bob } from "viem/chains"
-import { FunctionType } from "@aztec/foundation/abi"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { SponsoredFeePaymentMethod } from "./fees/utils/sponsored_feepament_method.js"
 //test for the fee paying contract, will be similar to the tests in the main repo.
 const LITTLEMONEY = 1000
 const MONEY = 1000000000000000000000000000
@@ -65,17 +47,7 @@ const MONEYMONEY = 10000000000000000000000
 //deploy token contract
 //deploy another token contract we will use to pay the fee
 
-//deploy the fee paying contract
-//get some fee juice
-
-//sponsor the fee.
-
-//can this be tested easily here?
-//can they pay us in any token, or would it have to be our own usdc kinna thing, we would need price oracles to know
-//what to charge.
-
-//i am going in way to deep
-//use the feepayer stuff
+//have sandbox proving on for this one
 
 describe("FeePay", () => {
   let pxe: PXE
@@ -100,11 +72,16 @@ describe("FeePay", () => {
   let feeJuicePortalAddress: EthAddress
   let gasSettings: GasSettings
   let sequencerAddress: AztecAddress
+  let sponsor: SponsoredFeePaymentMethod
   const t = new FeesTest()
   const logger = createLogger("feepay_test")
 
+  const SANDBOX_URL = "http://localhost:8080"
+
   beforeAll(async () => {
-    ;({ pxe, aztecNode } = await setupSandbox())
+    pxe = await setupSandbox(SANDBOX_URL)
+    aztecNode = await createAztecNode(SANDBOX_URL)
+    sponsor = await SponsoredFeePaymentMethod.new(pxe)
 
     await aztecNode.setConfig({
       feeRecipient: aliceAddress,
@@ -140,7 +117,8 @@ describe("FeePay", () => {
     // Deploy tokens
     console.log("deploying banana coin")
     console.log("aliceWallet", aliceWallet.getAddress())
-    bananaCoin = await deployToken(aliceWallet, BigInt(MONEY), logger, "Banana", "BAN", 18, pxe)
+    const { contract } = await deployToken(aliceWallet, BigInt(MONEY), logger, "Banana", "BAN", 18, pxe)
+    bananaCoin = contract
     console.log("deployed banana coin x")
 
     //mint bob a bunch of the tokens to pay the fee with.
@@ -153,9 +131,9 @@ describe("FeePay", () => {
 
     //mint tokens to bob, alice mints and sends. and mint in public
     //banana
-    await aliceBananaInstance.methods.mint_to_private(aliceAddress, bobAddress, MONEY).send().wait()
-    await aliceBananaInstance.methods.mint_to_public(aliceAddress, MONEY).send().wait()
-    await aliceBananaInstance.methods.mint_to_public(bobAddress, MONEY).send().wait()
+    await aliceBananaInstance.methods.mint_to_private(aliceAddress, bobAddress, MONEY).send({ fee: { paymentMethod: sponsor } }).wait()
+    await aliceBananaInstance.methods.mint_to_public(aliceAddress, MONEY).send({ fee: { paymentMethod: sponsor } }).wait()
+    await aliceBananaInstance.methods.mint_to_public(bobAddress, MONEY).send({ fee: { paymentMethod: sponsor } }).wait()
 
     // await t.setup()
   }, 100000)
@@ -180,8 +158,8 @@ describe("FeePay", () => {
       true,
       5000,
     )
-    await aliceFeeJuiceContractInstance.methods.check_balance(0n).send().wait()
-    await aliceFeeJuiceContractInstance.methods.check_balance(0n).send().wait()
+    await aliceFeeJuiceContractInstance.methods.check_balance(0n).send({ fee: { paymentMethod: sponsor } }).wait()
+    await aliceFeeJuiceContractInstance.methods.check_balance(0n).send({ fee: { paymentMethod: sponsor } }).wait()
     console.log("Bridge complete. Claim details:", {
       claimAmount: claimAmount.toString(),
       messageLeafIndex: messageLeafIndex.toString(),
@@ -206,7 +184,7 @@ describe("FeePay", () => {
     console.log("Attempting to claim tokens...")
     await aliceFeeJuiceContractInstance.methods
       .claim(aliceAddress, claimAmount, claimSecret, messageLeafIndex)
-      .send()
+      .send({ fee: { paymentMethod: sponsor } })
       .wait()
     console.log("Tokens claimed successfully")
 
@@ -337,8 +315,8 @@ describe("FeePay", () => {
     console.log("Original TX final status:", originalReceipt.status)
 
     // 5) Check that the original transaction is no longer PENDING
-    // Depending on the Aztec node’s behavior, it may show up as “CANCELLED”
-    // or never appear in a “mined” state.
+    // Depending on the Aztec node's behavior, it may show up as "CANCELLED"
+    // or never appear in a "mined" state.
 
     //dummy transcations, these should have no fees
     const dummyTx = await aliceBananaInstance.methods

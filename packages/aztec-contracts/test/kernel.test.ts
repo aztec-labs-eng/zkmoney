@@ -25,7 +25,7 @@ import { DepositContract } from "../src/artifacts/Deposit.js"
 import { CAPSULE_SLOT, sendEmptyTxs, SHARED_MUTABLE_DELAY } from "../src/kernel/utils/index.js"
 import { Ecdsa } from "@aztec/foundation/crypto"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { SponsoredFeePaymentMethod } from "../src/fee/sponsored_feepament_method.js"
+import { SponsoredFeePaymentMethod } from "./fees/utils/sponsored_feepament_method.js"
 
 // pnpm test test/kernel.test.ts
 
@@ -53,7 +53,7 @@ beforeAll(async () => {
   feePaymentMethod = await SponsoredFeePaymentMethod.new(pxe)
 
   // deploy Validators
-  ecdsaAuthenticatorContract = (await EcdsaK256ModuleContract.deploy(deployer).send().wait())
+  ecdsaAuthenticatorContract = (await EcdsaK256ModuleContract.deploy(deployer).send({ fee: { paymentMethod: feePaymentMethod } }).wait())
     .contract
 
   console.log("ecdsaAuthenticator: ", ecdsaAuthenticatorContract.address.toString())
