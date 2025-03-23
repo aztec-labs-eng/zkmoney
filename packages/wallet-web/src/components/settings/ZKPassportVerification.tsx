@@ -12,29 +12,7 @@ import { ChevronDown, RefreshCw, Shield, Trash2 } from "lucide-react"
 import { QrCode, X } from "lucide-react"
 import { Check } from "lucide-react"
 import { sendEmptyTxs } from "@obsidion/kernel/dist/src/kernel/utils"
-
-
-interface ContractProofData {
-  vkeys: {
-    vkey_a: bigint[];
-    vkey_b: bigint[];
-    vkey_c: bigint[];
-    vkey_d: bigint[];
-  };
-  proofs: {
-      proof_a: bigint[];
-      proof_b: bigint[];
-      proof_c: bigint[];
-      proof_d: bigint[];
-  };
-  public_inputs: {
-      input_a: bigint[];
-      input_b: bigint[];
-      input_c: bigint[];
-      input_d: bigint[];
-    };
-}
-
+import { ContractProofData } from "@obsidion/kernel"
 
 export function ZKPassportVerification() {
   const { kernelAccount } = useAccountContext()
@@ -211,7 +189,6 @@ export function ZKPassportVerification() {
     checkExistingZkID();
   }, [identityRegistryService, kernelAccount, pxe])
 
-  // Add an effect to automatically close QR code when verification is successful
   useEffect(() => {
     // Only run this effect when verification status changes
     if (verificationStatus.verified && verificationStatus.completed) {
@@ -231,17 +208,12 @@ export function ZKPassportVerification() {
   const checkExistingZkID = async () => {
     try {
       if (!identityRegistryService || !kernelAccount || !pxe) return
-      
-      // Check if the Identity Registry is initialized
-      const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
-      if (!identityRegistryAddress) return
+  
+      const isValid = await identityRegistryService.checkExistingzkID(kernelAccount)
 
-      // Check if the current account has a zkID
-      const zkID = await identityRegistryService.get_zkID_from_address(kernelAccount)
-      
       // If zkID exists (not zero), set zkIDAdded to true
-      if (zkID && zkID.toString() !== "0") {
-        console.log("Found existing zkID for current account:", zkID.toString())
+      if (isValid) {
+        console.log("Found existing zkID for current account:",  isValid)
         setZkIDAdded(true)
       } else {
         console.log("No zkID found for current account")
@@ -256,14 +228,6 @@ export function ZKPassportVerification() {
   const handleRefresh = async () => {
     setError(null);
     await checkExistingZkID();
-  }
-
-  const getCurrentDateString = () => {
-    const currentDate = new Date()
-    const year = currentDate.getFullYear()
-    const month = String(currentDate.getMonth() + 1).padStart(2, '0')
-    const day = String(currentDate.getDate()).padStart(2, '0')
-    return `${year}${month}${day}`
   }
 
   const addZkIDtoRegistry = async () => {

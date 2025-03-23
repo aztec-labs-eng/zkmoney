@@ -4,6 +4,7 @@ import { AztecAddress, deriveKeys, Fr, GasSettings } from "@aztec/circuits.js"
 
 import { AccountWallet, SendMethodOptions } from "@aztec/aztec.js"
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
+import { KernelAccount } from "../kernel/KernelAccount.js";
 
 export interface ContractProofData {
   vkeys: {
@@ -48,8 +49,9 @@ export class IdentityRegistryService {
   }
 
   public async deployIdentityRegistry() {
-    const identityRegistrySecretKey = Fr.random()
-    const identityRegistryPublicKeys = (await deriveKeys(identityRegistrySecretKey)).publicKeys
+    try {
+      const identityRegistrySecretKey = Fr.random()
+      const identityRegistryPublicKeys = (await deriveKeys(identityRegistrySecretKey)).publicKeys
 
     const contract = IdentityRegistryContract.deployWithPublicKeys(
       identityRegistryPublicKeys,
@@ -60,6 +62,29 @@ export class IdentityRegistryService {
     const deployed = await contract.send().deployed()
     this.identityRegistryAddress = deployed.address
     return deployed
+    } catch (error) {
+      console.error("Error deploying identity registry:", error)
+      throw error
+    }
+  }
+
+  public async checkExistingzkID(
+    account: AccountWallet,
+  ){
+    const identityRegistry = await this.getIdentityRegistry();
+
+    try {
+      const isValid = await identityRegistry
+      .withWallet(account)
+      .methods.is_valid_address(account.getAddress())
+      .simulate()
+      console.log("isValid: ", isValid)
+      
+      return isValid
+    } catch (error) {
+      console.error("Error checking if zkID is valid:", error)
+      throw error
+    }
   }
 
   public async add_zkID(

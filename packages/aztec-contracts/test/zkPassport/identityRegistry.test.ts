@@ -263,7 +263,7 @@ describe("ZkPassport Proof Verification", () => {
   it("sees what remove_zkID does", async () => {
    userContract = await IdentityRegistryContract.at(identityRegistryAddress, user)
 
-    await expect(userContract.methods.remove_zkID().send().wait()).rejects.toThrowError(/No zkID found for address/i)
+    await expect(userContract.methods.remove_zkID_with_address().send().wait()).rejects.toThrowError(/No zkID found for address/i)
   })
 
   it("should add a zkPassport ID to the registry", async () => {
@@ -357,7 +357,7 @@ describe("ZkPassport Proof Verification", () => {
     console.log("Contract assertion check 4:", public_inputs.input_d[1] === passportId);
     
     // Call the add_zkID method
-    const receipt = await userContract.methods.add_zkID(circuitInputs, passportId).send().wait()
+    const receipt = await userContract.methods.verify_zkID(circuitInputs, passportId, true, false).send().wait()
 
     await sendEmptyTxs(user, 4)
     
@@ -383,13 +383,11 @@ describe("ZkPassport Proof Verification", () => {
 
     const zkID = await userContract.methods.get_zkID_from_address(user.getAddress()).simulate();
     console.log("zkID: ", zkID)
-    console.log("zkID in hex: 0x" + zkID.toString(16))
-    console.log("Expected passportId in hex: 0x" + passportId.toString(16))
     expect(zkID).toEqual(passportId)
   })
 
   it("should remove the zkPassport ID from the registry", async () => {
-    const receipt = await userContract.methods.remove_zkID().send().wait()
+    const receipt = await userContract.methods.remove_zkID_with_address().send().wait()
 
     expect(receipt.status).toBe('success')
 
@@ -404,6 +402,20 @@ describe("ZkPassport Proof Verification", () => {
     const zkPassportID = await userContract.methods.is_valid_zkID(passportId).simulate();
     console.log("zkPassportID: ", zkPassportID)
 
+    expect(zkPassportID).toEqual(false)
+  })
+
+  it("should fail to check random address", async () => {
+    const randomAddress = AztecAddress.fromString("0x2e534437f0ed096274dbb46ce906d424e103bc5f78672f3dfbcf8cccd44d6668")
+    const zkPassportID = await userContract.methods.is_valid_address(randomAddress).simulate();
+    console.log("zkPassportID: ", zkPassportID)
+    expect(zkPassportID).toEqual(false)
+  })
+
+  it("should fail to check random zkPassport ID", async () => {
+    const randomZkPassportID = Fr.fromString("11114995167492546879752369067573088086089180667191915329873468140916154542171")
+    const zkPassportID = await userContract.methods.is_valid_zkID(randomZkPassportID).simulate();
+    console.log("zkPassportID: ", zkPassportID)
     expect(zkPassportID).toEqual(false)
   })
 })
