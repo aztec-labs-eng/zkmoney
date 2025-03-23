@@ -7,6 +7,7 @@ import {
   WebauthnModuleContract,
   EmailRegistryService,
   getObsidionDeployerFPCWallet,
+  IdentityRegistryContract,
 } from "@obsidion/kernel"
 
 // run: node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./index.ts
@@ -25,6 +26,7 @@ export type DeployedContractAddresses = {
   }
   fpcAddress: string
   emailRegistry: string
+  identityRegistry: string
 }
 
 const faucetAssets = [
@@ -131,6 +133,11 @@ async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) 
       { ETH: "", DAI: "", USDC: "" } as DeployedContractAddresses["tokens"],
     )
 
+    console.log("Deploying identity registry...")
+    const identityRegistry = await IdentityRegistryContract.deploy(obsidionDeployerFPC, obsidionDeployerFPC.getAddress()).send().wait()
+    const identityRegistryAddress = identityRegistry.contract.address
+    console.log("IdentityRegistryContract deployed at:", identityRegistryAddress)
+
     if (!process.env.GOOGLE_CLIENT_ID || !process.env.BACKEND_URL) {
       throw new Error("GOOGLE_CLIENT_ID or BACKEND_URL is not set")
     }
@@ -152,6 +159,7 @@ async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) 
       tokens: formattedTokens as DeployedContractAddresses["tokens"],
       fpcAddress: obsidionDeployerFPC.getAddress().toString(),
       emailRegistry: emailRegistryContract.address.toString(),
+      identityRegistry: identityRegistryAddress.toString(),
     }
 
     const DEPLOYED_ADDRESS: DEPLOYED_ADDRESS = {

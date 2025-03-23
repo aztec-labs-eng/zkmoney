@@ -82,13 +82,24 @@ contract IdentityRegistry {
     #[public]
     #[view]
     fn is_valid_zkID(zkID: Field) -> bool {
+        let mut truth = false;
         let address = storage.zkPassportIDtoAddress.at(zkID).get_current_value();
         if address != ZERO_ADDRESS {
-            true
+            truth = true;
         }
-        else {
-            false
+        truth
+    }
+    
+
+    #[public]
+    #[view]
+    fn is_valid_address(address: AztecAddress) -> bool {
+        let mut truth = false;
+        let zkID = storage.addressToZKPassportID.at(address).get_current_value();
+        if zkID != 0 {
+            truth = true;
         }
+        truth
     }
 
     #[public]
@@ -104,9 +115,11 @@ contract IdentityRegistry {
     }
 
     #[private]
-    fn add_zkID(
+    fn verify_zkID(
         circuitInputs: SubProofInputs,
-        zk_id: Field
+        zk_id: Field,
+        add_zkID: bool,
+        remove_zkID: bool,
     ) {
         assert(circuitInputs.public_inputs.input_a[1] == circuitInputs.public_inputs.input_b[0], "comm_out of proof_a does not match comm_in of proof_b");
         assert(circuitInputs.public_inputs.input_b[1] == circuitInputs.public_inputs.input_c[0], "comm_out of proof_c does not match comm_in of proof_d");
@@ -146,8 +159,14 @@ contract IdentityRegistry {
         // Add the zkID to storage
         let address = context.msg_sender();
 
-        IdentityRegistry::at(context.this_address())._add_zkID(zk_id, address).enqueue(&mut context);
+        if remove_zkID & !add_zkID {
+            IdentityRegistry::at(context.this_address())._remove_zkID(zk_id, address).enqueue(&mut context);
+        }
+        else {
+            IdentityRegistry::at(context.this_address())._add_zkID(zk_id, address).enqueue(&mut context);
+        }
     }
+
 
     #[public]
     #[internal]
@@ -157,7 +176,14 @@ contract IdentityRegistry {
     }
 
     #[public]
-    fn remove_zkID() {
+    #[internal]
+    fn _remove_zkID(zk_id: Field, address: AztecAddress) {
+        storage.zkPassportIDtoAddress.at(zk_id).schedule_value_change(ZERO_ADDRESS);
+        storage.addressToZKPassportID.at(address).schedule_value_change(0);
+    }
+
+    #[public]
+    fn remove_zkID_with_address() {
         let address = context.msg_sender();
         let passport_id = storage.addressToZKPassportID.at(address).get_current_value();
         if passport_id != 0 {
@@ -168,5 +194,6 @@ contract IdentityRegistry {
             assert(false, "No zkID found for address");
         }
     }
+
 }
 

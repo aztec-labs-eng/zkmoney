@@ -6,22 +6,26 @@ import {
   LastJwkIdUpdateStorage,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import { createFeeJuiceDeployer } from "@obsidion/kernel"
+import { createFeeJuiceDeployer, IdentityRegistryContract } from "@obsidion/kernel"
 import { useEmail } from "src/hooks"
+import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
+// import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { pxe, networkStatus, currentNetwork } = useNetworkContext()
   const [isFeeJuiceInitialized, setIsFeeJuiceInitialized] = useState(false)
   const [isEmailRegistryInitialized, setIsEmailRegistryInitialized] = useState(false)
+  const [isIdentityRegistryInitialized, setIsIdentityRegistryInitialized] = useState(false)
   const [error, setError] = useState<string>()
   const { emailRegistryService } = useEmail(!isFeeJuiceInitialized)
-
+  const { identityRegistryService } = useIdentityRegistry(!isFeeJuiceInitialized)
   useEffect(() => {
     const initializeAppIfDevnet = async () => {
       const network = await NetworkStorage.getNetwork()
       if (network.type === "devnet" && network.id === DEFAULT_DEVNET_ID) {
         setIsFeeJuiceInitialized(true)
         setIsEmailRegistryInitialized(true)
+        setIsIdentityRegistryInitialized(true)
       }
     }
     initializeAppIfDevnet()
@@ -115,6 +119,46 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       initializeEmail()
     }
   }, [isEmailRegistryInitialized, emailRegistryService, isFeeJuiceInitialized])
+
+  useEffect(() => {
+    const initializeIdentityRegistry = async () => {
+      if (!pxe && isFeeJuiceInitialized) return
+
+      try {
+        const storedIdentityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
+
+        console.log("storedIdentityRegistryAddress: ", storedIdentityRegistryAddress?.toString())
+
+        if (!storedIdentityRegistryAddress) {
+          console.log("Deploying new Identity Registry contract...")
+
+          if (!identityRegistryService) return
+
+          const identityRegistry = await identityRegistryService.deployIdentityRegistry()
+
+          if (!identityRegistry) return
+          
+          // Save the newly deployed address to storage
+          const identityRegistryAddress = identityRegistry.address.toString()
+          console.log("Identity Registry deployment complete. Address:", identityRegistryAddress)
+          await AddressStorage.setIdentityRegistryAddress(identityRegistryAddress)
+          console.log("Identity Registry address saved to storage successfully")
+
+          setIsIdentityRegistryInitialized(true)
+        } else {
+          console.log("Using existing Identity Registry at:", storedIdentityRegistryAddress.toString())
+          setIsIdentityRegistryInitialized(true)
+        }
+      } catch (err) {
+        console.error("Identity Registry initialization failed:", err)
+        setError(err instanceof Error ? err.message : "Failed to initialize app")
+      }
+    }
+
+    if (!isIdentityRegistryInitialized) {
+      initializeIdentityRegistry()
+    }
+  }, [isIdentityRegistryInitialized, identityRegistryService, isFeeJuiceInitialized])
 
   const handleSwitchNetwork = async () => {
     const network = await NetworkStorage.getNetwork()

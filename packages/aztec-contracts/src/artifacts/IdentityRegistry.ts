@@ -129,9 +129,6 @@ addressToZKPassportID: {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** add_zkID(circuitInputs: struct, zk_id: field) */
-    add_zkID: ((circuitInputs: { vkeys: { vkey_a: FieldLike[], vkey_b: FieldLike[], vkey_c: FieldLike[], vkey_d: FieldLike[] }, proofs: { proof_a: FieldLike[], proof_b: FieldLike[], proof_c: FieldLike[], proof_d: FieldLike[] }, public_inputs: { input_a: FieldLike[], input_b: FieldLike[], input_c: FieldLike[], input_d: FieldLike[] } }, zk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
-
     /** compute_note_hash_and_optionally_a_nullifier(contract_address: struct, nonce: field, storage_slot: field, note_type_id: field, compute_nullifier: boolean, packed_note_content: array) */
     compute_note_hash_and_optionally_a_nullifier: ((contract_address: AztecAddressLike, nonce: FieldLike, storage_slot: FieldLike, note_type_id: FieldLike, compute_nullifier: boolean, packed_note_content: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
@@ -144,6 +141,9 @@ addressToZKPassportID: {
     /** get_zkID_from_address(address: struct) */
     get_zkID_from_address: ((address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
+    /** is_valid_address(address: struct) */
+    is_valid_address: ((address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** is_valid_zkID(zkID: field) */
     is_valid_zkID: ((zkID: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
@@ -153,11 +153,14 @@ addressToZKPassportID: {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** remove_zkID() */
-    remove_zkID: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** remove_zkID_with_address() */
+    remove_zkID_with_address: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** sync_notes() */
     sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** verify_zkID(circuitInputs: struct, zk_id: field, add_zkID: boolean, remove_zkID: boolean) */
+    verify_zkID: ((circuitInputs: { vkeys: { vkey_a: FieldLike[], vkey_b: FieldLike[], vkey_c: FieldLike[], vkey_d: FieldLike[] }, proofs: { proof_a: FieldLike[], proof_b: FieldLike[], proof_c: FieldLike[], proof_d: FieldLike[] }, public_inputs: { input_a: FieldLike[], input_b: FieldLike[], input_c: FieldLike[], input_d: FieldLike[] } }, zk_id: FieldLike, add_zkID: boolean, remove_zkID: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
   };
 
   

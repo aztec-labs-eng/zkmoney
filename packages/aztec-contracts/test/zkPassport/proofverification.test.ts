@@ -11,8 +11,9 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry"
 import * as fs from 'fs'
 import * as path from 'path'
-import { getProofsFromFixture, getVkeysFromFixture, analyzeBase64VerificationKey, parseBase64VerificationKey } from "../fixtures/zkPassport/zkPassportFixtures"
+import { getProofsFromFixture, getVkeysFromFixture, base64ToUint8Array } from "../fixtures/zkPassport/zkPassportFixtures"
 import { sendEmptyTxs } from "../../src/kernel/utils"
+import { ultraVkToFields, proofToFields } from "@zkpassport/utils"
 
 //or maybe can grab from the packaged circuit on the server
 
@@ -83,64 +84,27 @@ describe("ZkPassport Proof Verification", () => {
     const vkeyPath = path.join(fixtureDir, '1_vkey_sig_check_dsc_tbs_700_rsa_pkcs_4096_sha512.json')
     const vkeyData = JSON.parse(fs.readFileSync(vkeyPath, 'utf8'))
     
-    // Parse the base64 vkey
-    const parsedVkey = parseBase64VerificationKey(vkeyData.vkey)
+    // Convert base64 vkey to Uint8Array and process with ultraVkToFields
+    const vkeyBytes = base64ToUint8Array(vkeyData.vkey)
+    const vkeyFields = ultraVkToFields(vkeyBytes)
+    
+    // Convert to BigInt for contract compatibility
+    const vkey = vkeyFields.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f))
     
     // Verify the structure
-    expect(parsedVkey).toHaveLength(128)
+    expect(vkey.length).toBeGreaterThan(0)
     
     // Check that the values are non-zero (a properly parsed key should have meaningful values)
-    const nonZeroValues = parsedVkey.filter(val => val !== BigInt(0))
+    const nonZeroValues = vkey.filter(val => val !== BigInt(0))
     expect(nonZeroValues.length).toBeGreaterThan(0)
-    // console.log(`Found ${nonZeroValues.length} non-zero values out of ${parsedVkey.length}`)
     
     // Check that the values are within the expected range for BN254 field elements
     // The BN254 field modulus is approximately 2^254
     const fieldModulus = BigInt('0x30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47')
     
-    // Count values that would be out of range before modulo reduction
-    const rawBuffer = Buffer.from(vkeyData.vkey, 'base64')
-    let outOfRangeCount = 0
-    
-    // Check a few sample positions to see if they would be out of range before reduction
-    const sampleOffsets = [16, 48, 80, rawBuffer.length - 64, rawBuffer.length - 32]
-    for (const offset of sampleOffsets) {
-      if (offset + 32 <= rawBuffer.length) {
-        const bytes = rawBuffer.slice(offset, offset + 32)
-        try {
-          const rawValue = BigInt(`0x${bytes.toString('hex')}`)
-          if (rawValue >= fieldModulus) {
-            outOfRangeCount++;
-            // console.log(`Raw value at offset ${offset} is out of range: ${rawValue.toString()}`)
-            // console.log(`Reduced value: ${(rawValue % fieldModulus).toString()}`)
-          }
-        } catch (e) {
-          // Ignore conversion errors
-        }
-      }
-    }
-    
-    if (outOfRangeCount > 0) {
-      console.log(`Note: ${outOfRangeCount} sample values would be out of range before modulo reduction`)
-      console.log("This is expected and the parser correctly reduces them modulo the field modulus")
-    }
-    
     // Now verify that all parsed values are correctly within range
-    for (const val of parsedVkey) {
+    for (const val of vkey) {
       expect(val < fieldModulus).toBe(true)
-    }
-    
-    // Verify that the hash of the vkey matches the expected hash
-    // This is a basic check to ensure the parsing is consistent
-    if (vkeyData.vkey_hash) {
-      // Simple hash function for testing - in production you'd use a cryptographic hash
-      const hashVkey = (vkey: bigint[]) => {
-        // XOR all the values together as a simple hash
-        return vkey.reduce((acc, val) => acc ^ val, BigInt(0)).toString(16)
-      }
-      
-      // console.log(`Parsed vkey hash: 0x${hashVkey(parsedVkey)}`)
-      // console.log(`Expected vkey hash: ${vkeyData.vkey_hash}`)
     }
   })
 
@@ -150,54 +114,74 @@ describe("ZkPassport Proof Verification", () => {
     const vkeyPath = path.join(fixtureDir, '1_vkey_sig_check_dsc_tbs_700_rsa_pkcs_4096_sha512.json')
     const vkeyData = JSON.parse(fs.readFileSync(vkeyPath, 'utf8'))
     
-    // Analyze the structure
-    const analysis = analyzeBase64VerificationKey(vkeyData.vkey)
+    // Convert base64 vkey to Uint8Array
+    const vkeyBytes = base64ToUint8Array(vkeyData.vkey)
     
-    // console.log("Verification key analysis:")
-    // console.log(`Buffer length: ${analysis.bufferLength} bytes`)
-    // console.log(`Header bytes: ${Buffer.from(analysis.headerBytes).toString('hex')}`)
-    // console.log(`Possible field element count indicators:`, 
-    //   Array.from(new Uint8Array(analysis.headerBytes.buffer)).map((b, i) => 
-    //     i % 4 === 0 ? `\n  Bytes ${i}-${i+3}: ${new DataView(analysis.headerBytes.buffer).getUint32(i, false)}` : ''
-    //   ).filter(Boolean).join('')
-    // )
-    // console.log(`Field element count (based on buffer size): ${analysis.fieldElementCount}`)
-    // console.log("Sample field elements:")
+    // Process with ultraVkToFields
+    const vkeyFields = ultraVkToFields(vkeyBytes)
+    
+    // Basic verification
+    expect(vkeyFields.length).toBeGreaterThan(0)
+    console.log(`Verification key contains ${vkeyFields.length} field elements`)
     
     // BN254 field modulus for reference
     const fieldModulus = BigInt('0x30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47')
     
-    analysis.sampleElements.forEach(sample => {
-      const rangeStatus = sample.isInRange ? 'in range' : 'OUT OF RANGE'
-      // console.log(`  Offset ${sample.offset}: ${sample.asBigInt.toString()} (${rangeStatus})`)
-      
-      // If out of range, show the modulo value
-      if (!sample.isInRange) {
-        const moduloValue = sample.asBigInt % fieldModulus
-        // console.log(`    Modulo field: ${moduloValue.toString()}`)
-        // console.log(`    Hex: 0x${sample.bytes.toString('hex')}`)
+    // Verify that all fields can be converted to BigInt and are valid field elements
+    const invalidFields = vkeyFields.filter(field => {
+      try {
+        const value = BigInt(field.startsWith('0x') ? field : '0x' + field)
+        return value >= fieldModulus
+      } catch (e) {
+        return true
       }
     })
     
-    // Count how many elements are out of range
-    const outOfRangeCount = analysis.sampleElements.filter(s => !s.isInRange).length
-    if (outOfRangeCount > 0) {
-      // console.log(`Warning: ${outOfRangeCount} out of ${analysis.sampleElements.length} sampled elements are out of range!`)
-      // console.log("These values need to be reduced modulo the field modulus.")
+    expect(invalidFields.length).toBe(0)
+    
+    if (invalidFields.length > 0) {
+      console.log(`Found ${invalidFields.length} invalid fields out of ${vkeyFields.length}`)
     }
+  })
+
+  it("should load and format the proof data correctly using proofToFields", async () => {
+    // Get raw proof data for the first proof
+    const fixtureDir = path.resolve(__dirname, '..', 'fixtures', 'zkPassport')
+    const proofPath = path.join(fixtureDir, '1_sig_check_dsc_tbs_700_rsa_pkcs_4096_sha512_proof.json')
+    const proofData = JSON.parse(fs.readFileSync(proofPath, 'utf8'))
     
-    // Verify that we can extract a reasonable number of field elements
-    expect(analysis.fieldElementCount).toBeGreaterThan(0)
-    expect(analysis.sampleElements.length).toBeGreaterThan(0)
+    // Process directly with proofToFields
+    const fields = proofToFields(proofData.proof)
     
-    // Check that the sample elements are valid field elements or can be made valid
-    for (const sample of analysis.sampleElements) {
-      // If not in range, check that the modulo value is valid
-      if (!sample.isInRange) {
-        const moduloValue = sample.asBigInt % fieldModulus
-        expect(moduloValue < fieldModulus).toBe(true)
+    // Basic verification
+    expect(fields).toBeDefined()
+    expect(fields.length).toBeGreaterThan(0)
+    expect(typeof fields[0]).toBe('string')
+    
+    console.log(`Processed ${fields.length} field elements from proof`)
+    
+    // Convert to BigInt for further verification
+    const bigIntFields = fields.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f))
+    
+    // Check that fields contain non-zero values
+    const nonZeroFields = bigIntFields.filter(val => val !== BigInt(0))
+    expect(nonZeroFields.length).toBeGreaterThan(0)
+    console.log(`Proof contains ${nonZeroFields.length} non-zero field elements`)
+    
+    // Verify that these values match what getProofsFromFixture returns
+    const { proofs } = await getProofsFromFixture()
+    expect(proofs.proof_a.length).toBe(459) // Expected size after padding
+    
+    // Check the first few elements match (before any potential padding)
+    const minLength = Math.min(fields.length, proofs.proof_a.length)
+    for (let i = 0; i < minLength; i++) {
+      if (i < fields.length) {
+        // Compare the BigInt values
+        expect(bigIntFields[i]).toEqual(proofs.proof_a[i])
       }
     }
+    
+    console.log(`Direct and fixture processing methods produce consistent results`)
   })
 
   it("should load and format the proof data correctly", async () => {

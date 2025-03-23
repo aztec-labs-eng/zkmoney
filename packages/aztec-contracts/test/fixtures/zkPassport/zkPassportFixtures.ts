@@ -1,6 +1,6 @@
 import * as fs from 'fs'
 import * as path from 'path'
-import { proofToFields } from "@zkpassport/utils"
+import { proofToFields, ultraVkToFields } from "@zkpassport/utils"
 
 //public inputs
 //proof_a: [0] - certificate_registry_root
@@ -20,145 +20,6 @@ import { proofToFields } from "@zkpassport/utils"
 
 //need to check to see if the inputs are jsut 2, or they are all of the public_inouts that are needed
 
-/**
- * Helper function to parse base64-encoded verification key into an array of Field elements
- */
-export function parseBase64VerificationKey(base64Str: string): bigint[] {
-  try {
-    console.log("Decoding base64-encoded verification key")
-    
-    // Decode the base64 string to a buffer
-    const buffer = Buffer.from(base64Str, 'base64')
-    console.log(`Decoded buffer length: ${buffer.length} bytes`)
-    
-    // Based on analysis of the vkey structure:
-    // - The first 8 bytes contain metadata (possibly version and counts)
-    // - Bytes 4-7 appear to indicate the number of field elements (as uint32)
-    // - The actual field elements start at offset 16
-    const view = new DataView(new Uint8Array(buffer).buffer)
-    const indicatedFieldCount = view.getUint32(4, false) // Read as big-endian
-    console.log(`Header indicates ${indicatedFieldCount} field elements`)
-    
-    // Start reading field elements from offset 16
-    const startOffset = 16
-    
-    // Calculate how many complete field elements we can extract
-    const availableBytes = buffer.length - startOffset
-    const possibleElements = Math.floor(availableBytes / 32)
-    console.log(`Can extract up to ${possibleElements} complete field elements from remaining ${availableBytes} bytes`)
-    
-    // BN254 field modulus
-    const fieldModulus = BigInt('0x30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47')
-    
-    // Extract field elements (32 bytes each)
-    const result: bigint[] = []
-    let offset = startOffset
-    
-    // Read field elements until we reach the end of the buffer
-    while (offset + 32 <= buffer.length) {
-      // Read 32 bytes as a big-endian value
-      const bytes = buffer.slice(offset, offset + 32)
-      const hex = '0x' + bytes.toString('hex')
-      
-      try {
-        // Convert to BigInt and ensure it's within the field modulus
-        let fieldElement = BigInt(hex)
-        
-        // Reduce modulo the field modulus to ensure it's a valid field element
-        fieldElement = fieldElement % fieldModulus
-        
-        result.push(fieldElement)
-      } catch (e) {
-        console.warn(`Failed to convert bytes at offset ${offset} to BigInt: ${e}`)
-        // Push a zero value to maintain the correct array length
-        result.push(BigInt(0))
-      }
-      
-      offset += 32
-    }
-    
-    console.log(`Successfully extracted ${result.length} field elements`)
-    
-    // For compatibility with the contract that expects 128 elements
-    // We'll pad or truncate, but log a warning if the number doesn't match expectations
-    if (result.length !== indicatedFieldCount && indicatedFieldCount > 0) {
-      console.warn(`Warning: Header indicated ${indicatedFieldCount} elements but extracted ${result.length}`)
-    }
-    
-    if (result.length < 128) {
-      console.warn(`Warning: Extracted only ${result.length} elements, padding to 128 for contract compatibility`)
-      return [...result, ...Array(128 - result.length).fill(BigInt(0))]
-    } else if (result.length > 128) {
-      console.warn(`Warning: Extracted ${result.length} elements, truncating to 128 for contract compatibility`)
-      return result.slice(0, 128)
-    }
-    
-    return result
-  } catch (error) {
-    console.error("Error parsing base64 verification key:", error)
-    // Return a fallback array of 128 zeros
-    return Array(128).fill(BigInt(0))
-  }
-}
-
-/**
- * Helper function to analyze the structure of a base64-encoded verification key
- */
-export function analyzeBase64VerificationKey(base64Str: string): { 
-  bufferLength: number, 
-  headerBytes: Uint8Array,
-  fieldElementCount: number,
-  sampleElements: Array<{ offset: number, bytes: Buffer, asBigInt: bigint, isInRange: boolean }>
-} {
-  // Decode the base64 string to a buffer
-  const buffer = Buffer.from(base64Str, 'base64')
-  
-  // Extract the header (first 16 bytes)
-  const headerBytes = buffer.slice(0, 16)
-  
-  // Create a DataView to read structured data
-  const view = new DataView(new Uint8Array(buffer).buffer)
-  
-  // Try to interpret the header
-  // These interpretations are based on examining the structure
-  const possibleCounts = [
-    view.getUint32(0, false), // First 4 bytes as uint32
-    view.getUint32(4, false), // Next 4 bytes as uint32
-    view.getUint32(8, false), // Next 4 bytes as uint32
-    view.getUint32(12, false) // Last 4 bytes as uint32
-  ]
-  
-  // Calculate how many complete field elements we can extract after the header
-  const availableBytes = buffer.length - 16
-  const fieldElementCount = Math.floor(availableBytes / 32)
-  
-  // BN254 field modulus
-  const fieldModulus = BigInt('0x30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47')
-  
-  // Sample a few field elements at different positions
-  const sampleElements: Array<{ offset: number, bytes: Buffer, asBigInt: bigint, isInRange: boolean }> = []
-  const sampleOffsets = [16, 48, 80, buffer.length - 64, buffer.length - 32]
-  
-  for (const offset of sampleOffsets) {
-    if (offset + 32 <= buffer.length) {
-      const bytes = buffer.slice(offset, offset + 32)
-      try {
-        const asBigInt = BigInt(`0x${bytes.toString('hex')}`)
-        const isInRange = asBigInt < fieldModulus
-        sampleElements.push({ offset, bytes, asBigInt, isInRange })
-      } catch (e) {
-        sampleElements.push({ offset, bytes, asBigInt: BigInt(0), isInRange: true })
-      }
-    }
-  }
-  
-  return {
-    bufferLength: buffer.length,
-    headerBytes,
-    fieldElementCount,
-    sampleElements
-  }
-}
 
 /**
  * Get verification keys from fixture files
@@ -181,15 +42,53 @@ export async function getVkeysFromFixture() {
     vkey_d: JSON.parse(fs.readFileSync(vkeyPaths.vkey_d, 'utf8'))
   }
 
-  // Process each vkey to convert from base64 to the required format
+  // Convert base64 vkeys to Uint8Array
+  const vkeyBytes = {
+    vkey_a: base64ToUint8Array(vkeyData.vkey_a.vkey),
+    vkey_b: base64ToUint8Array(vkeyData.vkey_b.vkey),
+    vkey_c: base64ToUint8Array(vkeyData.vkey_c.vkey),
+    vkey_d: base64ToUint8Array(vkeyData.vkey_d.vkey)
+  }
+
+  // Process vkeys using ultraVkToFields
+  const vkeyFields = {
+    vkey_a: ultraVkToFields(vkeyBytes.vkey_a),
+    vkey_b: ultraVkToFields(vkeyBytes.vkey_b),
+    vkey_c: ultraVkToFields(vkeyBytes.vkey_c),
+    vkey_d: ultraVkToFields(vkeyBytes.vkey_d)
+  }
+
+  console.log(`Processed vkey_a: ${vkeyFields.vkey_a.length} fields`);
+  console.log(`Processed vkey_b: ${vkeyFields.vkey_b.length} fields`);
+  console.log(`Processed vkey_c: ${vkeyFields.vkey_c.length} fields`);
+  console.log(`Processed vkey_d: ${vkeyFields.vkey_d.length} fields`);
+
+  // Convert to BigInt and ensure they match contract's expected size (128)
   const vkeys = {
-    vkey_a: parseBase64VerificationKey(vkeyData.vkey_a.vkey),
-    vkey_b: parseBase64VerificationKey(vkeyData.vkey_b.vkey),
-    vkey_c: parseBase64VerificationKey(vkeyData.vkey_c.vkey),
-    vkey_d: parseBase64VerificationKey(vkeyData.vkey_d.vkey)
+    vkey_a: ensureVkeySize(vkeyFields.vkey_a.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 128),
+    vkey_b: ensureVkeySize(vkeyFields.vkey_b.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 128),
+    vkey_c: ensureVkeySize(vkeyFields.vkey_c.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 128),
+    vkey_d: ensureVkeySize(vkeyFields.vkey_d.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 128)
   }
 
   return vkeys
+}
+
+/**
+ * Helper function to ensure verification key has exactly the expected size
+ */
+function ensureVkeySize(arr: bigint[], expectedSize: number): bigint[] {
+  if (arr.length === expectedSize) {
+    return arr;
+  }
+  
+  if (arr.length < expectedSize) {
+    console.log(`Padding vkey from ${arr.length} to ${expectedSize} elements`);
+    return [...arr, ...Array(expectedSize - arr.length).fill(BigInt(0))];
+  } else {
+    console.log(`Truncating vkey from ${arr.length} to ${expectedSize} elements`);
+    return arr.slice(0, expectedSize);
+  }
 }
 
 /**
@@ -215,10 +114,10 @@ export async function getProofsFromFixture() {
 
   // Extract the proofs
   // Process the hex strings with proofToFields
-    const fieldsA = proofToFields(proofData.proof_a.proof);
-    const fieldsB = proofToFields(proofData.proof_b.proof);
-    const fieldsC = proofToFields(proofData.proof_c.proof);
-    const fieldsD = proofToFields(proofData.proof_d.proof);
+  const fieldsA = proofToFields(proofData.proof_a.proof);
+  const fieldsB = proofToFields(proofData.proof_b.proof);
+  const fieldsC = proofToFields(proofData.proof_c.proof);
+  const fieldsD = proofToFields(proofData.proof_d.proof);
   console.log("Fields A:", fieldsA.length);
   console.log("Fields B:", fieldsB.length);
   console.log("Fields C:", fieldsC.length);
@@ -228,10 +127,10 @@ export async function getProofsFromFixture() {
   // proofToFields already gives us field elements in hex format
   // We need to convert these to BigInt for the contract
   const proofs = {
-    proof_a: ensureProofSize(fieldsA.map(f => BigInt('0x' + f)), 459),
-    proof_b: ensureProofSize(fieldsB.map(f => BigInt('0x' + f)), 459),
-    proof_c: ensureProofSize(fieldsC.map(f => BigInt('0x' + f)), 459),
-    proof_d: ensureProofSize(fieldsD.map(f => BigInt('0x' + f)), 459)
+    proof_a: ensureProofSize(fieldsA.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 459),
+    proof_b: ensureProofSize(fieldsB.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 459),
+    proof_c: ensureProofSize(fieldsC.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 459),
+    proof_d: ensureProofSize(fieldsD.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 459)
   }
 
   // Log the raw public inputs data
@@ -335,3 +234,12 @@ function ensureProofSize(arr: bigint[], expectedSize: number): bigint[] {
     return arr.slice(0, expectedSize);
   }
 }
+
+/**
+ * Convert base64 string to Uint8Array
+ */
+export function base64ToUint8Array(base64: string): Uint8Array {
+  const buffer = Buffer.from(base64, 'base64');
+  return new Uint8Array(buffer);
+}
+
