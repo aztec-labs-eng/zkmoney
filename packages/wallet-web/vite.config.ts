@@ -24,11 +24,11 @@ function rewriteWasmRequest(): Plugin {
         // If the library tries to fetch this exact .wasm path:
         if (req.url?.includes("node_modules/.vite/deps/noirc_abi_wasm_bg.wasm")) {
           // Rewrite the request to your public folder asset
-          req.url = "/wasm/noirc_abi_wasm_bg.wasm"
+          req.url = "/noirc_abi_wasm_bg.wasm"
         }
         if (req.url?.includes("node_modules/.vite/deps/acvm_js_bg.wasm")) {
           // Rewrite the request to your public folder asset
-          req.url = "/wasm/acvm_js_bg.wasm"
+          req.url = "/acvm_js_bg.wasm"
         }
         next()
       })
@@ -54,7 +54,7 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "sponsored_fpc_contract-SponsoredFPC.json", chunkName: "sponsored-fpc-artifact" },
 ]
 export default defineConfig(() => {
-  const isDev = process.env.NODE_ENV === "development"
+  const isDev = process.env.VITE_ENV === "development"
   console.log("isDev", isDev)
 
   return {
