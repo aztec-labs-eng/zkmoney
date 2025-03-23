@@ -5,6 +5,7 @@ import { PXE } from "@aztec/aztec.js"
 import { AztecAddress } from "@aztec/aztec.js"
 import { FunctionCall, ProtocolContractAddress } from "@aztec/aztec.js"
 import { Fr } from "@aztec/aztec.js"
+import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { GasSettings } from "@aztec/stdlib/gas"
 
 export class ObsidionFeeJuicePaymentMethod implements FeePaymentMethod {
@@ -15,14 +16,13 @@ export class ObsidionFeeJuicePaymentMethod implements FeePaymentMethod {
     return Promise.resolve(ProtocolContractAddress.FeeJuice)
   }
 
-  async getFunctionCalls(): Promise<FunctionCall[]> {
+  async getExecutionPayload(): Promise<ExecutionPayload> {
     const gasSettings = GasSettings.default({
       maxFeesPerGas: await this.pxe.getCurrentBaseFees(),
     })
     const maxFee = gasSettings.getFeeLimit()
     const nonce = Fr.random()
-
-    return [
+    const calls = [
       {
         name: "fee_entrypoint_private",
         to: this.sender,
@@ -33,6 +33,8 @@ export class ObsidionFeeJuicePaymentMethod implements FeePaymentMethod {
         returnTypes: [],
       },
     ]
+
+    return new ExecutionPayload(calls, [], [])
   }
 
   getFeePayer(): Promise<AztecAddress> {

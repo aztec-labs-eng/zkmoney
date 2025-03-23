@@ -131,7 +131,7 @@ pubkey_index: {
   public static get notes(): ContractNotes<'EcdsaPublicKeyNote'> {
     return {
       EcdsaPublicKeyNote: {
-          id: new NoteSelector(0),
+          id: new NoteSelector(1),
         }
     } as ContractNotes<'EcdsaPublicKeyNote'>;
   }

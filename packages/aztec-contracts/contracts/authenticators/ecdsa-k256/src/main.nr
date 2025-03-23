@@ -1,5 +1,7 @@
 use dep::aztec::macros::aztec;
 use dep::sha256;
+mod ecdsa_public_key_note;
+
 
 // VERSION=0.81.0 aztec-nargo compile
 // rm codegenCache.json && VERSION=0.81.0 aztec codegen ./ -o ../../../src/artifacts
@@ -24,7 +26,8 @@ contract EcdsaK256Module {
     };
 
     use dep::authwit::auth_witness::get_auth_witness;
-    use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
+    // use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
+    use crate::ecdsa_public_key_note::EcdsaPublicKeyNote;
     use dep::std;
     use dep::sha256::sha256_var;
 

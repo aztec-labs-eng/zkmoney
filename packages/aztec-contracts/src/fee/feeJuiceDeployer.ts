@@ -20,10 +20,10 @@ import { createL1Clients, createEthereumChain, L1Clients } from "./utils.js"
 import { ObsidionDeployerFPCContractClass } from "./ObsidionDeployerFPCContract.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { sendEmptyTxs } from "../kernel/utils/index.js"
-import { SponsoredFeePaymentMethod } from "./sponsored_feepament_method.js"
+import { getSponsoredFeePaymentMethod } from "./sponsored_feepament_method.js"
 //everything is done on one pxe for now.
 
-const MONEYMONEY = 10000000000000000000000000000000n
+const MONEYMONEY = 1000000000000000000n
 const MNEMONIC = "test test test test test test test test test test test junk"
 const logger = createLogger("FeeJuice")
 
@@ -91,7 +91,7 @@ export class FeeJuiceDeployer {
       await this.accountManager
         .deploy({
           fee: {
-            paymentMethod: await SponsoredFeePaymentMethod.new(this.pxe),
+            paymentMethod: await getSponsoredFeePaymentMethod(this.pxe),
           },
           skipClassRegistration: false,
           skipPublicDeployment: false,
@@ -156,7 +156,7 @@ export class FeeJuiceDeployer {
       if (!this.obsidionDeployerFPC) {
         throw new Error("Obsidion account not initialized")
       }
-      await sendEmptyTxs(this.obsidionDeployerFPC, 2)
+      await sendEmptyTxs(this.obsidionDeployerFPC, this.pxe, 2)
     }
   }
 
@@ -232,7 +232,7 @@ export class FeeJuiceDeployer {
         .claim(this.obsidionDeployerFPC.getAddress(), claimAmount, claimSecret, messageLeafIndex)
         .send({
           fee: {
-            paymentMethod: await SponsoredFeePaymentMethod.new(this.pxe),
+            paymentMethod: await getSponsoredFeePaymentMethod(this.pxe),
             gasSettings: GasSettings.default({
               maxFeesPerGas: await this.obsidionDeployerFPC.getCurrentBaseFees(),
             }),

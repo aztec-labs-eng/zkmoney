@@ -105,7 +105,7 @@ describe("SponsorBatch", () => {
   }, 100000)
 
   it("gets fee juice for obsidion acount", async () => {
-    sponsor = await SponsoredFeePaymentMethod.new(pxe1)
+    sponsor = await getSponsoredFeePaymentMethod(pxe1)
     console.log("Starting fee juice bridging process...")
     const { claimAmount, claimSecret, messageLeafIndex } = await t.bridgeFeeJuiceOnL1(
       BigInt(MONEYMONEY),
