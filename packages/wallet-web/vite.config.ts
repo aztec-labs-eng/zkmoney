@@ -54,7 +54,7 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "sponsored_fpc_contract-SponsoredFPC.json", chunkName: "sponsored-fpc-artifact" },
 ]
 export default defineConfig(() => {
-  const isDev = process.env.VITE_ENV === "development"
+  const isDev = process.env.NODE_ENV === "development"
   console.log("isDev", isDev)
 
   return {
