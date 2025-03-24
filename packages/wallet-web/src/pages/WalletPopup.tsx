@@ -17,7 +17,7 @@ import {
 import { ConnectWallet, ConfirmTx, Login, AddToken, ConfirmAuthWit } from "src/components"
 import { useWC } from "src/hooks"
 import { useNetworkContext } from "src/contexts"
-
+import { PXEService } from "@aztec/pxe/client/lazy"
 export function WalletPopup() {
   const { pxe } = useNetworkContext()
   const { handleGetAccount, handleSendSecretKey } = popupAccountManager()
@@ -107,6 +107,7 @@ export function WalletPopup() {
 
           extraParams = {
             ...extraParams,
+            pxe: pxe as PXEService,
             account: account,
           }
 
@@ -187,7 +188,7 @@ export function WalletPopup() {
     return () => {
       rpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [rpcService, wcService, pxe, reownUri, uiManager])
+  }, [rpcService, wcService, reownUri, uiManager])
 
   const handleLogin = async (secretKey: string) => {
     console.log("handleLogin...")
