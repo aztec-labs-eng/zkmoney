@@ -1,4 +1,5 @@
 import { defaultNetworks } from "src/backend"
+import { SIGN_KEY_TYPE } from "src/types"
 
 export const L1_LOKAL_PRIVATE_kEY =
   "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
@@ -35,5 +36,16 @@ export function getWalletURL() {
     } else {
       throw new Error("Invalid Wallet URL environment variable")
     }
+  }
+}
+
+export const getSignKeyTypeIdToName = (signKeyTypeId: SIGN_KEY_TYPE) => {
+  switch (signKeyTypeId) {
+    case SIGN_KEY_TYPE.WEB_AUTHN:
+      return "Passkey"
+    case SIGN_KEY_TYPE.DEV:
+      return "Dev"
+    default:
+      return "Unknown"
   }
 }

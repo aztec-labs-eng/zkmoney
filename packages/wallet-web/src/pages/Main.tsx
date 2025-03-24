@@ -18,7 +18,7 @@ import cn from "classnames"
 import GetInfo from "src/components/GetInfo"
 
 export function Main() {
-  const { showWebAuthnModal } = useAccountContext()
+  const { showUnlockModal } = useAccountContext()
   const { selectedAsset, saveSelectedAsset } = useAssetContext()
   const { isHeaderOpen, isDarkMode, selectedAction, selectedPage, updateSelectedAction } =
     useUIConfigContext()
@@ -28,7 +28,7 @@ export function Main() {
     // InitializeApp only deploys fee juice in local development
     <InitializeApp>
       <div className="flex min-h-screen bg-gray-50 dark:bg-gray-800">
-        <UnlockWithPasskey opened={showWebAuthnModal} />
+        <UnlockWithPasskey opened={showUnlockModal} />
         {/* Nav bar at left side */}
         <NavBar
           isSidebarOpen={isSidebarOpen}
@@ -49,15 +49,15 @@ export function Main() {
           <div className="flex flex-col h-full">
             {/* Content */}
 
-          {!selectedPage && <Home />}
-          {selectedPage === "transactions" && <Transactions />}
-          {selectedPage === "apps" && <DappExplorer />}
-          {selectedPage === "addressbook" && <AddressBook />}
-          {selectedPage === "settings" && <Settings />}
-          {selectedPage === "note_discovery" && <NoteDiscovery />}
-          {selectedPage === "getinfo" && <GetInfo />} 
-        </div>
-        <Footer isDarkMode={isDarkMode} />
+            {!selectedPage && <Home />}
+            {selectedPage === "transactions" && <Transactions />}
+            {selectedPage === "apps" && <DappExplorer />}
+            {selectedPage === "addressbook" && <AddressBook />}
+            {selectedPage === "settings" && <Settings />}
+            {selectedPage === "note_discovery" && <NoteDiscovery />}
+            {selectedPage === "getinfo" && <GetInfo />}
+          </div>
+          <Footer isDarkMode={isDarkMode} />
 
           {selectedAsset && (
             <AssetDetails

@@ -7,82 +7,82 @@ import {
   getKernelAccountWallet,
   AddressStorage,
   NetworkStorage,
+  precomputeAccountAddress,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import { useWebAuthn } from "./index"
-import { ACCOUNT_ADDRESS_SALT } from "src/utils/constants"
 import {
+  useAuthenticator,
+  useWC,
   POPUP_MESSAGE_TYPES,
   PopupMessageSecretKey,
   useBroadCastChannel,
-} from "./useBroadCastChannel"
-import { getTestAccounts, isDefined } from "src/utils"
+} from "./index"
+import { getTestAccount, isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { SIGN_KEY_TYPE } from "src/types"
 import { assert } from "ts-essentials"
-import { useWC } from "./useWC"
 
 export const useAccount = () => {
   // states
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
   const [masterSecretKey, setMasterSecretKey] = useState<Fr | undefined>(undefined)
   const [pendingMasterSecretKey, setPendingMasterSecretKey] = useState<Fr | undefined>(undefined)
+  const [pendingSignKeyType, setPendingSignKeyType] = useState<SIGN_KEY_TYPE | 0>(0)
   const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
 
   // hooks
   const { pxe } = useNetworkContext()
-  const {
-    showWebAuthnModal,
-    webAuthnService,
-    webAuthnAuthenticator,
-    initiWebAuthnService,
-    createWebAuthn,
-    recoverWebAuthn,
-  } = useWebAuthn()
+  const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
   const { wcService, reloadWC } = useWC(kernelAccount)
 
   console.log("wcService in useAccount: ", wcService)
-
   console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString())
   console.log("kernelAccount in useAccount: ", kernelAccount?.getAddress().toString())
 
   useEffect(() => {
-    updateKernelAccount()
-  }, [masterSecretKey, webAuthnService, pxe])
+    loadAccountOrKey()
+  }, [pxe, masterSecretKey, authenticatorService])
 
-  // keep calling updateKernelAccount when kernelAccount is undefined and accountExists is true
+  // keep calling loadKernelAccountOrKey when kernelAccount is undefined and accountExists is true
   useEffect(() => {
     const intervalId = setInterval(() => {
       const _updateKernelAccount = async () => {
-        if (kernelAccount === undefined && accountExists) {
+        if (kernelAccount === undefined && accountExists && !showUnlockModal) {
           console.log("Attempting to initialize account...")
-          await updateKernelAccount()
+          await loadAccountOrKey()
         }
       }
       _updateKernelAccount()
     }, 5000)
 
     return () => clearInterval(intervalId)
-  }, [kernelAccount, accountExists, masterSecretKey, webAuthnService, pxe])
+  }, [pxe, kernelAccount, accountExists, masterSecretKey, authenticatorService, showUnlockModal])
 
-  const updateKernelAccount = async () => {
+  const loadAccountOrKey = async () => {
     console.log("updateKernelAccount...")
     console.log("[updateKernelAccount] masterSecretKey: ", masterSecretKey?.toString())
-
-    const totalAccountLen = AccountStorage.getTotalAccountLen()
 
     if (masterSecretKey) {
       console.log("loading kernelAccount...")
       const kernelAccount = await getAccountContract(masterSecretKey)
-      console.log("kernelAccount: ", kernelAccount?.getAddress().toString())
+      if (!isDefined(kernelAccount, "kernelAccount")) return
+
+      console.log("kernelAccount: ", kernelAccount.getAddress().toString())
+
       setKernelAccount(kernelAccount)
       setAccountExists(true)
     } else {
+      const totalAccountLen = AccountStorage.getTotalAccountLen()
       if (totalAccountLen === 0) {
         setAccountExists(false)
       } else {
         setAccountExists(true)
-        await recoverSecretKey()
+
+        // if key is not found, try to recover it from authenticator service
+        if (!isDefined(authenticatorService, "authenticatorService")) return
+        const secretKey = await authenticatorService.getSecretKey()
+        if (!isDefined(secretKey, "secretKey")) return
+        setMasterSecretKey(secretKey)
       }
     }
   }
@@ -95,30 +95,17 @@ export const useAccount = () => {
       return
     }
 
-    let authenticator
-    let _webAuthnService
-    if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.WEB_AUTHN) {
-      if (!webAuthnService) {
-        console.error("webAuthnService not found")
-        const service = await initiWebAuthnService()
-        if (service) {
-          _webAuthnService = service
-        } else {
-          console.error("Failed to initialize WebAuthnService")
-          return
-        }
-      } else {
-        _webAuthnService = webAuthnService
-      }
-      authenticator = await _webAuthnService.getWebAuthnAuthenticator()
-      console.log("authenticator in getAccountContract: ", authenticator)
-    } else if (currentAccount.signKeyConfig.type === SIGN_KEY_TYPE.MULTISIG) {
-      // NOT SUPPORTED YET
-    }
+    if (!isDefined(authenticatorService, "authenticatorService")) return
+    const authenticator = await authenticatorService.getAuthenticator()
 
-    assert(authenticator, "authenticator not found")
+    if (!isDefined(authenticator, "authenticator not found")) return
+    console.log("authenticator getAuthType in getAccountContract: ", authenticator?.getAuthType())
+    console.log(
+      "authenticator getAddress in getAccountContract: ",
+      authenticator?.getAddress().toString(),
+    )
 
-    console.log("secretKey in getAccountContract: ", secretKey)
+    console.log("secretKey in getAccountContract: ", secretKey.toString())
 
     try {
       const kernelAccount = await getKernelAccountWallet(
@@ -134,7 +121,21 @@ export const useAccount = () => {
 
       // TODO: don't remove this as it's gonna be necessary in prod.
       const compAddress = kernelAccount?.getCompleteAddress().toString()
-      assert(compAddress === currentAccount.completeAddress, "Address mismatch")
+
+      // This should skip updating kernelAccount if the address is not the same
+      // Necessary when you switch to / create another account with diff authenticator type
+      // this getAccountContract is first called when authenticator has changes,
+      // but address only match when the correct master key is also loaded afterwards.
+      if (compAddress !== currentAccount.completeAddress) {
+        console.log(
+          "Address mismatch. Skipping kernelAccount update.",
+          "compAddress: ",
+          compAddress.slice(0, 8),
+          "currentAccount.completeAddress: ",
+          currentAccount.completeAddress.slice(0, 8),
+        )
+        return
+      }
 
       return kernelAccount
     } catch (error) {
@@ -144,28 +145,49 @@ export const useAccount = () => {
   }
 
   //// External functions ////
-  const createSecretKey = async (isImport: boolean) => {
+  const createSecretKey = async (signKeyType: SIGN_KEY_TYPE, isImport: boolean) => {
     const latestIndex = AccountStorage.getTotalAccountLen()
     console.log("latestIndex in createSecretKey: ", latestIndex)
 
+    assert(pxe, "pxe not found")
+
+    // type for not-yet-created account. so u should pass the type
+    // instead of using the current account's type
+    const authenticatorService = await getAuthenticatorService(signKeyType, pxe)
+    assert(authenticatorService, "authenticatorService not found")
+    console.log("authenticatorService in createSecretKey: ", authenticatorService)
+
     let secretKey
+    let kernelAuthenticator
     if (isImport) {
-      // TODO: with EBS, pass index and get credential id to recover.
-      secretKey = await recoverWebAuthn(true)
-      // TODO: here, we can check if the pubkey recovered in recoverWebAuthn is
-      // the same as the one stored in the account contract and throw an error if not
-      // by calling view method in webauthn module contract with the secret key.
-      // so that user don't import the wrong account.
+      const recoveredAuthenticator = await authenticatorService.recoverAuthenticator()
+      assert(recoveredAuthenticator?.secretkey, "recoveredAuthenticator failed")
+      secretKey = Fr.fromString(recoveredAuthenticator.secretkey)
+      kernelAuthenticator = recoveredAuthenticator.authenticator
     } else {
       secretKey = Fr.random()
-      assert(pxe, "pxe not found")
-      // const address = await computeAztecAddress(pxe, secretKey, ACCOUNT_ADDRESS_SALT)
-      // const first2Bytes = address.toString().slice(0, 6)
-      await createWebAuthn(secretKey.toString(), latestIndex.toString())
+      console.log("secretKey in createSecretKey: ", secretKey.toString())
+      kernelAuthenticator = await authenticatorService.createAuthenticator(
+        latestIndex.toString(),
+        secretKey.toString(),
+      )
     }
 
-    assert(secretKey, "secretKey not found")
+    assert(kernelAuthenticator, "kernelAuthenticator not found")
+    console.log("kernelAuthenticator in createSecretKey: ", kernelAuthenticator)
     setPendingMasterSecretKey(secretKey)
+    setPendingSignKeyType(signKeyType)
+
+    if (!isDefined(pxe, "pxe")) return
+
+    const precomputedAddress = await precomputeAccountAddress(
+      pxe,
+      secretKey,
+      kernelAuthenticator,
+      ACCOUNT_ADDRESS_SALT,
+    )
+
+    return precomputedAddress.toString()
   }
 
   const createAccount = async (isImport: boolean) => {
@@ -182,26 +204,29 @@ export const useAccount = () => {
 
     assert(pxe, "pxe not found")
     assert(pendingMasterSecretKey, "pendingMasterSecretKey not found")
-    assert(webAuthnAuthenticator, "webAuthnAuthenticator not found")
+    assert(authenticatorService, "authenticatorService not found")
+
+    const kernelAuthenticator = await authenticatorService.getAuthenticator()
+    assert(kernelAuthenticator, "kernelAuthenticator not found")
 
     let kernelAccount
     if (isImport) {
       kernelAccount = await getKernelAccountWallet(
         pxe,
         pendingMasterSecretKey,
-        webAuthnAuthenticator,
+        kernelAuthenticator,
         ACCOUNT_ADDRESS_SALT, // TODO: use secret key as salt?
       )
     } else {
       try {
-        const deployer = await getTestAccounts(pxe)
+        const deployer = await getTestAccount(pxe)
         const fpcAddress = await AddressStorage.getFpcAddress()
 
         // Create kernel account
         kernelAccount = await createKernelAccountWallet(
           pxe,
           pendingMasterSecretKey,
-          webAuthnAuthenticator,
+          kernelAuthenticator,
           deployer,
           ACCOUNT_ADDRESS_SALT,
           fpcAddress ? { fpcAddress } : undefined,
@@ -216,23 +241,27 @@ export const useAccount = () => {
     console.log("kernelAccount in createAccount: ", kernelAccount?.getAddress().toString())
 
     if (kernelAccount) {
-      const authKey = webAuthnAuthenticator.getAuthKey()
+      const authKey = kernelAuthenticator.getAuthKey()
 
-      AccountStorage.addAccount({
-        name: accountName,
-        completeAddress: kernelAccount.getCompleteAddress().toString(),
-        signKeyConfig: {
-          type: SIGN_KEY_TYPE.WEB_AUTHN,
-          webauthnData: {
+      if (pendingSignKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
+        console.log("addWebauthnAccount...")
+        AccountStorage.addWebauthnAccount(
+          accountName,
+          kernelAccount.getCompleteAddress().toString(),
+          {
             credentialId: authKey.credentialId,
             pubkey: authKey.publicKey.toString("hex"),
           },
-          ecdsaKey: "",
-          schnorrKey: "",
-        },
-        tokens: [],
-        transactions: [],
-      })
+        )
+      } else if (pendingSignKeyType === SIGN_KEY_TYPE.DEV) {
+        console.log("addDevAccount...")
+        // NOT SUPPORTED YET
+        AccountStorage.addDevAccount(
+          accountName,
+          kernelAccount.getCompleteAddress().toString(),
+          pendingMasterSecretKey.toString(),
+        )
+      }
 
       AccountStorage.setCurrentIndex(latestIndex)
 
@@ -266,46 +295,26 @@ export const useAccount = () => {
 
     // this change should come first. otherwise, the secret key will be different in the following processes
     AccountStorage.setCurrentIndex(_index)
+    // Add a small delay to ensure storage is updated
+    await new Promise((resolve) => setTimeout(resolve, 100))
 
-    const webAuthnData = AccountStorage.getWebAuthnDataForCurrentAccount()
-    if (!webAuthnData) return
-    const masterSecretKey = await recoverWebAuthn(false, webAuthnData.credentialId)
+    const currentAccount = AccountStorage.getCurrentAccount()
+    console.log("currentAccount in switchAccount: ", currentAccount?.name)
+    assert(currentAccount, "currentAccount not found")
 
-    if (!masterSecretKey) {
-      console.log("masterSecretKey not found")
-      return
-    }
+    assert(pxe, "pxe not found")
+    const authenticatorService = await getAuthenticatorService(
+      currentAccount.signKeyConfig.type,
+      pxe,
+    )
+
+    if (!isDefined(authenticatorService, "authenticatorService")) return
+    const masterSecretKey = await authenticatorService.getSecretKey()
     console.log("masterSecretKey in switchAccount: ", masterSecretKey?.toString())
 
-    if (!masterSecretKey) return
+    if (!isDefined(masterSecretKey, "masterSecretKey")) return
+
     setMasterSecretKey(masterSecretKey) // necessary?
-
-    const newAccount = await getAccountContract(masterSecretKey)
-    console.log("newAccount in switchAccount: ", newAccount?.getAddress().toString())
-    console.log("newAccount in switchAccount: ", newAccount)
-
-    setKernelAccount(newAccount)
-  }
-
-  //// Internal functions ////
-
-  // Set master secret key and update kernelAccount storage
-  // Actual recovery happens in the updateKernelAccount function in the useEffect
-  const recoverSecretKey = async () => {
-    console.log("recoverSecretKey...")
-
-    let masterSecretKey
-    if (!masterSecretKey) {
-      // if secret key is not found in account storage, try to recover it from webauthn
-      const webAuthnData = AccountStorage.getWebAuthnDataForCurrentAccount()
-      if (webAuthnData) {
-        masterSecretKey = await recoverWebAuthn(false, webAuthnData.credentialId)
-      }
-    }
-
-    if (masterSecretKey) {
-      setMasterSecretKey(masterSecretKey)
-    }
   }
 
   // When popup newly creates an account, this event listener is triggered
@@ -358,10 +367,8 @@ export const useAccount = () => {
           }
           break
         case POPUP_MESSAGE_TYPES.WC_LOAD_REQ:
-          if (!kernelAccount) {
-            console.warn("kernelAccount not found")
-            return
-          }
+          if (!isDefined(kernelAccount, "kernelAccount")) return
+          // TODO: check if connected acc is this kernelAccount
           await reloadWC(kernelAccount)
           break
         // Handle other message types if necessary
@@ -378,14 +385,13 @@ export const useAccount = () => {
   }, [accountExists, masterSecretKey, kernelAccount])
 
   return {
-    showWebAuthnModal,
+    showUnlockModal,
     masterSecretKey,
     accountExists,
     kernelAccount,
     createAccount,
     removeAccount,
     switchAccount,
-    recoverSecretKey,
     createSecretKey,
   }
 }

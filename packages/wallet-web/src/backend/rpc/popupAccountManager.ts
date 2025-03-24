@@ -1,17 +1,15 @@
+import { Fr } from "@aztec/circuits.js"
+import { useEffect } from "react"
 import {
   POPUP_MESSAGE_TYPES,
   PopupMessage,
   PopupMessageSecretKey,
+  useAuthenticator,
   useBroadCastChannel,
-  getSecretKeyFromLocalStorage,
-  isStoreSecretKeyToLocalStorage,
 } from "src/hooks"
-import { AccountStorage, WebAuthnService } from "../services"
-import { useEffect } from "react"
-import { getKernelAccountWallet, KernelAccountWalletWithKey } from "src/backend"
+import { getKernelAccountWallet, KernelAccountWalletWithKey, AccountStorage } from "src/backend"
 import { ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { useNetworkContext } from "src/contexts"
-import { Fr } from "@aztec/circuits.js"
 import { assert } from "ts-essentials"
 
 // TODO: when VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE = true and user tiggers popup
@@ -21,20 +19,29 @@ import { assert } from "ts-essentials"
 export const popupAccountManager = () => {
   const { pxe } = useNetworkContext()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
+  const { getAuthenticatorService } = useAuthenticator()
 
   const recoverKernelAccount = async (secretKey: string) => {
     try {
       assert(pxe, "PXE not found")
       assert(secretKey, "Secret key not found")
 
-      const webAuthnService = new WebAuthnService(pxe)
-      const webAuthnAuthenticator = await webAuthnService.getWebAuthnAuthenticator()
-      assert(webAuthnAuthenticator, "webAuthnAuthenticator not found")
+      const accountState = AccountStorage.getCurrentAccount()
+      assert(accountState, "Current account not found")
+
+      const authenticatorService = await getAuthenticatorService(
+        accountState.signKeyConfig.type,
+        pxe,
+      )
+      assert(authenticatorService, "Authenticator service not found")
+
+      const kernelAuthenticator = await authenticatorService.getAuthenticator()
+      assert(kernelAuthenticator, "kernelAuthenticator not found")
 
       const account = await getKernelAccountWallet(
         pxe,
         Fr.fromString(secretKey),
-        webAuthnAuthenticator,
+        kernelAuthenticator,
         ACCOUNT_ADDRESS_SALT,
       )
 
@@ -72,33 +79,6 @@ export const popupAccountManager = () => {
     return new Promise<KernelAccountWalletWithKey>((resolve, reject) => {
       // In test where VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE = true,
       // just fetch it from local storage
-      if (isStoreSecretKeyToLocalStorage()) {
-        try {
-          const currentAccount = AccountStorage.getCurrentAccount()
-          assert(currentAccount, "No current account found")
-
-          const credentialId = currentAccount.signKeyConfig.webauthnData.credentialId
-          console.log("credentialId: ", credentialId)
-          assert(credentialId, "No credential id found")
-
-          const secretKey = getSecretKeyFromLocalStorage(credentialId)
-          console.log("secretKey: ", secretKey)
-          if (secretKey) {
-            recoverKernelAccount(secretKey)
-              .then((account) => resolve(account))
-              .catch(reject)
-            return
-          } else {
-            console.warn("secret key not found in local storage")
-            reject(new Error("Secret key not found in local storage"))
-            return
-          }
-        } catch (error) {
-          reject(error)
-          return
-        }
-      }
-
       // Set up message handler for the response
       const messageHandler = async (event: MessageEvent) => {
         const isValid = await validateEvent(event)
@@ -112,6 +92,10 @@ export const popupAccountManager = () => {
           if (payload && payload.secretKey !== "") {
             try {
               const account = await recoverKernelAccount(payload.secretKey)
+              if (!account) {
+                console.log("account not found")
+                return
+              }
               resolve(account)
             } catch (error) {
               reject(error)
@@ -165,6 +149,7 @@ export const popupAccountManager = () => {
   }, [channelRef])
 
   return {
+    // authenticatorService,
     handleSendSecretKey,
     handleGetAccount,
   }

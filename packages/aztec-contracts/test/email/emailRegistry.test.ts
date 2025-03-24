@@ -3,8 +3,11 @@ import { EmailRegistryContract } from "../../src/artifacts/index.js"
 import { AccountWalletWithSecretKey, AztecAddress, createPXEClient, Fr, PXE } from "@aztec/aztec.js"
 import { SANDBOX_URL } from "../constants.js"
 import { createAccount } from "@aztec/accounts/testing"
-import { bytesToFields, prepareJwtFromGoogle } from "../../src/email/utils.js"
-import { emailToFixedByteArray } from "../email/helpers/emailHelpers.js"
+import {
+  bytesToFields,
+  emailToFixedByteArray,
+  prepareJwtFromGoogle,
+} from "../../src/email/utils.js"
 import { PublicKeyRegistry, EmailRegistryService } from "../../src/email"
 import { sendEmptyTxs } from "../../src/kernel/utils/helper.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
@@ -12,11 +15,11 @@ import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchI
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
 
-const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
+const GOOGLE_CLIENT_ID =
+  process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
 const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
 
 // pnpm test test/email/emailRegistry.test.ts
-
 
 describe("EmailRegistryContract", () => {
   let pxe: PXE
@@ -305,7 +308,6 @@ describe("EmailRegistryContract", () => {
     console.log("Sending empty transactions...")
     await sendEmptyTxs(deployedAccount, 1)
 
-
     // Verify the old email is registered to the correct address
     const oldAddress = await emailRegistryContract!
       .withWallet(deployedAccount)
@@ -316,20 +318,20 @@ describe("EmailRegistryContract", () => {
 
     // Change the email
     console.log("Changing email...")
-    
+
     const change = await emailRegistryContract
       .withWallet(deployedAccount)
       .methods.change_email(emailHash, processedJwt3)
       .send()
       .wait()
-    
+
     console.log("Email changed successfully")
     await sendEmptyTxs(deployedAccount, 1)
 
     // Verify the new email is registered to the correct address
     const newEmailFields = bytesToFields(processedJwt3.email_bytes)
     const newPreEmailHash = poseidon2Hash(newEmailFields)
-    
+
     const newEmailHash = poseidon2Hash([subHashBigInt, newPreEmailHash])
 
     const newAddress = await emailRegistryContract!
@@ -344,7 +346,7 @@ describe("EmailRegistryContract", () => {
     // Use consistent hash calculation for the email that was changed in the previous test
     const emailFields = bytesToFields(processedJwt3.email_bytes)
     const preEmailHash = poseidon2Hash(emailFields)
-    
+
     // Important: We need to use the SAME subHash as the original email
     const emailHash = poseidon2Hash([subHashBigInt, preEmailHash])
 
@@ -362,7 +364,7 @@ describe("EmailRegistryContract", () => {
       .methods.remove_email(emailHash)
       .send()
       .wait()
-    
+
     console.log("Email removed successfully")
 
     // Check the email is removed
@@ -389,5 +391,3 @@ describe("EmailRegistryContract", () => {
     }
   })
 })
-
-//TODO:include the tests for removing and changing the email

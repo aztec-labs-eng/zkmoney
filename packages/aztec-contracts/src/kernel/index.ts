@@ -178,3 +178,25 @@ export async function getKernelAccountWallet(
     salt,
   )
 }
+
+/**
+ * Precomputes the account address for a given secret key and salt.
+ * @param pxe - An PXE server instance.
+ * @param secretKey - Secret key used to derive all the keystore keys.
+ * @param authWitnessProvider - Auth witness provider instance.
+ * @param salt - Deployment salt.
+ */
+export async function precomputeAccountAddress(
+  pxe: PXE,
+  secretKey: Fr,
+  authWitnessProvider: KernelAuthenticatorInterface,
+  salt: Salt,
+): Promise<AztecAddress> {
+  const accountManager = await AccountManager.create(
+    pxe,
+    secretKey,
+    new KernelAccountContractClass(authWitnessProvider),
+    salt,
+  )
+  return accountManager.getAddress()
+}

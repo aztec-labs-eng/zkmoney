@@ -30,6 +30,7 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
     chunkName: "schnorr-account-artifact",
   },
   { pattern: "email_registry-EmailRegistry.json", chunkName: "email-registry-artifact" },
+  { pattern: "dev_authenticator-DevModule.json", chunkName: "dev-module-artifact" },
 ]
 
 export default defineConfig({

@@ -2,7 +2,7 @@ import { Fq, createPXEClient } from "@aztec/aztec.js"
 import { PXE } from "@aztec/circuit-types"
 import { AddressStorage, NetworkStorage, getObsidionDeployerFPCWallet } from "src/backend"
 
-export const getTestAccounts = async (pxe?: PXE) => {
+export const getTestAccount = async (pxe?: PXE) => {
   const network = NetworkStorage.getNetworkSync()
   pxe = pxe ?? createPXEClient(network.pxeUrl)
 

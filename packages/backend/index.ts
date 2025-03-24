@@ -54,10 +54,10 @@ const faucetAssets = [
 const PXE_URL = "https://pxe.obsidion.xyz"
 const pxe = createPXEClient(PXE_URL)
 
-const L1_RPC_URL = "http://localhost:8545"
-const NETWORK_NAME = "sandbox"
-// const L1_RPC_URL = "http://34.169.23.8:8545"
-// const NETWORK_NAME = "devnet"
+// const L1_RPC_URL = "http://localhost:8545"
+// const NETWORK_NAME = "sandbox"
+const L1_RPC_URL = "http://34.169.23.8:8545"
+const NETWORK_NAME = "devnet"
 
 async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) {
   try {

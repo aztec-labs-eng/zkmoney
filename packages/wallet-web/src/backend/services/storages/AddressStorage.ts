@@ -5,6 +5,7 @@ type DeployedContractAddresses = {
   obsidionDeployerFPC: string
   obsidionDeployerFPCSigningKey: string
   webauthnModule: string
+  devModule: string
   tokens: {
     ETH: string
     DAI: string
@@ -19,6 +20,7 @@ const emptyDeployedAddresses: DeployedContractAddresses = {
   obsidionDeployerFPC: "",
   obsidionDeployerFPCSigningKey: "",
   webauthnModule: "",
+  devModule: "",
   tokens: {
     ETH: "",
     DAI: "",
@@ -118,6 +120,14 @@ export class AddressStorage {
     return AztecAddress.fromString(networkAddresses.webauthnModule)
   }
 
+  static async getDevModuleAddress(): Promise<AztecAddress | undefined> {
+    const networkAddresses = await this.getCurrentNetworkAddresses()
+    if (!networkAddresses?.devModule) {
+      return undefined
+    }
+    return AztecAddress.fromString(networkAddresses.devModule)
+  }
+
   static async getFpcAddress(): Promise<AztecAddress | undefined> {
     const networkAddresses = await this.getCurrentNetworkAddresses()
 
@@ -158,6 +168,10 @@ export class AddressStorage {
 
   static async setWebAuthnModuleAddress(address: string) {
     await this.setNetworkAddresses({ webauthnModule: address })
+  }
+
+  static async setDevModuleAddress(address: string) {
+    await this.setNetworkAddresses({ devModule: address })
   }
 
   static async setFpcAddress(address: string) {
