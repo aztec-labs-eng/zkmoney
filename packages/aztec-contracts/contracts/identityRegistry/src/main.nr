@@ -1,4 +1,3 @@
-mod test;
 mod types;
 
 use dep::aztec::macros::aztec;
