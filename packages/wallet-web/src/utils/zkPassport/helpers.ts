@@ -266,27 +266,6 @@ async function formatProofsForContract(proofs: ProofResult[]): Promise<ContractP
       disclosureProof: proofs[3]?.name,
     });
     
-    // Extract raw public inputs from each proof
-    const rawPublicInputsMap: { [key: string]: any[] } = {};
-    
-    // Extract raw public inputs from each proof JSON
-    for (const proof of proofs) {
-      if (!proof || !proof.proof || !proof.name) continue;
-      
-      try {
-        // Parse the proof JSON
-        if (typeof proof.proof === 'string') {
-          const proofData = JSON.parse(proof.proof);
-          if (proofData.publicInputs) {
-            console.log(`Raw public inputs for ${proof.name}:`, proofData.publicInputs);
-            rawPublicInputsMap[proof.name] = proofData.publicInputs;
-          }
-        }
-      } catch (e) {
-        console.error(`Error extracting public inputs from ${proof.name}:`, e);
-      }
-    }
-    
     // Format the proofs with fallbacks if any are missing
     let formattedProofA, formattedProofB, formattedProofC, formattedProofD;
 
