@@ -1,5 +1,5 @@
 mod test;
-mod verifyPassportOLD;
+mod types;
 
 use dep::aztec::macros::aztec;
 
@@ -9,62 +9,21 @@ use dep::aztec::macros::aztec;
 
 #[aztec]
 contract IdentityRegistry {
-    use crate::verifyPassportOLD::{
-        verify_subproofs,
-    };
     use dep::aztec::{
         prelude::{AztecAddress, Map, PublicMutable, SharedMutable},
         macros::{functions::{initializer, internal, private, public, view}, storage::storage},
-        note::{lifecycle::{create_note, destroy_note_unsafe}, note_emission::NoteEmission},
         protocol_types::{abis::function_selector::FunctionSelector, traits::{Deserialize, Serialize}},
     };
-    use std::{verify_proof, verify_proof_with_type};
+    use std::{verify_proof_with_type};
+    use crate::types::{SubProofInputs};
     global ZERO_ADDRESS: AztecAddress = AztecAddress::from_field(
         0x0000000000000000000000000000000000000000000000000000000000000000,
     );
     global HONK_IDENTIFIER: u32 = 1;
-    global PROOF_SIZE: u32 = 459;
-    global VKEY_SIZE: u32 = 128;
     global KEY_HASH: Field = 0;
-    global PUBLIC_INPUT_SIZE: u32 = 2;
     global SCHEDULED_DELAY_CHANGE: u32 = 3; 
 
-    // global VALID_CERTIFICATE_REGISTRY_ROOT: [Field; 3] = [
-    //     (20192042006788880778219739574377003123593792072535937278552252195461520776494),
-    //     (21301853597069384763054217328384418971999152625381818922211526730996340553696),
-    //     (10839898448097753834842514286432152806152415606387598803678317315409344029817),
-    // ];
-
-    #[derive(Serialize, Deserialize)]
-    pub struct SubProofInputs {
-        vkeys: Vkeys,
-        proofs: Proofs,
-        public_inputs: PubInputs
-    }
-
-    #[derive(Serialize, Deserialize)]
-    pub struct Vkeys{
-        vkey_a: [Field; VKEY_SIZE],
-        vkey_b: [Field; VKEY_SIZE],
-        vkey_c: [Field; VKEY_SIZE],
-        vkey_d: [Field; VKEY_SIZE],
-    }
-
-    #[derive(Serialize, Deserialize)]
-    pub struct Proofs{
-        proof_a: [Field; PROOF_SIZE],
-        proof_b: [Field; PROOF_SIZE],
-        proof_c: [Field; PROOF_SIZE],
-        proof_d: [Field; PROOF_SIZE],
-    }
-
-    #[derive(Serialize, Deserialize)]
-    pub struct PubInputs{
-        input_a: [Field; PUBLIC_INPUT_SIZE],
-        input_b: [Field; PUBLIC_INPUT_SIZE],
-        input_c: [Field; PUBLIC_INPUT_SIZE],
-        input_d: [Field; PUBLIC_INPUT_SIZE],
-    }
+   
 
     #[storage]
     struct Storage<Context> {
@@ -126,7 +85,7 @@ contract IdentityRegistry {
         // assert(circuitInputs.public_inputs.input_c[1] == circuitInputs.public_inputs.input_d[0], "comm_out of proof_d does not match comm_in of proof_c");
         assert(circuitInputs.public_inputs.input_d[1] == zk_id, "scoped nullifier of proof_d does not match zk_id");
         // Verify all proofs
-        std::verify_proof_with_type(
+        verify_proof_with_type(
             circuitInputs.vkeys.vkey_a,
             circuitInputs.proofs.proof_a,
             circuitInputs.public_inputs.input_a,
@@ -134,7 +93,7 @@ contract IdentityRegistry {
             HONK_IDENTIFIER,
         );
 
-        std::verify_proof_with_type(
+        verify_proof_with_type(
             circuitInputs.vkeys.vkey_b,
             circuitInputs.proofs.proof_b,
             circuitInputs.public_inputs.input_b,
@@ -148,7 +107,7 @@ contract IdentityRegistry {
             KEY_HASH,
             HONK_IDENTIFIER,
         );
-        std::verify_proof_with_type(
+        verify_proof_with_type(
             circuitInputs.vkeys.vkey_d,
             circuitInputs.proofs.proof_d,
             circuitInputs.public_inputs.input_d,
