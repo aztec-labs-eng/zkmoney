@@ -4,7 +4,6 @@ import { AztecAddress, deriveKeys, Fr, GasSettings } from "@aztec/circuits.js"
 
 import { AccountWallet, SendMethodOptions } from "@aztec/aztec.js"
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
-import { KernelAccount } from "../kernel/KernelAccount.js";
 
 export interface ContractProofData {
   vkeys: {
@@ -41,14 +40,14 @@ export class IdentityRegistryService {
     this.identityRegistryAddress = identityRegistryAddress
   }
 
-  public async getIdentityRegistry() {
+  public async getIdentityRegistry(): Promise<IdentityRegistryContract> {
     if (!this.identityRegistryAddress) {
       throw new Error("Identity registry address not found")
     }
     return await IdentityRegistryContract.at(this.identityRegistryAddress, this.admin)
   }
 
-  public async deployIdentityRegistry() {
+  public async deployIdentityRegistry() : Promise<IdentityRegistryContract> {
     try {
       const identityRegistrySecretKey = Fr.random()
       const identityRegistryPublicKeys = (await deriveKeys(identityRegistrySecretKey)).publicKeys
@@ -70,7 +69,7 @@ export class IdentityRegistryService {
 
   public async checkExistingzkID(
     account: AccountWallet,
-  ){
+  ): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry();
 
     try {
@@ -183,7 +182,7 @@ export class IdentityRegistryService {
   public async is_valid_zkID(
     account: AccountWallet,
     zk_id: bigint,
-  ){
+  ): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry();
     try {
 
@@ -206,7 +205,7 @@ export class IdentityRegistryService {
   public async get_address_from_zkID(
     account: AccountWallet,
     zk_id: bigint,
-  ){
+  ): Promise<AztecAddress> {
     const identityRegistry = await this.getIdentityRegistry();
 
     try {
@@ -224,7 +223,7 @@ export class IdentityRegistryService {
 
   public async get_zkID_from_address(
     account: AccountWallet,
-  ){
+  ): Promise<bigint> {
     const identityRegistry = await this.getIdentityRegistry();
 
     try {

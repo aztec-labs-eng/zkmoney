@@ -1,4 +1,3 @@
-import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { ContractProofData } from "./identityRegistryService.js"
 // @ts-ignore - The @zkpassport/utils package lacks proper TypeScript declarations
 import { type ProofResult, getHostedPackagedCircuitByName, getProofData, getCommitmentFromDSCProof, getMerkleRootFromDSCProof, getCommitmentInFromIDDataProof, getCommitmentOutFromIDDataProof, getNullifierFromDisclosureProof, getCommitmentInFromIntegrityProof, getCommitmentOutFromIntegrityProof, getCommitmentInFromDisclosureProof, ultraVkToFields, proofToFields } from "@zkpassport/utils"

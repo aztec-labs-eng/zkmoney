@@ -7,7 +7,7 @@ import {
   WebauthnModuleContract,
   EmailRegistryService,
   getObsidionDeployerFPCWallet,
-  IdentityRegistryContract,
+  IdentityRegistryService,
 } from "@obsidion/kernel"
 
 // run: node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./index.ts
@@ -134,8 +134,13 @@ async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) 
     )
 
     console.log("Deploying identity registry...")
-    const identityRegistry = await IdentityRegistryContract.deploy(obsidionDeployerFPC, obsidionDeployerFPC.getAddress()).send().wait()
-    const identityRegistryAddress = identityRegistry.contract.address
+    const identityRegistry = new IdentityRegistryService(
+      obsidionDeployerFPC,
+      "0x1540b8a1fbdb253aaa157418d1b83b57e69ab1bd59d36ff851fca1ee4ee792fc", // devnet id
+    )
+
+    const identityRegistryContract = await identityRegistry.deployIdentityRegistry()
+    const identityRegistryAddress = identityRegistryContract.address.toString()
     console.log("IdentityRegistryContract deployed at:", identityRegistryAddress)
 
     if (!process.env.GOOGLE_CLIENT_ID || !process.env.BACKEND_URL) {

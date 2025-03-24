@@ -9,6 +9,7 @@
       "USDC": "0x148780a4e36da98d007741a263b6fda1ae585ff6f421e13287bd6adbb8909b42"
     },
     "fpcAddress": "0x17ed960b40991e00124e6ae4103ccab2f6252020bc5989acdefa3d932f3a98a0",
-    "emailRegistry": ""
+    "emailRegistry": "",
+    "identityRegistry": ""
   }
 }
