@@ -5,6 +5,8 @@ import { AztecAddress, deriveKeys, Fr, GasSettings } from "@aztec/circuits.js"
 import { AccountWallet, SendMethodOptions } from "@aztec/aztec.js"
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 
+const ZK_ID_STORAGE_KEY = 'obsidion_zkid_'
+
 export interface ContractProofData {
   vkeys: {
     vkey_a: bigint[];
@@ -67,17 +69,67 @@ export class IdentityRegistryService {
     }
   }
 
-  public async checkExistingzkID(
+  public async checkOtherUserZkID(
     account: AccountWallet,
+    address: AztecAddress,
   ): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry();
 
+    //this will be used to check if other users have a valid zkID, can add this to the address book. confirm them as verified.
+
+    const isValid = await identityRegistry
+    .withWallet(account)
+    .methods.is_valid_address(address)
+    .simulate()
+
+    return isValid
+    
+  }
+
+  public async checkExistingzkID(
+    account: AccountWallet,
+  ): Promise<boolean> {
     try {
+      // Get account address as string to use as part of localStorage key
+      const accountAddress = account.getAddress().toString()
+      const storageKey = `${ZK_ID_STORAGE_KEY}${accountAddress}`
+      
+      // First check localStorage
+      const storedZkIDStatus = localStorage?.getItem(storageKey)
+      
+      if (storedZkIDStatus) {
+        // Parse stored data
+        const { hasZkID, timestamp } = JSON.parse(storedZkIDStatus)
+        
+        // Check if stored data is recent (less than 1 hour old)
+        const isRecent = (Date.now() - timestamp) < 3600000 // 1 hour in milliseconds
+        
+        if (isRecent) {
+          console.log("Using cached zkID status:", hasZkID)
+          return hasZkID
+        }
+      }
+      
+      // If no cache or cache expired, check contract
+      const identityRegistry = await this.getIdentityRegistry();
+      
       const isValid = await identityRegistry
-      .withWallet(account)
-      .methods.is_valid_address(account.getAddress())
-      .simulate()
-      console.log("isValid: ", isValid)
+        .withWallet(account)
+        .methods.is_valid_address(account.getAddress())
+        .simulate()
+      console.log("Contract zkID validity check:", isValid)
+      
+      // Store result in localStorage with timestamp (if localStorage is available)
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem(storageKey, JSON.stringify({
+            hasZkID: isValid,
+            timestamp: Date.now()
+          }))
+        } catch (e) {
+          console.error("Failed to set localStorage:", e)
+        }
+      }
       
       return isValid
     } catch (error) {
@@ -109,6 +161,9 @@ export class IdentityRegistryService {
         .send(sendOptions)
 
         await tx.wait()
+        
+        // Update cache to reflect the zkID has been added
+        this.updateZkIDCache(account, true, zk_id);
 
         return { txHash: await tx.getTxHash() }
       } catch (error: unknown) {
@@ -146,6 +201,9 @@ export class IdentityRegistryService {
       .send(sendOptions)
 
       await tx.wait()
+      
+      // Clear the cache after zkID is removed
+      this.clearZkIDCache(account);
 
       return { txHash: await tx.getTxHash() }
     } catch (error) {
@@ -171,6 +229,9 @@ export class IdentityRegistryService {
       .send(sendOptions)
       
       await tx.wait()
+      
+      // Clear the cache after zkID is removed
+      this.clearZkIDCache(account);
 
       return { txHash: await tx.getTxHash() }
     } catch (error) {
@@ -225,7 +286,7 @@ export class IdentityRegistryService {
     account: AccountWallet,
   ): Promise<bigint> {
     const identityRegistry = await this.getIdentityRegistry();
-
+      
     try {
       const address = account.getAddress()
       const zkID = await identityRegistry
@@ -237,6 +298,35 @@ export class IdentityRegistryService {
     } catch (error) {
       console.error("Error getting zkID from address:", error)
       throw error
+    }
+  }
+
+  public clearZkIDCache(account: AccountWallet): void {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      
+      const accountAddress = account.getAddress().toString()
+      const storageKey = `${ZK_ID_STORAGE_KEY}${accountAddress}`
+      localStorage.removeItem(storageKey)
+    } catch (e) {
+      console.error("Failed to clear localStorage:", e)
+    }
+  }
+
+  public updateZkIDCache(account: AccountWallet, hasZkID: boolean, zkIDValue?: bigint): void {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      
+      const accountAddress = account.getAddress().toString()
+      const storageKey = `${ZK_ID_STORAGE_KEY}${accountAddress}`
+      
+      localStorage.setItem(storageKey, JSON.stringify({
+        hasZkID,
+        zkIDValue: zkIDValue ? zkIDValue.toString() : null,
+        timestamp: Date.now()
+      }))
+    } catch (e) {
+      console.error("Failed to update localStorage:", e)
     }
   }
 
