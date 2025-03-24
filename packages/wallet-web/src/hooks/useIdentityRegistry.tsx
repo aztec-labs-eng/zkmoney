@@ -2,7 +2,7 @@ import { useEffect } from "react"
 import { useState } from "react"
 import { AddressStorage } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import { getTestAccounts } from "src/utils/testAccounts"
+import { getTestAccount } from "src/utils/testAccounts"
 import { IdentityRegistryService } from "@obsidion/kernel"
 
 export const useIdentityRegistry = (wait?: boolean) => {
@@ -15,7 +15,7 @@ export const useIdentityRegistry = (wait?: boolean) => {
     const initIdentityRegistryService = async () => {
       if (!pxe || !currentNetwork || wait) return
       
-      const admin = await getTestAccounts(pxe)
+      const admin = await getTestAccount(pxe)
       const networkId = currentNetwork.id
 
       const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
