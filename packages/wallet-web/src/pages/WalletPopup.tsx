@@ -3,7 +3,6 @@ import { obsidionLogoDark2, obsidionLogoLight2 } from "src/assets"
 import { GlobeIcon } from "lucide-react"
 import {
   RpcQueueRequest,
-  rpcError,
   rpcResult,
   ExtraParams,
   AccountStorage,
@@ -222,7 +221,9 @@ export function WalletPopup() {
               <div className="absolute inset-0 rounded-full border-4 border-purple-200 dark:border-blue-900"></div>
               <div className="absolute inset-0 rounded-full border-4 border-t-purple-600 dark:border-t-blue-500 animate-spin"></div>
             </div>
-            <p className="text-gray-600 dark:text-gray-400 text-lg">Initializing wallet...</p>
+            <p className="text-gray-600 dark:text-gray-400 text-lg">
+              Initializing wallet on popup...
+            </p>
           </div>
         )}
 
