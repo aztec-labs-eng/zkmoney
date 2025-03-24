@@ -237,6 +237,55 @@ export class ZKPassportHelper {
     try {
       console.log("Starting formatProofsForContract with proofs:", proofs)
       
+      // Define the expected proof keywords and their order
+      const proofKeywords = {
+        A: "dsc",        // Document Signer Certificate check 
+        B: "id_data",    // ID Data check
+        C: "integrity",  // Integrity check
+        D: "disclose"    // Disclosure check
+      };
+      
+      // The expected order of proofs in the verification process
+      const expectedProofOrder = [
+        proofKeywords.A,
+        proofKeywords.B,
+        proofKeywords.C,
+        proofKeywords.D
+      ];
+      
+      // Check if we have all required proofs (4 total)
+      if (proofs.length !== 4) {
+        console.error(`Incorrect number of proofs: expected 4, got ${proofs.length}`);
+        console.error("Expected proof order:", expectedProofOrder.join(" → "));
+        console.error("Missing proofs will prevent successful verification");
+      }
+      
+      // Check if proofs are in the expected order by looking for keywords in names
+      const detectedOrder = proofs.map(proof => {
+        const name = proof.name.toLowerCase();
+        if (name.includes(proofKeywords.A)) return proofKeywords.A;
+        if (name.includes(proofKeywords.B)) return proofKeywords.B;
+        if (name.includes(proofKeywords.C)) return proofKeywords.C;
+        if (name.includes(proofKeywords.D)) return proofKeywords.D;
+        return "unknown";
+      });
+      
+      // Validate proof order
+      let isCorrectOrder = true;
+      for (let i = 0; i < Math.min(detectedOrder.length, expectedProofOrder.length); i++) {
+        if (detectedOrder[i] !== expectedProofOrder[i]) {
+          isCorrectOrder = false;
+          console.error(`Incorrect proof at position ${i}: expected ${expectedProofOrder[i]}, got ${detectedOrder[i]}`);
+        }
+      }
+      
+      if (!isCorrectOrder) {
+        console.error("Proofs are not in the correct order. This may lead to verification failure.");
+        console.error("The proofs must follow this order:", expectedProofOrder.join(" → "));
+      } else {
+        console.log("✓ Proofs are in the correct order");
+      }
+      
       // Mapping of expected circuit names to positions
       const circuitMap = {
         "dsc_check": 0, // Circuit A
@@ -252,37 +301,35 @@ export class ZKPassportHelper {
         disclosureProof: proofs[3]?.name,
       });
       
-      // Format the proofs with fallbacks if any are missing
-      let formattedProofA, formattedProofB, formattedProofC, formattedProofD;
-
-      // Try to extract data from proofs
-      try {
-        if (proofs[0]) {
-          // Format proof A
-          console.log("Formatting proof A (DSC)")
-          formattedProofA = await this.formatSubCircuitA(proofs[0])
-        }
-
-        if (proofs[1]) {
-          // Format proof B
-          console.log("Formatting proof B (ID Data)")
-          formattedProofB = await this.formatSubCircuitB(proofs[1])
-        }
-
-        if (proofs[2]) {
-          // Format proof C
-          console.log("Formatting proof C (Integrity)")
-          formattedProofC = await this.formatSubCircuitC(proofs[2])
-        }
-
-        if (proofs[3]) {
-          // Format proof D
-          console.log("Formatting proof D (Disclosure)")
-          formattedProofD = await this.formatSubCircuitD(proofs[3])
-        }
-      } catch (proofFormatError) {
-        console.error("Error formatting proofs:", proofFormatError)
+      // Find the proofs by keyword rather than position
+      const proofA = proofs.find(p => p.name.toLowerCase().includes(proofKeywords.A));
+      const proofB = proofs.find(p => p.name.toLowerCase().includes(proofKeywords.B));
+      const proofC = proofs.find(p => p.name.toLowerCase().includes(proofKeywords.C));
+      const proofD = proofs.find(p => p.name.toLowerCase().includes(proofKeywords.D));
+      
+      // Check if all required proofs were found
+      if (!proofA || !proofB || !proofC || !proofD) {
+        console.error("Missing required proofs:");
+        if (!proofA) console.error("- Missing DSC proof (Circuit A)");
+        if (!proofB) console.error("- Missing ID Data proof (Circuit B)");
+        if (!proofC) console.error("- Missing Integrity proof (Circuit C)");
+        if (!proofD) console.error("- Missing Disclosure proof (Circuit D)");
+        return undefined;
       }
+      
+      // Format the proofs
+      console.log("Formatting proofs in correct order...");
+      console.log("Formatting proof A (DSC):", proofA.name);
+      const formattedProofA = await this.formatSubCircuitA(proofA);
+      
+      console.log("Formatting proof B (ID Data):", proofB.name);
+      const formattedProofB = await this.formatSubCircuitB(proofB);
+      
+      console.log("Formatting proof C (Integrity):", proofC.name);
+      const formattedProofC = await this.formatSubCircuitC(proofC);
+      
+      console.log("Formatting proof D (Disclosure):", proofD.name);
+      const formattedProofD = await this.formatSubCircuitD(proofD);
       
       // Extract the scoped nullifier from the last element of proof D's public inputs
       const scopedNullifier = formattedProofD.public_inputs[1];
@@ -304,21 +351,47 @@ export class ZKPassportHelper {
         input_d: originalPublicInputs.input_d.map((n: bigint) => "0x" + n.toString(16))
       });
       
-      // Log the relationships between inputs and outputs without modifying them
-      console.log("Checking natural proof chain relationships:");
-      console.log("1. input_a[1] == input_b[0]:", originalPublicInputs.input_a[1] === originalPublicInputs.input_b[0]);
-      console.log("input_a[1]:", originalPublicInputs.input_a[1]);
-      console.log("input_b[0]:", originalPublicInputs.input_b[0]);
-      console.log("2. input_b[1] == input_c[0]:", originalPublicInputs.input_b[1] === originalPublicInputs.input_c[0]);
-      console.log("input_b[1]:", originalPublicInputs.input_b[1]);
-      console.log("input_c[0]:", originalPublicInputs.input_c[0]);
-      console.log("3. input_c[1] == input_d[0]:", originalPublicInputs.input_c[1] === originalPublicInputs.input_d[0]);
-      console.log("input_c[1]:", originalPublicInputs.input_c[1]);
-      console.log("input_d[0]:", originalPublicInputs.input_d[0]);
-      console.log("4. input_d[1] == scopedNullifier:", originalPublicInputs.input_d[1] === scopedNullifier);
-      console.log("input_d[1]:", originalPublicInputs.input_d[1]);
-      console.log("scopedNullifier:", scopedNullifier);
-
+      // Verify proof chain connections
+      console.log("Verifying proof chain integrity...");
+      
+      // Check all connections in the proof chain
+      const chainConnections = [
+        // A output -> B input
+        originalPublicInputs.input_a[1] === originalPublicInputs.input_b[0],
+        // B output -> C input
+        originalPublicInputs.input_b[1] === originalPublicInputs.input_c[0],
+        // C output -> D input
+        originalPublicInputs.input_c[1] === originalPublicInputs.input_d[0],
+        // D output = nullifier
+        originalPublicInputs.input_d[1] === scopedNullifier
+      ];
+      
+      // Log chain integrity checks
+      console.log("1. A→B connection:", chainConnections[0] ? "✓" : "✗", 
+                 "A output:", originalPublicInputs.input_a[1].toString(),
+                 "B input:", originalPublicInputs.input_b[0].toString());
+                 
+      console.log("2. B→C connection:", chainConnections[1] ? "✓" : "✗", 
+                 "B output:", originalPublicInputs.input_b[1].toString(),
+                 "C input:", originalPublicInputs.input_c[0].toString());
+                 
+      console.log("3. C→D connection:", chainConnections[2] ? "✓" : "✗", 
+                 "C output:", originalPublicInputs.input_c[1].toString(),
+                 "D input:", originalPublicInputs.input_d[0].toString());
+                 
+      console.log("4. D→ZkID match:", chainConnections[3] ? "✓" : "✗", 
+                 "D output:", originalPublicInputs.input_d[1].toString(),
+                 "ZkID:", scopedNullifier.toString());
+      
+      const isChainValid = chainConnections.every(check => check);
+      
+      if (isChainValid) {
+        console.log("✓ Proof chain integrity verified successfully");
+      } else {
+        console.error("✗ Proof chain integrity verification failed");
+        console.error("The proof chain must connect properly from A→B→C→D");
+      }
+      
       // Structure the data to match the Noir contract
       console.log("Returning formatted proof data with original public inputs")
       return {
@@ -348,7 +421,7 @@ export class ZKPassportHelper {
       return undefined
     }
   }
-
+  
   /**
    * Convert base64 string to Uint8Array
    * @param base64 - The base64 string to convert
