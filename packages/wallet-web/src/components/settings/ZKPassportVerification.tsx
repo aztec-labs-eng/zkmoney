@@ -3,7 +3,7 @@ import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpass
 import { QRCodeSVG } from "qrcode.react"
 import { 
   formatProofsForContract, 
-} from "src/utils/zkPassport/helpersNEW"
+} from "src/utils/zkPassport/helpers"
 import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { getPaymentOptions } from "src/utils/paymentOptions"

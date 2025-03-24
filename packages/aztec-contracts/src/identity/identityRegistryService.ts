@@ -255,9 +255,4 @@ export class IdentityRegistryService {
 
     return sendOptions
   }
-
-  
-  
-  
-  
 }
