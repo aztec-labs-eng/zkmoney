@@ -1,6 +1,9 @@
 import * as fs from 'fs'
 import * as path from 'path'
-import { proofToFields, ultraVkToFields } from "@zkpassport/utils"
+import { getCommitmentFromDSCProof, getCommitmentInFromDisclosureProof, getCommitmentInFromIDDataProof, getCommitmentInFromIntegrityProof, getCommitmentOutFromIDDataProof, getCommitmentOutFromIntegrityProof, getMerkleRootFromDSCProof, getNullifierFromDisclosureProof, proofToFields, ultraVkToFields } from "@zkpassport/utils"
+import { ZKPassportHelper } from "../../../src/identity/ZkPassportHelper"
+import { ContractProofData } from "../../../src/identity/identityRegistryService"
+import type { ProofResult } from "@zkpassport/utils"
 
 //public inputs
 //proof_a: [0] - certificate_registry_root
@@ -20,6 +23,38 @@ import { proofToFields, ultraVkToFields } from "@zkpassport/utils"
 
 //need to check to see if the inputs are jsut 2, or they are all of the public_inouts that are needed
 
+/**
+ * Format proofs for contract without using ZKPassportHelper
+ */
+export async function getContractProofDataFromFixture(): Promise<ContractProofData> {
+  // Get the raw proof data structures
+  const { proofs, public_inputs } = await getProofsFromFixture()
+  const vkeys = await getVkeysFromFixture()
+  
+  // Create the contract proof data structure directly
+  const contractProofData: ContractProofData = {
+    vkeys: {
+      vkey_a: vkeys.vkey_a,
+      vkey_b: vkeys.vkey_b,
+      vkey_c: vkeys.vkey_c,
+      vkey_d: vkeys.vkey_d
+    },
+    proofs: {
+      proof_a: proofs.proof_a,
+      proof_b: proofs.proof_b,
+      proof_c: proofs.proof_c,
+      proof_d: proofs.proof_d
+    },
+    public_inputs: {
+      input_a: public_inputs.input_a,
+      input_b: public_inputs.input_b,
+      input_c: public_inputs.input_c,
+      input_d: public_inputs.input_d
+    }
+  }
+  
+  return contractProofData
+}
 
 /**
  * Get verification keys from fixture files
@@ -44,10 +79,10 @@ export async function getVkeysFromFixture() {
 
   // Convert base64 vkeys to Uint8Array
   const vkeyBytes = {
-    vkey_a: base64ToUint8Array(vkeyData.vkey_a.vkey),
-    vkey_b: base64ToUint8Array(vkeyData.vkey_b.vkey),
-    vkey_c: base64ToUint8Array(vkeyData.vkey_c.vkey),
-    vkey_d: base64ToUint8Array(vkeyData.vkey_d.vkey)
+    vkey_a: ZKPassportHelper.base64ToUint8Array(vkeyData.vkey_a.vkey),
+    vkey_b: ZKPassportHelper.base64ToUint8Array(vkeyData.vkey_b.vkey),
+    vkey_c: ZKPassportHelper.base64ToUint8Array(vkeyData.vkey_c.vkey),
+    vkey_d: ZKPassportHelper.base64ToUint8Array(vkeyData.vkey_d.vkey)
   }
 
   // Process vkeys using ultraVkToFields
@@ -78,17 +113,7 @@ export async function getVkeysFromFixture() {
  * Helper function to ensure verification key has exactly the expected size
  */
 function ensureVkeySize(arr: bigint[], expectedSize: number): bigint[] {
-  if (arr.length === expectedSize) {
-    return arr;
-  }
-  
-  if (arr.length < expectedSize) {
-    console.log(`Padding vkey from ${arr.length} to ${expectedSize} elements`);
-    return [...arr, ...Array(expectedSize - arr.length).fill(BigInt(0))];
-  } else {
-    console.log(`Truncating vkey from ${arr.length} to ${expectedSize} elements`);
-    return arr.slice(0, expectedSize);
-  }
+  return ZKPassportHelper.ensureSize(arr, expectedSize);
 }
 
 /**
@@ -127,10 +152,10 @@ export async function getProofsFromFixture() {
   // proofToFields already gives us field elements in hex format
   // We need to convert these to BigInt for the contract
   const proofs = {
-    proof_a: ensureProofSize(fieldsA.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 459),
-    proof_b: ensureProofSize(fieldsB.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 459),
-    proof_c: ensureProofSize(fieldsC.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 459),
-    proof_d: ensureProofSize(fieldsD.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 459)
+    proof_a: ZKPassportHelper.ensureSize(fieldsA.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 459),
+    proof_b: ZKPassportHelper.ensureSize(fieldsB.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 459),
+    proof_c: ZKPassportHelper.ensureSize(fieldsC.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 459),
+    proof_d: ZKPassportHelper.ensureSize(fieldsD.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 459)
   }
 
   // Log the raw public inputs data
@@ -165,20 +190,20 @@ export async function getProofsFromFixture() {
   
   // Format the public inputs as required by the contract
   const input_a = [
-    BigInt(proofData.proof_a.publicInputs[0]), // The first element from proof A
-    BigInt(proofData.proof_a.publicInputs[1])  // The second element from proof A
+    getMerkleRootFromDSCProof(proofData.proof_a),
+    getCommitmentFromDSCProof(proofData.proof_a),
   ];
   
   const input_b = [
-    BigInt(proofData.proof_b.publicInputs[0]), // The first element from proof B
-    BigInt(proofData.proof_b.publicInputs[1])  // The second element from proof B
+    getCommitmentInFromIDDataProof(proofData.proof_b),
+    getCommitmentOutFromIDDataProof(proofData.proof_b),
   ];
   
   // For proof C, there are more than 2 elements - we need element 8 and 9
   // because the first 8 elements are date-related
   const input_c = [
-    BigInt(proofData.proof_c.publicInputs[8]), // The 9th element from proof C
-    BigInt(proofData.proof_c.publicInputs[9])  // The 10th element from proof C
+    getCommitmentInFromIntegrityProof(proofData.proof_c),
+    getCommitmentOutFromIntegrityProof(proofData.proof_c),
   ];
   
   // Extract the scoped nullifier from the last element of proof D public inputs
@@ -189,8 +214,8 @@ export async function getProofsFromFixture() {
 
   // For proof D, we need the first element and the last element (scoped nullifier)
   const input_d = [
-    BigInt(proofData.proof_d.publicInputs[0]), // The first element from proof D
-    scopedNullifier                           // The scoped nullifier (last element)
+    getCommitmentInFromDisclosureProof(proofData.proof_d),
+    getNullifierFromDisclosureProof(proofData.proof_d),
   ];
 
   const public_inputs = {
@@ -218,28 +243,5 @@ export async function getProofsFromFixture() {
   return { proofs, public_inputs, scopedNullifier }
 }
 
-/**
- * Helper function to ensure an array has exactly the expected size
- */
-function ensureProofSize(arr: bigint[], expectedSize: number): bigint[] {
-  if (arr.length === expectedSize) {
-    return arr;
-  }
-  
-  if (arr.length < expectedSize) {
-    console.log(`Padding array from ${arr.length} to ${expectedSize} elements`);
-    return [...arr, ...Array(expectedSize - arr.length).fill(BigInt(0))];
-  } else {
-    console.log(`Truncating array from ${arr.length} to ${expectedSize} elements`);
-    return arr.slice(0, expectedSize);
-  }
-}
 
-/**
- * Convert base64 string to Uint8Array
- */
-export function base64ToUint8Array(base64: string): Uint8Array {
-  const buffer = Buffer.from(base64, 'base64');
-  return new Uint8Array(buffer);
-}
 

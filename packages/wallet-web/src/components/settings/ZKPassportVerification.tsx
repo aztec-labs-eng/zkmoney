@@ -2,8 +2,8 @@ import { useState, useEffect, useRef } from "react"
 import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpassport/sdk"
 import { QRCodeSVG } from "qrcode.react"
 import { 
-  formatProofsForContract, 
-} from "src/utils/zkPassport/helpers"
+  ZKPassportHelper,
+} from "@obsidion/kernel"
 import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { getPaymentOptions } from "src/utils/paymentOptions"
@@ -149,8 +149,8 @@ export function ZKPassportVerification() {
                         });
                     });
                     
-                    // Format proofs for the smart contract
-                    const contractProofData = await formatProofsForContract(proofs);
+                    // Use the helper class to format proofs
+                    const contractProofData = await ZKPassportHelper.formatProofsForContract(proofs);
                     if(contractProofData) {
                       setContractProofData(contractProofData)
                       console.log("Formatted proof data for contract:", contractProofData);

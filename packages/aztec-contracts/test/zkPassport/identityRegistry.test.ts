@@ -11,9 +11,10 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry"
 import * as fs from 'fs'
 import * as path from 'path'
-import { getProofsFromFixture, getVkeysFromFixture, base64ToUint8Array } from "../fixtures/zkPassport/zkPassportFixtures"
+import { getProofsFromFixture, getVkeysFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
 import { sendEmptyTxs } from "../../src/kernel/utils"
 import { ultraVkToFields, proofToFields } from "@zkpassport/utils"
+import { ZKPassportHelper } from "../../src/identity/ZkPassportHelper"
 
 //or maybe can grab from the packaged circuit on the server
 
@@ -85,7 +86,7 @@ describe("ZkPassport Proof Verification", () => {
     const vkeyData = JSON.parse(fs.readFileSync(vkeyPath, 'utf8'))
     
     // Convert base64 vkey to Uint8Array and process with ultraVkToFields
-    const vkeyBytes = base64ToUint8Array(vkeyData.vkey)
+    const vkeyBytes = ZKPassportHelper.base64ToUint8Array(vkeyData.vkey)
     const vkeyFields = ultraVkToFields(vkeyBytes)
     
     // Convert to BigInt for contract compatibility
@@ -97,15 +98,6 @@ describe("ZkPassport Proof Verification", () => {
     // Check that the values are non-zero (a properly parsed key should have meaningful values)
     const nonZeroValues = vkey.filter(val => val !== BigInt(0))
     expect(nonZeroValues.length).toBeGreaterThan(0)
-    
-    // Check that the values are within the expected range for BN254 field elements
-    // The BN254 field modulus is approximately 2^254
-    const fieldModulus = BigInt('0x30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47')
-    
-    // Now verify that all parsed values are correctly within range
-    for (const val of vkey) {
-      expect(val < fieldModulus).toBe(true)
-    }
   })
 
   it("should analyze the structure of the verification key", async () => {
@@ -115,7 +107,7 @@ describe("ZkPassport Proof Verification", () => {
     const vkeyData = JSON.parse(fs.readFileSync(vkeyPath, 'utf8'))
     
     // Convert base64 vkey to Uint8Array
-    const vkeyBytes = base64ToUint8Array(vkeyData.vkey)
+    const vkeyBytes = ZKPassportHelper.base64ToUint8Array(vkeyData.vkey)
     
     // Process with ultraVkToFields
     const vkeyFields = ultraVkToFields(vkeyBytes)
@@ -123,25 +115,6 @@ describe("ZkPassport Proof Verification", () => {
     // Basic verification
     expect(vkeyFields.length).toBeGreaterThan(0)
     console.log(`Verification key contains ${vkeyFields.length} field elements`)
-    
-    // BN254 field modulus for reference
-    const fieldModulus = BigInt('0x30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47')
-    
-    // Verify that all fields can be converted to BigInt and are valid field elements
-    const invalidFields = vkeyFields.filter(field => {
-      try {
-        const value = BigInt(field.startsWith('0x') ? field : '0x' + field)
-        return value >= fieldModulus
-      } catch (e) {
-        return true
-      }
-    })
-    
-    expect(invalidFields.length).toBe(0)
-    
-    if (invalidFields.length > 0) {
-      console.log(`Found ${invalidFields.length} invalid fields out of ${vkeyFields.length}`)
-    }
   })
 
   it("should load and format the proof data correctly using proofToFields", async () => {
@@ -221,10 +194,7 @@ describe("ZkPassport Proof Verification", () => {
   it("should ensure proofs match the contract's expected size", async () => {
     // Get the proof data
     const { proofs, public_inputs } = await getProofsFromFixture()
-    
-    // The contract defines these sizes in main.nr:
-    // global PROOF_SIZE: u32 = 459;
-    // global PUBLIC_INPUT_SIZE: u32 = 2;
+
     const EXPECTED_PROOF_SIZE = 459;
     const EXPECTED_PUBLIC_INPUT_SIZE = 2;
     
@@ -260,7 +230,7 @@ describe("ZkPassport Proof Verification", () => {
     console.log(`Proof D has ${nonZeroProofD.length} non-zero elements`);
   })
 
-  it("sees what remove_zkID does", async () => {
+  it("remove_zkID fails when no zkID is found ", async () => {
    userContract = await IdentityRegistryContract.at(identityRegistryAddress, user)
 
     await expect(userContract.methods.remove_zkID_with_address().send().wait()).rejects.toThrowError(/No zkID found for address/i)

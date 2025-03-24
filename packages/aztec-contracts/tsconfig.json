@@ -22,7 +22,12 @@
     // strictness
     "strict": true,
     "forceConsistentCasingInFileNames": true,
-    "noUncheckedIndexedAccess": true
+    "noUncheckedIndexedAccess": true,
+    
+    // Add this to handle @zkpassport modules
+    "paths": {
+      "@zkpassport/*": ["./node_modules/@zkpassport/*"]
+    }
   },
   "include": ["src", "contracts/**/*.json"],
   "exclude": ["node_modules", "dist", "no-commit", "trash"]
