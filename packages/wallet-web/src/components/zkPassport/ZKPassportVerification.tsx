@@ -8,11 +8,10 @@ import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { getPaymentOptions } from "src/utils/paymentOptions"
 import { AddressStorage } from "src/backend"
-import { ChevronDown, RefreshCw, Shield, Trash2 } from "lucide-react"
-import { QrCode, X } from "lucide-react"
-import { Check } from "lucide-react"
+import { ChevronDown, RefreshCw, Shield, Trash2, QrCode, X, Check, Info } from "lucide-react"
 import { sendEmptyTxs } from "@obsidion/kernel/dist/src/kernel/utils"
 import { ContractProofData } from "@obsidion/kernel"
+import { ZKPassportInfo, ZKPassportInfoButton } from "./Info"
 
 export function ZKPassportVerification() {
   const { kernelAccount } = useAccountContext()
@@ -37,7 +36,7 @@ export function ZKPassportVerification() {
   const [testInput, setTestInput] = useState("")
   const [testResult, setTestResult] = useState<{ type: string; result: string | null }>({ type: "", result: null })
   const [isTestingLoading, setIsTestingLoading] = useState(false)
-
+  const [showInfoModal, setShowInfoModal] = useState(false)
 
   // Use refs to store proofs to avoid state update issues
   const proofsRef = useRef<ProofResult[]>([])
@@ -534,7 +533,7 @@ export function ZKPassportVerification() {
     )
   }
 
-  // Replace the return statement with this updated version that includes the removal success message and testing section
+  // Replace the return statement with this updated version that includes the info button
   return (
     <div className="border-t border-gray-200 dark:border-gray-700 pt-6 px-4 flex flex-col mb-6">
       <div className="flex justify-between items-start mb-4">
@@ -567,17 +566,17 @@ export function ZKPassportVerification() {
             <QrCode className="w-4 h-4" />
             {showQRCode ? "Hide QR" : "Show QR"}
           </button>
-          <a
-            href={verificationUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-2 px-4 py-2 bg-purple-600 dark:bg-blue-600 text-white rounded-md hover:bg-purple-700 dark:hover:bg-blue-700 transition-colors focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-600 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-gray-900"
-          >
-            <Shield className="w-4 h-4" />
-            Get the app
-          </a>
+          <div className="flex items-center">
+            <ZKPassportInfoButton onClick={() => setShowInfoModal(true)} />
+          </div>
         </div>
       </div>
+
+      {/* Info Modal */}
+      <ZKPassportInfo 
+        isOpen={showInfoModal} 
+        onClose={() => setShowInfoModal(false)} 
+      />
 
       {showQRCode && (
         <div className="flex flex-col items-center mt-4 p-6 bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">
