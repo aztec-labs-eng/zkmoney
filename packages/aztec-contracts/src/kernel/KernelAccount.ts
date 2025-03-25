@@ -1,12 +1,8 @@
-import { type ExecutionRequestInit } from "@aztec/aztec.js/entrypoint"
 import { KernelAuthWitnessProviderInterface } from "./KernelAccountContractClass.js"
 import { KernelAuthWitnessProvider } from "./KernelAuthWitnessProvider.js"
 import { AccountInterface } from "@aztec/aztec.js/account"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
-import {
-  KernelAccountEntrypoint,
-  KernelAccountEntrypointInterface,
-} from "./KernelAccountEntrypoint.js"
+import { KernelAccountEntrypoint } from "./KernelAccountEntrypoint.js"
 import { Fr } from "@aztec/foundation/fields"
 import {
   AuthWitness,
@@ -15,8 +11,10 @@ import {
   TxExecutionRequest,
   AztecAddress,
 } from "@aztec/aztec.js"
+import { EntrypointInterface, FeeOptions, TxExecutionOptions } from "@aztec/entrypoints/interfaces"
+import { ExecutionPayload } from "@aztec/entrypoints/payload"
 
-export interface KernelAccountInterface extends AccountInterface, KernelAccountEntrypointInterface {
+export interface KernelAccountInterface extends AccountInterface, EntrypointInterface {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
   getAuthWitnessProvider(): KernelAuthWitnessProviderInterface
 }
@@ -38,7 +36,8 @@ export class KernelAccount implements KernelAccountInterface {
     nodeInfo: Pick<NodeInfo, "l1ChainId" | "protocolVersion">,
   ) {
     this.chainId = new Fr(nodeInfo.l1ChainId)
-    this.version = new Fr(nodeInfo.protocolVersion)
+    // this.version = new Fr(nodeInfo.protocolVersion)
+    this.version = Fr.ONE
 
     // wrapper for the authenticator
     this.authWitnessProvider = new KernelAuthWitnessProvider(authenticator)
@@ -51,14 +50,12 @@ export class KernelAccount implements KernelAccountInterface {
     )
   }
 
-  createTxExecutionRequest(execution: ExecutionRequestInit): Promise<TxExecutionRequest> {
-    return this.entrypoint.createTxExecutionRequest(execution)
-  }
-
-  createTxExecutionRequestWithAuthwit(
-    execution: ExecutionRequestInit,
-  ): Promise<{ txRequest: TxExecutionRequest; appPayloadHash: Fr; feePayloadHash: Fr }> {
-    return this.entrypoint.createTxExecutionRequestWithAuthwit(execution)
+  createTxExecutionRequest(
+    execution: ExecutionPayload,
+    fee: FeeOptions,
+    options: TxExecutionOptions,
+  ): Promise<TxExecutionRequest> {
+    return this.entrypoint.createTxExecutionRequest(execution, fee, options)
   }
 
   createAuthWit(messageHash: Fr): Promise<AuthWitness> {

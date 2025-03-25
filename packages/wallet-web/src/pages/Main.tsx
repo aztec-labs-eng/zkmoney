@@ -20,8 +20,7 @@ import GetInfo from "src/components/GetInfo"
 export function Main() {
   const { showUnlockModal } = useAccountContext()
   const { selectedAsset, saveSelectedAsset } = useAssetContext()
-  const { isHeaderOpen, isDarkMode, selectedAction, selectedPage, updateSelectedAction } =
-    useUIConfigContext()
+  const { isHeaderOpen, isDarkMode, selectedPage, updateSelectedAction } = useUIConfigContext()
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
 
   return (

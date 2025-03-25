@@ -133,7 +133,7 @@ export async function deployToken(
   await pxe.registerAccount(secretKey, await computePartialAddress(tokenInstance))
 
   // Create payment method using feeMan parameter
-  const paymentMethod = await SponsoredFeePaymentMethod.new(pxe)
+  const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
   const contract = await deployment.send({ fee: { paymentMethod } }).deployed()
 
@@ -162,7 +162,7 @@ export async function mintTokensToPrivate(
 ) {
   const tokenAsMinter = await TokenContract.at(token.address, minterWallet)
   const from = minterWallet.getAddress() // we are setting from to minter here because of TODO(#9887)
-  const paymentMethod = await SponsoredFeePaymentMethod.new(pxe)
+  const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
   await tokenAsMinter.methods
     .mint_to_private(from, recipient, amount)
     .send({ fee: { paymentMethod } })

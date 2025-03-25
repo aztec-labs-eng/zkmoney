@@ -1,16 +1,16 @@
 diff --git a/dest/account_entrypoint.js b/dest/account_entrypoint.js
-index 6c3b1fe969cb49e68bc6de0971c8828a3a53828e..7d1573745b96021b585d6888b94671c92f17a2df 100644
+index b8b5291a77ad8f14dfc09a52d61caad97182c061..f785ab38c8a20406accea88841b7f4444ff22719 100644
 --- a/dest/account_entrypoint.js
 +++ b/dest/account_entrypoint.js
-@@ -1,231 +1,229 @@
--import { EntrypointPayload, computeCombinedPayloadHash } from '@aztec/aztec.js/entrypoint';
+@@ -1,245 +1,243 @@
 -import { FunctionSelector, encodeArguments } from '@aztec/stdlib/abi';
 -import { HashedValues, TxContext, TxExecutionRequest } from '@aztec/stdlib/tx';
 -import { DEFAULT_CHAIN_ID, DEFAULT_VERSION } from './constants.js';
-+import { EntrypointPayload, computeCombinedPayloadHash } from "@aztec/aztec.js/entrypoint"
+-import { EncodedCallsForEntrypoint, computeCombinedPayloadHash } from './encoding.js';
 +import { FunctionSelector, encodeArguments } from "@aztec/stdlib/abi"
 +import { HashedValues, TxContext, TxExecutionRequest } from "@aztec/stdlib/tx"
 +import { DEFAULT_CHAIN_ID, DEFAULT_VERSION } from "./constants.js"
++import { EncodedCallsForEntrypoint, computeCombinedPayloadHash } from "./encoding.js"
  /**
   * Implementation for an entrypoint interface that follows the default entrypoint signature
   * for an account, which accepts an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
@@ -25,29 +25,43 @@ index 6c3b1fe969cb49e68bc6de0971c8828a3a53828e..7d1573745b96021b585d6888b94671c9
 -        this.chainId = chainId;
 -        this.version = version;
 -    }
--    async createTxExecutionRequest(exec) {
--        const { calls, fee, nonce, cancellable, authWitnesses = [], capsules = [] } = exec;
--        const appPayload = await EntrypointPayload.fromAppExecution(calls, nonce);
--        const feePayload = await EntrypointPayload.fromFeeOptions(this.address, fee);
+-    async createTxExecutionRequest(exec, fee, options) {
+-        // Initial request with calls, authWitnesses and capsules
+-        const { calls, authWitnesses, capsules, extraHashedArgs } = exec;
+-        // Global tx options
+-        const { cancellable, nonce } = options;
+-        // Encode the calls for the app
+-        const appEncodedCalls = await EncodedCallsForEntrypoint.fromAppExecution(calls, nonce);
+-        // Get the execution payload for the fee, it includes the calls and potentially authWitnesses
+-        const { calls: feeCalls, authWitnesses: feeAuthwitnesses } = await fee.paymentMethod.getExecutionPayload(fee.gasSettings);
+-        // Encode the calls for the fee
+-        const feePayer = await fee.paymentMethod.getFeePayer(fee.gasSettings);
+-        const isFeePayer = feePayer.equals(this.address);
+-        const feeEncodedCalls = await EncodedCallsForEntrypoint.fromFeeCalls(feeCalls, isFeePayer);
+-        // Obtain the entrypoint hashed args, built from the app and fee encoded calls
 -        const abi = this.getEntrypointAbi();
 -        const entrypointHashedArgs = await HashedValues.fromValues(encodeArguments(abi, [
--            appPayload,
--            feePayload,
+-            appEncodedCalls,
+-            feeEncodedCalls,
 -            !!cancellable
 -        ]));
--        const combinedPayloadAuthWitness = await this.auth.createAuthWit(await computeCombinedPayloadHash(appPayload, feePayload));
+-        // Generate the combined payload auth witness, by signing the hash of the combined payload
+-        const combinedPayloadAuthWitness = await this.auth.createAuthWit(await computeCombinedPayloadHash(appEncodedCalls, feeEncodedCalls));
+-        // Assemble the tx request
 -        const txRequest = TxExecutionRequest.from({
 -            firstCallArgsHash: entrypointHashedArgs.hash,
 -            origin: this.address,
 -            functionSelector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
 -            txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
 -            argsOfCalls: [
--                ...appPayload.hashedArguments,
--                ...feePayload.hashedArguments,
--                entrypointHashedArgs
+-                ...appEncodedCalls.hashedArguments,
+-                ...feeEncodedCalls.hashedArguments,
+-                entrypointHashedArgs,
+-                ...extraHashedArgs
 -            ],
 -            authWitnesses: [
 -                ...authWitnesses,
+-                ...feeAuthwitnesses,
 -                combinedPayloadAuthWitness
 -            ],
 -            capsules
@@ -78,17 +92,30 @@ index 6c3b1fe969cb49e68bc6de0971c8828a3a53828e..7d1573745b96021b585d6888b94671c9
 +    this.chainId = chainId
 +    this.version = version
 +  }
-+  async createTxExecutionRequest(exec) {
-+    const { calls, fee, nonce, cancellable, authWitnesses = [], capsules = [] } = exec
-+    const appPayload = await EntrypointPayload.fromAppExecution(calls, nonce)
-+    const feePayload = await EntrypointPayload.fromFeeOptions(this.address, fee)
++  async createTxExecutionRequest(exec, fee, options) {
++    // Initial request with calls, authWitnesses and capsules
++    const { calls, authWitnesses, capsules, extraHashedArgs } = exec
++    // Global tx options
++    const { cancellable, nonce } = options
++    // Encode the calls for the app
++    const appEncodedCalls = await EncodedCallsForEntrypoint.fromAppExecution(calls, nonce)
++    // Get the execution payload for the fee, it includes the calls and potentially authWitnesses
++    const { calls: feeCalls, authWitnesses: feeAuthwitnesses } =
++      await fee.paymentMethod.getExecutionPayload(fee.gasSettings)
++    // Encode the calls for the fee
++    const feePayer = await fee.paymentMethod.getFeePayer(fee.gasSettings)
++    const isFeePayer = feePayer.equals(this.address)
++    const feeEncodedCalls = await EncodedCallsForEntrypoint.fromFeeCalls(feeCalls, isFeePayer)
++    // Obtain the entrypoint hashed args, built from the app and fee encoded calls
 +    const abi = this.getEntrypointAbi()
 +    const entrypointHashedArgs = await HashedValues.fromValues(
-+      encodeArguments(abi, [appPayload, feePayload, !!cancellable]),
++      encodeArguments(abi, [appEncodedCalls, feeEncodedCalls, !!cancellable]),
 +    )
++    // Generate the combined payload auth witness, by signing the hash of the combined payload
 +    const combinedPayloadAuthWitness = await this.auth.createAuthWit(
-+      await computeCombinedPayloadHash(appPayload, feePayload),
++      await computeCombinedPayloadHash(appEncodedCalls, feeEncodedCalls),
 +    )
++    // Assemble the tx request
 +    const txRequest = TxExecutionRequest.from({
 +      firstCallArgsHash: entrypointHashedArgs.hash,
 +      origin: this.address,
@@ -96,11 +123,12 @@ index 6c3b1fe969cb49e68bc6de0971c8828a3a53828e..7d1573745b96021b585d6888b94671c9
 +      // txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
 +      txContext: new TxContext(this.chainId, 1, fee.gasSettings),
 +      argsOfCalls: [
-+        ...appPayload.hashedArguments,
-+        ...feePayload.hashedArguments,
++        ...appEncodedCalls.hashedArguments,
++        ...feeEncodedCalls.hashedArguments,
 +        entrypointHashedArgs,
++        ...extraHashedArgs,
 +      ],
-+      authWitnesses: [...authWitnesses, combinedPayloadAuthWitness],
++      authWitnesses: [...authWitnesses, ...feeAuthwitnesses, combinedPayloadAuthWitness],
 +      capsules,
 +    })
 +    return txRequest
@@ -448,20 +476,22 @@ index 6c3b1fe969cb49e68bc6de0971c8828a3a53828e..7d1573745b96021b585d6888b94671c9
 +  }
  }
 diff --git a/dest/dapp_entrypoint.js b/dest/dapp_entrypoint.js
-index a96f406294f86b28982123282e6f6101f2ae89ac..070631239947f7e38b115129fb5ba76d4a5711eb 100644
+index 0abb17dd152578288f47827771483704ae5d9110..8896caa4534e980a61e9808ec1b96bbe3eada970 100644
 --- a/dest/dapp_entrypoint.js
 +++ b/dest/dapp_entrypoint.js
-@@ -1,173 +1,176 @@
--import { Fr, computeAuthWitMessageHash, computeInnerAuthWitHash } from '@aztec/aztec.js';
--import { EntrypointPayload } from '@aztec/aztec.js/entrypoint';
--import { FunctionSelector, encodeArguments } from '@aztec/stdlib/abi';
+@@ -1,178 +1,183 @@
+-import { Fr } from '@aztec/foundation/fields';
+-import { FunctionSelector, FunctionType, encodeArguments } from '@aztec/stdlib/abi';
+-import { computeInnerAuthWitHash, computeOuterAuthWitHash } from '@aztec/stdlib/auth-witness';
 -import { HashedValues, TxContext, TxExecutionRequest } from '@aztec/stdlib/tx';
 -import { DEFAULT_CHAIN_ID, DEFAULT_VERSION } from './constants.js';
-+import { Fr, computeAuthWitMessageHash, computeInnerAuthWitHash } from "@aztec/aztec.js"
-+import { EntrypointPayload } from "@aztec/aztec.js/entrypoint"
-+import { FunctionSelector, encodeArguments } from "@aztec/stdlib/abi"
+-import { EncodedCallsForEntrypoint } from './encoding.js';
++import { Fr } from "@aztec/foundation/fields"
++import { FunctionSelector, FunctionType, encodeArguments } from "@aztec/stdlib/abi"
++import { computeInnerAuthWitHash, computeOuterAuthWitHash } from "@aztec/stdlib/auth-witness"
 +import { HashedValues, TxContext, TxExecutionRequest } from "@aztec/stdlib/tx"
 +import { DEFAULT_CHAIN_ID, DEFAULT_VERSION } from "./constants.js"
++import { EncodedCallsForEntrypoint } from "./encoding.js"
  /**
   * Implementation for an entrypoint interface that follows the default entrypoint signature
   * for an account, which accepts an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
@@ -495,22 +525,29 @@ index a96f406294f86b28982123282e6f6101f2ae89ac..070631239947f7e38b115129fb5ba76d
 +    this.chainId = chainId
 +    this.version = version
 +  }
-+  async createTxExecutionRequest(exec) {
-+    const { calls, fee, authWitnesses = [], capsules = [] } = exec
-+    if (calls.length !== 1) {
-+      throw new Error(`Expected exactly 1 function call, got ${calls.length}`)
++  async createTxExecutionRequest(exec, fee, options) {
++    if (options.nonce || options.cancellable !== undefined) {
++      throw new Error("TxExecutionOptions are not supported in DappEntrypoint")
      }
--    async createTxExecutionRequest(exec) {
--        const { calls, fee, authWitnesses = [], capsules = [] } = exec;
+-    async createTxExecutionRequest(exec, fee, options) {
+-        if (options.nonce || options.cancellable !== undefined) {
+-            throw new Error('TxExecutionOptions are not supported in DappEntrypoint');
+-        }
+-        // Initial request with calls, authWitnesses and capsules
+-        const { calls, authWitnesses, capsules, extraHashedArgs } = exec;
 -        if (calls.length !== 1) {
 -            throw new Error(`Expected exactly 1 function call, got ${calls.length}`);
 -        }
--        const payload = await EntrypointPayload.fromFunctionCalls(calls);
+-        // Encode the function call the dapp is ultimately going to invoke
+-        const encodedCalls = await EncodedCallsForEntrypoint.fromFunctionCalls(calls);
+-        // Obtain the entrypoint hashed args, built from the function call and the user's address
 -        const abi = this.getEntrypointAbi();
 -        const entrypointHashedArgs = await HashedValues.fromValues(encodeArguments(abi, [
--            payload,
+-            encodedCalls,
 -            this.userAddress
 -        ]));
+-        // Construct an auth witness for the entrypoint, by signing the hash of the action to perform
+-        // (the dapp calls a function on the user's behalf)
 -        const functionSelector = await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters);
 -        // Default msg_sender for entrypoints is now Fr.max_value rather than 0 addr (see #7190 & #7404)
 -        const innerHash = await computeInnerAuthWitHash([
@@ -518,36 +555,36 @@ index a96f406294f86b28982123282e6f6101f2ae89ac..070631239947f7e38b115129fb5ba76d
 -            functionSelector.toField(),
 -            entrypointHashedArgs.hash
 -        ]);
--        const outerHash = await computeAuthWitMessageHash({
--            consumer: this.dappEntrypointAddress,
--            innerHash
--        }, {
--            chainId: new Fr(this.chainId),
--            version: new Fr(this.version)
--        });
--        const authWitness = await this.userAuthWitnessProvider.createAuthWit(outerHash);
+-        const outerHash = await computeOuterAuthWitHash(this.dappEntrypointAddress, new Fr(this.chainId), new Fr(this.version), innerHash);
+-        const entypointAuthwitness = await this.userAuthWitnessProvider.createAuthWit(outerHash);
+-        // Assemble the tx request
 -        const txRequest = TxExecutionRequest.from({
 -            firstCallArgsHash: entrypointHashedArgs.hash,
 -            origin: this.dappEntrypointAddress,
 -            functionSelector,
 -            txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
 -            argsOfCalls: [
--                ...payload.hashedArguments,
--                entrypointHashedArgs
+-                ...encodedCalls.hashedArguments,
+-                entrypointHashedArgs,
+-                ...extraHashedArgs
 -            ],
 -            authWitnesses: [
--                ...authWitnesses,
--                authWitness
+-                entypointAuthwitness,
+-                ...authWitnesses
 -            ],
 -            capsules
 -        });
 -        return txRequest;
--    }
++    // Initial request with calls, authWitnesses and capsules
++    const { calls, authWitnesses, capsules, extraHashedArgs } = exec
++    if (calls.length !== 1) {
++      throw new Error(`Expected exactly 1 function call, got ${calls.length}`)
+     }
 -    getEntrypointAbi() {
 -        return {
 -            name: 'entrypoint',
 -            isInitializer: false,
--            functionType: 'private',
+-            functionType: FunctionType.PRIVATE,
 -            isInternal: false,
 -            isStatic: false,
 -            parameters: [
@@ -557,11 +594,15 @@ index a96f406294f86b28982123282e6f6101f2ae89ac..070631239947f7e38b115129fb5ba76d
 -                        kind: 'struct',
 -                        path: 'dapp_payload::DAppPayload',
 -                        fields: [
-+    const payload = await EntrypointPayload.fromFunctionCalls(calls)
++    // Encode the function call the dapp is ultimately going to invoke
++    const encodedCalls = await EncodedCallsForEntrypoint.fromFunctionCalls(calls)
++    // Obtain the entrypoint hashed args, built from the function call and the user's address
 +    const abi = this.getEntrypointAbi()
 +    const entrypointHashedArgs = await HashedValues.fromValues(
-+      encodeArguments(abi, [payload, this.userAddress]),
++      encodeArguments(abi, [encodedCalls, this.userAddress]),
 +    )
++    // Construct an auth witness for the entrypoint, by signing the hash of the action to perform
++    // (the dapp calls a function on the user's behalf)
 +    const functionSelector = await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)
 +    // Default msg_sender for entrypoints is now Fr.max_value rather than 0 addr (see #7190 & #7404)
 +    const innerHash = await computeInnerAuthWitHash([
@@ -569,25 +610,23 @@ index a96f406294f86b28982123282e6f6101f2ae89ac..070631239947f7e38b115129fb5ba76d
 +      functionSelector.toField(),
 +      entrypointHashedArgs.hash,
 +    ])
-+    const outerHash = await computeAuthWitMessageHash(
-+      {
-+        consumer: this.dappEntrypointAddress,
-+        innerHash,
-+      },
-+      {
-+        chainId: new Fr(this.chainId),
-+        // version: new Fr(this.version)
-+        version: new Fr(1),
-+      },
++    // const outerHash = await computeOuterAuthWitHash(this.dappEntrypointAddress, new Fr(this.chainId), new Fr(this.version), innerHash);
++    const outerHash = await computeOuterAuthWitHash(
++      this.dappEntrypointAddress,
++      new Fr(this.chainId),
++      new Fr(1),
++      innerHash,
 +    )
-+    const authWitness = await this.userAuthWitnessProvider.createAuthWit(outerHash)
++    const entypointAuthwitness = await this.userAuthWitnessProvider.createAuthWit(outerHash)
++    // Assemble the tx request
 +    const txRequest = TxExecutionRequest.from({
 +      firstCallArgsHash: entrypointHashedArgs.hash,
 +      origin: this.dappEntrypointAddress,
 +      functionSelector,
-+      txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
-+      argsOfCalls: [...payload.hashedArguments, entrypointHashedArgs],
-+      authWitnesses: [...authWitnesses, authWitness],
++      // txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
++      txContext: new TxContext(this.chainId, 1, fee.gasSettings),
++      argsOfCalls: [...encodedCalls.hashedArguments, entrypointHashedArgs, ...extraHashedArgs],
++      authWitnesses: [entypointAuthwitness, ...authWitnesses],
 +      capsules,
 +    })
 +    return txRequest
@@ -596,7 +635,7 @@ index a96f406294f86b28982123282e6f6101f2ae89ac..070631239947f7e38b115129fb5ba76d
 +    return {
 +      name: "entrypoint",
 +      isInitializer: false,
-+      functionType: "private",
++      functionType: FunctionType.PRIVATE,
 +      isInternal: false,
 +      isStatic: false,
 +      parameters: [
@@ -787,5 +826,81 @@ index a96f406294f86b28982123282e6f6101f2ae89ac..070631239947f7e38b115129fb5ba76d
 +      returnTypes: [],
 +      errorTypes: {},
      }
++  }
+ }
+diff --git a/dest/default_entrypoint.js b/dest/default_entrypoint.js
+index 9be2d5095745f4b0d3ec6c3ff071a61232479771..463a667d7579b17e8cf9beb458525be2521f18e2 100644
+--- a/dest/default_entrypoint.js
++++ b/dest/default_entrypoint.js
+@@ -1,35 +1,42 @@
+-import { FunctionType } from '@aztec/stdlib/abi';
+-import { HashedValues, TxContext, TxExecutionRequest } from '@aztec/stdlib/tx';
++import { FunctionType } from "@aztec/stdlib/abi"
++import { HashedValues, TxContext, TxExecutionRequest } from "@aztec/stdlib/tx"
+ /**
+  * Default implementation of the entrypoint interface. It calls a function on a contract directly
+  */ export class DefaultEntrypoint {
+-    chainId;
+-    protocolVersion;
+-    constructor(chainId, protocolVersion){
+-        this.chainId = chainId;
+-        this.protocolVersion = protocolVersion;
++  chainId
++  protocolVersion
++  constructor(chainId, protocolVersion) {
++    this.chainId = chainId
++    this.protocolVersion = protocolVersion
++  }
++  async createTxExecutionRequest(exec, fee, options) {
++    if (options.nonce || options.cancellable !== undefined) {
++      throw new Error("TxExecutionOptions are not supported in DefaultEntrypoint")
+     }
+-    async createTxExecutionRequest(exec, fee, options) {
+-        if (options.nonce || options.cancellable !== undefined) {
+-            throw new Error('TxExecutionOptions are not supported in DefaultEntrypoint');
+-        }
+-        // Initial request with calls, authWitnesses and capsules
+-        const { calls, authWitnesses, capsules, extraHashedArgs } = exec;
+-        if (calls.length > 1) {
+-            throw new Error(`Expected a single call, got ${calls.length}`);
+-        }
+-        const call = calls[0];
+-        // Hash the arguments for the function call
+-        const hashedArguments = [
+-            await HashedValues.fromValues(call.args)
+-        ];
+-        if (call.type !== FunctionType.PRIVATE) {
+-            throw new Error('Public entrypoints are not allowed');
+-        }
+-        // Assemble the tx request
+-        return new TxExecutionRequest(call.to, call.selector, hashedArguments[0].hash, new TxContext(this.chainId, this.protocolVersion, fee.gasSettings), [
+-            ...hashedArguments,
+-            ...extraHashedArgs
+-        ], authWitnesses, capsules);
++    // Initial request with calls, authWitnesses and capsules
++    const { calls, authWitnesses, capsules, extraHashedArgs } = exec
++    if (calls.length > 1) {
++      throw new Error(`Expected a single call, got ${calls.length}`)
+     }
++    const call = calls[0]
++    // Hash the arguments for the function call
++    const hashedArguments = [await HashedValues.fromValues(call.args)]
++    if (call.type !== FunctionType.PRIVATE) {
++      throw new Error("Public entrypoints are not allowed")
++    }
++    // Assemble the tx request
++    // return new TxExecutionRequest(call.to, call.selector, hashedArguments[0].hash, new TxContext(this.chainId, this.protocolVersion, fee.gasSettings), [
++    //     ...hashedArguments,
++    //     ...extraHashedArgs
++    // ], authWitnesses, capsules);
++    return new TxExecutionRequest(
++      call.to,
++      call.selector,
++      hashedArguments[0].hash,
++      new TxContext(this.chainId, 1, fee.gasSettings),
++      [...hashedArguments, ...extraHashedArgs],
++      authWitnesses,
++      capsules,
++    )
 +  }
  }

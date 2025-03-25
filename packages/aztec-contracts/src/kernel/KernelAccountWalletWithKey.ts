@@ -7,11 +7,12 @@ import {
   TxExecutionRequest,
   Salt,
   SendMethodOptions,
+  deriveMasterIncomingViewingSecretKey,
 } from "@aztec/aztec.js"
-import { ExecutionRequestInit } from "@aztec/aztec.js/entrypoint"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { KernelAccountInterface } from "./KernelAccount.js"
 import { KernelAccountContract } from "../artifacts/KernelAccount.js"
+import { computeAddressSecret } from "@aztec/stdlib/keys"
 
 /**
  * Extends {@link AccountWallet} with the encryption private key. Not required for
@@ -32,6 +33,17 @@ export class KernelAccountWalletWithKey extends AccountWallet {
   /** Returns the encryption private key associated with this account. */
   public getSecretKey() {
     return this.secretKey
+  }
+
+  /** Returns the encryption secret, the secret of the encryption point—the point that others use to encrypt messages to this account
+   * note - this ensures that the address secret always corresponds to an address point with y being positive
+   * dev - this is also referred to as the address secret, which decrypts payloads encrypted to an address point
+   */
+  public async getEncryptionSecret() {
+    return computeAddressSecret(
+      await this.getCompleteAddress().getPreaddress(),
+      deriveMasterIncomingViewingSecretKey(this.getSecretKey()),
+    )
   }
 
   public getAuthType() {
@@ -109,11 +121,5 @@ export class KernelAccountWalletWithKey extends AccountWallet {
       console.error("Error uninstalling authenticator in kernel account: ", error)
       return undefined
     }
-  }
-
-  public async createTxExecutionRequestWithAuthwit(
-    exec: ExecutionRequestInit,
-  ): Promise<{ txRequest: TxExecutionRequest; appPayloadHash: Fr; feePayloadHash: Fr }> {
-    return (this.account as KernelAccountInterface).createTxExecutionRequestWithAuthwit(exec)
   }
 }

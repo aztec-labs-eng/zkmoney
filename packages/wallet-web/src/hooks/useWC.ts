@@ -3,8 +3,10 @@ import { RpcService } from "src/backend/rpc/RpcService"
 import { WCService } from "src/backend/services/WCService"
 import { KernelAccountWalletWithKey } from "src/backend"
 import { POPUP_MESSAGE_TYPES, PopupMessage, useBroadCastChannel } from "./useBroadCastChannel"
-
+import { useNetworkContext } from "src/contexts"
+import { PXEService } from "@aztec/pxe/client/lazy"
 export function useWC(kernelAccount?: KernelAccountWalletWithKey) {
+  const { pxe } = useNetworkContext()
   const [rpcService, setRpcService] = useState<RpcService | null>(null)
   const [wcService, setWcService] = useState<WCService | null>(null)
 
@@ -27,16 +29,17 @@ export function useWC(kernelAccount?: KernelAccountWalletWithKey) {
     const isMainTab = !isPopup()
 
     // In main tab, we must have kernelAccount
-    if (isMainTab && !kernelAccount) {
-      console.log("Main tab requires kernelAccount for WCService")
+    if (isMainTab && (!kernelAccount || !pxe)) {
+      console.log("Main tab requires pxe and kernelAccount for WCService")
       return
     }
 
     // in popup, kernelAccount is not needed
     // in main, kernelAccount is needed
-    const wcServiceInstance = new WCService(rpcService, kernelAccount)
+    const wcServiceInstance = new WCService(rpcService, pxe as PXEService, kernelAccount)
+    console.log("wcServiceInstance: ", wcServiceInstance)
     setWcService(wcServiceInstance)
-  }, [rpcService, kernelAccount])
+  }, [rpcService, pxe, kernelAccount])
 
   const sendWCLoadReq = async () => {
     if (!isPopup()) return
@@ -52,10 +55,10 @@ export function useWC(kernelAccount?: KernelAccountWalletWithKey) {
     return window.location.pathname === "/sign" // Adjust this condition based on your actual popup URL
   }
 
-  const reloadWC = async (kernelAccount: KernelAccountWalletWithKey) => {
+  const reloadWC = async (pxe: PXEService, kernelAccount: KernelAccountWalletWithKey) => {
     if (isPopup()) return
     const rpcServiceInstance = new RpcService()
-    const wcServiceInstance = new WCService(rpcServiceInstance, kernelAccount)
+    const wcServiceInstance = new WCService(rpcServiceInstance, pxe, kernelAccount)
     await wcServiceInstance.getWeb3Wallet()
   }
 

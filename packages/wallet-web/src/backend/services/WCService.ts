@@ -5,6 +5,7 @@ import { buildApprovedNamespaces, getSdkError } from "@walletconnect/utils"
 import { getWalletURL } from "src/utils"
 import { AccountStorage } from "./storages"
 import { ExtraParams, KernelAccountWalletWithKey, ExtraSimulateTxParams } from ".."
+import { PXEService } from "@aztec/pxe/client/lazy"
 
 const APP_NAME = "Obsidion Wallet"
 
@@ -23,6 +24,7 @@ const CHAIN_ID = CAIP.chain()
 export class WCService {
   constructor(
     private readonly rpcService: RpcService,
+    private readonly pxe?: PXEService,
     private readonly kernelAccount?: KernelAccountWalletWithKey,
   ) {
     this.getWeb3Wallet()
@@ -138,12 +140,17 @@ export class WCService {
           if (method == "aztec_call") {
             extraParams = {
               account: this.kernelAccount,
+              pxe: this.pxe,
             } as ExtraSimulateTxParams
           }
 
-          console.log("extraParams.account: ", extraParams?.account)
+          if (!extraParams) {
+            throw new Error("extraParams is null")
+          }
 
-          const methodResult = await this.rpcService.executeMethod(method, params, extraParams!)
+          console.log("extraParams: ", extraParams)
+
+          const methodResult = await this.rpcService.executeMethod(method, params, extraParams)
           const result = rpcResult({ id: request.id }, methodResult)
 
           await web3wallet.respondSessionRequest(wcResponse(request, result))

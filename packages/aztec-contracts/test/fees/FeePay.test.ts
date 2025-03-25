@@ -158,7 +158,7 @@ describe("FeePay", () => {
       aliceAddress,
     )
     const feePayInstance = await feePayContractDeployment.getInstance()
-    paymentMethod = await SponsoredFeePaymentMethod.new(pxe1)
+    paymentMethod = await getSponsoredFeePaymentMethod(pxe1)
     feePayContract = await feePayContractDeployment.send({ fee: { paymentMethod } }).deployed()
     console.log("deployed fee pay contract x")
 
@@ -326,7 +326,7 @@ describe("FeePay", () => {
       5000,
     )
     const blockNumber = await pxe2.getBlockNumber()
-    const paymentMethodpxe2 = await SponsoredFeePaymentMethod.new(pxe2)
+    const paymentMethodpxe2 = await getSponsoredFeePaymentMethod(pxe2)
     console.log("block number", blockNumber)
     await aliceFeeJuiceContractInstance.methods
       .check_balance(0n)

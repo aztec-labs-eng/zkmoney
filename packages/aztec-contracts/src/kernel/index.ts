@@ -10,7 +10,6 @@ import {
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { type Salt } from "@aztec/aztec.js/account"
-import { FeeOptions } from "@aztec/aztec.js/entrypoint"
 import { KernelAccountContractClass } from "./KernelAccountContractClass.js"
 import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
@@ -18,8 +17,8 @@ import { KernelAccountContract, KernelAccountContractArtifact } from "../artifac
 import { KernelAuthenticatorInterface } from "./authenticators/index.js"
 import { sendEmptyTxs } from "./utils/helper.js"
 import { SHARED_MUTABLE_DELAY } from "./utils/constants.js"
-import { getDeployedSponsoredFPCAddress } from "../fee/index.js"
-import { SponsoredFeePaymentMethod } from "../fee/index.js"
+import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "../fee/index.js"
+import { FeeOptions } from "@aztec/entrypoints/interfaces"
 
 export * from "./utils/index.js"
 export * from "./authenticators/index.js"
@@ -117,7 +116,7 @@ export async function createKernelAccountWallet(
     // just to make sure shared mutable state is updated for testing in local sandbox
     //these are causing a failure in multiple PXE tests as proving is disabled,
     if (!isDevnet) {
-      await sendEmptyTxs(deployer, SHARED_MUTABLE_DELAY)
+      await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
     }
 
     return kernelAccount
@@ -218,7 +217,7 @@ export const constructFeeOptions = async (
   } else if (feeOps.fpcAddress.equals(await getDeployedSponsoredFPCAddress(pxe)) && !isDevnet) {
     return {
       gasSettings,
-      paymentMethod: await SponsoredFeePaymentMethod.new(pxe),
+      paymentMethod: await getSponsoredFeePaymentMethod(pxe),
     }
   }
 

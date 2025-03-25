@@ -81,7 +81,7 @@ describe("FeePay", () => {
   beforeAll(async () => {
     pxe = await setupSandbox(SANDBOX_URL)
     aztecNode = await createAztecNode(SANDBOX_URL)
-    sponsor = await SponsoredFeePaymentMethod.new(pxe)
+    sponsor = await getSponsoredFeePaymentMethod(pxe)
 
     await aztecNode.setConfig({
       feeRecipient: aliceAddress,

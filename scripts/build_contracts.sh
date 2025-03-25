@@ -8,6 +8,9 @@ set -e
 #make it usable
 #  chmod +x scripts/build_contracts.sh
 
+# Extract version from update-versions script in package.json
+VERSION=$(grep -m 1 '"update-versions":' "$(git rev-parse --show-toplevel)/package.json" | grep -o -- "--newVersion [0-9.]*" | awk '{print $2}')
+echo "Using version: $VERSION"
 
 # -----------------------------------------------
 # Example usage:
@@ -58,8 +61,8 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   ARTIFACTS_DIR="$REPO_ROOT/packages/aztec-contracts/src/artifacts"
 
 
-  # Compile the Noir contract
-  aztec-nargo compile --silence-warnings
+  # Compile the Noir contract with VERSION environment variable
+  VERSION=$VERSION aztec-nargo compile --silence-warnings
 
   # 3) Remove codegenCache.json if it exists, MIGHT BE BUGGIN
   if [ -f codegenCache.json ]; then
