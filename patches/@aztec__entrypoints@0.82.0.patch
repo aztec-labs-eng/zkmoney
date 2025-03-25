@@ -1,0 +1,1818 @@
+diff --git a/dest/account_entrypoint.js b/dest/account_entrypoint.js
+index b8b5291a77ad8f14dfc09a52d61caad97182c061..f785ab38c8a20406accea88841b7f4444ff22719 100644
+--- a/dest/account_entrypoint.js
++++ b/dest/account_entrypoint.js
+@@ -1,245 +1,243 @@
+-import { FunctionSelector, encodeArguments } from '@aztec/stdlib/abi';
+-import { HashedValues, TxContext, TxExecutionRequest } from '@aztec/stdlib/tx';
+-import { DEFAULT_CHAIN_ID, DEFAULT_VERSION } from './constants.js';
+-import { EncodedCallsForEntrypoint, computeCombinedPayloadHash } from './encoding.js';
++import { FunctionSelector, encodeArguments } from "@aztec/stdlib/abi"
++import { HashedValues, TxContext, TxExecutionRequest } from "@aztec/stdlib/tx"
++import { DEFAULT_CHAIN_ID, DEFAULT_VERSION } from "./constants.js"
++import { EncodedCallsForEntrypoint, computeCombinedPayloadHash } from "./encoding.js"
+ /**
+  * Implementation for an entrypoint interface that follows the default entrypoint signature
+  * for an account, which accepts an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
+  */ export class DefaultAccountEntrypoint {
+-    address;
+-    auth;
+-    chainId;
+-    version;
+-    constructor(address, auth, chainId = DEFAULT_CHAIN_ID, version = DEFAULT_VERSION){
+-        this.address = address;
+-        this.auth = auth;
+-        this.chainId = chainId;
+-        this.version = version;
+-    }
+-    async createTxExecutionRequest(exec, fee, options) {
+-        // Initial request with calls, authWitnesses and capsules
+-        const { calls, authWitnesses, capsules, extraHashedArgs } = exec;
+-        // Global tx options
+-        const { cancellable, nonce } = options;
+-        // Encode the calls for the app
+-        const appEncodedCalls = await EncodedCallsForEntrypoint.fromAppExecution(calls, nonce);
+-        // Get the execution payload for the fee, it includes the calls and potentially authWitnesses
+-        const { calls: feeCalls, authWitnesses: feeAuthwitnesses } = await fee.paymentMethod.getExecutionPayload(fee.gasSettings);
+-        // Encode the calls for the fee
+-        const feePayer = await fee.paymentMethod.getFeePayer(fee.gasSettings);
+-        const isFeePayer = feePayer.equals(this.address);
+-        const feeEncodedCalls = await EncodedCallsForEntrypoint.fromFeeCalls(feeCalls, isFeePayer);
+-        // Obtain the entrypoint hashed args, built from the app and fee encoded calls
+-        const abi = this.getEntrypointAbi();
+-        const entrypointHashedArgs = await HashedValues.fromValues(encodeArguments(abi, [
+-            appEncodedCalls,
+-            feeEncodedCalls,
+-            !!cancellable
+-        ]));
+-        // Generate the combined payload auth witness, by signing the hash of the combined payload
+-        const combinedPayloadAuthWitness = await this.auth.createAuthWit(await computeCombinedPayloadHash(appEncodedCalls, feeEncodedCalls));
+-        // Assemble the tx request
+-        const txRequest = TxExecutionRequest.from({
+-            firstCallArgsHash: entrypointHashedArgs.hash,
+-            origin: this.address,
+-            functionSelector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
+-            txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
+-            argsOfCalls: [
+-                ...appEncodedCalls.hashedArguments,
+-                ...feeEncodedCalls.hashedArguments,
+-                entrypointHashedArgs,
+-                ...extraHashedArgs
+-            ],
+-            authWitnesses: [
+-                ...authWitnesses,
+-                ...feeAuthwitnesses,
+-                combinedPayloadAuthWitness
+-            ],
+-            capsules
+-        });
+-        return txRequest;
+-    }
+-    getEntrypointAbi() {
+-        return {
+-            name: 'entrypoint',
+-            isInitializer: false,
+-            functionType: 'private',
+-            isInternal: false,
+-            isStatic: false,
+-            parameters: [
+-                {
+-                    name: 'app_payload',
+-                    type: {
+-                        kind: 'struct',
+-                        path: 'authwit::entrypoint::app::AppPayload',
+-                        fields: [
++  address
++  auth
++  chainId
++  version
++  constructor(address, auth, chainId = DEFAULT_CHAIN_ID, version = DEFAULT_VERSION) {
++    this.address = address
++    this.auth = auth
++    this.chainId = chainId
++    this.version = version
++  }
++  async createTxExecutionRequest(exec, fee, options) {
++    // Initial request with calls, authWitnesses and capsules
++    const { calls, authWitnesses, capsules, extraHashedArgs } = exec
++    // Global tx options
++    const { cancellable, nonce } = options
++    // Encode the calls for the app
++    const appEncodedCalls = await EncodedCallsForEntrypoint.fromAppExecution(calls, nonce)
++    // Get the execution payload for the fee, it includes the calls and potentially authWitnesses
++    const { calls: feeCalls, authWitnesses: feeAuthwitnesses } =
++      await fee.paymentMethod.getExecutionPayload(fee.gasSettings)
++    // Encode the calls for the fee
++    const feePayer = await fee.paymentMethod.getFeePayer(fee.gasSettings)
++    const isFeePayer = feePayer.equals(this.address)
++    const feeEncodedCalls = await EncodedCallsForEntrypoint.fromFeeCalls(feeCalls, isFeePayer)
++    // Obtain the entrypoint hashed args, built from the app and fee encoded calls
++    const abi = this.getEntrypointAbi()
++    const entrypointHashedArgs = await HashedValues.fromValues(
++      encodeArguments(abi, [appEncodedCalls, feeEncodedCalls, !!cancellable]),
++    )
++    // Generate the combined payload auth witness, by signing the hash of the combined payload
++    const combinedPayloadAuthWitness = await this.auth.createAuthWit(
++      await computeCombinedPayloadHash(appEncodedCalls, feeEncodedCalls),
++    )
++    // Assemble the tx request
++    const txRequest = TxExecutionRequest.from({
++      firstCallArgsHash: entrypointHashedArgs.hash,
++      origin: this.address,
++      functionSelector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
++      // txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
++      txContext: new TxContext(this.chainId, 1, fee.gasSettings),
++      argsOfCalls: [
++        ...appEncodedCalls.hashedArguments,
++        ...feeEncodedCalls.hashedArguments,
++        entrypointHashedArgs,
++        ...extraHashedArgs,
++      ],
++      authWitnesses: [...authWitnesses, ...feeAuthwitnesses, combinedPayloadAuthWitness],
++      capsules,
++    })
++    return txRequest
++  }
++  getEntrypointAbi() {
++    return {
++      name: "entrypoint",
++      isInitializer: false,
++      functionType: "private",
++      isInternal: false,
++      isStatic: false,
++      parameters: [
++        {
++          name: "app_payload",
++          type: {
++            kind: "struct",
++            path: "authwit::entrypoint::app::AppPayload",
++            fields: [
++              {
++                name: "function_calls",
++                type: {
++                  kind: "array",
++                  length: 4,
++                  type: {
++                    kind: "struct",
++                    path: "authwit::entrypoint::function_call::FunctionCall",
++                    fields: [
++                      {
++                        name: "args_hash",
++                        type: {
++                          kind: "field",
++                        },
++                      },
++                      {
++                        name: "function_selector",
++                        type: {
++                          kind: "struct",
++                          path: "authwit::aztec::protocol_types::abis::function_selector::FunctionSelector",
++                          fields: [
+                             {
+-                                name: 'function_calls',
+-                                type: {
+-                                    kind: 'array',
+-                                    length: 4,
+-                                    type: {
+-                                        kind: 'struct',
+-                                        path: 'authwit::entrypoint::function_call::FunctionCall',
+-                                        fields: [
+-                                            {
+-                                                name: 'args_hash',
+-                                                type: {
+-                                                    kind: 'field'
+-                                                }
+-                                            },
+-                                            {
+-                                                name: 'function_selector',
+-                                                type: {
+-                                                    kind: 'struct',
+-                                                    path: 'authwit::aztec::protocol_types::abis::function_selector::FunctionSelector',
+-                                                    fields: [
+-                                                        {
+-                                                            name: 'inner',
+-                                                            type: {
+-                                                                kind: 'integer',
+-                                                                sign: 'unsigned',
+-                                                                width: 32
+-                                                            }
+-                                                        }
+-                                                    ]
+-                                                }
+-                                            },
+-                                            {
+-                                                name: 'target_address',
+-                                                type: {
+-                                                    kind: 'struct',
+-                                                    path: 'authwit::aztec::protocol_types::address::AztecAddress',
+-                                                    fields: [
+-                                                        {
+-                                                            name: 'inner',
+-                                                            type: {
+-                                                                kind: 'field'
+-                                                            }
+-                                                        }
+-                                                    ]
+-                                                }
+-                                            },
+-                                            {
+-                                                name: 'is_public',
+-                                                type: {
+-                                                    kind: 'boolean'
+-                                                }
+-                                            },
+-                                            {
+-                                                name: 'is_static',
+-                                                type: {
+-                                                    kind: 'boolean'
+-                                                }
+-                                            }
+-                                        ]
+-                                    }
+-                                }
++                              name: "inner",
++                              type: {
++                                kind: "integer",
++                                sign: "unsigned",
++                                width: 32,
++                              },
+                             },
++                          ],
++                        },
++                      },
++                      {
++                        name: "target_address",
++                        type: {
++                          kind: "struct",
++                          path: "authwit::aztec::protocol_types::address::AztecAddress",
++                          fields: [
+                             {
+-                                name: 'nonce',
+-                                type: {
+-                                    kind: 'field'
+-                                }
+-                            }
+-                        ]
+-                    },
+-                    visibility: 'public'
++                              name: "inner",
++                              type: {
++                                kind: "field",
++                              },
++                            },
++                          ],
++                        },
++                      },
++                      {
++                        name: "is_public",
++                        type: {
++                          kind: "boolean",
++                        },
++                      },
++                      {
++                        name: "is_static",
++                        type: {
++                          kind: "boolean",
++                        },
++                      },
++                    ],
++                  },
+                 },
+-                {
+-                    name: 'fee_payload',
+-                    type: {
+-                        kind: 'struct',
+-                        path: 'authwit::entrypoint::fee::FeePayload',
+-                        fields: [
++              },
++              {
++                name: "nonce",
++                type: {
++                  kind: "field",
++                },
++              },
++            ],
++          },
++          visibility: "public",
++        },
++        {
++          name: "fee_payload",
++          type: {
++            kind: "struct",
++            path: "authwit::entrypoint::fee::FeePayload",
++            fields: [
++              {
++                name: "function_calls",
++                type: {
++                  kind: "array",
++                  length: 2,
++                  type: {
++                    kind: "struct",
++                    path: "authwit::entrypoint::function_call::FunctionCall",
++                    fields: [
++                      {
++                        name: "args_hash",
++                        type: {
++                          kind: "field",
++                        },
++                      },
++                      {
++                        name: "function_selector",
++                        type: {
++                          kind: "struct",
++                          path: "authwit::aztec::protocol_types::abis::function_selector::FunctionSelector",
++                          fields: [
+                             {
+-                                name: 'function_calls',
+-                                type: {
+-                                    kind: 'array',
+-                                    length: 2,
+-                                    type: {
+-                                        kind: 'struct',
+-                                        path: 'authwit::entrypoint::function_call::FunctionCall',
+-                                        fields: [
+-                                            {
+-                                                name: 'args_hash',
+-                                                type: {
+-                                                    kind: 'field'
+-                                                }
+-                                            },
+-                                            {
+-                                                name: 'function_selector',
+-                                                type: {
+-                                                    kind: 'struct',
+-                                                    path: 'authwit::aztec::protocol_types::abis::function_selector::FunctionSelector',
+-                                                    fields: [
+-                                                        {
+-                                                            name: 'inner',
+-                                                            type: {
+-                                                                kind: 'integer',
+-                                                                sign: 'unsigned',
+-                                                                width: 32
+-                                                            }
+-                                                        }
+-                                                    ]
+-                                                }
+-                                            },
+-                                            {
+-                                                name: 'target_address',
+-                                                type: {
+-                                                    kind: 'struct',
+-                                                    path: 'authwit::aztec::protocol_types::address::AztecAddress',
+-                                                    fields: [
+-                                                        {
+-                                                            name: 'inner',
+-                                                            type: {
+-                                                                kind: 'field'
+-                                                            }
+-                                                        }
+-                                                    ]
+-                                                }
+-                                            },
+-                                            {
+-                                                name: 'is_public',
+-                                                type: {
+-                                                    kind: 'boolean'
+-                                                }
+-                                            },
+-                                            {
+-                                                name: 'is_static',
+-                                                type: {
+-                                                    kind: 'boolean'
+-                                                }
+-                                            }
+-                                        ]
+-                                    }
+-                                }
++                              name: "inner",
++                              type: {
++                                kind: "integer",
++                                sign: "unsigned",
++                                width: 32,
++                              },
+                             },
++                          ],
++                        },
++                      },
++                      {
++                        name: "target_address",
++                        type: {
++                          kind: "struct",
++                          path: "authwit::aztec::protocol_types::address::AztecAddress",
++                          fields: [
+                             {
+-                                name: 'nonce',
+-                                type: {
+-                                    kind: 'field'
+-                                }
++                              name: "inner",
++                              type: {
++                                kind: "field",
++                              },
+                             },
+-                            {
+-                                name: 'is_fee_payer',
+-                                type: {
+-                                    kind: 'boolean'
+-                                }
+-                            }
+-                        ]
+-                    },
+-                    visibility: 'public'
++                          ],
++                        },
++                      },
++                      {
++                        name: "is_public",
++                        type: {
++                          kind: "boolean",
++                        },
++                      },
++                      {
++                        name: "is_static",
++                        type: {
++                          kind: "boolean",
++                        },
++                      },
++                    ],
++                  },
++                },
++              },
++              {
++                name: "nonce",
++                type: {
++                  kind: "field",
++                },
++              },
++              {
++                name: "is_fee_payer",
++                type: {
++                  kind: "boolean",
+                 },
+-                {
+-                    name: 'cancellable',
+-                    type: {
+-                        kind: 'boolean'
+-                    }
+-                }
++              },
+             ],
+-            returnTypes: [],
+-            errorTypes: {}
+-        };
++          },
++          visibility: "public",
++        },
++        {
++          name: "cancellable",
++          type: {
++            kind: "boolean",
++          },
++        },
++      ],
++      returnTypes: [],
++      errorTypes: {},
+     }
++  }
+ }
+diff --git a/dest/account_entrypoint.js.rej b/dest/account_entrypoint.js.rej
+new file mode 100644
+index 0000000000000000000000000000000000000000..4de72b3924508c80adc264451cf2c0e3be272bed
+--- /dev/null
++++ b/dest/account_entrypoint.js.rej
+@@ -0,0 +1,473 @@
++@@ -1,245 +1,243 @@
++-import { FunctionSelector, encodeArguments } from '@aztec/stdlib/abi';
++-import { HashedValues, TxContext, TxExecutionRequest } from '@aztec/stdlib/tx';
++-import { DEFAULT_CHAIN_ID, DEFAULT_VERSION } from './constants.js';
++-import { EncodedCallsForEntrypoint, computeCombinedPayloadHash } from './encoding.js';
+++import { FunctionSelector, encodeArguments } from "@aztec/stdlib/abi"
+++import { HashedValues, TxContext, TxExecutionRequest } from "@aztec/stdlib/tx"
+++import { DEFAULT_CHAIN_ID, DEFAULT_VERSION } from "./constants.js"
+++import { EncodedCallsForEntrypoint, computeCombinedPayloadHash } from "./encoding.js"
++ /**
++  * Implementation for an entrypoint interface that follows the default entrypoint signature
++  * for an account, which accepts an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
++  */ export class DefaultAccountEntrypoint {
++-    address;
++-    auth;
++-    chainId;
++-    version;
++-    constructor(address, auth, chainId = DEFAULT_CHAIN_ID, version = DEFAULT_VERSION){
++-        this.address = address;
++-        this.auth = auth;
++-        this.chainId = chainId;
++-        this.version = version;
++-    }
++-    async createTxExecutionRequest(exec, fee, options) {
++-        // Initial request with calls, authWitnesses and capsules
++-        const { calls, authWitnesses, capsules, extraHashedArgs } = exec;
++-        // Global tx options
++-        const { cancellable, nonce } = options;
++-        // Encode the calls for the app
++-        const appEncodedCalls = await EncodedCallsForEntrypoint.fromAppExecution(calls, nonce);
++-        // Get the execution payload for the fee, it includes the calls and potentially authWitnesses
++-        const { calls: feeCalls, authWitnesses: feeAuthwitnesses } = await fee.paymentMethod.getExecutionPayload(fee.gasSettings);
++-        // Encode the calls for the fee
++-        const feePayer = await fee.paymentMethod.getFeePayer(fee.gasSettings);
++-        const isFeePayer = feePayer.equals(this.address);
++-        const feeEncodedCalls = await EncodedCallsForEntrypoint.fromFeeCalls(feeCalls, isFeePayer);
++-        // Obtain the entrypoint hashed args, built from the app and fee encoded calls
++-        const abi = this.getEntrypointAbi();
++-        const entrypointHashedArgs = await HashedValues.fromValues(encodeArguments(abi, [
++-            appEncodedCalls,
++-            feeEncodedCalls,
++-            !!cancellable
++-        ]));
++-        // Generate the combined payload auth witness, by signing the hash of the combined payload
++-        const combinedPayloadAuthWitness = await this.auth.createAuthWit(await computeCombinedPayloadHash(appEncodedCalls, feeEncodedCalls));
++-        // Assemble the tx request
++-        const txRequest = TxExecutionRequest.from({
++-            firstCallArgsHash: entrypointHashedArgs.hash,
++-            origin: this.address,
++-            functionSelector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
++-            txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
++-            argsOfCalls: [
++-                ...appEncodedCalls.hashedArguments,
++-                ...feeEncodedCalls.hashedArguments,
++-                entrypointHashedArgs,
++-                ...extraHashedArgs
++-            ],
++-            authWitnesses: [
++-                ...authWitnesses,
++-                ...feeAuthwitnesses,
++-                combinedPayloadAuthWitness
++-            ],
++-            capsules
++-        });
++-        return txRequest;
++-    }
++-    getEntrypointAbi() {
++-        return {
++-            name: 'entrypoint',
++-            isInitializer: false,
++-            functionType: 'private',
++-            isInternal: false,
++-            isStatic: false,
++-            parameters: [
++-                {
++-                    name: 'app_payload',
++-                    type: {
++-                        kind: 'struct',
++-                        path: 'authwit::entrypoint::app::AppPayload',
++-                        fields: [
+++  address
+++  auth
+++  chainId
+++  version
+++  constructor(address, auth, chainId = DEFAULT_CHAIN_ID, version = DEFAULT_VERSION) {
+++    this.address = address
+++    this.auth = auth
+++    this.chainId = chainId
+++    this.version = version
+++  }
+++  async createTxExecutionRequest(exec, fee, options) {
+++    // Initial request with calls, authWitnesses and capsules
+++    const { calls, authWitnesses, capsules, extraHashedArgs } = exec
+++    // Global tx options
+++    const { cancellable, nonce } = options
+++    // Encode the calls for the app
+++    const appEncodedCalls = await EncodedCallsForEntrypoint.fromAppExecution(calls, nonce)
+++    // Get the execution payload for the fee, it includes the calls and potentially authWitnesses
+++    const { calls: feeCalls, authWitnesses: feeAuthwitnesses } =
+++      await fee.paymentMethod.getExecutionPayload(fee.gasSettings)
+++    // Encode the calls for the fee
+++    const feePayer = await fee.paymentMethod.getFeePayer(fee.gasSettings)
+++    const isFeePayer = feePayer.equals(this.address)
+++    const feeEncodedCalls = await EncodedCallsForEntrypoint.fromFeeCalls(feeCalls, isFeePayer)
+++    // Obtain the entrypoint hashed args, built from the app and fee encoded calls
+++    const abi = this.getEntrypointAbi()
+++    const entrypointHashedArgs = await HashedValues.fromValues(
+++      encodeArguments(abi, [appEncodedCalls, feeEncodedCalls, !!cancellable]),
+++    )
+++    // Generate the combined payload auth witness, by signing the hash of the combined payload
+++    const combinedPayloadAuthWitness = await this.auth.createAuthWit(
+++      await computeCombinedPayloadHash(appEncodedCalls, feeEncodedCalls),
+++    )
+++    // Assemble the tx request
+++    const txRequest = TxExecutionRequest.from({
+++      firstCallArgsHash: entrypointHashedArgs.hash,
+++      origin: this.address,
+++      functionSelector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
+++      // txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
+++      txContext: new TxContext(this.chainId, 1, fee.gasSettings),
+++      argsOfCalls: [
+++        ...appEncodedCalls.hashedArguments,
+++        ...feeEncodedCalls.hashedArguments,
+++        entrypointHashedArgs,
+++        ...extraHashedArgs,
+++      ],
+++      authWitnesses: [...authWitnesses, ...feeAuthwitnesses, combinedPayloadAuthWitness],
+++      capsules,
+++    })
+++    return txRequest
+++  }
+++  getEntrypointAbi() {
+++    return {
+++      name: "entrypoint",
+++      isInitializer: false,
+++      functionType: "private",
+++      isInternal: false,
+++      isStatic: false,
+++      parameters: [
+++        {
+++          name: "app_payload",
+++          type: {
+++            kind: "struct",
+++            path: "authwit::entrypoint::app::AppPayload",
+++            fields: [
+++              {
+++                name: "function_calls",
+++                type: {
+++                  kind: "array",
+++                  length: 4,
+++                  type: {
+++                    kind: "struct",
+++                    path: "authwit::entrypoint::function_call::FunctionCall",
+++                    fields: [
+++                      {
+++                        name: "args_hash",
+++                        type: {
+++                          kind: "field",
+++                        },
+++                      },
+++                      {
+++                        name: "function_selector",
+++                        type: {
+++                          kind: "struct",
+++                          path: "authwit::aztec::protocol_types::abis::function_selector::FunctionSelector",
+++                          fields: [
++                             {
++-                                name: 'function_calls',
++-                                type: {
++-                                    kind: 'array',
++-                                    length: 4,
++-                                    type: {
++-                                        kind: 'struct',
++-                                        path: 'authwit::entrypoint::function_call::FunctionCall',
++-                                        fields: [
++-                                            {
++-                                                name: 'args_hash',
++-                                                type: {
++-                                                    kind: 'field'
++-                                                }
++-                                            },
++-                                            {
++-                                                name: 'function_selector',
++-                                                type: {
++-                                                    kind: 'struct',
++-                                                    path: 'authwit::aztec::protocol_types::abis::function_selector::FunctionSelector',
++-                                                    fields: [
++-                                                        {
++-                                                            name: 'inner',
++-                                                            type: {
++-                                                                kind: 'integer',
++-                                                                sign: 'unsigned',
++-                                                                width: 32
++-                                                            }
++-                                                        }
++-                                                    ]
++-                                                }
++-                                            },
++-                                            {
++-                                                name: 'target_address',
++-                                                type: {
++-                                                    kind: 'struct',
++-                                                    path: 'authwit::aztec::protocol_types::address::AztecAddress',
++-                                                    fields: [
++-                                                        {
++-                                                            name: 'inner',
++-                                                            type: {
++-                                                                kind: 'field'
++-                                                            }
++-                                                        }
++-                                                    ]
++-                                                }
++-                                            },
++-                                            {
++-                                                name: 'is_public',
++-                                                type: {
++-                                                    kind: 'boolean'
++-                                                }
++-                                            },
++-                                            {
++-                                                name: 'is_static',
++-                                                type: {
++-                                                    kind: 'boolean'
++-                                                }
++-                                            }
++-                                        ]
++-                                    }
++-                                }
+++                              name: "inner",
+++                              type: {
+++                                kind: "integer",
+++                                sign: "unsigned",
+++                                width: 32,
+++                              },
++                             },
+++                          ],
+++                        },
+++                      },
+++                      {
+++                        name: "target_address",
+++                        type: {
+++                          kind: "struct",
+++                          path: "authwit::aztec::protocol_types::address::AztecAddress",
+++                          fields: [
++                             {
++-                                name: 'nonce',
++-                                type: {
++-                                    kind: 'field'
++-                                }
++-                            }
++-                        ]
++-                    },
++-                    visibility: 'public'
+++                              name: "inner",
+++                              type: {
+++                                kind: "field",
+++                              },
+++                            },
+++                          ],
+++                        },
+++                      },
+++                      {
+++                        name: "is_public",
+++                        type: {
+++                          kind: "boolean",
+++                        },
+++                      },
+++                      {
+++                        name: "is_static",
+++                        type: {
+++                          kind: "boolean",
+++                        },
+++                      },
+++                    ],
+++                  },
++                 },
++-                {
++-                    name: 'fee_payload',
++-                    type: {
++-                        kind: 'struct',
++-                        path: 'authwit::entrypoint::fee::FeePayload',
++-                        fields: [
+++              },
+++              {
+++                name: "nonce",
+++                type: {
+++                  kind: "field",
+++                },
+++              },
+++            ],
+++          },
+++          visibility: "public",
+++        },
+++        {
+++          name: "fee_payload",
+++          type: {
+++            kind: "struct",
+++            path: "authwit::entrypoint::fee::FeePayload",
+++            fields: [
+++              {
+++                name: "function_calls",
+++                type: {
+++                  kind: "array",
+++                  length: 2,
+++                  type: {
+++                    kind: "struct",
+++                    path: "authwit::entrypoint::function_call::FunctionCall",
+++                    fields: [
+++                      {
+++                        name: "args_hash",
+++                        type: {
+++                          kind: "field",
+++                        },
+++                      },
+++                      {
+++                        name: "function_selector",
+++                        type: {
+++                          kind: "struct",
+++                          path: "authwit::aztec::protocol_types::abis::function_selector::FunctionSelector",
+++                          fields: [
++                             {
++-                                name: 'function_calls',
++-                                type: {
++-                                    kind: 'array',
++-                                    length: 2,
++-                                    type: {
++-                                        kind: 'struct',
++-                                        path: 'authwit::entrypoint::function_call::FunctionCall',
++-                                        fields: [
++-                                            {
++-                                                name: 'args_hash',
++-                                                type: {
++-                                                    kind: 'field'
++-                                                }
++-                                            },
++-                                            {
++-                                                name: 'function_selector',
++-                                                type: {
++-                                                    kind: 'struct',
++-                                                    path: 'authwit::aztec::protocol_types::abis::function_selector::FunctionSelector',
++-                                                    fields: [
++-                                                        {
++-                                                            name: 'inner',
++-                                                            type: {
++-                                                                kind: 'integer',
++-                                                                sign: 'unsigned',
++-                                                                width: 32
++-                                                            }
++-                                                        }
++-                                                    ]
++-                                                }
++-                                            },
++-                                            {
++-                                                name: 'target_address',
++-                                                type: {
++-                                                    kind: 'struct',
++-                                                    path: 'authwit::aztec::protocol_types::address::AztecAddress',
++-                                                    fields: [
++-                                                        {
++-                                                            name: 'inner',
++-                                                            type: {
++-                                                                kind: 'field'
++-                                                            }
++-                                                        }
++-                                                    ]
++-                                                }
++-                                            },
++-                                            {
++-                                                name: 'is_public',
++-                                                type: {
++-                                                    kind: 'boolean'
++-                                                }
++-                                            },
++-                                            {
++-                                                name: 'is_static',
++-                                                type: {
++-                                                    kind: 'boolean'
++-                                                }
++-                                            }
++-                                        ]
++-                                    }
++-                                }
+++                              name: "inner",
+++                              type: {
+++                                kind: "integer",
+++                                sign: "unsigned",
+++                                width: 32,
+++                              },
++                             },
+++                          ],
+++                        },
+++                      },
+++                      {
+++                        name: "target_address",
+++                        type: {
+++                          kind: "struct",
+++                          path: "authwit::aztec::protocol_types::address::AztecAddress",
+++                          fields: [
++                             {
++-                                name: 'nonce',
++-                                type: {
++-                                    kind: 'field'
++-                                }
+++                              name: "inner",
+++                              type: {
+++                                kind: "field",
+++                              },
++                             },
++-                            {
++-                                name: 'is_fee_payer',
++-                                type: {
++-                                    kind: 'boolean'
++-                                }
++-                            }
++-                        ]
++-                    },
++-                    visibility: 'public'
+++                          ],
+++                        },
+++                      },
+++                      {
+++                        name: "is_public",
+++                        type: {
+++                          kind: "boolean",
+++                        },
+++                      },
+++                      {
+++                        name: "is_static",
+++                        type: {
+++                          kind: "boolean",
+++                        },
+++                      },
+++                    ],
+++                  },
+++                },
+++              },
+++              {
+++                name: "nonce",
+++                type: {
+++                  kind: "field",
+++                },
+++              },
+++              {
+++                name: "is_fee_payer",
+++                type: {
+++                  kind: "boolean",
++                 },
++-                {
++-                    name: 'cancellable',
++-                    type: {
++-                        kind: 'boolean'
++-                    }
++-                }
+++              },
++             ],
++-            returnTypes: [],
++-            errorTypes: {}
++-        };
+++          },
+++          visibility: "public",
+++        },
+++        {
+++          name: "cancellable",
+++          type: {
+++            kind: "boolean",
+++          },
+++        },
+++      ],
+++      returnTypes: [],
+++      errorTypes: {},
++     }
+++  }
++ }
+diff --git a/dest/dapp_entrypoint.js b/dest/dapp_entrypoint.js
+index 0abb17dd152578288f47827771483704ae5d9110..8896caa4534e980a61e9808ec1b96bbe3eada970 100644
+--- a/dest/dapp_entrypoint.js
++++ b/dest/dapp_entrypoint.js
+@@ -1,178 +1,183 @@
+-import { Fr } from '@aztec/foundation/fields';
+-import { FunctionSelector, FunctionType, encodeArguments } from '@aztec/stdlib/abi';
+-import { computeInnerAuthWitHash, computeOuterAuthWitHash } from '@aztec/stdlib/auth-witness';
+-import { HashedValues, TxContext, TxExecutionRequest } from '@aztec/stdlib/tx';
+-import { DEFAULT_CHAIN_ID, DEFAULT_VERSION } from './constants.js';
+-import { EncodedCallsForEntrypoint } from './encoding.js';
++import { Fr } from "@aztec/foundation/fields"
++import { FunctionSelector, FunctionType, encodeArguments } from "@aztec/stdlib/abi"
++import { computeInnerAuthWitHash, computeOuterAuthWitHash } from "@aztec/stdlib/auth-witness"
++import { HashedValues, TxContext, TxExecutionRequest } from "@aztec/stdlib/tx"
++import { DEFAULT_CHAIN_ID, DEFAULT_VERSION } from "./constants.js"
++import { EncodedCallsForEntrypoint } from "./encoding.js"
+ /**
+  * Implementation for an entrypoint interface that follows the default entrypoint signature
+  * for an account, which accepts an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
+  */ export class DefaultDappEntrypoint {
+-    userAddress;
+-    userAuthWitnessProvider;
+-    dappEntrypointAddress;
+-    chainId;
+-    version;
+-    constructor(userAddress, userAuthWitnessProvider, dappEntrypointAddress, chainId = DEFAULT_CHAIN_ID, version = DEFAULT_VERSION){
+-        this.userAddress = userAddress;
+-        this.userAuthWitnessProvider = userAuthWitnessProvider;
+-        this.dappEntrypointAddress = dappEntrypointAddress;
+-        this.chainId = chainId;
+-        this.version = version;
++  userAddress
++  userAuthWitnessProvider
++  dappEntrypointAddress
++  chainId
++  version
++  constructor(
++    userAddress,
++    userAuthWitnessProvider,
++    dappEntrypointAddress,
++    chainId = DEFAULT_CHAIN_ID,
++    version = DEFAULT_VERSION,
++  ) {
++    this.userAddress = userAddress
++    this.userAuthWitnessProvider = userAuthWitnessProvider
++    this.dappEntrypointAddress = dappEntrypointAddress
++    this.chainId = chainId
++    this.version = version
++  }
++  async createTxExecutionRequest(exec, fee, options) {
++    if (options.nonce || options.cancellable !== undefined) {
++      throw new Error("TxExecutionOptions are not supported in DappEntrypoint")
+     }
+-    async createTxExecutionRequest(exec, fee, options) {
+-        if (options.nonce || options.cancellable !== undefined) {
+-            throw new Error('TxExecutionOptions are not supported in DappEntrypoint');
+-        }
+-        // Initial request with calls, authWitnesses and capsules
+-        const { calls, authWitnesses, capsules, extraHashedArgs } = exec;
+-        if (calls.length !== 1) {
+-            throw new Error(`Expected exactly 1 function call, got ${calls.length}`);
+-        }
+-        // Encode the function call the dapp is ultimately going to invoke
+-        const encodedCalls = await EncodedCallsForEntrypoint.fromFunctionCalls(calls);
+-        // Obtain the entrypoint hashed args, built from the function call and the user's address
+-        const abi = this.getEntrypointAbi();
+-        const entrypointHashedArgs = await HashedValues.fromValues(encodeArguments(abi, [
+-            encodedCalls,
+-            this.userAddress
+-        ]));
+-        // Construct an auth witness for the entrypoint, by signing the hash of the action to perform
+-        // (the dapp calls a function on the user's behalf)
+-        const functionSelector = await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters);
+-        // Default msg_sender for entrypoints is now Fr.max_value rather than 0 addr (see #7190 & #7404)
+-        const innerHash = await computeInnerAuthWitHash([
+-            Fr.MAX_FIELD_VALUE,
+-            functionSelector.toField(),
+-            entrypointHashedArgs.hash
+-        ]);
+-        const outerHash = await computeOuterAuthWitHash(this.dappEntrypointAddress, new Fr(this.chainId), new Fr(this.version), innerHash);
+-        const entypointAuthwitness = await this.userAuthWitnessProvider.createAuthWit(outerHash);
+-        // Assemble the tx request
+-        const txRequest = TxExecutionRequest.from({
+-            firstCallArgsHash: entrypointHashedArgs.hash,
+-            origin: this.dappEntrypointAddress,
+-            functionSelector,
+-            txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
+-            argsOfCalls: [
+-                ...encodedCalls.hashedArguments,
+-                entrypointHashedArgs,
+-                ...extraHashedArgs
+-            ],
+-            authWitnesses: [
+-                entypointAuthwitness,
+-                ...authWitnesses
+-            ],
+-            capsules
+-        });
+-        return txRequest;
++    // Initial request with calls, authWitnesses and capsules
++    const { calls, authWitnesses, capsules, extraHashedArgs } = exec
++    if (calls.length !== 1) {
++      throw new Error(`Expected exactly 1 function call, got ${calls.length}`)
+     }
+-    getEntrypointAbi() {
+-        return {
+-            name: 'entrypoint',
+-            isInitializer: false,
+-            functionType: FunctionType.PRIVATE,
+-            isInternal: false,
+-            isStatic: false,
+-            parameters: [
+-                {
+-                    name: 'payload',
+-                    type: {
+-                        kind: 'struct',
+-                        path: 'dapp_payload::DAppPayload',
+-                        fields: [
++    // Encode the function call the dapp is ultimately going to invoke
++    const encodedCalls = await EncodedCallsForEntrypoint.fromFunctionCalls(calls)
++    // Obtain the entrypoint hashed args, built from the function call and the user's address
++    const abi = this.getEntrypointAbi()
++    const entrypointHashedArgs = await HashedValues.fromValues(
++      encodeArguments(abi, [encodedCalls, this.userAddress]),
++    )
++    // Construct an auth witness for the entrypoint, by signing the hash of the action to perform
++    // (the dapp calls a function on the user's behalf)
++    const functionSelector = await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)
++    // Default msg_sender for entrypoints is now Fr.max_value rather than 0 addr (see #7190 & #7404)
++    const innerHash = await computeInnerAuthWitHash([
++      Fr.MAX_FIELD_VALUE,
++      functionSelector.toField(),
++      entrypointHashedArgs.hash,
++    ])
++    // const outerHash = await computeOuterAuthWitHash(this.dappEntrypointAddress, new Fr(this.chainId), new Fr(this.version), innerHash);
++    const outerHash = await computeOuterAuthWitHash(
++      this.dappEntrypointAddress,
++      new Fr(this.chainId),
++      new Fr(1),
++      innerHash,
++    )
++    const entypointAuthwitness = await this.userAuthWitnessProvider.createAuthWit(outerHash)
++    // Assemble the tx request
++    const txRequest = TxExecutionRequest.from({
++      firstCallArgsHash: entrypointHashedArgs.hash,
++      origin: this.dappEntrypointAddress,
++      functionSelector,
++      // txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
++      txContext: new TxContext(this.chainId, 1, fee.gasSettings),
++      argsOfCalls: [...encodedCalls.hashedArguments, entrypointHashedArgs, ...extraHashedArgs],
++      authWitnesses: [entypointAuthwitness, ...authWitnesses],
++      capsules,
++    })
++    return txRequest
++  }
++  getEntrypointAbi() {
++    return {
++      name: "entrypoint",
++      isInitializer: false,
++      functionType: FunctionType.PRIVATE,
++      isInternal: false,
++      isStatic: false,
++      parameters: [
++        {
++          name: "payload",
++          type: {
++            kind: "struct",
++            path: "dapp_payload::DAppPayload",
++            fields: [
++              {
++                name: "function_calls",
++                type: {
++                  kind: "array",
++                  length: 1,
++                  type: {
++                    kind: "struct",
++                    path: "authwit::entrypoint::function_call::FunctionCall",
++                    fields: [
++                      {
++                        name: "args_hash",
++                        type: {
++                          kind: "field",
++                        },
++                      },
++                      {
++                        name: "function_selector",
++                        type: {
++                          kind: "struct",
++                          path: "authwit::aztec::protocol_types::abis::function_selector::FunctionSelector",
++                          fields: [
+                             {
+-                                name: 'function_calls',
+-                                type: {
+-                                    kind: 'array',
+-                                    length: 1,
+-                                    type: {
+-                                        kind: 'struct',
+-                                        path: 'authwit::entrypoint::function_call::FunctionCall',
+-                                        fields: [
+-                                            {
+-                                                name: 'args_hash',
+-                                                type: {
+-                                                    kind: 'field'
+-                                                }
+-                                            },
+-                                            {
+-                                                name: 'function_selector',
+-                                                type: {
+-                                                    kind: 'struct',
+-                                                    path: 'authwit::aztec::protocol_types::abis::function_selector::FunctionSelector',
+-                                                    fields: [
+-                                                        {
+-                                                            name: 'inner',
+-                                                            type: {
+-                                                                kind: 'integer',
+-                                                                sign: 'unsigned',
+-                                                                width: 32
+-                                                            }
+-                                                        }
+-                                                    ]
+-                                                }
+-                                            },
+-                                            {
+-                                                name: 'target_address',
+-                                                type: {
+-                                                    kind: 'struct',
+-                                                    path: 'authwit::aztec::protocol_types::address::aztec_address::AztecAddress',
+-                                                    fields: [
+-                                                        {
+-                                                            name: 'inner',
+-                                                            type: {
+-                                                                kind: 'field'
+-                                                            }
+-                                                        }
+-                                                    ]
+-                                                }
+-                                            },
+-                                            {
+-                                                name: 'is_public',
+-                                                type: {
+-                                                    kind: 'boolean'
+-                                                }
+-                                            },
+-                                            {
+-                                                name: 'is_static',
+-                                                type: {
+-                                                    kind: 'boolean'
+-                                                }
+-                                            }
+-                                        ]
+-                                    }
+-                                }
++                              name: "inner",
++                              type: {
++                                kind: "integer",
++                                sign: "unsigned",
++                                width: 32,
++                              },
+                             },
++                          ],
++                        },
++                      },
++                      {
++                        name: "target_address",
++                        type: {
++                          kind: "struct",
++                          path: "authwit::aztec::protocol_types::address::aztec_address::AztecAddress",
++                          fields: [
+                             {
+-                                name: 'nonce',
+-                                type: {
+-                                    kind: 'field'
+-                                }
+-                            }
+-                        ]
+-                    },
+-                    visibility: 'public'
++                              name: "inner",
++                              type: {
++                                kind: "field",
++                              },
++                            },
++                          ],
++                        },
++                      },
++                      {
++                        name: "is_public",
++                        type: {
++                          kind: "boolean",
++                        },
++                      },
++                      {
++                        name: "is_static",
++                        type: {
++                          kind: "boolean",
++                        },
++                      },
++                    ],
++                  },
+                 },
+-                {
+-                    name: 'user_address',
+-                    type: {
+-                        kind: 'struct',
+-                        path: 'authwit::aztec::protocol_types::address::aztec_address::AztecAddress',
+-                        fields: [
+-                            {
+-                                name: 'inner',
+-                                type: {
+-                                    kind: 'field'
+-                                }
+-                            }
+-                        ]
+-                    },
+-                    visibility: 'public'
+-                }
++              },
++              {
++                name: "nonce",
++                type: {
++                  kind: "field",
++                },
++              },
++            ],
++          },
++          visibility: "public",
++        },
++        {
++          name: "user_address",
++          type: {
++            kind: "struct",
++            path: "authwit::aztec::protocol_types::address::aztec_address::AztecAddress",
++            fields: [
++              {
++                name: "inner",
++                type: {
++                  kind: "field",
++                },
++              },
+             ],
+-            returnTypes: [],
+-            errorTypes: {}
+-        };
++          },
++          visibility: "public",
++        },
++      ],
++      returnTypes: [],
++      errorTypes: {},
+     }
++  }
+ }
+diff --git a/dest/dapp_entrypoint.js.rej b/dest/dapp_entrypoint.js.rej
+new file mode 100644
+index 0000000000000000000000000000000000000000..7ad61e1215d19f15ce64da0b6c6ab06d66a1c338
+--- /dev/null
++++ b/dest/dapp_entrypoint.js.rej
+@@ -0,0 +1,349 @@
++@@ -1,178 +1,183 @@
++-import { Fr } from '@aztec/foundation/fields';
++-import { FunctionSelector, FunctionType, encodeArguments } from '@aztec/stdlib/abi';
++-import { computeInnerAuthWitHash, computeOuterAuthWitHash } from '@aztec/stdlib/auth-witness';
++-import { HashedValues, TxContext, TxExecutionRequest } from '@aztec/stdlib/tx';
++-import { DEFAULT_CHAIN_ID, DEFAULT_VERSION } from './constants.js';
++-import { EncodedCallsForEntrypoint } from './encoding.js';
+++import { Fr } from "@aztec/foundation/fields"
+++import { FunctionSelector, FunctionType, encodeArguments } from "@aztec/stdlib/abi"
+++import { computeInnerAuthWitHash, computeOuterAuthWitHash } from "@aztec/stdlib/auth-witness"
+++import { HashedValues, TxContext, TxExecutionRequest } from "@aztec/stdlib/tx"
+++import { DEFAULT_CHAIN_ID, DEFAULT_VERSION } from "./constants.js"
+++import { EncodedCallsForEntrypoint } from "./encoding.js"
++ /**
++  * Implementation for an entrypoint interface that follows the default entrypoint signature
++  * for an account, which accepts an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
++  */ export class DefaultDappEntrypoint {
++-    userAddress;
++-    userAuthWitnessProvider;
++-    dappEntrypointAddress;
++-    chainId;
++-    version;
++-    constructor(userAddress, userAuthWitnessProvider, dappEntrypointAddress, chainId = DEFAULT_CHAIN_ID, version = DEFAULT_VERSION){
++-        this.userAddress = userAddress;
++-        this.userAuthWitnessProvider = userAuthWitnessProvider;
++-        this.dappEntrypointAddress = dappEntrypointAddress;
++-        this.chainId = chainId;
++-        this.version = version;
+++  userAddress
+++  userAuthWitnessProvider
+++  dappEntrypointAddress
+++  chainId
+++  version
+++  constructor(
+++    userAddress,
+++    userAuthWitnessProvider,
+++    dappEntrypointAddress,
+++    chainId = DEFAULT_CHAIN_ID,
+++    version = DEFAULT_VERSION,
+++  ) {
+++    this.userAddress = userAddress
+++    this.userAuthWitnessProvider = userAuthWitnessProvider
+++    this.dappEntrypointAddress = dappEntrypointAddress
+++    this.chainId = chainId
+++    this.version = version
+++  }
+++  async createTxExecutionRequest(exec, fee, options) {
+++    if (options.nonce || options.cancellable !== undefined) {
+++      throw new Error("TxExecutionOptions are not supported in DappEntrypoint")
++     }
++-    async createTxExecutionRequest(exec, fee, options) {
++-        if (options.nonce || options.cancellable !== undefined) {
++-            throw new Error('TxExecutionOptions are not supported in DappEntrypoint');
++-        }
++-        // Initial request with calls, authWitnesses and capsules
++-        const { calls, authWitnesses, capsules, extraHashedArgs } = exec;
++-        if (calls.length !== 1) {
++-            throw new Error(`Expected exactly 1 function call, got ${calls.length}`);
++-        }
++-        // Encode the function call the dapp is ultimately going to invoke
++-        const encodedCalls = await EncodedCallsForEntrypoint.fromFunctionCalls(calls);
++-        // Obtain the entrypoint hashed args, built from the function call and the user's address
++-        const abi = this.getEntrypointAbi();
++-        const entrypointHashedArgs = await HashedValues.fromValues(encodeArguments(abi, [
++-            encodedCalls,
++-            this.userAddress
++-        ]));
++-        // Construct an auth witness for the entrypoint, by signing the hash of the action to perform
++-        // (the dapp calls a function on the user's behalf)
++-        const functionSelector = await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters);
++-        // Default msg_sender for entrypoints is now Fr.max_value rather than 0 addr (see #7190 & #7404)
++-        const innerHash = await computeInnerAuthWitHash([
++-            Fr.MAX_FIELD_VALUE,
++-            functionSelector.toField(),
++-            entrypointHashedArgs.hash
++-        ]);
++-        const outerHash = await computeOuterAuthWitHash(this.dappEntrypointAddress, new Fr(this.chainId), new Fr(this.version), innerHash);
++-        const entypointAuthwitness = await this.userAuthWitnessProvider.createAuthWit(outerHash);
++-        // Assemble the tx request
++-        const txRequest = TxExecutionRequest.from({
++-            firstCallArgsHash: entrypointHashedArgs.hash,
++-            origin: this.dappEntrypointAddress,
++-            functionSelector,
++-            txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
++-            argsOfCalls: [
++-                ...encodedCalls.hashedArguments,
++-                entrypointHashedArgs,
++-                ...extraHashedArgs
++-            ],
++-            authWitnesses: [
++-                entypointAuthwitness,
++-                ...authWitnesses
++-            ],
++-            capsules
++-        });
++-        return txRequest;
+++    // Initial request with calls, authWitnesses and capsules
+++    const { calls, authWitnesses, capsules, extraHashedArgs } = exec
+++    if (calls.length !== 1) {
+++      throw new Error(`Expected exactly 1 function call, got ${calls.length}`)
++     }
++-    getEntrypointAbi() {
++-        return {
++-            name: 'entrypoint',
++-            isInitializer: false,
++-            functionType: FunctionType.PRIVATE,
++-            isInternal: false,
++-            isStatic: false,
++-            parameters: [
++-                {
++-                    name: 'payload',
++-                    type: {
++-                        kind: 'struct',
++-                        path: 'dapp_payload::DAppPayload',
++-                        fields: [
+++    // Encode the function call the dapp is ultimately going to invoke
+++    const encodedCalls = await EncodedCallsForEntrypoint.fromFunctionCalls(calls)
+++    // Obtain the entrypoint hashed args, built from the function call and the user's address
+++    const abi = this.getEntrypointAbi()
+++    const entrypointHashedArgs = await HashedValues.fromValues(
+++      encodeArguments(abi, [encodedCalls, this.userAddress]),
+++    )
+++    // Construct an auth witness for the entrypoint, by signing the hash of the action to perform
+++    // (the dapp calls a function on the user's behalf)
+++    const functionSelector = await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)
+++    // Default msg_sender for entrypoints is now Fr.max_value rather than 0 addr (see #7190 & #7404)
+++    const innerHash = await computeInnerAuthWitHash([
+++      Fr.MAX_FIELD_VALUE,
+++      functionSelector.toField(),
+++      entrypointHashedArgs.hash,
+++    ])
+++    // const outerHash = await computeOuterAuthWitHash(this.dappEntrypointAddress, new Fr(this.chainId), new Fr(this.version), innerHash);
+++    const outerHash = await computeOuterAuthWitHash(
+++      this.dappEntrypointAddress,
+++      new Fr(this.chainId),
+++      new Fr(1),
+++      innerHash,
+++    )
+++    const entypointAuthwitness = await this.userAuthWitnessProvider.createAuthWit(outerHash)
+++    // Assemble the tx request
+++    const txRequest = TxExecutionRequest.from({
+++      firstCallArgsHash: entrypointHashedArgs.hash,
+++      origin: this.dappEntrypointAddress,
+++      functionSelector,
+++      // txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
+++      txContext: new TxContext(this.chainId, 1, fee.gasSettings),
+++      argsOfCalls: [...encodedCalls.hashedArguments, entrypointHashedArgs, ...extraHashedArgs],
+++      authWitnesses: [entypointAuthwitness, ...authWitnesses],
+++      capsules,
+++    })
+++    return txRequest
+++  }
+++  getEntrypointAbi() {
+++    return {
+++      name: "entrypoint",
+++      isInitializer: false,
+++      functionType: FunctionType.PRIVATE,
+++      isInternal: false,
+++      isStatic: false,
+++      parameters: [
+++        {
+++          name: "payload",
+++          type: {
+++            kind: "struct",
+++            path: "dapp_payload::DAppPayload",
+++            fields: [
+++              {
+++                name: "function_calls",
+++                type: {
+++                  kind: "array",
+++                  length: 1,
+++                  type: {
+++                    kind: "struct",
+++                    path: "authwit::entrypoint::function_call::FunctionCall",
+++                    fields: [
+++                      {
+++                        name: "args_hash",
+++                        type: {
+++                          kind: "field",
+++                        },
+++                      },
+++                      {
+++                        name: "function_selector",
+++                        type: {
+++                          kind: "struct",
+++                          path: "authwit::aztec::protocol_types::abis::function_selector::FunctionSelector",
+++                          fields: [
++                             {
++-                                name: 'function_calls',
++-                                type: {
++-                                    kind: 'array',
++-                                    length: 1,
++-                                    type: {
++-                                        kind: 'struct',
++-                                        path: 'authwit::entrypoint::function_call::FunctionCall',
++-                                        fields: [
++-                                            {
++-                                                name: 'args_hash',
++-                                                type: {
++-                                                    kind: 'field'
++-                                                }
++-                                            },
++-                                            {
++-                                                name: 'function_selector',
++-                                                type: {
++-                                                    kind: 'struct',
++-                                                    path: 'authwit::aztec::protocol_types::abis::function_selector::FunctionSelector',
++-                                                    fields: [
++-                                                        {
++-                                                            name: 'inner',
++-                                                            type: {
++-                                                                kind: 'integer',
++-                                                                sign: 'unsigned',
++-                                                                width: 32
++-                                                            }
++-                                                        }
++-                                                    ]
++-                                                }
++-                                            },
++-                                            {
++-                                                name: 'target_address',
++-                                                type: {
++-                                                    kind: 'struct',
++-                                                    path: 'authwit::aztec::protocol_types::address::aztec_address::AztecAddress',
++-                                                    fields: [
++-                                                        {
++-                                                            name: 'inner',
++-                                                            type: {
++-                                                                kind: 'field'
++-                                                            }
++-                                                        }
++-                                                    ]
++-                                                }
++-                                            },
++-                                            {
++-                                                name: 'is_public',
++-                                                type: {
++-                                                    kind: 'boolean'
++-                                                }
++-                                            },
++-                                            {
++-                                                name: 'is_static',
++-                                                type: {
++-                                                    kind: 'boolean'
++-                                                }
++-                                            }
++-                                        ]
++-                                    }
++-                                }
+++                              name: "inner",
+++                              type: {
+++                                kind: "integer",
+++                                sign: "unsigned",
+++                                width: 32,
+++                              },
++                             },
+++                          ],
+++                        },
+++                      },
+++                      {
+++                        name: "target_address",
+++                        type: {
+++                          kind: "struct",
+++                          path: "authwit::aztec::protocol_types::address::aztec_address::AztecAddress",
+++                          fields: [
++                             {
++-                                name: 'nonce',
++-                                type: {
++-                                    kind: 'field'
++-                                }
++-                            }
++-                        ]
++-                    },
++-                    visibility: 'public'
+++                              name: "inner",
+++                              type: {
+++                                kind: "field",
+++                              },
+++                            },
+++                          ],
+++                        },
+++                      },
+++                      {
+++                        name: "is_public",
+++                        type: {
+++                          kind: "boolean",
+++                        },
+++                      },
+++                      {
+++                        name: "is_static",
+++                        type: {
+++                          kind: "boolean",
+++                        },
+++                      },
+++                    ],
+++                  },
++                 },
++-                {
++-                    name: 'user_address',
++-                    type: {
++-                        kind: 'struct',
++-                        path: 'authwit::aztec::protocol_types::address::aztec_address::AztecAddress',
++-                        fields: [
++-                            {
++-                                name: 'inner',
++-                                type: {
++-                                    kind: 'field'
++-                                }
++-                            }
++-                        ]
++-                    },
++-                    visibility: 'public'
++-                }
+++              },
+++              {
+++                name: "nonce",
+++                type: {
+++                  kind: "field",
+++                },
+++              },
+++            ],
+++          },
+++          visibility: "public",
+++        },
+++        {
+++          name: "user_address",
+++          type: {
+++            kind: "struct",
+++            path: "authwit::aztec::protocol_types::address::aztec_address::AztecAddress",
+++            fields: [
+++              {
+++                name: "inner",
+++                type: {
+++                  kind: "field",
+++                },
+++              },
++             ],
++-            returnTypes: [],
++-            errorTypes: {}
++-        };
+++          },
+++          visibility: "public",
+++        },
+++      ],
+++      returnTypes: [],
+++      errorTypes: {},
++     }
+++  }
++ }
+diff --git a/dest/default_entrypoint.js b/dest/default_entrypoint.js
+index 9be2d5095745f4b0d3ec6c3ff071a61232479771..463a667d7579b17e8cf9beb458525be2521f18e2 100644
+--- a/dest/default_entrypoint.js
++++ b/dest/default_entrypoint.js
+@@ -1,35 +1,42 @@
+-import { FunctionType } from '@aztec/stdlib/abi';
+-import { HashedValues, TxContext, TxExecutionRequest } from '@aztec/stdlib/tx';
++import { FunctionType } from "@aztec/stdlib/abi"
++import { HashedValues, TxContext, TxExecutionRequest } from "@aztec/stdlib/tx"
+ /**
+  * Default implementation of the entrypoint interface. It calls a function on a contract directly
+  */ export class DefaultEntrypoint {
+-    chainId;
+-    protocolVersion;
+-    constructor(chainId, protocolVersion){
+-        this.chainId = chainId;
+-        this.protocolVersion = protocolVersion;
++  chainId
++  protocolVersion
++  constructor(chainId, protocolVersion) {
++    this.chainId = chainId
++    this.protocolVersion = protocolVersion
++  }
++  async createTxExecutionRequest(exec, fee, options) {
++    if (options.nonce || options.cancellable !== undefined) {
++      throw new Error("TxExecutionOptions are not supported in DefaultEntrypoint")
+     }
+-    async createTxExecutionRequest(exec, fee, options) {
+-        if (options.nonce || options.cancellable !== undefined) {
+-            throw new Error('TxExecutionOptions are not supported in DefaultEntrypoint');
+-        }
+-        // Initial request with calls, authWitnesses and capsules
+-        const { calls, authWitnesses, capsules, extraHashedArgs } = exec;
+-        if (calls.length > 1) {
+-            throw new Error(`Expected a single call, got ${calls.length}`);
+-        }
+-        const call = calls[0];
+-        // Hash the arguments for the function call
+-        const hashedArguments = [
+-            await HashedValues.fromValues(call.args)
+-        ];
+-        if (call.type !== FunctionType.PRIVATE) {
+-            throw new Error('Public entrypoints are not allowed');
+-        }
+-        // Assemble the tx request
+-        return new TxExecutionRequest(call.to, call.selector, hashedArguments[0].hash, new TxContext(this.chainId, this.protocolVersion, fee.gasSettings), [
+-            ...hashedArguments,
+-            ...extraHashedArgs
+-        ], authWitnesses, capsules);
++    // Initial request with calls, authWitnesses and capsules
++    const { calls, authWitnesses, capsules, extraHashedArgs } = exec
++    if (calls.length > 1) {
++      throw new Error(`Expected a single call, got ${calls.length}`)
+     }
++    const call = calls[0]
++    // Hash the arguments for the function call
++    const hashedArguments = [await HashedValues.fromValues(call.args)]
++    if (call.type !== FunctionType.PRIVATE) {
++      throw new Error("Public entrypoints are not allowed")
++    }
++    // Assemble the tx request
++    // return new TxExecutionRequest(call.to, call.selector, hashedArguments[0].hash, new TxContext(this.chainId, this.protocolVersion, fee.gasSettings), [
++    //     ...hashedArguments,
++    //     ...extraHashedArgs
++    // ], authWitnesses, capsules);
++    return new TxExecutionRequest(
++      call.to,
++      call.selector,
++      hashedArguments[0].hash,
++      new TxContext(this.chainId, 1, fee.gasSettings),
++      [...hashedArguments, ...extraHashedArgs],
++      authWitnesses,
++      capsules,
++    )
++  }
+ }
+diff --git a/dest/default_entrypoint.js.rej b/dest/default_entrypoint.js.rej
+new file mode 100644
+index 0000000000000000000000000000000000000000..def71309bb689aaa928cbe4198269c341f688702
+--- /dev/null
++++ b/dest/default_entrypoint.js.rej
+@@ -0,0 +1,72 @@
++@@ -1,35 +1,42 @@
++-import { FunctionType } from '@aztec/stdlib/abi';
++-import { HashedValues, TxContext, TxExecutionRequest } from '@aztec/stdlib/tx';
+++import { FunctionType } from "@aztec/stdlib/abi"
+++import { HashedValues, TxContext, TxExecutionRequest } from "@aztec/stdlib/tx"
++ /**
++  * Default implementation of the entrypoint interface. It calls a function on a contract directly
++  */ export class DefaultEntrypoint {
++-    chainId;
++-    protocolVersion;
++-    constructor(chainId, protocolVersion){
++-        this.chainId = chainId;
++-        this.protocolVersion = protocolVersion;
+++  chainId
+++  protocolVersion
+++  constructor(chainId, protocolVersion) {
+++    this.chainId = chainId
+++    this.protocolVersion = protocolVersion
+++  }
+++  async createTxExecutionRequest(exec, fee, options) {
+++    if (options.nonce || options.cancellable !== undefined) {
+++      throw new Error("TxExecutionOptions are not supported in DefaultEntrypoint")
++     }
++-    async createTxExecutionRequest(exec, fee, options) {
++-        if (options.nonce || options.cancellable !== undefined) {
++-            throw new Error('TxExecutionOptions are not supported in DefaultEntrypoint');
++-        }
++-        // Initial request with calls, authWitnesses and capsules
++-        const { calls, authWitnesses, capsules, extraHashedArgs } = exec;
++-        if (calls.length > 1) {
++-            throw new Error(`Expected a single call, got ${calls.length}`);
++-        }
++-        const call = calls[0];
++-        // Hash the arguments for the function call
++-        const hashedArguments = [
++-            await HashedValues.fromValues(call.args)
++-        ];
++-        if (call.type !== FunctionType.PRIVATE) {
++-            throw new Error('Public entrypoints are not allowed');
++-        }
++-        // Assemble the tx request
++-        return new TxExecutionRequest(call.to, call.selector, hashedArguments[0].hash, new TxContext(this.chainId, this.protocolVersion, fee.gasSettings), [
++-            ...hashedArguments,
++-            ...extraHashedArgs
++-        ], authWitnesses, capsules);
+++    // Initial request with calls, authWitnesses and capsules
+++    const { calls, authWitnesses, capsules, extraHashedArgs } = exec
+++    if (calls.length > 1) {
+++      throw new Error(`Expected a single call, got ${calls.length}`)
++     }
+++    const call = calls[0]
+++    // Hash the arguments for the function call
+++    const hashedArguments = [await HashedValues.fromValues(call.args)]
+++    if (call.type !== FunctionType.PRIVATE) {
+++      throw new Error("Public entrypoints are not allowed")
+++    }
+++    // Assemble the tx request
+++    // return new TxExecutionRequest(call.to, call.selector, hashedArguments[0].hash, new TxContext(this.chainId, this.protocolVersion, fee.gasSettings), [
+++    //     ...hashedArguments,
+++    //     ...extraHashedArgs
+++    // ], authWitnesses, capsules);
+++    return new TxExecutionRequest(
+++      call.to,
+++      call.selector,
+++      hashedArguments[0].hash,
+++      new TxContext(this.chainId, 1, fee.gasSettings),
+++      [...hashedArguments, ...extraHashedArgs],
+++      authWitnesses,
+++      capsules,
+++    )
+++  }
++ }

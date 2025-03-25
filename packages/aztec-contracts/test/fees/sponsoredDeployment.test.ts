@@ -37,10 +37,10 @@ import { GasBridgingTestHarness } from "../aztec/gas_portal_test_harness.js"
 import { createKernelAccountWallet } from "../../src/kernel/index.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { computePartialAddress } from "@aztec/stdlib/contract"
-import { SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepament_method.js"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepament_method.js"
 
 const LITTLEMONEY = 1000
-const MONEYMONEY = 10000000000000000000000
+const MONEYMONEY = 1000000000000000000
 
 describe("SponsorBatch", () => {
   let pxe1: PXE
@@ -179,7 +179,7 @@ describe("SponsorBatch", () => {
         .balance_of_public(obsidionAddress)
         .simulate()
       console.log("Final balance:", obsidianFeeJuiceBalance.toString())
-      expect(obsidianFeeJuiceBalance).toBe(BigInt(10000000000000000000000n))
+      expect(obsidianFeeJuiceBalance).toBe(BigInt(MONEYMONEY))
     } catch (e) {
       console.error("Balance verification failed:", e)
       throw e
@@ -260,7 +260,7 @@ describe("SponsorBatch", () => {
       const balance = await t.bridgeFeeJuiceToContract(BigInt(MONEYMONEY), fpcAddress_once)
       console.log("Successfully bridged fee juice to contract")
       console.log("FPC contract fee juice balance:", balance.toString())
-      expect(balance).toBe(10000000000000000000000n)
+      expect(balance).toBe(BigInt(MONEYMONEY))
     } catch (e) {
       console.error("Fee juice bridging failed:", e)
       throw e
@@ -270,7 +270,7 @@ describe("SponsorBatch", () => {
       const balance = await t.bridgeFeeJuiceToContract(BigInt(MONEYMONEY), fpcAddress_sponsor)
       console.log("Successfully bridged fee juice to contract")
       console.log("FPC contract fee juice balance:", balance.toString())
-      expect(balance).toBe(10000000000000000000000n)
+      expect(balance).toBe(BigInt(MONEYMONEY))
     } catch (e) {
       console.error("Fee juice bridging failed:", e)
       throw e

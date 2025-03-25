@@ -25,7 +25,7 @@ import { getSchnorrAccount } from "@aztec/accounts/schnorr"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { getDeployedSponsoredFPCAddress } from "../../src/fee/sponsored_fpc.js"
-import { SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepament_method.js"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepament_method.js"
 import { sendEmptyTx } from "../../src/kernel/index.js"
 import { ObsidionFeeJuicePaymentMethod } from "../../src/fee/obsidion_feepayment_method.js"
 
@@ -33,7 +33,7 @@ import { ObsidionFeeJuicePaymentMethod } from "../../src/fee/obsidion_feepayment
 
 const LITTLEMONEY = 1000
 const MONEY = 1000000000000000000000000000
-const MONEYMONEY = 10000000000000000000000
+const FEEJUICE_BRIDGE_LIMIT = 1000000000000000000
 const FEE_FUNDING_FOR_TESTER_ACCOUNT = BigInt(1_000e18)
 
 describe("FeePay", () => {
@@ -65,17 +65,22 @@ describe("FeePay", () => {
   let wallets_pxe1: AccountWalletWithSecretKey[]
   let wallets_pxe2: AccountWalletWithSecretKey[]
   let feeMan: AztecAddress
-  let paymentMethod: SponsoredFeePaymentMethod
+let paymentMethod: SponsoredFeePaymentMethod
   const t = new FeesTest()
   const logger = createLogger("feepay_test")
 
   const { PXE_URL = "http://localhost:8080" } = process.env
   const { PXE_URL2 = "http://localhost:8081" } = process.env
+  
+  //the two tests for sponsoring rely on using two pxes, a current issue with docker permissions with proving means that proving needs to be disabled
+
   //running the first pxe
   //PXE_PROVER_ENABLED=none aztec start --sandbox
+  //try sudo aztec start --sandbox
 
   //running the second pxe
   //PXE_PROVER_ENABLED=none aztec start --pxe --port 8081 --pxe.nodeUrl=http://localhost:8080 --l1-rpc-urls=[http://localhost:8545]
+  //try sudo aztec start --pxe --port 8081 --pxe.nodeUrl=http://localhost:8080 --l1-rpc-urls=[http://localhost:8545]
 
   beforeAll(async () => {
     pxe1 = await setupSandbox(PXE_URL)
@@ -240,7 +245,7 @@ describe("FeePay", () => {
 
     // Bridge fee juice and wait for L1->L2 message inclusion
     const { claimAmount, claimSecret, messageLeafIndex } = await t.bridgeFeeJuiceOnL1(
-      BigInt(MONEYMONEY),
+      BigInt(FEEJUICE_BRIDGE_LIMIT),
       aliceAddress,
       true,
       true,
@@ -292,7 +297,7 @@ describe("FeePay", () => {
       .balance_of_public(aliceAddress)
       .simulate()
     console.log("Final balance:", aliceFeeJuiceBalance.toString())
-    expect(aliceFeeJuiceBalance).toBe(BigInt(MONEYMONEY))
+    expect(aliceFeeJuiceBalance).toBe(BigInt(FEEJUICE_BRIDGE_LIMIT))
   }, 120000)
 
   it("alice pays bob", async () => {
@@ -314,12 +319,12 @@ describe("FeePay", () => {
       .simulate()
     console.log("alice fee juice balance", aliceFeeJuiceBalance)
 
-    expect(aliceFeeJuiceBalance).toBe(BigInt(MONEYMONEY) - fee!)
+    expect(aliceFeeJuiceBalance).toBe(BigInt(FEEJUICE_BRIDGE_LIMIT) - fee!)
   })
 
   it("mint bob fee juice", async () => {
     const { claimAmount, claimSecret, messageLeafIndex } = await t.bridgeFeeJuiceOnL1(
-      BigInt(MONEYMONEY),
+      BigInt(FEEJUICE_BRIDGE_LIMIT),
       bobAddress,
       true,
       true,
@@ -348,18 +353,19 @@ describe("FeePay", () => {
       .balance_of_public(bobAddress)
       .simulate()
     console.log("Final balance:", bobFeeJuiceBalance.toString())
-    expect(bobFeeJuiceBalance).toBe(BigInt(MONEYMONEY))
+    expect(bobFeeJuiceBalance).toBe(BigInt(FEEJUICE_BRIDGE_LIMIT))
   })
 
   it("FPC contract has fee juice", async () => {
     // Bridge fee juice directly to the FPC contract
     const balance = await t.bridgeFeeJuiceToContract(
-      FEE_FUNDING_FOR_TESTER_ACCOUNT,
+      // FEE_FUNDING_FOR_TESTER_ACCOUNT,
+      BigInt(FEEJUICE_BRIDGE_LIMIT),
       feePayContract.address,
     )
 
     console.log("FPC contract fee juice balance:", balance.toString())
-    expect(balance).toBe(FEE_FUNDING_FOR_TESTER_ACCOUNT)
+    expect(balance).toBe(BigInt(FEEJUICE_BRIDGE_LIMIT))
   })
 
   //---------------------------------------------FPC LOGIC--------------------------------------------
@@ -492,7 +498,7 @@ describe("FeePay", () => {
 
     // Give gas payer some fee juice to pay for fees
     const { claimAmount, claimSecret, messageLeafIndex } = await t.bridgeFeeJuiceOnL1(
-      BigInt(MONEYMONEY),
+      BigInt(FEEJUICE_BRIDGE_LIMIT),
       gasPayerAddress,
       true,
       true,
@@ -524,7 +530,7 @@ describe("FeePay", () => {
       .balance_of_public(gasPayerAddress)
       .simulate()
     console.log("Gas payer fee juice balance:", gasPayerBalance.toString())
-    expect(gasPayerBalance).toBe(BigInt(MONEYMONEY))
+    expect(gasPayerBalance).toBe(BigInt(FEEJUICE_BRIDGE_LIMIT))
 
     // Create new account on PXE2 (not yet registered)
     const newAccountSecretKey = Fr.random()

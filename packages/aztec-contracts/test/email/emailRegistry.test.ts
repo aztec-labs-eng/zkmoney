@@ -159,7 +159,7 @@ describe("EmailRegistryContract", () => {
     const block1 = await pxe.getBlockNumber()
     console.log("block1", block1)
 
-    await sendEmptyTxs(registryDeployer!, 4)
+    await sendEmptyTxs(registryDeployer!, pxe, 4)
 
     deployedAccount = wallets[2]
     deployedAddress = deployedAccount.getAddress()
@@ -312,7 +312,7 @@ describe("EmailRegistryContract", () => {
     const emailHash = poseidon2Hash([subHashBigInt, preEmailHash])
 
     console.log("Sending empty transactions...")
-    await sendEmptyTxs(deployedAccount, 1)
+    await sendEmptyTxs(deployedAccount, pxe, 1)
 
     // Verify the old email is registered to the correct address
     const oldAddress = await emailRegistryContract!
@@ -332,7 +332,7 @@ describe("EmailRegistryContract", () => {
       .wait()
 
     console.log("Email changed successfully")
-    await sendEmptyTxs(deployedAccount, 1)
+    await sendEmptyTxs(deployedAccount, pxe, 1)
 
     // Verify the new email is registered to the correct address
     const newEmailFields = bytesToFields(processedJwt3.email_bytes)

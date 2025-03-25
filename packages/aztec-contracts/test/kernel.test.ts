@@ -32,6 +32,8 @@ import { getSponsoredFPCAddress } from "../src/fee/sponsored_fpc.js"
 
 // pnpm test test/kernel.test.ts
 
+//start the sandbox normally with "aztec start --sandbox"
+
 let pxe: PXE
 let feePaymentMethod: SponsoredFeePaymentMethod
 let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
