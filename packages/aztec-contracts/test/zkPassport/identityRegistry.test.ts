@@ -14,6 +14,7 @@ import { sendEmptyTxs } from "../../src/kernel/utils"
 import { ultraVkToFields, proofToFields } from "@zkpassport/utils"
 import { ZKPassportHelper } from "../../src/identity/ZkPassportHelper"
 import {  createAccountWithoutSecretKey } from "../helper"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepament_method"
 
 //or maybe can grab from the packaged circuit on the server
 
@@ -38,6 +39,8 @@ describe("ZkPassport Proof Verification", () => {
   let public_inputs_b: any
   let public_inputs_c: any
   let public_inputs_d: any
+  let paymentMethod: SponsoredFeePaymentMethod
+
 
   const SANDBOX_URL = "http://localhost:8080"
 
@@ -51,6 +54,8 @@ describe("ZkPassport Proof Verification", () => {
     const deployer = (await getDeployedTestAccountsWallets(pxe))[0]
     const deployerAddress = deployer.getAddress()
     console.log("deployer address: ", deployerAddress)
+    paymentMethod = await getSponsoredFeePaymentMethod(pxe)
+
 
     const secretKey = Fr.random()
     const pubKeys = (await deriveKeys(secretKey)).publicKeys
@@ -61,7 +66,7 @@ describe("ZkPassport Proof Verification", () => {
       deployerAddress
     )
 
-    const deployed = await contract.send().deployed()
+    const deployed = await contract.send({ fee: { paymentMethod } }).deployed()
     identityRegistryAddress = deployed.address
 
     expect(identityRegistryAddress).toBeDefined()
@@ -232,7 +237,7 @@ describe("ZkPassport Proof Verification", () => {
   it("remove_zkID fails when no zkID is found ", async () => {
    userContract = await IdentityRegistryContract.at(identityRegistryAddress, user)
 
-    await expect(userContract.methods.remove_zkID_with_address().send().wait()).rejects.toThrowError(/No zkID found for address/i)
+    await expect(userContract.methods.remove_zkID_with_address().send({ fee: { paymentMethod } }).wait()).rejects.toThrowError(/No zkID found for address/i)
   })
 
   it("should add a zkPassport ID to the registry", async () => {
@@ -326,7 +331,7 @@ describe("ZkPassport Proof Verification", () => {
     console.log("Contract assertion check 4:", public_inputs.input_d[1] === passportId);
     
     // Call the add_zkID method
-    const receipt = await userContract.methods.verify_zkID(circuitInputs, passportId, true, false).send().wait()
+    const receipt = await userContract.methods.verify_zkID(circuitInputs, passportId, true, false).send({ fee: { paymentMethod } }).wait()
 
     await sendEmptyTxs(user, pxe, 0)
     
@@ -356,7 +361,7 @@ describe("ZkPassport Proof Verification", () => {
   })
 
   it("should remove the zkPassport ID from the registry", async () => {
-    const receipt = await userContract.methods.remove_zkID_with_address().send().wait()
+    const receipt = await userContract.methods.remove_zkID_with_address().send({ fee: { paymentMethod } }).wait()
 
     expect(receipt.status).toBe('success')
 

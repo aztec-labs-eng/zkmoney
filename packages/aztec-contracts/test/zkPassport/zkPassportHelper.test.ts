@@ -9,6 +9,7 @@ import { ZKPassportHelper } from "../../src/identity/ZkPassportHelper"
 import { IdentityRegistryService } from "../../src/identity/identityRegistryService"
 import { sendEmptyTxs } from "../../src/kernel/utils"
 import { createAccountWithoutSecretKey } from "../helper"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepament_method"
 
 describe("ZkPassportHelper with IdentityRegistryService", () => {
   let pxe: PXE
@@ -17,6 +18,8 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
   let admin: AccountWalletWithSecretKey
   let identityRegistryService: IdentityRegistryService
   let passportId: bigint
+  let paymentMethod: SponsoredFeePaymentMethod
+
 
   const SANDBOX_URL = "http://localhost:8080"
   const NETWORK_ID = "localhost"
@@ -25,6 +28,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     pxe = await createPXEClient(SANDBOX_URL)
     user = await createAccountWithoutSecretKey(pxe)
     admin = (await getDeployedTestAccountsWallets(pxe))[0]
+    paymentMethod = await getSponsoredFeePaymentMethod(pxe)
   })
 
   it("should deploy the identity registry contract", async () => {
@@ -137,6 +141,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     
     // Simulate standard options for transaction
     const sendOptions: SendMethodOptions = {
+      fee: { paymentMethod },
       nonce: Fr.random(),
       cancellable: true,
     }
@@ -193,6 +198,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     
     // Simulate standard options for transaction
     const sendOptions: SendMethodOptions = {
+      fee: { paymentMethod },
       nonce: Fr.random(),
       cancellable: true,
     }
