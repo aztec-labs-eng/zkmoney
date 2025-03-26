@@ -20,10 +20,8 @@ import {
 } from "webauthn-p256"
 import { AccountStorage, AddressStorage, NetworkStorage } from "../index"
 import { assert } from "ts-essentials"
-import { AztecAddress, Fr } from "@aztec/circuits.js"
-import { PXE } from "@aztec/aztec.js"
-import { getTestAccount } from "src/utils/testAccounts"
-import { getPaymentOptions } from "src/utils/paymentOptions"
+import { AztecAddress, Fr, PXE } from "@aztec/aztec.js"
+import { getTestAccount, getPaymentOptions } from "src/utils"
 import { KernelAuthenticatorService } from "./interface"
 
 let webAuthnInProgress = false
@@ -74,7 +72,7 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
     console.debug("deployWebAuthnModule...")
 
     const deployer = await getTestAccount(this.pxe)
-    const options = await getPaymentOptions(this.pxe)
+    const options = await getPaymentOptions(this.pxe, true)
     console.log("deployer: ", deployer.getAddress().toString())
 
     try {
@@ -109,6 +107,10 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
       webauthnCredential.credentialId,
       Buffer.from(webauthnCredential.pubkey, "hex"),
     )
+  }
+
+  public clearAuthenticator() {
+    this.authenticator = undefined
   }
 
   public async getSecretKey(): Promise<Fr | undefined> {

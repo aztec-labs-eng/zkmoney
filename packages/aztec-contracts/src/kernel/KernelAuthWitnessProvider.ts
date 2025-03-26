@@ -1,5 +1,5 @@
-import { AuthWitness } from "@aztec/circuit-types"
-import { Fr } from "@aztec/circuits.js"
+import { Fr } from "@aztec/foundation/fields"
+import { AuthWitness } from "@aztec/aztec.js"
 import { KernelAuthWitnessProviderInterface } from "./KernelAccountContractClass.js"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
 
@@ -18,8 +18,8 @@ export class KernelAuthWitnessProvider implements KernelAuthWitnessProviderInter
     return this.authenticator
   }
 
-  getDeploymentArgs() {
-    return this.authenticator.getDeploymentArgs()
+  async getDeploymentFunctionAndArgs() {
+    return this.authenticator.getDeploymentFunctionAndArgs()
   }
 
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {

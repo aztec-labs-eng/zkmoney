@@ -1,7 +1,7 @@
 export interface PlainNote {
   contractAddress: string
   storageSlot: string
-  noteTypeId: string
+  recipient: string
   txHash: string
   nonce: string
   items: string[]

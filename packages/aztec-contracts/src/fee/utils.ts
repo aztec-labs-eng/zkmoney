@@ -1,5 +1,5 @@
 import {
-  Chain,
+  type Chain,
   Client,
   createPublicClient,
   createWalletClient,
@@ -9,12 +9,16 @@ import {
   WalletActions,
   publicActions,
   PublicRpcSchema,
-  PublicClient,
-  HttpTransport,
+  type PublicClient,
+  type HttpTransport,
+  fallback,
 } from "viem"
-import { privateKeyToAccount } from "viem/accounts"
-import { HDAccount, mnemonicToAccount } from "viem/accounts"
-import { PrivateKeyAccount } from "viem"
+import {
+  type HDAccount,
+  type PrivateKeyAccount,
+  mnemonicToAccount,
+  privateKeyToAccount,
+} from "viem/accounts"
 import { foundry } from "viem/chains"
 
 // All the things in this file are copied from @aztec/ethereum
@@ -36,21 +40,26 @@ export type L1Clients = {
 
 /**
  * Creates a wallet and a public viem client for interacting with L1.
- * @param rpcUrl - RPC URL to connect to L1.
+ * @param rpcUrls - List of RPC URLs to connect to L1.
  * @param mnemonicOrPrivateKeyOrHdAccount - Mnemonic or account for the wallet client.
  * @param chain - Optional chain spec (defaults to local foundry).
+ * @param addressIndex - Optional index of the address to use from the mnemonic.
  * @returns - A wallet and a public client.
  */
 export function createL1Clients(
-  rpcUrl: string,
+  rpcUrls: string[],
   mnemonicOrPrivateKeyOrHdAccount: string | `0x${string}` | HDAccount | PrivateKeyAccount,
   chain: Chain = foundry,
+  addressIndex?: number,
 ): L1Clients {
+  if (!chain) {
+    throw new Error("Chain is required")
+  }
   const hdAccount =
     typeof mnemonicOrPrivateKeyOrHdAccount === "string"
       ? mnemonicOrPrivateKeyOrHdAccount.startsWith("0x")
         ? privateKeyToAccount(mnemonicOrPrivateKeyOrHdAccount as `0x${string}`)
-        : mnemonicToAccount(mnemonicOrPrivateKeyOrHdAccount)
+        : mnemonicToAccount(mnemonicOrPrivateKeyOrHdAccount, { addressIndex })
       : mnemonicOrPrivateKeyOrHdAccount
 
   // From what I can see, this is the difference between the HDAccount and the PrivateKeyAccount
@@ -63,15 +72,15 @@ export function createL1Clients(
   const walletClient = createWalletClient({
     account: hdAccount,
     chain,
-    transport: http(rpcUrl),
+    transport: fallback(rpcUrls.map((url) => http(url))),
   }).extend(publicActions)
   const publicClient = createPublicClient({
     chain,
-    transport: http(rpcUrl),
+    transport: fallback(rpcUrls.map((url) => http(url))),
     pollingInterval: 100,
   })
 
-  return { walletClient, publicClient } as L1Clients
+  return { walletClient, publicClient } as unknown as L1Clients
 }
 
 /**
@@ -84,9 +93,9 @@ export interface EthereumChain {
   chainInfo: Chain
 
   /**
-   * The actual url to be used.
+   * The list of actual urls to be used.
    */
-  rpcUrl: string
+  rpcUrls: string[]
 }
 
 /**
@@ -94,7 +103,7 @@ export interface EthereumChain {
  * @param rpcUrl - The rpc url of the chain or a chain identifier (e.g. 'testnet')
  * @param apiKey - An optional API key for the chain client.
  */
-export function createEthereumChain(rpcUrl: string, _chainId: number | string): EthereumChain {
+export function createEthereumChain(rpcUrls: string[], _chainId: number | string): EthereumChain {
   let chainId: number
   if (typeof _chainId === "string") {
     chainId = +_chainId
@@ -108,7 +117,7 @@ export function createEthereumChain(rpcUrl: string, _chainId: number | string): 
         name: "Ethereum",
         rpcUrls: {
           default: {
-            http: [rpcUrl],
+            http: rpcUrls,
           },
         },
         nativeCurrency: {
@@ -117,12 +126,12 @@ export function createEthereumChain(rpcUrl: string, _chainId: number | string): 
           symbol: "ETH",
         },
       },
-      rpcUrl,
+      rpcUrls,
     }
   } else {
     return {
       chainInfo: foundry,
-      rpcUrl,
+      rpcUrls,
     }
   }
 }

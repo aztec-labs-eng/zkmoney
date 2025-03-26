@@ -11,36 +11,46 @@ import {
   createLogger,
   Logger,
   Fq,
+  FeeJuicePaymentMethodWithClaim,
 } from "@aztec/aztec.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { AccountManager } from "@aztec/aztec.js"
 import { mnemonicToAccount } from "viem/accounts"
-import { createL1Clients, createEthereumChain } from "./utils.js"
+import { createL1Clients, createEthereumChain, L1Clients } from "./utils.js"
 import { ObsidionDeployerFPCContractClass } from "./ObsidionDeployerFPCContract.js"
-
+import { GasSettings } from "@aztec/stdlib/gas"
+import { sendEmptyTxs } from "../kernel/utils/index.js"
+import { getSponsoredFeePaymentMethod } from "./sponsored_feepament_method.js"
 //everything is done on one pxe for now.
 
-const MONEYMONEY = 10000000000000000000000000000000n
+const MONEYMONEY = 1000000000000000000n
 const MNEMONIC = "test test test test test test test test test test test junk"
 const logger = createLogger("FeeJuice")
+
+//When testing locally, this will auto deploy.
+//when testing on testnet/ our hosted pxe, this will be already deployed.
+//all deployed on one pxe instance for now.
 
 export class FeeJuiceDeployer {
   private pxe: PXE
   private logger: Logger
+  private accountManager: AccountManager | undefined
   private obsidionDeployerFPC: AccountWalletWithSecretKey | null = null
   private feeJuiceContract: FeeJuiceContract | null = null
   private l1RpcUrl: string
   private chainId: number
+  private isDevnet: boolean
 
   constructor(pxe: PXE, l1RpcUrl: string, isDevnet: boolean) {
     this.pxe = pxe
     this.logger = createLogger("FeeJuice")
     this.l1RpcUrl = l1RpcUrl
     this.chainId = isDevnet ? 1337 : 31337
+    this.isDevnet = isDevnet
   }
 
   async setup() {
-    console.log("deployAndFundFeeJuice...")
+    console.log("setup...")
     // Create obsidion account
     const { wallet, signingKey } = await this.createObsidionDeployerFPC()
     this.obsidionDeployerFPC = wallet
@@ -64,20 +74,33 @@ export class FeeJuiceDeployer {
     console.log("creating obsidion account...")
     const secretKey = new Fr(0)
     const signinigKey = Fq.random()
-    console.log("signinigKey:", signinigKey.toString())
 
     const accountContract = new ObsidionDeployerFPCContractClass(signinigKey)
-    const account = await AccountManager.create(this.pxe, secretKey, accountContract)
+    this.accountManager = await AccountManager.create(this.pxe, secretKey, accountContract)
 
     this.logger.info("Obsidion account created:", {
-      address: account.getAddress().toString(),
+      address: this.accountManager.getAddress().toString(),
     })
 
-    // need deployment...?
-    await account.deploy().wait()
+    // register the contract. not sure if this is needed given deploy() below might do the same.
+    await this.accountManager.register()
+
+    if (!this.isDevnet) {
+      this.logger.info("sandbox: deploying obsidion deployer fpc...")
+      // deploy the contract
+      await this.accountManager
+        .deploy({
+          fee: {
+            paymentMethod: await getSponsoredFeePaymentMethod(this.pxe),
+          },
+          skipClassRegistration: false,
+          skipPublicDeployment: false,
+        })
+        .wait()
+    }
 
     return {
-      wallet: await account.getWallet(),
+      wallet: await this.accountManager.getWallet(),
       signingKey: signinigKey.toString(),
     }
   }
@@ -115,6 +138,28 @@ export class FeeJuiceDeployer {
     this.logger.info("Message included on L2")
   }
 
+  private async waitForStateRootChange() {
+    if (this.isDevnet) {
+      // if devnet, wait 2 block, i.e. 80 seconds
+      // if devnet, wait until block number increases by 2
+      const initialBlock = await this.pxe.getBlockNumber()
+      this.logger.info(`Initial block: ${initialBlock}`)
+      const targetBlock = initialBlock + 2
+      let currentBlock = initialBlock
+
+      while (currentBlock < targetBlock) {
+        await new Promise((resolve) => setTimeout(resolve, 10000))
+        currentBlock = await this.pxe.getBlockNumber()
+        this.logger.info(`Waiting for blocks: current=${currentBlock}, target=${targetBlock}`)
+      }
+    } else {
+      if (!this.obsidionDeployerFPC) {
+        throw new Error("Obsidion account not initialized")
+      }
+      await sendEmptyTxs(this.obsidionDeployerFPC, this.pxe, 2)
+    }
+  }
+
   private async fundObsdionAccount() {
     console.log("fundObsdionAccount...")
     if (!this.obsidionDeployerFPC) {
@@ -131,35 +176,72 @@ export class FeeJuiceDeployer {
     const l1Clients = await this.setupL1Clients()
 
     const portalManager = await L1FeeJuicePortalManager.new(
-      this.obsidionDeployerFPC,
+      this.pxe,
+      // @ts-ignore
       l1Clients.publicClient,
       l1Clients.walletClient,
       this.logger,
     )
 
+    const fpcAddress = this.obsidionDeployerFPC.getAddress()
+    console.log("fpcAddress: ", fpcAddress.toString())
+
     console.log("bridging tokens...")
     // Bridge tokens from L1 to L2
     const { claimAmount, claimSecret, messageHash, messageLeafIndex } =
-      await portalManager.bridgeTokensPublic(
-        this.obsidionDeployerFPC.getAddress(),
-        MONEYMONEY,
-        true,
-      )
+      await portalManager.bridgeTokensPublic(fpcAddress, MONEYMONEY, true)
 
     this.logger.info("Waiting for L1->L2 message inclusion...")
     await this.waitForMessageInclusion(feeJuiceAddress, messageHash, claimSecret)
+    this.logger.info("Message inclusion confirmed")
 
-    // Initialize the contract instance with obsidion account - this will be our single source of truth
-    this.feeJuiceContract = await FeeJuiceContract.at(feeJuiceAddress, this.obsidionDeployerFPC)
+    this.logger.info("waiting for state root change...")
+    await this.waitForStateRootChange()
 
-    // Use this.feeJuiceContract from now on
-    await this.feeJuiceContract.methods.check_balance(0n).send().wait()
-    await this.feeJuiceContract.methods.check_balance(0n).send().wait()
+    this.logger.info("deploying account along with claim...")
 
-    await this.feeJuiceContract.methods
-      .claim(this.obsidionDeployerFPC.getAddress(), claimAmount, claimSecret, messageLeafIndex)
-      .send()
-      .wait()
+    let tx
+    if (this.isDevnet) {
+      if (!this.accountManager) {
+        throw new Error("Account manager not initialized")
+      }
+
+      tx = await this.accountManager
+        .deploy({
+          fee: {
+            paymentMethod: new FeeJuicePaymentMethodWithClaim(this.obsidionDeployerFPC, {
+              claimAmount,
+              claimSecret,
+              messageLeafIndex,
+            }),
+            gasSettings: GasSettings.default({
+              maxFeesPerGas: await this.obsidionDeployerFPC.getCurrentBaseFees(),
+            }),
+          },
+          skipClassRegistration: false,
+          skipPublicDeployment: false,
+        })
+        .wait()
+
+      this.feeJuiceContract = await FeeJuiceContract.at(feeJuiceAddress, this.obsidionDeployerFPC)
+    } else {
+      // Initialize the contract instance with obsidion account - this will be our single source of truth
+      this.feeJuiceContract = await FeeJuiceContract.at(feeJuiceAddress, this.obsidionDeployerFPC)
+
+      tx = await this.feeJuiceContract.methods
+        .claim(this.obsidionDeployerFPC.getAddress(), claimAmount, claimSecret, messageLeafIndex)
+        .send({
+          fee: {
+            paymentMethod: await getSponsoredFeePaymentMethod(this.pxe),
+            gasSettings: GasSettings.default({
+              maxFeesPerGas: await this.obsidionDeployerFPC.getCurrentBaseFees(),
+            }),
+          },
+        })
+        .wait()
+    }
+
+    this.logger.info("tx: ", [tx.status, tx.txHash.toString()])
 
     const balance = await this.feeJuiceContract.methods
       .balance_of_public(this.obsidionDeployerFPC.getAddress())
@@ -174,14 +256,14 @@ export class FeeJuiceDeployer {
     }
   }
 
-  private async setupL1Clients() {
+  private async setupL1Clients(): Promise<L1Clients> {
     const hdAccount1 = mnemonicToAccount(MNEMONIC, { addressIndex: 0 })
     const hdAccount2 = mnemonicToAccount(MNEMONIC, { addressIndex: 1 })
 
     const l1Clients1 = createL1Clients(
-      this.l1RpcUrl,
+      [this.l1RpcUrl],
       hdAccount1,
-      createEthereumChain(this.l1RpcUrl, this.chainId).chainInfo,
+      createEthereumChain([this.l1RpcUrl], this.chainId).chainInfo,
     )
 
     // if sandbox, just return client with index 0 acc
@@ -189,9 +271,9 @@ export class FeeJuiceDeployer {
 
     // if devnet, return client with index 1 acc funded by index 0 acc
     const l1Clients2 = createL1Clients(
-      this.l1RpcUrl,
+      [this.l1RpcUrl],
       hdAccount2,
-      createEthereumChain(this.l1RpcUrl, this.chainId).chainInfo,
+      createEthereumChain([this.l1RpcUrl], this.chainId).chainInfo,
     )
 
     const balanceInWei = await l1Clients2.publicClient.getBalance({
@@ -219,7 +301,7 @@ export class FeeJuiceDeployer {
     }
     console.log("address: ", l1Clients2.walletClient.account.address.toString())
 
-    return l1Clients2
+    return l1Clients2 as L1Clients
   }
 
   // Use this method to get the initialized contract instance

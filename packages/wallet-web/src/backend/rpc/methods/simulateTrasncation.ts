@@ -1,12 +1,24 @@
 import { z } from "zod"
-import { Fr, GasSettings } from "@aztec/circuits.js"
+import {
+  ABIParameter,
+  AccountWallet,
+  createAztecNodeClient,
+  decodeFromAbi,
+  encodeArguments,
+  FeeJuicePaymentMethod,
+  Fr,
+  FunctionAbi,
+  FunctionCall,
+  FunctionType,
+} from "@aztec/aztec.js"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { TxSimulationResult } from "@aztec/stdlib/tx"
+import { decodeFunctionCall, getContractFunctionAbiFromPxe } from "@shieldswap/wallet-sdk/internal"
 import { KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
-import { decodeFunctionCall } from "@shieldswap/wallet-sdk/internal"
-import { FunctionCall, NoFeePaymentMethod } from "@aztec/aztec.js"
-import { FunctionAbi, ABIParameter, encodeArguments, FunctionType } from "@aztec/foundation/abi"
-import { AztecNode, createAztecNodeClient, TxSimulationResult } from "@aztec/circuit-types"
 import { getTestAccount } from "src/utils"
 import { registerContracts } from "./registerContract"
+import { ExecutionPayload } from "@aztec/entrypoints/payload"
+import { PXEService } from "@aztec/pxe/client/lazy"
 
 export const simulateTransaction = z
   .function()
@@ -30,7 +42,8 @@ export const simulateTransaction = z
                   version: z.string(),
                   salt: z.string(),
                   deployer: z.string(),
-                  contractClassId: z.string(),
+                  originalContractClassId: z.string(),
+                  currentContractClassId: z.string(),
                   initializationHash: z.string(),
                   publicKeys: z.string(),
                 })
@@ -54,6 +67,7 @@ export const simulateTransaction = z
       }),
     ]),
     z.object({
+      pxe: z.custom<PXEService>((val) => val instanceof PXEService),
       account: z.instanceof(KernelAccountWalletWithKey),
     }),
   )
@@ -61,7 +75,7 @@ export const simulateTransaction = z
     console.log("aztec_call...")
     console.log("requestParam.from: ", requestParam.from)
 
-    const { account } = extraParams
+    const { pxe, account } = extraParams
     console.log("account: ", account.getAddress().toString())
 
     try {
@@ -70,12 +84,12 @@ export const simulateTransaction = z
         console.time("registerContracts")
         const nodeUrl = NetworkStorage.getNetworkSync().nodeUrl
         const aztecNode = createAztecNodeClient(nodeUrl)
-        await registerContracts(aztecNode, account, requestParam.registerContracts)
+        await registerContracts(aztecNode, pxe, requestParam.registerContracts)
         console.timeEnd("registerContracts")
       }
 
       const deserializedCalls = await Promise.all(
-        requestParam.calls.map((x) => decodeFunctionCall(account, x)),
+        requestParam.calls.map((x) => decodeFunctionCall(pxe, x)),
       )
 
       console.log("deserializedCalls: ", deserializedCalls)
@@ -109,36 +123,45 @@ export const simulateTransaction = z
         },
       )
 
-      const unconstrainedCalls = unconstrained.map(
-        async ([call, index]) =>
-          [
-            await account.simulateUnconstrained(
-              call.name,
-              call.args,
-              call.to,
-              account.getAddress(),
-            ),
-            index,
-          ] as const,
-      )
+      const unconstrainedCalls = unconstrained.map(async ([call, index]) => {
+        const fnAbi = await getContractFunctionAbiFromPxe(pxe, call.to, call.selector)
+        return [
+          await account.simulateUnconstrained(
+            call.name,
+            call.args.map((arg, i) => decodeFromAbi([fnAbi.parameters[i]!.type], [arg])),
+            call.to,
+            [],
+            account.getAddress(),
+          ),
+          index,
+        ] as const
+      })
 
       let simulatedTxPromise: Promise<TxSimulationResult> | undefined
       if (indexedCalls.length !== 0) {
         // temp solution: use obsidion deployer fpc to simulate tx
         // so as to avoid invoking passkey popup.
-        const simulationAccount = await getTestAccount()
+        const simulationAccount = await getTestAccount(pxe)
         if (!simulationAccount) {
           throw new Error("simulationAccount not found")
         }
-        const txRequest = await simulationAccount.createTxExecutionRequest({
-          calls: indexedCalls.map(([call]) => call),
-          fee: await getDefaultFee(simulationAccount),
-        })
-        simulatedTxPromise = simulationAccount.simulateTx(
+
+        const payload = new ExecutionPayload(
+          indexedCalls.map(([call]) => call),
+          [],
+          [],
+        )
+
+        const txRequest = await simulationAccount.createTxExecutionRequest(
+          payload,
+          await getDefaultFee(simulationAccount),
+          {},
+        )
+        simulatedTxPromise = account.simulateTx(
           txRequest,
           true, // simulatePublic
           undefined, // TODO: use account.getAddress() when fixed https://github.com/AztecProtocol/aztec-packages/issues/11278
-          true, // skipTxValidation
+          false,
         )
       }
 
@@ -186,11 +209,11 @@ export const simulateTransaction = z
     }
   })
 
-async function getDefaultFee(aztecNode: Pick<AztecNode, "getCurrentBaseFees">) {
+async function getDefaultFee(wallet: AccountWallet) {
   return {
     gasSettings: GasSettings.default({
-      maxFeesPerGas: await aztecNode.getCurrentBaseFees(),
+      maxFeesPerGas: await wallet.getCurrentBaseFees(),
     }),
-    paymentMethod: new NoFeePaymentMethod(),
+    paymentMethod: new FeeJuicePaymentMethod(wallet.getAddress()),
   }
 }

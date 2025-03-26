@@ -13,6 +13,8 @@ import {
   FeeJuicePaymentMethod,
   SendMethodOptions,
   PublicFeePaymentMethod,
+  ContractInstanceWithAddress,
+  EthAddress,
 } from "@aztec/aztec.js"
 import {
   FPC_Sponsor_OnceContractArtifact,
@@ -31,17 +33,14 @@ import {
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { setupSandbox, createAccount, FeesTest, createAztecNode, getAccount } from "../helper.js"
-import {
-  computePartialAddress,
-  ContractInstanceWithAddress,
-  EthAddress,
-  GasSettings,
-} from "@aztec/circuits.js"
 import { GasBridgingTestHarness } from "../aztec/gas_portal_test_harness.js"
 import { createKernelAccountWallet } from "../../src/kernel/index.js"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { computePartialAddress } from "@aztec/stdlib/contract"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepament_method.js"
 
 const LITTLEMONEY = 1000
-const MONEYMONEY = 10000000000000000000000
+const MONEYMONEY = 1000000000000000000
 
 describe("SponsorBatch", () => {
   let pxe1: PXE
@@ -63,6 +62,7 @@ describe("SponsorBatch", () => {
   let feeJuiceBridgeTestHarness: GasBridgingTestHarness
   let fpcContractInstance: ContractInstanceWithAddress
   let kernelAccount: KernelAccountWalletWithKey
+  let sponsor: SponsoredFeePaymentMethod
 
   const t = new FeesTest()
   const logger = createLogger("sponsorbatch_test")
@@ -105,6 +105,7 @@ describe("SponsorBatch", () => {
   }, 100000)
 
   it("gets fee juice for obsidion acount", async () => {
+    sponsor = await getSponsoredFeePaymentMethod(pxe1)
     console.log("Starting fee juice bridging process...")
     const { claimAmount, claimSecret, messageLeafIndex } = await t.bridgeFeeJuiceOnL1(
       BigInt(MONEYMONEY),
@@ -116,8 +117,14 @@ describe("SponsorBatch", () => {
     console.log("Successfully bridged fee juice on L1")
 
     console.log("Checking initial balance...")
-    await obsidianFeeJuiceContract.methods.check_balance(0n).send().wait()
-    await obsidianFeeJuiceContract.methods.check_balance(0n).send().wait()
+    await obsidianFeeJuiceContract.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod: sponsor } })
+      .wait()
+    await obsidianFeeJuiceContract.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod: sponsor } })
+      .wait()
     console.log("Balance checks completed")
 
     console.log("Bridge complete. Claim details:", {
@@ -129,7 +136,10 @@ describe("SponsorBatch", () => {
 
     try {
       // call initializer
-      await obsidianFeeJuiceContract.methods.set_portal(feeJuicePortalAddress).send().wait()
+      await obsidianFeeJuiceContract.methods
+        .set_portal(feeJuicePortalAddress)
+        .send({ fee: { paymentMethod: sponsor } })
+        .wait()
       console.log("set portal")
     } catch (e) {
       console.log("error", e)
@@ -154,7 +164,7 @@ describe("SponsorBatch", () => {
 
       await obsidianFeeJuiceContract.methods
         .claim(obsidionAddress, claimAmount, claimSecret, messageLeafIndex)
-        .send()
+        .send({ fee: { paymentMethod: sponsor } })
         .wait()
       console.log("Tokens claimed successfully")
     } catch (e) {
@@ -169,7 +179,7 @@ describe("SponsorBatch", () => {
         .balance_of_public(obsidionAddress)
         .simulate()
       console.log("Final balance:", obsidianFeeJuiceBalance.toString())
-      expect(obsidianFeeJuiceBalance).toBe(BigInt(10000000000000000000000n))
+      expect(obsidianFeeJuiceBalance).toBe(BigInt(MONEYMONEY))
     } catch (e) {
       console.error("Balance verification failed:", e)
       throw e
@@ -250,7 +260,7 @@ describe("SponsorBatch", () => {
       const balance = await t.bridgeFeeJuiceToContract(BigInt(MONEYMONEY), fpcAddress_once)
       console.log("Successfully bridged fee juice to contract")
       console.log("FPC contract fee juice balance:", balance.toString())
-      expect(balance).toBe(10000000000000000000000n)
+      expect(balance).toBe(BigInt(MONEYMONEY))
     } catch (e) {
       console.error("Fee juice bridging failed:", e)
       throw e
@@ -260,7 +270,7 @@ describe("SponsorBatch", () => {
       const balance = await t.bridgeFeeJuiceToContract(BigInt(MONEYMONEY), fpcAddress_sponsor)
       console.log("Successfully bridged fee juice to contract")
       console.log("FPC contract fee juice balance:", balance.toString())
-      expect(balance).toBe(10000000000000000000000n)
+      expect(balance).toBe(BigInt(MONEYMONEY))
     } catch (e) {
       console.error("Fee juice bridging failed:", e)
       throw e
@@ -370,6 +380,19 @@ describe("SponsorBatch", () => {
     console.log("created kernel account")
 
     console.log("kernelAccount: ", kernelAccount.getAddress().toString())
+
+    await obsidianFeeJuiceContract.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod: sponsor } })
+      .wait()
+    await obsidianFeeJuiceContract.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod: sponsor } })
+      .wait()
+    await obsidianFeeJuiceContract.methods
+      .check_balance(0n)
+      .send({ fee: { paymentMethod: sponsor } })
+      .wait()
 
     // const userfpcinstance = await FPC_SponsorContract.at(fpcAddress, kernelAccount)
     // // const counter = await userfpcinstance.methods.get_counter(kernelAccount.getAddress()).simulate()

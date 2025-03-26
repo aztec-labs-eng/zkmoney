@@ -1,8 +1,8 @@
-import { CompleteAddress } from "@aztec/circuits.js"
 import { useEffect, useState } from "react"
 import { AccountStorage, UIManager } from "src/backend"
 import { shortenAddressSm } from "src/utils"
 import { CheckCircle2, Loader2, Shield, X } from "lucide-react"
+import { CompleteAddress } from "@aztec/aztec.js"
 
 type ConnectWalletProps = {
   uiManager: UIManager

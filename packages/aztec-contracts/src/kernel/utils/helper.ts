@@ -1,19 +1,30 @@
-import { AccountWallet, SentTx, TxReceipt } from "@aztec/aztec.js"
-import { NoFeePaymentMethod } from "@aztec/aztec.js"
-import { Fr, GasSettings } from "@aztec/circuits.js"
+import { AccountWallet, Fr, PXE, SentTx, TxReceipt } from "@aztec/aztec.js"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { getSponsoredFeePaymentMethod } from "../../fee/sponsored_feepament_method.js"
 
-export const sendEmptyTx = async (wallet: AccountWallet): Promise<TxReceipt> => {
+export const sendEmptyTx = async (wallet: AccountWallet, pxe: PXE): Promise<TxReceipt> => {
   console.log("sendEmptyTx...")
-  const txRequest = await wallet.createTxExecutionRequest({
-    calls: [],
-    fee: {
-      paymentMethod: new NoFeePaymentMethod(),
+
+  const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
+  console.log("paymentMethod", paymentMethod)
+
+  const txRequest = await wallet.createTxExecutionRequest(
+    {
+      calls: [],
+      authWitnesses: [],
+      capsules: [],
+      extraHashedArgs: [],
+    },
+    {
+      paymentMethod,
       gasSettings: GasSettings.default({
         maxFeesPerGas: await wallet.getCurrentBaseFees(),
       }),
     },
-    nonce: Fr.random(),
-  })
+    {
+      nonce: Fr.random(),
+    },
+  )
 
   const simulatedTx = await wallet.simulateTx(
     txRequest,
@@ -24,15 +35,15 @@ export const sendEmptyTx = async (wallet: AccountWallet): Promise<TxReceipt> => 
   return await new SentTx(wallet, wallet.sendTx(provenTx.toTx())).getReceipt()
 }
 
-export const sendEmptyTxs = async (wallet: AccountWallet, count: number) => {
+export const sendEmptyTxs = async (wallet: AccountWallet, pxe: PXE, count: number) => {
   for (let i = 0; i < count; i++) {
-    const currentBlock = await wallet.getBlockNumber()
-    await sendEmptyTx(wallet)
+    const currentBlock = await pxe.getBlockNumber()
+    await sendEmptyTx(wallet, pxe)
 
     // Wait for block to increment
     while (true) {
       await new Promise((resolve) => setTimeout(resolve, 500)) // Wait 0.5 seconds
-      const newBlock = await wallet.getBlockNumber()
+      const newBlock = await pxe.getBlockNumber()
       if (newBlock > currentBlock) {
         break
       }

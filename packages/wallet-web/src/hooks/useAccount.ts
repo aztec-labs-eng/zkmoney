@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Fr } from "@aztec/aztec.js"
+import { AztecAddress, Fr } from "@aztec/aztec.js"
 import {
   AccountStorage,
   createKernelAccountWallet,
@@ -20,6 +20,7 @@ import {
 import { getTestAccount, isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { SIGN_KEY_TYPE } from "src/types"
 import { assert } from "ts-essentials"
+import { PXEService } from "@aztec/pxe/client/lazy"
 
 export const useAccount = () => {
   // states
@@ -221,6 +222,7 @@ export const useAccount = () => {
       try {
         const deployer = await getTestAccount(pxe)
         const fpcAddress = await AddressStorage.getFpcAddress()
+        const isProd = NetworkStorage.isProd()
 
         // Create kernel account
         kernelAccount = await createKernelAccountWallet(
@@ -229,8 +231,8 @@ export const useAccount = () => {
           kernelAuthenticator,
           deployer,
           ACCOUNT_ADDRESS_SALT,
-          fpcAddress ? { fpcAddress } : undefined,
-          await NetworkStorage.isProd(),
+          fpcAddress ? { fpcAddress: fpcAddress } : undefined,
+          isProd,
         )
       } catch (error) {
         console.error("Failed to create kernel account:", error)
@@ -309,6 +311,8 @@ export const useAccount = () => {
     )
 
     if (!isDefined(authenticatorService, "authenticatorService")) return
+
+    authenticatorService.clearAuthenticator()
     const masterSecretKey = await authenticatorService.getSecretKey()
     console.log("masterSecretKey in switchAccount: ", masterSecretKey?.toString())
 
@@ -368,8 +372,9 @@ export const useAccount = () => {
           break
         case POPUP_MESSAGE_TYPES.WC_LOAD_REQ:
           if (!isDefined(kernelAccount, "kernelAccount")) return
+          if (!isDefined(pxe, "pxe")) return
           // TODO: check if connected acc is this kernelAccount
-          await reloadWC(kernelAccount)
+          await reloadWC(pxe as PXEService, kernelAccount)
           break
         // Handle other message types if necessary
         default:
@@ -382,7 +387,7 @@ export const useAccount = () => {
     return () => {
       channelRef.current?.removeEventListener("message", handleMessage)
     }
-  }, [accountExists, masterSecretKey, kernelAccount])
+  }, [accountExists, masterSecretKey, kernelAccount, pxe])
 
   return {
     showUnlockModal,

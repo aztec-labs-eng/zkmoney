@@ -3,7 +3,7 @@ import { AutocompleteInput } from "./AutocompleteInput"
 import { AccountStorage, AddressBookService } from "src/backend"
 import { AddressEntry } from "src/types"
 import { useAccountContext } from "src/contexts/useAccountContext"
-import { CompleteAddress } from "@aztec/circuits.js"
+import { CompleteAddress } from "@aztec/aztec.js"
 
 export const AddressInput: React.FC<{
   value: { label: string; value: string }

@@ -23,7 +23,7 @@ pub unconstrained fn setupPriv() -> (&mut TestEnvironment, AztecAddress, AztecAd
     (&mut env, person, fpc_address)
 }
 
-global input : U128 = U128::from_integer(1);
+global input : u128 = u128::from_integer(1);
 
 
 #[test]

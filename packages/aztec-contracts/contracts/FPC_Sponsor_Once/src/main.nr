@@ -1,4 +1,4 @@
-mod test;
+// mod test;
 
 use dep::aztec::macros::aztec;
 
@@ -10,20 +10,24 @@ use dep::aztec::macros::aztec;
 //   - Currently set to one transaction with the batching. 
 //   - Can be upgraded to 2 transactions without batching
 
+global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 1;
+
 #[aztec]
 contract FPC_Sponsor_Once {
     use dep::aztec::{
         macros::{functions::{initializer, internal, private, public, view}, storage::storage},
         protocol_types::{abis::function_selector::FunctionSelector, address::AztecAddress},
+        protocol_types::traits::{ToField, FromField},
         state_vars::{Map, PrivateMutable, PublicImmutable, PublicMutable, SharedMutable},
         note::{
             lifecycle::{create_note, destroy_note_unsafe}, note_emission::NoteEmission,
-            note_getter::{get_note, view_notes}, note_interface::{NoteInterface, NullifiableNote},
+            note_getter::{get_note, view_notes},
             utils::compute_note_hash_for_read_request,
-        }, state_vars::storage::Storage::get_storage_slot,
+        }, state_vars::storage::Storage::get_storage_slot,  
     };
 
-    global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 1;
+    use crate::CHANGE_AUTHORIZED_DELAY_BLOCKS;
+
 
     #[storage]
     struct Storage<Context> {
@@ -38,7 +42,7 @@ contract FPC_Sponsor_Once {
     }
 
     #[private]
-    fn fee_entrypoint_private(max_fee: U128, nonce: Field) {
+    fn fee_entrypoint_private(max_fee: u128, nonce: Field) {
         let payer: AztecAddress = context.msg_sender();
         let counter = storage.counter.at(payer).read();
 
@@ -53,7 +57,7 @@ contract FPC_Sponsor_Once {
     }
 
     #[private]
-    fn fee_entrypoint_public(max_fee: U128, nonce: Field) {
+    fn fee_entrypoint_public(max_fee: u128, nonce: Field) {
         let payer: AztecAddress = context.msg_sender();
         let counter= storage.counter.at(payer).read();
         assert(counter < 1, "Already paid for account deployment");

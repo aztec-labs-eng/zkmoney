@@ -2,7 +2,6 @@ import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { EmailRegistryContract } from "../../src/artifacts/index.js"
 import { AccountWalletWithSecretKey, AztecAddress, createPXEClient, Fr, PXE } from "@aztec/aztec.js"
 import { SANDBOX_URL } from "../constants.js"
-import { createAccount } from "@aztec/accounts/testing"
 import {
   bytesToFields,
   emailToFixedByteArray,
@@ -14,6 +13,7 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchInterceptor"
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
+import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -49,6 +49,7 @@ describe("EmailRegistryContract", () => {
   let subHashBigInt2: bigint
   let calculatedSubHash3: string
   let subHashBigInt3: bigint
+  let wallets: AccountWalletWithSecretKey[]
 
   beforeAll(async () => {
     // JWT to sign
@@ -110,8 +111,13 @@ describe("EmailRegistryContract", () => {
     })
 
     pxe = createPXEClient(SANDBOX_URL)
-    registryDeployer = await createAccount(pxe)
-    user = await createAccount(pxe)
+    // registryDeployer = await createAccount(pxe)
+    // user = await createAccount(pxe)
+    wallets = await getDeployedTestAccountsWallets(pxe)
+    registryDeployer = wallets[0]
+    console.log("registryDeployer", registryDeployer.getCompleteAddress().address)
+    user = wallets[1]
+    console.log("user", user)
 
     // jwt = process.env.JWT!
     // jwt2 = process.env.JWT2!
@@ -153,9 +159,9 @@ describe("EmailRegistryContract", () => {
     const block1 = await pxe.getBlockNumber()
     console.log("block1", block1)
 
-    await sendEmptyTxs(registryDeployer!, 4)
+    await sendEmptyTxs(registryDeployer!, pxe, 4)
 
-    deployedAccount = await createAccount(pxe)
+    deployedAccount = wallets[2]
     deployedAddress = deployedAccount.getAddress()
 
     calculatedSubHash = subHash.toString()
@@ -290,7 +296,7 @@ describe("EmailRegistryContract", () => {
   })
 
   it("should fail if the email is already registered", async () => {
-    const new_account = await createAccount(pxe)
+    const new_account = wallets[2]
     //check the email in the registry to advance the block
 
     await expect(
@@ -306,7 +312,7 @@ describe("EmailRegistryContract", () => {
     const emailHash = poseidon2Hash([subHashBigInt, preEmailHash])
 
     console.log("Sending empty transactions...")
-    await sendEmptyTxs(deployedAccount, 1)
+    await sendEmptyTxs(deployedAccount, pxe, 1)
 
     // Verify the old email is registered to the correct address
     const oldAddress = await emailRegistryContract!
@@ -326,7 +332,7 @@ describe("EmailRegistryContract", () => {
       .wait()
 
     console.log("Email changed successfully")
-    await sendEmptyTxs(deployedAccount, 1)
+    await sendEmptyTxs(deployedAccount, pxe, 1)
 
     // Verify the new email is registered to the correct address
     const newEmailFields = bytesToFields(processedJwt3.email_bytes)

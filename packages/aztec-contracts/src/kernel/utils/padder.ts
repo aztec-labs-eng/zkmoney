@@ -1,4 +1,4 @@
-import { Fr } from "@aztec/circuits.js"
+import { Fr } from "@aztec/aztec.js"
 import { MAX_INSTALL_KEYS_LEN, MAX_WITNESS_LEN } from "./constants.js"
 import { assert } from "ts-essentials"
 

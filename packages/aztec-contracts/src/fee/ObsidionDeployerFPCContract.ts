@@ -1,13 +1,10 @@
 import { type AuthWitnessProvider } from "@aztec/aztec.js/account"
-import { AuthWitness, PXE, type CompleteAddress, type GrumpkinScalar } from "@aztec/circuit-types"
-import { Schnorr } from "@aztec/circuits.js/barretenberg"
-import { type ContractArtifact } from "@aztec/foundation/abi"
-import { type Fr } from "@aztec/foundation/fields"
-
+import { type ContractArtifact } from "@aztec/stdlib/abi"
+import { GrumpkinScalar, type Fr } from "@aztec/foundation/fields"
 import { type AccountWallet, getWallet } from "@aztec/aztec.js/wallet"
 import { ObsidionDeployerFPCContractArtifact } from "../artifacts/ObsidionDeployerFPC.js"
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
-import { AztecAddress } from "@aztec/aztec.js"
+import { AuthWitness, AztecAddress, CompleteAddress, PXE, Schnorr } from "@aztec/aztec.js"
 
 /**
  * Account contract that authenticates transactions using Schnorr signatures
@@ -15,12 +12,19 @@ import { AztecAddress } from "@aztec/aztec.js"
  */
 export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
   constructor(private signingPrivateKey: GrumpkinScalar) {
-    super(ObsidionDeployerFPCContractArtifact as ContractArtifact)
+    super()
   }
 
-  async getDeploymentArgs() {
+  async getDeploymentFunctionAndArgs() {
     const signingPublicKey = await new Schnorr().computePublicKey(this.signingPrivateKey)
-    return [signingPublicKey.x, signingPublicKey.y]
+    return {
+      constructorName: "constructor",
+      constructorArgs: [signingPublicKey.x, signingPublicKey.y],
+    }
+  }
+
+  getContractArtifact(): Promise<ContractArtifact> {
+    return Promise.resolve(ObsidionDeployerFPCContractArtifact)
   }
 
   getAuthWitnessProvider(_address: CompleteAddress): AuthWitnessProvider {

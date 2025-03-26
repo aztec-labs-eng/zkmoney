@@ -1,9 +1,9 @@
 import { z } from "zod"
-import { CompleteAddress } from "@aztec/circuits.js"
 import { AccountStorage } from "src/backend"
 import { assert } from "ts-essentials"
 import { UIManager } from "../popupUIManager"
 import type { WCService } from "src/backend/services/WCService"
+import { CompleteAddress } from "@aztec/aztec.js"
 
 export const requestAccounts = z
   .function()

@@ -1,24 +1,27 @@
-import { AztecAddress, createPXEClient, Fq, Fr, type PXE } from "@aztec/aztec.js"
+import { createPXEClient, type PXE, AztecAddress, GrumpkinScalar } from "@aztec/aztec.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { parseUnits } from "viem"
-import { writeFileSync } from "fs"
+import { readFileSync, writeFileSync } from "fs"
 import {
-  createFeeJuiceDeployer,
   WebauthnModuleContract,
   EmailRegistryService,
   getObsidionDeployerFPCWallet,
+  DevModuleContract,
   IdentityRegistryService,
 } from "@obsidion/kernel"
+import { createFeeJuiceDeployer } from "@obsidion/kernel"
+import dotenv from "dotenv"
+dotenv.config()
 
 // run: node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./index.ts
-// upload: rsync -av --exclude='.git' --exclude='node_modules' --exclude='*.log' -e "ssh -i ~/.ssh/aws_pixie" ./ ubuntu@18.143.122.241:/home/ubuntu/contract-deployer
 
 type DEPLOYED_ADDRESS = Record<string, DeployedContractAddresses>
 
-export type DeployedContractAddresses = {
+type DeployedContractAddresses = {
   obsidionDeployerFPC: string
   obsidionDeployerFPCSigningKey: string
   webauthnModule: string
+  devModule: string
   tokens: {
     ETH: string
     DAI: string
@@ -50,16 +53,23 @@ const faucetAssets = [
   },
 ]
 
+// const PXE_URL = "http://localhost:8081"
 // const PXE_URL = "http://localhost:8080"
 const PXE_URL = "https://pxe.obsidion.xyz"
 const pxe = createPXEClient(PXE_URL)
 
 // const L1_RPC_URL = "http://localhost:8545"
 // const NETWORK_NAME = "sandbox"
-const L1_RPC_URL = "http://34.169.23.8:8545"
+const L1_RPC_URL = "http://35.233.242.32:8545"
 const NETWORK_NAME = "devnet"
 
 async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) {
+  const pxeInfo = await pxe.getPXEInfo()
+  console.log("PXE info:", pxeInfo)
+
+  const nodeInfo = await pxe.getNodeInfo()
+  console.log("Node info:", nodeInfo)
+
   try {
     console.log("Deploying contracts...")
     const feeJuiceDeployer = await createFeeJuiceDeployer(pxe, l1RpcUrl, networkName == "devnet")
@@ -74,6 +84,11 @@ async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) 
     const webauthnModule = await WebauthnModuleContract.deploy(obsidionDeployerFPC).send().wait()
     const webauthnModuleAddress = webauthnModule.contract.address.toString() as string
     console.log("WebauthnModule deployed at:", webauthnModuleAddress)
+
+    console.log("Deploying DevModule...")
+    const devModule = await DevModuleContract.deploy(obsidionDeployerFPC).send().wait()
+    const devModuleAddress = devModule.contract.address.toString() as string
+    console.log("DevModule deployed at:", devModuleAddress)
 
     console.log("Deploying tokens...")
     const tokenDeployPromises = faucetAssets.map(async (asset) => {
@@ -147,11 +162,16 @@ async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) 
       throw new Error("GOOGLE_CLIENT_ID or BACKEND_URL is not set")
     }
 
+    const networkId = (await (await pxe.getBlock(1))?.hash())?.toString() || ""
+    console.log("Network ID:", networkId)
+
+    // const obsidionDeployerFPC = await getObsidionDeployerFPC(pxe)
+
     const emailRegistryService = new EmailRegistryService(
       obsidionDeployerFPC,
       process.env.BACKEND_URL || "https://registry.obsidion.xyz/email",
       process.env.GOOGLE_CLIENT_ID,
-      "0x1540b8a1fbdb253aaa157418d1b83b57e69ab1bd59d36ff851fca1ee4ee792fc", // devnet id
+      networkId,
     )
 
     const emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
@@ -161,6 +181,7 @@ async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) 
       obsidionDeployerFPC: obsidionDeployerFPC.getAddress().toString(),
       obsidionDeployerFPCSigningKey: obsidionDeployerFPCSigningKey,
       webauthnModule: webauthnModuleAddress,
+      devModule: devModuleAddress,
       tokens: formattedTokens as DeployedContractAddresses["tokens"],
       fpcAddress: obsidionDeployerFPC.getAddress().toString(),
       emailRegistry: emailRegistryContract.address.toString(),
@@ -168,7 +189,7 @@ async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) 
     }
 
     const DEPLOYED_ADDRESS: DEPLOYED_ADDRESS = {
-      [NETWORK_NAME]: deployedContracts,
+      [NETWORK_NAME + "_(remote_pxe)"]: deployedContracts,
     }
 
     console.log("DEPLOYED_ADDRESS:", DEPLOYED_ADDRESS)
@@ -185,8 +206,19 @@ async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) 
 
 deployContracts(pxe, L1_RPC_URL, NETWORK_NAME)
 
-// const obsidionDeployerFPC = await getObsidionDeployerFPCWallet(
-//   pxe,
-//   AztecAddress.fromString("0x17ed960b40991e00124e6ae4103ccab2f6252020bc5989acdefa3d932f3a98a0"),
-//   Fq.fromString("0x178ed2a92a28e9e27df5f3cae20e9c224ab6a3fc3ceaf33668872ac5d1cef21f"),
-// )
+const getObsidionDeployerFPC = async (pxe: PXE) => {
+  // read from deployed-contracts.json
+  const deployedContracts = JSON.parse(
+    readFileSync("./address-registry/deployed-contracts.json", "utf8"),
+  )
+  const signingKey = deployedContracts[NETWORK_NAME].obsidionDeployerFPCSigningKey
+  const obsidionDeployerFPCAddress = AztecAddress.fromString(
+    deployedContracts[NETWORK_NAME].obsidionDeployerFPC,
+  )
+  const obsidionDeployerFPC = await getObsidionDeployerFPCWallet(
+    pxe,
+    obsidionDeployerFPCAddress,
+    GrumpkinScalar.fromString(signingKey),
+  )
+  return obsidionDeployerFPC
+}

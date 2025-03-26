@@ -1,4 +1,4 @@
-import { TxSimulationResult } from "@aztec/circuit-types"
+import { TxSimulationResult } from "@aztec/stdlib/tx"
 import { EventEmitter } from "events"
 import { KernelAccountWalletWithKey } from "src/backend"
 export type UIState = {

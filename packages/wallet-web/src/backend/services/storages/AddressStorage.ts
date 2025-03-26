@@ -80,7 +80,7 @@ export class AddressStorage {
     return { [network.name]: addresses }
   }
 
-  private static async getCurrentNetworkAddresses(): Promise<DeployedContractAddresses> {
+  public static async getCurrentNetworkAddresses(): Promise<DeployedContractAddresses> {
     const network = NetworkStorage.getNetworkSync()
     const networkKey = network.name
     const addresses = await this.getStoredAddresses()

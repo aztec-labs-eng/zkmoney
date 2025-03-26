@@ -12,11 +12,11 @@ global JWT_AUD_MAX_LEN: u32 = 128;
 pub struct JWTInput {
     header_and_payload: BoundedVec<u8, JWT_HEADER_MAX_LEN + 1 + JWT_PAYLOAD_MAX_LEN>,
     payload_json: [u8; JWT_PAYLOAD_JSON_MAX_LEN], // TODO: get payload_json from header_and_payload
-    signature_limbs: [Field; 18],
+    signature_limbs: [u128; 18],
     jwt_iat: u64,
-    public_key_e: Field,
-    public_key_limbs: [Field; 18],
-    public_key_redc_limbs: [Field; 18],
+    public_key_e: u128,
+    public_key_limbs: [u128; 18],
+    public_key_redc_limbs: [u128; 18],
     jwk_id: Field,
     jwt_nonce: [u8; JWT_NONCE_LEN],
     email_bytes: [u8; EMAIL_LEN],

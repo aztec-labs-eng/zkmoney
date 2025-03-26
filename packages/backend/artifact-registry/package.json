@@ -11,9 +11,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@aztec/circuits.js": "0.76.1",
-    "@aztec/foundation": "0.76.1",
+    "@aztec/stdlib": "0.82.0",
     "@types/node": "^18.7.23",
+    "cors": "^2.8.5",
     "express": "^4.21.2",
     "ts-node": "10.9.1",
     "typescript": "^5.0.4"

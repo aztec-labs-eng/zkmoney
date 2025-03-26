@@ -12,7 +12,7 @@ Run PXE For Devnet in the server
 
 ```shell
 # in pxe
-aztec start --pxe --pxe.nodeUrl=http://35.227.171.86:8080 --l1-rpc-url=http://34.169.23.8:8545 --l1-chain-id=1337
+aztec start --pxe --pxe.nodeUrl=http://104.198.9.16:8080 --l1-rpc-urls=[http://35.233.242.32:8545] --l1-chain-id=1337
 ```
 
 ## Address Registry
@@ -32,8 +32,6 @@ node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings
 ### run the script on the server
 
 ```shell
-# in address-registry
-pnpm i
 # start tmux session
 tmux new -s address
 # run the script

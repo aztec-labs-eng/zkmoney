@@ -6,27 +6,28 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "build": "pnpm clean && tsc -b",
+    "build": "pnpm clean && pnpm build:kernel",
+    "build:kernel": "pnpm --prefix ../aztec-contracts build && pnpm update @obsidion/kernel",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "test": "vitest run"
   },
   "dependencies": {
-    "@aztec/accounts": "0.76.1",
-    "@aztec/aztec.js": "0.76.1",
-    "@aztec/circuit-types": "0.76.1",
-    "@aztec/circuits.js": "0.76.1",
-    "@aztec/ethereum": "0.76.1",
-    "@aztec/foundation": "0.76.1",
-    "@aztec/noir-contracts.js": "0.76.1",
+    "@aztec/accounts": "0.82.0",
+    "@aztec/aztec.js": "0.82.0",
+    "@aztec/ethereum": "0.82.0",
+    "@aztec/foundation": "0.82.0",
+    "@aztec/noir-contracts.js": "0.82.0",
+    "@aztec/stdlib": "0.82.0",
     "@obsidion/kernel": "workspace:*",
     "@types/node": "^18.7.23",
     "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "express-rate-limit": "^7.5.0",
     "node-fetch": "^3.3.2",
     "ts-node": "10.9.1",
     "typescript": "^5.0.4",
-    "viem": "^2.22.8"
+    "viem": "2.23.7"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",

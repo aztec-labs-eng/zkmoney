@@ -1,16 +1,16 @@
 use dep::aztec::macros::aztec;
 
-// VERSION=0.76.1 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.76.1 aztec codegen ./ -o ../../../src/artifacts
+// VERSION=0.81.0 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.81.0 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 
 #[aztec]
 contract DevModule {
     use dep::aztec::{
-        macros::{functions::{initializer, noinitcheck, private, public, view, internal}},
+        macros::{functions::{initializer, private, public, view, internal}},
         oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{AztecAddress,  NoteGetterOptions, NoteHeader, PrivateContext},
+        prelude::{AztecAddress,  NoteGetterOptions, PrivateContext},
     };
 
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;

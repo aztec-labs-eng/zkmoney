@@ -1,7 +1,7 @@
 use dep::aztec::macros::aztec;
 
-// VERSION=0.72.1 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.72.1 aztec codegen ./ -o ../../../src/artifacts
+// VERSION=0.81.0 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.81.0 aztec codegen ./ -o ../../../src/artifacts
 
 global INSTALL_KEYS_LEN: u32 = 500;
 

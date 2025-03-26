@@ -1,4 +1,4 @@
-import { Fr } from "@aztec/circuits.js"
+import { Fr } from "@aztec/foundation/fields"
 import { KernelAuthenticatorInterface } from "@obsidion/kernel"
 
 export interface KernelAuthenticatorService {
@@ -11,4 +11,5 @@ export interface KernelAuthenticatorService {
     addressIndex: string,
     secretKey: string,
   ): Promise<KernelAuthenticatorInterface | undefined>
+  clearAuthenticator(): void
 }

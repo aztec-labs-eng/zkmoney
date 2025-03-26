@@ -1,4 +1,3 @@
-import { Fr } from "@aztec/circuits.js"
 import { useEffect } from "react"
 import {
   POPUP_MESSAGE_TYPES,
@@ -11,6 +10,7 @@ import { getKernelAccountWallet, KernelAccountWalletWithKey, AccountStorage } fr
 import { ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { useNetworkContext } from "src/contexts"
 import { assert } from "ts-essentials"
+import { Fr } from "@aztec/aztec.js"
 
 // TODO: when VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE = true and user tiggers popup
 // even though the main site is not opened, the secret key should be restored calling webauthn.

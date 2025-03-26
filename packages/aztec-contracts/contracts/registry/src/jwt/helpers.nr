@@ -18,17 +18,24 @@ pub fn bytes_to_fields<let N: u32>(bytes: [u8; N]) -> [Field; N] {
 pub fn verify_public_key(
     location: SharedMutable<bool, SCHEDULED_DELAY_CHANGE, &mut PrivateContext>,
     jwk_id: Field,
-    public_key_limbs: [Field; 18],
-    public_key_redc_limbs: [Field; 18],
-    public_key_e: Field,
+    public_key_limbs: [u128; 18],
+    public_key_redc_limbs: [u128; 18],
+    public_key_e: u128,
 ) {
     let jwk_id_valid = location.get_current_value();
     assert(jwk_id_valid, "jwt id not found");
 
     let public_key_limbs = public_key_limbs.concat(public_key_redc_limbs);
     let public_key_limbs_and_e = public_key_limbs.concat([public_key_e]);
+
+    // convert u128 array to field array
+    let mut public_key_limbs_and_e_field: [Field; GOOGLE_PUBLIC_KEY_LIMBS_LEN + E_LEN] = [0; GOOGLE_PUBLIC_KEY_LIMBS_LEN + E_LEN];
+    for i in 0..public_key_limbs_and_e.len() {
+        public_key_limbs_and_e_field[i] = public_key_limbs_and_e[i] as Field;
+    }
+
     let hash = poseidon2::Poseidon2::hash(
-        public_key_limbs_and_e,
+        public_key_limbs_and_e_field,
         (GOOGLE_PUBLIC_KEY_LIMBS_LEN + E_LEN),
     );
 

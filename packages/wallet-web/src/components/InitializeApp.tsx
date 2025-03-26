@@ -4,39 +4,71 @@ import {
   NetworkStorage,
   DEFAULT_DEVNET_ID,
   LastJwkIdUpdateStorage,
+  registerContractFromObsidionPXE,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import { createFeeJuiceDeployer, IdentityRegistryContract } from "@obsidion/kernel"
+import { createFeeJuiceDeployer, IdentityRegistryContract, getSponsoredFPCAddress } from "@obsidion/kernel"
 import { useEmail } from "src/hooks"
 import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
-// import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
+import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
-  const { pxe, networkStatus, currentNetwork } = useNetworkContext()
+  const { pxe, aztecNode, networkStatus, currentNetwork } = useNetworkContext()
   const [isFeeJuiceInitialized, setIsFeeJuiceInitialized] = useState(false)
   const [isEmailRegistryInitialized, setIsEmailRegistryInitialized] = useState(false)
   const [isIdentityRegistryInitialized, setIsIdentityRegistryInitialized] = useState(false)
+  const [isNetworkChecked, setIsNetworkChecked] = useState(false)
   const [error, setError] = useState<string>()
   const { emailRegistryService } = useEmail(!isFeeJuiceInitialized)
   const { identityRegistryService } = useIdentityRegistry(!isFeeJuiceInitialized)
   useEffect(() => {
     const initializeAppIfDevnet = async () => {
-      const network = await NetworkStorage.getNetwork()
-      if (network.type === "devnet" && network.id === DEFAULT_DEVNET_ID) {
-        setIsFeeJuiceInitialized(true)
-        setIsEmailRegistryInitialized(true)
+      if (!pxe || !aztecNode) return
+
+      try {
+        const network = await NetworkStorage.getNetwork()
+        if (network.type === "devnet") {
+          setIsFeeJuiceInitialized(true)
+          setIsEmailRegistryInitialized(true)
         setIsIdentityRegistryInitialized(true)
+        }
+        setIsNetworkChecked(true)
+      } catch (err) {
+        console.error("Initialization failed:", err)
+        setError(err instanceof Error ? err.message : "Failed to initialize app")
+        setIsNetworkChecked(true)
       }
     }
     initializeAppIfDevnet()
-  }, [])
+  }, [pxe, aztecNode])
+
+  useEffect(() => {
+    const initializeContracts = async () => {
+      if (!pxe || !aztecNode) return
+
+      try {
+        const network = await NetworkStorage.getNetwork()
+        if (network.type === "devnet" && network.id === DEFAULT_DEVNET_ID) {
+          console.log("register accounts/contracts from remote obsidion pxe...")
+          await registerContractFromObsidionPXE(pxe, aztecNode, network)
+        }
+      } catch (err) {
+        console.error("Initialization failed:", err)
+        setError(err instanceof Error ? err.message : "Failed to initialize app")
+      }
+    }
+
+    if (isNetworkChecked) {
+      initializeContracts()
+    }
+  }, [isNetworkChecked, pxe, aztecNode])
 
   // Purpose of this is to initialise the app for local development to deploy the fee juice and and associated accounts to the sandbox/ environment.
   // Check if we're in local development
 
   useEffect(() => {
     const initializeFPC = async () => {
-      if (!pxe) return
+      if (!pxe || !aztecNode) return
 
       try {
         // fetch address regardless of whether we're in prod or not
@@ -48,6 +80,22 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         const network = NetworkStorage.getNetworkSync()
 
         if (!storedFpcAddress) {
+          const sponsoredFPCAddress = await getSponsoredFPCAddress()
+          console.log("sponsoredFPCAddress", sponsoredFPCAddress)
+
+          const sponsoredFPCContract = await aztecNode.getContract(sponsoredFPCAddress)
+          console.log("sponsoredFPCContract", sponsoredFPCContract)
+
+          if (!sponsoredFPCContract) {
+            console.log("Sponsored FPC contract not found, skipping...")
+            return
+          }
+
+          await pxe.registerContract({
+            instance: sponsoredFPCContract,
+            artifact: SponsoredFPCContractArtifact,
+          })
+
           const feeJuicedeployer = await createFeeJuiceDeployer(
             pxe,
             network.l1RpcUrl,
@@ -78,10 +126,10 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       }
     }
 
-    if (!isFeeJuiceInitialized) {
+    if (!isFeeJuiceInitialized && isNetworkChecked) {
       initializeFPC()
     }
-  }, [pxe, isFeeJuiceInitialized])
+  }, [pxe, aztecNode, isFeeJuiceInitialized, isNetworkChecked])
 
   useEffect(() => {
     const initializeEmail = async () => {
