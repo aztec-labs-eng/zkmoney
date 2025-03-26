@@ -20,15 +20,14 @@ contract IdentityRegistry {
     );
     global HONK_IDENTIFIER: u32 = 1;
     global KEY_HASH: Field = 0;
-    global SCHEDULED_DELAY_CHANGE: u32 = 3; 
 
    
 
     #[storage]
     struct Storage<Context> {
         admin: PublicMutable<AztecAddress, Context>,
-        zkPassportIDtoAddress: Map<Field, SharedMutable<AztecAddress, SCHEDULED_DELAY_CHANGE, Context>, Context>,
-        addressToZKPassportID: Map<AztecAddress, SharedMutable<Field, SCHEDULED_DELAY_CHANGE, Context>, Context>,
+        zkPassportIDtoAddress: Map<Field, PublicMutable<AztecAddress, Context>, Context>,
+        addressToZKPassportID: Map<AztecAddress, PublicMutable<Field, Context>, Context>,
     }
 
     #[public]
@@ -41,7 +40,7 @@ contract IdentityRegistry {
     #[view]
     fn is_valid_zkID(zkID: Field) -> bool {
         let mut truth = false;
-        let address = storage.zkPassportIDtoAddress.at(zkID).get_current_value();
+        let address = storage.zkPassportIDtoAddress.at(zkID).read();
         if address != ZERO_ADDRESS {
             truth = true;
         }
@@ -53,7 +52,7 @@ contract IdentityRegistry {
     #[view]
     fn is_valid_address(address: AztecAddress) -> bool {
         let mut truth = false;
-        let zkID = storage.addressToZKPassportID.at(address).get_current_value();
+        let zkID = storage.addressToZKPassportID.at(address).read();
         if zkID != 0 {
             truth = true;
         }
@@ -63,13 +62,13 @@ contract IdentityRegistry {
     #[public]
     #[view]
     fn get_address_from_zkID(zkID: Field) -> AztecAddress {
-        storage.zkPassportIDtoAddress.at(zkID).get_current_value()
+        storage.zkPassportIDtoAddress.at(zkID).read()
     }
 
     #[public]
     #[view]
     fn get_zkID_from_address(address: AztecAddress) -> Field {
-        storage.addressToZKPassportID.at(address).get_current_value()
+        storage.addressToZKPassportID.at(address).read()
     }
 
     #[private]
@@ -129,24 +128,24 @@ contract IdentityRegistry {
     #[public]
     #[internal]
     fn _add_zkID(zk_id: Field, address: AztecAddress) {
-        storage.zkPassportIDtoAddress.at(zk_id).schedule_value_change(address);
-        storage.addressToZKPassportID.at(address).schedule_value_change(zk_id);
+        storage.zkPassportIDtoAddress.at(zk_id).write(address);
+        storage.addressToZKPassportID.at(address).write(zk_id);
     }
 
     #[public]
     #[internal]
     fn _remove_zkID(zk_id: Field, address: AztecAddress) {
-        storage.zkPassportIDtoAddress.at(zk_id).schedule_value_change(ZERO_ADDRESS);
-        storage.addressToZKPassportID.at(address).schedule_value_change(0);
+        storage.zkPassportIDtoAddress.at(zk_id).write(ZERO_ADDRESS);
+        storage.addressToZKPassportID.at(address).write(0);
     }
 
     #[public]
     fn remove_zkID_with_address() {
         let address = context.msg_sender();
-        let passport_id = storage.addressToZKPassportID.at(address).get_current_value();
+        let passport_id = storage.addressToZKPassportID.at(address).read();
         if passport_id != 0 {
-            storage.zkPassportIDtoAddress.at(passport_id).schedule_value_change(ZERO_ADDRESS);
-            storage.addressToZKPassportID.at(address).schedule_value_change(0);
+            storage.zkPassportIDtoAddress.at(passport_id).write(ZERO_ADDRESS);
+            storage.addressToZKPassportID.at(address).write(0);
         }
         else {
             assert(false, "No zkID found for address");

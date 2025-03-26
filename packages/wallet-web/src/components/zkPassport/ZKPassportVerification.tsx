@@ -265,8 +265,6 @@ export function ZKPassportVerification() {
       )
       console.log("ZKID added to registry:", addZKID)
 
-    await sendEmptyTxs(kernelAccount, 3)
-
 
       if (addZKID) {
         setZkIDAdded(true)
@@ -716,89 +714,6 @@ export function ZKPassportVerification() {
             <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
               Scan the QR code with your zkPassport app to verify your identity.
             </p>
-          </div>
-        )}
-      </div>
-
-      {/* Testing Section */}
-      <div className="mt-6">
-        <div className="flex items-center justify-between mb-4">
-          <h4 className="text-lg font-medium text-gray-800 dark:text-gray-200">zkID Testing</h4>
-          <button
-            onClick={() => setShowTestingSection(!showTestingSection)}
-            className="flex items-center gap-2 px-3 py-1 text-sm bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
-          >
-            {showTestingSection ? "Hide Testing" : "Show Testing"}
-          </button>
-        </div>
-
-        {showTestingSection && (
-          <div className="p-4 bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">
-            <div className="mb-4">
-              <label htmlFor="test-input" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Enter zkID or Address to Test
-              </label>
-              <input
-                id="test-input"
-                type="text"
-                value={testInput}
-                onChange={(e) => setTestInput(e.target.value)}
-                placeholder="Enter zkID or address"
-                className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100"
-              />
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={checkIsValidZkID}
-                disabled={isTestingLoading || !testInput}
-                className="flex items-center gap-2 px-3 py-2 bg-purple-100 dark:bg-blue-900/30 text-purple-700 dark:text-blue-400 rounded-md hover:bg-purple-200 dark:hover:bg-blue-900/50 transition-colors disabled:opacity-50"
-              >
-                {isTestingLoading && testResult.type === "is_valid_zkID" ? (
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Shield className="w-4 h-4" />
-                )}
-                Check Valid zkID
-              </button>
-
-              <button
-                onClick={getAddressFromZkID}
-                disabled={isTestingLoading || !testInput}
-                className="flex items-center gap-2 px-3 py-2 bg-purple-100 dark:bg-blue-900/30 text-purple-700 dark:text-blue-400 rounded-md hover:bg-purple-200 dark:hover:bg-blue-900/50 transition-colors disabled:opacity-50"
-              >
-                {isTestingLoading && testResult.type === "get_address_from_zkID" ? (
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Shield className="w-4 h-4" />
-                )}
-                Get Address from zkID
-              </button>
-
-              <button
-                onClick={getZkIDFromAddress}
-                disabled={isTestingLoading || !testInput}
-                className="flex items-center gap-2 px-3 py-2 bg-purple-100 dark:bg-blue-900/30 text-purple-700 dark:text-blue-400 rounded-md hover:bg-purple-200 dark:hover:bg-blue-900/50 transition-colors disabled:opacity-50"
-              >
-                {isTestingLoading && testResult.type === "get_zkID_from_address" ? (
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Shield className="w-4 h-4" />
-                )}
-                Get zkID from Address
-              </button>
-            </div>
-
-            {testResult.result && (
-              <div className="mt-4 p-3 bg-gray-50 dark:bg-gray-700/50 rounded-md">
-                <h5 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  {testResult.type === "is_valid_zkID" && "Validity Check Result:"}
-                  {testResult.type === "get_address_from_zkID" && "Address Result:"}
-                  {testResult.type === "get_zkID_from_address" && "zkID Result:"}
-                </h5>
-                <p className="text-sm text-gray-600 dark:text-gray-400 break-all">{testResult.result}</p>
-              </div>
-            )}
           </div>
         )}
       </div>
