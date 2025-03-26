@@ -1,7 +1,5 @@
-import { createAccount, getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { AccountWalletWithSecretKey, createPXEClient, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
-import { PXE } from "@aztec/circuit-types"
-import { AztecAddress } from "@aztec/foundation/aztec-address"
+import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { AccountWalletWithSecretKey, AztecAddress, createPXEClient, deriveKeys, Fr, PXE, SendMethodOptions } from "@aztec/aztec.js"
 import { beforeAll, describe, expect, it } from "vitest"
 import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry"
 import * as fs from 'fs'
@@ -10,6 +8,7 @@ import { getContractProofDataFromFixture, getProofsFromFixture, getVkeysFromFixt
 import { ZKPassportHelper } from "../../src/identity/ZkPassportHelper"
 import { IdentityRegistryService } from "../../src/identity/identityRegistryService"
 import { sendEmptyTxs } from "../../src/kernel/utils"
+import { createAccountWithoutSecretKey } from "../helper"
 
 describe("ZkPassportHelper with IdentityRegistryService", () => {
   let pxe: PXE
@@ -24,7 +23,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
 
   beforeAll(async () => {
     pxe = await createPXEClient(SANDBOX_URL)
-    user = await createAccount(pxe)
+    user = await createAccountWithoutSecretKey(pxe)
     admin = (await getDeployedTestAccountsWallets(pxe))[0]
   })
 
@@ -159,7 +158,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     console.log("Added zkID transaction hash:", result.txHash.toString())
     
     // Process some empty transactions to make state changes visible
-    await sendEmptyTxs(user, 4)
+    await sendEmptyTxs(user, pxe, 4)
     
     // Verify the zkID was added correctly
     const isValid = await identityRegistryService.is_valid_zkID(
@@ -224,7 +223,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     console.log("Removed zkID with proof - transaction hash:", result.txHash.toString())
     
     // Process some empty transactions to make state changes visible
-    await sendEmptyTxs(user, 4)
+    await sendEmptyTxs(user, pxe, 3)
     
     // Verify the zkID was removed
     const isValidAfter = await identityRegistryService.is_valid_zkID(

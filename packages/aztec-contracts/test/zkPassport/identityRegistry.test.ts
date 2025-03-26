@@ -3,10 +3,8 @@
 //can have a test later that includes the helper functions
 //that process the data.
 
-import { createAccount, getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { AccountWalletWithSecretKey, createPXEClient, deriveKeys, Fr } from "@aztec/aztec.js"
-import { PXE } from "@aztec/circuit-types"
-import { AztecAddress } from "@aztec/foundation/aztec-address"
+import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { AccountWalletWithSecretKey, AztecAddress, createPXEClient, deriveKeys, Fr, PXE } from "@aztec/aztec.js"
 import { beforeAll, describe, expect, it } from "vitest"
 import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry"
 import * as fs from 'fs'
@@ -15,6 +13,7 @@ import { getProofsFromFixture, getVkeysFromFixture } from "../fixtures/zkPasspor
 import { sendEmptyTxs } from "../../src/kernel/utils"
 import { ultraVkToFields, proofToFields } from "@zkpassport/utils"
 import { ZKPassportHelper } from "../../src/identity/ZkPassportHelper"
+import {  createAccountWithoutSecretKey } from "../helper"
 
 //or maybe can grab from the packaged circuit on the server
 
@@ -44,7 +43,7 @@ describe("ZkPassport Proof Verification", () => {
 
   beforeAll(async () => {
     pxe = await createPXEClient(SANDBOX_URL)
-    user = await createAccount(pxe)
+    user = await createAccountWithoutSecretKey(pxe)
   })
 
   it("should deploy the contract", async () => {
@@ -329,7 +328,7 @@ describe("ZkPassport Proof Verification", () => {
     // Call the add_zkID method
     const receipt = await userContract.methods.verify_zkID(circuitInputs, passportId, true, false).send().wait()
 
-    await sendEmptyTxs(user, 4)
+    await sendEmptyTxs(user, pxe, 0)
     
     // Verify the transaction was successful
     expect(receipt.status).toBe('success')
@@ -361,7 +360,7 @@ describe("ZkPassport Proof Verification", () => {
 
     expect(receipt.status).toBe('success')
 
-    await sendEmptyTxs(user, 4)
+    await sendEmptyTxs(user, pxe, 0)
 
     const addy = await userContract.methods.get_address_from_zkID(passportId).simulate();
     console.log("addy: ", addy)
