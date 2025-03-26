@@ -11,7 +11,7 @@ contract IdentityRegistry {
     use dep::aztec::{
         prelude::{AztecAddress, Map, PublicMutable, SharedMutable},
         macros::{functions::{initializer, internal, private, public, view}, storage::storage},
-        protocol_types::{abis::function_selector::FunctionSelector, traits::{Deserialize, Serialize}},
+        protocol_types::{abis::function_selector::FunctionSelector, traits::{Deserialize, Serialize, FromField, ToField}},
     };
     use std::{verify_proof_with_type};
     use crate::types::{SubProofInputs};

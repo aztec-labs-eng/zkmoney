@@ -1,9 +1,10 @@
 //purpose of this class is to deploy the identity registry contract in a similar was to the others, 
 
-import { AztecAddress, deriveKeys, Fr, GasSettings } from "@aztec/circuits.js"
 
-import { AccountWallet, SendMethodOptions } from "@aztec/aztec.js"
+
+import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
+import { GasSettings } from "@aztec/stdlib/gas";
 
 const ZK_ID_STORAGE_KEY = 'obsidion_zkid_'
 
