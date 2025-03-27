@@ -10,6 +10,7 @@ import { CopyIconButton } from ".."
 import { JwtInput } from "@obsidion/kernel"
 import { AddressStorage, EmailStorage } from "src/backend"
 import { AztecAddress } from "@aztec/aztec.js"
+import { EmailParams } from "src/types/account"
 
 // TODO: add option "use existing passkey" in account create flow...?
 // then ppl can use their yubikey or face id or something for a new obsidion account.
@@ -32,8 +33,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   const [precomputedAddress, setPrecomputedAddress] = useState<string | null>(null)
   const [devMode, setDevMode] = useState(false)
   const [googleCredential, setGoogleCredential] = useState<string | null>(null)
-  const [processedJwt, setProcessedJwt] = useState<JwtInput | undefined>(undefined)
-  const [emailRegistryAddr, setEmailRegistryAddr] = useState<AztecAddress | undefined>(undefined)
+  const [emailParams, setEmailParams] = useState<EmailParams | undefined>(undefined)
 
   const buttonRef = useRef<HTMLButtonElement>(null)
 
@@ -82,7 +82,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     return () => clearTimeout(timer)
   }, [accountExists, accountCreated])
 
-  // Modified flow: First ask if email, then create passkey, then create account
+  // Flow: First ask if email, then create passkey, then create account
   const handleNext = async () => {
     if (isLoading) return
     console.log("handleNext...")
@@ -93,17 +93,14 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       console.log("step 1 - Choose account type and email option")
       
       if (wantsToAddEmail) {
-        // If user wants email, go to email login (Google) first
         setShowEmailFlow(true)
       } else {
-        // If no email, go directly to passkey creation
         setStep(3)
       }
     } else if (step === 2) {
       // Second step - Email verification complete, move to passkey creation
       setStep(3)
     } else if (step === 3) {
-      // Third step - Create or recover passkey (with JWT if available)
       console.log("step 3 - Create passkey")
       try {
         setIsLoading(true)
@@ -112,8 +109,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
         const precomputedAddr = await createSecretKey(
           devMode ? 5 : 1, 
           IsImportAccount,
-          emailRegistryAddr, // This will be set from the Google login if wantsToAddEmail is true
-          processedJwt // This will be set from the Google login if wantsToAddEmail is true
+          emailParams
         )
         
         console.log("precomputedAddr in AccountCreate: ", precomputedAddr)
@@ -125,31 +121,34 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
         setStep(4)
       } catch (err) {
         console.error("Failed to create secret key: ", err)
-        setError(IsImportAccount ? "Failed to recover Passkey" : "Failed to create new Passkey")
+        setError(IsImportAccount 
+          ? `Failed to recover ${devMode ? "Signer" : "Passkey"}` 
+          : `Failed to create new ${devMode ? "Signer" : "Passkey"}`
+        )
       } finally {
         setIsLoading(false)
       }
     } else if (step === 4) {
       // Fourth step - Create account with all the prepared information
+
       try {
         setIsLoading(true)
         
         // Create the account with email registry and JWT if applicable
         const accountAddress = await createAccount(
           IsImportAccount,
-          emailRegistryAddr,
-          processedJwt
+          emailParams
         )
         
         if (!accountAddress) {
           throw new Error("Failed to create account")
         }
 
-        if (processedJwt) {
+        if (emailParams) {
           const decoder = new TextDecoder()
-          const nullIndex = processedJwt.email_bytes.indexOf(0)
+          const nullIndex = emailParams.processedJwt.email_bytes.indexOf(0)
           const cleanBytes =
-            nullIndex === -1 ? processedJwt.email_bytes : processedJwt.email_bytes.slice(0, nullIndex)
+            nullIndex === -1 ? emailParams.processedJwt.email_bytes : emailParams.processedJwt.email_bytes.slice(0, nullIndex)
           const email = decoder.decode(cleanBytes)
           EmailStorage.saveEmailToCache(accountAddress.toString(), email)
         }
@@ -193,7 +192,6 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     setIsLoading(true)
     setError(null)
     try {
-      console.log("credentialResponse", credentialResponse)
       setGoogleCredential(credentialResponse.credential)
       
       // Process the JWT first
@@ -203,10 +201,6 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
         publicKeyRegistry
       )
       
-      console.log("JWT processing complete")
-      console.log("Email hash:", emailHash.toString())
-      console.log("Sub hash:", subHash.toString())
-      
       // Get the email registry address from storage
       const registryAddress = await AddressStorage.getEmailRegistryAddress()
       if (!registryAddress) {
@@ -214,20 +208,12 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       }
       
       // Store the JWT input and email registry address for later use in createSecretKey
-      setProcessedJwt(input)
-      setEmailRegistryAddr(registryAddress)
-      
-      console.log("Email registry address from storage:", registryAddress.toString())
-      console.log("JWT input details:", {
-        available: !!input,
-        email_bytes: input ? input.email_bytes : "N/A",
-        jwt_iat: input ? input.jwt_iat : "N/A",
-        jwk_id: input ? input.jwk_id : "N/A"
+      setEmailParams({
+        emailRegistryAddr: registryAddress,
+        processedJwt: input
       })
-      
       // Hide the email flow now that we have the JWT
       setShowEmailFlow(false)
-      
       // Move to the passkey creation step
       setStep(3)
     } catch (err) {
@@ -280,9 +266,9 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                 {IsImportAccount ? "Account Imported!" : "Account Created!"}
               </h3>
               <p className="text-center text-gray-600 dark:text-gray-400 max-w-md">
-                {wantsToAddEmail ? 
-                  "Your account has been created and your email has been registered successfully. Others can now send assets to you using your email address!" :
-                  "Your account has been created successfully. You can now start using Obsidion Wallet!"}
+                {wantsToAddEmail
+                  ? "Your account has been created and your email has been registered successfully. Others can now send assets to you using your email address!" 
+                  : "Your account has been created successfully. You can now start using Obsidion Wallet!"}
               </p>
               {accountAddress && (
                 <div className="mt-2 p-4 bg-gray-50 dark:bg-gray-800 rounded-lg w-full max-w-md">
@@ -331,7 +317,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
             <ul className="list-disc pl-5 text-gray-600 dark:text-gray-400 space-y-1">
               <li>We create a secure hash of your email</li>
               <li>Only the hash is stored on-chain, not your actual email</li>
-              <li>We verify your identity via Google's secure system</li>
+              <li>We verify your identity via Google login</li>
               <li>You'll proceed to create a passkey after signing in</li>
             </ul>
           </div>
@@ -373,8 +359,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
               {IsImportAccount ? (
                 <p className="p-4 mb-4 text-sm text-center dark:text-white">
                   Recover your passkey credentials to import an Obsidion account. <br />
-                  Note that, currently, you can't import Aztec accounts created by other
-                  wallets.
+                  * You can't import Aztec accounts created by other wallets.
                 </p>
               ) : (
                 <div className="flex flex-col space-y-4 items-center justify-center mb-4 p-4">
@@ -420,7 +405,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                   className="rounded border-gray-300 text-purple-600 focus:ring-purple-500 dark:border-gray-600 dark:bg-gray-700"
                 />
                 <label htmlFor="addEmail" className="text-sm text-gray-600 dark:text-gray-400">
-                  Add email to registry
+                  Add email to registry (recommended)
                 </label>
                 <div className="relative group">
                   <Info className="h-4 w-4 text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-400 cursor-help" />
@@ -454,8 +439,9 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                     <Info className="h-4 w-4 text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-400 cursor-help" />
                     <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-64 p-2 bg-gray-900 dark:bg-gray-700 text-white text-xs rounded-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 shadow-lg z-10">
                       <p className="text-left">
-                        Developer accounts use a simpler authentication method suitable for development and testing.
-                        Not recommended for production use.
+                        Devmode deploys passkey-less account with no tx signature validation.
+                        Suitable not only for device with no passkey support but also for
+                        testing and development.
                       </p>
                       <div className="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-full w-2 h-2 border-8 border-transparent border-t-gray-900 dark:border-t-gray-700"></div>
                     </div>
@@ -475,13 +461,13 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
               <CheckCircle2 className="h-12 w-12 text-green-500" />
             </div>
             <p className="text-gray-600 dark:text-gray-400">
-              Your email has been verified successfully. Now you'll create a passkey to secure your account.
+              Your email has been verified successfully. Now you'll create a {devMode ? "signer" : "passkey"} to secure your account.
             </p>
             
             <div className="p-3 bg-gray-50 dark:bg-gray-800 rounded-md">
               <p className="text-sm text-gray-600 dark:text-gray-400">
-                In the next step, you'll create a passkey for secure access to your new Aztec account.
-                This passkey can be your fingerprint, face ID, or another secure credential.
+                In the next step, you'll create a {devMode ? "signer" : "passkey"} for secure access to your new Aztec account.
+                {!devMode && " This passkey can be your fingerprint, face ID, or another secure credential."}
               </p>
             </div>
           </div>
@@ -490,53 +476,22 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
         return (
           <div className="space-y-4">
             <h3 className="text-xl font-bold text-gray-800 dark:text-gray-200">
-              Create Passkey
+              Create {devMode ? "Signer" : "Passkey"}
             </h3>
             <p className="text-gray-600 dark:text-gray-400">
               {wantsToAddEmail 
-                ? "You've successfully verified your email. Now create a passkey for secure access to your account."
-                : "Create a passkey for secure access to your new Aztec account."}
+                ? `You've successfully verified your email. Now create a ${devMode ? "signer" : "passkey"} for secure access to your account.`
+                : `Create a ${devMode ? "signer" : "passkey"} for secure access to your new Aztec account.`}
             </p>
-            
-            <div className="p-3 bg-purple-50 dark:bg-gray-800 rounded-md text-sm">
-              <p className="font-medium mb-2 text-gray-700 dark:text-gray-300">What is a passkey?</p>
-              <p className="text-gray-600 dark:text-gray-400 mb-2">
-                A passkey is a more secure alternative to passwords, using biometrics like your fingerprint 
-                or facial recognition to securely access your account.
-              </p>
-              <p className="text-gray-600 dark:text-gray-400">
-                When you click "Continue," your device will prompt you to create a passkey.
-              </p>
-            </div>
-            
-            {precomputedAddress && (
-              <div className="p-3 bg-gray-50 dark:bg-gray-800 rounded-md">
-                <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">
-                  Your account address will be:
-                </p>
-                <div className="flex items-center">
-                  <span className="text-purple-600 dark:text-blue-400 font-mono">
-                    {shortenAddressSm(precomputedAddress)}
-                  </span>
-                  <CopyIconButton
-                    text={precomputedAddress}
-                    size={14}
-                  />
-                </div>
-              </div>
-            )}
           </div>
         )
       case 4:
         return (
           <div className="space-y-4">
-            <h3 className="text-xl font-bold text-gray-800 dark:text-gray-200">
-              Create Your Account
-            </h3>
             <div className="flex items-center justify-center mb-4">
               <CheckCircle2 className="h-12 w-12 text-green-500 mr-2" />
               <p className="text-lg font-medium text-gray-800 dark:text-gray-200">
-                Passkey Created Successfully
+                {devMode ? "Signer" : "Passkey"} Created Successfully
               </p>
             </div>
             
@@ -544,32 +499,6 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
               You're almost done! Now we'll create your Aztec account 
               {wantsToAddEmail ? " and register your email" : ""}.
             </p>
-            
-            <div className="p-3 bg-purple-50 dark:bg-gray-800 rounded-md text-sm">
-              <p className="font-medium mb-2 text-gray-700 dark:text-gray-300">What happens next:</p>
-              <ol className="list-decimal pl-5 text-gray-600 dark:text-gray-400 space-y-1">
-                <li>We'll deploy your Aztec account on the network</li>
-                {wantsToAddEmail && <li>Your email will be registered with your account</li>}
-                <li>You'll be able to use your account immediately</li>
-              </ol>
-            </div>
-            
-            {precomputedAddress && (
-              <div className="p-3 bg-gray-50 dark:bg-gray-800 rounded-md">
-                <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">
-                  Account address:
-                </p>
-                <div className="flex items-center">
-                  <span className="text-purple-600 dark:text-blue-400 font-mono">
-                    {shortenAddressSm(precomputedAddress)}
-                  </span>
-                  <CopyIconButton
-                    text={precomputedAddress}
-                    size={14}
-                  />
-                </div>
-              </div>
-            )}
           </div>
         )
       default:
@@ -585,16 +514,16 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
         : step === 2
         ? "Processing..."
         : step === 3
-        ? "Creating Passkey..."
+        ? devMode ? "Creating Signer..." : "Creating Passkey..."
         : "Creating Account..."
     }
     
     return step === 1
       ? "Continue"
       : step === 2
-      ? "Continue to Passkey"
+      ? devMode ? "Continue to Signer" : "Continue to Passkey"
       : step === 3
-      ? "Create Passkey"
+      ? devMode ? "Create Signer" : "Create Passkey"
       : "Create Account"
   }
 

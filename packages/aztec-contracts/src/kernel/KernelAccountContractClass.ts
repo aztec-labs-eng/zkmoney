@@ -10,6 +10,7 @@ import {
 import { AuthWitnessProvider } from "@aztec/aztec.js"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { JwtInput } from "../email/utils.js"
+import { EmailParams } from "./utils/helper.js"
 
 export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
@@ -28,8 +29,7 @@ export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider 
 export class KernelAccountContractClass extends DefaultAccountContract {
   constructor(
     private authWitnessProvider: KernelAuthenticatorInterface,
-    private emailRegistryAddress?: AztecAddress,
-    private jwt?: JwtInput,
+    private emailParams?: EmailParams,
   ) {
     super()
   }
@@ -41,11 +41,11 @@ export class KernelAccountContractClass extends DefaultAccountContract {
   async getDeploymentFunctionAndArgs(): Promise<{ constructorName: string; constructorArgs: any[] } | undefined> {
     const args = await this.authWitnessProvider.getDeploymentFunctionAndArgs()
     
-    if (this.emailRegistryAddress && this.jwt) {
+    if (this.emailParams) {
       // Email constructor case
       return {
         constructorName: 'constructor_email',
-        constructorArgs: [args.constructorArgs[0], args.constructorArgs[1], this.emailRegistryAddress, this.jwt]
+        constructorArgs: [args.constructorArgs[0], args.constructorArgs[1], this.emailParams.emailRegistryAddr, this.emailParams.processedJwt]
       };
     } else {
       // No email constructor case

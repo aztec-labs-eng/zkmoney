@@ -1,7 +1,7 @@
 import { assert } from "ts-essentials"
 import { AuthWitness, AztecAddress, SendMethodOptions, TxStatus } from "@aztec/aztec.js"
 import { Fr } from "@aztec/foundation/fields"
-import { padDeploymentArgs, padWitness, Witness, AUTH_TYPE } from "../utils/index.js"
+import { padDeploymentArgs, padWitness, Witness, AUTH_TYPE, EmailParams } from "../utils/index.js"
 import { KernelAuthenticatorInterface } from "./interfaces.js"
 import { EcdsaK256ModuleContract } from "../../artifacts/EcdsaK256Module.js"
 import { KernelAccountWalletWithKey } from "../KernelAccountWalletWithKey.js"
@@ -9,7 +9,7 @@ import { Ecdsa } from "@aztec/foundation/crypto"
 import { JwtInput } from "../../email/utils.js"
 
 export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
-  constructor(private address: AztecAddress, private authKey: Buffer, private emailRegistryAddress?: AztecAddress, private jwt?: JwtInput) {}
+  constructor(private address: AztecAddress, private authKey: Buffer, private emailParams?: EmailParams) {}
 
   getAddress(): AztecAddress {
     return this.address
@@ -28,7 +28,7 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
     const signingPublicKey = await new Ecdsa().computePublicKey(this.getAuthKey())
 
     // If we don't have JWT, return deployment args without it
-    if (!this.jwt || !this.emailRegistryAddress) {
+    if (!this.emailParams) {
       return {
         constructorName: "constructor_no_email",
         constructorArgs: [this.getAddress(), padDeploymentArgs(signingPublicKey)]
@@ -38,7 +38,7 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
     // Otherwise return full args including JWT
     return {
       constructorName: "constructor_email",
-      constructorArgs: [this.getAddress(), padDeploymentArgs(signingPublicKey), this.emailRegistryAddress, this.jwt]
+      constructorArgs: [this.getAddress(), padDeploymentArgs(signingPublicKey), this.emailParams.emailRegistryAddr, this.emailParams.processedJwt]
     }
     
   }

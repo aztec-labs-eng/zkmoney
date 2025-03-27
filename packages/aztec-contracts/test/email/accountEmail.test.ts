@@ -22,7 +22,7 @@ import {
 import { SANDBOX_URL } from "../constants.js"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import dotenv from "dotenv"
-import { sendEmptyTxs } from "../../src/kernel/utils/helper.js"   
+import { EmailParams, sendEmptyTxs } from "../../src/kernel/utils/helper.js"   
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import {
   KernelAccountWithEmailContract,
@@ -90,6 +90,7 @@ describe("deploy email in account constructor", () => {
   let paymentMethod: SponsoredFeePaymentMethod
   let emailHash1: bigint
   let options: SendMethodOptions | undefined = undefined
+  let emailParams: EmailParams
 
   const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -239,7 +240,6 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
     const kernelAccountWithEmailContractClass = new KernelAccountContractClass(
       ecdsaAuthWitnessProvider,
       undefined,
-      undefined,
     )
 
     const accountManager = await AccountManager.create(
@@ -314,13 +314,17 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
     let ecdsaAuthenticatorContract2 = (await EcdsaK256ModuleContract.deploy(deployer).send().wait())
       .contract
 
+    emailParams = {
+      emailRegistryAddr: emailRegistryAddress,
+      processedJwt: processedJwt,
+    }
+
     // Create authenticator witness provider with email
     let ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
     let ecdsaAuthWitnessProviderEmail = new EcdsaKAuthenticator(
       ecdsaAuthenticatorContract2.address,
       ecdsaSigningKey,
-      emailRegistryAddress,
-      processedJwt,
+      emailParams,
     )
 
     // Create account contract class with email
@@ -328,8 +332,7 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
     const SALT2 = Fr.random()
     const kernelAccountWithEmailContractClass2 = new KernelAccountContractClass(
       ecdsaAuthWitnessProviderEmail,
-      emailRegistryAddress,
-      processedJwt,
+      emailParams,
     )
 
     // Create account manager

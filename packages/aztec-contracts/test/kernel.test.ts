@@ -84,7 +84,6 @@ beforeAll(async () => {
     ecdsaAuthWitnessProvider,
     deployer,
     undefined,
-    undefined,
     SALT,
     { fpcAddress: await getSponsoredFPCAddress() },
     false,

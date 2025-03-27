@@ -20,7 +20,7 @@ import {
   useEmail,
 } from "./index"
 import { getTestAccount, isDefined, ACCOUNT_ADDRESS_SALT, getPaymentOptions } from "src/utils"
-import { SIGN_KEY_TYPE } from "src/types"
+import { EmailParams, SIGN_KEY_TYPE } from "src/types"
 import { assert } from "ts-essentials"
 import { PXEService } from "@aztec/pxe/client/lazy"
 
@@ -149,7 +149,7 @@ export const useAccount = () => {
   }
 
   //// External functions ////
-  const createSecretKey = async (signKeyType: SIGN_KEY_TYPE, isImport: boolean, emailRegistryAddress?: AztecAddress, jwtInput?: JwtInput) => {
+  const createSecretKey = async (signKeyType: SIGN_KEY_TYPE, isImport: boolean, emailParams?: EmailParams) => {
     const latestIndex = AccountStorage.getTotalAccountLen()
     console.log("latestIndex in createSecretKey: ", latestIndex)
 
@@ -174,14 +174,13 @@ export const useAccount = () => {
       
       // Include email registry address and jwtInput in authenticator creation
       // This will make the authenticator aware that email will be used later
-      if (emailRegistryAddress) {
+      if (emailParams) {
         console.log("Creating authenticator with email support")
-        console.log("Email registry address:", emailRegistryAddress.toString())
+        console.log("Email registry address:", emailParams.emailRegistryAddr.toString())
         kernelAuthenticator = await authenticatorService.createAuthenticator(
           latestIndex.toString(),
           secretKey.toString(),
-          emailRegistryAddress,
-          jwtInput,
+          emailParams,
         )
       } else {
         console.log("Creating standard authenticator")
@@ -211,8 +210,7 @@ export const useAccount = () => {
 
   const createAccount = async (
     isImport: boolean, 
-    emailRegistryAddress?: AztecAddress,
-    jwtInput?: JwtInput,
+    emailParams?: EmailParams,
   ) => {
     console.log("createAccount...")
     const latestIndex = AccountStorage.getTotalAccountLen()
@@ -247,10 +245,10 @@ export const useAccount = () => {
         const isProd = NetworkStorage.isProd()
         
         // Log email registry info to help debug
-        if (emailRegistryAddress && jwtInput) {
+        if (emailParams) {
           console.log("Creating account with email registry integration")
-          console.log("Email registry address:", emailRegistryAddress.toString())
-          console.log("JWT input available:", !!jwtInput)
+          console.log("Email registry address:", emailParams.emailRegistryAddr.toString())
+          console.log("JWT input available:", !!emailParams.processedJwt)
     
 
           
@@ -259,8 +257,7 @@ export const useAccount = () => {
             pendingMasterSecretKey,
             kernelAuthenticator,
             deployer,
-            emailRegistryAddress, // Pass the parameter here
-            jwtInput, // Pass the parameter here
+            emailParams,
             ACCOUNT_ADDRESS_SALT,
             fpcAddress ? { fpcAddress: fpcAddress } : undefined,
             isProd,
@@ -272,7 +269,6 @@ export const useAccount = () => {
             pendingMasterSecretKey,
             kernelAuthenticator,
             deployer,
-            undefined,
             undefined,
             ACCOUNT_ADDRESS_SALT,
             fpcAddress ? { fpcAddress: fpcAddress } : undefined,

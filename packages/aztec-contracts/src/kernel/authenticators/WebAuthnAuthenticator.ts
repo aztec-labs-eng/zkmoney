@@ -1,5 +1,5 @@
 import { AuthWitness, AztecAddress, TxStatus, Fr, SendMethodOptions } from "@aztec/aztec.js"
-import { padDeploymentArgs, padWitness, AUTH_TYPE, Witness } from "../utils/index.js"
+import { padDeploymentArgs, padWitness, AUTH_TYPE, Witness, EmailParams } from "../utils/index.js"
 import * as viem from "viem"
 import * as viemAa from "viem/account-abstraction"
 import { KernelAuthenticatorInterface } from "./interfaces.js"
@@ -15,7 +15,7 @@ type WebauthnData = {
 
 export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
   private authKey: WebauthnData | null = null
-  constructor(private address: AztecAddress, credentialId: string, publicKey: Buffer, private emailRegistryAddress?: AztecAddress, private jwt?: JwtInput) {
+  constructor(private address: AztecAddress, credentialId: string, publicKey: Buffer, private emailParams?: EmailParams) {
     this.authKey = {
       credentialId,
       publicKey,
@@ -39,7 +39,7 @@ export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
     const authKey = this.getAuthKey()
 
     // If we don't have JWT, return deployment args without it
-    if (!this.jwt || !this.emailRegistryAddress) {
+    if (!this.emailParams) {
       return {
         constructorName: "constructor_no_email",
         constructorArgs: [this.getAddress(), padDeploymentArgs(authKey.publicKey)]
@@ -49,7 +49,7 @@ export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
     // Otherwise return full args including JWT
     return {
       constructorName: "constructor_email",
-      constructorArgs: [this.getAddress(), padDeploymentArgs(authKey.publicKey), this.emailRegistryAddress, this.jwt]
+      constructorArgs: [this.getAddress(), padDeploymentArgs(authKey.publicKey), this.emailParams.emailRegistryAddr, this.emailParams.processedJwt]
     }
     
   }

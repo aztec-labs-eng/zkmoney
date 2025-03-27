@@ -24,6 +24,7 @@ import { assert } from "ts-essentials"
 import { AztecAddress, Fr, PXE } from "@aztec/aztec.js"
 import { getTestAccount, getPaymentOptions } from "src/utils"
 import { KernelAuthenticatorService } from "./interface"
+import { EmailParams } from "src/types/account"
 
 let webAuthnInProgress = false
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
@@ -163,8 +164,7 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
   public async createAuthenticator(
     addressIndex: string,
     secretKey: string,
-    emailRegistryAddress?: AztecAddress,
-    jwtInput?: JwtInput,
+    emailParams?: EmailParams,
   ): Promise<KernelAuthenticatorInterface | undefined> {
     // Create new WebAuthn account
     const webauthnCredential = await createNewWebauthnCredential(secretKey, addressIndex)
@@ -178,13 +178,12 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
       storeSecretKeyToLocalStorage(webauthnCredential.credentialId, secretKey)
     }
 
-    if (emailRegistryAddress && jwtInput) {
+    if (emailParams) {
       this.authenticator = new WebAuthnAuthenticator(
         webauthnModuleAddress,
         webauthnCredential.credentialId,
         webauthnCredential.pubkey,
-        emailRegistryAddress,
-        jwtInput,
+        emailParams,
       )
     } else {
       this.authenticator = new WebAuthnAuthenticator(

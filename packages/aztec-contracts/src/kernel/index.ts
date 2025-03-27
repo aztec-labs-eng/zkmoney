@@ -16,7 +16,7 @@ import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
 import { KernelAccountWithEmailContract, KernelAccountWithEmailContractArtifact } from "../artifacts/KernelAccountWithEmail.js"
 import { KernelAuthenticatorInterface } from "./authenticators/index.js"
-import { sendEmptyTxs } from "./utils/helper.js"
+import { EmailParams, sendEmptyTxs } from "./utils/helper.js"
 import { SHARED_MUTABLE_DELAY } from "./utils/constants.js"
 import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "../fee/index.js"
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
@@ -49,8 +49,7 @@ export async function createKernelAccountWallet(
   secretKey: Fr,
   authWitnessProvider: KernelAuthenticatorInterface,
   deployer: AccountWallet,
-  emailRegistryAddress?: AztecAddress,
-  jwtInput?: JwtInput,
+  emailParams?: EmailParams,
   salt?: Salt,
   feeOps?: FeeOps,
   isDevnet?: boolean,
@@ -64,8 +63,8 @@ export async function createKernelAccountWallet(
 
   let kernelAccountContractClass: KernelAccountContractClass
 
-  if (emailRegistryAddress && jwtInput) {
-    kernelAccountContractClass = new KernelAccountContractClass(authWitnessProvider, emailRegistryAddress, jwtInput)
+  if (emailParams) {
+    kernelAccountContractClass = new KernelAccountContractClass(authWitnessProvider, emailParams)
     console.log("Creating kernel account with params:", {
     secretKey: secretKey.toString(),
     authWitnessProvider: {
@@ -73,8 +72,7 @@ export async function createKernelAccountWallet(
     },
     fpcAddress: feeOps?.fpcAddress?.toString(),
     salt: SALT?.toString(),
-    emailRegistryAddress: emailRegistryAddress.toString(),
-    jwtInput: jwtInput,
+    emailParams: emailParams,
   })
 } else {
    kernelAccountContractClass = new KernelAccountContractClass(authWitnessProvider)
@@ -109,15 +107,14 @@ export async function createKernelAccountWallet(
 
   // Instanciate KernelAccountWalletWithKey
   let kernelAccount: KernelAccountWalletWithKey
-  if (emailRegistryAddress && jwtInput) {
+  if (emailParams) {
     kernelAccount = new KernelAccountWalletWithKey(
       pxe,
       new KernelAccount(
         authWitnessProvider,
         await accountManager.getCompleteAddress(),
         await pxe.getNodeInfo(),
-        emailRegistryAddress,
-        jwtInput,
+        emailParams,
       ),
       secretKey,
       SALT,
@@ -129,7 +126,6 @@ export async function createKernelAccountWallet(
         authWitnessProvider,
         await accountManager.getCompleteAddress(),
         await pxe.getNodeInfo(),
-        undefined,
         undefined,
       ),
       secretKey,
