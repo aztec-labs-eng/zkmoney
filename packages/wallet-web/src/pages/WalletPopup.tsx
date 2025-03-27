@@ -29,6 +29,7 @@ export function WalletPopup() {
 
   useEffect(() => {
     if (!uiManager) return
+
     const rpcService = new ObsidionBridgeService(true, uiManager)
     setRpcService(rpcService)
   }, [uiManager])
@@ -44,6 +45,10 @@ export function WalletPopup() {
 
   console.log("rpcService.queue:", rpcService?.queue)
   console.log("rpcService: ", rpcService)
+
+  // function isPopup() {
+  //   return window.location.pathname === "/sign" // Adjust this condition based on your actual popup URL
+  // }
 
   useEffect(() => {
     if (!uiManager) return
@@ -135,11 +140,7 @@ export function WalletPopup() {
         // console.log("result: ", result)
 
         // Get topic from requesterId
-        const topic = latestRequest.topic as string
-        const requestId = latestRequest.requestId as string
-        console.log("topic: ", topic)
-        console.log("requestId: ", requestId)
-        await rpcService.sendResponseToHost(topic, requestId, methodResult)
+        await rpcService.sendResponseToHost(latestRequest.requestId as string, methodResult)
 
         // Also resolve the promise
         latestRequest.promise.resolve(methodResult)
@@ -156,12 +157,10 @@ export function WalletPopup() {
         }
 
         // Get topic and request ID
-        const topic = latestRequest.topic as string
-        const id = latestRequest.rpcRequest.id as string
 
         // Send error response to app via the bridge
         try {
-          await rpcService.sendResponseToHost(topic, id, {
+          await rpcService.sendResponseToHost(latestRequest.rpcRequest.id as string, {
             error: errorResponse,
           })
           console.log("Error response sent to app")
@@ -174,8 +173,7 @@ export function WalletPopup() {
         rpcService.removeFromQueue(latestRequest.requestId)
 
         if (latestRequest.rpcRequest.method === "aztec_requestAccounts") {
-          const topic = latestRequest.topic as string
-          const connectionUrl = rpcService.getConnectionUrl(topic)
+          const connectionUrl = rpcService.getConnectionUrl()
           if (connectionUrl) {
             localStorage.setItem("obsidion-connection-url", connectionUrl)
           }

@@ -19,19 +19,20 @@ type MethodKey = keyof typeof ObsidionBridgeService.prototype.methodsMap
 export class ObsidionBridgeService extends EventEmitter {
   queue: RpcQueueRequest[] = []
   private bridgeSubscriber: BridgeSubscriber
-  private activeConnections: Map<
-    string,
-    {
-      connectionUrl: string
-      isSecureChannelEstablished: boolean
-      ready: boolean
-      sendSecureMessage: (method: string, params?: any) => Promise<boolean>
-    }
-  > = new Map()
-
+  private activeConnection: {
+    topic: string
+    connectionUrl: string
+    keyPair: KeyPair
+    isSecureChannelEstablished: boolean
+    ready: boolean
+    sendSecureMessage: (method: string, params?: any) => Promise<boolean>
+  } | null = null
+  private counter = 0
+  private listeningTopic: string | null = null
+  private refreshed = true
   constructor(private isPopup: boolean, private uiManager?: UIManager) {
     super()
-    log("Initializing ObsidionBridgeService...")
+    console.log("Initializing ObsidionBridgeService...")
     this.bridgeSubscriber = new BridgeSubscriber()
 
     // Load active connections from localStorage
@@ -42,30 +43,27 @@ export class ObsidionBridgeService extends EventEmitter {
   }
 
   // New method to save connections to localStorage
-  private saveActiveConnectionsToStorage() {
+  private saveActiveConnectionToStorage() {
     if (typeof localStorage === "undefined") return
-
-    // Convert Map to array of entries for serialization
-    const connectionEntries = Array.from(this.activeConnections.entries()).map(
-      ([topic, connection]) => {
-        // We can't serialize the sendSecureMessage function, so we omit it
-        return [
-          topic,
-          {
-            connectionUrl: connection.connectionUrl,
-            isSecureChannelEstablished: connection.isSecureChannelEstablished,
-            ready: connection.ready,
-            // sendSecureMessage will be recreated when we reconnect
-          },
-        ]
-      },
-    )
+    if (!this.activeConnection) return
 
     try {
-      localStorage.setItem("obsidion-active-connections", JSON.stringify(connectionEntries))
-      log("Saved active connections to localStorage")
+      // Convert Map to array of entries for serialization
+      const connectionData = {
+        topic: this.activeConnection.topic,
+        connectionUrl: this.activeConnection.connectionUrl,
+        keyPair: {
+          privateKey: Array.from(this.activeConnection.keyPair.privateKey),
+          publicKey: Array.from(this.activeConnection.keyPair.publicKey),
+        },
+        isSecureChannelEstablished: this.activeConnection.isSecureChannelEstablished,
+        ready: this.activeConnection.ready,
+      }
+
+      localStorage.setItem("obsidion-active-connection", JSON.stringify(connectionData))
+      console.log("Saved active connection to localStorage")
     } catch (error) {
-      log("Error saving active connections to localStorage:", error)
+      console.log("Error saving active connection to localStorage:", error)
     }
   }
 
@@ -74,28 +72,34 @@ export class ObsidionBridgeService extends EventEmitter {
     if (typeof localStorage === "undefined") return
 
     try {
-      const storedConnections = localStorage.getItem("obsidion-active-connections")
-      if (!storedConnections) return
+      const storedConnection = localStorage.getItem("obsidion-active-connection")
+      if (!storedConnection) return
 
-      const connectionEntries = JSON.parse(storedConnections)
+      const connectionData = JSON.parse(storedConnection)
 
-      // Restore stored connections, but don't set sendSecureMessage yet
-      // We'll reconnect to each one
-      for (const [topic, connection] of connectionEntries) {
-        log(`Found stored connection for topic ${topic}`)
+      // Convert the array representations back to Uint8Array for the key pair
+      const keyPair = {
+        privateKey: new Uint8Array(connectionData.keyPair.privateKey),
+        publicKey: new Uint8Array(connectionData.keyPair.publicKey),
+      }
 
-        // Reconnect to the bridge to restore the connection
-        this.connectToBridge(connection.connectionUrl).catch((error) => {
-          log(`Error reconnecting to stored connection: ${error}`)
-        })
+      console.log(`Found stored connection for topic ${connectionData.topic}`)
+
+      this.activeConnection = {
+        topic: connectionData.topic,
+        connectionUrl: connectionData.connectionUrl,
+        keyPair,
+        isSecureChannelEstablished: false,
+        ready: false,
+        sendSecureMessage: () => Promise.resolve(false),
       }
     } catch (error) {
-      log("Error loading active connections from localStorage:", error)
+      console.log("Error loading active connection from localStorage:", error)
     }
   }
 
-  public getConnectionUrl(topic: string) {
-    return this.activeConnections.get(topic)?.connectionUrl
+  public getConnectionUrl() {
+    return this.activeConnection?.connectionUrl
   }
 
   public setupBridgeDiscovery() {
@@ -105,124 +109,115 @@ export class ObsidionBridgeService extends EventEmitter {
       if (typeof window !== "undefined") {
         if (this.isPopup) {
           const connectionInfo = parseConnectionUrl()
-          if (connectionInfo && connectionInfo.bridgeUrl) {
+          if (connectionInfo && connectionInfo.connectionUrl) {
             console.log("connectionInfo: ", connectionInfo)
-            log(`Found connection URL in page params: ${connectionInfo.connectionUrl}`)
+            console.log(`Found connection URL in page params: ${connectionInfo.connectionUrl}`)
             // Connect to the bridge automatically with a slight delay to ensure DOM is ready
             setTimeout(() => {
-              this.connectToBridge(connectionInfo.connectionUrl)
+              this.connectToBridge(connectionInfo.connectionUrl, true)
+              this.refreshed = false
             }, 100)
           }
-        } else {
-          const connectionUrl = localStorage.getItem("obsidion-connection-url")
-          if (connectionUrl) {
-            this.connectToBridge(connectionUrl)
+        } else if (this.activeConnection?.connectionUrl) {
+          console.log("refreshed: ", this.refreshed)
+          this.connectToBridge(this.activeConnection.connectionUrl, this.refreshed)
+
+          if (this.refreshed) {
+            this.refreshed = false
           }
         }
       }
-
-      // Also listen for manual connection events from the application
-      document.addEventListener("obsidion:connect", (e: any) => {
-        if (e.detail && e.detail.connectionUrl) {
-          log(`Connection requested to bridge: ${e.detail.connectionUrl}`)
-          this.connectToBridge(e.detail.connectionUrl)
-        }
-      })
     } catch (error) {
-      log("Error in setupBridgeDiscovery:", error)
+      console.log("Error in setupBridgeDiscovery:", error)
     }
   }
 
-  async connectToBridge(connectionUrl: string): Promise<boolean> {
-    console.log("connectToBridge: ", connectionUrl)
+  async connectToBridge(
+    connectionUrl: string,
+    newConnection: boolean = false,
+    existingKeyPair?: KeyPair,
+  ): Promise<boolean> {
+    console.log(`Connecting to bridge: ${connectionUrl}`)
     try {
-      log(`Connecting to bridge: ${connectionUrl}`)
-      // Check if already connected to this bridge
-      // for (const [topic, connection] of this.activeConnections.entries()) {
-      //   console.log("topic, connection: ", topic, connection)
-      //   if (connection.connectionUrl === connectionUrl) {
-      //     log(`Already connected to bridge: ${connectionUrl} on topic ${topic}`)
-      //     return true
-      //   }
-      // }
+      // If we're already processing requests, avoid interrupting
+      if (this.queue.length > 0) {
+        console.log("queue is not empty, skipping reconnection: ", this.queue)
+        return true
+      }
 
-      const keyPair: KeyPair = localStorage.getItem("obsidion-key-pair")
-        ? {
-            privateKey: new Uint8Array(
-              JSON.parse(localStorage.getItem("obsidion-key-pair") as string).privateKey,
-            ),
-            publicKey: new Uint8Array(
-              JSON.parse(localStorage.getItem("obsidion-key-pair") as string).publicKey,
-            ),
-          }
-        : await generateECDHKeyPair()
+      const keyPair: KeyPair = newConnection
+        ? await generateECDHKeyPair()
+        : existingKeyPair || (await generateECDHKeyPair())
 
-      console.log("connecting... keyPair: ", keyPair)
+      console.log(
+        "connecting... keyPair: ",
+        keyPair.privateKey.toString(),
+        keyPair.publicKey.toString(),
+      )
 
-      const connection = await this.bridgeSubscriber.connect(connectionUrl, { keyPair })
+      const connection = await this.bridgeSubscriber.connect(connectionUrl, {
+        keyPair,
+        skipCreateHander: !newConnection,
+      })
       console.log("connected... connection: ", connection)
 
-      localStorage.setItem(
-        "obsidion-key-pair",
-        JSON.stringify({
-          privateKey: Array.from(keyPair.privateKey),
-          publicKey: Array.from(keyPair.publicKey),
-        }),
-      )
       const topic = connection.topic
 
       console.log("topic: ", topic)
-      log(`Connected to bridge on topic: ${topic}`)
+      console.log(`Connected to bridge on topic: ${topic}`)
 
-      // Store connection with initial state
-      this.activeConnections.set(topic, {
+      // Set the active connection
+      this.activeConnection = {
+        topic,
         connectionUrl,
+        keyPair,
         isSecureChannelEstablished: false,
         ready: false,
         sendSecureMessage: connection.sendSecureMessage,
-      })
+      }
+
+      if (!newConnection && this.listeningTopic === topic) {
+        console.log(`Already listening for events on topic ${topic}, skipping listener setup`)
+        return true
+      }
+
+      this.listeningTopic = topic
 
       // Save the updated connections to localStorage
-      this.saveActiveConnectionsToStorage()
+      this.saveActiveConnectionToStorage()
 
       // Set up event listeners
       connection.onBridgeConnect((connectedTopic) => {
-        log(`Bridge connected on topic: ${connectedTopic}`)
+        console.log(`Bridge connected on topic: ${connectedTopic}`)
         console.log("Bridge connected on topic: ", connectedTopic)
       })
 
       // Key for secure channel establishment
       connection.onSecureChannelEstablished(async () => {
-        log(`Secure channel established on topic: ${topic}`)
+        console.log(`Secure channel established on topic: ${topic}`)
 
-        const existingConnection = this.activeConnections.get(topic)
-        if (existingConnection) {
-          existingConnection.isSecureChannelEstablished = true
+        if (this.activeConnection && this.activeConnection.topic === topic) {
+          this.activeConnection.isSecureChannelEstablished = true
           // Save the updated state to localStorage
-          this.saveActiveConnectionsToStorage()
+          this.saveActiveConnectionToStorage()
         }
       })
 
+      console.log("starting onMessageReceived...")
       connection.onMessageReceived(async (message) => {
-        log(`Received message on topic ${topic}:`, message)
         console.log("message: ", message)
 
         // Handle hello message - this is part of initial connection
-        if (this.isPopup && message.method === "hello") {
-          console.log("Received hello message on topic: ", topic)
-          const existingConnection = this.activeConnections.get(topic)
-          if (existingConnection) {
-            existingConnection.ready = true
+        if (message.method === "hello") {
+          this.counter++
+          console.log("counter: ", this.counter)
+          if (this.activeConnection && this.activeConnection.topic === topic) {
+            this.activeConnection.ready = true
             // Save the updated state to localStorage
-            this.saveActiveConnectionsToStorage()
+            this.saveActiveConnectionToStorage()
           }
           return
         }
-
-        // if (!this.activeConnections.get(topic)?.ready) {
-        //   console.warn("Received message before ready:", message)
-        //   return
-        // }
 
         console.log("Received message on topic: ", topic)
 
@@ -232,7 +227,7 @@ export class ObsidionBridgeService extends EventEmitter {
 
           if (this.isPopup) {
             if (message.params.method === "aztec_call") {
-              this.sendResponseToHost(topic, message.params.id, {
+              this.sendResponseToHost(message.params.id, {
                 error: {
                   code: -32000,
                   message: "aztec_call is not supported in popup mode",
@@ -242,7 +237,7 @@ export class ObsidionBridgeService extends EventEmitter {
             }
           } else {
             if (message.params.method !== "aztec_call") {
-              this.sendResponseToHost(topic, message.params.id, {
+              this.sendResponseToHost(message.params.id, {
                 error: {
                   code: -32000,
                   message: "requested method is not supported in non popup mode",
@@ -267,30 +262,109 @@ export class ObsidionBridgeService extends EventEmitter {
             params: params || [],
           }
 
-          console.log("rpcRequest:", rpcRequest)
-
-          // Process the RPC request (removed timeout)
-          await this.handleRpcRequest(topic, rpcRequest)
+          await this.handleRpcRequest(rpcRequest)
           return
         }
       })
 
       connection.onError((error) => {
-        log(`Error on topic ${topic}:`, error)
+        console.log(`Error on topic ${topic}:`, error)
         this.emit("error", { topic, error })
+
+        // If this is our active connection, mark it as not ready
+        if (this.activeConnection && this.activeConnection.topic === topic) {
+          this.activeConnection.ready = false
+          this.activeConnection.isSecureChannelEstablished = false
+          this.saveActiveConnectionToStorage()
+        }
       })
+
+      this.activeConnection.ready = true
 
       return true
     } catch (error) {
-      log("Failed to connect to bridge:", error)
+      console.log("Failed to connect to bridge:", error)
       return false
     }
   }
 
-  public async sendResponseToHost(topic: string, requestId: string, result: any): Promise<boolean> {
-    const connection = this.activeConnections.get(topic)
-    if (!connection || !connection.isSecureChannelEstablished) {
-      console.error(`Cannot sed response: connection not ready for topic ${topic}`)
+  // Add a method to check for duplicate requests in the queue
+  private isDuplicateRequest(requestId: string, request: RpcRequest): boolean {
+    // First check if we already have this exact requestId
+    const hasSameRequestId = this.queue.some((item) => item.requestId === requestId)
+
+    if (hasSameRequestId) {
+      console.log(`Request with ID ${requestId} is already in queue`)
+      return true
+    }
+
+    // Also check if we have a request with same method and parameters
+    // This helps catch cases where the same request might have different IDs
+    const hasSameMethodAndParams = this.queue.some(
+      (item) =>
+        item.rpcRequest.method === request.method &&
+        JSON.stringify(item.rpcRequest.params) === JSON.stringify(request.params),
+    )
+
+    if (hasSameMethodAndParams) {
+      console.log(`Request with same method and params is already in queue`)
+      return true
+    }
+
+    return false
+  }
+
+  private async handleRpcRequest(request: RpcRequest) {
+    console.log("handleRpcRequest: ", request)
+    if (!this.activeConnection) {
+      console.error("No active connection")
+      return
+    }
+
+    const topic = this.activeConnection.topic
+    console.log(`Handling RPC request on topic ${topic}:`, request)
+
+    if (!this.activeConnection.isSecureChannelEstablished) {
+      console.error(`Secure channel not established for topic ${topic}`)
+      return
+    }
+
+    try {
+      // Create a queue item for this request
+      const requestId = `${topic}-${request.id}`
+      console.log("requestId: ", requestId)
+
+      // Check if this is a duplicate request
+      if (this.isDuplicateRequest(requestId, request)) {
+        console.log(`Ignoring duplicate request ${requestId}`)
+        return
+      }
+      //   const id = request.id as string
+      const { promise, resolve, reject } = promiseWithResolvers<RpcResponse>()
+
+      const queueItem: RpcQueueRequest = {
+        requestId,
+        rpcRequest: request,
+        promise: { promise, resolve, reject },
+      }
+
+      // Add to the queue for processing by the UI
+      this.queue.push(queueItem)
+
+      // Notify listeners that the queue has been updated
+      this.emit("queueUpdated", this.queue)
+
+      console.log(`Added request to queue: ${requestId}, queue length: ${this.queue.length}`)
+
+      // The WalletPopup component will handle the request from the queue
+    } catch (error) {
+      console.error("Error handling RPC request:", error)
+    }
+  }
+
+  public async sendResponseToHost(requestId: string, result: any): Promise<boolean> {
+    if (!this.activeConnection || !this.activeConnection.isSecureChannelEstablished) {
+      console.error("Cannot send response: no active connection or secure channel not established")
       return false
     }
 
@@ -310,52 +384,10 @@ export class ObsidionBridgeService extends EventEmitter {
     console.log("message: ", message)
 
     try {
-      return await connection.sendSecureMessage(message.method, message.params)
+      return await this.activeConnection.sendSecureMessage(message.method, message.params)
     } catch (error) {
       console.error("Error sending response:", error)
       return false
-    }
-  }
-
-  private async handleRpcRequest(topic: string, request: RpcRequest) {
-    console.log(`Handling RPC request on topic ${topic}:`, request)
-
-    const connection = this.activeConnections.get(topic)
-    if (!connection) {
-      console.error(`No connection found for topic ${topic}`)
-      return
-    }
-
-    if (!connection.isSecureChannelEstablished) {
-      console.error(`Secure channel not established for topic ${topic}`)
-      return
-    }
-
-    try {
-      // Create a queue item for this request
-      const requestId = `${topic}-${request.id}`
-      console.log("requestId: ", requestId)
-      //   const id = request.id as string
-      const { promise, resolve, reject } = promiseWithResolvers<RpcResponse>()
-
-      const queueItem: RpcQueueRequest = {
-        requestId,
-        topic,
-        rpcRequest: request,
-        promise: { promise, resolve, reject },
-      }
-
-      // Add to the queue for processing by the UI
-      this.queue.push(queueItem)
-
-      // Notify listeners that the queue has been updated
-      this.emit("queueUpdated", this.queue)
-
-      console.log(`Added request to queue: ${requestId}, queue length: ${this.queue.length}`)
-
-      // The WalletPopup component will handle the request from the queue
-    } catch (error) {
-      console.error("Error handling RPC request:", error)
     }
   }
 
@@ -364,7 +396,7 @@ export class ObsidionBridgeService extends EventEmitter {
     requestParam: unknown,
     extraParams: ExtraParams,
   ): Promise<any> {
-    log("executeMethod...", method, requestParam, extraParams)
+    console.log("executeMethod...", method, requestParam, extraParams)
 
     if (method !== "aztec_call" && this.uiManager) {
       extraParams = {
@@ -410,11 +442,13 @@ export class ObsidionBridgeService extends EventEmitter {
 
   // Clean up event listeners when the wallet is destroyed
   public destroy() {
-    this.bridgeSubscriber.closeAll()
+    if (this.activeConnection) {
+      this.bridgeSubscriber.closeAll()
+      this.activeConnection = null
+    }
     this.removeAllListeners()
-    localStorage.removeItem("obsidion-key-pair")
+    localStorage.removeItem("obsidion-active-connection")
     localStorage.removeItem("obsidion-connection-url")
-    document.removeEventListener("obsidion:connect", this.setupBridgeDiscovery)
   }
 
   eventSubscribers = new Set<OnEventCallback>()
@@ -478,7 +512,6 @@ function parseConnectionUrl() {
 
 export interface RpcQueueRequest {
   readonly requestId: string
-  readonly topic: string
   readonly rpcRequest: RpcRequest
   readonly promise: ReturnType<typeof promiseWithResolvers<RpcResponse>>
 }

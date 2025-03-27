@@ -73,13 +73,11 @@ export const useAccount = () => {
     console.log("useEffect in useAccount: ", rpcService)
     if (!rpcService) return
 
-    // Set up initial bridge discovery
-    rpcService.setupBridgeDiscovery()
-
     // Set up periodic bridge discovery every 5 seconds
     const discoveryInterval = setInterval(() => {
+      console.log("periodically setupBridgeDiscovery...")
       rpcService.setupBridgeDiscovery()
-    }, 5000)
+    }, 10000)
 
     // Clean up interval on component unmount
     return () => {
@@ -88,7 +86,7 @@ export const useAccount = () => {
   }, [rpcService])
 
   useEffect(() => {
-    console.log("useEffect in WalletPopup: ", rpcService)
+    console.log("useEffect in useAccount: ", rpcService)
     if (!rpcService || !kernelAccount || !pxe) return
 
     // Handler for queue updates
@@ -130,11 +128,9 @@ export const useAccount = () => {
         console.log("methodResult: ", methodResult)
 
         // Get topic from requesterId
-        const topic = latestRequest.topic as string
         const requestId = latestRequest.requestId as string
-        console.log("topic: ", topic)
         console.log("requestId: ", requestId)
-        await rpcService.sendResponseToHost(topic, requestId, methodResult)
+        await rpcService.sendResponseToHost(requestId, methodResult)
 
         // Also resolve the promise
         latestRequest.promise.resolve(methodResult)
@@ -151,12 +147,11 @@ export const useAccount = () => {
         }
 
         // Get topic and request ID
-        const topic = latestRequest.topic as string
         const requestId = latestRequest.requestId as string
 
         // Send error response to app via the bridge
         try {
-          await rpcService.sendResponseToHost(topic, requestId, {
+          await rpcService.sendResponseToHost(requestId, {
             error: errorResponse,
           })
           console.log("Error response sent to app")
