@@ -3,6 +3,7 @@ import { createWebAuthnCredential, type P256Credential } from "viem/account-abst
 import { bytesToHex, concatBytes, hexToBytes, sha256, stringToBytes } from "viem"
 import { intersection, range } from "lodash-es"
 import {
+  JwtInput,
   KernelAuthenticatorInterface,
   WebAuthnAuthenticator,
   WebauthnModuleContract,
@@ -162,6 +163,8 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
   public async createAuthenticator(
     addressIndex: string,
     secretKey: string,
+    emailRegistryAddress?: AztecAddress,
+    jwtInput?: JwtInput,
   ): Promise<KernelAuthenticatorInterface | undefined> {
     // Create new WebAuthn account
     const webauthnCredential = await createNewWebauthnCredential(secretKey, addressIndex)
@@ -175,11 +178,21 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
       storeSecretKeyToLocalStorage(webauthnCredential.credentialId, secretKey)
     }
 
-    this.authenticator = new WebAuthnAuthenticator(
-      webauthnModuleAddress,
-      webauthnCredential.credentialId,
-      webauthnCredential.pubkey,
-    )
+    if (emailRegistryAddress && jwtInput) {
+      this.authenticator = new WebAuthnAuthenticator(
+        webauthnModuleAddress,
+        webauthnCredential.credentialId,
+        webauthnCredential.pubkey,
+        emailRegistryAddress,
+        jwtInput,
+      )
+    } else {
+      this.authenticator = new WebAuthnAuthenticator(
+        webauthnModuleAddress,
+        webauthnCredential.credentialId,
+        webauthnCredential.pubkey,
+      )
+    }
 
     return this.authenticator
   }

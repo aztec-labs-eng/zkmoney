@@ -1,5 +1,5 @@
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
-import { KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
+import { KernelAccountWithEmailContractArtifact } from "../artifacts/KernelAccountWithEmail.js"
 import {
   Fr,
   AuthWitness,
@@ -9,6 +9,7 @@ import {
 } from "@aztec/aztec.js"
 import { AuthWitnessProvider } from "@aztec/aztec.js"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { JwtInput } from "../email/utils.js"
 
 export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
@@ -25,16 +26,34 @@ export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider 
 }
 
 export class KernelAccountContractClass extends DefaultAccountContract {
-  constructor(private authWitnessProvider: KernelAuthenticatorInterface) {
+  constructor(
+    private authWitnessProvider: KernelAuthenticatorInterface,
+    private emailRegistryAddress?: AztecAddress,
+    private jwt?: JwtInput,
+  ) {
     super()
   }
 
   getContractArtifact(): Promise<ContractArtifact> {
-    return Promise.resolve(KernelAccountContractArtifact)
+    return Promise.resolve(KernelAccountWithEmailContractArtifact)
   }
 
-  async getDeploymentFunctionAndArgs() {
-    return this.authWitnessProvider.getDeploymentFunctionAndArgs()
+  async getDeploymentFunctionAndArgs(): Promise<{ constructorName: string; constructorArgs: any[] } | undefined> {
+    const args = await this.authWitnessProvider.getDeploymentFunctionAndArgs()
+    
+    if (this.emailRegistryAddress && this.jwt) {
+      // Email constructor case
+      return {
+        constructorName: 'constructor_email',
+        constructorArgs: [args.constructorArgs[0], args.constructorArgs[1], this.emailRegistryAddress, this.jwt]
+      };
+    } else {
+      // No email constructor case
+      return {
+        constructorName: 'constructor_no_email',
+        constructorArgs: [args.constructorArgs[0], args.constructorArgs[1]]
+      };
+    }
   }
 
   getAuthWitnessProvider(address: CompleteAddress): KernelAuthenticatorInterface {

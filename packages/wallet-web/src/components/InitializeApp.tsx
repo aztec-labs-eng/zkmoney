@@ -7,7 +7,7 @@ import {
   registerContractFromObsidionPXE,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import { createFeeJuiceDeployer, getSponsoredFPCAddress } from "@obsidion/kernel"
+import { createFeeJuiceDeployer, getObsidionDeployerFPCWallet, getSponsoredFPCAddress, sendEmptyTxs } from "@obsidion/kernel"
 import { useEmail } from "src/hooks"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 
@@ -134,6 +134,8 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
       try {
         const storedEmailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
+        const storedFpcAddress = await AddressStorage.getFpcAddress()
+
 
         console.log("storedEmailRegistryAddress: ", storedEmailRegistryAddress?.toString())
         console.log("emailRegistryService: ", emailRegistryService)

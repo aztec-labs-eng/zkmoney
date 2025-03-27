@@ -7,23 +7,25 @@ import {
   PublicFeePaymentMethod,
   AccountWallet,
   FeeJuicePaymentMethod,
+  DeployMethod,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { type Salt } from "@aztec/aztec.js/account"
 import { KernelAccountContractClass } from "./KernelAccountContractClass.js"
 import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
-import { KernelAccountContract, KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
+import { KernelAccountWithEmailContract, KernelAccountWithEmailContractArtifact } from "../artifacts/KernelAccountWithEmail.js"
 import { KernelAuthenticatorInterface } from "./authenticators/index.js"
 import { sendEmptyTxs } from "./utils/helper.js"
 import { SHARED_MUTABLE_DELAY } from "./utils/constants.js"
 import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "../fee/index.js"
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
+import { JwtInput } from "../email/index.js"
 
 export * from "./utils/index.js"
 export * from "./authenticators/index.js"
 export {
-  KernelAccountContractArtifact,
+  KernelAccountWithEmailContractArtifact,
   KernelAccountContractClass,
   KernelAccountWalletWithKey,
   KernelAccount,
@@ -47,14 +49,36 @@ export async function createKernelAccountWallet(
   secretKey: Fr,
   authWitnessProvider: KernelAuthenticatorInterface,
   deployer: AccountWallet,
+  emailRegistryAddress?: AztecAddress,
+  jwtInput?: JwtInput,
   salt?: Salt,
   feeOps?: FeeOps,
   isDevnet?: boolean,
 ): Promise<KernelAccountWalletWithKey> {
   const SALT = salt ? new Fr(salt) : Fr.random()
 
-  const kernelAccountContractClass = new KernelAccountContractClass(authWitnessProvider)
-  console.log("Creating kernel account with params:", {
+  if(!isDevnet) {
+    //if starting sandbox, the jwk_ids will not be whitelisted yet
+    await sendEmptyTxs(deployer, pxe, 3)
+  }
+
+  let kernelAccountContractClass: KernelAccountContractClass
+
+  if (emailRegistryAddress && jwtInput) {
+    kernelAccountContractClass = new KernelAccountContractClass(authWitnessProvider, emailRegistryAddress, jwtInput)
+    console.log("Creating kernel account with params:", {
+    secretKey: secretKey.toString(),
+    authWitnessProvider: {
+      type: authWitnessProvider.constructor.name,
+    },
+    fpcAddress: feeOps?.fpcAddress?.toString(),
+    salt: SALT?.toString(),
+    emailRegistryAddress: emailRegistryAddress.toString(),
+    jwtInput: jwtInput,
+  })
+} else {
+   kernelAccountContractClass = new KernelAccountContractClass(authWitnessProvider)
+    console.log("Creating kernel account with params:", {
     secretKey: secretKey.toString(),
     authWitnessProvider: {
       type: authWitnessProvider.constructor.name,
@@ -62,6 +86,7 @@ export async function createKernelAccountWallet(
     fpcAddress: feeOps?.fpcAddress?.toString(),
     salt: SALT?.toString(),
   })
+}
 
   const accountManager = await AccountManager.create(
     pxe,
@@ -70,21 +95,47 @@ export async function createKernelAccountWallet(
     SALT,
   )
 
+  const completeAddress = await accountManager.getCompleteAddress()
+  
+  // Register the account and contract with PXE for both paths (with and without email)
+  console.log("Registering account with PXE:", completeAddress.address.toString())
+  await pxe.registerAccount(secretKey, completeAddress.partialAddress)
+  await pxe.registerContract({ 
+    instance: await accountManager.getInstance(),
+    artifact: KernelAccountWithEmailContractArtifact,
+  })
+
   console.log("accountManager: ", accountManager.getAddress().toString())
 
   // Instanciate KernelAccountWalletWithKey
-  const kernelAccount = new KernelAccountWalletWithKey(
-    pxe,
-    new KernelAccount(
-      authWitnessProvider,
-      await accountManager.getCompleteAddress(),
-      await pxe.getNodeInfo(),
-    ),
-    secretKey,
-    SALT,
-  )
-  console.log("KernelAccountWalletWithKey instanciated: ", kernelAccount.getAddress().toString())
-
+  let kernelAccount: KernelAccountWalletWithKey
+  if (emailRegistryAddress && jwtInput) {
+    kernelAccount = new KernelAccountWalletWithKey(
+      pxe,
+      new KernelAccount(
+        authWitnessProvider,
+        await accountManager.getCompleteAddress(),
+        await pxe.getNodeInfo(),
+        emailRegistryAddress,
+        jwtInput,
+      ),
+      secretKey,
+      SALT,
+    )
+  } else {
+    kernelAccount = new KernelAccountWalletWithKey(
+      pxe,
+      new KernelAccount(
+        authWitnessProvider,
+        await accountManager.getCompleteAddress(),
+        await pxe.getNodeInfo(),
+        undefined,
+        undefined,
+      ),
+      secretKey,
+      SALT,
+    )
+  }
   await accountManager.register()
   // Make options undefined on devnet for now.
   // when FPC === deployer, we get a "Cannot overwrite non-empty fee_payer" error only on devnet.
@@ -97,14 +148,18 @@ export async function createKernelAccountWallet(
   console.log("feeOptions: ", feeOptions)
 
   try {
-    const { constructorArgs } = (await authWitnessProvider.getDeploymentFunctionAndArgs()) ?? []
+    const deployArgsResult = await authWitnessProvider.getDeploymentFunctionAndArgs();
 
-    const deployTx = await KernelAccountContract.deployWithPublicKeys(
+    const deployMethod = new DeployMethod(
       accountManager.getInstance().publicKeys,
       deployer,
-      AztecAddress.fromField(constructorArgs[0] ?? Fr.ZERO),
-      constructorArgs[1],
+      KernelAccountWithEmailContractArtifact,
+      KernelAccountWithEmailContract.at,
+      deployArgsResult.constructorArgs,
+      deployArgsResult.constructorName,
     )
+
+    const deployTx = await deployMethod
       .send({
         fee: feeOptions,
         contractAddressSalt: SALT,

@@ -6,6 +6,7 @@ import { KernelAuthenticatorInterface } from "./interfaces.js"
 import { KernelAccountWalletWithKey } from "../index.js"
 import { WebauthnModuleContract } from "../../artifacts/WebauthnModule.js"
 import { assert } from "ts-essentials"
+import { JwtInput } from "../../email/utils.js"
 
 type WebauthnData = {
   credentialId: string
@@ -14,7 +15,7 @@ type WebauthnData = {
 
 export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
   private authKey: WebauthnData | null = null
-  constructor(private address: AztecAddress, credentialId: string, publicKey: Buffer) {
+  constructor(private address: AztecAddress, credentialId: string, publicKey: Buffer, private emailRegistryAddress?: AztecAddress, private jwt?: JwtInput) {
     this.authKey = {
       credentialId,
       publicKey,
@@ -36,10 +37,21 @@ export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
 
   async getDeploymentFunctionAndArgs() {
     const authKey = this.getAuthKey()
-    return {
-      constructorName: "constructor",
-      constructorArgs: [this.address.toField(), padDeploymentArgs(authKey.publicKey)],
+
+    // If we don't have JWT, return deployment args without it
+    if (!this.jwt || !this.emailRegistryAddress) {
+      return {
+        constructorName: "constructor_no_email",
+        constructorArgs: [this.getAddress(), padDeploymentArgs(authKey.publicKey)]
+      }
     }
+
+    // Otherwise return full args including JWT
+    return {
+      constructorName: "constructor_email",
+      constructorArgs: [this.getAddress(), padDeploymentArgs(authKey.publicKey), this.emailRegistryAddress, this.jwt]
+    }
+    
   }
 
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {

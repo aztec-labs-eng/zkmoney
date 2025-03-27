@@ -3,6 +3,7 @@ import { AuthWitness, AuthWitnessProvider, AztecAddress, SendMethodOptions } fro
 import { AUTH_TYPE } from "../utils/constants.js"
 import { KernelAccountWalletWithKey } from "../KernelAccountWalletWithKey.js"
 
+
 export interface KernelAuthenticatorInterface extends AuthWitnessProvider {
   getAddress(): AztecAddress
   getAuthKey(): any

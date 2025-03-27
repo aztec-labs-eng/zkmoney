@@ -8,6 +8,7 @@ import {
   AddressStorage,
   NetworkStorage,
   precomputeAccountAddress,
+  JwtInput,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import {
@@ -16,8 +17,9 @@ import {
   POPUP_MESSAGE_TYPES,
   PopupMessageSecretKey,
   useBroadCastChannel,
+  useEmail,
 } from "./index"
-import { getTestAccount, isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
+import { getTestAccount, isDefined, ACCOUNT_ADDRESS_SALT, getPaymentOptions } from "src/utils"
 import { SIGN_KEY_TYPE } from "src/types"
 import { assert } from "ts-essentials"
 import { PXEService } from "@aztec/pxe/client/lazy"
@@ -35,6 +37,7 @@ export const useAccount = () => {
   const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
   const { wcService, reloadWC } = useWC(kernelAccount)
+  const { emailRegistryService } = useEmail()
 
   console.log("wcService in useAccount: ", wcService)
   console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString())
@@ -146,7 +149,7 @@ export const useAccount = () => {
   }
 
   //// External functions ////
-  const createSecretKey = async (signKeyType: SIGN_KEY_TYPE, isImport: boolean) => {
+  const createSecretKey = async (signKeyType: SIGN_KEY_TYPE, isImport: boolean, emailRegistryAddress?: AztecAddress, jwtInput?: JwtInput) => {
     const latestIndex = AccountStorage.getTotalAccountLen()
     console.log("latestIndex in createSecretKey: ", latestIndex)
 
@@ -168,10 +171,25 @@ export const useAccount = () => {
     } else {
       secretKey = Fr.random()
       console.log("secretKey in createSecretKey: ", secretKey.toString())
-      kernelAuthenticator = await authenticatorService.createAuthenticator(
-        latestIndex.toString(),
-        secretKey.toString(),
-      )
+      
+      // Include email registry address and jwtInput in authenticator creation
+      // This will make the authenticator aware that email will be used later
+      if (emailRegistryAddress) {
+        console.log("Creating authenticator with email support")
+        console.log("Email registry address:", emailRegistryAddress.toString())
+        kernelAuthenticator = await authenticatorService.createAuthenticator(
+          latestIndex.toString(),
+          secretKey.toString(),
+          emailRegistryAddress,
+          jwtInput,
+        )
+      } else {
+        console.log("Creating standard authenticator")
+        kernelAuthenticator = await authenticatorService.createAuthenticator(
+          latestIndex.toString(),
+          secretKey.toString(),
+        )
+      }
     }
 
     assert(kernelAuthenticator, "kernelAuthenticator not found")
@@ -191,7 +209,11 @@ export const useAccount = () => {
     return precomputedAddress.toString()
   }
 
-  const createAccount = async (isImport: boolean) => {
+  const createAccount = async (
+    isImport: boolean, 
+    emailRegistryAddress?: AztecAddress,
+    jwtInput?: JwtInput,
+  ) => {
     console.log("createAccount...")
     const latestIndex = AccountStorage.getTotalAccountLen()
     console.log("latestIndex in createAccount: ", latestIndex)
@@ -223,17 +245,42 @@ export const useAccount = () => {
         const deployer = await getTestAccount(pxe)
         const fpcAddress = await AddressStorage.getFpcAddress()
         const isProd = NetworkStorage.isProd()
+        
+        // Log email registry info to help debug
+        if (emailRegistryAddress && jwtInput) {
+          console.log("Creating account with email registry integration")
+          console.log("Email registry address:", emailRegistryAddress.toString())
+          console.log("JWT input available:", !!jwtInput)
+    
 
-        // Create kernel account
-        kernelAccount = await createKernelAccountWallet(
-          pxe,
-          pendingMasterSecretKey,
-          kernelAuthenticator,
-          deployer,
-          ACCOUNT_ADDRESS_SALT,
-          fpcAddress ? { fpcAddress: fpcAddress } : undefined,
-          isProd,
-        )
+          
+          kernelAccount = await createKernelAccountWallet(
+            pxe,
+            pendingMasterSecretKey,
+            kernelAuthenticator,
+            deployer,
+            emailRegistryAddress, // Pass the parameter here
+            jwtInput, // Pass the parameter here
+            ACCOUNT_ADDRESS_SALT,
+            fpcAddress ? { fpcAddress: fpcAddress } : undefined,
+            isProd,
+          )
+        } else {
+          console.log("Creating standard account without email")
+          kernelAccount = await createKernelAccountWallet(
+            pxe,
+            pendingMasterSecretKey,
+            kernelAuthenticator,
+            deployer,
+            undefined,
+            undefined,
+            ACCOUNT_ADDRESS_SALT,
+            fpcAddress ? { fpcAddress: fpcAddress } : undefined,
+            isProd,
+          );
+        }
+        
+        console.log("Account created at:", kernelAccount.getAddress().toString());
       } catch (error) {
         console.error("Failed to create kernel account:", error)
         throw error
@@ -374,7 +421,7 @@ export const useAccount = () => {
           if (!isDefined(kernelAccount, "kernelAccount")) return
           if (!isDefined(pxe, "pxe")) return
           // TODO: check if connected acc is this kernelAccount
-          await reloadWC(pxe as PXEService, kernelAccount)
+          await reloadWC(pxe as unknown as PXEService, kernelAccount)
           break
         // Handle other message types if necessary
         default:
