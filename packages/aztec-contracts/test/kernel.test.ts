@@ -19,7 +19,7 @@ import {
   KernelAccountWalletWithKey,
   KernelAuthenticatorInterface,
 } from "../src/kernel/index.js"
-import { KernelAccountContract, EcdsaK256ModuleContract } from "../src/artifacts/index.js"
+import { KernelAccountWithEmailContract, EcdsaK256ModuleContract } from "../src/artifacts/index.js"
 import { DepositContract } from "../src/artifacts/Deposit.js"
 import { sendEmptyTxs, SHARED_MUTABLE_DELAY } from "../src/kernel/utils/index.js"
 import { Ecdsa } from "@aztec/foundation/crypto"
@@ -40,7 +40,7 @@ let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
 let ecdsaAuthWitnessProvider: KernelAuthenticatorInterface
 let deployer: AccountWalletWithSecretKey
 let kernelAccount: KernelAccountWalletWithKey
-let kernelAccountContract: KernelAccountContract
+let kernelAccountContract: KernelAccountWithEmailContract
 
 let ecdsaSigningKey: Buffer
 let secretKey: Fr
@@ -83,6 +83,8 @@ beforeAll(async () => {
     secretKey,
     ecdsaAuthWitnessProvider,
     deployer,
+    undefined,
+    undefined,
     SALT,
     { fpcAddress: await getSponsoredFPCAddress() },
     false,
@@ -90,7 +92,7 @@ beforeAll(async () => {
 
   console.log("kernelAccount: ", kernelAccount.getAddress().toString())
 
-  kernelAccountContract = await KernelAccountContract.at(kernelAccount.getAddress(), kernelAccount)
+  kernelAccountContract = await KernelAccountWithEmailContract.at(kernelAccount.getAddress(), kernelAccount)
   console.log("kernelAccountContract: ", kernelAccountContract.address.toString())
 }, TIMEOUT)
 
