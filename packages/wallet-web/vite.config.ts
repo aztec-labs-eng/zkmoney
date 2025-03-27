@@ -50,6 +50,7 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
     chunkName: "schnorr-account-artifact",
   },
   { pattern: "email_registry-EmailRegistry.json", chunkName: "email-registry-artifact" },
+  { pattern: "identity_registry-IdentityRegistry.json", chunkName: "identity-registry-artifact" },
   { pattern: "dev_authenticator-DevModule.json", chunkName: "dev-module-artifact" },
   { pattern: "sponsored_fpc_contract-SponsoredFPC.json", chunkName: "sponsored-fpc-artifact" },
 ]
