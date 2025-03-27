@@ -21,7 +21,6 @@ import {
 // import { DeployAccountMethod } from "@aztec/aztec.js/account_manager/deploy_account_method"
 import { SANDBOX_URL } from "../constants.js"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import dotenv from "dotenv"
 import { EmailParams, sendEmptyTxs } from "../../src/kernel/utils/helper.js"   
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import {
@@ -47,8 +46,6 @@ import {
   KernelAccountContractClass,
   KernelAccount
 } from "../../src/kernel/index.js"
-
-dotenv.config()
 
 describe("deploy email in account constructor", () => {
   let pxe: PXE
