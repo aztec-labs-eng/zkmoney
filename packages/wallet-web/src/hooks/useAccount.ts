@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { AztecAddress, Fr } from "@aztec/aztec.js"
+import { Fr } from "@aztec/aztec.js"
 import {
   AccountStorage,
   createKernelAccountWallet,
@@ -8,11 +8,16 @@ import {
   AddressStorage,
   NetworkStorage,
   precomputeAccountAddress,
+  ObsidionBridgeService,
+  rpcResult,
+  RpcQueueRequest,
+  ExtraSimulateTxParams,
+  ExtraParams,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import {
   useAuthenticator,
-  useWC,
+  // useWC,
   POPUP_MESSAGE_TYPES,
   PopupMessageSecretKey,
   useBroadCastChannel,
@@ -20,7 +25,6 @@ import {
 import { getTestAccount, isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { SIGN_KEY_TYPE } from "src/types"
 import { assert } from "ts-essentials"
-import { PXEService } from "@aztec/pxe/client/lazy"
 
 export const useAccount = () => {
   // states
@@ -34,11 +38,149 @@ export const useAccount = () => {
   const { pxe } = useNetworkContext()
   const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
-  const { wcService, reloadWC } = useWC(kernelAccount)
+  const [rpcService, setRpcService] = useState<ObsidionBridgeService | undefined>(undefined)
 
-  console.log("wcService in useAccount: ", wcService)
+  // console.log("wcService in useAccount: ", wcService)
   console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString())
   console.log("kernelAccount in useAccount: ", kernelAccount?.getAddress().toString())
+
+  useEffect(() => {
+    console.log("useAccount useEffect...")
+    const rpcService = new ObsidionBridgeService(false)
+    setRpcService(rpcService)
+
+    // Create a handler function for storage events
+    const handleStorageChange = (event: StorageEvent) => {
+      // Check if the changed key is our connection URL
+      if (event.key === "obsidion-connection-url") {
+        console.log("Connection URL changed in storage, re-initializing RPC service")
+        // Re-instantiate the RPC service with the new connection URL
+        const newRpcService = new ObsidionBridgeService(false)
+        setRpcService(newRpcService)
+      }
+    }
+
+    // Add event listener for storage events
+    window.addEventListener("storage", handleStorageChange)
+
+    // Clean up the event listener when the component unmounts
+    return () => {
+      window.removeEventListener("storage", handleStorageChange)
+    }
+  }, [])
+
+  useEffect(() => {
+    console.log("useEffect in useAccount: ", rpcService)
+    if (!rpcService) return
+
+    // Set up initial bridge discovery
+    rpcService.setupBridgeDiscovery()
+
+    // Set up periodic bridge discovery every 5 seconds
+    const discoveryInterval = setInterval(() => {
+      rpcService.setupBridgeDiscovery()
+    }, 5000)
+
+    // Clean up interval on component unmount
+    return () => {
+      clearInterval(discoveryInterval)
+    }
+  }, [rpcService])
+
+  useEffect(() => {
+    console.log("useEffect in WalletPopup: ", rpcService)
+    if (!rpcService || !kernelAccount || !pxe) return
+
+    // Handler for queue updates
+    const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
+      console.log("Queue updated:", queue)
+
+      if (queue.length === 0) {
+        console.log("queue is empty")
+        return
+      }
+
+      const latestRequest = queue[queue.length - 1]
+
+      let extraParams: ExtraParams | null = null
+
+      switch (latestRequest.rpcRequest.method) {
+        // if method is aztec_call, ignore
+        case "aztec_call":
+          extraParams = {
+            account: kernelAccount,
+            pxe: pxe,
+          } as ExtraSimulateTxParams
+          break
+        default:
+          break
+      }
+
+      if (!extraParams) {
+        throw new Error("extraParams is null")
+      }
+
+      try {
+        const methodResult = await rpcService.executeMethod(
+          latestRequest.rpcRequest.method,
+          latestRequest.rpcRequest.params,
+          extraParams,
+        )
+
+        console.log("methodResult: ", methodResult)
+
+        // Get topic from requesterId
+        const topic = latestRequest.topic as string
+        const requestId = latestRequest.requestId as string
+        console.log("topic: ", topic)
+        console.log("requestId: ", requestId)
+        await rpcService.sendResponseToHost(topic, requestId, methodResult)
+
+        // Also resolve the promise
+        latestRequest.promise.resolve(methodResult)
+      } catch (error) {
+        console.log("error: ", error)
+
+        const message = error instanceof Error ? error.message : String(error)
+        console.log("message: ", message)
+
+        // Create error response
+        const errorResponse = {
+          code: -32000,
+          message: message,
+        }
+
+        // Get topic and request ID
+        const topic = latestRequest.topic as string
+        const requestId = latestRequest.requestId as string
+
+        // Send error response to app via the bridge
+        try {
+          await rpcService.sendResponseToHost(topic, requestId, {
+            error: errorResponse,
+          })
+          console.log("Error response sent to app")
+        } catch (sendError) {
+          console.error("Failed to send error response:", sendError)
+        }
+
+        latestRequest.promise.reject(error)
+      } finally {
+        rpcService.removeFromQueue(latestRequest.requestId)
+      }
+    }
+
+    // Subscribe to the 'queueUpdated' event
+    rpcService.on("queueUpdated", handleQueueUpdate)
+
+    // Initialize with the current queue state
+    handleQueueUpdate(rpcService.queue)
+
+    // Cleanup the event listener on unmount or when rpcService changes
+    return () => {
+      rpcService.off("queueUpdated", handleQueueUpdate)
+    }
+  }, [rpcService, kernelAccount, pxe])
 
   useEffect(() => {
     loadAccountOrKey()
@@ -49,7 +191,7 @@ export const useAccount = () => {
     const intervalId = setInterval(() => {
       const _updateKernelAccount = async () => {
         if (kernelAccount === undefined && accountExists && !showUnlockModal) {
-          console.log("Attempting to initialize account...")
+          console.log("Attempting to initialize account....")
           await loadAccountOrKey()
         }
       }
@@ -370,12 +512,12 @@ export const useAccount = () => {
             } as PopupMessageSecretKey)
           }
           break
-        case POPUP_MESSAGE_TYPES.WC_LOAD_REQ:
-          if (!isDefined(kernelAccount, "kernelAccount")) return
-          if (!isDefined(pxe, "pxe")) return
-          // TODO: check if connected acc is this kernelAccount
-          await reloadWC(pxe as PXEService, kernelAccount)
-          break
+        // case POPUP_MESSAGE_TYPES.WC_LOAD_REQ:
+        //   if (!isDefined(kernelAccount, "kernelAccount")) return
+        //   if (!isDefined(pxe, "pxe")) return
+        //   // TODO: check if connected acc is this kernelAccount
+        //   // await reloadWC(pxe as PXEService, kernelAccount)
+        //   break
         // Handle other message types if necessary
         default:
           console.warn("Unhandled message type in BroadcastChannel:", message.type)

@@ -15,7 +15,6 @@ import { KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
 import { UIManager } from "../popupUIManager"
 import { registerContracts } from "./registerContract"
 import { assert } from "ts-essentials"
-import { PXEService } from "@aztec/pxe/client/lazy"
 
 export const sendTransaction = z
   .function()
@@ -84,7 +83,7 @@ export const sendTransaction = z
       }),
     ]),
     z.object({
-      pxe: z.custom<PXEService>((val) => val instanceof PXEService),
+      pxe: z.any(),
       account: z.instanceof(KernelAccountWalletWithKey),
       uiManager: z.instanceof(UIManager),
     }),
@@ -185,7 +184,7 @@ export const sendTransaction = z
       await uiManager.updateLoadingStatus("sending")
       await new Promise((resolve) => setTimeout(resolve, 1000))
 
-      const txHash = await new SentTx(account, account.sendTx(tx.toTx())).getTxHash()
+      const txHash = await new SentTx(pxe, account.sendTx(tx.toTx())).getTxHash()
       const txHashStr = txHash.toString()
 
       console.log("txHashStr: ", txHashStr)

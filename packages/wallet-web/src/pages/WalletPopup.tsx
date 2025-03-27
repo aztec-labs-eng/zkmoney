@@ -12,19 +12,26 @@ import {
   popupAccountManager,
   UIState,
   UIManager,
+  ObsidionBridgeService,
 } from "src/backend"
 import { ConnectWallet, ConfirmTx, Login, AddToken, ConfirmAuthWit } from "src/components"
-import { useWC } from "src/hooks"
 import { useNetworkContext } from "src/contexts"
 import { PXEService } from "@aztec/pxe/client/lazy"
+
 export function WalletPopup() {
   const { pxe } = useNetworkContext()
   const { handleGetAccount, handleSendSecretKey } = popupAccountManager()
-  const { rpcService, wcService, sendWCLoadReq, reownUri } = useWC()
+  const [rpcService, setRpcService] = useState<ObsidionBridgeService | undefined>(undefined)
 
   const [uiState, setUiState] = useState<UIState>({ component: null })
   const [uiManager, setUiManager] = useState<UIManager | undefined>(undefined)
   const [currentNetworkName, setCurrentNetworkName] = useState<string>("")
+
+  useEffect(() => {
+    if (!uiManager) return
+    const rpcService = new ObsidionBridgeService(true, uiManager)
+    setRpcService(rpcService)
+  }, [uiManager])
 
   useEffect(() => {
     setUiManager(new UIManager())
@@ -47,7 +54,7 @@ export function WalletPopup() {
   }, [uiManager])
 
   useEffect(() => {
-    console.log("useEffect in WalletPopup: ", rpcService, wcService)
+    console.log("useEffect in WalletPopup: ", rpcService)
     if (!rpcService) return
 
     // Handler for queue updates
@@ -56,11 +63,6 @@ export function WalletPopup() {
 
       if (!uiManager) {
         console.log("uiManager not found")
-        return
-      }
-
-      if (!rpcService) {
-        console.log("rpcService not found")
         return
       }
 
@@ -83,16 +85,9 @@ export function WalletPopup() {
 
       switch (latestRequest.rpcRequest.method) {
         case "aztec_requestAccounts":
-          if (!wcService || !reownUri) {
-            console.log("wcService, reownUri, uiManager not found")
-            return
-          }
-
+          console.log("aztec_requestAccounts")
           extraParams = {
             ...extraParams,
-            wcService: wcService,
-            reownUri: reownUri,
-            sendWCLoadReq: sendWCLoadReq,
           }
 
           break
@@ -136,44 +131,59 @@ export function WalletPopup() {
         )
 
         console.log("methodResult: ", methodResult)
-        const result = rpcResult({ id: latestRequest.rpcRequest.id }, methodResult)
+        // const result = rpcResult({ id: latestRequest.rpcRequest.id }, methodResult)
+        // console.log("result: ", result)
 
-        console.log("message: ", {
-          requestId: latestRequest.requestId,
-          data: result,
-        })
+        // Get topic from requesterId
+        const topic = latestRequest.topic as string
+        const requestId = latestRequest.requestId as string
+        console.log("topic: ", topic)
+        console.log("requestId: ", requestId)
+        await rpcService.sendResponseToHost(topic, requestId, methodResult)
 
-        rpcService.postMessage(
-          { requestId: latestRequest.requestId, data: result },
-          latestRequest.requesterId, // This is the origin
-          latestRequest.source,
-        )
+        // Also resolve the promise
+        latestRequest.promise.resolve(methodResult)
       } catch (error) {
         console.log("error: ", error)
 
         const message = error instanceof Error ? error.message : String(error)
-        console.log("message: ", message)
+        console.log("mesage: ", message)
 
-        // const rpcErrorResult = rpcError(
-        //   { id: latestRequest.rpcRequest.id },
-        //   {
-        //     code: -32000,
-        //     message,
-        //   },
-        // )
+        // Create error response
+        const errorResponse = {
+          code: -32000,
+          message: message,
+        }
 
-        // console.log("rpcErrorResult: ", rpcErrorResult)
+        // Get topic and request ID
+        const topic = latestRequest.topic as string
+        const id = latestRequest.rpcRequest.id as string
 
-        // // Send error response back to the app
-        // rpcService.postMessage(
-        //   { requestId: latestRequest.requestId, data: rpcErrorResult },
-        //   latestRequest.requesterId,
-        //   latestRequest.source,
-        // )
+        // Send error response to app via the bridge
+        try {
+          await rpcService.sendResponseToHost(topic, id, {
+            error: errorResponse,
+          })
+          console.log("Error response sent to app")
+        } catch (sendError) {
+          console.error("Failed to send error response:", sendError)
+        }
 
-        // latestRequest.promise.reject(error)
+        latestRequest.promise.reject(error)
       } finally {
-        rpcService.removeFromQueue(latestRequest.id)
+        rpcService.removeFromQueue(latestRequest.requestId)
+
+        if (latestRequest.rpcRequest.method === "aztec_requestAccounts") {
+          const topic = latestRequest.topic as string
+          const connectionUrl = rpcService.getConnectionUrl(topic)
+          if (connectionUrl) {
+            localStorage.setItem("obsidion-connection-url", connectionUrl)
+          }
+        }
+        // wait 1.5 seconds before closing
+        setTimeout(() => {
+          window.close()
+        }, 1500)
       }
     }
 
@@ -187,7 +197,8 @@ export function WalletPopup() {
     return () => {
       rpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [rpcService, wcService, reownUri, uiManager])
+  }, [rpcService, uiManager])
+  // }, [rpcService, wcService, reownUri, uiManager])
 
   const handleLogin = async (secretKey: string) => {
     console.log("handleLogin...")

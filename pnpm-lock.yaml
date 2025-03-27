@@ -20,19 +20,19 @@ importers:
     dependencies:
       '@aztec/accounts':
         specifier: 0.82.0
-        version: 0.82.0(typescript@5.0.4)(zod@3.24.2)
+        version: 0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/aztec.js':
         specifier: 0.82.0
-        version: 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(typescript@5.0.4)(zod@3.24.2)
+        version: 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/constants':
         specifier: 0.82.0
         version: 0.82.0
       '@aztec/entrypoints':
         specifier: 0.82.0
-        version: 0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(typescript@5.0.4)
+        version: 0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(debug@4.4.0)(typescript@5.0.4)
       '@aztec/ethereum':
         specifier: 0.82.0
-        version: 0.82.0(typescript@5.0.4)
+        version: 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@aztec/foundation':
         specifier: 0.82.0
         version: 0.82.0
@@ -41,13 +41,13 @@ importers:
         version: 0.82.0
       '@aztec/noir-contracts.js':
         specifier: 0.82.0
-        version: 0.82.0(typescript@5.0.4)(zod@3.24.2)
+        version: 0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/protocol-contracts':
         specifier: 0.82.0
-        version: 0.82.0(typescript@5.0.4)
+        version: 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@aztec/stdlib':
         specifier: 0.82.0
-        version: 0.82.0(typescript@5.0.4)
+        version: 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@mach-34/noir-bignum-paramgen':
         specifier: ^1.1.2
         version: 1.1.2
@@ -102,22 +102,22 @@ importers:
     dependencies:
       '@aztec/accounts':
         specifier: 0.82.0
-        version: 0.82.0(typescript@5.0.4)(zod@3.24.2)
+        version: 0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/aztec.js':
         specifier: 0.82.0
-        version: 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(typescript@5.0.4)(zod@3.24.2)
+        version: 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/ethereum':
         specifier: 0.82.0
-        version: 0.82.0(typescript@5.0.4)
+        version: 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@aztec/foundation':
         specifier: 0.82.0
         version: 0.82.0
       '@aztec/noir-contracts.js':
         specifier: 0.82.0
-        version: 0.82.0(typescript@5.0.4)(zod@3.24.2)
+        version: 0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/stdlib':
         specifier: 0.82.0
-        version: 0.82.0(typescript@5.0.4)
+        version: 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@obsidion/kernel':
         specifier: workspace:*
         version: link:../aztec-contracts
@@ -160,13 +160,13 @@ importers:
     dependencies:
       '@aztec/accounts':
         specifier: 0.82.0
-        version: 0.82.0(typescript@5.0.4)(zod@3.24.2)
+        version: 0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/aztec.js':
         specifier: 0.82.0
-        version: 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(typescript@5.0.4)(zod@3.24.2)
+        version: 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/noir-contracts.js':
         specifier: 0.82.0
-        version: 0.82.0(typescript@5.0.4)(zod@3.24.2)
+        version: 0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@mantine/core':
         specifier: ^7.3.2
         version: 7.16.3(@mantine/hooks@7.16.3(react@18.3.1))(@types/react@18.3.18)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -178,7 +178,7 @@ importers:
         version: 7.16.3(@mantine/core@7.16.3(@mantine/hooks@7.16.3(react@18.3.1))(@types/react@18.3.18)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mantine/hooks@7.16.3(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@shieldswap/wallet-sdk':
         specifier: 0.82.0-next.0
-        version: 0.82.0-next.0(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)
+        version: 0.82.0-next.0(@types/react@18.3.18)(debug@4.4.0)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -275,37 +275,40 @@ importers:
     dependencies:
       '@aztec/accounts':
         specifier: 0.82.0
-        version: 0.82.0(typescript@5.0.4)(zod@3.24.2)
+        version: 0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/aztec.js':
         specifier: 0.82.0
-        version: 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(typescript@5.0.4)(zod@3.24.2)
+        version: 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/bb.js':
         specifier: 0.82.0
         version: 0.82.0
       '@aztec/entrypoints':
         specifier: 0.82.0
-        version: 0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(typescript@5.0.4)
+        version: 0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(debug@4.4.0)(typescript@5.0.4)
       '@aztec/ethereum':
         specifier: 0.82.0
-        version: 0.82.0(typescript@5.0.4)
+        version: 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@aztec/foundation':
         specifier: 0.82.0
         version: 0.82.0
       '@aztec/noir-contracts.js':
         specifier: 0.82.0
-        version: 0.82.0(typescript@5.0.4)(zod@3.24.2)
+        version: 0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/pxe':
-        specifier: ^0.82.0
-        version: 0.82.0(typescript@5.0.4)(zod@3.24.2)
+        specifier: 0.82.0
+        version: 0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/stdlib':
         specifier: 0.82.0
-        version: 0.82.0(typescript@5.0.4)
+        version: 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@mach-34/noir-bignum-paramgen':
         specifier: ^1.1.2
         version: 1.1.2
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.8.1
+      '@obsidion/bridge':
+        specifier: file:../../../obsidion-bridge-sdk/obsidion-bridge
+        version: file:../obsidion-bridge-sdk/obsidion-bridge
       '@obsidion/kernel':
         specifier: workspace:*
         version: link:../aztec-contracts
@@ -317,7 +320,7 @@ importers:
         version: 0.1.0(typescript@5.0.4)
       '@shieldswap/wallet-sdk':
         specifier: 0.82.0-next.0
-        version: 0.82.0-next.0(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)
+        version: 0.82.0-next.0(@types/react@18.3.18)(debug@4.4.0)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)
       '@types/lodash-es':
         specifier: ^4.17.12
         version: 4.17.12
@@ -339,6 +342,9 @@ importers:
       classnames:
         specifier: ^2.5.1
         version: 2.5.1
+      debug:
+        specifier: ^4.4.0
+        version: 4.4.0
       firebase:
         specifier: ^10.14.1
         version: 10.14.1
@@ -421,6 +427,9 @@ importers:
       '@storybook/test':
         specifier: ^8.5.0
         version: 8.5.4(storybook@8.5.4(prettier@2.8.8))
+      '@types/debug':
+        specifier: ^4.1.12
+        version: 4.1.12
       '@types/node':
         specifier: ^18.7.23
         version: 18.19.80
@@ -1568,6 +1577,9 @@ packages:
     resolution: {integrity: sha512-B8XBPsn4vT/KJAGqDzbwztd+6Yte3P4V7iafm24bxgDe/mlRuK6xmWPuCNrKt2vDafZ8MfJLlchDG/vYafQEjQ==}
     engines: {node: ^14.21.3 || >=16}
 
+  '@noble/secp256k1@2.2.3':
+    resolution: {integrity: sha512-l7r5oEQym9Us7EAigzg30/PQAvynhMt2uoYtT3t26eGDVm9Yii5mZ5jWSWmZ/oSIR2Et0xfc6DXrG0bZ787V3w==}
+
   '@nodelib/fs.scandir@2.1.5':
     resolution: {integrity: sha512-vq24Bq3ym5HEQm2NKCr3yXDwjc7vTsEThRDnkp2DK9p1uqLR+DHurm/NOTo0KG7HYHU7eppKZj3MyqYuMBf62g==}
     engines: {node: '>= 8'}
@@ -1583,6 +1595,9 @@ packages:
   '@nolyfill/is-core-module@1.0.39':
     resolution: {integrity: sha512-nn5ozdjYQpUCZlWGuxcJY/KpxkWQs4DcbMCmKojjyrYDEAGy4Ce19NN4v5MduafTwJlbKc99UA8YhSVqq9yPZA==}
     engines: {node: '>=12.4.0'}
+
+  '@obsidion/bridge@file:../obsidion-bridge-sdk/obsidion-bridge':
+    resolution: {directory: ../obsidion-bridge-sdk/obsidion-bridge, type: directory}
 
   '@opentelemetry/api-logs@0.55.0':
     resolution: {integrity: sha512-3cpa+qI45VHYcA5c0bHM6VHo9gicv3p5mlLHNG3rLyjQU8b7e0st1rWtrUn3JbZ3DwwCfhKop4eQ9UuYlC6Pkg==}
@@ -2298,6 +2313,9 @@ packages:
   '@types/cors@2.8.17':
     resolution: {integrity: sha512-8CGDvrBj1zgo2qE+oS3pOCyYNqCPryMWY2bGfwA0dcfopWGgxs+78df0Rs3rc9THP4JkOhLsAa+15VdpAqkcUA==}
 
+  '@types/debug@4.1.12':
+    resolution: {integrity: sha512-vIChWdVG3LG1SMxEvI/AK+FWJthlrqlTu7fbrlywTkkaONwk/UAGaULXRlf8vkzFBLVm0zkMdCquhL5aOjhXPQ==}
+
   '@types/doctrine@0.0.9':
     resolution: {integrity: sha512-eOIHzCUSH7SMfonMG1LsC2f8vxBFtho6NGBznK41R84YzPuvSBzrhEps33IsQiOW9+VL6NQ9DbjQJznk/S4uRA==}
 
@@ -2333,6 +2351,9 @@ packages:
 
   '@types/mime@1.3.5':
     resolution: {integrity: sha512-/pyBZWSLD2n0dcHE3hq8s8ZvcETHtEuF+3E7XVt0Ig2nvsVQXdghHVcEkIWjy9A0wKfTn97a/PSDYohKIlnP/w==}
+
+  '@types/ms@2.1.0':
+    resolution: {integrity: sha512-GsCCIZDE/p3i96vtEqx+7dBUGXrc7zeSK3wwPHIaRThS+9OhWIXRqzs4d6k1SVU8g91DrNRWxWUGhp5KXQb2VA==}
 
   '@types/node@12.20.55':
     resolution: {integrity: sha512-J8xLz7q2OFulZ2cyGTLE1TbbZcjpno7FaN6zdJNrgAdrJ+DZzh/uFR6YrTb4C+nXakvud8Q4+rbhoIWlYQbUFQ==}
@@ -6513,13 +6534,13 @@ snapshots:
       '@jridgewell/gen-mapping': 0.3.8
       '@jridgewell/trace-mapping': 0.3.25
 
-  '@aztec/accounts@0.82.0(typescript@5.0.4)(zod@3.24.2)':
+  '@aztec/accounts@0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
-      '@aztec/aztec.js': 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(typescript@5.0.4)(zod@3.24.2)
-      '@aztec/entrypoints': 0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(typescript@5.0.4)
-      '@aztec/ethereum': 0.82.0(typescript@5.0.4)
+      '@aztec/aztec.js': 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
+      '@aztec/entrypoints': 0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/ethereum': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@aztec/foundation': 0.82.0
-      '@aztec/stdlib': 0.82.0(typescript@5.0.4)
+      '@aztec/stdlib': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       tslib: 2.8.1
     transitivePeerDependencies:
       - bufferutil
@@ -6529,16 +6550,16 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/aztec.js@0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(typescript@5.0.4)(zod@3.24.2)':
+  '@aztec/aztec.js@0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
       '@aztec/constants': 0.82.0
-      '@aztec/entrypoints': 0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(typescript@5.0.4)
-      '@aztec/ethereum': 0.82.0(typescript@5.0.4)
+      '@aztec/entrypoints': 0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/ethereum': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@aztec/foundation': 0.82.0
       '@aztec/l1-artifacts': 0.82.0
-      '@aztec/protocol-contracts': 0.82.0(typescript@5.0.4)
-      '@aztec/stdlib': 0.82.0(typescript@5.0.4)
-      axios: 1.8.1
+      '@aztec/protocol-contracts': 0.82.0(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/stdlib': 0.82.0(debug@4.4.0)(typescript@5.0.4)
+      axios: 1.8.1(debug@4.4.0)
       tslib: 2.8.1
       viem: 2.23.7(typescript@5.0.4)(zod@3.24.2)
     transitivePeerDependencies:
@@ -6549,18 +6570,18 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/bb-prover@0.82.0(typescript@5.0.4)(zod@3.24.2)':
+  '@aztec/bb-prover@0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
       '@aztec/bb.js': 0.82.0
       '@aztec/constants': 0.82.0
       '@aztec/foundation': 0.82.0
       '@aztec/noir-noirc_abi': 0.82.0
-      '@aztec/noir-protocol-circuits-types': 0.82.0(typescript@5.0.4)
+      '@aztec/noir-protocol-circuits-types': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@aztec/noir-types': 0.82.0
-      '@aztec/simulator': 0.82.0(typescript@5.0.4)(zod@3.24.2)
-      '@aztec/stdlib': 0.82.0(typescript@5.0.4)
-      '@aztec/telemetry-client': 0.82.0(typescript@5.0.4)(zod@3.24.2)
-      '@aztec/world-state': 0.82.0(typescript@5.0.4)
+      '@aztec/simulator': 0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
+      '@aztec/stdlib': 0.82.0(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/telemetry-client': 0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
+      '@aztec/world-state': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@msgpack/msgpack': 3.1.1
       commander: 12.1.0
       pako: 2.1.0
@@ -6595,10 +6616,10 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@aztec/builder@0.82.0(typescript@5.0.4)':
+  '@aztec/builder@0.82.0(debug@4.4.0)(typescript@5.0.4)':
     dependencies:
       '@aztec/foundation': 0.82.0
-      '@aztec/stdlib': 0.82.0(typescript@5.0.4)
+      '@aztec/stdlib': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       commander: 12.1.0
     transitivePeerDependencies:
       - bufferutil
@@ -6611,12 +6632,12 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
-  '@aztec/entrypoints@0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(typescript@5.0.4)':
+  '@aztec/entrypoints@0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(debug@4.4.0)(typescript@5.0.4)':
     dependencies:
       '@aztec/constants': 0.82.0
       '@aztec/foundation': 0.82.0
-      '@aztec/protocol-contracts': 0.82.0(typescript@5.0.4)
-      '@aztec/stdlib': 0.82.0(typescript@5.0.4)
+      '@aztec/protocol-contracts': 0.82.0(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/stdlib': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       tslib: 2.8.1
     transitivePeerDependencies:
       - bufferutil
@@ -6625,12 +6646,12 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/ethereum@0.82.0(typescript@5.0.4)':
+  '@aztec/ethereum@0.82.0(debug@4.4.0)(typescript@5.0.4)':
     dependencies:
       '@aztec/blob-lib': 0.82.0
       '@aztec/foundation': 0.82.0
       '@aztec/l1-artifacts': 0.82.0
-      '@viem/anvil': 0.0.10
+      '@viem/anvil': 0.0.10(debug@4.4.0)
       dotenv: 16.4.7
       tslib: 2.8.1
       viem: 2.23.7(typescript@5.0.4)(zod@3.24.2)
@@ -6672,12 +6693,12 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@aztec/key-store@0.82.0(typescript@5.0.4)':
+  '@aztec/key-store@0.82.0(debug@4.4.0)(typescript@5.0.4)':
     dependencies:
       '@aztec/constants': 0.82.0
       '@aztec/foundation': 0.82.0
-      '@aztec/kv-store': 0.82.0(typescript@5.0.4)
-      '@aztec/stdlib': 0.82.0(typescript@5.0.4)
+      '@aztec/kv-store': 0.82.0(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/stdlib': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       tslib: 2.8.1
     transitivePeerDependencies:
       - bufferutil
@@ -6686,12 +6707,12 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/kv-store@0.82.0(typescript@5.0.4)':
+  '@aztec/kv-store@0.82.0(debug@4.4.0)(typescript@5.0.4)':
     dependencies:
-      '@aztec/ethereum': 0.82.0(typescript@5.0.4)
+      '@aztec/ethereum': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@aztec/foundation': 0.82.0
       '@aztec/native': 0.82.0
-      '@aztec/stdlib': 0.82.0(typescript@5.0.4)
+      '@aztec/stdlib': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       idb: 8.0.2
       lmdb: 3.2.6
       msgpackr: 1.11.2
@@ -6707,11 +6728,11 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
-  '@aztec/merkle-tree@0.82.0(typescript@5.0.4)':
+  '@aztec/merkle-tree@0.82.0(debug@4.4.0)(typescript@5.0.4)':
     dependencies:
       '@aztec/foundation': 0.82.0
-      '@aztec/kv-store': 0.82.0(typescript@5.0.4)
-      '@aztec/stdlib': 0.82.0(typescript@5.0.4)
+      '@aztec/kv-store': 0.82.0(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/stdlib': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       sha256: 0.2.0
       tslib: 2.8.1
     transitivePeerDependencies:
@@ -6731,9 +6752,9 @@ snapshots:
 
   '@aztec/noir-acvm_js@0.82.0': {}
 
-  '@aztec/noir-contracts.js@0.82.0(typescript@5.0.4)(zod@3.24.2)':
+  '@aztec/noir-contracts.js@0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
-      '@aztec/aztec.js': 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(typescript@5.0.4)(zod@3.24.2)
+      '@aztec/aztec.js': 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       tslib: 2.8.1
     transitivePeerDependencies:
       - bufferutil
@@ -6753,7 +6774,7 @@ snapshots:
     dependencies:
       '@aztec/noir-types': 0.82.0
 
-  '@aztec/noir-protocol-circuits-types@0.82.0(typescript@5.0.4)':
+  '@aztec/noir-protocol-circuits-types@0.82.0(debug@4.4.0)(typescript@5.0.4)':
     dependencies:
       '@aztec/blob-lib': 0.82.0
       '@aztec/constants': 0.82.0
@@ -6762,7 +6783,7 @@ snapshots:
       '@aztec/noir-noir_codegen': 0.82.0
       '@aztec/noir-noirc_abi': 0.82.0
       '@aztec/noir-types': 0.82.0
-      '@aztec/stdlib': 0.82.0(typescript@5.0.4)
+      '@aztec/stdlib': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       change-case: 5.4.4
       tslib: 2.8.1
     transitivePeerDependencies:
@@ -6774,11 +6795,11 @@ snapshots:
 
   '@aztec/noir-types@0.82.0': {}
 
-  '@aztec/protocol-contracts@0.82.0(typescript@5.0.4)':
+  '@aztec/protocol-contracts@0.82.0(debug@4.4.0)(typescript@5.0.4)':
     dependencies:
       '@aztec/constants': 0.82.0
       '@aztec/foundation': 0.82.0
-      '@aztec/stdlib': 0.82.0(typescript@5.0.4)
+      '@aztec/stdlib': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       lodash.chunk: 4.2.0
       lodash.omit: 4.5.0
       tslib: 2.8.1
@@ -6789,21 +6810,21 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/pxe@0.82.0(typescript@5.0.4)(zod@3.24.2)':
+  '@aztec/pxe@0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
-      '@aztec/bb-prover': 0.82.0(typescript@5.0.4)(zod@3.24.2)
+      '@aztec/bb-prover': 0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/bb.js': 0.82.0
-      '@aztec/builder': 0.82.0(typescript@5.0.4)
+      '@aztec/builder': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@aztec/constants': 0.82.0
-      '@aztec/ethereum': 0.82.0(typescript@5.0.4)
+      '@aztec/ethereum': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@aztec/foundation': 0.82.0
-      '@aztec/key-store': 0.82.0(typescript@5.0.4)
-      '@aztec/kv-store': 0.82.0(typescript@5.0.4)
-      '@aztec/noir-protocol-circuits-types': 0.82.0(typescript@5.0.4)
+      '@aztec/key-store': 0.82.0(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/kv-store': 0.82.0(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/noir-protocol-circuits-types': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@aztec/noir-types': 0.82.0
-      '@aztec/protocol-contracts': 0.82.0(typescript@5.0.4)
-      '@aztec/simulator': 0.82.0(typescript@5.0.4)(zod@3.24.2)
-      '@aztec/stdlib': 0.82.0(typescript@5.0.4)
+      '@aztec/protocol-contracts': 0.82.0(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/simulator': 0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
+      '@aztec/stdlib': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@msgpack/msgpack': 3.1.1
       koa: 2.15.4
       koa-router: 12.0.1
@@ -6820,18 +6841,18 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/simulator@0.82.0(typescript@5.0.4)(zod@3.24.2)':
+  '@aztec/simulator@0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
       '@aztec/constants': 0.82.0
       '@aztec/foundation': 0.82.0
       '@aztec/noir-acvm_js': 0.82.0
       '@aztec/noir-noirc_abi': 0.82.0
-      '@aztec/noir-protocol-circuits-types': 0.82.0(typescript@5.0.4)
+      '@aztec/noir-protocol-circuits-types': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@aztec/noir-types': 0.82.0
-      '@aztec/protocol-contracts': 0.82.0(typescript@5.0.4)
-      '@aztec/stdlib': 0.82.0(typescript@5.0.4)
-      '@aztec/telemetry-client': 0.82.0(typescript@5.0.4)(zod@3.24.2)
-      '@aztec/world-state': 0.82.0(typescript@5.0.4)
+      '@aztec/protocol-contracts': 0.82.0(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/stdlib': 0.82.0(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/telemetry-client': 0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
+      '@aztec/world-state': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       levelup: 5.1.1
       lodash.clonedeep: 4.5.0
       lodash.merge: 4.6.2
@@ -6846,12 +6867,12 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/stdlib@0.82.0(typescript@5.0.4)':
+  '@aztec/stdlib@0.82.0(debug@4.4.0)(typescript@5.0.4)':
     dependencies:
       '@aztec/bb.js': 0.82.0
       '@aztec/blob-lib': 0.82.0
       '@aztec/constants': 0.82.0
-      '@aztec/ethereum': 0.82.0(typescript@5.0.4)
+      '@aztec/ethereum': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@aztec/foundation': 0.82.0
       lodash.chunk: 4.2.0
       lodash.isequal: 4.5.0
@@ -6869,10 +6890,10 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/telemetry-client@0.82.0(typescript@5.0.4)(zod@3.24.2)':
+  '@aztec/telemetry-client@0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
       '@aztec/foundation': 0.82.0
-      '@aztec/stdlib': 0.82.0(typescript@5.0.4)
+      '@aztec/stdlib': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@opentelemetry/api': 1.9.0
       '@opentelemetry/api-logs': 0.55.0
       '@opentelemetry/core': 1.30.1(@opentelemetry/api@1.9.0)
@@ -6898,16 +6919,16 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/world-state@0.82.0(typescript@5.0.4)':
+  '@aztec/world-state@0.82.0(debug@4.4.0)(typescript@5.0.4)':
     dependencies:
       '@aztec/constants': 0.82.0
       '@aztec/foundation': 0.82.0
-      '@aztec/kv-store': 0.82.0(typescript@5.0.4)
-      '@aztec/merkle-tree': 0.82.0(typescript@5.0.4)
+      '@aztec/kv-store': 0.82.0(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/merkle-tree': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@aztec/native': 0.82.0
-      '@aztec/protocol-contracts': 0.82.0(typescript@5.0.4)
-      '@aztec/stdlib': 0.82.0(typescript@5.0.4)
-      '@aztec/telemetry-client': 0.82.0(typescript@5.0.4)(zod@3.24.2)
+      '@aztec/protocol-contracts': 0.82.0(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/stdlib': 0.82.0(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/telemetry-client': 0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       tslib: 2.8.1
       zod: 3.24.2
     transitivePeerDependencies:
@@ -8045,6 +8066,8 @@ snapshots:
 
   '@noble/hashes@1.7.1': {}
 
+  '@noble/secp256k1@2.2.3': {}
+
   '@nodelib/fs.scandir@2.1.5':
     dependencies:
       '@nodelib/fs.stat': 2.0.5
@@ -8058,6 +8081,11 @@ snapshots:
       fastq: 1.19.0
 
   '@nolyfill/is-core-module@1.0.39': {}
+
+  '@obsidion/bridge@file:../obsidion-bridge-sdk/obsidion-bridge':
+    dependencies:
+      '@noble/ciphers': 1.2.1
+      '@noble/secp256k1': 2.2.3
 
   '@opentelemetry/api-logs@0.55.0':
     dependencies:
@@ -8352,13 +8380,13 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@shieldswap/wallet-sdk@0.82.0-next.0(@types/react@18.3.18)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)':
+  '@shieldswap/wallet-sdk@0.82.0-next.0(@types/react@18.3.18)(debug@4.4.0)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
-      '@aztec/aztec.js': 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(typescript@5.0.4)(zod@3.24.2)
+      '@aztec/aztec.js': 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/constants': 0.82.0
-      '@aztec/entrypoints': 0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(typescript@5.0.4)
-      '@aztec/protocol-contracts': 0.82.0(typescript@5.0.4)
-      '@aztec/stdlib': 0.82.0(typescript@5.0.4)
+      '@aztec/entrypoints': 0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/protocol-contracts': 0.82.0(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/stdlib': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@walletconnect/modal-sign-html': 2.7.0(@types/react@18.3.18)(react@18.3.1)
       '@walletconnect/universal-provider': 2.19.0(typescript@5.0.4)(zod@3.24.2)
       '@walletconnect/utils': 2.19.0(typescript@5.0.4)(zod@3.24.2)
@@ -8849,6 +8877,10 @@ snapshots:
     dependencies:
       '@types/node': 22.13.1
 
+  '@types/debug@4.1.12':
+    dependencies:
+      '@types/ms': 2.1.0
+
   '@types/doctrine@0.0.9': {}
 
   '@types/estree@1.0.6': {}
@@ -8884,6 +8916,8 @@ snapshots:
   '@types/mdx@2.0.13': {}
 
   '@types/mime@1.3.5': {}
+
+  '@types/ms@2.1.0': {}
 
   '@types/node@12.20.55': {}
 
@@ -9131,11 +9165,11 @@ snapshots:
 
   '@ungap/structured-clone@1.3.0': {}
 
-  '@viem/anvil@0.0.10':
+  '@viem/anvil@0.0.10(debug@4.4.0)':
     dependencies:
       execa: 7.2.0
       get-port: 6.1.2
-      http-proxy: 1.18.1
+      http-proxy: 1.18.1(debug@4.4.0)
       ws: 8.18.1
     transitivePeerDependencies:
       - bufferutil
@@ -10258,9 +10292,9 @@ snapshots:
     dependencies:
       possible-typed-array-names: 1.1.0
 
-  axios@1.8.1:
+  axios@1.8.1(debug@4.4.0):
     dependencies:
-      follow-redirects: 1.15.9
+      follow-redirects: 1.15.9(debug@4.4.0)
       form-data: 4.0.2
       proxy-from-env: 1.1.0
     transitivePeerDependencies:
@@ -11414,7 +11448,9 @@ snapshots:
 
   flatted@3.3.2: {}
 
-  follow-redirects@1.15.9: {}
+  follow-redirects@1.15.9(debug@4.4.0):
+    optionalDependencies:
+      debug: 4.4.0
 
   for-each@0.3.5:
     dependencies:
@@ -11676,10 +11712,10 @@ snapshots:
 
   http-parser-js@0.5.9: {}
 
-  http-proxy@1.18.1:
+  http-proxy@1.18.1(debug@4.4.0):
     dependencies:
       eventemitter3: 4.0.7
-      follow-redirects: 1.15.9
+      follow-redirects: 1.15.9(debug@4.4.0)
       requires-port: 1.0.0
     transitivePeerDependencies:
       - debug
