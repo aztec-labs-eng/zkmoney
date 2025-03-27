@@ -17,10 +17,14 @@ import { ConnectWallet, ConfirmTx, Login, AddToken, ConfirmAuthWit } from "src/c
 import { useWC } from "src/hooks"
 import { useNetworkContext } from "src/contexts"
 import { PXEService } from "@aztec/pxe/client/lazy"
+import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
+import { TransactionToastContainer } from "src/components/TransactionToastContainer"
+
 export function WalletPopup() {
   const { pxe } = useNetworkContext()
   const { handleGetAccount, handleSendSecretKey } = popupAccountManager()
   const { rpcService, wcService, sendWCLoadReq, reownUri } = useWC()
+  const [transactionQueueService] = useState<TransactionQueueService>(new TransactionQueueService())
 
   const [uiState, setUiState] = useState<UIState>({ component: null })
   const [uiManager, setUiManager] = useState<UIManager | undefined>(undefined)
@@ -106,8 +110,9 @@ export function WalletPopup() {
 
           extraParams = {
             ...extraParams,
-            pxe: pxe as PXEService,
+            pxe: pxe as unknown as PXEService,
             account: account,
+            transactionQueueService,
           }
 
           break
@@ -187,7 +192,7 @@ export function WalletPopup() {
     return () => {
       rpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [rpcService, wcService, reownUri, uiManager])
+  }, [rpcService, wcService, reownUri, uiManager, transactionQueueService])
 
   const handleLogin = async (secretKey: string) => {
     console.log("handleLogin...")
@@ -269,6 +274,9 @@ export function WalletPopup() {
           )}
         </div>
       </main>
+
+      {/* Add the toast container */}
+      <TransactionToastContainer transactionQueueService={transactionQueueService} />
     </div>
   )
 }

@@ -13,6 +13,7 @@ import { EXPLORER_URL, shortenAddress } from "src/utils"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import { Asset, TokenAction, TokenInTxService } from "src/types"
 import { AccountStorage, TransactionService } from "src/backend"
+import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useTokenAction } from "src/hooks"
 import { Loader, Error, Valid } from "./animated"
 import { AddressInput, CopyIconButton } from "."
@@ -172,7 +173,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     value: "",
   })
 
-  console.log("recipient in AssetDetails.tsx", recipient)
+  // Get the global singleton instance instead of creating a new one
+  const transactionQueueService = TransactionQueueService.getInstance();
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -230,8 +232,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     } else {
       setIsShieldOrUnshield(false)
     }
-
-    console.log("address in AssetDetails.tsx", address)
   }, [kernelAccount, recipient])
 
   useEffect(() => {
@@ -270,6 +270,12 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       return
     }
 
+    // Create a transaction queue item for better UX
+    const queueItemId = transactionQueueService.addToQueue(
+      `Sending ${amount} ${selectedAsset.symbol}`,
+      60000 // 1 minute estimated duration
+    )
+
     let result: FieldsOf<TxReceipt> | undefined
     let transactionType = "send"
 
@@ -280,71 +286,111 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       transactionType = "unshield"
     }
 
-    const recipientAddress = AztecAddress.isAddress(recipient.value)
-      ? recipient.value
-      : (await CompleteAddress.fromString(recipient.value)).address.toString()
+    try {
+      // Update queue status to pending
+      transactionQueueService.updateStatus(queueItemId, "pending", 10)
+      
+      const recipientAddress = AztecAddress.isAddress(recipient.value)
+        ? recipient.value
+        : (await CompleteAddress.fromString(recipient.value)).address.toString()
 
-    const selectedToken = {
-      address: selectedAsset.address,
-      name: selectedAsset.name,
-      symbol: selectedAsset.symbol,
-      decimals: selectedAsset.decimals,
-    }
-
-    switch (transactionType) {
-      case "send":
-        result = await sendToken(selectedToken, recipientAddress, amount, sendType === "public")
-        break
-      case "shield":
-        setError("shield not supported due to bugs in redeem")
-        result = await shieldToken(selectedAsset, recipientAddress, amount)
-        break
-      case "unshield":
-        result = await unshieldToken(selectedAsset, recipientAddress, amount)
-        break
-    }
-
-    if (!result) {
-      return
-    }
-
-    // add token transaction to account storage
-    // TODO: this should be done in token service
-    TransactionService.addTokenTransaction(
-      selectedAction as TokenAction,
-      {
+      const selectedToken = {
         address: selectedAsset.address,
         name: selectedAsset.name,
         symbol: selectedAsset.symbol,
         decimals: selectedAsset.decimals,
-        logo: selectedAsset.logo,
-        amount: Number(amount),
-        price: selectedAsset.price,
-      } as TokenInTxService,
-      result.status === TxStatus.SUCCESS ? "success" : "failed",
-      result.txHash.toString(),
-      recipient.value,
-    )
+      }
 
-    const recipientAccountState = (
-      await Promise.all(
-        AccountStorage.getAccounts().map(async (account) => {
-          const address = (
-            await CompleteAddress.fromString(account.completeAddress)
-          ).address.toString()
-          return { account, address }
-        }),
+      // Update queue to signing status
+      transactionQueueService.updateStatus(queueItemId, "signing", 30)
+
+      switch (transactionType) {
+        case "send":
+          result = await sendToken(selectedToken, recipientAddress, amount, sendType === "public")
+          break
+        case "shield":
+          setError("shield not supported due to bugs in redeem")
+          result = await shieldToken(selectedAsset, recipientAddress, amount)
+          break
+        case "unshield":
+          result = await unshieldToken(selectedAsset, recipientAddress, amount)
+          break
+      }
+
+      if (!result) {
+        transactionQueueService.updateStatus(queueItemId, "failed", 100, "Transaction failed")
+        return
+      }
+
+      // Update queue to success
+      if (result.status === TxStatus.SUCCESS) {
+        transactionQueueService.updateStatus(
+          queueItemId, 
+          "success", 
+          100, 
+          undefined, 
+          result.txHash.toString()
+        )
+      } else {
+        transactionQueueService.updateStatus(
+          queueItemId, 
+          "failed", 
+          100, 
+          "Transaction failed"
+        )
+      }
+
+      // add token transaction to account storage
+      // TODO: this should be done in token service
+      TransactionService.addTokenTransaction(
+        selectedAction as TokenAction,
+        {
+          address: selectedAsset.address,
+          name: selectedAsset.name,
+          symbol: selectedAsset.symbol,
+          decimals: selectedAsset.decimals,
+          logo: selectedAsset.logo,
+          amount: Number(amount),
+          price: selectedAsset.price,
+        } as TokenInTxService,
+        result.status === TxStatus.SUCCESS ? "success" : "failed",
+        result.txHash.toString(),
+        recipient.value,
       )
-    ).find(({ address }) => address === recipientAddress)?.account
 
-    if (recipientAccountState) {
-      recipientAccountState.tokens.push(selectedAsset.address)
-      AccountStorage.updateAccount(recipientAccountState.completeAddress, recipientAccountState)
+      const recipientAccountState = (
+        await Promise.all(
+          AccountStorage.getAccounts().map(async (account) => {
+            const address = (
+              await CompleteAddress.fromString(account.completeAddress)
+            ).address.toString()
+            return { account, address }
+          }),
+        )
+      ).find(({ address }) => address === recipientAddress)?.account
+
+      if (recipientAccountState) {
+        recipientAccountState.tokens.push(selectedAsset.address)
+        AccountStorage.updateAccount(recipientAccountState.completeAddress, recipientAccountState)
+      }
+
+      loadAssets(true)
+      setRecipient({ label: "", value: "" })
+      setAmount("")
+    } catch (error: any) {
+      console.error("Transaction error:", error)
+      transactionQueueService.updateStatus(
+        queueItemId, 
+        "failed", 
+        100, 
+        typeof error === 'object' && error !== null && 'message' in error 
+          ? error.message as string
+          : "Unknown error occurred"
+      )
+      setError(typeof error === 'object' && error !== null && 'message' in error 
+        ? error.message as string
+        : "Unknown error occurred")
     }
-
-    loadAssets(true)
-    setRecipient({ label: "", value: "" })
-    setAmount("")
   }
 
   const handleReset = () => {
