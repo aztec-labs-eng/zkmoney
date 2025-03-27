@@ -114,10 +114,18 @@ jobs:
         npm install
         npm start &
 
-    - name: Run Tests
+    - name: Run Email Registry Tests
       run: |
         cd packages/aztec-contracts
         pnpm test -- emailRegistry.test.ts
+
+    - name: Run Kernel Tests
+      run: |
+        cd packages/aztec-contracts
+        pnpm test -- kernel.test.ts
+      run: |
+        cd packages/aztec-contracts
+        pnpm test -- accountEmail.test.ts
 
     - name: Stop Background Processes
       if: always()
