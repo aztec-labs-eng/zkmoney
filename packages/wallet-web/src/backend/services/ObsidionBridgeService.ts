@@ -7,12 +7,10 @@ import {
   ExtraSendTransactionParams,
   ExtraSimulateTxParams,
 } from "../rpc/types"
-import { RpcRequestMap, RpcEventsMap, request } from "@shieldswap/wallet-sdk/internal"
+import { RpcRequestMap, RpcEventsMap } from "@shieldswap/wallet-sdk/internal"
 import { UIManager } from "../rpc/popupUIManager"
 import { BridgeSubscriber, generateECDHKeyPair, KeyPair } from "@obsidion/bridge"
-import debug from "debug"
-
-const log = debug("wallet:rpc-service")
+import { bytesToHex } from "@noble/curves/abstract/utils"
 
 type MethodKey = keyof typeof ObsidionBridgeService.prototype.methodsMap
 
@@ -27,7 +25,6 @@ export class ObsidionBridgeService extends EventEmitter {
     ready: boolean
     sendSecureMessage: (method: string, params?: any) => Promise<boolean>
   } | null = null
-  private counter = 0
   private listeningTopic: string | null = null
   private refreshed = true
   constructor(private isPopup: boolean, private uiManager?: UIManager) {
@@ -83,6 +80,14 @@ export class ObsidionBridgeService extends EventEmitter {
         publicKey: new Uint8Array(connectionData.keyPair.publicKey),
       }
 
+      console.log(
+        "keyPair loaded from localStorage: ",
+        "privateKey: ",
+        bytesToHex(keyPair.privateKey),
+        "publicKey: ",
+        bytesToHex(keyPair.publicKey),
+      )
+
       console.log(`Found stored connection for topic ${connectionData.topic}`)
 
       this.activeConnection = {
@@ -104,23 +109,46 @@ export class ObsidionBridgeService extends EventEmitter {
 
   public setupBridgeDiscovery() {
     console.log("setupBridgeDiscovery...")
+    console.log("this.activeConnection.keyPair: ", this.activeConnection?.keyPair)
     try {
       // Check if we have a connection URL in the current page URL
       if (typeof window !== "undefined") {
         if (this.isPopup) {
-          const connectionInfo = parseConnectionUrl()
-          if (connectionInfo && connectionInfo.connectionUrl) {
-            console.log("connectionInfo: ", connectionInfo)
-            console.log(`Found connection URL in page params: ${connectionInfo.connectionUrl}`)
+          const currentUrl = window.location.href
+          console.log("currentUrl: ", currentUrl)
+
+          // Parse the URL to access its components
+          const url = new URL(currentUrl)
+          console.log("url: ", url)
+
+          // Extract the connectionUrl parameter
+          const encodedConnectionUrl = url.searchParams.get("connectionUrl")
+          console.log("encodedConnectionUrl: ", encodedConnectionUrl)
+
+          if (encodedConnectionUrl) {
             // Connect to the bridge automatically with a slight delay to ensure DOM is ready
             setTimeout(() => {
-              this.connectToBridge(connectionInfo.connectionUrl, true)
+              this.connectToBridge(encodedConnectionUrl, true)
               this.refreshed = false
             }, 100)
+          } else if (this.activeConnection?.connectionUrl) {
+            this.connectToBridge(
+              this.activeConnection.connectionUrl,
+              false,
+              false,
+              this.activeConnection.keyPair,
+            )
+          } else {
+            console.log("no connection url found")
           }
         } else if (this.activeConnection?.connectionUrl) {
           console.log("refreshed: ", this.refreshed)
-          this.connectToBridge(this.activeConnection.connectionUrl, this.refreshed)
+          this.connectToBridge(
+            this.activeConnection.connectionUrl,
+            false,
+            !this.refreshed,
+            this.activeConnection.keyPair,
+          )
 
           if (this.refreshed) {
             this.refreshed = false
@@ -135,9 +163,15 @@ export class ObsidionBridgeService extends EventEmitter {
   async connectToBridge(
     connectionUrl: string,
     newConnection: boolean = false,
+    skipCreateHander: boolean = false,
     existingKeyPair?: KeyPair,
   ): Promise<boolean> {
-    console.log(`Connecting to bridge: ${connectionUrl}`)
+    console.log(
+      `Connecting to bridge: ${connectionUrl}`,
+      newConnection,
+      skipCreateHander,
+      existingKeyPair,
+    )
     try {
       // If we're already processing requests, avoid interrupting
       if (this.queue.length > 0) {
@@ -157,7 +191,7 @@ export class ObsidionBridgeService extends EventEmitter {
 
       const connection = await this.bridgeSubscriber.connect(connectionUrl, {
         keyPair,
-        skipCreateHander: !newConnection,
+        skipCreateHander,
       })
       console.log("connected... connection: ", connection)
 
@@ -176,15 +210,17 @@ export class ObsidionBridgeService extends EventEmitter {
         sendSecureMessage: connection.sendSecureMessage,
       }
 
-      if (!newConnection && this.listeningTopic === topic) {
+      // Save the updated connections to localStorage
+      if (newConnection) {
+        this.saveActiveConnectionToStorage()
+      }
+
+      if (skipCreateHander && this.listeningTopic === topic) {
         console.log(`Already listening for events on topic ${topic}, skipping listener setup`)
         return true
       }
 
       this.listeningTopic = topic
-
-      // Save the updated connections to localStorage
-      this.saveActiveConnectionToStorage()
 
       // Set up event listeners
       connection.onBridgeConnect((connectedTopic) => {
@@ -208,16 +244,7 @@ export class ObsidionBridgeService extends EventEmitter {
         console.log("message: ", message)
 
         // Handle hello message - this is part of initial connection
-        if (message.method === "hello") {
-          this.counter++
-          console.log("counter: ", this.counter)
-          if (this.activeConnection && this.activeConnection.topic === topic) {
-            this.activeConnection.ready = true
-            // Save the updated state to localStorage
-            this.saveActiveConnectionToStorage()
-          }
-          return
-        }
+        if (message.method === "hello") return
 
         console.log("Received message on topic: ", topic)
 
@@ -227,22 +254,24 @@ export class ObsidionBridgeService extends EventEmitter {
 
           if (this.isPopup) {
             if (message.params.method === "aztec_call") {
-              this.sendResponseToHost(message.params.id, {
-                error: {
-                  code: -32000,
-                  message: "aztec_call is not supported in popup mode",
-                },
-              })
+              // this.sendResponseToHost(message.params.id, {
+              //   error: {
+              //     code: -32000,
+              //     message: "aztec_call is not supported in popup mode",
+              //   },
+              // })
+              // return
               return
             }
           } else {
             if (message.params.method !== "aztec_call") {
-              this.sendResponseToHost(message.params.id, {
-                error: {
-                  code: -32000,
-                  message: "requested method is not supported in non popup mode",
-                },
-              })
+              // this.sendResponseToHost(message.params.id, {
+              //   error: {
+              //     code: -32000,
+              //     message: "requested method is not supported in non popup mode",
+              //   },
+              // })
+              // throw new Error("requested method is not supported in non popup mode")
               return
             }
           }
@@ -267,19 +296,19 @@ export class ObsidionBridgeService extends EventEmitter {
         }
       })
 
-      connection.onError((error) => {
-        console.log(`Error on topic ${topic}:`, error)
-        this.emit("error", { topic, error })
+      // connection.onError((error) => {
+      //   console.log(`Error on topic ${topic}:`, error)
+      //   this.emit("error", { topic, error })
 
-        // If this is our active connection, mark it as not ready
-        if (this.activeConnection && this.activeConnection.topic === topic) {
-          this.activeConnection.ready = false
-          this.activeConnection.isSecureChannelEstablished = false
-          this.saveActiveConnectionToStorage()
-        }
-      })
+      //   // If this is our active connection, mark it as not ready
+      //   if (this.activeConnection && this.activeConnection.topic === topic) {
+      //     this.activeConnection.ready = false
+      //     this.activeConnection.isSecureChannelEstablished = false
+      //     this.saveActiveConnectionToStorage()
+      //   }
+      // })
 
-      this.activeConnection.ready = true
+      // this.activeConnection.ready = true
 
       return true
     } catch (error) {
@@ -382,6 +411,7 @@ export class ObsidionBridgeService extends EventEmitter {
     }
 
     console.log("message: ", message)
+    console.log("activeConnection: ", this.activeConnection)
 
     try {
       return await this.activeConnection.sendSecureMessage(message.method, message.params)
@@ -405,11 +435,16 @@ export class ObsidionBridgeService extends EventEmitter {
       }
     }
 
-    const methodFunction = this.methodsMap[method as MethodKey]
-    if (methodFunction) {
-      return await methodFunction(requestParam, extraParams)
-    } else {
-      throw new Error(`Unsupported method: ${method}`)
+    try {
+      const methodFunction = this.methodsMap[method as MethodKey]
+      if (methodFunction) {
+        return await methodFunction(requestParam, extraParams)
+      } else {
+        throw new Error(`Unsupported method: ${method}`)
+      }
+    } catch (error) {
+      console.error("Error executing method:", error)
+      throw error
     }
   }
 
@@ -476,25 +511,25 @@ export class ObsidionBridgeService extends EventEmitter {
 }
 
 // In the wallet code where you handle the connection
-function parseConnectionUrl() {
+function parseConnectionUrl(url: URL) {
   // Get the current URL of the page
-  const currentUrl = window.location.href
+  // const currentUrl = window.location.href
 
-  // Parse the URL to access its components
-  const url = new URL(currentUrl)
+  // // Parse the URL to access its components
+  // const url = new URL(currentUrl)
 
-  // Extract the connectionUrl parameter
-  const encodedConnectionUrl = url.searchParams.get("connectionUrl")
+  // // Extract the connectionUrl parameter
+  // const encodedConnectionUrl = url.searchParams.get("connectionUrl")
 
-  if (!encodedConnectionUrl) {
-    throw new Error("No connection URL provided")
-  }
+  // if (!encodedConnectionUrl) {
+  //   return url
+  // }
 
   // Decode the connectionUrl (already decoded by searchParams.get)
-  const connectionUrl = encodedConnectionUrl
+  // const connectionUrl = encodedConnectionUrl
 
   // Parse the connection URL to access its components
-  const bridgeUrl = new URL(connectionUrl)
+  const bridgeUrl = new URL(url)
 
   // Extract important parameters from the bridge URL
   const destination = bridgeUrl.searchParams.get("d") // localhost
@@ -502,7 +537,6 @@ function parseConnectionUrl() {
   const publicKey = bridgeUrl.searchParams.get("p") // 03338baa0a93f5b4cd3de561b5fd022b91fe688ce24731d8e23ad6358b41e69be5
 
   return {
-    connectionUrl,
     bridgeUrl: bridgeUrl.origin + bridgeUrl.pathname, // https://zkpassport.id/r
     destination,
     topic,

@@ -3,7 +3,6 @@ import { obsidionLogoDark2, obsidionLogoLight2 } from "src/assets"
 import { GlobeIcon } from "lucide-react"
 import {
   RpcQueueRequest,
-  rpcResult,
   ExtraParams,
   AccountStorage,
   KernelAccountWalletWithKey,
@@ -45,10 +44,6 @@ export function WalletPopup() {
 
   console.log("rpcService.queue:", rpcService?.queue)
   console.log("rpcService: ", rpcService)
-
-  // function isPopup() {
-  //   return window.location.pathname === "/sign" // Adjust this condition based on your actual popup URL
-  // }
 
   useEffect(() => {
     if (!uiManager) return
@@ -136,8 +131,6 @@ export function WalletPopup() {
         )
 
         console.log("methodResult: ", methodResult)
-        // const result = rpcResult({ id: latestRequest.rpcRequest.id }, methodResult)
-        // console.log("result: ", result)
 
         // Get topic from requesterId
         await rpcService.sendResponseToHost(latestRequest.requestId as string, methodResult)
@@ -156,14 +149,12 @@ export function WalletPopup() {
           message: message,
         }
 
-        // Get topic and request ID
-
         // Send error response to app via the bridge
         try {
-          await rpcService.sendResponseToHost(latestRequest.rpcRequest.id as string, {
+          await rpcService.sendResponseToHost(latestRequest.requestId as string, {
             error: errorResponse,
           })
-          console.log("Error response sent to app")
+          console.log("Errorresponse sent to app")
         } catch (sendError) {
           console.error("Failed to send error response:", sendError)
         }
@@ -195,13 +186,43 @@ export function WalletPopup() {
     return () => {
       rpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [rpcService, uiManager])
+  }, [rpcService, uiManager, pxe])
   // }, [rpcService, wcService, reownUri, uiManager])
 
   const handleLogin = async (secretKey: string) => {
     console.log("handleLogin...")
     await handleSendSecretKey(secretKey)
     setUiState({ component: "ConnectWallet" })
+  }
+
+  const handleClose = async () => {
+    if (!rpcService) return
+    const len = rpcService.queue.length
+
+    if (len === 0) {
+      window.close()
+      return
+    }
+
+    const request = rpcService.queue[len - 1]
+
+    try {
+      await rpcService.sendResponseToHost(request.requestId as string, {
+        error: {
+          code: -32000,
+          message: "Popup closed",
+        },
+      })
+      console.log("Errorresponse sent to app")
+    } catch (sendError) {
+      console.error("Failed to send error response:", sendError)
+    }
+
+    if (request.promise) {
+      request.promise.reject(new Error("Popup closed"))
+    }
+
+    window.close()
   }
 
   return (
@@ -233,6 +254,14 @@ export function WalletPopup() {
             <p className="text-gray-600 dark:text-gray-400 text-lg">
               Initializing wallet on popup...
             </p>
+            {rpcService && (
+              <button
+                onClick={handleClose}
+                className="text-sm mt-6 px-4 py-2 bg-gray-800 text-gray-300 rounded-md hover:bg-gray-700 transition-colors"
+              >
+                Close
+              </button>
+            )}
           </div>
         )}
 

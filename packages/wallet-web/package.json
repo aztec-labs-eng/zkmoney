@@ -29,7 +29,7 @@
     "@aztec/stdlib": "0.82.0",
     "@mach-34/noir-bignum-paramgen": "^1.1.2",
     "@noble/curves": "^1.7.0",
-    "@obsidion/bridge": "file:../../../obsidion-bridge-sdk/obsidion-bridge",
+    "@obsidion/bridge": "workspace:*",
     "@obsidion/kernel": "workspace:*",
     "@react-oauth/google": "^0.12.1",
     "@shield-labs/utils": "0.1.0",
