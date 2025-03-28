@@ -248,33 +248,18 @@ export const useAccount = () => {
         if (emailParams) {
           console.log("Creating account with email registry integration")
           console.log("Email registry address:", emailParams.emailRegistryAddr.toString())
-          console.log("JWT input available:", !!emailParams.processedJwt)
-    
-
-          
-          kernelAccount = await createKernelAccountWallet(
-            pxe,
-            pendingMasterSecretKey,
-            kernelAuthenticator,
-            deployer,
-            emailParams,
-            ACCOUNT_ADDRESS_SALT,
-            fpcAddress ? { fpcAddress: fpcAddress } : undefined,
-            isProd,
-          )
-        } else {
-          console.log("Creating standard account without email")
-          kernelAccount = await createKernelAccountWallet(
-            pxe,
-            pendingMasterSecretKey,
-            kernelAuthenticator,
-            deployer,
-            undefined,
-            ACCOUNT_ADDRESS_SALT,
-            fpcAddress ? { fpcAddress: fpcAddress } : undefined,
-            isProd,
-          );
         }
+    
+        kernelAccount = await createKernelAccountWallet(
+          pxe,
+          pendingMasterSecretKey,
+          kernelAuthenticator,
+          deployer,
+          emailParams,
+          ACCOUNT_ADDRESS_SALT,
+          fpcAddress ? { fpcAddress: fpcAddress } : undefined,
+          isProd,
+        )
         
         console.log("Account created at:", kernelAccount.getAddress().toString());
       } catch (error) {

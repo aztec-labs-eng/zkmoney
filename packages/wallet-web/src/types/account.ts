@@ -15,6 +15,11 @@ export interface EmailParams {
   processedJwt: JwtInput
 }
 
+export interface HashParams {
+  preEmailHash: bigint
+  subHash: bigint
+}
+
 
 export type WebAuthnData = {
   credentialId: string

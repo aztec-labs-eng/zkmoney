@@ -106,32 +106,19 @@ export async function createKernelAccountWallet(
   console.log("accountManager: ", accountManager.getAddress().toString())
 
   // Instanciate KernelAccountWalletWithKey
-  let kernelAccount: KernelAccountWalletWithKey
-  if (emailParams) {
-    kernelAccount = new KernelAccountWalletWithKey(
-      pxe,
-      new KernelAccount(
-        authWitnessProvider,
-        await accountManager.getCompleteAddress(),
-        await pxe.getNodeInfo(),
-        emailParams,
-      ),
-      secretKey,
-      SALT,
-    )
-  } else {
-    kernelAccount = new KernelAccountWalletWithKey(
-      pxe,
-      new KernelAccount(
-        authWitnessProvider,
-        await accountManager.getCompleteAddress(),
-        await pxe.getNodeInfo(),
-        undefined,
-      ),
-      secretKey,
-      SALT,
-    )
-  }
+
+  const kernelAccount = new KernelAccountWalletWithKey(
+    pxe,
+    new KernelAccount(
+      authWitnessProvider,
+      await accountManager.getCompleteAddress(),
+      await pxe.getNodeInfo(),
+      emailParams,
+    ),
+    secretKey,
+    SALT,
+  )
+
   await accountManager.register()
   // Make options undefined on devnet for now.
   // when FPC === deployer, we get a "Cannot overwrite non-empty fee_payer" error only on devnet.
@@ -168,6 +155,9 @@ export async function createKernelAccountWallet(
     //these are causing a failure in multiple PXE tests as proving is disabled,
     if (!isDevnet) {
       await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
+    }
+
+    if (deployTx && emailParams) {
     }
 
     return kernelAccount

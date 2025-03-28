@@ -178,20 +178,12 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
       storeSecretKeyToLocalStorage(webauthnCredential.credentialId, secretKey)
     }
 
-    if (emailParams) {
-      this.authenticator = new WebAuthnAuthenticator(
-        webauthnModuleAddress,
-        webauthnCredential.credentialId,
-        webauthnCredential.pubkey,
-        emailParams,
-      )
-    } else {
-      this.authenticator = new WebAuthnAuthenticator(
-        webauthnModuleAddress,
-        webauthnCredential.credentialId,
-        webauthnCredential.pubkey,
-      )
-    }
+    this.authenticator = new WebAuthnAuthenticator(
+      webauthnModuleAddress,
+      webauthnCredential.credentialId,
+      webauthnCredential.pubkey,
+      emailParams, //can be undefined
+    )
 
     return this.authenticator
   }

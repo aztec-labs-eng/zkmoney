@@ -10,7 +10,7 @@ import { CopyIconButton } from ".."
 import { JwtInput } from "@obsidion/kernel"
 import { AddressStorage, EmailStorage } from "src/backend"
 import { AztecAddress } from "@aztec/aztec.js"
-import { EmailParams } from "src/types/account"
+import { EmailParams, HashParams } from "src/types/account"
 
 // TODO: add option "use existing passkey" in account create flow...?
 // then ppl can use their yubikey or face id or something for a new obsidion account.
@@ -34,6 +34,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   const [devMode, setDevMode] = useState(false)
   const [googleCredential, setGoogleCredential] = useState<string | null>(null)
   const [emailParams, setEmailParams] = useState<EmailParams | undefined>(undefined)
+  const [hashParams, setHashParams] = useState<HashParams | undefined>(undefined)
 
   const buttonRef = useRef<HTMLButtonElement>(null)
 
@@ -144,13 +145,20 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
           throw new Error("Failed to create account")
         }
 
-        if (emailParams) {
+        if (emailParams && emailRegistryService) {
           const decoder = new TextDecoder()
           const nullIndex = emailParams.processedJwt.email_bytes.indexOf(0)
           const cleanBytes =
             nullIndex === -1 ? emailParams.processedJwt.email_bytes : emailParams.processedJwt.email_bytes.slice(0, nullIndex)
           const email = decoder.decode(cleanBytes)
           EmailStorage.saveEmailToCache(accountAddress.toString(), email)
+
+          //add the sub to the backend
+          if (hashParams) {
+            await emailRegistryService.sendSubHashToBackend(hashParams.preEmailHash, hashParams.subHash)
+          } else {
+            console.error("No hash params found")
+          }
         }
         
         // Load assets to update the state
@@ -211,6 +219,10 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       setEmailParams({
         emailRegistryAddr: registryAddress,
         processedJwt: input
+      })
+      setHashParams({
+        preEmailHash: emailHash,
+        subHash: subHash
       })
       // Hide the email flow now that we have the JWT
       setShowEmailFlow(false)
