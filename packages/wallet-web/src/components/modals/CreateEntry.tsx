@@ -1,4 +1,4 @@
-import { X, Search, Shield, RefreshCw } from "lucide-react"
+import { X, Search, Shield, RefreshCw, Info } from "lucide-react"
 import { useState, useEffect } from "react"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { useNetworkContext } from "src/contexts"
@@ -186,6 +186,14 @@ export function CreateEntry(
               className="block text-sm font-medium text-gray-700 dark:text-gray-300"
             >
               Address <span className="text-purple-600 dark:text-blue-400">*</span>
+              <span className="tooltip-container ml-1 inline-flex items-center">
+                <Info className="h-4 w-4 text-gray-400 dark:text-gray-500" />
+                <span className="tooltip-text w-72 bg-black text-xs leading-tight">
+                  <p className="mt-1">Verifying identity confirms that the  </p>
+                  <p>address owner has linked verifiable credentials </p>
+                  <p className="mb-1">to their account using zkPassport.</p>
+                </span>
+              </span>
             </label>
             <div className="flex gap-2">
               <div className="relative flex-1">
@@ -291,12 +299,13 @@ export function CreateEntry(
             right: 0;
             background-color: #333;
             color: white;
-            padding: 4px 8px;
+            padding: 8px 10px;
             border-radius: 4px;
             font-size: 12px;
-            white-space: nowrap;
+            white-space: normal;
             transition: opacity 0.2s;
             z-index: 10;
+            line-height: 1.4;
           }
         `}
       </style>
