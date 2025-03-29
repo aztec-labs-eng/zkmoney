@@ -26,10 +26,6 @@ export class BridgeHost {
   private topicManager = new TopicManager()
   private eventManager = new EventManager()
 
-  // Add message queue properties
-  private messageQueue = new Map<string, string[]>() // topic -> queue of messages
-  private processingMessages = new Map<string, boolean>() // topic -> processing status
-
   /**
    * Create a new bridge host instance.
    * @param origin The origin of your website.
@@ -100,39 +96,24 @@ export class BridgeHost {
       await this.eventManager.emitBridgeConnected(topic)
     }
 
-    // websocket.onmessage = async (event: any) => {
-    //   log("Received message:", event.data)
-    //   try {
-    //     const data = JSON.parse(event.data)
+    websocket.onmessage = async (event: any) => {
+      log("Received message:", event.data)
+      try {
+        const data = JSON.parse(event.data)
 
-    //     // Handle handshake message
-    //     if (data.method === "handshake") {
-    //       await this.handleHandshake(topic, data, websocket)
-    //     }
+        // Handle handshake message
+        if (data.method === "handshake") {
+          await this.handleHandshake(topic, data, websocket)
+        }
 
-    //     // Handle encrypted messages
-    //     if (data.method === "encryptedMessage") {
-    //       await this.handleEncryptedMessageData(topic, data)
-    //     }
-    //   } catch (error) {
-    //     log("Error parsing message:", error)
-    //     await this.eventManager.emitError(topic, `Error parsing message: ${error}`)
-    //   }
-    // }
-    // Initialize queue for this topic
-    this.messageQueue.set(topic, [])
-    this.processingMessages.set(topic, false)
-
-    // Modified onmessage handler to use message queue
-    websocket.onmessage = (event: any) => {
-      console.log("Received message:", event.data)
-      // Add message to queue for this topic
-      const queue = this.messageQueue.get(topic) || []
-      queue.push(event.data)
-      this.messageQueue.set(topic, queue)
-
-      // Start processing if not already
-      this.processMessageQueue(topic, websocket)
+        // Handle encrypted messages
+        if (data.method === "encryptedMessage") {
+          await this.handleEncryptedMessageData(topic, data)
+        }
+      } catch (error) {
+        log("Error parsing message:", error)
+        await this.eventManager.emitError(topic, `Error parsing message: ${error}`)
+      }
     }
 
     websocket.onerror = async (error: any) => {
@@ -142,58 +123,6 @@ export class BridgeHost {
 
     websocket.onclose = async () => {
       log("WebSocket closed")
-    }
-  }
-
-  /**
-   * Process messages in queue sequentially
-   */
-  private async processMessageQueue(topic: string, websocket: WebSocketClient): Promise<void> {
-    console.log("Processing message queue for topic:", topic)
-    // If already processing messages for this topic, return
-    if (this.processingMessages.get(topic)) return
-
-    console.log("Marking topic as processing")
-    // Mark as processing
-    this.processingMessages.set(topic, true)
-
-    console.log("Processing messages for topic:", topic)
-
-    try {
-      const queue = this.messageQueue.get(topic) || []
-      console.log("Queue:", queue)
-
-      // Process all messages in queue
-      while (queue.length > 0) {
-        const eventData = queue.shift()
-        if (!eventData) continue
-
-        try {
-          console.log("Processing message from queue:", eventData)
-          const data = JSON.parse(eventData)
-          console.log("Data:", data)
-          // Process message according to type
-          if (data.method === "handshake") {
-            console.log("Processing handshake message")
-            await this.handleHandshake(topic, data, websocket)
-          } else if (data.method === "encryptedMessage") {
-            console.log("Processing encrypted message")
-            await this.handleEncryptedMessageData(topic, data)
-          }
-        } catch (error) {
-          console.log("Error processing message:", error)
-          await this.eventManager.emitError(topic, `Error processing message: ${error}`)
-        }
-      }
-    } finally {
-      // Mark as done processing
-      this.processingMessages.set(topic, false)
-
-      // If new messages came in while processing, start again
-      const currentQueue = this.messageQueue.get(topic) || []
-      if (currentQueue.length > 0) {
-        this.processMessageQueue(topic, websocket)
-      }
     }
   }
 
@@ -225,13 +154,7 @@ export class BridgeHost {
       }
 
       // Send hello message to verify domain
-      await sendEncryptedJsonRpcRequest(
-        "hello",
-        { id: "11111111111111111111111111111111" },
-        sharedSecret,
-        topic,
-        websocket,
-      )
+      await sendEncryptedJsonRpcRequest("hello", null, sharedSecret, topic, websocket)
 
       // Mark secure channel as established
       this.topicManager.setSecureChannelEstablished(topic, true)
@@ -246,43 +169,29 @@ export class BridgeHost {
    * Handle encrypted message data
    */
   private async handleEncryptedMessageData(topic: string, data: any): Promise<void> {
-    console.log(`[BRIDGE] Processing encrypted message for topic: ${topic}`)
+    console.log(`[BRIDGE-HOST] Processing encrypted message for topic: ${topic}, data: ${data}`)
 
     try {
       // Get shared secret
-      console.log("[BRIDGE] Retrieving shared secret...")
       const sharedSecret = this.topicManager.getSharedSecret(topic)
       if (!sharedSecret) {
         throw new Error("Shared secret not available")
       }
-      console.log("[BRIDGE] Shared secret retrieved")
 
       // Decode base64 payload
-      console.log("[BRIDGE] Decoding payload...")
       const payload = new Uint8Array(Buffer.from(data.params.payload, "base64"))
-      console.log(`[BRIDGE] Payload decoded, length: ${payload.length} bytes`)
 
       // Decrypt payload
-      console.log("[BRIDGE] Starting decryption...")
-      console.time("decrypt-operation")
       const decrypted = await decrypt(payload, sharedSecret, topic)
-      console.timeEnd("decrypt-operation")
-      console.log(`[BRIDGE] Decryption completed, result length: ${decrypted.length} chars`)
 
       // Parse JSON
-      console.log("[BRIDGE] Parsing decrypted JSON...")
       const decryptedJson = JSON.parse(decrypted)
-      console.log("[BRIDGE] JSON parsing successful")
 
       // Handle the encrypted message
-      console.log("[BRIDGE] Handling decrypted message...")
       await this.handleEncryptedMessage(topic, decryptedJson)
-      console.log("[BRIDGE] Message handling complete")
     } catch (error: any) {
       console.error(`[BRIDGE] Error processing encrypted message: ${error.message}`, error)
       await this.eventManager.emitError(topic, `Error decrypting message: ${error}`)
-    } finally {
-      console.log("[BRIDGE] Encrypted message processing finished")
     }
   }
 

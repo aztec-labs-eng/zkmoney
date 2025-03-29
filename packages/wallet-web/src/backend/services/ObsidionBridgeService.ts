@@ -205,7 +205,7 @@ export class ObsidionBridgeService extends EventEmitter {
         topic,
         connectionUrl,
         keyPair,
-        isSecureChannelEstablished: false,
+        isSecureChannelEstablished: true,
         ready: false,
         sendSecureMessage: connection.sendSecureMessage,
       }

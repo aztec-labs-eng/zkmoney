@@ -32,14 +32,12 @@ export class BridgeSubscriber {
    */
   private async handleEncryptedMessage(topic: string, request: any, outerRequest: any) {
     log("Decrypted message:", request)
-    console.log("request: ", request)
 
     // Notify listeners about the received message
     await this.eventManager.emitMessageReceived(topic, request)
 
     if (request.method === "hello") {
       log(`Verified origin: ${outerRequest.origin}`)
-      console.log("hello: ", topic)
       this.topicManager.setSecureChannelEstablished(topic, true)
       await this.eventManager.emitSecureChannelEstablished(topic)
     }
@@ -141,10 +139,8 @@ export class BridgeSubscriber {
             }
 
             const payload = new Uint8Array(Buffer.from(data.params.payload, "base64"))
-            console.log("payload: ", payload)
             const decrypted = await decrypt(payload, sharedSecret, topic)
             const decryptedJson = JSON.parse(decrypted)
-            console.log("decryptedJson: ", decryptedJson)
             await this.handleEncryptedMessage(topic, decryptedJson, data)
           } catch (error) {
             log("Error decrypting message:", error)

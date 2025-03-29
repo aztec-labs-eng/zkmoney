@@ -29,13 +29,16 @@
   },
   "dependencies": {
     "@noble/ciphers": "^1.2.1",
-    "@noble/secp256k1": "^2.2.3"
+    "@noble/secp256k1": "^2.2.3",
+    "debug": "^4.4.0",
+    "ws": "^8.18.1"
   },
   "devDependencies": {
     "@types/bun": "^1.2.2",
     "@types/debug": "^4.1.12",
     "@types/jest": "^29.5.14",
     "@types/node": "^22.13.1",
+    "@types/ws": "^8.18.0",
     "@typescript-eslint/eslint-plugin": "^8.23.0",
     "@typescript-eslint/parser": "^8.23.0",
     "eslint": "^8.57.1",

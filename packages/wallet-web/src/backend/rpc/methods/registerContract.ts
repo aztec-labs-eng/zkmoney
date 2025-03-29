@@ -46,6 +46,15 @@ export async function registerContracts(
     }),
   )
   for (let i = 0; i < contracts.length; i++) {
+    const contractMetadata = await pxe.getContractMetadata(contracts[i].instance.address)
+
+    // if the contract is already registered, skip
+    console.log("contractMetadata: ", contractMetadata)
+    if (contractMetadata && contractMetadata.contractInstance) {
+      console.log("contractMetadata: ", contractMetadata)
+      continue
+    }
+
     const contract = contracts[i]
     const serializedContract = serialized[i]
     const computedArtifactHash = await computeArtifactHash(contract.artifact)
