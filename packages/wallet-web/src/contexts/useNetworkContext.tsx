@@ -76,9 +76,8 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
         // config.proverEnabled = false
         config.proverEnabled = false
         console.log("creatingg pxe with config: ", config)
-        console.time("createPXEService")
+
         const pxe = await createPXEService(node, config)
-        console.timeEnd("createPXEService")
         console.log("pxe created: ", pxe)
         // const pxe = createPXEClient(network.pxeUrl)
 

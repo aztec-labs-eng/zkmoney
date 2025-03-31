@@ -96,9 +96,8 @@ export function WalletPopup() {
             console.log("pxe not found")
             return
           }
-          console.time("handleGetAccount")
+
           account = await handleGetAccount()
-          console.timeEnd("handleGetAccount")
 
           extraParams = {
             ...extraParams,

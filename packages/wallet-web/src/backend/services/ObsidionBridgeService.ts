@@ -112,7 +112,6 @@ export class ObsidionBridgeService extends EventEmitter {
 
   public setupBridgeDiscovery() {
     console.log("setupBridgeDiscovery...")
-    console.time("setupBridgeDiscovery")
     try {
       // Check if we have a connection URL in the current page URL
       if (typeof window !== "undefined") {
@@ -153,13 +152,10 @@ export class ObsidionBridgeService extends EventEmitter {
       }
     } catch (error) {
       console.log("Error in setupBridgeDiscovery:", error)
-    } finally {
-      console.timeEnd("setupBridgeDiscovery")
     }
   }
 
   async connectToBridge(connectionUrl: string, options: ConnectBridgeOptions): Promise<boolean> {
-    console.time("connectToBridge")
     console.log("Connecting to bridge: ", connectionUrl, options)
     try {
       // If we're already processing requests, avoid interrupting
@@ -177,12 +173,10 @@ export class ObsidionBridgeService extends EventEmitter {
         return false
       }
 
-      console.time("connect")
       const connection = await this.bridgeSubscriber.connect(connectionUrl, {
         keyPair,
         skipCreateHander: options.skipCreateHander,
       })
-      console.timeEnd("connect")
 
       const topic = connection.topic
       console.log("Connected to bridge on topic: ", topic, "connection: ", connection)
@@ -267,18 +261,13 @@ export class ObsidionBridgeService extends EventEmitter {
     } catch (error) {
       console.log("Failed to connect to bridge:", error)
       return false
-    } finally {
-      console.timeEnd("connectToBridge")
     }
   }
 
   //  1120.74 ms
   private async waitForSecureChannel(connection: BridgeConnectionResult): Promise<void> {
-    console.time("waitForSecureChannel")
-
     // Immediate check - if already established, return immediately
     if (connection.isSecureChannelEstablished()) {
-      console.timeEnd("waitForSecureChannel")
       return // It's already established, no need for delays
     }
 
@@ -308,11 +297,8 @@ export class ObsidionBridgeService extends EventEmitter {
 
     // Final verification - just a quick check, no delay needed
     if (!connection.isSecureChannelEstablished()) {
-      console.timeEnd("waitForSecureChannel")
       throw new Error("Secure channel could not be established")
     }
-
-    console.timeEnd("waitForSecureChannel")
   }
 
   // Add a method to check for duplicate requests in the queue
@@ -329,7 +315,6 @@ export class ObsidionBridgeService extends EventEmitter {
   }
 
   private async handleRpcRequest(request: RpcRequest) {
-    console.time("handleRpcRequest")
     if (!this.activeConnection) {
       console.error("No active connection")
       return
@@ -368,8 +353,6 @@ export class ObsidionBridgeService extends EventEmitter {
       // The WalletPopup component will handle the request from the queue
     } catch (error) {
       console.error("Error handling RPC request:", error)
-    } finally {
-      console.timeEnd("handleRpcRequest")
     }
   }
 

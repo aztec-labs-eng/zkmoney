@@ -81,11 +81,9 @@ export const simulateTransaction = z
       const contractsRegistered = requestParam.registerContracts.length > 0
       if (contractsRegistered) {
         console.log("registering contracts")
-        console.time("registerContracts")
         const nodeUrl = NetworkStorage.getNetworkSync().nodeUrl
         const aztecNode = createAztecNodeClient(nodeUrl)
         await registerContracts(aztecNode, pxe, requestParam.registerContracts)
-        console.timeEnd("registerContracts")
         console.log("contracts registered")
       }
 

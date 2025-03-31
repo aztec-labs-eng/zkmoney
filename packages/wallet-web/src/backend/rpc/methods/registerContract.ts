@@ -18,21 +18,17 @@ export async function registerContracts(
   for (const serializedContract of serialized) {
     console.log("serializedContract: ", serializedContract)
 
-    console.time("getContractMetadata")
     const contractMetadata = await pxe.getContractMetadata(
       AztecAddress.fromString(serializedContract.address),
     )
-    console.timeEnd("getContractMetadata")
     // if the contract is already registered, skip
     console.log("contractMetadata: ", contractMetadata)
     if (contractMetadata && contractMetadata.contractInstance) {
       console.log("contractMetadata: ", contractMetadata)
-      console.time("getContractClassMetadata")
       const classMetadata = await pxe.getContractClassMetadata(
         contractMetadata.contractInstance.currentContractClassId,
         true,
       )
-      console.timeEnd("getContractClassMetadata")
       console.log("classMetadata: ", classMetadata)
       if (classMetadata.artifact) {
         console.log("skipping contract: ", serializedContract.address.slice(0, 8))
