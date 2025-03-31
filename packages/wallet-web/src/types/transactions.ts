@@ -2,6 +2,16 @@ import { TokenAction, TokenInTxService } from "./tokens"
 
 export type TransactionStatus = "pending" | "success" | "failed"
 
+// More detailed status that mirrors the queue status
+export type DetailedTransactionStatus = 
+  | "pending" 
+  | "signing" 
+  | "proving" 
+  | "simulating" 
+  | "sending" 
+  | "success" 
+  | "failed"
+
 export type Transaction = {
   action: TokenAction
   token: TokenInTxService | null
@@ -10,4 +20,12 @@ export type Transaction = {
   timestamp: number
   status: TransactionStatus
   txHash: string
+  // New fields for real-time tracking
+  queueId?: string                      // ID from the transaction queue if still active
+  detailedStatus?: DetailedTransactionStatus // More granular status from the queue
+  progress?: number                     // Progress percentage (0-100)
+  error?: string                        // Error message if failed
+  startTime?: number                    // When the transaction started processing
+  endTime?: number                      // When the transaction finished processing
+  estimatedDuration?: number            // Estimated duration in milliseconds
 }

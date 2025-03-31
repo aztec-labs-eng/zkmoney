@@ -26,6 +26,7 @@ export class TransactionQueueService extends EventEmitter {
    */
   public static getInstance(): TransactionQueueService {
     if (!TransactionQueueService.instance) {
+      console.log("[TransactionQueueService] Creating new instance")
       TransactionQueueService.instance = new TransactionQueueService();
     }
     return TransactionQueueService.instance;
@@ -36,6 +37,7 @@ export class TransactionQueueService extends EventEmitter {
     estimatedDuration?: number,
   ): string {
     const id = uuidv4()
+    console.log("[TransactionQueueService] Adding item to queue:", id)
     const item: TransactionQueueItem = {
       id,
       description,
@@ -46,6 +48,7 @@ export class TransactionQueueService extends EventEmitter {
     }
 
     this.queue.push(item)
+    console.log("[TransactionQueueService] Queue updated, emitting event. Queue size:", this.queue.length)
     this.emit("queueUpdated", this.queue)
     return id
   }
@@ -57,8 +60,12 @@ export class TransactionQueueService extends EventEmitter {
     error?: string,
     txHash?: string,
   ) {
+    console.log("[TransactionQueueService] Updating status for item:", id, "status:", status)
     const item = this.queue.find((item) => item.id === id)
-    if (!item) return
+    if (!item) {
+      console.log("[TransactionQueueService] Item not found in queue:", id)
+      return
+    }
 
     item.status = status
     if (progress !== undefined) item.progress = progress
@@ -67,9 +74,11 @@ export class TransactionQueueService extends EventEmitter {
 
     if (status === "success" || status === "failed") {
       item.endTime = Date.now()
+      console.log("[TransactionQueueService] Transaction complete, emitting event:", id)
       this.emit("transactionComplete", {...item})
     }
 
+    console.log("[TransactionQueueService] Queue updated, emitting event. Queue size:", this.queue.length)
     this.emit("queueUpdated", this.queue)
   }
 
@@ -78,18 +87,28 @@ export class TransactionQueueService extends EventEmitter {
   }
 
   public removeFromQueue(id: string) {
+    console.log("[TransactionQueueService] Removing item from queue:", id)
     this.queue = this.queue.filter((item) => item.id !== id)
+    console.log("[TransactionQueueService] Queue updated, emitting event. Queue size:", this.queue.length)
     this.emit("queueUpdated", this.queue)
   }
 
-  public clearCompletedItems(id: string) {
-    this.queue = this.queue.filter(item => item.id !== id)
+  public clearCompletedItems() {
+    console.log("[TransactionQueueService] Clearing completed items from queue")
+    const originalLength = this.queue.length;
+    this.queue = this.queue.filter(item => 
+      item.status !== "success" && item.status !== "failed"
+    )
+    const removed = originalLength - this.queue.length;
+    console.log(`[TransactionQueueService] Removed ${removed} completed items. Queue size: ${this.queue.length}`)
     this.emit("queueUpdated", this.queue)
   }
 
   public onTransactionComplete(callback: (transaction: TransactionQueueItem) => void) {
+    console.log("[TransactionQueueService] Adding transactionComplete listener")
     this.on("transactionComplete", callback)
     return () => {
+      console.log("[TransactionQueueService] Removing transactionComplete listener")
       this.off("transactionComplete", callback)
     }
   }
@@ -97,4 +116,25 @@ export class TransactionQueueService extends EventEmitter {
   // public getItem(id: string): TransactionQueueItem | undefined {
   //   return this.queue.find((item) => item.id === id)
   // }
+
+  // Method to remove specific listeners for our events and optionally all events
+  public removeAllListeners(event?: string | symbol): this {
+    console.log(`[TransactionQueueService] Removing listeners${event ? ` for ${String(event)}` : ''}`)
+    if (event) {
+      super.removeAllListeners(event)
+    } else {
+      // Remove listeners for our specific events
+      super.removeAllListeners('queueUpdated')
+      super.removeAllListeners('transactionComplete')
+      super.removeAllListeners()
+    }
+    return this
+  }
+
+  // Method to clean up all listeners when no longer needed
+  public cleanup(): void {
+    console.log("[TransactionQueueService] Cleaning up all listeners")
+    this.removeAllListeners('queueUpdated')
+    this.removeAllListeners('transactionComplete')
+  }
 }

@@ -17,6 +17,7 @@ import { registerContracts } from "./registerContract"
 import { assert } from "ts-essentials"
 import { PXEService } from "@aztec/pxe/client/lazy"
 import { TransactionQueueService } from "../../services/TransactionQueueService"
+import { TransactionService } from "src/backend/services/TransactionService"
 
 export const sendTransaction = z
   .function()
@@ -98,18 +99,25 @@ export const sendTransaction = z
     const { pxe, account, uiManager, transactionQueueService } = extraParams
     assert(account.getAddress().toString() === requestParam.from, "Invalid account")
 
-    //create a tx in the queue if service is available
+    // Create a transaction in the queue if the service is available
     let queueItemId: string | undefined
     if (transactionQueueService) {
+      console.log("[sendTransaction] Creating transaction queue item")
       queueItemId = transactionQueueService.addToQueue(
-        "Transaction Processing",
-        3600000, //just for testing, adjust as needed
+        "Transaction Processing", 
+        180000 // 3 minutes estimated time
       )
+      console.log("[sendTransaction] Created queue item:", queueItemId)
+      
+      // Create a transaction record linked to this queue item
+      console.log("[sendTransaction] Creating linked transaction record")
+      TransactionService.createQueueLinkedTransaction(queueItemId);
     }
 
     try {
       //update queue status if available
       if(transactionQueueService && queueItemId) {
+        console.log("[sendTransaction] Updating queue status: pending")
         transactionQueueService.updateStatus(queueItemId, "pending", 5)
       }
 
@@ -225,7 +233,9 @@ export const sendTransaction = z
       const txHash = await new SentTx(account, account.sendTx(tx.toTx())).getTxHash()
       const txHashStr = txHash.toString()
 
+      // Update queue with success and include the txHash
       if (transactionQueueService && queueItemId) {
+        console.log("[sendTransaction] Transaction successful, updating queue status with txHash:", txHashStr)
         transactionQueueService.updateStatus(queueItemId, "success", 100, undefined, txHashStr)
       }
 
@@ -236,6 +246,7 @@ export const sendTransaction = z
 
       //update queue with error
       if(transactionQueueService && queueItemId) {
+        console.log("[sendTransaction] Transaction failed, updating queue status with error")
         transactionQueueService.updateStatus(queueItemId, "failed", 100, e.message)
       }
 
