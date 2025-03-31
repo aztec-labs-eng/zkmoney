@@ -8,6 +8,8 @@ import {
   AccountWallet,
   FeeJuicePaymentMethod,
   DeployMethod,
+  ContractInstanceWithAddress,
+  CompleteAddress,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { type Salt } from "@aztec/aztec.js/account"
@@ -157,9 +159,6 @@ export async function createKernelAccountWallet(
       await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
     }
 
-    if (deployTx && emailParams) {
-    }
-
     return kernelAccount
   } catch (error: any) {
     console.error("Deploy failed with error:", error)
@@ -200,6 +199,31 @@ export async function getKernelAccountWallet(
     secretKey,
     salt,
   )
+}
+
+export async function getKernelAccountWalletFromInstance(
+  pxe: PXE,
+  secretKey: Fr,
+  completeAddress: CompleteAddress,
+  authenticator: KernelAuthenticatorInterface,
+  instance: ContractInstanceWithAddress
+) {
+  const nodeInfo = await pxe.getNodeInfo()
+  const kernelAccount = new KernelAccount(
+    authenticator,
+    completeAddress,
+    {
+      l1ChainId: nodeInfo.l1ChainId,
+      protocolVersion: nodeInfo.protocolVersion
+    }
+  )
+  const kernelAccountWallet = new KernelAccountWalletWithKey(
+    pxe,
+    kernelAccount,
+    secretKey,
+    instance.salt
+  )
+  return kernelAccountWallet
 }
 
 /**

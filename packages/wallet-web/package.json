@@ -25,7 +25,7 @@
     "@aztec/ethereum": "0.82.0",
     "@aztec/foundation": "0.82.0",
     "@aztec/noir-contracts.js": "0.82.0",
-    "@aztec/pxe": "^0.82.0",
+    "@aztec/pxe": "0.82.0",
     "@aztec/stdlib": "0.82.0",
     "@mach-34/noir-bignum-paramgen": "^1.1.2",
     "@noble/curves": "^1.7.0",

@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react"
-import { AztecAddress, Fr } from "@aztec/aztec.js"
+import { AztecAddress, CompleteAddress, Fr, PXE } from "@aztec/aztec.js"
 import {
   AccountStorage,
   createKernelAccountWallet,
@@ -8,8 +8,8 @@ import {
   AddressStorage,
   NetworkStorage,
   precomputeAccountAddress,
-  JwtInput,
 } from "src/backend"
+import { getKernelAccountWalletFromInstance } from "@obsidion/kernel"
 import { useNetworkContext } from "src/contexts"
 import {
   useAuthenticator,
@@ -66,9 +66,9 @@ export const useAccount = () => {
     console.log("updateKernelAccount...")
     console.log("[updateKernelAccount] masterSecretKey: ", masterSecretKey?.toString())
 
-    if (masterSecretKey) {
+    if (masterSecretKey && pxe) {
       console.log("loading kernelAccount...")
-      const kernelAccount = await getAccountContract(masterSecretKey)
+      const kernelAccount = await getAccountContract(masterSecretKey, pxe as unknown as PXEService)
       if (!isDefined(kernelAccount, "kernelAccount")) return
 
       console.log("kernelAccount: ", kernelAccount.getAddress().toString())
@@ -91,13 +91,27 @@ export const useAccount = () => {
     }
   }
 
-  const getAccountContract = async (secretKey: Fr) => {
+  const getAccountContract = async (secretKey: Fr, pxe: PXEService) => {
     console.log("getAccountContract...")
     console.log("secretKey in getAccountContract: ", secretKey.toString())
     const currentAccount = AccountStorage.getCurrentAccount()
+    console.log("currentAccount in getAccountContract: ", currentAccount)
     if (!isDefined(currentAccount, "currentAccount") || !isDefined(pxe, "pxe")) {
       return
     }
+    const completeAddress = await CompleteAddress.fromString(currentAccount.completeAddress)
+    console.log("completeAddress in getAccountContract: ", completeAddress)
+
+    const contractMetadata = await pxe.getContractMetadata(completeAddress.address)
+    console.log("contractMetadata in getAccountContract: ", contractMetadata)
+
+    // Get the instance from contract metadata
+    if (!contractMetadata.contractInstance) {
+      console.error("Contract instance not found in metadata")
+      return
+    }
+    const instance = contractMetadata.contractInstance
+    console.log("instance in getAccountContract: ", instance)
 
     if (!isDefined(authenticatorService, "authenticatorService")) return
     const authenticator = await authenticatorService.getAuthenticator()
@@ -112,24 +126,16 @@ export const useAccount = () => {
     console.log("secretKey in getAccountContract: ", secretKey.toString())
 
     try {
-      const kernelAccount = await getKernelAccountWallet(
-        pxe,
-        secretKey,
-        authenticator,
-        ACCOUNT_ADDRESS_SALT,
-      )
-      console.log(
-        "kernelAccount in getKernelAccountWallet: ",
-        kernelAccount?.getAddress().toString(),
-      )
-
-      // TODO: don't remove this as it's gonna be necessary in prod.
-      const compAddress = kernelAccount?.getCompleteAddress().toString()
-
-      // This should skip updating kernelAccount if the address is not the same
-      // Necessary when you switch to / create another account with diff authenticator type
-      // this getAccountContract is first called when authenticator has changes,
-      // but address only match when the correct master key is also loaded afterwards.
+      let kernelAccount
+        kernelAccount = await getKernelAccountWalletFromInstance(
+          pxe,
+          secretKey,
+          completeAddress,
+          authenticator,
+          instance
+        )
+        // Verify the addresses match
+       const compAddress = kernelAccount?.getCompleteAddress().toString()
       if (compAddress !== currentAccount.completeAddress) {
         console.log(
           "Address mismatch. Skipping kernelAccount update.",
@@ -138,7 +144,12 @@ export const useAccount = () => {
           "currentAccount.completeAddress: ",
           currentAccount.completeAddress.slice(0, 8),
         )
-        return
+        kernelAccount = getKernelAccountWallet(
+          pxe,
+          secretKey,
+          authenticator,
+          ACCOUNT_ADDRESS_SALT,
+        )
       }
 
       return kernelAccount
@@ -147,6 +158,7 @@ export const useAccount = () => {
       return
     }
   }
+
 
   //// External functions ////
   const createSecretKey = async (signKeyType: SIGN_KEY_TYPE, isImport: boolean, emailParams?: EmailParams) => {
@@ -277,7 +289,9 @@ export const useAccount = () => {
 
     if (kernelAccount) {
       const authKey = kernelAuthenticator.getAuthKey()
+      console.log("authKey in createAccount: ", authKey)
       const signKeyType = pendingSignKeyTypeRef.current;
+      console.log("signingkeytype in createAccount: ", signKeyType, "pendingSignKeyType: ", pendingSignKeyType)
       
       if (signKeyType === SIGN_KEY_TYPE.WEB_AUTHN || pendingSignKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
         console.log("addWebauthnAccount...")
