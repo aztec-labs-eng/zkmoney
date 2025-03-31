@@ -45,15 +45,6 @@ function handleMissingChunks(): Plugin {
         // Check if the request is for a missing chunk file - expanded pattern matching
         if ((req.url?.includes("/chunk-") || req.url?.includes("node_modules/.vite/deps/chunk-")) && req.url?.endsWith(".js")) {
           console.log(`Redirecting chunk request: ${req.url}`)
-          
-          // Special case for the specific missing chunk
-          if (req.url?.includes("chunk-KC4URNXD.js")) {
-            // Provide an empty module as fallback
-            res.setHeader('Content-Type', 'application/javascript');
-            res.end('export default {}');
-            return;
-          }
-          
           // Redirect to the main bundle instead
           req.url = "/@vite/client"
         }
@@ -106,14 +97,15 @@ export default defineConfig(() => {
     },
     base: "/",
     optimizeDeps: {
-      exclude: ["@noir-lang/acvm_js", "@noir-lang/noirc_abi"],
+      exclude: ["@noir-lang/acvm_js", "@noir-lang/noirc_abi", "chunk-KC4URNXD", "chunk-ISIHFZN7"],
+      //these chucks are causing issues with loading the app
       include: ["@zkpassport/poseidon2", "@aztec/aztec.js"],
     },
     server: {
       port: 5173,
       // Headers needed for multithreaded WASM to work
       headers: {
-        "Cross-Origin-Opener-Policy": "same-origin",
+        // "Cross-Origin-Opener-Policy": "same-origin",
         "Cross-Origin-Embedder-Policy": "require-corp",
       },
     },

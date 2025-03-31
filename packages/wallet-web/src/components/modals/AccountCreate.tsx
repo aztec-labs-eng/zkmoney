@@ -1,8 +1,5 @@
-"use client"
 
-import type React from "react"
-
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { Loader2, PartyPopper, User, Key, ArrowLeft, Info } from "lucide-react"
 import { GoogleLogin } from "@react-oauth/google"
 import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
@@ -13,13 +10,16 @@ import { useEmail } from "src/hooks"
 import { CopyIconButton } from ".."
 import { AddressStorage, EmailStorage } from "src/backend"
 import { EmailParams, HashParams } from "src/types/account"
+import { NetworkStorage } from "src/backend"
+import { ACCOUNT_STORAGE_KEY, AccountStorage } from "src/backend/services/storages/AccountStorage"
+import { SIGN_KEY_TYPE } from "src/types"
 
 // TODO: add option "use existing passkey" in account create flow...?
 // then ppl can use their yubikey or face id or something for a new obsidion account.
 
 
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
-  const { accountExists, createAccount, createSecretKey, kernelAccount } = useAccountContext()
+  const { accountExists, createAccount, createSecretKey } = useAccountContext()
   const { loadAssets } = useAssetContext()
   const { pxe } = useNetworkContext()
   const { emailRegistryService } = useEmail()
@@ -35,6 +35,9 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   const [devMode, setDevMode] = useState(false)
   const [emailParams, setEmailParams] = useState<EmailParams | undefined>(undefined)
   const [hashParams, setHashParams] = useState<HashParams | undefined>(undefined)
+
+  const emailParamsRef = useRef<EmailParams | undefined>(undefined)
+  const hashParamsRef = useRef<HashParams | undefined>(undefined)
   const [nonce, setNonce] = useState<string | undefined>()
   const [isGoogleReady, setIsGoogleReady] = useState(false)
 
@@ -78,21 +81,30 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     if (isLoading) return;
     setError(null);
     setIsLoading(true);
+    // Use ref values instead of state values for the logs and the rest of the function
+    const currentEmailParams = emailParamsRef.current;
+    const currentHashParams = hashParamsRef.current;
     
     try {
       // 1. Create passkey
       setStatus(`Creating ${devMode ? "signer" : "passkey"}...`);
-      await createSecretKey(
+      
+      // If we're using Google auth but emailParams is undefined, something went wrong
+      if (addEmail && !currentEmailParams) {
+        console.warn("Email authentication was requested but emailParams is undefined");
+      }
+      
+      const precomputedAddress = await createSecretKey(
         devMode ? 5 : 1, 
         isImportAccount,
-        emailParams // This will be undefined if the user didn't sign in with Google
+        currentEmailParams // Use ref value
       );
       
       // 2. Create account
       setStatus(`Creating ${isImportAccount ? "imported" : "new"} account...`);
       const address = await createAccount(
         isImportAccount,
-        emailParams // This will be undefined if the user didn't sign in with Google
+        currentEmailParams // Use ref value
       );
       
       if (!address) {
@@ -100,18 +112,25 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       }
 
       // 3. Register email if provided
-      if (emailParams && emailRegistryService) {
+      if (currentEmailParams && emailRegistryService) {
         setStatus("Registering email...");
         const decoder = new TextDecoder();
-        const nullIndex = emailParams.processedJwt.email_bytes.indexOf(0);
+        const nullIndex = currentEmailParams.processedJwt.email_bytes.indexOf(0);
         const cleanBytes =
-          nullIndex === -1 ? emailParams.processedJwt.email_bytes : emailParams.processedJwt.email_bytes.slice(0, nullIndex);
+          nullIndex === -1 ? currentEmailParams.processedJwt.email_bytes : currentEmailParams.processedJwt.email_bytes.slice(0, nullIndex);
         const email = decoder.decode(cleanBytes);
+        console.log("Saving email to cache for address:", address.toString(), "email:", email);
         EmailStorage.saveEmailToCache(address.toString(), email);
 
         // Add the sub to the backend
-        if (hashParams) {
-          await emailRegistryService.sendSubHashToBackend(hashParams.preEmailHash, hashParams.subHash);
+        if (currentHashParams) {
+          console.log("adding subhash to backend")
+          try {
+            await emailRegistryService.sendSubHashToBackend(currentHashParams.preEmailHash, currentHashParams.subHash);
+            console.log("Successfully sent subhash to backend");
+          } catch (err) {
+            console.error("Error sending subhash to backend:", err);
+          }
         }
       }
       
@@ -121,6 +140,73 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       
       // 5. Mark as successful
       setAccountAddress(address);
+      
+      // // Verify the account was saved to storage
+      // console.log("Verifying account was saved to storage...");
+      // const savedAccount = AccountStorage.getCurrentAccount();
+      // console.log("Current account from storage:", savedAccount);
+      
+      // if (!savedAccount || savedAccount.completeAddress !== address.toString()) {
+      //   console.error("Account was created but not found in storage or address mismatch!");
+      //   console.error("Created address:", address.toString());
+      //   console.error("Saved account address:", savedAccount?.completeAddress);
+        
+      //   // Try to refresh accounts and check again
+      //   console.log("Attempting to refresh accounts...");
+      //   AccountStorage.refreshAccounts();
+        
+      //   // Wait a brief moment for storage to update
+      //   await new Promise(resolve => setTimeout(resolve, 200));
+        
+      //   const refreshedAccount = AccountStorage.getCurrentAccount();
+      //   console.log("Refreshed account from storage:", refreshedAccount);
+        
+      //   if (!refreshedAccount || refreshedAccount.completeAddress !== address.toString()) {
+      //     console.error("Account still not found after refresh or address mismatch!");
+          
+      //     // Extract email from parameters if available
+      //     let email = "";
+      //     if (currentEmailParams) {
+      //       const decoder = new TextDecoder();
+      //       const nullIndex = currentEmailParams.processedJwt.email_bytes.indexOf(0);
+      //       const cleanBytes = nullIndex === -1 
+      //         ? currentEmailParams.processedJwt.email_bytes 
+      //         : currentEmailParams.processedJwt.email_bytes.slice(0, nullIndex);
+      //       email = decoder.decode(cleanBytes);
+      //     }
+          
+      //     // Attempt manual recovery
+      //     try {
+      //       const recoverySuccess = await manuallyEnsureAccountInStorage(address.toString(), email);
+      //       console.log("Manual recovery attempt result:", recoverySuccess);
+            
+      //       // Check if recovery was successful
+      //       const recoveredAccount = AccountStorage.getCurrentAccount();
+      //       if (recoveredAccount && recoveredAccount.completeAddress === address.toString()) {
+      //         console.log("Account successfully recovered!");
+      //       } else {
+      //         console.error("Account recovery failed. Final state:", recoveredAccount);
+      //       }
+      //     } catch (e) {
+      //       console.error("Manual recovery attempt failed:", e);
+      //     }
+      //   }
+      // }
+      
+      // // Final check to ensure the account exists in storage before marking as created
+      // const finalStorageCheck = AccountStorage.getCurrentAccount();
+      // const currentIndex = AccountStorage.getCurrentIndex();
+      // const totalAccounts = AccountStorage.getTotalAccountLen();
+      // console.log("Final account state - Current index:", currentIndex);
+      // console.log("Final account state - Current account:", finalStorageCheck);
+      // console.log("Final account state - Total accounts:", totalAccounts);
+      
+      // if (!finalStorageCheck) {
+      //   console.error("Final check failed - account not found in storage, attempting last recovery");
+      //   await manuallyEnsureAccountInStorage(address.toString());
+      // }
+      
+      // Mark account as created and clear status
       setAccountCreated(true);
       setStatus("");
     } catch (err) {
@@ -163,7 +249,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
         throw new Error("Email registry address not found")
       }
       
-      // Store the JWT input and email registry address
+      // Create the param objects
       setEmailParams({
         emailRegistryAddr: registryAddress,
         processedJwt: input
@@ -172,9 +258,23 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
         preEmailHash: emailHash,
         subHash: subHash
       })
+
+      const emailParamsValue = {
+        emailRegistryAddr: registryAddress,
+        processedJwt: input
+      };
       
-      // Automatically proceed to account creation
-      await handleCreateAccount()
+      const hashParamsValue = {
+        preEmailHash: emailHash,
+        subHash: subHash
+      };
+      
+      // Update both refs and state - important to set these synchronously
+      emailParamsRef.current = emailParamsValue;
+      hashParamsRef.current = hashParamsValue;
+      
+      // Automatically proceed to account creation with the updated values
+      await handleCreateAccount();
     } catch (err) {
       console.error("Failed to process Google login:", err)
       setError("Failed to process Google login. Please try again.")
@@ -188,12 +288,16 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   }
 
   const handleClose = () => {
-    setError(null)
-    setAccountCreated(false)
-    setAccountAddress(null)
+    // Reset all state and refs in the correct order
+    setError(null);
+    setAccountCreated(false);
+    setAccountAddress(null);
+    emailParamsRef.current = undefined;
+    hashParamsRef.current = undefined;
     setEmailParams(undefined)
-    setStatus("")
-    onClose()
+    setHashParams(undefined)
+    setStatus("");
+    onClose();
   }
 
   if (!opened) return null
@@ -227,7 +331,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
               {isImportAccount ? "Account Imported!" : "Account Created!"}
             </h3>
             <p className="text-gray-600 dark:text-gray-300 mb-6">
-              {emailParams
+              {emailParamsRef.current
                 ? "Your account has been created and your email has been registered successfully. Others can now send assets to you using your email address!"
                 : "Your account has been created successfully. You can now start using Obsidion Wallet!"}
             </p>
@@ -308,7 +412,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                 Connect your email address to receive payments securely and directly via email. 
               </p>
               
-              {emailParams ? (
+              {emailParamsRef.current ? (
                 <div className="p-3 bg-green-50 dark:bg-green-900/20 text-green-800 dark:text-green-300 rounded-lg mb-4 flex items-center">
                   <svg className="w-5 h-5 mr-2" fill="none" strokeWidth="2" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />

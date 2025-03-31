@@ -41,10 +41,7 @@ export const useAccount = () => {
 
   const pendingSecretKeyRef = useRef<string | null>(null)
   const authenticatorServiceRef = useRef<any>(null)
-
-  console.log("wcService in useAccount: ", wcService)
-  console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString())
-  console.log("kernelAccount in useAccount: ", kernelAccount?.getAddress().toString())
+  const pendingSignKeyTypeRef = useRef<SIGN_KEY_TYPE | 0>(0)
 
   useEffect(() => {
     loadAccountOrKey()
@@ -194,15 +191,13 @@ export const useAccount = () => {
       }
     }
 
-    assert(kernelAuthenticator, "kernelAuthenticator not found")
-    console.log("kernelAuthenticator in createSecretKey: ", kernelAuthenticator)
-    console.log("secretKey in createSecretKey: ", secretKey.toString())
-    setPendingMasterSecretKey(secretKey)
-    pendingSecretKeyRef.current = secretKey.toString()
-    setPendingSignKeyType(signKeyType)
-
     // Store the authenticator in the ref
     authenticatorServiceRef.current = authenticatorService
+    assert(kernelAuthenticator, "kernelAuthenticator not found")
+    setPendingMasterSecretKey(secretKey)
+    setPendingSignKeyType(signKeyType)
+    pendingSecretKeyRef.current = secretKey.toString()
+    pendingSignKeyTypeRef.current = signKeyType
 
     if (!isDefined(pxe, "pxe")) return
 
@@ -282,8 +277,9 @@ export const useAccount = () => {
 
     if (kernelAccount) {
       const authKey = kernelAuthenticator.getAuthKey()
-
-      if (pendingSignKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
+      const signKeyType = pendingSignKeyTypeRef.current;
+      
+      if (signKeyType === SIGN_KEY_TYPE.WEB_AUTHN || pendingSignKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
         console.log("addWebauthnAccount...")
         AccountStorage.addWebauthnAccount(
           accountName,
@@ -293,7 +289,7 @@ export const useAccount = () => {
             pubkey: authKey.publicKey.toString("hex"),
           },
         )
-      } else if (pendingSignKeyType === SIGN_KEY_TYPE.DEV) {
+      } else if (signKeyType === SIGN_KEY_TYPE.DEV || pendingSignKeyType === SIGN_KEY_TYPE.DEV) {
         console.log("addDevAccount...")
         // NOT SUPPORTED YET
         AccountStorage.addDevAccount(
