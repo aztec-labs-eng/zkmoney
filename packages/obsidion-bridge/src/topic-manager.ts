@@ -102,9 +102,7 @@ export class TopicManager {
    * Check if a secure channel is established for a topic
    */
   public isSecureChannelEstablished(topic: string): boolean {
-    console.log("isSecureChannelEstablished", topic)
     const state = this.topicStates[topic]
-    console.log("state", state)
     if (!state) {
       throw new Error(`Topic ${topic} not initialized`)
     }

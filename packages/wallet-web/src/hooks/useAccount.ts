@@ -9,7 +9,6 @@ import {
   NetworkStorage,
   precomputeAccountAddress,
   ObsidionBridgeService,
-  rpcResult,
   RpcQueueRequest,
   ExtraSimulateTxParams,
   ExtraParams,

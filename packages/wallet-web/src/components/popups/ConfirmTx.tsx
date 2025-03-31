@@ -31,6 +31,7 @@ export function ConfirmTx(params: ConfirmTxProps) {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [fees, setFees] = useState<string | null>(null)
+  console.log("fees: ", fees)
 
   const [loadingStatus, setLoadingStatus] = useState<LoadingStatus>(null)
 
@@ -44,7 +45,14 @@ export function ConfirmTx(params: ConfirmTxProps) {
       setError(null)
       await uiManager.confirm()
       setIsLoading(true)
+
       await uiManager.on("feesEstimated", ({ daFees, l2Fees }) => {
+        console.log(
+          "handleSign: feesEstimated: ",
+          daFees,
+          l2Fees,
+          formatUnits(BigInt(daFees) + BigInt(l2Fees), 18),
+        )
         setFees(formatUnits(BigInt(daFees) + BigInt(l2Fees), 18))
       })
     } catch (error) {
@@ -233,7 +241,7 @@ export function ConfirmTx(params: ConfirmTxProps) {
               <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
                 <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Network Fee</p>
                 <p className="text-sm font-medium text-gray-800 dark:text-white">
-                  {numeral(fees).format("0,0.000000")}{" "}
+                  {fees ?? numeral(fees).format("0,0.000000")}{" "}
                   <span className="text-xs text-gray-500 dark:text-gray-400">Fee Juice</span>
                 </p>
               </div>

@@ -89,6 +89,8 @@ export const sendTransaction = z
     }),
   )
   .implement(async ([requestParam], extraParams) => {
+    // 1555.61 ms
+    console.time("sendTransaction")
     console.log("sendTransaction...")
     console.log("requestParam: ", requestParam)
 
@@ -115,27 +117,35 @@ export const sendTransaction = z
         assert(authwitConfirmed, "User rejected auth witness")
       }
 
+      console.time("decodeFunctionCall")
       const authWitRequests = await Promise.all(
         requestParam.authWitnesses.map(async (authWitness) => ({
           caller: AztecAddress.fromString(authWitness.caller),
           action: await decodeFunctionCall(pxe, authWitness.action),
         })),
       )
-
+      console.timeEnd("decodeFunctionCall")
       // approve auth witnesses
       const requestHashes: Fr[] = []
+      console.time("computeAuthWitMessageHashes")
       for (const authWitRequest of authWitRequests) {
         const requestHash = await computeAuthWitMessageHash(authWitRequest, {
           chainId: account.getChainId(),
           version: account.getVersion(),
         })
+
         requestHashes.push(requestHash)
       }
+      console.timeEnd("computeAuthWitMessageHashes")
 
+      console.time("decodeFunctionCalls")
       const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(pxe, x)))
+      console.timeEnd("decodeFunctionCalls")
 
       const options = await getPaymentOptions(account)
+      console.log("options: ", options)
 
+      console.timeEnd("sendTransaction")
       const signed = await uiManager.changeUIToSignTx({ requestParam }, account)
       assert(signed, "User rejected signature")
 
@@ -171,6 +181,9 @@ export const sendTransaction = z
       const l2Fees =
         simulatedTx.gasUsed.totalGas.l2Gas *
         (options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas?.toNumber() ?? 0)
+
+      console.log("daFees: ", daFees)
+      console.log("l2Fees: ", l2Fees)
 
       await uiManager.feesEstimated({ daFees, l2Fees })
 

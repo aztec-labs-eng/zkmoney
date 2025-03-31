@@ -27,7 +27,6 @@ export async function getSharedSecret(privateKey: Uint8Array, publicKey: Uint8Ar
 }
 
 export async function encrypt(message: string, sharedSecret: Uint8Array, topic: string) {
-  // Nonce must be 12 bytes
   const nonce = await sha256Truncate(topic)
   const aes = gcm(sharedSecret, nonce)
   const data = utf8ToBytes(message)
@@ -35,28 +34,21 @@ export async function encrypt(message: string, sharedSecret: Uint8Array, topic: 
   return ciphertext
 }
 
+// added try catch to handle errors
 export async function decrypt(
   ciphertext: Uint8Array,
   sharedSecret: Uint8Array,
   topic: string,
 ): Promise<string> {
   try {
-    // Nonce must be 12 bytes
     const nonce = await sha256Truncate(topic)
-
-    // Create AES-GCM instance
     const aes = gcm(sharedSecret, nonce)
-
     const data = aes.decrypt(ciphertext)
-
-    // Convert to string
     const dataString = new TextDecoder().decode(data)
 
     return dataString
   } catch (error: any) {
     console.error(`[DECRYPT] Error during decryption: ${error.message}`, error)
     throw new Error(`Decryption failed: ${error.message}`)
-  } finally {
-    console.log("[DECRYPT] Decryption function completed")
   }
 }

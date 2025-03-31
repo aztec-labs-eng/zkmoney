@@ -27,11 +27,11 @@ export function WalletPopup() {
   const [currentNetworkName, setCurrentNetworkName] = useState<string>("")
 
   useEffect(() => {
-    if (!uiManager) return
+    if (!uiManager || !pxe) return
 
     const rpcService = new ObsidionBridgeService(true, uiManager)
     setRpcService(rpcService)
-  }, [uiManager])
+  }, [uiManager, pxe])
 
   useEffect(() => {
     setUiManager(new UIManager())
@@ -43,7 +43,6 @@ export function WalletPopup() {
   }, [])
 
   console.log("rpcService.queue:", rpcService?.queue)
-  console.log("rpcService: ", rpcService)
 
   useEffect(() => {
     if (!uiManager) return
@@ -97,7 +96,9 @@ export function WalletPopup() {
             console.log("pxe not found")
             return
           }
+          console.time("handleGetAccount")
           account = await handleGetAccount()
+          console.timeEnd("handleGetAccount")
 
           extraParams = {
             ...extraParams,
@@ -195,36 +196,6 @@ export function WalletPopup() {
     setUiState({ component: "ConnectWallet" })
   }
 
-  const handleClose = async () => {
-    if (!rpcService) return
-    const len = rpcService.queue.length
-
-    if (len === 0) {
-      window.close()
-      return
-    }
-
-    const request = rpcService.queue[len - 1]
-
-    try {
-      await rpcService.sendResponseToHost(request.requestId as string, {
-        error: {
-          code: -32000,
-          message: "Popup closed",
-        },
-      })
-      console.log("Errorresponse sent to app")
-    } catch (sendError) {
-      console.error("Failed to send error response:", sendError)
-    }
-
-    if (request.promise) {
-      request.promise.reject(new Error("Popup closed"))
-    }
-
-    window.close()
-  }
-
   return (
     <div className="w-full min-h-[100svh] h-full flex flex-col overflow-hidden bg-gradient-to-br from-white to-gray-50 dark:from-gray-900 dark:to-gray-800 shadow-2xl">
       {/* Header - always visible */}
@@ -254,14 +225,6 @@ export function WalletPopup() {
             <p className="text-gray-600 dark:text-gray-400 text-lg">
               Initializing wallet on popup...
             </p>
-            {rpcService && (
-              <button
-                onClick={handleClose}
-                className="text-sm mt-6 px-4 py-2 bg-gray-800 text-gray-300 rounded-md hover:bg-gray-700 transition-colors"
-              >
-                Close
-              </button>
-            )}
           </div>
         )}
 
