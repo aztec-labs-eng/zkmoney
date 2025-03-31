@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef } from "react"
 import { AztecAddress, Fr } from "@aztec/aztec.js"
 import {
   AccountStorage,
@@ -38,6 +38,9 @@ export const useAccount = () => {
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
   const { wcService, reloadWC } = useWC(kernelAccount)
   const { emailRegistryService } = useEmail()
+
+  const pendingSecretKeyRef = useRef<string | null>(null)
+  const authenticatorServiceRef = useRef<any>(null)
 
   console.log("wcService in useAccount: ", wcService)
   console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString())
@@ -193,8 +196,13 @@ export const useAccount = () => {
 
     assert(kernelAuthenticator, "kernelAuthenticator not found")
     console.log("kernelAuthenticator in createSecretKey: ", kernelAuthenticator)
+    console.log("secretKey in createSecretKey: ", secretKey.toString())
     setPendingMasterSecretKey(secretKey)
+    pendingSecretKeyRef.current = secretKey.toString()
     setPendingSignKeyType(signKeyType)
+
+    // Store the authenticator in the ref
+    authenticatorServiceRef.current = authenticatorService
 
     if (!isDefined(pxe, "pxe")) return
 
@@ -224,7 +232,9 @@ export const useAccount = () => {
     }
 
     assert(pxe, "pxe not found")
-    assert(pendingMasterSecretKey, "pendingMasterSecretKey not found")
+    const secretKey = pendingSecretKeyRef.current
+    assert(secretKey, "pendingMasterSecretKey not found")
+    const authenticatorService = authenticatorServiceRef.current
     assert(authenticatorService, "authenticatorService not found")
 
     const kernelAuthenticator = await authenticatorService.getAuthenticator()
@@ -234,7 +244,7 @@ export const useAccount = () => {
     if (isImport) {
       kernelAccount = await getKernelAccountWallet(
         pxe,
-        pendingMasterSecretKey,
+        Fr.fromString(secretKey),
         kernelAuthenticator,
         ACCOUNT_ADDRESS_SALT, // TODO: use secret key as salt?
       )
@@ -252,7 +262,7 @@ export const useAccount = () => {
     
         kernelAccount = await createKernelAccountWallet(
           pxe,
-          pendingMasterSecretKey,
+          Fr.fromString(secretKey),
           kernelAuthenticator,
           deployer,
           emailParams,
@@ -289,13 +299,13 @@ export const useAccount = () => {
         AccountStorage.addDevAccount(
           accountName,
           kernelAccount.getCompleteAddress().toString(),
-          pendingMasterSecretKey.toString(),
+          secretKey,
         )
       }
 
       AccountStorage.setCurrentIndex(latestIndex)
 
-      setMasterSecretKey(pendingMasterSecretKey)
+      setMasterSecretKey(Fr.fromString(secretKey))
       setKernelAccount(kernelAccount)
 
       return kernelAccount.getAddress().toString()

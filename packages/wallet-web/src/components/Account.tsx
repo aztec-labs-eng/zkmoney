@@ -14,7 +14,7 @@ import numeral from "numeral"
 import { TotalBalanceValues, Account } from "src/types"
 import { AccountStorage } from "src/backend"
 
-export function Account() {
+export function AccountDisplay() {
   const { showUnlockModal, kernelAccount, accountExists } = useAccountContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset } = useAssetContext()
 

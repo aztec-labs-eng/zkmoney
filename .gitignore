@@ -6,6 +6,7 @@ note.md
 dist
 .env
 *storybook.log
+*storybook-static
 .tsbuildinfo
 .eslintcache
 *.pem
