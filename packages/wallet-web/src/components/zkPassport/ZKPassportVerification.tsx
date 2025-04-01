@@ -7,9 +7,8 @@ import {
 import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { getPaymentOptions } from "src/utils/paymentOptions"
-import { AddressStorage } from "src/backend"
+import { AddressStorage, IdentityStorage } from "src/backend"
 import { ChevronDown, RefreshCw, Shield, Trash2, QrCode, X, Check, Info } from "lucide-react"
-import { sendEmptyTxs } from "@obsidion/kernel/dist/src/kernel/utils"
 import { ContractProofData } from "@obsidion/kernel"
 import { ZKPassportInfo, ZKPassportInfoButton } from "./Info"
 
@@ -32,10 +31,6 @@ export function ZKPassportVerification() {
   const [isAddingZkID, setIsAddingZkID] = useState(false)
   const { pxe } = useNetworkContext()
   const [removalSuccess, setRemovalSuccess] = useState(false)
-  const [showTestingSection, setShowTestingSection] = useState(false)
-  const [testInput, setTestInput] = useState("")
-  const [testResult, setTestResult] = useState<{ type: string; result: string | null }>({ type: "", result: null })
-  const [isTestingLoading, setIsTestingLoading] = useState(false)
   const [showInfoModal, setShowInfoModal] = useState(false)
 
   // Use refs to store proofs to avoid state update issues
@@ -51,7 +46,7 @@ export function ZKPassportVerification() {
 
         const queryBuilder = await zkPassport.request({
           name: "Obsidion Wallet",
-          logo: "http://localhost:5173/wallet-logo.png",
+          logo: window.location.href + "/wallet-logo.png",
           purpose: "Prove your personhood",
           scope: serviceScope
 
@@ -167,7 +162,7 @@ export function ZKPassportVerification() {
           },
         )
 
-        onError((err) => {
+        onError((err:any) => {
           console.error("ZKPassport error:", err)
           setError("Failed to initialize ZKPassport verification")
         })
@@ -203,14 +198,26 @@ export function ZKPassportVerification() {
     }
   }, [verificationStatus.verified, verificationStatus.completed]);
   
-  // Function to check if user has a zkID
   const checkExistingZkID = async () => {
     try {
       if (!identityRegistryService || !kernelAccount || !pxe) return
   
+      // First check the cache using IdentityStorage
+      const accountAddress = kernelAccount.getAddress().toString()
+      const storedIdentity = await IdentityStorage.getIdentity(accountAddress)
+      
+      if (storedIdentity) {
+        setZkIDAdded(storedIdentity.hasZkID)
+        return
+      }
+      
+      // If not in cache, check contract
       const isValid = await identityRegistryService.checkExistingzkID(kernelAccount)
-
-      // If zkID exists (not zero), set zkIDAdded to true
+      
+      // Save result to cache
+      IdentityStorage.saveIdentityToCache(accountAddress, isValid)
+      
+      // If zkID exists, set zkIDAdded to true
       if (isValid) {
         console.log("Found existing zkID for current account:",  isValid)
         setZkIDAdded(true)
@@ -219,7 +226,7 @@ export function ZKPassportVerification() {
         setZkIDAdded(false)
       }
     } catch (error) {
-      console.error("Error checking existing zkID:", error)
+      console.warn("Error checking existing zkID:", error)
     }
   }
   
@@ -253,8 +260,6 @@ export function ZKPassportVerification() {
         setIsAddingZkID(false)
         return
       }
-
-      console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
       const paymentOptions = await getPaymentOptions(pxe)
 
       const addZKID = await identityRegistryService.add_zkID(
@@ -265,8 +270,11 @@ export function ZKPassportVerification() {
       )
       console.log("ZKID added to registry:", addZKID)
 
-
       if (addZKID) {
+        // Update local cache
+        const accountAddress = kernelAccount.getAddress().toString()
+        IdentityStorage.saveIdentityToCache(accountAddress, true, verificationStatus.zkID)
+        
         setZkIDAdded(true)
         setError(null) // Clear any previous errors
       }
@@ -287,7 +295,6 @@ export function ZKPassportVerification() {
     }
   }
 
-   // Replace the removeZkIDWithAddress function with this improved version
    const removeZkIDWithAddress = async () => {
     try {
       setIsRemovingZkID(true)
@@ -312,23 +319,23 @@ export function ZKPassportVerification() {
       console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
       const paymentOptions = await getPaymentOptions(pxe)
 
-      // Call the actual removal function (this would be your actual implementation)
-
       const removeZKID = await identityRegistryService.remove_zkID_with_address(kernelAccount, paymentOptions)
       console.log("ZKID removed from registry:", removeZKID)
 
-      // removeZKID is void so we don't need to check its value
       if(removeZKID) {
-      setZkIDAdded(false)
-      setRemovalSuccess(true)
-      setShowRemoveOptions(false)
-      setError(null) // Clear any previous errors
-      
-
-      // Reset removal success message after 5 seconds
-      setTimeout(() => {
-        setRemovalSuccess(false)
-      }, 5000)
+        // Update local cache
+        const accountAddress = kernelAccount.getAddress().toString()
+        IdentityStorage.clearIdentityCache(accountAddress)
+        
+        setZkIDAdded(false)
+        setRemovalSuccess(true)
+        setShowRemoveOptions(false)
+        setError(null) // Clear any previous errors
+        
+        // Reset removal success message after 5 seconds
+        setTimeout(() => {
+          setRemovalSuccess(false)
+        }, 5000)
       }
       setIsRemovingZkID(false)
     } catch (error) {
@@ -342,7 +349,6 @@ export function ZKPassportVerification() {
     }
   }
 
-  // Replace the removeZkIDWithProof function with this improved version
   const removeZkIDWithProof = async () => {
     try {
       setIsRemovingZkID(true)
@@ -380,6 +386,10 @@ export function ZKPassportVerification() {
       console.log("ZKID removed from registry with proof:", removeZKID)
 
       if (removeZKID) {
+        // Update local cache
+        const accountAddress = kernelAccount.getAddress().toString()
+        IdentityStorage.clearIdentityCache(accountAddress)
+        
         setZkIDAdded(false)
         setRemovalSuccess(true)
         setShowRemoveOptions(false)
@@ -399,96 +409,6 @@ export function ZKPassportVerification() {
         setError("An unknown error occurred while removing zkID")
       }
       setIsRemovingZkID(false)
-    }
-  }
-
-  // Add these testing functions
-  const checkIsValidZkID = async () => {
-    try {
-      setIsTestingLoading(true)
-      setTestResult({ type: "is_valid_zkID", result: null })
-
-      if (!identityRegistryService || !kernelAccount || !pxe) {
-        setError("Identity registry service not found")
-        setIsTestingLoading(false)
-        return
-      }
-      // Call the actual function to check if zkID is valid
-      const isValid = await identityRegistryService.is_valid_zkID(kernelAccount, verificationStatus.zkID)
-      console.log("Is valid zkID:", isValid)
-
-      setTestResult({
-        type: "is_valid_zkID",
-        result: isValid ? "Valid zkID" : "Invalid zkID",
-      })
-      setIsTestingLoading(false)
-    } catch (error) {
-      console.error("Error checking if zkID is valid:", error)
-      setTestResult({
-        type: "is_valid_zkID",
-        result: "Error: " + (error instanceof Error ? error.message : "Unknown error"),
-      })
-      setIsTestingLoading(false)
-    }
-  }
-
-  const getAddressFromZkID = async () => {
-    try {
-      setIsTestingLoading(true)
-      setTestResult({ type: "get_address_from_zkID", result: null })
-
-      if (!identityRegistryService || !kernelAccount || !pxe) {
-        setError("Identity registry service not found")
-        setIsTestingLoading(false)
-        return
-      }
-
-      // Call the actual function to get address from zkID
-      const address = await identityRegistryService.get_address_from_zkID(kernelAccount, verificationStatus.zkID)
-      console.log("Address from zkID:", address)
-
-      setTestResult({
-        type: "get_address_from_zkID",
-        result: address ? address.toString() : "No address found for this zkID",
-      })
-      setIsTestingLoading(false)
-    } catch (error) {
-      console.error("Error getting address from zkID:", error)
-      setTestResult({
-        type: "get_address_from_zkID",
-        result: "Error: " + (error instanceof Error ? error.message : "Unknown error"),
-      })
-      setIsTestingLoading(false)
-    }
-  }
-
-  const getZkIDFromAddress = async () => {
-    try {
-      setIsTestingLoading(true)
-      setTestResult({ type: "get_zkID_from_address", result: null })
-
-      if (!identityRegistryService || !kernelAccount || !pxe) {
-        setError("Identity registry service not found")
-        setIsTestingLoading(false)
-        return
-      }
-
-      // Call the actual function to get zkID from address
-      const zkID = await identityRegistryService.get_zkID_from_address(kernelAccount)
-      console.log("zkID from address:", zkID)
-
-      setTestResult({
-        type: "get_zkID_from_address",
-        result: zkID ? zkID.toString() : "No zkID found for this address",
-      })
-      setIsTestingLoading(false)
-    } catch (error) {
-      console.error("Error getting zkID from address:", error)
-      setTestResult({
-        type: "get_zkID_from_address",
-        result: "Error: " + (error instanceof Error ? error.message : "Unknown error"),
-      })
-      setIsTestingLoading(false)
     }
   }
 
