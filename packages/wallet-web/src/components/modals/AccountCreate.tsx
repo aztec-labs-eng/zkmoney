@@ -1,4 +1,3 @@
-
 import { useState, useEffect, useRef } from "react"
 import { Loader2, PartyPopper, User, Key, ArrowLeft, Info } from "lucide-react"
 import { GoogleLogin } from "@react-oauth/google"
@@ -140,71 +139,6 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       
       // 5. Mark as successful
       setAccountAddress(address);
-      
-      // // Verify the account was saved to storage
-      // console.log("Verifying account was saved to storage...");
-      // const savedAccount = AccountStorage.getCurrentAccount();
-      // console.log("Current account from storage:", savedAccount);
-      
-      // if (!savedAccount || savedAccount.completeAddress !== address.toString()) {
-      //   console.error("Account was created but not found in storage or address mismatch!");
-      //   console.error("Created address:", address.toString());
-      //   console.error("Saved account address:", savedAccount?.completeAddress);
-        
-      //   // Try to refresh accounts and check again
-      //   console.log("Attempting to refresh accounts...");
-      //   AccountStorage.refreshAccounts();
-        
-      //   // Wait a brief moment for storage to update
-      //   await new Promise(resolve => setTimeout(resolve, 200));
-        
-      //   const refreshedAccount = AccountStorage.getCurrentAccount();
-      //   console.log("Refreshed account from storage:", refreshedAccount);
-        
-      //   if (!refreshedAccount || refreshedAccount.completeAddress !== address.toString()) {
-      //     console.error("Account still not found after refresh or address mismatch!");
-          
-      //     // Extract email from parameters if available
-      //     let email = "";
-      //     if (currentEmailParams) {
-      //       const decoder = new TextDecoder();
-      //       const nullIndex = currentEmailParams.processedJwt.email_bytes.indexOf(0);
-      //       const cleanBytes = nullIndex === -1 
-      //         ? currentEmailParams.processedJwt.email_bytes 
-      //         : currentEmailParams.processedJwt.email_bytes.slice(0, nullIndex);
-      //       email = decoder.decode(cleanBytes);
-      //     }
-          
-      //     // Attempt manual recovery
-      //     try {
-      //       const recoverySuccess = await manuallyEnsureAccountInStorage(address.toString(), email);
-      //       console.log("Manual recovery attempt result:", recoverySuccess);
-            
-      //       // Check if recovery was successful
-      //       const recoveredAccount = AccountStorage.getCurrentAccount();
-      //       if (recoveredAccount && recoveredAccount.completeAddress === address.toString()) {
-      //         console.log("Account successfully recovered!");
-      //       } else {
-      //         console.error("Account recovery failed. Final state:", recoveredAccount);
-      //       }
-      //     } catch (e) {
-      //       console.error("Manual recovery attempt failed:", e);
-      //     }
-      //   }
-      // }
-      
-      // // Final check to ensure the account exists in storage before marking as created
-      // const finalStorageCheck = AccountStorage.getCurrentAccount();
-      // const currentIndex = AccountStorage.getCurrentIndex();
-      // const totalAccounts = AccountStorage.getTotalAccountLen();
-      // console.log("Final account state - Current index:", currentIndex);
-      // console.log("Final account state - Current account:", finalStorageCheck);
-      // console.log("Final account state - Total accounts:", totalAccounts);
-      
-      // if (!finalStorageCheck) {
-      //   console.error("Final check failed - account not found in storage, attempting last recovery");
-      //   await manuallyEnsureAccountInStorage(address.toString());
-      // }
       
       // Mark account as created and clear status
       setAccountCreated(true);
@@ -458,6 +392,14 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                 <label htmlFor="devMode" className="text-sm text-gray-600 dark:text-gray-400">
                   Developer mode (no passkey signature validation)
                 </label>
+                <div className="relative group inline-block">
+                  <Info className="w-4 h-4 text-gray-400 cursor-help hover:text-gray-600 dark:hover:text-gray-300" />
+                  <div className="absolute invisible group-hover:visible bottom-full left-1/2 transform -translate-x-1/2 mb-2 w-64 p-2 bg-gray-800 text-white text-xs rounded shadow-lg transition-opacity z-10">
+                    Devmode deploys passkey-less account with no tx signature validation.
+                    Suitable not only for device with no passkey support but also for
+                    testing and development
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -475,7 +417,12 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
               ) : (
                 <>
                   <Key className="w-5 h-5 mr-2" />
-                  {isImportAccount ? "Import Account" : "Create Account with Passkey"}
+                  {isImportAccount
+                    ? "Import Account" 
+                    : devMode
+                      ? "Create Dev Account"
+                      : "Create Account with Passkey"
+                  }
                 </>
               )}
             </button>
