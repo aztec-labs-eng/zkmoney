@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react"
 import { AddressStorage, LastJwkIdUpdateStorage } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import { getTestAccount } from "src/utils/testAccounts"
+import { getObsidionDeployer } from "src/utils/obsidionDeployer"
 import { EmailRegistryService, JWK_UPDATE_INTERVAL } from "@obsidion/kernel"
 
 const backendUrl = import.meta.env.VITE_BACKEND_URL || "https://registry.obsidion.xyz/email"
@@ -15,7 +15,7 @@ export const useEmail = (wait?: boolean) => {
   useEffect(() => {
     const initEmailService = async () => {
       if (!pxe || !currentNetwork || wait) return
-      const admin = await getTestAccount(pxe)
+      const admin = await getObsidionDeployer(pxe)
       const networkId = currentNetwork.id
 
       const emailRegistryAddress = await AddressStorage.getEmailRegistryAddress()

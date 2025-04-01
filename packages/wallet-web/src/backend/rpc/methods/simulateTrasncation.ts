@@ -15,7 +15,7 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { TxSimulationResult } from "@aztec/stdlib/tx"
 import { decodeFunctionCall, getContractFunctionAbiFromPxe } from "@shieldswap/wallet-sdk/internal"
 import { KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
-import { getTestAccount } from "src/utils"
+import { getObsidionDeployer } from "src/utils"
 import { registerContracts } from "./registerContract"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { PXEService } from "@aztec/pxe/client/lazy"
@@ -141,7 +141,7 @@ export const simulateTransaction = z
       if (indexedCalls.length !== 0) {
         // temp solution: use obsidion deployer fpc to simulate tx
         // so as to avoid invoking passkey popup.
-        const simulationAccount = await getTestAccount(pxe)
+        const simulationAccount = await getObsidionDeployer(pxe)
         if (!simulationAccount) {
           throw new Error("simulationAccount not found")
         }

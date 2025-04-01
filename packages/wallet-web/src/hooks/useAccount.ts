@@ -17,7 +17,7 @@ import {
   PopupMessageSecretKey,
   useBroadCastChannel,
 } from "./index"
-import { getTestAccount, isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
+import { getObsidionDeployer, isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { SIGN_KEY_TYPE } from "src/types"
 import { assert } from "ts-essentials"
 import { PXEService } from "@aztec/pxe/client/lazy"
@@ -220,7 +220,7 @@ export const useAccount = () => {
       )
     } else {
       try {
-        const deployer = await getTestAccount(pxe)
+        const deployer = await getObsidionDeployer(pxe)
         const fpcAddress = await AddressStorage.getFpcAddress()
         const isProd = NetworkStorage.isProd()
 

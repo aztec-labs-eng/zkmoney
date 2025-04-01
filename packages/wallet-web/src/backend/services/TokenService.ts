@@ -9,7 +9,7 @@ import {
   CompleteAddress,
 } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
-import { getTestAccount, getPaymentOptions } from "src/utils"
+import { getObsidionDeployer, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
 import { AccountStorage, BalanceStorage, NetworkStorage } from "./storages"
@@ -276,7 +276,7 @@ export class TokenService {
             // temp measure to skip public token balance fetching on devnet
             if (!NetworkStorage.isProd()) {
               try {
-                const testAccount = await getTestAccount(this.pxe)
+                const testAccount = await getObsidionDeployer(this.pxe)
                 const rawPublicBalance = await tokenContract
                   .withWallet(testAccount)
                   .methods.balance_of_public(userAddress)

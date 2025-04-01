@@ -72,12 +72,12 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
 
         // TODO: set this false only in initialization.
         // after that, set it to true to enable prover
-        // config.proverEnabled = false
-        config.proverEnabled = true
+        config.proverEnabled = false
+        // config.proverEnabled = true
         console.log("creating pxe with config: ", config)
-        const pxe = await createPXEService(node, config)
-        console.log("pxe created: ", pxe)
-        // const pxe = createPXEClient(network.pxeUrl)
+        // const pxe = await createPXEService(node, config)
+        // console.log("pxe created: ", pxe)
+        const pxe = createPXEClient(network.pxeUrl)
 
         // Create a promise that rejects after 10 seconds
         const timeoutPromise = new Promise((_, reject) => {

@@ -1,10 +1,10 @@
 import { X, Search, Shield, RefreshCw, Info } from "lucide-react"
 import { useState, useEffect } from "react"
-import { useAccountContext } from "src/contexts/useAccountContext"
 import { useNetworkContext } from "src/contexts"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "src/hooks"
 import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
+import { getObsidionDeployer } from "src/utils"
 
 interface CreateEntryModalProps {
   opened: boolean
@@ -25,7 +25,6 @@ export function CreateEntry(
   const [email, setEmail] = useState("")
   const [isSearching, setIsSearching] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const { kernelAccount } = useAccountContext()
   const { emailRegistryService } = useEmail()
   const [isVerifyingIdentity, setIsVerifyingIdentity] = useState(false)
   const [isVerified, setIsVerified] = useState<boolean | null>(null)
@@ -33,63 +32,71 @@ export function CreateEntry(
 
   // Reset verification status when address changes
   useEffect(() => {
-    setIsVerified(null);
-  }, [address]);
+    setIsVerified(null)
+  }, [address])
 
   const handleVerifyIdentity = async () => {
-    if (!address || !identityRegistryService || !kernelAccount) {
-      setError("Missing required data to verify identity");
-      return;
+    if (!address || !identityRegistryService || !pxe) {
+      setError("Missing required data to verify identity")
+      return
     }
 
-    setIsVerifyingIdentity(true);
-    setError(null);
+    setIsVerifyingIdentity(true)
+    setError(null)
 
     try {
       // Convert string address to AztecAddress
-      let aztecAddress;
+      let aztecAddress
       try {
-        aztecAddress = AztecAddress.fromString(address);
+        aztecAddress = AztecAddress.fromString(address)
       } catch (error) {
-        console.error("Invalid address format:", error);
-        setError("Invalid address format");
-        setIsVerified(false);
-        setIsVerifyingIdentity(false);
-        return;
+        console.error("Invalid address format:", error)
+        setError("Invalid address format")
+        setIsVerified(false)
+        setIsVerifyingIdentity(false)
+        return
       }
-      
+
       if (!aztecAddress) {
-        setError("Invalid address");
-        setIsVerified(false);
-        setIsVerifyingIdentity(false);
-        return;
+        setError("Invalid address")
+        setIsVerified(false)
+        setIsVerifyingIdentity(false)
+        return
       }
-      
+
+      if (!pxe) {
+        setError("PXE not found")
+        setIsVerified(false)
+        setIsVerifyingIdentity(false)
+        return
+      }
+
       try {
         // Use the checkOtherUserZkID method to check if the address is verified
         // Using type assertion to avoid TypeScript errors if the method isn't in the type definitions
-        const service = identityRegistryService as any;
-        const isValid = await service.checkOtherUserZkID(kernelAccount, aztecAddress);
-        console.log("Address verification status:", isValid);
-        setIsVerified(isValid);
+        const service = identityRegistryService as any
+        const acc = await getObsidionDeployer(pxe)
+        const isValid = await service.checkOtherUserZkID(acc, aztecAddress)
+        console.log("Address verification status:", isValid)
+        setIsVerified(isValid)
       } catch (error) {
-        console.error("Failed to check verification status:", error);
-        setError("Failed to verify identity. The identity registry may not be available.");
-        setIsVerified(null);
+        console.error("Failed to check verification status:", error)
+        setError("Failed to verify identity. The identity registry may not be available.")
+        setIsVerified(null)
       }
     } catch (error) {
-      console.error("Error in verification check:", error);
-      setError("An unexpected error occurred during verification");
-      setIsVerified(null);
+      console.error("Error in verification check:", error)
+      setError("An unexpected error occurred during verification")
+      setIsVerified(null)
     } finally {
-      setIsVerifyingIdentity(false);
+      setIsVerifyingIdentity(false)
     }
-  };
+  }
 
   if (!opened) return null
 
   const handleFindAddress = async () => {
-    if (!emailRegistryService || !email || !pxe || !kernelAccount) return
+    if (!emailRegistryService || !email || !pxe) return
 
     setIsSearching(true)
     setError(null) // Clear any previous errors
@@ -189,7 +196,7 @@ export function CreateEntry(
               <span className="tooltip-container ml-1 inline-flex items-center">
                 <Info className="h-4 w-4 text-gray-400 dark:text-gray-500" />
                 <span className="tooltip-text w-72 bg-black text-xs leading-tight">
-                  <p className="mt-1">Verifying identity confirms that the  </p>
+                  <p className="mt-1">Verifying identity confirms that the </p>
                   <p>address owner has linked verifiable credentials </p>
                   <p className="mb-1">to their account using zkPassport.</p>
                 </span>
@@ -281,7 +288,7 @@ export function CreateEntry(
           </div>
         </form>
       </div>
-      
+
       <style>
         {`
           .tooltip-container {

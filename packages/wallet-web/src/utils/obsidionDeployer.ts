@@ -1,7 +1,7 @@
 import { Fq, PXE } from "@aztec/aztec.js"
 import { AddressStorage, getObsidionDeployerFPCWallet } from "src/backend"
 
-export const getTestAccount = async (pxe: PXE) => {
+export const getObsidionDeployer = async (pxe: PXE) => {
   const obsidionDeployerFPC = await AddressStorage.getObsidionDeployerFPC()
   if (!obsidionDeployerFPC) {
     throw new Error("obsidionDeployerFPC address not found")
