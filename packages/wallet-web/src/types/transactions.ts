@@ -28,4 +28,5 @@ export type Transaction = {
   startTime?: number                    // When the transaction started processing
   endTime?: number                      // When the transaction finished processing
   estimatedDuration?: number            // Estimated duration in milliseconds
+  description?: string                  // Human-readable description of the transaction
 }

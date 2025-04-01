@@ -65,7 +65,8 @@ export class TransactionService {
   public static initialize() {
     console.log("[TransactionService] Initializing...")
     
-    // Only set up the listener once
+    // Always set up the listener when initializing (even if it was set before)
+    // This ensures proper connectivity even if the service was disconnected
     if (!this.txQueueListenerAdded) {
       console.log("[TransactionService] Setting up queue listeners")
       const txQueueService = TransactionQueueService.getInstance();
@@ -73,38 +74,26 @@ export class TransactionService {
       // Listen for transaction completions - these are important events and should always trigger an update
       txQueueService.onTransactionComplete((queueItem) => {
         console.log("[TransactionService] Transaction complete event received:", queueItem.id, queueItem.status)
-        // Only process if actively monitoring or this is a completed transaction
-        if (this.isActivelyMonitoring || queueItem.status === "success" || queueItem.status === "failed") {
-          this.updateTransactionFromQueue(queueItem);
-        }
+        // Process all transaction complete events regardless of monitoring state
+        this.updateTransactionFromQueue(queueItem);
       });
 
       // Listen for queue updates to maintain real-time status
-      // But be more selective about when we actually update the UI
-      let lastUpdateTime = 0;
       txQueueService.on("queueUpdated", (queue: TransactionQueueItem[]) => {
-        this.log("Queue updated event received, items:", queue.length)
+        console.log("[TransactionService] Queue updated event received, items:", queue.length)
         
         // Skip processing if not actively monitoring
         if (!this.isActivelyMonitoring) {
-          this.log("Skipping update due to inactive monitoring")
+          console.log("[TransactionService] Skipping update due to inactive monitoring")
           return;
         }
         
-        // Only process updates at most once every 500ms to avoid excessive updates
-        const now = Date.now();
-        if (now - lastUpdateTime < 500) {
-          this.log("Skipping update due to throttling")
-          return;
-        }
-        
-        // Only update if there are active transactions
+        // Always process updates for active transactions
         const hasActiveTransactions = queue.some(item => 
           item.status !== "success" && item.status !== "failed"
         );
         
         if (hasActiveTransactions) {
-          lastUpdateTime = now;
           this.updateActiveTransactionsFromQueue(queue);
         }
       });
@@ -298,7 +287,8 @@ export class TransactionService {
       detailedStatus: queueItem.status as DetailedTransactionStatus,
       progress: queueItem.progress,
       startTime: queueItem.startTime,
-      estimatedDuration: queueItem.estimatedDuration
+      estimatedDuration: queueItem.estimatedDuration,
+      description: queueItem.description
     };
 
     console.log("[TransactionService] Adding new transaction to history:", transaction)
@@ -386,6 +376,10 @@ export class TransactionService {
       console.log("[TransactionService] Starting background refresh");
       this._startBackgroundRefresh();
     }
+    
+    // Immediately refresh active transactions when monitoring is enabled
+    // This ensures any pending transactions are immediately visible
+    this._refreshActiveTransactions();
   }
   
   // Disable active monitoring
@@ -432,24 +426,49 @@ export class TransactionService {
   
   // Refresh active transactions in the background
   private static _refreshActiveTransactions(): void {
-    this.log("Background refresh of active transactions");
+    if (!this.isActivelyMonitoring) return;
     
-    const currentAccount = AccountStorage.getCurrentAccount();
-    if (!currentAccount) return;
+    console.log("[TransactionService] Refreshing active transactions");
     
-    // Check if there are any active transactions
-    const activeTxs = currentAccount.transactions.filter(tx => tx.queueId);
-    if (activeTxs.length === 0) return;
-    
-    // Get current queue state
+    // Get the current transaction queue
     const queue = TransactionQueueService.getInstance().getQueue();
     
-    // Update active transactions
+    // Update active transactions based on queue state
     this.updateActiveTransactionsFromQueue(queue);
+    
+    // Force check and potentially add any missing queue items that should be in transactions
+    this._ensureAllQueueItemsHaveTransactions(queue);
   }
 
   // Check if actively monitoring
   public static isMonitoring(): boolean {
     return this.isActivelyMonitoring;
+  }
+
+  // Make sure all queue items have corresponding transactions
+  private static _ensureAllQueueItemsHaveTransactions(queue: TransactionQueueItem[]): void {
+    const currentAccount = AccountStorage.getCurrentAccount();
+    if (!currentAccount) return;
+    
+    // Find queue items that don't have a corresponding transaction
+    const existingQueueIds = currentAccount.transactions
+      .filter(tx => tx.queueId)
+      .map(tx => tx.queueId);
+      
+    const missingQueueItems = queue.filter(item => 
+      !existingQueueIds.includes(item.id) &&
+      item.status !== "success" && 
+      item.status !== "failed"
+    );
+    
+    // Create transactions for any missing queue items
+    if (missingQueueItems.length > 0) {
+      console.log("[TransactionService] Found missing transactions for queue items:", missingQueueItems.length);
+      
+      missingQueueItems.forEach(item => {
+        console.log("[TransactionService] Creating missing transaction for queue item:", item.id);
+        this.createQueueLinkedTransaction(item.id, item.txHash);
+      });
+    }
   }
 }

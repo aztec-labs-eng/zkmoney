@@ -36,7 +36,7 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
       case "failed":
         return <XCircle className="w-4 h-4 text-red-500" />
       default:
-        return <Loader2 className="w-4 h-4 text-yellow-500 animate-spin" />
+        return <Loader2 className="w-4 h-4 text-blue-500 dark:text-blue-400 animate-spin" />
     }
   }
 

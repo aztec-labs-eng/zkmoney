@@ -102,9 +102,42 @@ export const sendTransaction = z
     // Create a transaction in the queue if the service is available
     let queueItemId: string | undefined
     if (transactionQueueService) {
+      // Try to get a better description based on the contract calls
+      let description = "Transaction Processing";
+      try {
+        if (requestParam.calls.length > 0) {
+          // If we have function calls, create a more descriptive message
+          // Extract just the function name from the selector (which may be a hash)
+          const functionName = requestParam.calls[0].selector.split('(')[0].replace(/[0-9]/g, ''); 
+          
+          // Capitalize and add spaces between camelCase words
+          const readableName = functionName
+            .replace(/([A-Z])/g, ' $1')
+            .replace(/^./, (str) => str.toUpperCase())
+            .trim();
+            
+          description = readableName || "Contract Interaction";
+          
+          // Add the contract address (shortened)
+          if (requestParam.calls[0].to) {
+            const shortAddr = requestParam.calls[0].to.substring(0, 6) + '...' + 
+                             requestParam.calls[0].to.substring(requestParam.calls[0].to.length - 4);
+            description += ` (${shortAddr})`;
+          }
+          
+          // If there are multiple calls, indicate that
+          if (requestParam.calls.length > 1) {
+            description += ` + ${requestParam.calls.length - 1} more`;
+          }
+        }
+      } catch (e) {
+        console.log("[sendTransaction] Error creating descriptive transaction name:", e);
+        // Fall back to default description
+      }
+      
       console.log("[sendTransaction] Creating transaction queue item")
       queueItemId = transactionQueueService.addToQueue(
-        "Transaction Processing", 
+        description, 
         180000 // 3 minutes estimated time
       )
       console.log("[sendTransaction] Created queue item:", queueItemId)

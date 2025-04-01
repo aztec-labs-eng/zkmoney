@@ -11,7 +11,7 @@ import {
 import { AccountsManager, AccountCreate, AccountRename, ReceiveFunds } from "./modals"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import numeral from "numeral"
-import { TotalBalanceValues, Account } from "src/types"
+import { TotalBalanceValues, Account as AccountType } from "src/types"
 import { AccountStorage } from "src/backend"
 
 export function Account() {
@@ -22,7 +22,7 @@ export function Account() {
 
   const { isMobile, updateSelectedAction } = useUIConfigContext()
 
-  const [account, setAccount] = useState<Account | null>(null)
+  const [account, setAccount] = useState<AccountType | null>(null)
   const [accountSwitchModalOpen, setAccountSwitchModalOpen] = useState<boolean>(false)
   const [accountCreateModalOpen, setAccountCreateModalOpen] = useState<boolean>(false)
   const [receiveFundsModalOpen, setReceiveFundsModalOpen] = useState<boolean>(false)
