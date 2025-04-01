@@ -31,7 +31,6 @@ export function ConfirmTx(params: ConfirmTxProps) {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [fees, setFees] = useState<string | null>(null)
-  console.log("fees: ", fees)
 
   const [loadingStatus, setLoadingStatus] = useState<LoadingStatus>(null)
 
