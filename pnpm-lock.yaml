@@ -57,6 +57,9 @@ importers:
       '@zkpassport/poseidon2':
         specifier: ^0.6.0
         version: 0.6.0
+      dotenv:
+        specifier: ^16.4.7
+        version: 16.4.7
       jwt-decode:
         specifier: ^4.0.0
         version: 4.0.0

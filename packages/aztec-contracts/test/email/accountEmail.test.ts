@@ -21,7 +21,7 @@ import {
 // import { DeployAccountMethod } from "@aztec/aztec.js/account_manager/deploy_account_method"
 import { SANDBOX_URL } from "../constants.js"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { EmailParams, sendEmptyTxs } from "../../src/kernel/utils/helper.js"   
+import { EmailParams, sendEmptyTxs } from "../../src/kernel/utils/index.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import {
   KernelAccountWithEmailContract,
@@ -35,17 +35,22 @@ import { prepareJwtFromGoogle } from "../../src/email/utils.js"
 import { loadKeyPairs } from "../utils/jwt.js"
 import { generateJwks } from "../utils/jwt.js"
 import { generateJwt } from "../utils/jwt.js"
-import  path  from "path"
+import path from "path"
 import { setupFetchInterceptor } from "../utils/customizableFetchInterceptor.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepament_method.js"
+import {
+  getSponsoredFeePaymentMethod,
+  SponsoredFeePaymentMethod,
+} from "../../src/fee/sponsored_feepament_method.js"
 import {
   KernelAccountWalletWithKey as StandardKernelAccountWalletWithKey,
   createKernelAccountWallet,
   EcdsaKAuthenticator,
   KernelAccountContractClass,
-  KernelAccount
+  KernelAccount,
 } from "../../src/kernel/index.js"
+import dotenv from "dotenv"
+dotenv.config()
 
 describe("deploy email in account constructor", () => {
   let pxe: PXE
@@ -90,8 +95,10 @@ describe("deploy email in account constructor", () => {
   let emailParams: EmailParams
 
   const GOOGLE_CLIENT_ID =
-  process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
-const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
+    process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
+  const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
+  console.log("GOOGLE_CLIENT_ID", GOOGLE_CLIENT_ID)
+  console.log("BACKEND_URL", BACKEND_URL)
 
   beforeAll(async () => {
     // JWT to sign
@@ -278,7 +285,7 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
       fee: { gasSettings, paymentMethod },
     }
 
-    const argsResult = await ecdsaAuthWitnessProvider.getDeploymentFunctionAndArgs()
+    const argsResult = await kernelAccountWithEmailContractClass.getDeploymentFunctionAndArgs()
     if (!argsResult) throw new Error("Failed to get deployment args")
 
     const deployMethod = new DeployMethod(
@@ -287,7 +294,7 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
       KernelAccountWithEmailContractArtifact,
       KernelAccountWithEmailContract.at,
       argsResult.constructorArgs,
-      argsResult.constructorName
+      argsResult.constructorName,
     )
 
     const deployTx = await deployMethod
@@ -321,7 +328,6 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
     let ecdsaAuthWitnessProviderEmail = new EcdsaKAuthenticator(
       ecdsaAuthenticatorContract2.address,
       ecdsaSigningKey,
-      emailParams,
     )
 
     // Create account contract class with email
@@ -345,11 +351,10 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
 
     // Register account with PXE
     await pxe.registerAccount(secretKey2, completeAddress2.partialAddress)
-    await pxe.registerContract({ 
+    await pxe.registerContract({
       instance: await accountManager2.getInstance(),
       artifact: KernelAccountWithEmailContractArtifact,
     })
-
 
     // Setup fee payment
     const fees = await pxe.getCurrentBaseFees()
@@ -362,10 +367,11 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
 
     // Deploy the account
     console.log("\n=== Deploying Account with Email ===")
-    
+
     // Get the constructor arguments with email
-    const deployArgsResult = await ecdsaAuthWitnessProviderEmail.getDeploymentFunctionAndArgs();
-    
+    const deployArgsResult =
+      await kernelAccountWithEmailContractClass2.getDeploymentFunctionAndArgs()
+
     // Create the deployment method manually
     const deployMethod = new DeployMethod(
       accountManager2.getInstance().publicKeys,
@@ -373,9 +379,9 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
       KernelAccountWithEmailContractArtifact,
       KernelAccountWithEmailContract.at,
       deployArgsResult.constructorArgs,
-      deployArgsResult.constructorName
-    );
-    
+      deployArgsResult.constructorName,
+    )
+
     // Execute the deployment
     const deployTx = await deployMethod
       .send({
@@ -383,18 +389,17 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
         contractAddressSalt: SALT2,
         universalDeploy: true,
       })
-      .wait();
-    
-    console.log("Deployment successful:", deployTx.txHash.toString());
-    
+      .wait()
+
+    console.log("Deployment successful:", deployTx.txHash.toString())
+
     // Save deployed address for later tests
-    deployedAddress = completeAddress2.address;
-    deployedAccount = await accountManager2.getWallet();
-    
-    console.log("Deployed account address:", deployedAddress.toString());
-    expect(deployedAddress).toBeDefined();
-    expect(deployedAccount).toBeDefined();
-      
+    deployedAddress = completeAddress2.address
+    deployedAccount = await accountManager2.getWallet()
+
+    console.log("Deployed account address:", deployedAddress.toString())
+    expect(deployedAddress).toBeDefined()
+    expect(deployedAccount).toBeDefined()
   })
 
   it("checks the email in the registry is linked to the correct address", async () => {
@@ -431,63 +436,60 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
     expect(associatedAddress.toString()).not.toBe(deployer.getAddress().toString())
     // Check that they match
     expect(associatedAddress.toString()).to.equal(expectedAddress.toString())
-
   })
 
   it.skip("changes the email", async () => {
     try {
-      console.log("\n=== Starting email change test ===");
-      
+      console.log("\n=== Starting email change test ===")
+
       // Check that the deployed account exists
       if (!deployedAccount) {
         throw new Error("Account not deployed successfully in previous test")
       }
-      
+
       // Calculate the new email hash from processed JWT
       const newEmailBytes = processedJwt3.email_bytes
       const newEmailFields = bytesToFields(newEmailBytes)
       const newPreEmailHash = poseidon2Hash(newEmailFields)
       const newEmailHash = poseidon2Hash([BigInt(subHash3), newPreEmailHash])
-      
+
       // Use the deployed account with email to interact with the registry
-      console.log("Using deployed account for email change...");
-      
+      console.log("Using deployed account for email change...")
+
       const tx = await emailRegistryContract
         .withWallet(deployedAccount) // Use the deployed account with email
-        .methods
-        .change_email(emailHash1, processedJwt3)
+        .methods.change_email(emailHash1, processedJwt3)
         .send(options)
-        .wait();
-      
-      console.log("Email change transaction successful:", tx.txHash.toString());
+        .wait()
+
+      console.log("Email change transaction successful:", tx.txHash.toString())
       expect(tx).toBeDefined()
-      
+
       await sendEmptyTxs(registryDeployer, pxe, 2)
-      
+
       // Verify the email was registered correctly
       const newAddress = await emailRegistryContract
         .withWallet(registryDeployer)
-        .methods
-        .get_associated_address(newEmailHash)
+        .methods.get_associated_address(newEmailHash)
         .simulate()
-      
+
       expect(newAddress.toString()).toBe(deployedAddress.toString())
     } catch (error) {
       console.error("\n=== Email Change Test Failed ===")
       console.error("Error type:", error.constructor.name)
       console.error("Error message:", error.message)
-      
+
       if (error.stack) {
         console.error("Stack trace:", error.stack)
       }
-      
+
       throw error
     }
   })
 
   it.skip("removes the email", async () => {
     try {
-      console.log("\n=== Starting email removal test ===");
+      console.log("\n=== Starting email removal test ===")
 
       // Calculate email hash for the email we want to remove
       // Using the latest registered email (from the change_email test)
@@ -495,30 +497,28 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
       const emailFields = bytesToFields(emailBytes)
       const preEmailHash = poseidon2Hash(emailFields)
       const emailHash = poseidon2Hash([BigInt(subHash3), preEmailHash])
-      
+
       // Use deployed account to remove the email (important for authorization)
-      console.log("Using deployed account for email removal...");
-      
+      console.log("Using deployed account for email removal...")
+
       const tx = await emailRegistryContract
         .withWallet(deployedAccount)
-        .methods
-        .remove_email(emailHash)
+        .methods.remove_email(emailHash)
         .send(options)
-        .wait();
-      
-      console.log("Email removal transaction successful:", tx.txHash.toString());
+        .wait()
+
+      console.log("Email removal transaction successful:", tx.txHash.toString())
       expect(tx).toBeDefined()
-      
+
       await sendEmptyTxs(registryDeployer, pxe, 2)
-      
+
       // Check the email is removed
       try {
         const address = await emailRegistryContract
           .withWallet(registryDeployer)
-          .methods
-          .get_associated_address(emailHash)
+          .methods.get_associated_address(emailHash)
           .simulate()
-          
+
         if (address.toString() === deployedAddress.toString()) {
           throw new Error("Email was not removed!")
         }
@@ -535,40 +535,40 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
       console.error("\n=== Email Removal Test Failed ===")
       console.error("Error type:", error.constructor.name)
       console.error("Error message:", error.message)
-      
+
       if (error.stack) {
         console.error("Stack trace:", error.stack)
       }
-      
+
       throw error
     }
   })
 
-   // it("control with normal KernelAccount", async () => {
+  // it("control with normal KernelAccount", async () => {
   //   // Import KernelAccount classes
   //   const { createKernelAccountWallet, EcdsaKAuthenticator } = await import("../../src/kernel/index.js");
-    
+
   //   console.log("\n=== Starting control test with normal KernelAccount ===");
-    
+
   //   // Deploy authenticator for the normal kernel account
   //   console.log("Deploying authenticator...");
   //   const authenticatorContract = (await EcdsaK256ModuleContract.deploy(deployer).send().wait()).contract;
   //   console.log("Authenticator deployed at:", authenticatorContract.address.toString());
-    
+
   //   // Create signing key and auth witness provider
   //   const normalSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer();
   //   const authWitnessProvider = new EcdsaKAuthenticator(
   //     authenticatorContract.address,
   //     normalSigningKey
   //   );
-    
+
   //   // Generate new account key and salt
   //   const normalSecretKey = Fr.random();
   //   const normalSalt = Fr.random();
-    
+
   //   // Get the sponsored FPC address
   //   const sponsoredFpcAddress = await (await getSponsoredFeePaymentMethod(pxe)).getFeePayer()
-    
+
   //   // Create and deploy a normal kernel account
   //   console.log("Creating normal kernel account...");
   //   const normalAccount = await createKernelAccountWallet(
@@ -580,18 +580,18 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
   //     { fpcAddress: sponsoredFpcAddress },
   //     false // Wait for deployment
   //   );
-    
+
   //   console.log("Normal kernel account deployed at:", normalAccount.getAddress().toString());
-    
+
   //   // Register the email with the normal account
   //   console.log("Registering email with normal kernel account...");
-    
+
   //   // Calculate email hash for verification later
   //   const emailBytes = processedJwt3.email_bytes;
   //   const emailFields = bytesToFields(emailBytes);
   //   const preEmailHash = await poseidon2Hash(emailFields);
   //   const emailHash = await poseidon2Hash([BigInt(subHash3), preEmailHash]);
-    
+
   //   // Add email using the normal account
   //   try {
   //     // Create intent action for adding the email
@@ -599,11 +599,11 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
   //       caller: normalAccount.getAddress(),
   //       action: emailRegistryContract.methods.add_email(processedJwt3),
   //     };
-      
+
   //     // Create auth witness
   //     console.log("Creating auth witness...");
   //     await normalAccount.createAuthWit(intentAction);
-      
+
   //     // Send the transaction
   //     console.log("Sending add_email transaction...");
   //     const result = await emailRegistryContract
@@ -612,38 +612,38 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
   //       .add_email(processedJwt3)
   //       .send(options)
   //       .wait();
-      
+
   //     console.log("Email registration successful:", result.txHash.toString());
-      
+
   //     // Send empty transactions to advance the chain
   //     await sendEmptyTxs(deployer, pxe, 2);
-      
+
   //     // Verify the email was registered correctly
   //     console.log("Verifying email registration...");
   //     const registeredAddress = await emailRegistryContract
   //       .methods
   //       .get_associated_address(emailHash)
   //       .simulate();
-      
+
   //     console.log("Registered address:", registeredAddress.toString());
   //     console.log("Expected address:", normalAccount.getAddress().toString());
-      
+
   //     expect(registeredAddress.toString()).toBe(normalAccount.getAddress().toString());
   //     console.log("Email registration verified successfully!");
-      
+
   //     // Now try to change the email to a new one
   //     console.log("\nChanging email with normal kernel account...");
-      
+
   //     // Create intent action for changing the email
   //     const changeIntentAction = {
   //       caller: normalAccount.getAddress(),
   //       action: emailRegistryContract.methods.change_email(emailHash, processedJwt),
   //     };
-      
+
   //     // Create auth witness
   //     console.log("Creating auth witness for email change...");
   //     await normalAccount.createAuthWit(changeIntentAction);
-      
+
   //     // Send the transaction
   //     console.log("Sending change_email transaction...");
   //     const changeResult = await emailRegistryContract
@@ -652,28 +652,28 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
   //       .change_email(emailHash, processedJwt)
   //       .send(options)
   //       .wait();
-      
+
   //     console.log("Email change successful:", changeResult.txHash.toString());
-      
+
   //     // Remove the email
   //     console.log("\nRemoving email with normal kernel account...");
-      
+
   //     // Calculate new email hash for verification
   //     const newEmailBytes = processedJwt.email_bytes;
   //     const newEmailFields = bytesToFields(newEmailBytes);
   //     const newPreEmailHash = await poseidon2Hash(newEmailFields);
   //     const newEmailHash = await poseidon2Hash([BigInt(subHash), newPreEmailHash]);
-      
+
   //     // Create intent action for removing the email
   //     const removeIntentAction = {
   //       caller: normalAccount.getAddress(),
   //       action: emailRegistryContract.methods.remove_email(newEmailHash),
   //     };
-      
+
   //     // Create auth witness
   //     console.log("Creating auth witness for email removal...");
   //     await normalAccount.createAuthWit(removeIntentAction);
-      
+
   //     // Send the transaction
   //     console.log("Sending remove_email transaction...");
   //     const removeResult = await emailRegistryContract
@@ -682,18 +682,18 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
   //       .remove_email(newEmailHash)
   //       .send(options)
   //       .wait();
-      
+
   //     console.log("Email removal successful:", removeResult.txHash.toString());
-      
+
   //   } catch (error) {
   //     console.error("\n=== Control Test Failed ===");
   //     console.error("Error type:", error.constructor.name);
   //     console.error("Error message:", error.message);
-      
+
   //     if (error.stack) {
   //       console.error("Stack trace:", error.stack);
   //     }
-      
+
   //     throw error;
   //   }
   // })
