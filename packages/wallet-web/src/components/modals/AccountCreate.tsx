@@ -2,20 +2,16 @@ import { useState, useEffect, useRef } from "react"
 import { Loader2, PartyPopper, User, Key, ArrowLeft, Info } from "lucide-react"
 import { GoogleLogin } from "@react-oauth/google"
 import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
-import { shortenAddressSm } from "src/utils"
+import { shortenAddress } from "src/utils"
 import { obsidionLogoDark3 } from "src/assets"
 import { PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/kernel"
 import { useEmail } from "src/hooks"
 import { CopyIconButton } from ".."
 import { AddressStorage, EmailStorage } from "src/backend"
 import { EmailParams, HashParams } from "src/types/account"
-import { NetworkStorage } from "src/backend"
-import { ACCOUNT_STORAGE_KEY, AccountStorage } from "src/backend/services/storages/AccountStorage"
-import { SIGN_KEY_TYPE } from "src/types"
 
 // TODO: add option "use existing passkey" in account create flow...?
 // then ppl can use their yubikey or face id or something for a new obsidion account.
-
 
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   const { accountExists, createAccount, createSecretKey } = useAccountContext()
@@ -29,28 +25,25 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   const [accountCreated, setAccountCreated] = useState(false)
   const [accountAddress, setAccountAddress] = useState<string | null>(null)
   const [isImportAccount, setIsImportAccount] = useState(false)
-  const [addEmail, setAddEmail] = useState(true)
-  const [precomputedAddr, setPrecomputedAddr] = useState<string | null>(null)
   const [devMode, setDevMode] = useState(false)
-  const [emailParams, setEmailParams] = useState<EmailParams | undefined>(undefined)
-  const [hashParams, setHashParams] = useState<HashParams | undefined>(undefined)
 
   const emailParamsRef = useRef<EmailParams | undefined>(undefined)
   const hashParamsRef = useRef<HashParams | undefined>(undefined)
   const [nonce, setNonce] = useState<string | undefined>()
   const [isGoogleReady, setIsGoogleReady] = useState(false)
 
-
   // Fetch nonce when modal is opened
   useEffect(() => {
     if (opened) {
-      getNonce().then(nonce => {
-        setNonce(nonce)
-        setIsGoogleReady(true)
-      }).catch(err => {
-        console.error("Error fetching nonce:", err)
-        setError("Failed to get nonce for authentication")
-      })
+      getNonce()
+        .then((nonce) => {
+          setNonce(nonce)
+          setIsGoogleReady(true)
+        })
+        .catch((err) => {
+          console.error("Error fetching nonce:", err)
+          setError("Failed to get nonce for authentication")
+        })
     }
   }, [opened])
 
@@ -77,79 +70,92 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   }, [accountExists, accountCreated])
 
   const handleCreateAccount = async () => {
-    if (isLoading) return;
-    setError(null);
-    setIsLoading(true);
+    if (isLoading) return
+
+    setError(null)
+    setIsLoading(true)
     // Use ref values instead of state values for the logs and the rest of the function
-    const currentEmailParams = emailParamsRef.current;
-    const currentHashParams = hashParamsRef.current;
-    
+    const currentEmailParams = emailParamsRef.current
+    const currentHashParams = hashParamsRef.current
+
+    if (isImportAccount) {
+      if (devMode) {
+        setError("Importing dev accounts is not supported yet")
+        setIsLoading(false)
+        return
+      }
+      if (currentEmailParams) {
+        setError("Importing accounts with email is not supported yet")
+        setIsLoading(false)
+        return
+      }
+    }
+
     try {
       // 1. Create passkey
-      setStatus(`Creating ${devMode ? "signer" : "passkey"}...`);
-      
-      // If we're using Google auth but emailParams is undefined, something went wrong
-      if (addEmail && !currentEmailParams) {
-        console.warn("Email authentication was requested but emailParams is undefined");
-      }
-      
-      const precomputedAddress = await createSecretKey(
-        devMode ? 5 : 1, 
-        isImportAccount,
-        currentEmailParams // Use ref value
-      );
-      
+      setStatus(`Creating ${devMode ? "signer" : "passkey"}...`)
+
+      await createSecretKey(devMode ? 5 : 1, isImportAccount)
+
       // 2. Create account
-      setStatus(`Creating ${isImportAccount ? "imported" : "new"} account...`);
+      setStatus(`Creating ${isImportAccount ? "imported" : "new"} account...`)
       const address = await createAccount(
         isImportAccount,
-        currentEmailParams // Use ref value
-      );
-      
+        currentEmailParams, // Use ref value
+      )
+
       if (!address) {
-        throw new Error("Failed to create account");
+        throw new Error("Failed to create account")
       }
 
       // 3. Register email if provided
       if (currentEmailParams && emailRegistryService) {
-        setStatus("Registering email...");
-        const decoder = new TextDecoder();
-        const nullIndex = currentEmailParams.processedJwt.email_bytes.indexOf(0);
+        setStatus("Registering email...")
+        const decoder = new TextDecoder()
+        const nullIndex = currentEmailParams.processedJwt.email_bytes.indexOf(0)
         const cleanBytes =
-          nullIndex === -1 ? currentEmailParams.processedJwt.email_bytes : currentEmailParams.processedJwt.email_bytes.slice(0, nullIndex);
-        const email = decoder.decode(cleanBytes);
-        console.log("Saving email to cache for address:", address.toString(), "email:", email);
-        EmailStorage.saveEmailToCache(address.toString(), email);
+          nullIndex === -1
+            ? currentEmailParams.processedJwt.email_bytes
+            : currentEmailParams.processedJwt.email_bytes.slice(0, nullIndex)
+        const email = decoder.decode(cleanBytes)
+        console.log("Saving email to cache for address:", address.toString(), "email:", email)
+        EmailStorage.saveEmailToCache(address.toString(), email)
 
         // Add the sub to the backend
         if (currentHashParams) {
           console.log("adding subhash to backend")
           try {
-            await emailRegistryService.sendSubHashToBackend(currentHashParams.preEmailHash, currentHashParams.subHash);
-            console.log("Successfully sent subhash to backend");
+            await emailRegistryService.sendSubHashToBackend(
+              currentHashParams.preEmailHash,
+              currentHashParams.subHash,
+            )
+            console.log("Successfully sent subhash to backend")
           } catch (err) {
-            console.error("Error sending subhash to backend:", err);
+            console.error("Error sending subhash to backend:", err)
           }
         }
       }
-      
+
       // 4. Load assets to update the state
-      setStatus("Finalizing...");
-      await loadAssets();
-      
+      setStatus("Finalizing...")
+      loadAssets()
+
       // 5. Mark as successful
-      setAccountAddress(address);
-      
+      setAccountAddress(address)
+
       // Mark account as created and clear status
-      setAccountCreated(true);
-      setStatus("");
+      setAccountCreated(true)
+      setStatus("")
     } catch (err) {
-      console.error("Failed to create account: ", err);
-      setError(`Failed to create account: ${err instanceof Error ? err.message : "Unknown error"}`);
+      console.error("Failed to create account: ", err)
+      setError(`Failed to create account: ${err instanceof Error ? err.message : "Unknown error"}`)
+      emailParamsRef.current = undefined
+      hashParamsRef.current = undefined
     } finally {
-      setIsLoading(false);
+      setDevMode(false)
+      setIsLoading(false)
     }
-  };
+  }
 
   //Nonce for the jwt will be the blocknumber that is checked.
   const getNonce = async () => {
@@ -173,42 +179,29 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       // Process the JWT
       const publicKeyRegistry = new PublicKeyRegistry()
       const { input, subHash, emailHash } = await prepareJwtFromGoogle(
-        credentialResponse.credential, 
-        publicKeyRegistry
+        credentialResponse.credential,
+        publicKeyRegistry,
       )
-      
+
       // Get the email registry address from storage
       const registryAddress = await AddressStorage.getEmailRegistryAddress()
       if (!registryAddress) {
         throw new Error("Email registry address not found")
       }
-      
-      // Create the param objects
-      setEmailParams({
-        emailRegistryAddr: registryAddress,
-        processedJwt: input
-      })
-      setHashParams({
-        preEmailHash: emailHash,
-        subHash: subHash
-      })
 
       const emailParamsValue = {
         emailRegistryAddr: registryAddress,
-        processedJwt: input
-      };
-      
+        processedJwt: input,
+      }
+
       const hashParamsValue = {
         preEmailHash: emailHash,
-        subHash: subHash
-      };
-      
+        subHash: subHash,
+      }
+
       // Update both refs and state - important to set these synchronously
-      emailParamsRef.current = emailParamsValue;
-      hashParamsRef.current = hashParamsValue;
-      
-      // Automatically proceed to account creation with the updated values
-      await handleCreateAccount();
+      emailParamsRef.current = emailParamsValue
+      hashParamsRef.current = hashParamsValue
     } catch (err) {
       console.error("Failed to process Google login:", err)
       setError("Failed to process Google login. Please try again.")
@@ -223,15 +216,13 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
 
   const handleClose = () => {
     // Reset all state and refs in the correct order
-    setError(null);
-    setAccountCreated(false);
-    setAccountAddress(null);
-    emailParamsRef.current = undefined;
-    hashParamsRef.current = undefined;
-    setEmailParams(undefined)
-    setHashParams(undefined)
-    setStatus("");
-    onClose();
+    setError(null)
+    setAccountCreated(false)
+    setAccountAddress(null)
+    emailParamsRef.current = undefined
+    hashParamsRef.current = undefined
+    setStatus("")
+    onClose()
   }
 
   if (!opened) return null
@@ -245,11 +236,15 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
             <img src={obsidionLogoDark3} alt="Obsidion Logo" className="h-10 w-auto mr-4" />
             <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
               {accountCreated
-                ? isImportAccount ? "Account Imported!" : "Account Created!"
-                : isImportAccount ? "Import Account" : "Create Account"}
+                ? isImportAccount
+                  ? "Account Imported!"
+                  : "Account Created!"
+                : isImportAccount
+                ? "Import Account"
+                : "Create Account"}
             </h2>
           </div>
-          <button 
+          <button
             onClick={handleClose}
             className="rounded-full p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200"
           >
@@ -274,7 +269,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                 <p className="text-sm text-gray-500 dark:text-gray-400 mb-2">Account Address</p>
                 <div className="flex items-center justify-center">
                   <span className="font-mono text-gray-800 dark:text-gray-200">
-                    {shortenAddressSm(accountAddress)}
+                    {shortenAddress(accountAddress)}
                   </span>
                   <CopyIconButton text={accountAddress} size={14} />
                 </div>
@@ -288,10 +283,10 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
           <div className="space-y-6">
             {/* Account Type Selection */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div 
+              <div
                 className={`p-4 border-2 rounded-lg cursor-pointer transition-all ${
-                  !isImportAccount 
-                    ? "border-purple-500 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/20" 
+                  !isImportAccount
+                    ? "border-purple-500 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/20"
                     : "border-gray-200 dark:border-gray-700 hover:border-purple-300 dark:hover:border-blue-700"
                 }`}
                 onClick={() => setIsImportAccount(false)}
@@ -301,18 +296,21 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                     <User className="w-5 h-5 text-purple-600 dark:text-blue-400" />
                   </div>
                   <div>
-                    <h4 className="font-medium text-gray-900 dark:text-white">Create New Account</h4>
+                    <h4 className="font-medium text-gray-900 dark:text-white">
+                      Create New Account
+                    </h4>
                     <p className="text-sm text-gray-500 dark:text-gray-400">
-                      Set up a fresh Aztec account with Obsidion. Accounts are secured with Passkeys.
+                      Set up a fresh Aztec account with Obsidion. Accounts are secured with
+                      Passkeys.
                     </p>
                   </div>
                 </div>
               </div>
-              
-              <div 
+
+              <div
                 className={`p-4 border-2 rounded-lg cursor-pointer transition-all ${
-                  isImportAccount 
-                    ? "border-purple-500 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/20" 
+                  isImportAccount
+                    ? "border-purple-500 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/20"
                     : "border-gray-200 dark:border-gray-700 hover:border-purple-300 dark:hover:border-blue-700"
                 }`}
                 onClick={() => setIsImportAccount(true)}
@@ -322,7 +320,9 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                     <ArrowLeft className="w-5 h-5 text-purple-600 dark:text-blue-400" />
                   </div>
                   <div>
-                    <h4 className="font-medium text-gray-900 dark:text-white">Import Existing Account</h4>
+                    <h4 className="font-medium text-gray-900 dark:text-white">
+                      Import Existing Account
+                    </h4>
                     <p className="text-sm text-gray-500 dark:text-gray-400">
                       Recover your existing Obsidion account
                     </p>
@@ -330,25 +330,31 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                 </div>
               </div>
             </div>
-            
+
             {/* Email Authentication - Always visible */}
             <div className="mt-6">
               <div className="flex items-center justify-between mb-2">
                 <h3 className="text-md font-semibold text-gray-900 dark:text-white">
-                  Sign in with Google 
+                  Sign in with Google
                 </h3>
                 <div className="text-xs bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-300 px-2 py-1 rounded">
                   Optional
                 </div>
               </div>
-              
+
               <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                Connect your email address to receive payments securely and directly via email. 
+                Connect your email address to receive payments securely and directly via email.
               </p>
-              
+
               {emailParamsRef.current ? (
                 <div className="p-3 bg-green-50 dark:bg-green-900/20 text-green-800 dark:text-green-300 rounded-lg mb-4 flex items-center">
-                  <svg className="w-5 h-5 mr-2" fill="none" strokeWidth="2" stroke="currentColor" viewBox="0 0 24 24">
+                  <svg
+                    className="w-5 h-5 mr-2"
+                    fill="none"
+                    strokeWidth="2"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
                     <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                   </svg>
                   <span>Email authenticated successfully!</span>
@@ -356,11 +362,10 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
               ) : (
                 <div className="w-full mb-4">
                   {isGoogleReady ? (
-                    <div className=" flex justify-center"> 
+                    <div className=" flex justify-center">
                       <GoogleLogin
                         onSuccess={handleGoogleSuccess}
                         onError={handleGoogleError}
-                        useOneTap
                         nonce={nonce}
                         type="standard"
                         shape="pill"
@@ -395,9 +400,8 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                 <div className="relative group inline-block">
                   <Info className="w-4 h-4 text-gray-400 cursor-help hover:text-gray-600 dark:hover:text-gray-300" />
                   <div className="absolute invisible group-hover:visible bottom-full left-1/2 transform -translate-x-1/2 mb-2 w-64 p-2 bg-gray-800 text-white text-xs rounded shadow-lg transition-opacity z-10">
-                    Devmode deploys passkey-less account with no tx signature validation.
-                    Suitable not only for device with no passkey support but also for
-                    testing and development
+                    Devmode deploys passkey-less account with no tx signature validation. Suitable
+                    not only for device with no passkey support but also for testing and development
                   </div>
                 </div>
               </div>
@@ -418,15 +422,14 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                 <>
                   <Key className="w-5 h-5 mr-2" />
                   {isImportAccount
-                    ? "Import Account" 
+                    ? "Import Account"
                     : devMode
-                      ? "Create Dev Account"
-                      : "Create Account with Passkey"
-                  }
+                    ? "Create Dev Account"
+                    : "Create Account with Passkey"}
                 </>
               )}
             </button>
-            
+
             {/* Error Display */}
             {error && (
               <div className="mt-4 p-3 bg-red-50 dark:bg-red-900/20 text-red-800 dark:text-red-300 rounded-lg">
@@ -439,5 +442,3 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     </div>
   )
 }
-
-

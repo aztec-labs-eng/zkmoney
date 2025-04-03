@@ -1,19 +1,11 @@
-import { AccountWallet, AztecAddress, Fr, PXE, SentTx, TxReceipt } from "@aztec/aztec.js"
+import { AccountWallet, Fr, PXE, SentTx, TxReceipt } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { getSponsoredFeePaymentMethod } from "../../fee/sponsored_feepament_method.js"
-import { JwtInput } from "../../email/utils.js"
-
-export interface EmailParams {
-  emailRegistryAddr: AztecAddress
-  processedJwt: JwtInput
-}
 
 export const sendEmptyTx = async (wallet: AccountWallet, pxe: PXE): Promise<TxReceipt> => {
   console.log("sendEmptyTx...")
 
   const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
-  console.log("paymentMethod", paymentMethod)
-
   const txRequest = await wallet.createTxExecutionRequest(
     {
       calls: [],

@@ -6,10 +6,9 @@ import { KernelAuthenticatorInterface } from "./interfaces.js"
 import { EcdsaK256ModuleContract } from "../../artifacts/EcdsaK256Module.js"
 import { KernelAccountWalletWithKey } from "../KernelAccountWalletWithKey.js"
 import { Ecdsa } from "@aztec/foundation/crypto"
-import { JwtInput } from "../../email/utils.js"
 
 export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
-  constructor(private address: AztecAddress, private authKey: Buffer, private emailParams?: EmailParams) {}
+  constructor(private address: AztecAddress, private authKey: Buffer) {}
 
   getAddress(): AztecAddress {
     return this.address
@@ -26,21 +25,10 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
 
   async getDeploymentFunctionAndArgs() {
     const signingPublicKey = await new Ecdsa().computePublicKey(this.getAuthKey())
-
-    // If we don't have JWT, return deployment args without it
-    if (!this.emailParams) {
-      return {
-        constructorName: "constructor_no_email",
-        constructorArgs: [this.getAddress(), padDeploymentArgs(signingPublicKey)]
-      }
-    }
-
-    // Otherwise return full args including JWT
     return {
-      constructorName: "constructor_email",
-      constructorArgs: [this.getAddress(), padDeploymentArgs(signingPublicKey), this.emailParams.emailRegistryAddr, this.emailParams.processedJwt]
+      constructorName: "constructor",
+      constructorArgs: [this.address.toField(), padDeploymentArgs(signingPublicKey)],
     }
-    
   }
 
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {

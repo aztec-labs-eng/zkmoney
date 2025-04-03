@@ -13,8 +13,6 @@ import {
 } from "@aztec/aztec.js"
 import { EntrypointInterface, FeeOptions, TxExecutionOptions } from "@aztec/entrypoints/interfaces"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
-import { JwtInput } from "../email/utils.js"
-import { EmailParams } from "./utils/helper.js"
 
 export interface KernelAccountInterface extends AccountInterface, EntrypointInterface {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
@@ -31,13 +29,11 @@ export class KernelAccount implements KernelAccountInterface {
   private chainId: Fr
   private version: Fr
   private authWitnessProvider: KernelAuthWitnessProviderInterface
-  private emailParams?: EmailParams
 
   constructor(
     authenticator: KernelAuthenticatorInterface,
     private address: CompleteAddress,
     nodeInfo: Pick<NodeInfo, "l1ChainId" | "protocolVersion">,
-    emailParams?: EmailParams,
   ) {
     this.chainId = new Fr(nodeInfo.l1ChainId)
     // this.version = new Fr(nodeInfo.protocolVersion)
@@ -45,8 +41,6 @@ export class KernelAccount implements KernelAccountInterface {
 
     // wrapper for the authenticator
     this.authWitnessProvider = new KernelAuthWitnessProvider(authenticator)
-
-    this.emailParams = emailParams
 
     this.entrypoint = new KernelAccountEntrypoint(
       address.address,

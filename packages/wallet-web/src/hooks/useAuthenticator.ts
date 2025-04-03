@@ -8,6 +8,7 @@ import {
 } from "src/backend"
 import { SIGN_KEY_TYPE } from "src/types"
 import { PXE } from "@aztec/aztec.js"
+import { useRef } from "react"
 
 export const useAuthenticator = () => {
   const { pxe } = useNetworkContext()
@@ -20,6 +21,7 @@ export const useAuthenticator = () => {
   const [authenticatorService, setAuthenticatorService] = useState<
     KernelAuthenticatorService | undefined
   >(undefined)
+  const authenticatorServiceRef = useRef<KernelAuthenticatorService | undefined>(undefined)
 
   useEffect(() => {
     const initiWebAuthnService = () => {
@@ -78,6 +80,7 @@ export const useAuthenticator = () => {
   return {
     showUnlockModal,
     authenticatorService,
+    authenticatorServiceRef,
     getAuthenticatorService,
   }
 }

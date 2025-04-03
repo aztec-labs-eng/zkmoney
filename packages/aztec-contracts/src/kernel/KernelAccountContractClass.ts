@@ -9,8 +9,7 @@ import {
 } from "@aztec/aztec.js"
 import { AuthWitnessProvider } from "@aztec/aztec.js"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
-import { JwtInput } from "../email/utils.js"
-import { EmailParams } from "./utils/helper.js"
+import { EmailParams } from "./utils/types.js"
 
 export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
@@ -38,21 +37,16 @@ export class KernelAccountContractClass extends DefaultAccountContract {
     return Promise.resolve(KernelAccountWithEmailContractArtifact)
   }
 
-  async getDeploymentFunctionAndArgs(): Promise<{ constructorName: string; constructorArgs: any[] } | undefined> {
+  async getDeploymentFunctionAndArgs() {
     const args = await this.authWitnessProvider.getDeploymentFunctionAndArgs()
-    
-    if (this.emailParams) {
-      // Email constructor case
-      return {
-        constructorName: 'constructor_email',
-        constructorArgs: [args.constructorArgs[0], args.constructorArgs[1], this.emailParams.emailRegistryAddr, this.emailParams.processedJwt]
-      };
-    } else {
-      // No email constructor case
-      return {
-        constructorName: 'constructor_no_email',
-        constructorArgs: [args.constructorArgs[0], args.constructorArgs[1]]
-      };
+    const constructorName = this.emailParams ? "constructor_email" : "constructor_no_email"
+    const constructorArgs = this.emailParams
+      ? [...args.constructorArgs, this.emailParams.emailRegistryAddr, this.emailParams.processedJwt]
+      : [...args.constructorArgs]
+
+    return {
+      constructorName,
+      constructorArgs,
     }
   }
 

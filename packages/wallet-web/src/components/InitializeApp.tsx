@@ -7,9 +7,10 @@ import {
   registerContractFromObsidionPXE,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import { createFeeJuiceDeployer, getObsidionDeployerFPCWallet, getSponsoredFPCAddress, sendEmptyTxs } from "@obsidion/kernel"
+import { createFeeJuiceDeployer, getSponsoredFPCAddress, sendEmptyTxs } from "@obsidion/kernel"
 import { useEmail } from "src/hooks"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { AccountWallet } from "@aztec/aztec.js"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { pxe, aztecNode, networkStatus, currentNetwork } = useNetworkContext()
@@ -18,6 +19,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const [isNetworkChecked, setIsNetworkChecked] = useState(false)
   const [error, setError] = useState<string>()
   const { emailRegistryService } = useEmail(!isFeeJuiceInitialized)
+  const [deployer, setDeployer] = useState<AccountWallet | null>(null)
 
   useEffect(() => {
     const initializeAppIfDevnet = async () => {
@@ -101,6 +103,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           const { feeJuiceContract, obsidionDeployerFPC, obsidionDeployerFPCSigningKey } =
             await feeJuicedeployer.setup()
 
+          setDeployer(obsidionDeployerFPC)
           await AddressStorage.setFpcAddress(obsidionDeployerFPC.getAddress().toString())
           await AddressStorage.setObsidionAccount(
             obsidionDeployerFPC.getAddress().toString(),
@@ -130,22 +133,20 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initializeEmail = async () => {
-      if (!pxe && isFeeJuiceInitialized) return
+      if (!isFeeJuiceInitialized) return
 
       try {
         const storedEmailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
-        const storedFpcAddress = await AddressStorage.getFpcAddress()
-
-
         console.log("storedEmailRegistryAddress: ", storedEmailRegistryAddress?.toString())
         console.log("emailRegistryService: ", emailRegistryService)
 
         if (!storedEmailRegistryAddress) {
           console.log("Deploying new Email Registry contract...")
 
-          if (!emailRegistryService) return
+          if (!emailRegistryService || !deployer || !pxe) return
 
           const emailRegistry = await emailRegistryService.deployEmailRegistryAndInitialize()
+          await sendEmptyTxs(deployer, pxe, 3)
           await LastJwkIdUpdateStorage.setLastJwkIdUpdateCheck(Date.now())
 
           const emailRegistryAddress = emailRegistry.address.toString()
@@ -165,7 +166,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     if (!isEmailRegistryInitialized) {
       initializeEmail()
     }
-  }, [isEmailRegistryInitialized, emailRegistryService, isFeeJuiceInitialized])
+  }, [isEmailRegistryInitialized, emailRegistryService, isFeeJuiceInitialized, deployer, pxe])
 
   const handleSwitchNetwork = async () => {
     const network = await NetworkStorage.getNetwork()

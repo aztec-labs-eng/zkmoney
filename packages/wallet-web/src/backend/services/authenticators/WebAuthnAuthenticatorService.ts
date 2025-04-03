@@ -3,7 +3,6 @@ import { createWebAuthnCredential, type P256Credential } from "viem/account-abst
 import { bytesToHex, concatBytes, hexToBytes, sha256, stringToBytes } from "viem"
 import { intersection, range } from "lodash-es"
 import {
-  JwtInput,
   KernelAuthenticatorInterface,
   WebAuthnAuthenticator,
   WebauthnModuleContract,
@@ -24,7 +23,6 @@ import { assert } from "ts-essentials"
 import { AztecAddress, Fr, PXE } from "@aztec/aztec.js"
 import { getTestAccount, getPaymentOptions } from "src/utils"
 import { KernelAuthenticatorService } from "./interface"
-import { EmailParams } from "src/types/account"
 
 let webAuthnInProgress = false
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
@@ -164,7 +162,6 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
   public async createAuthenticator(
     addressIndex: string,
     secretKey: string,
-    emailParams?: EmailParams,
   ): Promise<KernelAuthenticatorInterface | undefined> {
     // Create new WebAuthn account
     const webauthnCredential = await createNewWebauthnCredential(secretKey, addressIndex)
@@ -182,7 +179,6 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
       webauthnModuleAddress,
       webauthnCredential.credentialId,
       webauthnCredential.pubkey,
-      emailParams, //can be undefined
     )
 
     return this.authenticator
