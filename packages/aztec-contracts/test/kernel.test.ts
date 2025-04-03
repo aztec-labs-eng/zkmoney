@@ -83,15 +83,18 @@ beforeAll(async () => {
     secretKey,
     ecdsaAuthWitnessProvider,
     deployer,
-    undefined,
-    SALT,
-    { fpcAddress: await getSponsoredFPCAddress() },
-    false,
+    {
+      salt: SALT,
+      feeOps: { fpcAddress: await getSponsoredFPCAddress() },
+    },
   )
 
   console.log("kernelAccount: ", kernelAccount.getAddress().toString())
 
-  kernelAccountContract = await KernelAccountWithEmailContract.at(kernelAccount.getAddress(), kernelAccount)
+  kernelAccountContract = await KernelAccountWithEmailContract.at(
+    kernelAccount.getAddress(),
+    kernelAccount,
+  )
   console.log("kernelAccountContract: ", kernelAccountContract.address.toString())
 }, TIMEOUT)
 
