@@ -8,10 +8,23 @@ type JwkId = {
   lastUpdated: number
 }
 
+interface SubHashMapping {
+  emailHash: string
+  subHash: string
+  timestamp: number
+}
+
+interface InitHashMapping {
+  subHash: string
+  initHash: string
+  timestamp: number
+}
+
 class RegistryStore {
   // Maps for each network ID
   private static jwkIdsByNetwork: Map<string, Set<JwkId>> = new Map()
   private static subHashMappingsByNetwork: Map<string, Map<string, SubHashMapping>> = new Map()
+  private static initHashMappingsByNetwork: Map<string, Map<string, InitHashMapping>> = new Map()
   private static dataDir = path.join(process.cwd(), "data")
   private static initialized = false
 
@@ -38,6 +51,16 @@ class RegistryStore {
     fs.writeFileSync(
       path.join(this.dataDir, "subHashMappingsByNetwork.json"),
       JSON.stringify(subHashMappingsByNetworkData, null, 2),
+    )
+
+    // Save InitHash Mappings
+    const initHashMappingsByNetworkData: Record<string, Record<string, InitHashMapping>> = {}
+    for (const [networkId, mappings] of this.initHashMappingsByNetwork.entries()) {
+      initHashMappingsByNetworkData[networkId] = Object.fromEntries(mappings)
+    }
+    fs.writeFileSync(
+      path.join(this.dataDir, "initHashMappingsByNetwork.json"),
+      JSON.stringify(initHashMappingsByNetworkData, null, 2),
     )
 
     console.log("Registry data saved to disk")
@@ -76,6 +99,19 @@ class RegistryStore {
         }
       }
 
+      // Load InitHash Mappings
+      const initHashPath = path.join(this.dataDir, "initHashMappingsByNetwork.json")
+      if (fs.existsSync(initHashPath)) {
+        const initHashMappingsData = JSON.parse(fs.readFileSync(initHashPath, "utf8"))
+        for (const [networkId, mappings] of Object.entries(initHashMappingsData)) {
+          const mappingsMap = new Map<string, InitHashMapping>()
+          Object.entries(mappings as Record<string, unknown>).forEach(([subHash, mapping]) => {
+            mappingsMap.set(subHash, mapping as InitHashMapping)
+          })
+          this.initHashMappingsByNetwork.set(networkId, mappingsMap)
+        }
+      }
+
       console.log("Registry data loaded from disk")
       this.initialized = true
     } catch (error) {
@@ -107,6 +143,10 @@ class RegistryStore {
 
     if (!this.subHashMappingsByNetwork.has(networkId)) {
       this.subHashMappingsByNetwork.set(networkId, new Map())
+    }
+
+    if (!this.initHashMappingsByNetwork.has(networkId)) {
+      this.initHashMappingsByNetwork.set(networkId, new Map())
     }
   }
 
@@ -160,7 +200,7 @@ class RegistryStore {
     this.initializeNetworkStorage(networkId)
     const normalizedEmailHash = this.normalizeToHexString(emailHash)
     const normalizedSubHash = this.normalizeToHexString(subHash)
-
+    
     console.log(`Adding subHash mapping to store for network ${networkId.slice(0, 8)}:`, {
       emailHash: normalizedEmailHash,
       subHash: normalizedSubHash,
@@ -181,6 +221,40 @@ class RegistryStore {
       timestamp: Date.now(),
     })
     console.log(`Current store size for network ${networkId.slice(0, 8)}:`, networkMappings.size)
+
+    this.saveToDisk()
+  }
+
+  static addInitHashMapping(
+    subHash: string | number | bigint,
+    initHash: string | number | bigint,
+    networkId: string,
+  ) {
+    this.initializeNetworkStorage(networkId)
+    const normalizedSubHash = this.normalizeToHexString(subHash)
+    const normalizedInitHash = this.normalizeToHexString(initHash)
+    
+    console.log(`Adding initHash mapping to store for network ${networkId.slice(0, 8)}:`, {
+      subHash: normalizedSubHash,
+      initHash: normalizedInitHash,
+    })
+
+    const networkMappings = this.initHashMappingsByNetwork.get(networkId)!
+    const existingMapping = networkMappings.get(normalizedSubHash)
+    if (existingMapping) {
+      console.log("Updating existing initHash mapping:", {
+        subHash: normalizedSubHash,
+        oldInitHash: existingMapping.initHash,
+        newInitHash: normalizedInitHash,
+      })
+    }
+
+    networkMappings.set(normalizedSubHash, {
+      subHash: normalizedSubHash,
+      initHash: normalizedInitHash,
+      timestamp: Date.now(),
+    })
+    console.log(`Current initHash store size for network ${networkId.slice(0, 8)}:`, networkMappings.size)
 
     this.saveToDisk()
   }
@@ -208,12 +282,30 @@ class RegistryStore {
     }
     return mapping
   }
-}
 
-interface SubHashMapping {
-  emailHash: string
-  subHash: string
-  timestamp: number
+  static getInitHashMapping(
+    subHash: string | number | bigint,
+    networkId: string,
+  ): InitHashMapping | undefined {
+    this.initializeNetworkStorage(networkId)
+    const normalizedSubHash = this.normalizeToHexString(subHash)
+    console.log(
+      `Looking up initHash mapping for subHash on network ${networkId.slice(0, 8)}:`,
+      normalizedSubHash,
+    )
+
+    const networkMappings = this.initHashMappingsByNetwork.get(networkId)!
+    const mapping = networkMappings.get(normalizedSubHash)
+    if (mapping) {
+      console.log("Found initHash mapping:", mapping)
+    } else {
+      console.log(
+        `No initHash mapping found for subHash on network ${networkId.slice(0, 8)}:`,
+        normalizedSubHash,
+      )
+    }
+    return mapping
+  }
 }
 
 export default RegistryStore

@@ -1,10 +1,11 @@
 import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
-import { stringToFixedByteArray, bytesToFields, EMAIL_LEN, processAud, JwtInput } from "./utils.js"
+import { stringToFixedByteArray, bytesToFields, EMAIL_LEN, processAud, JwtInput, JWT_SUB_MAX_LEN } from "./utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { EmailRegistryStoreClient } from "./RegistryStoreClient.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
+import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
 
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 
@@ -34,7 +35,40 @@ export class EmailRegistryService {
     return await EmailRegistryContract.at(this.emailRegistryAddress, this.admin)
   }
 
-  public async registerEmail(
+  // Get the initialization hash for an account based on email
+  public async getInitializationHash(subHash: bigint | Fr): Promise<string | bigint | null> {
+    try {
+      // Convert to Fr if needed
+      const subHashFr = typeof subHash === 'string' 
+        ? Fr.fromString(subHash)
+        : subHash instanceof Fr 
+          ? subHash 
+          : Fr.fromString(subHash.toString())
+  
+      // Get the subHash and initHash from the backend
+      const response = await this.emailRegistryStoreClient.getInitHashFromBackend(subHashFr)
+      
+      if (!response) {
+        console.log("No initialization hash found for email")
+        return null
+      }
+      
+      return response
+    } catch (error) {
+      console.error("Failed to get initialization hash:", error)
+      return null
+    }
+  }
+
+  public async sendInitHashToBackend(subHash: bigint, initHash: bigint) {
+    try {
+      await this.emailRegistryStoreClient.sendInitHashToBackend(subHash, initHash)
+    } catch (error) {
+      console.error("Failed to send initialization hash to backend:", error)
+    }
+  }
+
+    public async registerEmail(
     account: AccountWallet,
     input: JwtInput, //TODO: add the type
     preEmailHash: bigint,
@@ -99,6 +133,7 @@ export class EmailRegistryService {
         // Wait for transaction confirmation
         await tx.wait()
 
+        // Store only the email-to-subhash mapping
         await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
 
         return { txHash: await tx.getTxHash(), email }
@@ -374,6 +409,13 @@ export class EmailRegistryService {
     return publicKeys.map((key) => Fr.fromString(key.hash))
   }
 
+  private async calculateSubHash(sub: string) {
+    const subBytes = stringToFixedByteArray(sub, JWT_SUB_MAX_LEN)
+    const subFields = bytesToFields(subBytes)
+    const subHash = poseidon2Hash(subFields)
+    return subHash
+  }
+
   // no need for fee options as admin has fees
   async deployEmailRegistry() {
     console.log("Deploying new registry contract...")
@@ -398,4 +440,5 @@ export class EmailRegistryService {
     await this.addAudToContract()
     return emailRegistry
   }
+
 }

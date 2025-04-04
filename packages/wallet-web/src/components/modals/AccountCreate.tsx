@@ -14,7 +14,7 @@ import { EmailParams, HashParams } from "src/types/account"
 // then ppl can use their yubikey or face id or something for a new obsidion account.
 
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
-  const { accountExists, createAccount, createSecretKey } = useAccountContext()
+  const { accountExists, createAccount, createSecretKey, importAccount, importSecretKey } = useAccountContext()
   const { loadAssets } = useAssetContext()
   const { pxe } = useNetworkContext()
   const { emailRegistryService } = useEmail()
@@ -69,6 +69,69 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     return () => clearTimeout(timer)
   }, [accountExists, accountCreated])
 
+  const handleAccountFunctionCaller = async () => {
+    if (isImportAccount) {
+      await handleImportAccount()
+    } else {
+      await handleCreateAccount()
+    }
+  }
+
+  const handleImportAccount = async () => {
+    if (isLoading) return
+    setError(null)
+    setIsLoading(true)
+
+    if (devMode) {
+      setError("Importing dev accounts is not supported yet")
+      setIsLoading(false)
+      return
+    }
+
+    try {
+      // 1. Create/recover passkey
+      setStatus("Recovering passkey...")
+      await importSecretKey(devMode ? 5 : 1)
+
+      // 2. Import account with email params if available
+      setStatus("Importing account...")
+      const currentHashParams = hashParamsRef.current;
+      
+      let subHashParam: bigint | undefined = undefined;
+      
+      // Convert to BigInt if available
+      if (currentHashParams?.subHash) {
+        // Convert Fr to string and then to BigInt to ensure compatibility
+        subHashParam = BigInt(currentHashParams.subHash.toString());
+      }
+      
+      const kernelAccount = await importAccount(subHashParam);
+
+      if (!kernelAccount) {
+        throw new Error("Failed to import account")
+      }
+
+      // 3. Load assets to update the state
+      setStatus("Finalizing...")
+      loadAssets()
+
+      // 4. Mark as successful
+      setAccountAddress(kernelAccount.getAddress().toString())
+      
+      // Mark account as imported and clear status
+      setAccountCreated(true)
+      setStatus("")
+    } catch (err) {
+      console.error("Failed to import account: ", err)
+      setError(`Failed to import account: ${err instanceof Error ? err.message : "Unknown error"}`)
+      emailParamsRef.current = undefined
+      hashParamsRef.current = undefined
+    } finally {
+      setDevMode(false)
+      setIsLoading(false)
+    }
+  }
+
   const handleCreateAccount = async () => {
     if (isLoading) return
 
@@ -78,37 +141,24 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     const currentEmailParams = emailParamsRef.current
     const currentHashParams = hashParamsRef.current
 
-    if (isImportAccount) {
-      if (devMode) {
-        setError("Importing dev accounts is not supported yet")
-        setIsLoading(false)
-        return
-      }
-      if (currentEmailParams) {
-        setError("Importing accounts with email is not supported yet")
-        setIsLoading(false)
-        return
-      }
-    }
-
     try {
       // 1. Create passkey
       setStatus(`Creating ${devMode ? "signer" : "passkey"}...`)
 
-      await createSecretKey(devMode ? 5 : 1, isImportAccount)
+      await createSecretKey(devMode ? 5 : 1)
 
-      // 2. Create account
-      setStatus(`Creating ${isImportAccount ? "imported" : "new"} account...`)
-      const address = await createAccount(
-        isImportAccount,
-        currentEmailParams, // Use ref value
+      // 2. Create or import account
+      setStatus("Creating new account...")
+      
+      const kernelAccount = await createAccount(
+        currentEmailParams
       )
 
-      if (!address) {
+      if (!kernelAccount) {
         throw new Error("Failed to create account")
       }
 
-      // 3. Register email if provided
+      // 3. Register email if provided (for new accounts only, not imports)
       if (currentEmailParams && emailRegistryService) {
         setStatus("Registering email...")
         const decoder = new TextDecoder()
@@ -118,17 +168,27 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
             ? currentEmailParams.processedJwt.email_bytes
             : currentEmailParams.processedJwt.email_bytes.slice(0, nullIndex)
         const email = decoder.decode(cleanBytes)
-        console.log("Saving email to cache for address:", address.toString(), "email:", email)
-        EmailStorage.saveEmailToCache(address.toString(), email)
+        console.log("Saving email to cache for address:", kernelAccount.getAddress().toString(), "email:", email)
+        EmailStorage.saveEmailToCache(kernelAccount.getAddress().toString(), email)
 
         // Add the sub to the backend
-        if (currentHashParams) {
+        if (currentHashParams && pxe && emailRegistryService && kernelAccount) {
           console.log("adding subhash to backend")
           try {
             await emailRegistryService.sendSubHashToBackend(
               currentHashParams.preEmailHash,
-              currentHashParams.subHash,
+              BigInt(currentHashParams.subHash.toString()),
             )
+
+            const metadata = await pxe.getContractMetadata(kernelAccount.getAddress())
+            const initHash = metadata.contractInstance?.initializationHash
+            if(initHash) {
+              try {
+                await emailRegistryService.sendInitHashToBackend(currentHashParams.subHash, BigInt(initHash.toString()))
+              } catch (err) {
+                console.error("Error sending inithash to backend:", err)
+              }
+            }
             console.log("Successfully sent subhash to backend")
           } catch (err) {
             console.error("Error sending subhash to backend:", err)
@@ -141,7 +201,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       loadAssets()
 
       // 5. Mark as successful
-      setAccountAddress(address)
+      setAccountAddress(kernelAccount.getAddress().toString())
 
       // Mark account as created and clear status
       setAccountCreated(true)
@@ -343,8 +403,28 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
               </div>
 
               <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                Connect your email address to receive payments securely and directly via email.
+                {isImportAccount
+                  ? "Sign in with Google to recover an account associated with your email address."
+                  : "Connect your email address to receive payments securely and directly via email."}
               </p>
+
+              {isImportAccount && (
+                <div className="p-4 bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-300 rounded-lg mb-4">
+                  <div className="flex items-start">
+                    <Info className="w-5 h-5 mr-2 mt-0.5 flex-shrink-0" />
+                    <div className="text-sm">
+                      <p className="font-medium mb-1">Importing an Account</p>
+                      <p className="mb-2">
+                        If you originally created your account with email integration, you <strong>must</strong> sign 
+                        in with the same Google account to recover it.
+                      </p>
+                      <p>
+                        If you created your account without email, your passkey will be used for recovery instead.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {emailParamsRef.current ? (
                 <div className="p-3 bg-green-50 dark:bg-green-900/20 text-green-800 dark:text-green-300 rounded-lg mb-4 flex items-center">
@@ -409,14 +489,14 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
 
             {/* Create Account Button */}
             <button
-              onClick={handleCreateAccount}
+              onClick={handleAccountFunctionCaller}
               disabled={isLoading}
               className="w-full px-4 py-3 bg-purple-600 text-white rounded-lg hover:bg-purple-700 dark:bg-blue-600 dark:hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center mt-6"
             >
               {isLoading ? (
                 <>
                   <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-                  {status || "Creating account..."}
+                  {status || "Processing..."}
                 </>
               ) : (
                 <>

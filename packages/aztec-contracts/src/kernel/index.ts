@@ -23,6 +23,7 @@ import {
 import { KernelAuthenticatorInterface } from "./authenticators/index.js"
 import { EmailParams, sendEmptyTxs, SHARED_MUTABLE_DELAY } from "./utils/index.js"
 import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "../fee/index.js"
+import { computeInitializationHash } from "@aztec/stdlib/contract"
 
 export * from "./utils/index.js"
 export * from "./authenticators/index.js"

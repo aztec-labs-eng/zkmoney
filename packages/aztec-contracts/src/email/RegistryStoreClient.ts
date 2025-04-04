@@ -1,7 +1,18 @@
+import { Fr } from "@aztec/aztec.js";
+
 type JwkId = {
   id: `0x${string}`
   lastUpdated: number
 }
+
+type SubHashResponse = {
+  subHash: string;
+}
+
+type InitHashResponse = {
+  initHash: string;
+}
+
 export class EmailRegistryStoreClient {
   private backendUrl: string
   private networkId: string
@@ -30,10 +41,37 @@ export class EmailRegistryStoreClient {
       })
 
       if (!response.ok) {
-        throw new Error("Failed to store mapping in backend")
+        throw new Error("Failed to store email-to-subhash mapping in backend")
       }
     } catch (error) {
-      console.error("Failed to store mapping in backend:", error)
+      console.error("Failed to store email-to-subhash mapping in backend:", error)
+      throw error
+    }
+  }
+
+  async sendInitHashToBackend(subHash: bigint | Fr, initHash: string | bigint) {
+    try {
+      // Convert to hex strings if they are BigInts
+      const subHashHex = typeof subHash === "bigint" ? "0x" + subHash.toString(16) : subHash
+      const initHashHex = typeof initHash === "bigint" ? "0x" + initHash.toString(16) : initHash
+
+      const response = await fetch(`${this.backendUrl}/email-registry/store-init-hash`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          subHash: subHashHex,
+          initHash: initHashHex,
+          networkId: this.networkId,
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error("Failed to store subhash-to-inithash mapping in backend")
+      }
+    } catch (error) {
+      console.error("Failed to store subhash-to-inithash mapping in backend:", error)
       throw error
     }
   }
@@ -69,6 +107,45 @@ export class EmailRegistryStoreClient {
     } catch (error) {
       console.error("Failed to retrieve subHash:", error)
       throw error
+    }
+  }
+
+  async getInitHashFromBackend(subHash: bigint | Fr): Promise<string | undefined> {
+    try {
+      // Convert subHash to 0x-prefixed hex string
+      const subHashHex =
+        typeof subHash === "bigint"
+          ? "0x" + subHash.toString(16)
+          : subHash.toString().toLowerCase().startsWith("0x")
+          ? subHash.toString().toLowerCase()
+          : "0x" + subHash.toString().toLowerCase()
+
+      console.log("Looking up initHash for subHash:", subHashHex)
+
+      const response = await fetch(
+        `${this.backendUrl}/email-registry/get-init-hash/${subHashHex}/${this.networkId}`,
+        {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+          },
+        },
+      )
+
+      if (!response.ok) {
+        if (response.status === 404) {
+          // No initialization hash found is a valid case
+          return undefined;
+        }
+        throw new Error("Failed to retrieve initHash")
+      }
+
+      const data = await response.json()
+      return data.initHash
+    } catch (error) {
+      console.error("Failed to retrieve initHash:", error)
+      // Return undefined instead of throwing for this case
+      return undefined
     }
   }
 

@@ -1,6 +1,6 @@
 import { JwtInput } from "@obsidion/kernel"
 import { Transaction } from "./transactions"
-import { AztecAddress } from "@aztec/aztec.js"
+import { AztecAddress, Fr } from "@aztec/aztec.js"
 
 export enum SIGN_KEY_TYPE {
   WEB_AUTHN = 1,
@@ -17,7 +17,7 @@ export interface EmailParams {
 
 export interface HashParams {
   preEmailHash: bigint
-  subHash: bigint
+  subHash: bigint | Fr
 }
 
 
