@@ -71,14 +71,14 @@ export class KernelAccountWithEmailContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[]) {
+  public static deploy(wallet: Wallet, ) {
     return new DeployMethod<KernelAccountWithEmailContract>(PublicKeys.default(), wallet, KernelAccountWithEmailContractArtifact, KernelAccountWithEmailContract.at, Array.from(arguments).slice(1));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[]) {
+  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, ) {
     return new DeployMethod<KernelAccountWithEmailContract>(publicKeys, wallet, KernelAccountWithEmailContractArtifact, KernelAccountWithEmailContract.at, Array.from(arguments).slice(2));
   }
 
@@ -116,20 +116,33 @@ export class KernelAccountWithEmailContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'authenticator_enabled'> {
+  public static get storage(): ContractStorageLayout<'authenticator_enabled' | 'initialized'> {
       return {
         authenticator_enabled: {
       slot: new Fr(1n),
+    },
+initialized: {
+      slot: new Fr(2n),
     }
-      } as ContractStorageLayout<'authenticator_enabled'>;
+      } as ContractStorageLayout<'authenticator_enabled' | 'initialized'>;
     }
     
 
+  public static get notes(): ContractNotes<'UintNote'> {
+    return {
+      UintNote: {
+          id: new NoteSelector(0),
+        }
+    } as ContractNotes<'UintNote'>;
+  }
   
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
+    /** constructor() */
+    constructor: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** constructor_email(authenticator_address: struct, signing_pubkeys: array, emailRegistryAddress: struct, jwt: struct) */
     constructor_email: ((authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[], emailRegistryAddress: AztecAddressLike, jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: (bigint | number)[], jwt_iat: (bigint | number), public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
@@ -139,14 +152,17 @@ export class KernelAccountWithEmailContract extends ContractBase {
     /** entrypoint(app_payload: struct, fee_payload: struct, intent_hashes: array, cancellable: boolean) */
     entrypoint: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike }, fee_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike, is_fee_payer: boolean }, intent_hashes: FieldLike[], cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
+    /** init_just_test() */
+    init_just_test: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** install_authenticator(authenticator_address: struct, signing_pubkeys: array) */
     install_authenticator: ((authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** is_authenticator_enabled(authenticator: struct) */
     is_authenticator_enabled: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** process_log(_log_ciphertext: struct, _tx_hash: field, _unique_note_hashes_in_tx: struct, _first_nullifier_in_tx: field, _recipient: struct) */
-    process_log: ((_log_ciphertext: { storage: FieldLike[], len: (bigint | number) }, _tx_hash: FieldLike, _unique_note_hashes_in_tx: { storage: FieldLike[], len: (bigint | number) }, _first_nullifier_in_tx: FieldLike, _recipient: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** process_log(log_ciphertext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
+    process_log: ((log_ciphertext: { storage: FieldLike[], len: (bigint | number) }, tx_hash: FieldLike, unique_note_hashes_in_tx: { storage: FieldLike[], len: (bigint | number) }, first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

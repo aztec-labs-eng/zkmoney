@@ -1,8 +1,9 @@
 use dep::aztec::macros::aztec;
 mod account_actions;
+mod test;
 
-// VERSION=0.75.0 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.75.0 aztec codegen ./ -o ../../src/artifacts
+// VERSION=0.82.0 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.82.0 aztec codegen ./ -o ../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 
@@ -22,9 +23,10 @@ contract KernelAccountWithEmail {
             functions::{initializer, internal, noinitcheck, private, public, view},
             storage::storage,
         },
+        encrypted_logs::log_assembly_strategies::default_aes128::note::{encode_and_encrypt_note, encode_and_encrypt_note_unconstrained},
         note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
         oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{AztecAddress, Map, PrivateContext, SharedMutable},
+        prelude::{AztecAddress, Map, PrivateContext, SharedMutable, PrivateImmutable, PublicImmutable, PrivateMutable},
         protocol_types::traits::{ToField, FromField},
     };
 
@@ -32,6 +34,8 @@ contract KernelAccountWithEmail {
         auth_witness::get_auth_witness,
         entrypoint::{app::AppPayload, fee::FeePayload},
     };
+
+    use dep::uint_note::uint_note::{PartialUintNote, UintNote};
 
     use crate::account_actions::AccountActions;
     use crate::{CHANGE_AUTHORIZED_DELAY_BLOCKS, MAX_WITNESS_LEN};
@@ -41,30 +45,74 @@ contract KernelAccountWithEmail {
     #[storage]
     struct Storage<Context> {
         authenticator_enabled: Map<AztecAddress, SharedMutable<bool, CHANGE_AUTHORIZED_DELAY_BLOCKS, Context>, Context>,
+        initialized: PrivateImmutable<UintNote, Context>,
     }
 
     #[private]
     #[initializer]
+    fn constructor() {
+        debug_log("[KernelAccount] constructor...");
+    }
+
+    //uncomment for the TXE tests
+    //included this so i did not have to include mock signing keys for tests
+    // #[private]
+    // fn init_just_test() {
+    //     let initialized = unsafe { is_initialized() };
+    //     assert(!initialized, "KernelAccount already initialized");
+    //     let user = context.msg_sender();
+
+    //     let note = UintNote::new(1, user);
+    //     storage.initialized.initialize(note).emit(encode_and_encrypt_note_unconstrained(
+    //         &mut context,
+    //         user,
+    //         user,
+    //     ));
+
+    //      //read the note to make sure it was initialized
+    //     let initialized = storage.initialized.get_note().value;
+    //     assert(initialized == 1, "KernelAccount not initialized");
+    // }
+
+    
+
+    #[private]
     fn constructor_no_email(
         authenticator_address: AztecAddress,
         signing_pubkeys: [Field; INSTALL_KEYS_LEN],
     ) {
+        let initialized = unsafe { is_initialized() };
+        assert(!initialized, "KernelAccount already initialized");
+
         debug_log("[KernelAccount] constructor...");
         Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
         KernelAccountWithEmail::at(context.this_address())
             ._enable_authenticator(authenticator_address)
             .enqueue(&mut context);
         debug_log("[KernelAccount] enable authenticator done");
+
+        let note = UintNote::new(1, context.this_address());
+        storage.initialized.initialize(note).emit(encode_and_encrypt_note_unconstrained(
+            &mut context,
+            context.this_address(),
+            context.this_address(),
+        ));
+
+        //read the note to make sure it was initialized
+        let initialized = storage.initialized.get_note().value;
+        assert(initialized == 1, "KernelAccount not initialized");
     }
 
     #[private]
-    #[initializer]
     fn constructor_email(
         authenticator_address: AztecAddress,
         signing_pubkeys: [Field; INSTALL_KEYS_LEN],
         emailRegistryAddress: AztecAddress,
         jwt: JWTInput,
     ) {
+        let initialized = unsafe { is_initialized() };
+        assert(!initialized, "KernelAccount already initialized");
+
         debug_log("[KernelAccount] constructor...");
         Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
         KernelAccountWithEmail::at(context.this_address())
@@ -73,6 +121,17 @@ contract KernelAccountWithEmail {
         debug_log("[KernelAccount] enable authenticator done");
 
         EmailRegistry::at(emailRegistryAddress).add_email(jwt).call(&mut context);
+
+        let note = UintNote::new(1, context.this_address());
+        storage.initialized.initialize(note).emit(encode_and_encrypt_note_unconstrained(
+            &mut context,
+            context.this_address(),
+            context.this_address(),
+        ));
+
+        //read the note to make sure it was initialized
+        let initialized = storage.initialized.get_note().value;
+        assert(initialized == 1, "KernelAccount not initialized");
     }
 
     #[private]
@@ -182,5 +241,12 @@ contract KernelAccountWithEmail {
 
     unconstrained fn is_authenticator_enabled(authenticator: AztecAddress) -> pub bool {
         storage.authenticator_enabled.at(authenticator).get_current_value()
+    }
+
+    #[internal]
+    unconstrained fn is_initialized() -> bool {
+        let initialized = storage.initialized.is_initialized();
+        initialized
+        //checked that even if this always returns false, you cannot initialize the account twice
     }
 }
