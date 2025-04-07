@@ -1,5 +1,5 @@
 import { AuthWitness, AztecAddress, TxStatus, Fr, SendMethodOptions } from "@aztec/aztec.js"
-import { padDeploymentArgs, padWitness, AUTH_TYPE, Witness, EmailParams } from "../utils/index.js"
+import { padDeploymentArgs, padWitness, AUTH_TYPE, Witness } from "../utils/index.js"
 import * as viem from "viem"
 import * as viemAa from "viem/account-abstraction"
 import { KernelAuthenticatorInterface } from "./interfaces.js"

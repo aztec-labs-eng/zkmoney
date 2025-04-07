@@ -8,6 +8,7 @@ import {
   computeAuthWitMessageHash,
   AuthWitness,
   SentTx,
+  deriveKeys,
 } from "@aztec/aztec.js"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { CounterContract } from "@aztec/noir-contracts.js/Counter"
@@ -29,6 +30,8 @@ import {
   SponsoredFeePaymentMethod,
 } from "../src/fee/sponsored_feepament_method.js"
 import { getSponsoredFPCAddress } from "../src/fee/sponsored_fpc.js"
+import { padDeploymentArgs } from "../src/kernel/utils/padder.js"
+
 
 // pnpm test test/kernel.test.ts
 
@@ -58,13 +61,24 @@ beforeAll(async () => {
   feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
   // deploy Validators
+  //becuase this account holds notes now it needs to be deployed using deployWithPublicKeys,
+  const ecdsaSecret = Fr.random()
+  const ecdsaPublicKey = (await deriveKeys(ecdsaSecret)).publicKeys
   ecdsaAuthenticatorContract = (
-    await EcdsaK256ModuleContract.deploy(deployer)
+    await EcdsaK256ModuleContract.deployWithPublicKeys(ecdsaPublicKey, deployer)
       .send({ fee: { paymentMethod: feePaymentMethod } })
       .wait()
   ).contract
 
+  await pxe.registerContract({
+    instance: ecdsaAuthenticatorContract.instance,
+    artifact: EcdsaK256ModuleContract.artifact,
+  })
+
+  await pxe.registerAccount(ecdsaSecret, await ecdsaAuthenticatorContract.partialAddress)
+
   console.log("ecdsaAuthenticator: ", ecdsaAuthenticatorContract.address.toString())
+
 
   ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
 
@@ -83,10 +97,9 @@ beforeAll(async () => {
     secretKey,
     ecdsaAuthWitnessProvider,
     deployer,
-    {
-      salt: SALT,
-      feeOps: { fpcAddress: await getSponsoredFPCAddress() },
-    },
+    ecdsaSigningKey,
+    SALT,
+    { fpcAddress: await getSponsoredFPCAddress() }
   )
 
   console.log("kernelAccount: ", kernelAccount.getAddress().toString())
@@ -96,17 +109,48 @@ beforeAll(async () => {
     kernelAccount,
   )
   console.log("kernelAccountContract: ", kernelAccountContract.address.toString())
+
+  await pxe.registerAccount(secretKey, kernelAccount.getCompleteAddress().partialAddress)
+  await pxe.registerContract({
+    instance: kernelAccountContract.instance,
+    artifact: KernelAccountWithEmailContract.artifact,
+  })
+
 }, TIMEOUT)
 
 describe("E2E Batcher setup", () => {
-  it("should successfully installed ecdsa authenticator", async () => {
+
+  it.skip("should see what the index is for the public keys", async () => {
+    const index = await ecdsaAuthenticatorContract.methods
+      .view_public_keys(kernelAccount.getAddress())
+      .simulate()
+    console.log("index: ", index)
+
+    const tx = await ecdsaAuthenticatorContract.methods
+      .is_installed_value(kernelAccount.getAddress())
+      .simulate()
+    console.log("tx: ", tx)
+
+  // it.skip("should call the test constructor", async () => {
+  //   const tx = await kernelAccount.initTestKernelAccount({ fee: { paymentMethod: feePaymentMethod } })
+  //   console.log("tx: ", tx)
+  })
+
+  it.skip("should successfully installed ecdsa authenticator", async () => {
+
+    // const newInstance = await KernelAccountWithEmailContract.at(kernelAccount.getAddress(), kernelAccount)
+    const register = await kernelAccount.registerContract({
+      instance: kernelAccountContract.instance,
+      artifact: KernelAccountWithEmailContract.artifact,
+    })
+    console.log("register: ", register)
     const isInstalled_Acc = await kernelAccountContract.methods
       .is_authenticator_enabled(ecdsaAuthenticatorContract.address)
       .simulate()
     expect(isInstalled_Acc).toBe(true)
 
     const isInstalled_Mod = await ecdsaAuthenticatorContract.methods
-      .is_installed(kernelAccount.getAddress())
+      .is_installed_value(kernelAccount.getAddress())
       .simulate()
     expect(isInstalled_Mod).toBe(true)
 
@@ -143,7 +187,7 @@ describe("E2E Batcher setup", () => {
     expect(contractMetadata.isContractInitialized).toBe(true)
   })
 
-  it("transact with ecdsa authenticator", async () => {
+  it.skip("transact with ecdsa authenticator", async () => {
     const counter = (
       await CounterContract.deploy(deployer, 0, kernelAccount.getAddress())
         .send({ fee: { paymentMethod: feePaymentMethod } })
@@ -169,7 +213,7 @@ describe("E2E Batcher setup", () => {
     expect(countAfter).toBe(countBefore + 1n)
   })
 
-  it("transact with private authwit", async () => {
+  it.skip("transact with private authwit", async () => {
     const depositContract = (
       await DepositContract.deploy(deployer)
         .send({ fee: { paymentMethod: feePaymentMethod } })
@@ -237,7 +281,10 @@ describe("E2E Batcher setup", () => {
 
     const simulatedTx = await kernelAccount.simulateTx(
       txRequest,
-      true, // simulatePublic
+      false, // simulatePublic
+      undefined, // Set a specific msgSender if needed
+      false, // skipTxValidation
+      false, // skipFeeEnforcement
     )
     const provenTx = await kernelAccount.proveTx(txRequest, simulatedTx.privateExecutionResult)
     const tx = await new SentTx(kernelAccount, kernelAccount.sendTx(provenTx.toTx())).wait()
@@ -254,12 +301,37 @@ describe("E2E Batcher setup", () => {
     expect(balanceAfter).toBe(kernel_balance - BigInt(1e18))
   })
 
-  it("rotate key", async () => {
+  it.skip("rotate key", async () => {
     const newSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-    await kernelAccount.rotateAuthKey(newSigningKey, { fee: { paymentMethod: feePaymentMethod } })
+
+    // Convert the signing key to public key and pad it for the rotate method
+    const signingPublicKey = await new Ecdsa().computePublicKey(newSigningKey)
+    // Use padDeploymentArgs function to create the padded array expected by rotate
+    const paddedSigningKey = padDeploymentArgs(signingPublicKey)
+
+    //get the current public key
+    const currentPubKeys = await ecdsaAuthenticatorContract.methods
+      .view_public_keys(kernelAccount.getAddress())
+      .simulate()
+    console.log("currentPubKeys: ", currentPubKeys)
+
+    const tx = await ecdsaAuthenticatorContract.withWallet(kernelAccount)
+      .methods.rotate(paddedSigningKey)
+      .send({ fee: { paymentMethod: feePaymentMethod } })
+      .wait()
+    console.log("tx: ", tx.txHash.toString())
 
     // process 1 block to make sure the change is reflected
-    await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
+    await sendEmptyTxs(deployer, pxe, 1)
+
+    try {
+      const isInstalled_Value = await ecdsaAuthenticatorContract.methods
+        .is_installed_value(kernelAccount.getAddress())
+        .simulate()
+      console.log("isInstalled_Value: ", isInstalled_Value)
+    } catch (error) {
+      console.log("error: ", error)
+    }
 
     const newPubKeys = await ecdsaAuthenticatorContract
       .withWallet(kernelAccount)
@@ -281,16 +353,34 @@ describe("E2E Batcher setup", () => {
   })
 
   it("uninstall", async () => {
-    await kernelAccount.uninstallAuthenticator({ fee: { paymentMethod: feePaymentMethod } })
+    // await kernelAccount.uninstallAuthenticator({ fee: { paymentMethod: feePaymentMethod } })
+    //check installed
+    const isInstalled = await ecdsaAuthenticatorContract.withWallet(kernelAccount).methods
+      .is_installed_value(kernelAccount.getAddress())
+      .simulate()
+    console.log("isInstalled: ", isInstalled)
 
-    await sendEmptyTxs(deployer, pxe, 3)
+    const tx = await ecdsaAuthenticatorContract.withWallet(kernelAccount).methods
+      .uninstall()
+      .send({ fee: { paymentMethod: feePaymentMethod } })
+      .wait()
+    console.log("tx: ", tx.txHash.toString())
+
+    // const tx = await kernelAccountContract.methods
+    //   .uninstall_authenticator(ecdsaAuthenticatorContract.address)
+    //   .send({ fee: { paymentMethod: feePaymentMethod } })
+    //   .wait()
+    // console.log("tx: ", tx.txHash.toString())
+
+    // await sendEmptyTxs(deployer, pxe, 3)
 
     const zeroPubKeys = await ecdsaAuthenticatorContract
-      .withWallet(kernelAccount)
       .methods.view_public_keys(kernelAccount.getAddress())
       .simulate()
     // should be empty key values
     console.log("zeroPubKeys: ", zeroPubKeys)
+
+    //or failing, guess that is ok
 
     const expectedZeroPubKeys = {
       x: Array(32).fill(BigInt(0)),

@@ -116,38 +116,35 @@ export class EcdsaK256ModuleContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'public_keys' | 'pubkey_index'> {
+  public static get storage(): ContractStorageLayout<'public_keys'> {
       return {
         public_keys: {
       slot: new Fr(1n),
-    },
-pubkey_index: {
-      slot: new Fr(2n),
     }
-      } as ContractStorageLayout<'public_keys' | 'pubkey_index'>;
+      } as ContractStorageLayout<'public_keys'>;
     }
     
 
-  public static get notes(): ContractNotes<'EcdsaPublicKeyNote'> {
+  public static get notes(): ContractNotes<'EcdsaPublicKeyNote' | 'UintNote'> {
     return {
       EcdsaPublicKeyNote: {
-          id: new NoteSelector(0),
+          id: new NoteSelector(2),
+        },
+UintNote: {
+          id: new NoteSelector(1),
         }
-    } as ContractNotes<'EcdsaPublicKeyNote'>;
+    } as ContractNotes<'EcdsaPublicKeyNote' | 'UintNote'>;
   }
   
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** get_current_pubkey_index(account: struct) */
-    get_current_pubkey_index: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
-
     /** install(keys: array) */
     install: ((keys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** is_installed(account: struct) */
-    is_installed: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** is_installed_value(sender: struct) */
+    is_installed_value: ((sender: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** process_log(log_ciphertext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
     process_log: ((log_ciphertext: { storage: FieldLike[], len: (bigint | number) }, tx_hash: FieldLike, unique_note_hashes_in_tx: { storage: FieldLike[], len: (bigint | number) }, first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
@@ -155,8 +152,8 @@ pubkey_index: {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** rotate(pub_key_x: array, pub_key_y: array) */
-    rotate: ((pub_key_x: (bigint | number)[], pub_key_y: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** rotate(keys: array) */
+    rotate: ((keys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** sync_notes() */
     sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
@@ -167,8 +164,8 @@ pubkey_index: {
     /** validate(outer_hash: field) */
     validate: ((outer_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** view_public_keys(account: struct) */
-    view_public_keys: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** view_public_keys(sender: struct) */
+    view_public_keys: ((sender: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
   };
 
   

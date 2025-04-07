@@ -71,14 +71,14 @@ export class KernelAccountWithEmailContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, ) {
+  public static deploy(wallet: Wallet, authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[]) {
     return new DeployMethod<KernelAccountWithEmailContract>(PublicKeys.default(), wallet, KernelAccountWithEmailContractArtifact, KernelAccountWithEmailContract.at, Array.from(arguments).slice(1));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, ) {
+  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[]) {
     return new DeployMethod<KernelAccountWithEmailContract>(publicKeys, wallet, KernelAccountWithEmailContractArtifact, KernelAccountWithEmailContract.at, Array.from(arguments).slice(2));
   }
 
@@ -128,20 +128,23 @@ initialized: {
     }
     
 
-  public static get notes(): ContractNotes<'UintNote'> {
+  public static get notes(): ContractNotes<'UintNote' | 'BoolNote'> {
     return {
       UintNote: {
           id: new NoteSelector(0),
+        },
+BoolNote: {
+          id: new NoteSelector(1),
         }
-    } as ContractNotes<'UintNote'>;
+    } as ContractNotes<'UintNote' | 'BoolNote'>;
   }
   
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** constructor() */
-    constructor: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** constructor(authenticator_address: struct, signing_pubkeys: array) */
+    constructor: ((authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** constructor_email(authenticator_address: struct, signing_pubkeys: array, emailRegistryAddress: struct, jwt: struct) */
     constructor_email: ((authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[], emailRegistryAddress: AztecAddressLike, jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: (bigint | number)[], jwt_iat: (bigint | number), public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

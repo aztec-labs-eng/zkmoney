@@ -58,6 +58,14 @@ export class KernelAccountWalletWithKey extends AccountWallet {
     return (this.account as KernelAccountInterface).getAuthWitnessProvider()
   }
 
+  public async initTestKernelAccount(options?: SendMethodOptions) {
+
+      const kernelAccountContract = await KernelAccountWithEmailContract.at(this.getAddress(), this)
+      const tx = await kernelAccountContract.methods.init_just_test(true).send(options).wait()
+      console.log("tx: ", tx)
+    
+  }
+
   public async installAuthenticator(
     authenticator: KernelAuthenticatorInterface,
     switchToAuthenticator: boolean = false,
