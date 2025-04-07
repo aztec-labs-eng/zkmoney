@@ -21,62 +21,6 @@ const protocols = [
     logo: mach34Logo,
     url: "https://mach34.space/",
   },
-  {
-    name: "ShieldSwap",
-    category: "DeFi",
-    description: "Decentralized exchange that allows you to trade assets privately.",
-    logo: shieldSwapLogo,
-    url: `https://app.shieldswap.org?wallet=${window.location.origin}`,
-  },
-  {
-    name: "Z-Imburse",
-    category: "DeFi",
-    description: "Private Self-Authorizing Reimbursements with ZKEmail.nr.",
-    logo: mach34Logo,
-    url: "https://mach34.space/",
-  },
-  {
-    name: "ShieldSwap",
-    category: "DeFi",
-    description: "Decentralized exchange that allows you to trade assets privately.",
-    logo: shieldSwapLogo,
-    url: `https://app.shieldswap.org?wallet=${window.location.origin}`,
-  },
-  {
-    name: "Z-Imburse",
-    category: "DeFi",
-    description: "Private Self-Authorizing Reimbursements with ZKEmail.nr.",
-    logo: mach34Logo,
-    url: "https://mach34.space/",
-  },
-  {
-    name: "ShieldSwap",
-    category: "DeFi",
-    description: "Decentralized exchange that allows you to trade assets privately.",
-    logo: shieldSwapLogo,
-    url: `https://app.shieldswap.org?wallet=${window.location.origin}`,
-  },
-  {
-    name: "Z-Imburse",
-    category: "DeFi",
-    description: "Private Self-Authorizing Reimbursements with ZKEmail.nr.",
-    logo: mach34Logo,
-    url: "https://mach34.space/",
-  },
-  {
-    name: "ShieldSwap",
-    category: "DeFi",
-    description: "Decentralized exchange that allows you to trade assets privately.",
-    logo: shieldSwapLogo,
-    url: `https://app.shieldswap.org?wallet=${window.location.origin}`,
-  },
-  {
-    name: "Z-Imburse",
-    category: "DeFi",
-    description: "Private Self-Authorizing Reimbursements with ZKEmail.nr.",
-    logo: mach34Logo,
-    url: "https://mach34.space/",
-  },
 ]
 
 export function DappExplorer() {

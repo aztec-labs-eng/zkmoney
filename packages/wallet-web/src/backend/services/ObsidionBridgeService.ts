@@ -12,6 +12,9 @@ import { UIManager } from "../rpc/popupUIManager"
 import { BridgeSubscriber, generateECDHKeyPair, KeyPair } from "@obsidion/bridge"
 import { bytesToHex } from "@noble/curves/abstract/utils"
 import { BridgeConnectionResult } from "node_modules/@obsidion/bridge/dist/esm/types"
+import debug from "debug"
+
+debug.enable("bridge*")
 
 type MethodKey = keyof typeof ObsidionBridgeService.prototype.methodsMap
 
@@ -202,14 +205,6 @@ export class ObsidionBridgeService extends EventEmitter {
 
       this.listeningTopic = topic
 
-      // Set up event listeners
-      connection.onBridgeConnect((connectedTopic) => {
-        console.log(`Bridge connected on topic: ${connectedTopic}`)
-      })
-
-      // Key for secure channel establishment
-      connection.onSecureChannelEstablished(async () => {})
-
       console.log("starting onMessageReceived...")
       connection.onMessageReceived(async (message) => {
         // Handle hello message - this is part of initial connection
@@ -254,7 +249,7 @@ export class ObsidionBridgeService extends EventEmitter {
 
       if (this.isPopup) {
         await this.waitForSecureChannel(connection)
-        await this.activeConnection.sendSecureMessage("ppp_ready", undefined)
+        await this.activeConnection.sendSecureMessage("popup_ready", undefined)
       }
 
       return true
@@ -276,6 +271,7 @@ export class ObsidionBridgeService extends EventEmitter {
       // Approach 1: Use event listener (typically faster)
       new Promise<void>((resolve) => {
         connection.onSecureChannelEstablished(() => {
+          alert("Client connected!")
           // Only add a minimal delay (10ms) for state propagation
           setTimeout(resolve, 10)
         })

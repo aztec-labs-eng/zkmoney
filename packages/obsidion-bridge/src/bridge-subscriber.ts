@@ -8,7 +8,7 @@ import { BridgeConnectionResult, KeyPair } from "./types"
 import debug from "debug"
 
 const log = debug("bridge:subscriber")
-
+debug.enable("bridge*")
 /**
  * Options for connecting to a bridge
  */
