@@ -14,6 +14,9 @@ contract Authenticator {
     fn install(keys: [Field; INSTALL_KEYS_LEN]) {}
 
     #[private]
+    fn reinstall(keys: [Field; INSTALL_KEYS_LEN]) {}
+    
+    #[private]
     fn uninstall() {}
 
     #[private]
