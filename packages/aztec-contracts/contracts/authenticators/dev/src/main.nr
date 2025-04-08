@@ -8,7 +8,7 @@ global MAX_WITNESS_LEN: u32 = 500;
 #[aztec]
 contract DevModule {
     use dep::aztec::{
-        macros::{functions::{initializer, private, public, view, internal}},
+        macros::{functions::{initializer, private, public, view, internal, utility}},
         oracle::debug_log::{debug_log, debug_log_format},
         prelude::{AztecAddress,  NoteGetterOptions, PrivateContext},
     };
@@ -38,10 +38,12 @@ contract DevModule {
         true
     }
 
+    #[utility]
     unconstrained fn is_installed(account: AztecAddress) -> pub bool {
         true
     }
 
+    #[utility]
     unconstrained fn view_public_keys(account: AztecAddress) -> pub EcdsaPublicKeyNote {
         debug_log("[WebAuthnModule] view_public_keys...");
         EcdsaPublicKeyNote::new([0; 32], [0; 32], account)

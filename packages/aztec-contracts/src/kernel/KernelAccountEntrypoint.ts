@@ -20,6 +20,7 @@ import { CAPSULE_SLOT } from "./utils/constants.js"
 export const DEFAULT_CHAIN_ID = 31337
 /** Default protocol version to use. */
 export const DEFAULT_VERSION = 1
+
 /**
  * Implementation for an entrypoint interface that follows the default entrypoint signature
  * for an account, which accepts an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
@@ -56,7 +57,7 @@ export class KernelAccountEntrypoint implements EntrypointInterface {
     const rawIntentHashes = authWitnesses?.map((aw) => aw.requestHash) ?? []
     const intentHashes = [...rawIntentHashes, ...Array(4 - rawIntentHashes.length).fill(Fr.ZERO)]
 
-    const entrypointHashedArgs = await HashedValues.fromValues(
+    const entrypointHashedArgs = await HashedValues.fromArgs(
       encodeArguments(abi, [appEncodedCalls, feeEncodedCalls, intentHashes, !!cancellable]),
     )
 
@@ -89,8 +90,8 @@ export class KernelAccountEntrypoint implements EntrypointInterface {
       firstCallArgsHash: entrypointHashedArgs.hash,
       origin: this.address,
       functionSelector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
-      // txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
-      txContext: new TxContext(this.chainId, 1, fee.gasSettings),
+      txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
+      //txContext: new TxContext(this.chainId, 1, fee.gasSettings),
       argsOfCalls: [
         ...appEncodedCalls.hashedArguments,
         ...feeEncodedCalls.hashedArguments,

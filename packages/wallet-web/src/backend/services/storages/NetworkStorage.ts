@@ -1,10 +1,10 @@
 import { createPXEClient } from "@aztec/aztec.js"
 
 export const DEFAULT_DEVNET_ID =
-  "0x14d6bc75f23ef442f5b9a527dc034ed47422baa3cdcc87f33c204bab3374accd" // first block hash of devnet
+  "0x17780bffd0524cefe73884670b61b332c4f85fd4ff6e721b623bf4ab50fad619" // first block hash of devnet
 export const DEFAULT_DEVNET_PXE_URL = "https://pxe.obsidion.xyz"
-export const DEFAULT_DEVNET_NODE_URL = "http://104.198.9.16:8080"
-export const DEFAULT_DEVNET_L1_RPC_URL = "http://35.233.242.32:8545"
+export const DEFAULT_DEVNET_NODE_URL = "http://104.198.9.75:8080"
+export const DEFAULT_DEVNET_L1_RPC_URL = "http://34.169.129.31:8545"
 
 // TODO: add chain id...?
 export const NETWORK = {

@@ -9,7 +9,7 @@ import {
   AuthWitness,
   SentTx,
 } from "@aztec/aztec.js"
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { getDeployedTestAccountsWallets, getInitialTestAccountsWallets } from "@aztec/accounts/testing"
 import { CounterContract } from "@aztec/noir-contracts.js/Counter"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { SANDBOX_URL, TIMEOUT } from "./constants.js"
@@ -49,8 +49,9 @@ const SALT = Fr.random()
 
 beforeAll(async () => {
   pxe = createPXEClient(SANDBOX_URL)
-  deployer = (await getDeployedTestAccountsWallets(pxe))[0]
-  console.log("deployer address: ", deployer.getAddress())
+  
+  deployer = (await getInitialTestAccountsWallets(pxe))[0]
+  console.log("deployer address: ", deployer.getAddress().toString())
 
   console.log("pxe info: ", await pxe.getPXEInfo())
   console.log("pxe node info: ", await pxe.getNodeInfo())

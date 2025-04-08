@@ -25,6 +25,7 @@ import {
   ObsidionDeployerFPCContractArtifact,
   WebauthnModuleContractArtifact,
   DevModuleContractArtifact,
+  EmailRegistryContractArtifact,
 } from "@obsidion/kernel"
 import { computePartialAddress } from "@aztec/stdlib/contract"
 
@@ -318,178 +319,217 @@ export const registerContractFromObsidionPXE = async (
   node: AztecNode,
   network: NetworkConfig,
 ) => {
-  console.log("getting addresses")
-  const addresses = await AddressStorage.getCurrentNetworkAddresses()
+  try {
+    console.log("getting addresses")
+    const addresses = await AddressStorage.getCurrentNetworkAddresses()
+    console.log("addresses: ", addresses)
 
-  if (!addresses) {
-    console.log("No addresses found for network:" + network.name)
-    return
-  }
+    if (!addresses) {
+      console.log("No addresses found for network:" + network.name)
+      return
+    }
 
-  // Process contract registrations concurrently
-  await Promise.all([
-    // Obsidion deployer fpc
-    (async () => {
-      if (network.type === "devnet" && addresses.obsidionDeployerFPC) {
-        console.log("registering obsidion deployer fpc")
+    // Process contract registrations concurrently
+    await Promise.all([
+      // Obsidion deployer fpc
+      (async () => {
+        if (network.type === "devnet" && addresses.obsidionDeployerFPC) {
+          console.log("registering obsidion deployer fpc")
 
-        const obsidionDeployerFPCContractInstanceExists = (
-          await pxe.getContractMetadata(AztecAddress.fromString(addresses.obsidionDeployerFPC))
-        ).contractInstance
-
-        if (obsidionDeployerFPCContractInstanceExists) {
+          const obsidionDeployerFPCContractInstanceExists = (
+            await pxe.getContractMetadata(AztecAddress.fromString(addresses.obsidionDeployerFPC))
+          ).contractInstance
           console.log(
-            "Obsidion deployer fpc contract already registered for network:" + network.name,
+            "obsidionDeployerFPCContractInstanceExists: ",
+            obsidionDeployerFPCContractInstanceExists,
           )
-          return
+
+          if (obsidionDeployerFPCContractInstanceExists) {
+            console.log(
+              "Obsidion deployer fpc contract already registered for network:" + network.name,
+            )
+            return
+          }
+
+          const fetchedContract = await node.getContract(
+            AztecAddress.fromString(addresses.obsidionDeployerFPC),
+          )
+
+          console.log("fetchedContract Obsidion Deployer FPC", fetchedContract)
+
+          if (!fetchedContract) {
+            console.log("No obsidion deployer fpc contract found for network:" + network.name)
+            return
+          }
+
+          await pxe.registerContract({
+            instance: fetchedContract,
+            artifact: ObsidionDeployerFPCContractArtifact,
+          })
+
+          await pxe.registerAccount(new Fr(0), await computePartialAddress(fetchedContract))
         }
+      })(),
 
-        const fetchedContract = await node.getContract(
-          AztecAddress.fromString(addresses.obsidionDeployerFPC),
-        )
+      // // FPC
+      // (async () => {
+      //   console.log("importing fpc")
+      //   if (addressesFrom.fpcAddress) {
+      //     const fpcContractInstanceExists = (
+      //       await pxe.getContractMetadata(AztecAddress.fromString(addressesFrom.fpcAddress))
+      //     ).contractInstance
 
-        console.log("fetchedContract Obsidion Deployer FPC", fetchedContract)
+      //     if (fpcContractInstanceExists) {
+      //       console.log("FPC contract already registered for network:" + network.name)
+      //       return
+      //     }
 
-        if (!fetchedContract) {
-          console.log("No obsidion deployer fpc contract found for network:" + network.name)
-          return
+      //     const fpcContractMetadata = await pxe.getContractMetadata(
+      //       AztecAddress.fromString(addressesFrom.fpcAddress),
+      //     )
+
+      //     if (!fpcContractMetadata.contractInstance) {
+      //       console.log("No fpc contract found for network:" + network.name)
+      //       return
+      //     }
+
+      //     const fetchedContract = await node.getContract(
+      //       AztecAddress.fromString(addressesFrom.fpcAddress),
+      //     )
+
+      //     if (!fetchedContract) {
+      //       console.log("No fpc contract found for network:" + network.name)
+      //       return
+      //     }
+
+      //     await pxe.registerContract({
+      //       instance: fetchedContract,
+      //       artifact: ObsidionDeployerFPCContractArtifact,
+      //     })
+      //   }
+      // })(),
+
+      // Webauthn module
+      (async () => {
+        if (addresses.webauthnModule) {
+          const webauthnModuleContractInstanceExists = (
+            await pxe.getContractMetadata(AztecAddress.fromString(addresses.webauthnModule))
+          ).contractInstance
+
+          if (webauthnModuleContractInstanceExists) {
+            console.log("Webauthn module contract already registered for network:" + network.name)
+            return
+          }
+
+          const fetchedContract = await node.getContract(
+            AztecAddress.fromString(addresses.webauthnModule),
+          )
+
+          if (!fetchedContract) {
+            console.log("No webauthn module contract found for network:" + network.name)
+            return
+          }
+
+          await pxe.registerContract({
+            instance: fetchedContract,
+            artifact: WebauthnModuleContractArtifact,
+          })
         }
+      })(),
 
-        await pxe.registerContract({
-          instance: fetchedContract,
-          artifact: ObsidionDeployerFPCContractArtifact,
-        })
+      // Dev module
+      (async () => {
+        if (addresses.devModule) {
+          const devModuleContractInstanceExists = (
+            await pxe.getContractMetadata(AztecAddress.fromString(addresses.devModule))
+          ).contractInstance
 
-        await pxe.registerAccount(new Fr(0), await computePartialAddress(fetchedContract))
-      }
-    })(),
+          if (devModuleContractInstanceExists) {
+            console.log("Dev module contract already registered for network:" + network.name)
+            return
+          }
 
-    // // FPC
-    // (async () => {
-    //   console.log("importing fpc")
-    //   if (addressesFrom.fpcAddress) {
-    //     const fpcContractInstanceExists = (
-    //       await pxe.getContractMetadata(AztecAddress.fromString(addressesFrom.fpcAddress))
-    //     ).contractInstance
+          const fetchedContract = await node.getContract(
+            AztecAddress.fromString(addresses.devModule),
+          )
 
-    //     if (fpcContractInstanceExists) {
-    //       console.log("FPC contract already registered for network:" + network.name)
-    //       return
-    //     }
+          if (!fetchedContract) {
+            console.log("No dev module contract found for network:" + network.name)
+            return
+          }
 
-    //     const fpcContractMetadata = await pxe.getContractMetadata(
-    //       AztecAddress.fromString(addressesFrom.fpcAddress),
-    //     )
-
-    //     if (!fpcContractMetadata.contractInstance) {
-    //       console.log("No fpc contract found for network:" + network.name)
-    //       return
-    //     }
-
-    //     const fetchedContract = await node.getContract(
-    //       AztecAddress.fromString(addressesFrom.fpcAddress),
-    //     )
-
-    //     if (!fetchedContract) {
-    //       console.log("No fpc contract found for network:" + network.name)
-    //       return
-    //     }
-
-    //     await pxe.registerContract({
-    //       instance: fetchedContract,
-    //       artifact: ObsidionDeployerFPCContractArtifact,
-    //     })
-    //   }
-    // })(),
-
-    // Webauthn module
-    (async () => {
-      if (addresses.webauthnModule) {
-        const webauthnModuleContractInstanceExists = (
-          await pxe.getContractMetadata(AztecAddress.fromString(addresses.webauthnModule))
-        ).contractInstance
-
-        if (webauthnModuleContractInstanceExists) {
-          console.log("Webauthn module contract already registered for network:" + network.name)
-          return
+          await pxe.registerContract({
+            instance: fetchedContract,
+            artifact: DevModuleContractArtifact,
+          })
         }
+      })(),
 
-        const fetchedContract = await node.getContract(
-          AztecAddress.fromString(addresses.webauthnModule),
-        )
+      // Tokens (already using Promise.all internally)
+      (async () => {
+        if (addresses.tokens) {
+          const TokenContractArtifact = (await import("@aztec/noir-contracts.js/Token"))
+            .TokenContractArtifact
+          await Promise.all(
+            Object.entries(addresses.tokens).map(async ([symbol, address]) => {
+              const tokenContractInstanceExists = (
+                await pxe.getContractMetadata(AztecAddress.fromString(address))
+              ).contractInstance
 
-        if (!fetchedContract) {
-          console.log("No webauthn module contract found for network:" + network.name)
-          return
+              if (tokenContractInstanceExists) {
+                console.log(
+                  `Token contract already registered for ${symbol} on network: ${network.name}`,
+                )
+                return
+              }
+
+              console.log("registering token", symbol, address)
+
+              const fetchedContract = await node.getContract(AztecAddress.fromString(address))
+
+              if (!fetchedContract) {
+                console.log(`No token contract found for ${symbol} on network: ${network.name}`)
+                return
+              }
+
+              await pxe.registerContract({
+                instance: fetchedContract,
+                artifact: TokenContractArtifact,
+              })
+            }),
+          )
         }
+      })(),
 
-        await pxe.registerContract({
-          instance: fetchedContract,
-          artifact: WebauthnModuleContractArtifact,
-        })
-      }
-    })(),
+      // Email registry
+      (async () => {
+        if (addresses.emailRegistry) {
+          const emailRegistryContractInstanceExists = (
+            await pxe.getContractMetadata(AztecAddress.fromString(addresses.emailRegistry))
+          ).contractInstance
 
-    // Dev module
-    (async () => {
-      if (addresses.devModule) {
-        const devModuleContractInstanceExists = (
-          await pxe.getContractMetadata(AztecAddress.fromString(addresses.devModule))
-        ).contractInstance
+          if (emailRegistryContractInstanceExists) {
+            console.log("Email registry contract already registered for network:" + network.name)
+            return
+          }
 
-        if (devModuleContractInstanceExists) {
-          console.log("Dev module contract already registered for network:" + network.name)
-          return
+          const fetchedContract = await node.getContract(
+            AztecAddress.fromString(addresses.emailRegistry),
+          )
+
+          if (!fetchedContract) {
+            console.log("No email registry contract found for network:" + network.name)
+            return
+          }
+
+          await pxe.registerContract({
+            instance: fetchedContract,
+            artifact: EmailRegistryContractArtifact,
+          })
         }
-
-        const fetchedContract = await node.getContract(AztecAddress.fromString(addresses.devModule))
-
-        if (!fetchedContract) {
-          console.log("No dev module contract found for network:" + network.name)
-          return
-        }
-
-        await pxe.registerContract({
-          instance: fetchedContract,
-          artifact: DevModuleContractArtifact,
-        })
-      }
-    })(),
-
-    // Tokens (already using Promise.all internally)
-    (async () => {
-      if (addresses.tokens) {
-        const TokenContractArtifact = (await import("@aztec/noir-contracts.js/Token"))
-          .TokenContractArtifact
-        await Promise.all(
-          Object.entries(addresses.tokens).map(async ([symbol, address]) => {
-            const tokenContractInstanceExists = (
-              await pxe.getContractMetadata(AztecAddress.fromString(address))
-            ).contractInstance
-
-            if (tokenContractInstanceExists) {
-              console.log(
-                `Token contract already registered for ${symbol} on network: ${network.name}`,
-              )
-              return
-            }
-
-            console.log("registering token", symbol, address)
-
-            const fetchedContract = await node.getContract(AztecAddress.fromString(address))
-
-            if (!fetchedContract) {
-              console.log(`No token contract found for ${symbol} on network: ${network.name}`)
-              return
-            }
-
-            await pxe.registerContract({
-              instance: fetchedContract,
-              artifact: TokenContractArtifact,
-            })
-          }),
-        )
-      }
-    })(),
-  ])
+      })(),
+    ])
+  } catch (error) {
+    console.error("Error registering contracts in registerContractFromObsidionPXE:", error)
+  }
 }

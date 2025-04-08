@@ -14,7 +14,7 @@ import { formatUnits, parseUnits } from "viem"
 
 class Token extends Contract.fromAztec(TokenContract) {}
 
-const NODE_URL = "http://localhost:8080" // or "http://104.198.9.16:8080"
+const NODE_URL = "http://localhost:8080" // or "http://104.198.9.75:8080"
 const WALLET_URL = "http://localhost:5173" // or "https://app.obsidion.xyz"
 const PROJECT_ID = "067a11239d95dd939ee98ea22bde21da"
 

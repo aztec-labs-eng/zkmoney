@@ -1,4 +1,4 @@
-import { createPXEClient, type PXE, AztecAddress, GrumpkinScalar } from "@aztec/aztec.js"
+import { createPXEClient, type PXE, AztecAddress, GrumpkinScalar, Fr } from "@aztec/aztec.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { parseUnits } from "viem"
 import { readFileSync, writeFileSync } from "fs"
@@ -58,7 +58,7 @@ const pxe = createPXEClient(PXE_URL)
 
 // const L1_RPC_URL = "http://localhost:8545"
 // const NETWORK_NAME = "sandbox"
-const L1_RPC_URL = "http://35.233.242.32:8545"
+const L1_RPC_URL = "http://34.169.129.31:8545"
 const NETWORK_NAME = "devnet"
 
 async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) {
@@ -70,12 +70,14 @@ async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) 
 
   try {
     console.log("Deploying contracts...")
-    const feeJuiceDeployer = await createFeeJuiceDeployer(pxe, l1RpcUrl, networkName == "devnet")
+    // const feeJuiceDeployer = await createFeeJuiceDeployer(pxe, l1RpcUrl, networkName == "devnet")
 
-    const { obsidionDeployerFPC, obsidionDeployerFPCSigningKey } = await feeJuiceDeployer.setup()
+    // const { obsidionDeployerFPC, obsidionDeployerFPCSigningKey } = await feeJuiceDeployer.setup()
 
-    console.log("Deployer:", obsidionDeployerFPC.getAddress().toString())
-    console.log("Deployer signing key:", obsidionDeployerFPCSigningKey)
+    // console.log("Deployer:", obsidionDeployerFPC.getAddress().toString())
+    // console.log("Deployer signing key:", obsidionDeployerFPCSigningKey)
+    const obsidionDeployerFPC = await getObsidionDeployerFPC(pxe)
+    const obsidionDeployerFPCSigningKey = ""
 
     // Deploy the contract
     console.log("Deploying WebauthnModule...")
@@ -83,6 +85,7 @@ async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) 
     const webauthnModuleAddress = webauthnModule.contract.address.toString() as string
     console.log("WebauthnModule deployed at:", webauthnModuleAddress)
 
+    
     console.log("Deploying DevModule...")
     const devModule = await DevModuleContract.deploy(obsidionDeployerFPC).send().wait()
     const devModuleAddress = devModule.contract.address.toString() as string
@@ -198,9 +201,9 @@ const getObsidionDeployerFPC = async (pxe: PXE) => {
   const deployedContracts = JSON.parse(
     readFileSync("./address-registry/deployed-contracts.json", "utf8"),
   )
-  const signingKey = deployedContracts[NETWORK_NAME].obsidionDeployerFPCSigningKey
+  const signingKey = deployedContracts[NETWORK_NAME + "_(remote_pxe)"].obsidionDeployerFPCSigningKey
   const obsidionDeployerFPCAddress = AztecAddress.fromString(
-    deployedContracts[NETWORK_NAME].obsidionDeployerFPC,
+    deployedContracts[NETWORK_NAME + "_(remote_pxe)"].obsidionDeployerFPC,
   )
   const obsidionDeployerFPC = await getObsidionDeployerFPCWallet(
     pxe,

@@ -13,8 +13,8 @@ import { TokenBlacklistContractArtifact } from "@aztec/noir-contracts.js/TokenBl
 import { getObsidionDeployerFPCWallet, KernelAccountContract } from "@obsidion/kernel"
 // node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./aztec-scripts/test.ts
 
-const PXE_URL = "http://localhost:8080"
-// const PXE_URL = "https://pxe.obsidion.xyz"
+// const PXE_URL = "http://localhost:8080"
+const PXE_URL = "https://pxe.obsidion.xyz"
 const client = createPXEClient(PXE_URL)
 
 // async function getFirstBlock() {
@@ -77,42 +77,42 @@ const client = createPXEClient(PXE_URL)
 
 // getBlock()
 
-async function getPXEAndNodeInfo() {
-  console.log("Waiting for PXE...")
-  await waitForPXE(client)
-
-  console.log("Getting first block...")
-  const nodeInfo = await client.getNodeInfo()
-  if (!nodeInfo) {
-    throw new Error("First block not found")
-  }
-
-  console.log("nodeInfo: ", nodeInfo)
-
-  const pxeInfo = await client.getPXEInfo()
-  if (!pxeInfo) {
-    throw new Error("PXE not found")
-  }
-
-  console.log("pxeInfo: ", pxeInfo)
-}
-
-getPXEAndNodeInfo()
-
-// async function getNetworkId() {
+// async function getPXEAndNodeInfo() {
 //   console.log("Waiting for PXE...")
 //   await waitForPXE(client)
 
 //   console.log("Getting first block...")
-//   const block = await client.getBlock(1)
-//   if (!block) {
+//   const nodeInfo = await client.getNodeInfo()
+//   if (!nodeInfo) {
 //     throw new Error("First block not found")
 //   }
 
-//   console.log("first hash: ", (await block.hash()).toString())
+//   console.log("nodeInfo: ", nodeInfo)
+
+//   const pxeInfo = await client.getPXEInfo()
+//   if (!pxeInfo) {
+//     throw new Error("PXE not found")
+//   }
+
+//   console.log("pxeInfo: ", pxeInfo)
 // }
 
-// getNetworkId()
+// getPXEAndNodeInfo()
+
+async function getNetworkId() {
+  console.log("Waiting for PXE...")
+  await waitForPXE(client)
+
+  console.log("Getting first block...")
+  const block = await client.getBlock(1)
+  if (!block) {
+    throw new Error("First block not found")
+  }
+
+  console.log("first hash: ", (await block.hash()).toString())
+}
+
+getNetworkId()
 
 // async function getContractMetadata() {
 //   console.log("Waiting for PXE...")

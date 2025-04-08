@@ -1,8 +1,8 @@
 use dep::aztec::macros::aztec;
 mod account_actions;
 
-// VERSION=0.81.0 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.81.0 aztec codegen ./ -o ../../src/artifacts
+// VERSION=0.84.0-alpha-testnet.1 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.84.0-alpha-testnet.1 aztec codegen ./ -o ../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 
@@ -13,13 +13,13 @@ global MAX_WITNESS_LEN: u32 = 500;
 // the number of blocks required for the change to be reflected.
 // given increasing the chance of leakage whether the authenticator is enabled or not is consiedered fine,
 // we set this to 1 block, the minimum possible value.
-global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 3;
+global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 10;
 
 #[aztec]
 contract KernelAccount {
     use dep::aztec::{
         macros::{
-            functions::{initializer, internal, noinitcheck, private, public, view},
+            functions::{initializer, internal, noinitcheck, private, public, utility, view},
             storage::storage,
         },
         note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
@@ -166,6 +166,7 @@ contract KernelAccount {
         storage.authenticator_enabled.at(authenticator).schedule_value_change(false);
     }
 
+    #[utility]
     unconstrained fn is_authenticator_enabled(authenticator: AztecAddress) -> pub bool {
         storage.authenticator_enabled.at(authenticator).get_current_value()
     }

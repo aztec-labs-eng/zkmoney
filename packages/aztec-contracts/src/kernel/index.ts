@@ -96,6 +96,9 @@ export async function createKernelAccountWallet(
   const feeOptions = await constructFeeOptions(pxe, deployer, feeOps, isDevnet)
   console.log("feeOptions: ", feeOptions)
 
+  const feePayer = await feeOptions?.paymentMethod.getFeePayer(feeOptions.gasSettings)
+  console.log("feePayer: ", feePayer?.toString())
+
   try {
     const { constructorArgs } = (await authWitnessProvider.getDeploymentFunctionAndArgs()) ?? []
 
@@ -109,8 +112,11 @@ export async function createKernelAccountWallet(
         fee: feeOptions,
         contractAddressSalt: SALT,
         universalDeploy: true,
+        skipPublicSimulation: true
       })
-      .wait()
+      .wait({
+        timeout: 120
+      })
     console.log("deployTx: ", deployTx.txHash.toString())
 
     // just to make sure shared mutable state is updated for testing in local sandbox

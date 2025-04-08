@@ -7,7 +7,7 @@ mod ecdsa_public_key_note;
 // rm codegenCache.json && VERSION=0.81.0 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
-global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 3;
+global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 6;
 global PUBKEY_MAX_INDEX: Field = 1000;
 
 #[aztec]
@@ -15,7 +15,7 @@ contract EcdsaK256Module {
     use dep::aztec::{
         encrypted_logs::log_assembly_strategies::default_aes128::note::encode_and_encrypt_note,
         keys::getters::get_public_keys,
-        macros::{functions::{initializer, noinitcheck, private, public, view, internal}, storage::storage},
+        macros::{functions::{initializer, noinitcheck, private, public, view, internal, utility}, storage::storage},
         note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
         oracle::debug_log::{debug_log, debug_log_format},
         prelude::{
@@ -179,15 +179,18 @@ contract EcdsaK256Module {
         storage.pubkey_index.at(account).schedule_value_change(pubkey_index);
     }
 
+    #[utility]
     unconstrained fn get_current_pubkey_index(account: AztecAddress) -> pub Field {
         storage.pubkey_index.at(account).get_current_value()
     }
 
+    #[utility]
     unconstrained fn is_installed(account: AztecAddress) -> pub bool {
         let index = storage.pubkey_index.at(account).get_current_value();
         (index as u32 > 0) & (index as u32 < PUBKEY_MAX_INDEX as u32)
     }
 
+    #[utility]
     unconstrained fn view_public_keys(account: AztecAddress) -> pub EcdsaPublicKeyNote {
         debug_log("[EcdsaK256Module] view_public_keys...");
         let pubkey_index = storage.pubkey_index.at(account).get_current_value();

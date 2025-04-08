@@ -12,8 +12,16 @@ Run PXE For Devnet in the server
 
 ```shell
 # in pxe
-aztec start --pxe --pxe.nodeUrl=http://104.198.9.16:8080 --l1-rpc-urls=[http://35.233.242.32:8545] --l1-chain-id=1337
+aztec start --pxe --pxe.nodeUrl=http://104.198.9.75:8080 --l1-rpc-urls=[http://34.169.129.31:8545] --l1-chain-id=1337
 ```
+
+If disabling proving:
+```shell
+export PXE_RROVER_ENABLED=none
+# or
+PXE_RROVER_ENABLED=none aztec start --pxe --pxe.nodeUrl=http://104.198.9.75:8080 --l1-rpc-urls=[http://34.169.129.31:8545] --l1-chain-id=1337
+```
+
 
 ## Address Registry
 
@@ -82,4 +90,9 @@ bun run app.ts
 
 ```shell
 tmux a -t email # or address or artifact
+```
+
+## Check tmux sessions
+```shell
+tmux ls
 ```

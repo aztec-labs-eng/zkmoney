@@ -7,7 +7,7 @@
   ],
   "scripts": {
     "bump": "pnpm update-versions && pnpm install && pnpm build-contracts",
-    "update-versions": "scripts/update_versions.sh --oldVersion 0.81.0 --newVersion 0.82.0",
+    "update-versions": "scripts/update_versions.sh --oldVersion 0.84.0-alpha-testnet.1 --newVersion 0.84.0-alpha-testnet.1",
     "build-contracts": "scripts/build_contracts.sh",
     "preview:wallet-web": "pnpm --filter ./packages/wallet-web preview",
     "build:wallet-web": "pnpm --filter ./packages/wallet-web build",
@@ -18,16 +18,5 @@
   "engines": {
     "node": ">=18.0.0"
   },
-  "packageManager": "pnpm@9.14.4+sha512.c8180b3fbe4e4bca02c94234717896b5529740a6cbadf19fa78254270403ea2f27d4e1d46a08a0f56c89b63dc8ebfd3ee53326da720273794e6200fcf0d184ab",
-  "pnpm": {
-    "peerDependencyRules": {
-      "allowedVersions": {
-        "viem": "2.23.7"
-      }
-    },
-    "patchedDependencies": {
-      "@aztec/entrypoints@0.82.0": "patches/@aztec__entrypoints@0.82.0.patch",
-      "@aztec/aztec.js@0.82.0": "patches/@aztec__aztec.js@0.82.0.patch"
-    }
-  }
+  "packageManager": "pnpm@9.14.4+sha512.c8180b3fbe4e4bca02c94234717896b5529740a6cbadf19fa78254270403ea2f27d4e1d46a08a0f56c89b63dc8ebfd3ee53326da720273794e6200fcf0d184ab"
 }

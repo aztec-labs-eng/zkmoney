@@ -11,13 +11,13 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@aztec/accounts": "0.82.0",
-    "@aztec/aztec.js": "0.82.0",
-    "@aztec/noir-contracts.js": "0.82.0",
+    "@aztec/accounts": "0.84.0-alpha-testnet.1",
+    "@aztec/aztec.js": "0.84.0-alpha-testnet.1",
+    "@aztec/noir-contracts.js": "0.84.0-alpha-testnet.1",
     "@mantine/core": "^7.3.2",
     "@mantine/hooks": "^7.3.2",
     "@mantine/notifications": "^7.3.2",
-    "@shieldswap/wallet-sdk": "0.82.0-next.0",
+    "@shieldswap/wallet-sdk": "github:nemi-fi/wallet-sdk#0.84.0-alpha-testnet.1-next.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^6.22.3",
