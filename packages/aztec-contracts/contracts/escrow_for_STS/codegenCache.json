@@ -1,7 +1,7 @@
 {
   "escrow_for_STS-EscrowForSTS.json": {
     "contractName": "EscrowForSTS",
-    "hash": "1dae704b745446850f93d95cb9e33fc41ba78a4fb96456dc44ae6f8dd284aa3d"
+    "hash": "623a593c1bc0b5be37a6a9f3fc9b364015ada6e7824ddef399835c6d0530e7fa"
   },
   "escrow_for_STS-Token.json": {
     "contractName": "Token",

@@ -122,15 +122,21 @@ export class EscrowForSTSContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'admin' | 'sts_notes'> {
+  public static get storage(): ContractStorageLayout<'admin' | 'sts_notes' | 'jwks_allowlist' | 'aud_allowlist'> {
       return {
         admin: {
       slot: new Fr(1n),
     },
 sts_notes: {
       slot: new Fr(2n),
+    },
+jwks_allowlist: {
+      slot: new Fr(3n),
+    },
+aud_allowlist: {
+      slot: new Fr(4n),
     }
-      } as ContractStorageLayout<'admin' | 'sts_notes'>;
+      } as ContractStorageLayout<'admin' | 'sts_notes' | 'jwks_allowlist' | 'aud_allowlist'>;
     }
     
 
@@ -152,8 +158,14 @@ STSNote: {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** claim(emailhash: field) */
-    claim: ((emailhash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** add_aud(aud: field) */
+    add_aud: ((aud: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** add_jwk(jwk_id: field) */
+    add_jwk: ((jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** claim(jwt: struct) */
+    claim: ((jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: (bigint | number)[], jwt_iat: (bigint | number), public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** constructor() */
     constructor: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
@@ -161,8 +173,23 @@ STSNote: {
     /** deposit(amount: integer, emailhash: field, token: struct) */
     deposit: ((amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
+    /** is_aud_allowed(aud: field) */
+    is_aud_allowed: ((aud: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** is_valid_jwk(jwk_id: field) */
+    is_valid_jwk: ((jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** refund_deposit(emailhash: field) */
+    refund_deposit: ((emailhash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** remove_aud(aud: field) */
+    remove_aud: ((aud: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** remove_jwk(jwk_id: field) */
+    remove_jwk: ((jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** sync_notes() */
     sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
