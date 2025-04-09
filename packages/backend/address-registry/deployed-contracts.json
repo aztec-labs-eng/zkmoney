@@ -2,7 +2,7 @@
   "devnet_(remote_pxe)": {
     "obsidionDeployerFPC": "0x26d63afdc340e95f20a1fbafe43d85ddfe9967de2fa62dee344db16033a9698a",
     "obsidionDeployerFPCSigningKey": "0x0ad92b6d79cb7c6e5034c040eeeb62c4a87d68046d1f5c779e11173b16aa5383",
-    "webauthnModule": "0x16dfc83261badc4f7bd7e3dd8108fa4a1169cb2dc89f3a6d6f881445db46b9d9",
+    "webauthnModule": "0x000282a5e96b1aa675a027ee4bf70c8e8bbf53491341a7f0ab8d9e7635b2b2b8",
     "devModule": "0x0fc1960c71788b33fa3d3c477cb60c030014a486555df7693a36f2962f868693",
     "tokens": {
       "ETH": "0x20c6d9fff3955b625ce27665d9d03967bd6324d3af9c80e6b6844dfed1c283b5",

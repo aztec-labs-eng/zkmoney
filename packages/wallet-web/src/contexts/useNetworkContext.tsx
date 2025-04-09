@@ -73,7 +73,7 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
 
         // TODO: set this false only in initialization.
         // after that, set it to true to enable prover
-        config.proverEnabled = false
+        config.proverEnabled = true
         // config.proverEnabled = true
         console.log("creating pxe with config: ", config)
         const pxe = await createPXEService(node, config)

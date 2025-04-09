@@ -62,20 +62,20 @@ const client = createPXEClient(PXE_URL)
 
 // fetchETHBalance()
 
-// async function getBlock() {
-//   console.log("Waiting for PXE...")
-//   await waitForPXE(client)
+async function getBlock() {
+  console.log("Waiting for PXE...")
+  await waitForPXE(client)
 
-//   console.log("Getting first block...")
-//   const blockNumber = await client.getBlockNumber()
-//   if (!blockNumber) {
-//     throw new Error("First block not found")
-//   }
+  console.log("Getting first block...")
+  const blockNumber = await client.getBlockNumber()
+  if (!blockNumber) {
+    throw new Error("First block not found")
+  }
 
-//   console.log("blockNumber: ", blockNumber)
-// }
+  console.log("blockNumber: ", blockNumber)
+}
 
-// getBlock()
+getBlock()
 
 // async function getPXEAndNodeInfo() {
 //   console.log("Waiting for PXE...")
@@ -99,20 +99,20 @@ const client = createPXEClient(PXE_URL)
 
 // getPXEAndNodeInfo()
 
-async function getNetworkId() {
-  console.log("Waiting for PXE...")
-  await waitForPXE(client)
+// async function getNetworkId() {
+//   console.log("Waiting for PXE...")
+//   await waitForPXE(client)
 
-  console.log("Getting first block...")
-  const block = await client.getBlock(1)
-  if (!block) {
-    throw new Error("First block not found")
-  }
+//   console.log("Getting first block...")
+//   const block = await client.getBlock(1)
+//   if (!block) {
+//     throw new Error("First block not found")
+//   }
 
-  console.log("first hash: ", (await block.hash()).toString())
-}
+//   console.log("first hash: ", (await block.hash()).toString())
+// }
 
-getNetworkId()
+// getNetworkId()
 
 // async function getContractMetadata() {
 //   console.log("Waiting for PXE...")

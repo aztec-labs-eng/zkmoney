@@ -13,7 +13,7 @@ global MAX_WITNESS_LEN: u32 = 500;
 // the number of blocks required for the change to be reflected.
 // given increasing the chance of leakage whether the authenticator is enabled or not is consiedered fine,
 // we set this to 1 block, the minimum possible value.
-global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 10;
+global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 3;
 
 #[aztec]
 contract KernelAccount {
@@ -129,6 +129,29 @@ contract KernelAccount {
         assert(!is_enabled, "authenticator already installed");
 
         Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
+        KernelAccount::at(context.this_address())
+            ._enable_authenticator(authenticator_address)
+            .enqueue(&mut context);
+    }
+
+
+    // used when you want to reinstall an authenticator after uninstalling
+    #[private]
+    fn reinstall_authenticator(
+        authenticator_address: AztecAddress,
+        signing_pubkeys: [Field; INSTALL_KEYS_LEN],
+    ) {
+        debug_log("[KernelAccount] reinstall_authenticator...");
+        assert(
+            context.msg_sender() == context.this_address(),
+            "only kernel account can reinstall authenticator",
+        );
+
+        let is_enabled =
+            storage.authenticator_enabled.at(authenticator_address).get_current_value();
+        assert(!is_enabled, "authenticator already installed");
+
+        Authenticator::at(authenticator_address).reinstall(signing_pubkeys).call(&mut context);
         KernelAccount::at(context.this_address())
             ._enable_authenticator(authenticator_address)
             .enqueue(&mut context);
