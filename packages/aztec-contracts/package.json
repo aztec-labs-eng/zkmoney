@@ -22,7 +22,7 @@
     "@aztec/noir-contracts.js": "0.84.0-alpha-testnet.1",
     "@aztec/protocol-contracts": "0.84.0-alpha-testnet.1",
     "@mach-34/noir-bignum-paramgen": "^1.1.2",
-    "@shield-labs/utils": "0.1.0",
+    "@shield-labs/utils": "0.1.0", 
     "@zkpassport/poseidon2": "^0.6.0",
     "jwt-decode": "^4.0.0",
     "ky": "^1.7.4",

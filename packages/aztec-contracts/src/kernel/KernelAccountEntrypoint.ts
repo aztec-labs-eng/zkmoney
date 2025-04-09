@@ -57,7 +57,7 @@ export class KernelAccountEntrypoint implements EntrypointInterface {
     const rawIntentHashes = authWitnesses?.map((aw) => aw.requestHash) ?? []
     const intentHashes = [...rawIntentHashes, ...Array(4 - rawIntentHashes.length).fill(Fr.ZERO)]
 
-    const entrypointHashedArgs = await HashedValues.fromValues(
+    const entrypointHashedArgs = await HashedValues.fromArgs(
       encodeArguments(abi, [appEncodedCalls, feeEncodedCalls, intentHashes, !!cancellable]),
     )
 

@@ -130,7 +130,7 @@ pubkey_index: {
   public static get notes(): ContractNotes<'EcdsaPublicKeyNote'> {
     return {
       EcdsaPublicKeyNote: {
-          id: new NoteSelector(1),
+          id: new NoteSelector(0),
         }
     } as ContractNotes<'EcdsaPublicKeyNote'>;
   }
@@ -147,6 +147,9 @@ pubkey_index: {
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** reinstall(keys: array) */
+    reinstall: ((keys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** rotate(pub_key_x: array, pub_key_y: array) */
     rotate: ((pub_key_x: (bigint | number)[], pub_key_y: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

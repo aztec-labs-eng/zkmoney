@@ -6481,6 +6481,20 @@
             {
               "name": "parameters",
               "type": {
+                "fields": [],
+                "kind": "struct",
+                "path": "EscrowForSTS::constructor_parameters"
+              }
+            }
+          ],
+          "kind": "struct",
+          "path": "EscrowForSTS::constructor_abi"
+        },
+        {
+          "fields": [
+            {
+              "name": "parameters",
+              "type": {
                 "fields": [
                   {
                     "name": "amount",
@@ -6519,20 +6533,6 @@
           ],
           "kind": "struct",
           "path": "EscrowForSTS::deposit_abi"
-        },
-        {
-          "fields": [
-            {
-              "name": "parameters",
-              "type": {
-                "fields": [],
-                "kind": "struct",
-                "path": "EscrowForSTS::constructor_parameters"
-              }
-            }
-          ],
-          "kind": "struct",
-          "path": "EscrowForSTS::constructor_abi"
         },
         {
           "fields": [
