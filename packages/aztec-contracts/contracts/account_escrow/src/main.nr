@@ -79,7 +79,9 @@ contract AccountEscrow {
 
       //5. transfer the tokens to the account escrow, 
       //TODO: can include the nonce for the authwit if needed
-      Token::at(token).transfer_in_private(sender, context.this_address(), amount, 0).call(&mut context);
+      //authwit not available in the deploy options, so will batch a transfer instead
+      
+      // Token::at(token).transfer_in_private(sender, context.this_address(), amount, 0).call(&mut context);
     }
 
 
@@ -139,10 +141,4 @@ contract AccountEscrow {
       }
     storage.sts_notes.at(emailhash).pop_notes(options);
     }
-
-    //wonder if there is a safe way to refund the deposit for this account, maybe if
-    //the claim window has expired. 
-
-
-
 }

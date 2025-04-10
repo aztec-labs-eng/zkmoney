@@ -3,7 +3,7 @@
 
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { AccountEscrowContract, AccountEscrowContractArtifact, EmailRegistryContract } from "../../src/artifacts/index.js"
-import { AccountWalletWithSecretKey, AztecAddress, createLogger, createPXEClient, deriveKeys, Fr, PXE, SponsoredFeePaymentMethod } from "@aztec/aztec.js"
+import { AccountWalletWithSecretKey, AztecAddress, BatchCall, createLogger, createPXEClient, DeployMethod, deriveKeys, Fr, PXE, SponsoredFeePaymentMethod } from "@aztec/aztec.js"
 import { SANDBOX_URL } from "../constants.js"
 import {
   bytesToFields,
@@ -20,6 +20,7 @@ import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { createAccount, deployToken } from "../helper.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { getSponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
+import { computePartialAddress } from "@aztec/stdlib/contract"
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -48,6 +49,8 @@ describe("Account Escrow Contract Happy Path", () => {
   let logger = createLogger("escrow_ac_hp")
   let mint_amount: bigint
   let paymentMethod: SponsoredFeePaymentMethod
+  let escrowContract: AccountEscrowContract
+  let send_amount: bigint
 
 
   // let wallets: AccountWalletWithSecretKey[]
@@ -172,56 +175,64 @@ describe("Account Escrow Contract Happy Path", () => {
   it("sender sends money and deploys the escrow contract", async () => {
     const escrowSecret = Fr.random()
     const escrowPublicKeys = (await deriveKeys(escrowSecret)).publicKeys
+    send_amount = 1000n
 
-    //make an authwit for transfering the money from the sender into the escrow contract
-
-    //will we have to contruct what the address will be before it is deployed for the authwit?
-
-    const send_amount = 1000n
-
-    const sts_escrow = await AccountEscrowContract.deployWithPublicKeys(
+    // Initialize the deployment method
+    const deployMethod = AccountEscrowContract.deployWithPublicKeys(
       escrowPublicKeys,
       sender,
       send_amount,
       preEmailHash1,
-      token.address,
+      token.address
     )
 
-    const escrowInstance = await sts_escrow.getInstance()
-    const escrowPartialAddress = await sts_escrow.partialAddress
-    const escrowAddress = escrowInstance.address
-
-
-    if (!escrowAddress || !escrowPartialAddress) {
-      throw new Error("Escrow address or partial address is undefined")
-    }
-    console.log("escrowAddress", escrowAddress)
-
-    //register the escrow in the pxe
-    await pxe.registerContract({ instance: escrowInstance, artifact: AccountEscrowContractArtifact })
-    await pxe.registerAccount(escrowSecret, escrowPartialAddress)
-
-
-
-    //authwit for transfering the money from the sender into the escrow contract
-    const senderAuthwit = await sender.createAuthWit({
-      caller: escrowAddress,
-      action: token.methods.transfer_in_private(sender.getAddress(), escrowAddress, send_amount, 0)
-    })
-
+    // Register the not-yet-deployed contract
+    escrowContract = await deployMethod.register()
     
+    // Get the address that the contract will have once deployed
+    const escrowAddress = escrowContract.address
 
-    //maybe we need to include the authwit into the actul constructor arguements
-
-    const account_escrow_deployment = await sts_escrow.send({ fee: { paymentMethod } }).deployed()
-
-    expect(account_escrow_deployment).toBeDefined()
-
-    //check the balance of the sender
-    const senderBalance = await token.withWallet(tokenOwner).methods.balance_of_private(sender.getAddress()).simulate()
+    const partialAddress = await escrowContract.partialAddress
+    
+    // Register the contract account with PXE
+    await pxe.registerAccount(escrowSecret, partialAddress)
+    
+    // Create the transfer call
+    const transferMethod = token.methods.transfer_in_private(
+      sender.getAddress(), 
+      escrowAddress, 
+      send_amount, 
+      0
+    )
+    
+    // Batch the deployment and transfer together
+    await new BatchCall(sender, [deployMethod, transferMethod])
+      .send({ fee: { paymentMethod } })
+      .wait()
+    
+    // Check the balance of the sender
+    const senderBalance = await token.withWallet(tokenOwner).methods
+      .balance_of_private(sender.getAddress())
+      .simulate()
+      
     console.log("senderBalance", senderBalance)
     expect(senderBalance).toBe(mint_amount - send_amount)
-
   })
+
+  it("sender can claim the money from the escrow contract", async () => {
+    //this is all in the same pxe so we do not need to register the contract again
+
+    //receiver calls the claim method
+    const claimMethod = await escrowContract.withWallet(receiver).methods.claim(processedJwt, emailRegistryAddress).send({ fee: { paymentMethod } }).wait();
+    expect(claimMethod).toBeDefined()
+
+    console.log("claimMethod", claimMethod)
+
+    //check the balance of the receiver
+    const receiverBalance = await token.withWallet(receiver).methods.balance_of_private(receiver.getAddress()).simulate()
+    console.log("receiverBalance", receiverBalance)
+    expect(receiverBalance).toBe(send_amount)
+
+    });
 
 })
