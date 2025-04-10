@@ -9,7 +9,7 @@ import {
 } from "../rpc/types"
 import { RpcRequestMap, RpcEventsMap } from "@shieldswap/wallet-sdk/internal"
 import { UIManager } from "../rpc/popupUIManager"
-import { BridgeSubscriber, generateECDHKeyPair, KeyPair } from "@obsidion/bridge"
+import { Bridge, BridgeInterface, generateECDHKeyPair, KeyPair } from "@obsidion/bridge"
 import { bytesToHex } from "@noble/curves/abstract/utils"
 import { BridgeConnectionResult } from "node_modules/@obsidion/bridge/dist/esm/types"
 import debug from "debug"
@@ -26,7 +26,7 @@ type ConnectBridgeOptions = {
 
 export class ObsidionBridgeService extends EventEmitter {
   queue: RpcQueueRequest[] = []
-  private bridgeSubscriber: BridgeSubscriber
+  private bridgeSubscriber: Bridge
   private activeConnection: {
     topic: string
     connectionUrl: string
@@ -39,7 +39,7 @@ export class ObsidionBridgeService extends EventEmitter {
   constructor(private isPopup: boolean, private uiManager?: UIManager) {
     super()
     console.log("Initializing ObsidionBridgeService...")
-    this.bridgeSubscriber = new BridgeSubscriber()
+    this.bridgeSubscriber = new Bridge()
 
     // Load active connections from localStorage
     this.loadActiveConnectionsFromStorage()

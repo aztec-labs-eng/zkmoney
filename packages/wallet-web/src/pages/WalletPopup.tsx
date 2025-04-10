@@ -7,54 +7,46 @@ import {
   AccountStorage,
   KernelAccountWalletWithKey,
   TokenService,
-  NetworkStorage,
   popupAccountManager,
-  UIState,
-  UIManager,
-  ObsidionBridgeService,
 } from "src/backend"
 import { ConnectWallet, ConfirmTx, Login, AddToken, ConfirmAuthWit } from "src/components"
 import { useNetworkContext } from "src/contexts"
 import { PXEService } from "@aztec/pxe/client/lazy"
+import { useObsidionBridge } from "src/hooks/useObsidionBridge"
+import { removeConnectionState } from "@obsidion/bridge"
 
 export function WalletPopup() {
   const { pxe } = useNetworkContext()
   const { handleGetAccount, handleSendSecretKey } = popupAccountManager()
-  const [rpcService, setRpcService] = useState<ObsidionBridgeService | undefined>(undefined)
+  // const [rpcService, setRpcService] = useState<ObsidionBridgeService | undefined>(undefined)
+  const {
+    bridge,
+    uiManager,
+    uiState,
+    setUiState,
+    currentNetworkName,
+    obsidionRpcService,
+    handleSendResponseToHost,
+    // isSecureChannelEstablished,
+    connectionString,
+  } = useObsidionBridge(true)
 
-  const [uiState, setUiState] = useState<UIState>({ component: null })
-  const [uiManager, setUiManager] = useState<UIManager | undefined>(undefined)
-  const [currentNetworkName, setCurrentNetworkName] = useState<string>("")
+  // const [uiState, setUiState] = useState<UIState>({ component: null })
+  // const [uiManager, setUiManager] = useState<UIManager | undefined>(undefined)
+  // const [currentNetworkName, setCurrentNetworkName] = useState<string>("")
 
   useEffect(() => {
-    if (!uiManager || !pxe) return
+    console.log("useEffect in WalletPopup: ", obsidionRpcService)
 
-    const rpcService = new ObsidionBridgeService(true, uiManager)
-    setRpcService(rpcService)
-  }, [uiManager, pxe])
-
-  useEffect(() => {
-    setUiManager(new UIManager())
-    const network = NetworkStorage.getNetworkSync()
-    if (network) {
-      const networkName = network.type.charAt(0).toUpperCase() + network.type.slice(1)
-      setCurrentNetworkName(networkName)
+    if (!bridge) {
+      console.log("bridge not found")
+      return
     }
-  }, [])
 
-  console.log("rpcService.queue:", rpcService?.queue)
-
-  useEffect(() => {
-    if (!uiManager) return
-    uiManager.on("stateChanged", setUiState)
-    return () => {
-      uiManager.removeListener("stateChanged", setUiState)
+    if (!obsidionRpcService) {
+      console.log("obsidionRpcService not found")
+      return
     }
-  }, [uiManager])
-
-  useEffect(() => {
-    console.log("useEffect in WalletPopup: ", rpcService)
-    if (!rpcService) return
 
     // Handler for queue updates
     const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
@@ -82,12 +74,15 @@ export function WalletPopup() {
       let account: KernelAccountWalletWithKey
       let extraParams = { uiManager } as ExtraParams // Initialize extraParams with uiManager
 
+      let connectCall = false
       switch (latestRequest.rpcRequest.method) {
         case "aztec_requestAccounts":
           console.log("aztec_requestAccounts")
           extraParams = {
             ...extraParams,
           }
+
+          connectCall = true
 
           break
         case "aztec_sendTransaction":
@@ -124,7 +119,7 @@ export function WalletPopup() {
       }
 
       try {
-        const methodResult = await rpcService.executeMethod(
+        const methodResult = await obsidionRpcService.executeMethod(
           latestRequest.rpcRequest.method,
           latestRequest.rpcRequest.params,
           extraParams,
@@ -133,10 +128,14 @@ export function WalletPopup() {
         console.log("methodResult: ", methodResult)
 
         // Get topic from requesterId
-        await rpcService.sendResponseToHost(latestRequest.requestId as string, methodResult)
+        await handleSendResponseToHost(bridge, latestRequest.requestId as string, methodResult)
 
         // Also resolve the promise
         latestRequest.promise.resolve(methodResult)
+
+        if (connectCall && connectionString) {
+          localStorage.setItem("obsidion-connection-url", connectionString)
+        }
       } catch (error) {
         console.log("error: ", error)
 
@@ -151,7 +150,7 @@ export function WalletPopup() {
 
         // Send error response to app via the bridge
         try {
-          await rpcService.sendResponseToHost(latestRequest.requestId as string, {
+          await handleSendResponseToHost(bridge, latestRequest.requestId as string, {
             error: errorResponse,
           })
           console.log("Errorresponse sent to app")
@@ -160,15 +159,13 @@ export function WalletPopup() {
         }
 
         latestRequest.promise.reject(error)
-      } finally {
-        rpcService.removeFromQueue(latestRequest.requestId)
 
-        if (latestRequest.rpcRequest.method === "aztec_requestAccounts") {
-          const connectionUrl = rpcService.getConnectionUrl()
-          if (connectionUrl) {
-            localStorage.setItem("obsidion-connection-url", connectionUrl)
-          }
+        if (connectCall) {
+          removeConnectionState("joiner")
         }
+      } finally {
+        obsidionRpcService.removeFromQueue(latestRequest.requestId)
+
         // wait 1.5 seconds before closing
         setTimeout(() => {
           window.close()
@@ -177,17 +174,16 @@ export function WalletPopup() {
     }
 
     // Subscribe to the 'queueUpdated' event
-    rpcService.on("queueUpdated", handleQueueUpdate)
+    obsidionRpcService.on("queueUpdated", handleQueueUpdate)
 
     // Initialize with the current queue state
-    handleQueueUpdate(rpcService.queue)
+    handleQueueUpdate(obsidionRpcService.queue)
 
     // Cleanup the event listener on unmount or when rpcService changes
     return () => {
-      rpcService.off("queueUpdated", handleQueueUpdate)
+      obsidionRpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [rpcService, uiManager, pxe])
-  // }, [rpcService, wcService, reownUri, uiManager])
+  }, [obsidionRpcService, bridge, uiManager, pxe])
 
   const handleLogin = async (secretKey: string) => {
     console.log("handleLogin...")

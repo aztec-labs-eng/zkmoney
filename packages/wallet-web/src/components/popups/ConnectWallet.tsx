@@ -8,6 +8,8 @@ type ConnectWalletProps = {
   uiManager: UIManager
 }
 
+// TODO: load after clicking close button
+
 export function ConnectWallet({ uiManager }: ConnectWalletProps) {
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
   const [accounts, setAccounts] = useState<

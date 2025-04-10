@@ -8,7 +8,6 @@ import {
   AddressStorage,
   NetworkStorage,
   precomputeAccountAddress,
-  ObsidionBridgeService,
   RpcQueueRequest,
   ExtraSimulateTxParams,
   ExtraParams,
@@ -24,6 +23,7 @@ import {
 import { getTestAccount, isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { SIGN_KEY_TYPE } from "src/types"
 import { assert } from "ts-essentials"
+import { useObsidionBridge } from "./useObsidionBridge"
 
 export const useAccount = () => {
   // states
@@ -37,56 +37,16 @@ export const useAccount = () => {
   const { pxe } = useNetworkContext()
   const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
-  const [rpcService, setRpcService] = useState<ObsidionBridgeService | undefined>(undefined)
+
+  const { bridge, obsidionRpcService, handleSendResponseToHost } = useObsidionBridge(false)
 
   // console.log("wcService in useAccount: ", wcService)
   console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString())
   console.log("kernelAccount in useAccount: ", kernelAccount?.getAddress().toString())
 
   useEffect(() => {
-    console.log("useAccount useEffect...")
-    const rpcService = new ObsidionBridgeService(false)
-    setRpcService(rpcService)
-
-    // Create a handler function for storage events
-    const handleStorageChange = (event: StorageEvent) => {
-      // Check if the changed key is our connection URL
-      if (event.key === "obsidion-connection-url") {
-        console.log("Connection URL changed in storage, re-initializing RPC service")
-        // Re-instantiate the RPC service with the new connection URL
-        const newRpcService = new ObsidionBridgeService(false)
-        setRpcService(newRpcService)
-      }
-    }
-
-    // Add event listener for storage events
-    window.addEventListener("storage", handleStorageChange)
-
-    // Clean up the event listener when the component unmounts
-    return () => {
-      window.removeEventListener("storage", handleStorageChange)
-    }
-  }, [])
-
-  useEffect(() => {
-    console.log("useEffect in useAccount: ", rpcService)
-    if (!rpcService) return
-
-    // Set up periodic bridge discovery every 5 seconds
-    const discoveryInterval = setInterval(() => {
-      console.log("periodically setupBridgeDiscovery...")
-      rpcService.setupBridgeDiscovery()
-    }, 10000)
-
-    // Clean up interval on component unmount
-    return () => {
-      clearInterval(discoveryInterval)
-    }
-  }, [rpcService])
-
-  useEffect(() => {
-    console.log("useEffect in useAccount: ", rpcService)
-    if (!rpcService || !kernelAccount || !pxe) return
+    console.log("useEffect in useAccount: ", obsidionRpcService, bridge)
+    if (!obsidionRpcService || !bridge || !kernelAccount || !pxe) return
 
     // Handler for queue updates
     const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
@@ -118,7 +78,7 @@ export const useAccount = () => {
       }
 
       try {
-        const methodResult = await rpcService.executeMethod(
+        const methodResult = await obsidionRpcService.executeMethod(
           latestRequest.rpcRequest.method,
           latestRequest.rpcRequest.params,
           extraParams,
@@ -129,7 +89,7 @@ export const useAccount = () => {
         // Get topic from requesterId
         const requestId = latestRequest.requestId as string
         console.log("requestId: ", requestId)
-        await rpcService.sendResponseToHost(requestId, methodResult)
+        await handleSendResponseToHost(bridge, requestId, methodResult)
 
         // Also resolve the promise
         latestRequest.promise.resolve(methodResult)
@@ -150,7 +110,7 @@ export const useAccount = () => {
 
         // Send error response to app via the bridge
         try {
-          await rpcService.sendResponseToHost(requestId, {
+          await handleSendResponseToHost(bridge, requestId, {
             error: errorResponse,
           })
           console.log("Error response sent to app")
@@ -160,21 +120,21 @@ export const useAccount = () => {
 
         latestRequest.promise.reject(error)
       } finally {
-        rpcService.removeFromQueue(latestRequest.requestId)
+        obsidionRpcService.removeFromQueue(latestRequest.requestId)
       }
     }
 
     // Subscribe to the 'queueUpdated' event
-    rpcService.on("queueUpdated", handleQueueUpdate)
+    obsidionRpcService.on("queueUpdated", handleQueueUpdate)
 
     // Initialize with the current queue state
-    handleQueueUpdate(rpcService.queue)
+    handleQueueUpdate(obsidionRpcService.queue)
 
     // Cleanup the event listener on unmount or when rpcService changes
     return () => {
-      rpcService.off("queueUpdated", handleQueueUpdate)
+      obsidionRpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [rpcService, kernelAccount, pxe])
+  }, [obsidionRpcService, bridge, kernelAccount, pxe])
 
   useEffect(() => {
     loadAccountOrKey()

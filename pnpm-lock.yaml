@@ -176,9 +176,15 @@ importers:
       '@mantine/notifications':
         specifier: ^7.17.2
         version: 7.17.3(@mantine/core@7.17.3(@mantine/hooks@7.17.3(react@18.3.1))(@types/react@18.3.20)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mantine/hooks@7.17.3(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@noble/ciphers':
+        specifier: ^1.2.1
+        version: 1.2.1
+      '@noble/secp256k1':
+        specifier: ^2.2.3
+        version: 2.2.3
       '@obsidion/bridge':
-        specifier: workspace:*
-        version: link:../obsidion-bridge
+        specifier: file:../../../obsidion-bridge
+        version: file:../obsidion-bridge
       '@tabler/icons-react':
         specifier: ^3.31.0
         version: 3.31.0(react@18.3.1)
@@ -231,6 +237,9 @@ importers:
       '@aztec/stdlib':
         specifier: 0.82.0
         version: 0.82.0(debug@4.4.0)(typescript@5.8.2)
+      '@types/debug':
+        specifier: ^4.1.12
+        version: 4.1.12
       '@types/node':
         specifier: ^22.13.13
         version: 22.13.14
@@ -422,8 +431,8 @@ importers:
         specifier: ^1.7.0
         version: 1.8.1
       '@obsidion/bridge':
-        specifier: workspace:*
-        version: link:../obsidion-bridge
+        specifier: file:../../../obsidion-bridge
+        version: file:../obsidion-bridge
       '@obsidion/kernel':
         specifier: workspace:*
         version: link:../aztec-contracts
@@ -1895,6 +1904,9 @@ packages:
     resolution: {integrity: sha512-nn5ozdjYQpUCZlWGuxcJY/KpxkWQs4DcbMCmKojjyrYDEAGy4Ce19NN4v5MduafTwJlbKc99UA8YhSVqq9yPZA==}
     engines: {node: '>=12.4.0'}
 
+  '@obsidion/bridge@file:../obsidion-bridge':
+    resolution: {directory: ../obsidion-bridge, type: directory}
+
   '@opentelemetry/api-logs@0.55.0':
     resolution: {integrity: sha512-3cpa+qI45VHYcA5c0bHM6VHo9gicv3p5mlLHNG3rLyjQU8b7e0st1rWtrUn3JbZ3DwwCfhKop4eQ9UuYlC6Pkg==}
     engines: {node: '>=14'}
@@ -2227,6 +2239,7 @@ packages:
 
   '@shieldswap/wallet-sdk@0.82.0-next.0':
     resolution: {integrity: sha512-MKLse38Z+EEsabaEoyCrlwC8LiAF2abQ9QJaLOA7Ogv1uGAsdjOY/6Jd0qUFcAMTOfagVV2XJSqqGwVwZvMaXA==}
+    deprecated: use @nemi-fi/wallet-sdk
     peerDependencies:
       react: ^18.0.0
     peerDependenciesMeta:
@@ -3220,10 +3233,11 @@ packages:
 
   '@walletconnect/sign-client@2.10.0':
     resolution: {integrity: sha512-hbDljDS53kR/It3oXD91UkcOsT6diNnW5+Zzksm0YEfwww5dop/YfNlcdnc8+jKUhWOL/YDPNQCjzsCSNlVzbw==}
-    deprecated: Reliability and performance greatly improved - please see https://github.com/WalletConnect/walletconnect-monorepo/releases
+    deprecated: 'Reliability and performance improvements. See: https://github.com/WalletConnect/walletconnect-monorepo/releases'
 
   '@walletconnect/sign-client@2.17.1':
     resolution: {integrity: sha512-6rLw6YNy0smslH9wrFTbNiYrGsL3DrOsS5FcuU4gIN6oh8pGYOFZ5FiSyTTroc5tngOk3/Sd7dlGY9S7O4nveg==}
+    deprecated: 'Reliability and performance improvements. See: https://github.com/WalletConnect/walletconnect-monorepo/releases'
 
   '@walletconnect/sign-client@2.19.2':
     resolution: {integrity: sha512-a/K5PRIFPCjfHq5xx3WYKHAAF8Ft2I1LtxloyibqiQOoUtNLfKgFB1r8sdMvXM7/PADNPe4iAw4uSE6PrARrfg==}
@@ -9738,6 +9752,11 @@ snapshots:
       fastq: 1.19.0
 
   '@nolyfill/is-core-module@1.0.39': {}
+
+  '@obsidion/bridge@file:../obsidion-bridge':
+    dependencies:
+      '@noble/ciphers': 1.2.1
+      '@noble/secp256k1': 2.2.3
 
   '@opentelemetry/api-logs@0.55.0':
     dependencies:
