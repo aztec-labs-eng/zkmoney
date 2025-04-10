@@ -57,6 +57,7 @@ describe("Account Escrow Contract Happy Path", () => {
   let escrowPartialAddress: PartialAddress
   let tokenInstance: ContractInstanceWithAddress
   let tokenArtifact: ContractArtifact
+  let emailRegistryInstance: ContractInstanceWithAddress
 
 
   // let wallets: AccountWalletWithSecretKey[]
@@ -131,14 +132,18 @@ describe("Account Escrow Contract Happy Path", () => {
       undefined,
       paymentMethod1,
     )
+
     // await emailRegistryService.initialize()
     // emailRegistryContract = await emailRegistryService.getOrDeployContract()
     // emailRegistryAddress = emailRegistryContract.address
-    emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
-    emailRegistryAddress = emailRegistryContract.address
+    const emailRegistry = await emailRegistryService.deployEmailRegistryAndInitialize()
+    emailRegistryContract = emailRegistry
+    emailRegistryAddress = emailRegistry.address
     // Update Google public keys using the service
     // await emailRegistryService.updateContractJWK_ID(emailRegistryContract)
     await emailRegistryService.addAudToContract()
+
+    emailRegistryInstance = await emailRegistryContract.instance
 
     // Setup for JWT processing
     publicKeyRegistry = new PublicKeyRegistry()
@@ -238,22 +243,29 @@ describe("Account Escrow Contract Happy Path", () => {
 
     //register everything in the second pxe
     await pxe2.registerAccount(escrowSecret, escrowPartialAddress)
+    await pxe2.registerContract({ instance: escrowContract.instance, artifact: AccountEscrowContract.artifact })
     await pxe2.registerContract({ instance: tokenInstance, artifact: tokenArtifact })
-    await pxe2.registerContract({ instance: emailRegistryContract.instance, artifact: emailRegistryContract.artifact })
+    await pxe2.registerContract({ instance: emailRegistryInstance, artifact: EmailRegistryContract.artifact })
 
-    //might need to register the email registry too
-    console.log("tokenInstance", tokenInstance)
-
-    //register the token contract in the second pxe
+    //check the balance of the contract
+    const contractBalance = await token.methods.balance_of_private(escrowContract.address).simulate()
+    expect(contractBalance).toBe(send_amount)
 
 
     //receiver calls the claim method
-    const claimMethod = await escrowContract.withWallet(receiver).methods.claim(processedJwt, emailRegistryAddress).send({ fee: { paymentMethod: paymentMethod2 } }).wait();
+    console.log("getting claim")
+    await pxe2.registerSender(sender.getAddress())
+    //!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! we need to know who the sender is, this is probably the same for the other escrow
+    //for some intuition, these makes the paylink more desirable with all of it in there.
+
+    const escrowInstanceReceiver = await AccountEscrowContract.at(escrowContract.address, receiver)
+
+    const claimMethod = await escrowInstanceReceiver.methods.claim(processedJwt, emailRegistryAddress).send({ fee: { paymentMethod: paymentMethod2 } }).wait();
     expect(claimMethod).toBeDefined()
 
-    console.log("claimMethod", claimMethod)
 
     //check the balance of the receiver
+    console.log("getting receiver balance")
     const receiverBalance = await token.withWallet(receiver).methods.balance_of_private(receiver.getAddress()).simulate()
     console.log("receiverBalance", receiverBalance)
     expect(receiverBalance).toBe(send_amount)
