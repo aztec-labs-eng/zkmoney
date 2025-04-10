@@ -91,9 +91,11 @@ contract AccountEscrow {
     fn claim(jwt: JWTInput, email_registry_address: AztecAddress) {
 
       //this will be called by the claimer when they want to retreive their tokens
+      //maybe the assertions can be enqueed publically afterwards
 
       //1.Call the email registry contract to get the google public keys
-      let is_valid_jwk_id = unsafe { EmailRegistry::at(email_registry_address).is_valid_jwk_priv(jwt.jwk_id).view(&mut context) };
+      //group these together, the jwk and aud
+      let is_valid_jwk_id = EmailRegistry::at(email_registry_address).is_valid_jwk_priv(jwt.jwk_id).view(&mut context);
       assert(is_valid_jwk_id, "invalid jwk_id");
 
       //2. verify the public keys
@@ -102,11 +104,8 @@ contract AccountEscrow {
       //3. extract the aud hash from the jwt
       let aud_hash = extract_aud_hash(jwt.payload_json);
 
-      //4. verify the aud hash
-      let aud_hash = extract_aud_hash(jwt.payload_json);
-
       //5. verify the aud hash
-      let is_aud_allowed = unsafe { EmailRegistry::at(email_registry_address).is_aud_allowed_priv(aud_hash).view(&mut context) };
+      let is_aud_allowed = EmailRegistry::at(email_registry_address).is_aud_allowed_priv(aud_hash).view(&mut context);
       assert(is_aud_allowed, "aud not allowed");
 
       verify_jwt(jwt);
