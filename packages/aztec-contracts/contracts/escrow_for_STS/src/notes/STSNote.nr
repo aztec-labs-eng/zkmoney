@@ -77,6 +77,4 @@ impl STSNote {
         
         selected
     }
-
-    pub fn filter_notes_by
 }

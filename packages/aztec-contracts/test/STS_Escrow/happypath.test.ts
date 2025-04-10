@@ -42,9 +42,6 @@ describe("STS Escrow", () => {
   let publicKeyRegistry: PublicKeyRegistry
   let processedJwt: any
 
-
-
-
   beforeAll(async () => {
 
     //deploy the email registry
@@ -128,7 +125,7 @@ describe("STS Escrow", () => {
       throw new Error("Failed to get partial address")
     }
 
-    await pxe.registerContract({ instance: await sts_escrow.instance, artifact: EscrowForSTSContractArtifact })
+    await pxe.registerContract({ instance: sts_escrow.instance, artifact: EscrowForSTSContractArtifact })
     await pxe.registerAccount( escrowSecret, escrowPartialAddress )
 
     //deploy the token
@@ -171,17 +168,19 @@ describe("STS Escrow", () => {
     //await sent empty txs
     await sendEmptyTxs(escrowOwner, pxe, 3)
 
-    
-
-  })
-
-  it("sender can deposit to the escrow", async () => {
 
     publicKeyRegistry = new PublicKeyRegistry()
     const {input: processedJwt1, subHash: processedSubHash, emailHash: processedEmailHash} = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
     processedJwt = processedJwt1
     // subHash = processedSubHash
     emailHash = processedEmailHash
+    
+
+  })
+
+  it("sender can deposit to the escrow", async () => {
+
+   
     depositAmount = 100n
 
     //will need an authwit for this action
@@ -228,12 +227,8 @@ describe("STS Escrow", () => {
     expect(receiverBalance).toBe(depositAmount)
   })
 
-  it.skip("sender can deposit and then refund", async () => {
+  it.only("sender can deposit and then refund", async () => {
     // Use a different email hash for this test
-    const email2 = "johnny@obsidion.xyz"
-    const email2Bytes = stringToFixedByteArray(email2, 20)
-    const email2Fields = bytesToFields(email2Bytes)
-    const email2Hash = poseidon2Hash(email2Fields)
 
     const refundAmount = 50n
     const mintAmount = 1000000n
@@ -253,7 +248,7 @@ describe("STS Escrow", () => {
 
     // Deposit tokens
     const depositTx = await sts_escrow.withWallet(refunder).methods
-      .deposit(refundAmount, email2Hash, token.address)
+      .deposit(refundAmount, emailHash, token.address)
       .with({ authWitnesses: [refunderAuthwit] })
       .send({ fee: { paymentMethod } })
       .wait();
@@ -270,7 +265,7 @@ describe("STS Escrow", () => {
 
     // Now refund the deposit
     const refundTx = await sts_escrow.withWallet(refunder).methods
-      .refund_deposit(email2Hash)
+      .refund_deposit(emailHash)
       .send({ fee: { paymentMethod } })
       .wait();
     

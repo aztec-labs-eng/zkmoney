@@ -1,4 +1,4 @@
-import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
+import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions, SponsoredFeePaymentMethod } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
 import { stringToFixedByteArray, bytesToFields, EMAIL_LEN, processAud, JwtInput } from "./utils.js"
@@ -8,11 +8,14 @@ import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 
+//CHANGES: using the payment method to apy for everything
+
 export class EmailRegistryService {
   private admin: AccountWallet
   private emailRegistryStoreClient: EmailRegistryStoreClient
   private googleClientId: string
   private emailRegistryAddress: AztecAddress | undefined
+  private paymentMethod: SponsoredFeePaymentMethod
 
   constructor(
     admin: AccountWallet,
@@ -20,11 +23,13 @@ export class EmailRegistryService {
     googleClientId: string,
     networkId: string,
     emailRegistryAddress?: AztecAddress,
+    paymentMethod?: SponsoredFeePaymentMethod,
   ) {
     this.admin = admin
     this.emailRegistryAddress = emailRegistryAddress
     this.emailRegistryStoreClient = new EmailRegistryStoreClient(backendUrl, networkId)
     this.googleClientId = googleClientId
+    this.paymentMethod = paymentMethod ?? new SponsoredFeePaymentMethod(AztecAddress.ZERO)
   }
 
   public async getEmailRegistry() {
@@ -94,7 +99,7 @@ export class EmailRegistryService {
         const tx = emailRegistry
           .withWallet(account)
           .methods.add_email(input as any)
-          .send({ ...sendOptions })
+          .send({ fee: { paymentMethod: this.paymentMethod } })
 
         // Wait for transaction confirmation
         await tx.wait()
@@ -144,6 +149,7 @@ export class EmailRegistryService {
 
       const sendOptions: SendMethodOptions = options ?? {
         fee: {
+          paymentMethod: this.paymentMethod,
           gasSettings: GasSettings.default({
             maxFeesPerGas: await account.getCurrentBaseFees(),
           }),
@@ -162,7 +168,7 @@ export class EmailRegistryService {
       })
 
       console.log("Sending transaction...")
-      const tx = call.send({ ...sendOptions })
+      const tx = call.send({ fee: { paymentMethod: this.paymentMethod } })
       const txHash = await tx.getTxHash()
       console.log("Transaction hash:", txHash)
 
@@ -205,7 +211,7 @@ export class EmailRegistryService {
       const emailHash = poseidon2Hash([BigInt(subHash), preEmailHash])
 
       // Call the remove_email function
-      const tx = emailRegistry.withWallet(account).methods.remove_email(emailHash).send()
+      const tx = emailRegistry.withWallet(account).methods.remove_email(emailHash).send({ fee: { paymentMethod: this.paymentMethod } })
 
       await tx.wait()
       console.log("Email removed successfully from contract")
@@ -272,7 +278,7 @@ export class EmailRegistryService {
         .simulate()
 
       if (!isValid) {
-        await emailRegistry.withWallet(this.admin).methods.add_jwk(hash).send().wait()
+        await emailRegistry.withWallet(this.admin).methods.add_jwk(hash).send({ fee: { paymentMethod: this.paymentMethod } }).wait()
         await this.emailRegistryStoreClient.addJwtToBackend(hash.toString())
 
         console.log(`Added JWK ID: ${hash.toString()}`)
@@ -312,7 +318,7 @@ export class EmailRegistryService {
           await emailRegistry
             .withWallet(this.admin)
             .methods.remove_jwk(Fr.fromString(storedJwkId))
-            .send()
+            .send({ fee: { paymentMethod: this.paymentMethod } })
             .wait()
 
           await this.emailRegistryStoreClient.removeJwtFromBackend(storedJwkId)
@@ -339,7 +345,7 @@ export class EmailRegistryService {
         return
       }
 
-      await emailRegistry.methods.add_aud(audHashFr).send().wait()
+      await emailRegistry.methods.add_aud(audHashFr).send({ fee: { paymentMethod: this.paymentMethod } }).wait()
       console.log("Aud added to contract")
     } catch (error) {
       console.error("Error adding aud to contract:", error)
@@ -351,7 +357,7 @@ export class EmailRegistryService {
       const emailRegistry = await this.getEmailRegistry()
       await emailRegistry.methods
         .remove_aud(Fr.fromString(processAud(aud)))
-        .send()
+        .send({ fee: { paymentMethod: this.paymentMethod } })
         .wait()
       console.log("Aud removed from contract")
     } catch (error) {
@@ -378,7 +384,7 @@ export class EmailRegistryService {
       this.admin.getAddress(),
     )
 
-    const deployed = await contract.send().deployed()
+    const deployed = await contract.send({ fee: { paymentMethod: this.paymentMethod } }).deployed()
     this.emailRegistryAddress = deployed.address
     return deployed
   }

@@ -75,6 +75,12 @@ contract EmailRegistry {
         storage.jwks_allowlist.at(jwk_id).get_current_value()
     }
 
+    #[view]
+    #[private]
+    fn is_valid_jwk_priv(jwk_id: Field) -> bool {
+        storage.jwks_allowlist.at(jwk_id).get_current_value()
+    }
+
     //--------------------------AUD--------------------------
 
     #[public]
@@ -96,6 +102,12 @@ contract EmailRegistry {
     #[view]
     #[public]
     fn is_aud_allowed(aud: Field) -> bool {
+        storage.aud_allowlist.at(aud).get_current_value()
+    }
+
+    #[view]
+    #[private]
+    fn is_aud_allowed_priv(aud: Field) -> bool {
         storage.aud_allowlist.at(aud).get_current_value()
     }
 
