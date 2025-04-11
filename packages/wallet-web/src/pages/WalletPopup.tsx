@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect } from "react"
 import { obsidionLogoDark2, obsidionLogoLight2 } from "src/assets"
 import { GlobeIcon } from "lucide-react"
 import {
@@ -14,11 +14,13 @@ import { useNetworkContext } from "src/contexts"
 import { PXEService } from "@aztec/pxe/client/lazy"
 import { useObsidionBridge } from "src/hooks/useObsidionBridge"
 import { removeConnectionState } from "@obsidion/bridge"
+import { POPUP_MESSAGE_TYPES, useBroadCastChannel } from "src/hooks/useBroadCastChannel"
+import { PopupMessage } from "src/hooks/useBroadCastChannel"
 
 export function WalletPopup() {
   const { pxe } = useNetworkContext()
   const { handleGetAccount, handleSendSecretKey } = popupAccountManager()
-  // const [rpcService, setRpcService] = useState<ObsidionBridgeService | undefined>(undefined)
+  const { sendMessage } = useBroadCastChannel()
   const {
     bridge,
     uiManager,
@@ -27,16 +29,11 @@ export function WalletPopup() {
     currentNetworkName,
     obsidionRpcService,
     handleSendResponseToHost,
-    // isSecureChannelEstablished,
     connectionString,
   } = useObsidionBridge(true)
 
-  // const [uiState, setUiState] = useState<UIState>({ component: null })
-  // const [uiManager, setUiManager] = useState<UIManager | undefined>(undefined)
-  // const [currentNetworkName, setCurrentNetworkName] = useState<string>("")
-
   useEffect(() => {
-    console.log("useEffect in WalletPopup: ", obsidionRpcService)
+    console.log("useEffect in WalletPopup: ", bridge, obsidionRpcService)
 
     if (!bridge) {
       console.log("bridge not found")
@@ -135,6 +132,11 @@ export function WalletPopup() {
 
         if (connectCall && connectionString) {
           localStorage.setItem("obsidion-connection-url", connectionString)
+          sendMessage({
+            from: "popup",
+            type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_REQ,
+            payload: null,
+          } as PopupMessage)
         }
       } catch (error) {
         console.log("error: ", error)

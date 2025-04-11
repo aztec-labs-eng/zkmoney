@@ -38,7 +38,8 @@ export const useAccount = () => {
   const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
 
-  const { bridge, obsidionRpcService, handleSendResponseToHost } = useObsidionBridge(false)
+  const { bridge, loadBridge, obsidionRpcService, handleSendResponseToHost } =
+    useObsidionBridge(false)
 
   // console.log("wcService in useAccount: ", wcService)
   console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString())
@@ -466,12 +467,15 @@ export const useAccount = () => {
             } as PopupMessageSecretKey)
           }
           break
-        // case POPUP_MESSAGE_TYPES.WC_LOAD_REQ:
-        //   if (!isDefined(kernelAccount, "kernelAccount")) return
-        //   if (!isDefined(pxe, "pxe")) return
-        //   // TODO: check if connected acc is this kernelAccount
-        //   // await reloadWC(pxe as PXEService, kernelAccount)
-        //   break
+        case POPUP_MESSAGE_TYPES.OBSIDION_LOAD_REQ:
+          // if (!isDefined(kernelAccount, "kernelAccount")) return
+          // if (!isDefined(pxe, "pxe")) return
+          console.log("Received OBSIDION_LOAD_REQ request")
+          loadBridge()
+
+          // TODO: check if connected acc is this kernelAccount
+          // await reloadWC(pxe as PXEService, kernelAccount)
+          break
         // Handle other message types if necessary
         default:
           console.warn("Unhandled message type in BroadcastChannel:", message.type)
