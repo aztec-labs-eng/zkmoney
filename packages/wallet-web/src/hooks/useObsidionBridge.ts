@@ -1,15 +1,15 @@
 import { hexToBytes, bytesToHex } from "@noble/curves/abstract/utils"
-import {
-  BridgeInterface,
-  Bridge,
-  generateECDHKeyPair,
-  KeyPair,
-  removeConnectionState,
-} from "@obsidion/bridge"
+import { BridgeInterface, Bridge, generateECDHKeyPair, KeyPair } from "@obsidion/bridge"
 import { useEffect, useState } from "react"
 import { useSearchParams } from "react-router-dom"
-import { NetworkStorage, RpcResponse, UIManager, UIState } from "src/backend"
-import { ObsidionRpcService, RpcRequest } from "src/backend/rpc/ObsidionRpcService"
+import {
+  NetworkStorage,
+  UIManager,
+  UIState,
+  ObsidionRpcService,
+  RpcRequest,
+  RpcResponse,
+} from "src/backend"
 import { useNetworkContext } from "src/contexts"
 
 let hasAttemptedJoin = false
@@ -284,4 +284,9 @@ const getConnectionState = async (role: "creator" | "joiner"): Promise<Connectio
     remotePublicKey: null,
     connected: false,
   }
+}
+
+export const removeConnectionState = async (role: "creator" | "joiner") => {
+  localStorage.removeItem(`keyPair_${role}`)
+  localStorage.removeItem(`remotePublicKey_${role}`)
 }

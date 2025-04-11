@@ -8,14 +8,13 @@ import {
   AddressStorage,
   NetworkStorage,
   precomputeAccountAddress,
-  RpcQueueRequest,
   ExtraSimulateTxParams,
   ExtraParams,
+  RpcQueueRequest,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import {
   useAuthenticator,
-  // useWC,
   POPUP_MESSAGE_TYPES,
   PopupMessageSecretKey,
   useBroadCastChannel,

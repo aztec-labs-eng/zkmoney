@@ -1,14 +1,17 @@
 import { EventEmitter } from "events" // Import EventEmitter
-import { requestAccounts, sendTransaction, simulateTransaction, addToken } from "./methods"
+import { RpcRequestMap, RpcEventsMap } from "@shieldswap/wallet-sdk/internal"
 import {
+  UIManager,
   ExtraAddTokenParams,
   ExtraParams,
   ExtraRequestAccountsParams,
   ExtraSendTransactionParams,
   ExtraSimulateTxParams,
-} from "./types"
-import { RpcRequestMap, RpcEventsMap } from "@shieldswap/wallet-sdk/internal"
-import { UIManager } from "./popupUIManager"
+  requestAccounts,
+  sendTransaction,
+  simulateTransaction,
+  addToken,
+} from "src/backend"
 
 type MethodKey = keyof typeof ObsidionRpcService.prototype.methodsMap
 

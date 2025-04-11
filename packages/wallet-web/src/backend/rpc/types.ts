@@ -1,5 +1,4 @@
 import { TokenService, KernelAccountWalletWithKey } from "../index"
-// import { WCService } from "../services/WCService"
 import { UIManager } from "./popupUIManager"
 import { PXEService } from "@aztec/pxe/client/lazy"
 
@@ -10,9 +9,6 @@ export type ExtraParams =
   | ExtraAddTokenParams
 
 export type ExtraRequestAccountsParams = {
-  // reownUri: string
-  // wcService: WCService
-  // sendWCLoadReq: () => Promise<void>
   uiManager: UIManager
 }
 

@@ -1,21 +1,24 @@
 import { useEffect } from "react"
 import { obsidionLogoDark2, obsidionLogoLight2 } from "src/assets"
 import { GlobeIcon } from "lucide-react"
+import { PXEService } from "@aztec/pxe/client/lazy"
 import {
-  RpcQueueRequest,
   ExtraParams,
   AccountStorage,
   KernelAccountWalletWithKey,
   TokenService,
   popupAccountManager,
+  RpcQueueRequest,
 } from "src/backend"
 import { ConnectWallet, ConfirmTx, Login, AddToken, ConfirmAuthWit } from "src/components"
 import { useNetworkContext } from "src/contexts"
-import { PXEService } from "@aztec/pxe/client/lazy"
-import { useObsidionBridge } from "src/hooks/useObsidionBridge"
-import { removeConnectionState } from "@obsidion/bridge"
-import { POPUP_MESSAGE_TYPES, useBroadCastChannel } from "src/hooks/useBroadCastChannel"
-import { PopupMessage } from "src/hooks/useBroadCastChannel"
+import {
+  useObsidionBridge,
+  POPUP_MESSAGE_TYPES,
+  useBroadCastChannel,
+  PopupMessage,
+  removeConnectionState,
+} from "src/hooks"
 
 export function WalletPopup() {
   const { pxe } = useNetworkContext()
