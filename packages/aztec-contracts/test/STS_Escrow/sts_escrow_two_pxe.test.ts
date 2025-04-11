@@ -14,12 +14,16 @@ import { createAccount, deployToken } from "../helper.js"
 import { getSponsoredFeePaymentMethod } from "../../src/fee/index.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { setupFetchInterceptor } from "../utils/customizableFetchInterceptor.js"
-import { NotesFilter } from "@aztec/stdlib/note"
+import { NotesFilter, UniqueNote } from "@aztec/stdlib/note"
 
 const GOOGLE_CLIENT_ID =
       process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
 
   const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
+
+//PXE config to get this to work
+//PXE_PROVER_ENABLED=none aztec start --sandbox
+//PXE_PROVER_ENABLED=none aztec start --pxe --port 8081 --pxe.nodeUrl=http://localhost:8080 --l1-rpc-urls=[http://localhost:8545]
 
 describe("STS Escrow", () => {
   let pxe1: PXE
@@ -231,8 +235,9 @@ describe("STS Escrow", () => {
       scopes: [sts_escrow.address],
 
     }
-    const notes = await pxe1.getNotes(notefilter)
+    const notes : UniqueNote[] = await pxe1.getNotes(notefilter)
     console.log("notes in pxe1", notes)
+    console.log("notes in pxe1", notes[0].note)
 
 
     const notes2 = await pxe2.getNotes(notefilter)
@@ -282,8 +287,62 @@ describe("STS Escrow", () => {
       const notefilter: NotesFilter = {
         scopes: [sts_escrow.address],
       }
-    const notes4 = await pxe2.getNotes(notefilter)
+    const notes4 : UniqueNote[] = await pxe2.getNotes(notefilter)
     console.log("notes in pxe2 with snooper", notes4)
+    console.log("notes in pxe2 with snooper", notes4[0].note)
+
+    //process the notes
+    const processedNote = {
+        note: {
+            items: notes4[0].note.items.map(item => item.toString())
+        },
+        recipient: notes4[0].recipient.toString(),
+        contractAddress: notes4[0].contractAddress.toString(),
+        storageSlot: notes4[0].storageSlot.toString(),
+        txHash: notes4[0].txHash.toString(),
+        nonce: notes4[0].nonce.toString()
+    };
+
+    // Extract STSNote fields from items array
+    const stsNote = {
+        emailhash: processedNote.note.items[0],
+        amount: BigInt(processedNote.note.items[1]),
+        token: processedNote.note.items[2],
+        sender: processedNote.note.items[3], 
+        owner: processedNote.note.items[4],
+        randomness: processedNote.note.items[5]
+    };
+
+    console.log("Processed unique note:", processedNote);
+    console.log("STS Note fields:");
+    console.log("- emailhash:", stsNote.emailhash);
+    console.log("- amount:", stsNote.amount.toString());
+    console.log("- token:", stsNote.token);
+    console.log("- sender:", stsNote.sender);
+    console.log("- owner:", stsNote.owner);
+
+    // Verify the note contains the expected values
+    const expectations = {
+        emailHashMatches: stsNote.emailhash.toString() === emailHash.toString(),
+        amountMatches: stsNote.amount.toString() === depositAmount.toString(),
+        tokenMatches: stsNote.token.toString() === token.address.toString(),
+        senderMatches: stsNote.sender.toString() === sender.getAddress().toString(),
+        ownerMatches: stsNote.owner.toString() === sts_escrow.address.toString()
+    };
+
+    console.log("\nVerification results:");
+    console.log("- Email hash matches:", expectations.emailHashMatches);
+    console.log("- Amount matches:", expectations.amountMatches, `(${stsNote.amount} vs expected ${depositAmount})`);
+    console.log("- Token address matches:", expectations.tokenMatches);
+    console.log("- Sender address matches:", expectations.senderMatches);
+    console.log("- Owner (escrow) address matches:", expectations.ownerMatches);
+
+    // Add assertions to validate the note content
+    expect(expectations.emailHashMatches).toBe(true);
+    expect(expectations.amountMatches).toBe(true);
+    expect(expectations.tokenMatches).toBe(true);
+    expect(expectations.senderMatches).toBe(true);
+    expect(expectations.ownerMatches).toBe(true);
 
   })
 

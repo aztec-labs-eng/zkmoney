@@ -162,6 +162,9 @@ aud_allowlist: {
     /** is_aud_allowed_priv(aud: field) */
     is_aud_allowed_priv: ((aud: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
+    /** is_aud_and_jwk_id_allowed(jwk_id: field, aud: field) */
+    is_aud_and_jwk_id_allowed: ((jwk_id: FieldLike, aud: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** is_valid_jwk(jwk_id: field) */
     is_valid_jwk: ((jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 

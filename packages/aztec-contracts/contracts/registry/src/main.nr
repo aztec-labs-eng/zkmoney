@@ -111,6 +111,16 @@ contract EmailRegistry {
         storage.aud_allowlist.at(aud).get_current_value()
     }
 
+    #[view]
+    #[public]
+    fn is_aud_and_jwk_id_allowed(jwk_id: Field, aud: Field) -> bool {
+        let is_valid_jwk_id = storage.jwks_allowlist.at(jwk_id).get_current_value();
+        let is_valid_aud = storage.aud_allowlist.at(aud).get_current_value();
+        assert(is_valid_jwk_id, "invalid jwk_id");
+        assert(is_valid_aud, "invalid aud");
+        true
+    }
+
     //--------------------------ADD_EMAIL--------------------------
 
     #[private]

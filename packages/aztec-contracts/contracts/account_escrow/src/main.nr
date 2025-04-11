@@ -95,8 +95,8 @@ contract AccountEscrow {
 
       //1.Call the email registry contract to get the google public keys
       //group these together, the jwk and aud
-      let is_valid_jwk_id = EmailRegistry::at(email_registry_address).is_valid_jwk_priv(jwt.jwk_id).view(&mut context);
-      assert(is_valid_jwk_id, "invalid jwk_id");
+      // let is_valid_jwk_id = EmailRegistry::at(email_registry_address).is_valid_jwk_priv(jwt.jwk_id).view(&mut context);
+      // assert(is_valid_jwk_id, "invalid jwk_id");
 
       //2. verify the public keys
       verify_external_jwk_id(jwt.jwk_id, jwt.public_key_limbs, jwt.public_key_redc_limbs, jwt.public_key_e);
@@ -105,8 +105,8 @@ contract AccountEscrow {
       let aud_hash = extract_aud_hash(jwt.payload_json);
 
       //5. verify the aud hash
-      let is_aud_allowed = EmailRegistry::at(email_registry_address).is_aud_allowed_priv(aud_hash).view(&mut context);
-      assert(is_aud_allowed, "aud not allowed");
+      // let is_aud_allowed = EmailRegistry::at(email_registry_address).is_aud_allowed_priv(aud_hash).view(&mut context);
+      // assert(is_aud_allowed, "aud not allowed");
 
       verify_jwt(jwt);
 
@@ -139,5 +139,48 @@ contract AccountEscrow {
         }
       }
     storage.sts_notes.at(emailhash).pop_notes(options);
+
+    //enqueue a public check on the aud and jwk_id, see if cheaper can do this
+    AccountEscrow::at(context.this_address()).check_aud_jwk_id(jwt.jwk_id, aud_hash, email_registry_address).enqueue(&mut context);
     }
+
+    //enqueue a public check on the aud and jwk_id, see if cheaper can do this
+    #[public]
+    #[internal]
+    fn check_aud_jwk_id(jwk_id: Field, aud_hash: Field, email_registry_address: AztecAddress) {
+      let is_valid_jwk_id_and_aud = EmailRegistry::at(email_registry_address).is_aud_and_jwk_id_allowed(jwk_id, aud_hash).view(&mut context);
+
+      assert(is_valid_jwk_id_and_aud, "invalid jwk_id or aud");
+    }
+
+    //logic to claim back if needed
+    #[private]
+    fn refund_deposit(emailhash: Field) {
+      //email hash is there so if you have deposited multiple notes you can recover the ones that you want
+
+      //1. the sender is the msg.sender
+      let sender = context.msg_sender();
+
+      let options = NoteGetterOptions::with_preprocessor(STSNote::filter_notes_by_sender_and_hash, (emailhash, sender));
+      let notes = storage.sts_notes.at(emailhash).get_notes(options);
+      assert(notes.len() > 0, "No notes to claim for this email hash");
+
+      //3. get matching notes and process them
+      
+      for i in 0..notes.max_len() {
+        if i < notes.len() {
+
+          let retrieved_note = notes.get_unchecked(i);
+          let current_note = retrieved_note.note;
+          let token_address = current_note.token;
+          let amount = current_note.amount;
+              
+          // Transfer tokens back to the sender
+          Token::at(token_address).transfer(sender, amount).call(&mut context); 
+        }
+      }
+      storage.sts_notes.at(emailhash).pop_notes(options);
+
+    }
+
 }
