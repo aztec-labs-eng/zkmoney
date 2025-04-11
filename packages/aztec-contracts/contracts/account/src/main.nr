@@ -13,7 +13,7 @@ global MAX_WITNESS_LEN: u32 = 500;
 // the number of blocks required for the change to be reflected.
 // given increasing the chance of leakage whether the authenticator is enabled or not is consiedered fine,
 // we set this to 1 block, the minimum possible value.
-global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 3;
+global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 6;
 
 #[aztec]
 contract KernelAccount {
