@@ -12,6 +12,8 @@ import { NetworkStorage, RpcResponse, UIManager, UIState } from "src/backend"
 import { ObsidionRpcService, RpcRequest } from "src/backend/rpc/ObsidionRpcService"
 import { useNetworkContext } from "src/contexts"
 
+let hasAttemptedJoin = false
+
 export function useObsidionBridge(isPopup: boolean) {
   const { pxe } = useNetworkContext()
   const [obsidionRpcService, setObsidionRpcService] = useState<ObsidionRpcService | null>(null)
@@ -23,35 +25,9 @@ export function useObsidionBridge(isPopup: boolean) {
   const [currentNetworkName, setCurrentNetworkName] = useState<string>("")
   const [uiState, setUiState] = useState<UIState>({ component: null })
   const [uiManager, setUiManager] = useState<UIManager | undefined>(undefined)
-  const [hasAttemptedJoin, setHasAttemptedJoin] = useState(false)
+  // const [hasAttemptedJoin, setHasAttemptedJoin] = useState(false)
 
   console.log("obsidionRpcService", obsidionRpcService)
-
-  // useEffect(() => {
-  //   if (isPopup) return
-  //   console.log("useAccount useEffect...")
-  //   const rpcService = new ObsidionRpcService()
-  //   setObsidionRpcService(rpcService)
-
-  //   // // Create a handler function for storage events
-  //   // const handleStorageChange = (event: StorageEvent) => {
-  //   //   // Check if the changed key is our connection URL
-  //   //   if (event.key === "obsidion-connection-url") {
-  //   //     console.log("Connection URL changed in storage, re-initializing RPC service")
-  //   //     // Re-instantiate the RPC service with the new connection URL
-  //   //     const newRpcService = new ObsidionBridgeService(false)
-  //   //     setRpcService(newRpcService)
-  //   //   }
-  //   // }
-
-  //   // // Add event listener for storage events
-  //   // window.addEventListener("storage", handleStorageChange)
-
-  //   // // Clean up the event listener when the component unmounts
-  //   // return () => {
-  //   //   window.removeEventListener("storage", handleStorageChange)
-  //   // }
-  // }, [isPopup])
 
   useEffect(() => {
     if (!isPopup) return
@@ -80,7 +56,7 @@ export function useObsidionBridge(isPopup: boolean) {
   }, [uiManager])
 
   useEffect(() => {
-    if (hasAttemptedJoin || !obsidionRpcService || !pxe) return
+    if (!obsidionRpcService || !pxe || bridge) return
 
     if (isPopup) {
       // Get URI from query parameters on page load
@@ -90,13 +66,11 @@ export function useObsidionBridge(isPopup: boolean) {
         setConnectionString(uriParam)
         console.log("Connection string:", uriParam)
         handleJoinBridge(obsidionRpcService, uriParam, true)
-        setHasAttemptedJoin(true)
       } else {
         const storedConnectionString = localStorage.getItem("obsidion-connection-url")
         console.log("storedConnectionString", storedConnectionString)
         if (storedConnectionString) {
           handleJoinBridge(obsidionRpcService, storedConnectionString, false)
-          setHasAttemptedJoin(true)
         }
       }
     } else {
@@ -105,7 +79,6 @@ export function useObsidionBridge(isPopup: boolean) {
       console.log("storedConnectionString", storedConnectionString)
       if (!bridge && storedConnectionString) {
         handleJoinBridge(obsidionRpcService, storedConnectionString, false)
-        setHasAttemptedJoin(true)
       }
     }
   }, [searchParams, obsidionRpcService, bridge, pxe, connectionString, isPopup])
@@ -119,32 +92,31 @@ export function useObsidionBridge(isPopup: boolean) {
     setJoinStatus("joining")
     // setIsSecureChannelEstablished(false)
     try {
+      if (hasAttemptedJoin || bridge) return
+      hasAttemptedJoin = true
       const connectionState = await getConnectionState("joiner")
       console.log("connectionState", connectionState)
       const willResume = connectionState.connected && isRefreshed() && !newConnection
       //  const willResume = connectionState.connected && isRefreshed()
       console.log("willResume", willResume)
-      const bridge = await Bridge.join(connectionString, {
+      const bridgeJoinner = await Bridge.join(connectionString, {
         keyPair: connectionState.keyPair,
         resume: willResume,
       })
-      setBridge(bridge)
-      console.log("Bridge joined successfully", bridge)
+
+      console.log("isSecureChannelEstablished", bridgeJoinner.isSecureChannelEstablished())
+      setBridge(bridgeJoinner)
+      console.log("Bridge joined successfully", bridgeJoinner)
       setJoinStatus("connected")
 
       // Save remote public key. if not found, fetch it from local storage
-      const remotePublicKey = bridge.getRemotePublicKey()
+      const remotePublicKey = bridgeJoinner.getRemotePublicKey()
       if (remotePublicKey) {
         await saveRemotePublicKey(remotePublicKey, "joiner")
       }
 
-      if (isPopup && willResume) {
-        console.log("sending popup_ready")
-        await bridge.sendMessage("popup_ready", undefined)
-      }
-
       // Listen for messages
-      bridge.onMessage(async (message) => {
+      bridgeJoinner.onMessage(async (message) => {
         // setMessages((prev) => [...prev, `Received: ${JSON.stringify(message)}`])
         console.log("Message received:", message)
 
@@ -185,22 +157,25 @@ export function useObsidionBridge(isPopup: boolean) {
       })
 
       // Listen for connection events
-      bridge.onConnect(() => {
+      bridgeJoinner.onConnect(async () => {
         console.log("Connected to bridge")
         setJoinStatus("connected")
+        if (isPopup && willResume) {
+          console.log("sending popup_ready")
+          await bridgeJoinner.sendMessage("popup_ready", undefined)
+        }
       })
 
-      bridge.onSecureChannelEstablished(() => {
+      bridgeJoinner.onSecureChannelEstablished(() => {
         console.log("Secure channel established")
         console.log(
           "Secure channel established",
-          `Remote public key: ${bridge.getRemotePublicKey()}`,
-          `Local public key: ${bridge.getPublicKey()}`,
+          `Remote public key: ${bridgeJoinner.getRemotePublicKey()}`,
+          `Local public key: ${bridgeJoinner.getPublicKey()}`,
         )
-        // setIsSecureChannelEstablished(true)
       })
 
-      bridge.onError((error) => {
+      bridgeJoinner.onError((error) => {
         console.log("Bridge error:", error)
         setJoinStatus("idle")
       })
@@ -208,6 +183,8 @@ export function useObsidionBridge(isPopup: boolean) {
       console.error("Failed to join bridge:", error)
       console.log(`Error: ${error instanceof Error ? error.message : "Unknown error"}`)
       setJoinStatus("idle")
+    } finally {
+      hasAttemptedJoin = false
     }
   }
 
