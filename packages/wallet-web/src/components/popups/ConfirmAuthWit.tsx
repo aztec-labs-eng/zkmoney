@@ -278,7 +278,7 @@ export function ConfirmAuthWit({ authWitnesses, account, uiManager }: ConfirmAut
           <div className="flex items-center justify-center gap-3 py-3">
             <Loader2 className="w-5 h-5 animate-spin text-purple-500 dark:text-blue-500" />
             <p className="text-base font-medium text-gray-700 dark:text-gray-300">
-              Closing Popup...
+              Rejecting Authentication...
             </p>
           </div>
         ) : null}

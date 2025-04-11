@@ -3,6 +3,7 @@ import { AccountStorage, UIManager } from "src/backend"
 import { shortenAddressSm } from "src/utils"
 import { CheckCircle2, Loader2, Shield } from "lucide-react"
 import { CompleteAddress } from "@aztec/aztec.js"
+import { set } from "zod"
 
 type ConnectWalletProps = {
   uiManager: UIManager
@@ -21,6 +22,7 @@ export function ConnectWallet({ uiManager }: ConnectWalletProps) {
     | null
   >(null)
   const [isLoading, setIsLoading] = useState(false)
+  const [loadingMessage, setLoadingMessage] = useState<string | null>(null)
 
   useEffect(() => {
     const getAccounts = async () => {
@@ -51,8 +53,10 @@ export function ConnectWallet({ uiManager }: ConnectWalletProps) {
 
     try {
       AccountStorage.setCurrentIndex(selectedIndex)
-      setIsLoading(true)
       await uiManager.confirm()
+      setIsLoading(true)
+      setLoadingMessage("Connecting...")
+      await new Promise((resolve) => setTimeout(resolve, 500))
     } catch (error) {
       console.error("Connection confirmation failed:", error)
       setIsLoading(false)
@@ -61,8 +65,10 @@ export function ConnectWallet({ uiManager }: ConnectWalletProps) {
 
   const handleReject = async () => {
     try {
-      setIsLoading(true)
       await uiManager.reject()
+      setIsLoading(true)
+      setLoadingMessage("Cancelling...")
+      await new Promise((resolve) => setTimeout(resolve, 500))
     } catch (error) {
       console.error("Connection rejection failed:", error)
     } finally {
@@ -127,7 +133,7 @@ export function ConnectWallet({ uiManager }: ConnectWalletProps) {
       </div>
 
       <div className="border-t border-gray-200 dark:border-gray-700 p-6 fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900">
-        {!isLoading ? (
+        {!isLoading && !loadingMessage ? (
           <div className="flex justify-between gap-4">
             <button
               onClick={handleReject}
@@ -150,7 +156,9 @@ export function ConnectWallet({ uiManager }: ConnectWalletProps) {
         ) : (
           <div className="flex items-center justify-center gap-3 py-3">
             <Loader2 className="w-5 h-5 animate-spin text-purple-500 dark:text-blue-500" />
-            <p className="text-base font-medium text-gray-700 dark:text-gray-300">Connecting...</p>
+            <p className="text-base font-medium text-gray-700 dark:text-gray-300">
+              {loadingMessage}
+            </p>
           </div>
         )}
       </div>
