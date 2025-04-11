@@ -9,6 +9,7 @@ import {
   TokenService,
   popupAccountManager,
   RpcQueueRequest,
+  ConnectionStorage,
 } from "src/backend"
 import { ConnectWallet, ConfirmTx, Login, AddToken, ConfirmAuthWit } from "src/components"
 import { useNetworkContext } from "src/contexts"
@@ -17,7 +18,6 @@ import {
   POPUP_MESSAGE_TYPES,
   useBroadCastChannel,
   PopupMessage,
-  removeConnectionState,
 } from "src/hooks"
 
 export function WalletPopup() {
@@ -32,7 +32,6 @@ export function WalletPopup() {
     currentNetworkName,
     obsidionRpcService,
     handleSendResponseToHost,
-    connectionString,
   } = useObsidionBridge(true)
 
   useEffect(() => {
@@ -133,8 +132,9 @@ export function WalletPopup() {
         // Also resolve the promise
         latestRequest.promise.resolve(methodResult)
 
-        if (connectCall && connectionString) {
-          localStorage.setItem("obsidion-connection-url", connectionString)
+        if (connectCall) {
+          console.log("setting current connection id", bridge.connectionString)
+          ConnectionStorage.setCurrentConnectionId(bridge.connectionString)
           sendMessage({
             from: "popup",
             type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_REQ,
@@ -166,7 +166,8 @@ export function WalletPopup() {
         latestRequest.promise.reject(error)
 
         if (connectCall) {
-          removeConnectionState("joiner")
+          ConnectionStorage.removeCurrentConnectionId()
+          ConnectionStorage.removeConnectionState(bridge.connectionString)
         }
       } finally {
         obsidionRpcService.removeFromQueue(latestRequest.requestId)
