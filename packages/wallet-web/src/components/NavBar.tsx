@@ -1,6 +1,6 @@
 import { useEffect } from "react"
 import { Asset } from "src/types"
-import { Settings, LayoutGrid, Book, Home, History, Info, NotebookPen } from "lucide-react"
+import { Settings, LayoutGrid, Book, Home, History, Info, NotebookPen, Mail } from "lucide-react"
 import { ArrowLeft } from "lucide-react"
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
 import { useUIConfigContext } from "src/contexts"
@@ -93,6 +93,13 @@ export function NavBar({
             >
               <Book className="w-5 h-5 mr-3" />
               Contacts
+            </button>
+            <button
+              onClick={() => handleSidebarItemClick("email_payments")}
+              className={getButtonClass("email_payments")}
+            >
+              <Mail className="w-5 h-5 mr-3" />
+              Email Payments
             </button>
             {showNotes && (
               <button

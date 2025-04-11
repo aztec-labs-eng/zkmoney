@@ -7,7 +7,7 @@ import {
   registerContractFromObsidionPXE,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import { createFeeJuiceDeployer, getSponsoredFPCAddress } from "@obsidion/kernel"
+import { createFeeJuiceDeployer, getSponsoredFeePaymentMethod, getSponsoredFPCAddress } from "@obsidion/kernel"
 import { useEmail } from "src/hooks"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 
@@ -129,6 +129,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   }, [pxe, aztecNode, isFeeJuiceInitialized, isNetworkChecked])
 
   useEffect(() => {
+
     const initializeEmail = async () => {
       if (!pxe && isFeeJuiceInitialized) return
 

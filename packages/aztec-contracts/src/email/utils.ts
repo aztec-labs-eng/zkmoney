@@ -118,6 +118,12 @@ export function splitJwt(jwt: string) {
   return [headerBase64Url, payloadBase64Url, signatureBase64Url] as const
 }
 
+export function hashEmail(email: string) {
+  const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
+  const emailHash = poseidon2Hash(bytesToFields(emailBytes))
+  return emailHash
+}
+
 export function toBoundedVec(arr: number[], maxLen: number) {
   const storage = utils.arrayPadEnd(arr, maxLen, 0)
   return { storage, len: arr.length }

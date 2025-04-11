@@ -12,6 +12,7 @@ import {
   UnlockWithPasskey,
   NoteDiscovery,
   InitializeApp,
+  EmailPayments,
 } from "src/components"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import cn from "classnames"
@@ -53,6 +54,7 @@ export function Main() {
             {selectedPage === "apps" && <DappExplorer />}
             {selectedPage === "addressbook" && <AddressBook />}
             {selectedPage === "settings" && <Settings />}
+            {selectedPage === "email_payments" && <EmailPayments />}
             {selectedPage === "note_discovery" && <NoteDiscovery />}
             {selectedPage === "getinfo" && <GetInfo />}
           </div>

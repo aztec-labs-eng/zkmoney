@@ -1,0 +1,479 @@
+import { useState, useEffect } from "react"
+import { Mail, ArrowDownToLine, Loader2, Copy, CheckCheck, Info, AlertCircle } from "lucide-react"
+import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
+import cn from "classnames"
+import { AccountEscrowContract, getSponsoredFeePaymentMethod, stringToFixedByteArray, bytesToFields, EMAIL_LEN, prepareJwtFromGoogle, PublicKeyRegistry, JwtInput, SponsoredFeePaymentMethod } from "@obsidion/kernel"
+import { AztecAddress, Fr, Wallet, BatchCall, deriveKeys } from "@aztec/aztec.js"
+import { TokenContract } from "@aztec/noir-contracts.js/Token"
+import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
+import { PartialAddress } from "@aztec/stdlib/contract"
+import { computeAddress } from "@aztec/stdlib/keys"
+import { useEmail } from "src/hooks"
+
+
+export function ClaimFromEmail() {
+  const [email, setEmail] = useState("")
+  const [escrowSecret, setEscrowSecret] = useState("")
+  const [senderAddress, setSenderAddress] = useState("")
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState(false)
+  const { kernelAccount } = useAccountContext()
+  const { pxe } = useNetworkContext()
+  const [receivedAmount, setReceivedAmount] = useState<string | null>(null)
+  const [tokenSymbol, setTokenSymbol] = useState<string | null>(null)
+  const [copiedTxId, setCopiedTxId] = useState(false)
+  const [txId, setTxId] = useState<string | null>(null)
+  const [nonce, setNonce] = useState<string | null>(null)
+  const [nonceLoading, setNonceLoading] = useState(true)
+  const [jwt, setJwt] = useState<JwtInput | null>(null)
+  const [partialAddress, setPartialAddress] = useState("")
+  const { emailRegistryService } = useEmail()
+  const [showNotification, setShowNotification] = useState(false)
+  const [nonceRetries, setNonceRetries] = useState(0)
+
+  // Effect to hide notification after delay
+  useEffect(() => {
+    let notificationTimer: ReturnType<typeof setTimeout>;
+    if (showNotification) {
+      notificationTimer = setTimeout(() => {
+        setShowNotification(false);
+      }, 5000); // Hide after 5 seconds
+    }
+    return () => {
+      if (notificationTimer) clearTimeout(notificationTimer);
+    };
+  }, [showNotification]);
+
+  useEffect(() => {
+    const getNonce = async () => {
+      if (!pxe) return
+      try {
+        setNonceLoading(true)
+        const blockNumber = await pxe.getBlockNumber()
+        const nonceValue = blockNumber.toString()
+        console.log("[ClaimFromEmail] Setting nonce value:", nonceValue)
+        setNonce(nonceValue)
+      } catch (err) {
+        console.error("[ClaimFromEmail] Error getting nonce:", err)
+        setError("Failed to initialize email verification. Please reload the page.")
+      } finally {
+        setNonceLoading(false)
+      }
+    }
+    getNonce()
+  }, [pxe, nonceRetries])
+
+  const handleGoogleSuccess = async (credentialResponse: CredentialResponse) => {
+    if (!kernelAccount || !pxe) {
+      setError("Wallet not initialized")
+      return
+    }
+
+    if (!credentialResponse.credential) {
+      setError("No credential received from Google")
+      return
+    }
+
+    if (!nonce) {
+      setError("Nonce not initialized. Please refresh the page.")
+      return
+    }
+
+    setLoading(true)
+    setError(null)
+    try {
+      console.log("[ClaimFromEmail] Processing Google credential")
+      console.log("[ClaimFromEmail] Using nonce value:", nonce)
+      const publicKeyRegistry = new PublicKeyRegistry()
+      
+      // Process the JWT from Google
+      const {
+        input,
+        subHash,
+        emailHash: preEmailHash,
+      } = await prepareJwtFromGoogle(credentialResponse.credential, publicKeyRegistry)
+      console.log("input", input)
+      setJwt(input)
+      
+      // Extract email from the credential response
+      try {
+        const decodedToken = JSON.parse(atob(credentialResponse.credential.split('.')[1]));
+        if (decodedToken.email) {
+          setEmail(decodedToken.email);
+          console.log("[ClaimFromEmail] Verified email:", decodedToken.email);
+        }
+      } catch (parseErr) {
+        console.error("[ClaimFromEmail] Could not extract email from token:", parseErr);
+      }
+      
+    } catch (err) {
+      console.error("[ClaimFromEmail] Failed to verify email:", err)
+      setError("Failed to verify email. Please try again.")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleGoogleError = () => {
+    setError("Google login failed. Please try again.")
+  }
+
+  const claimFromEmail = async (escrowSecretStr: string, senderAddressStr: string, partialAddressStr: string) => {
+    console.log("[ClaimFromEmail] Starting claim process with escrow secret:", escrowSecretStr)
+    
+    if(!kernelAccount || !pxe || !emailRegistryService || !jwt) {
+      console.error("[ClaimFromEmail] Missing kernelAccount, pxe, or email hash")
+      return
+    }
+
+    const paymentMethod: SponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
+
+    const emailRegistry = await emailRegistryService.getEmailRegistry()
+    const registryAddress = emailRegistry.address
+
+
+    const secret = Fr.fromString(escrowSecretStr)
+    const paddy : PartialAddress = Fr.fromString(partialAddressStr)
+    const sender = AztecAddress.fromString(senderAddressStr)
+
+    pxe.registerAccount(secret, paddy)
+    pxe.registerSender(sender)
+
+    const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
+    const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
+
+    const escrowInstance = await AccountEscrowContract.at(escrowAddress, kernelAccount as Wallet)
+
+    const claimMethod = await escrowInstance.methods.claim(jwt as any, registryAddress).send({ fee: { paymentMethod: paymentMethod } }).wait();
+
+    console.log(claimMethod)
+    
+    // Set success data for display
+    setTxId(claimMethod.txHash?.toString() || "Transaction completed")
+    setTokenSymbol("TOKEN") // Default token symbol for display
+
+    // Show success notification
+    return {
+      success: true,
+      txId: claimMethod.txHash?.toString() || "Transaction completed"
+    }
+  }
+
+  const handleClaim = async () => {
+    if (!escrowSecret) {
+      setError("Please enter the escrow secret")
+      return
+    }
+
+    if (!senderAddress) {
+      setError("Please enter the sender address")
+      return
+    }
+
+    if (!partialAddress) {
+      setError("Please enter the partial address")
+      return
+    }
+
+    setLoading(true)
+    setError(null)
+
+    try {
+      // Call the actual claim function
+      const result = await claimFromEmail(escrowSecret, senderAddress, partialAddress)
+      
+      // Set the success state
+      setSuccess(true)
+      
+      // Show success notification popup
+      setShowNotification(true)
+    } catch (err) {
+      console.error("Failed to claim payment:", err)
+      setError(`Failed to claim payment: ${err instanceof Error ? err.message : 'Unknown error'}`)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const copyToClipboard = async (text: string | null, setIsCopied: (copied: boolean) => void) => {
+    try {
+      if (text === null) return;
+      await navigator.clipboard.writeText(text)
+      setIsCopied(true)
+      setTimeout(() => setIsCopied(false), 2000)
+    } catch (err) {
+      console.error("Failed to copy text: ", err)
+    }
+  }
+
+  const handleRetryNonce = () => {
+    setNonceRetries(prev => prev + 1)
+    setError(null)
+  }
+
+  return (
+    <div className="relative">
+      {/* Success Notification Popup */}
+      {showNotification && (
+        <div className="fixed inset-0 flex items-center justify-center z-50 pointer-events-none">
+          <div className="bg-white dark:bg-gray-800 py-4 px-6 rounded-lg shadow-lg border border-green-500 dark:border-green-600 max-w-md transform transition-all pointer-events-auto animate-scaleIn">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-3">
+                <div className="flex-shrink-0">
+                  <CheckCheck className="h-6 w-6 text-green-500" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-medium text-gray-900 dark:text-gray-100">
+                    Payment Claimed Successfully!
+                  </h3>
+                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                    Your payment has been claimed and added to your wallet.
+                  </p>
+                </div>
+              </div>
+              <button 
+                onClick={() => setShowNotification(false)}
+                className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 focus:outline-none"
+              >
+                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div>
+        {success ? (
+          <div className="flex flex-col items-center space-y-4 text-center p-6">
+            <ArrowDownToLine className="h-12 w-12 text-green-500" />
+            <h3 className="text-xl font-bold text-gray-800 dark:text-gray-200">
+              Payment Claimed Successfully
+            </h3>
+            <p className="text-gray-600 dark:text-gray-400">
+              You have successfully claimed the payment sent to your email!
+            </p>
+            
+            <div className="w-full bg-gray-50 dark:bg-gray-800 rounded-lg p-4 mt-4 text-left">
+              <h4 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-2">
+                Transaction Details
+              </h4>
+              
+              <div className="space-y-4">
+                {tokenSymbol && (
+                  <div className="flex flex-col space-y-1">
+                    <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                      Token:
+                    </label>
+                    <div className="bg-white dark:bg-gray-700 px-3 py-2 rounded border border-gray-300 dark:border-gray-600 font-mono text-sm">
+                      {tokenSymbol}
+                    </div>
+                  </div>
+                )}
+                
+                {txId && (
+                  <div className="flex flex-col space-y-1">
+                    <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                      Transaction ID:
+                    </label>
+                    <div className="flex items-center">
+                      <div className="bg-white dark:bg-gray-700 px-3 py-2 rounded border border-gray-300 dark:border-gray-600 flex-1 font-mono text-sm overflow-x-auto">
+                        {txId}
+                      </div>
+                      <button 
+                        onClick={() => copyToClipboard(txId, setCopiedTxId)}
+                        className="ml-2 p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+                      >
+                        {copiedTxId ? <CheckCheck className="h-5 w-5 text-green-500" /> : <Copy className="h-5 w-5" />}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+            
+            <button
+              onClick={() => {
+                setSuccess(false)
+                setEscrowSecret("")
+                setEmail("")
+                setSenderAddress("")
+                setReceivedAmount(null)
+                setTokenSymbol(null)
+                setTxId(null)
+              }}
+              className="mt-8 px-4 py-2 text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-gray-900 transition-colors"
+            >
+              Claim Another Payment
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            <div className="flex items-center justify-center">
+              <ArrowDownToLine className="h-12 w-12 text-purple-500 dark:text-blue-500" />
+            </div>
+            <h2 className="text-xl font-bold text-center text-gray-800 dark:text-gray-200">
+              Claim Email Payment
+            </h2>
+            <p className="text-center text-gray-600 dark:text-gray-400">
+              Verify your email and enter the escrow secret to claim your payment
+            </p>
+
+            {error && (
+              <div className="rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200">
+                {error}
+              </div>
+            )}
+
+            <div className="space-y-4">
+              {/* Email Verification Section */}
+              <div className="p-4 border border-gray-200 dark:border-gray-700 rounded-lg">
+                <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-2 flex items-center">
+                  Step 1: Verify Your Email
+                  {jwt && <CheckCheck className="ml-2 h-5 w-5 text-green-500" />}
+                </h3>
+                
+                <div>
+                  <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
+                    Sign in with the same email address the funds were sent to.
+                  </p>
+                  
+                  <div className="flex items-center justify-center">
+                    {loading ? (
+                      <div className="flex items-center">
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        <span>Verifying Email...</span>
+                      </div>
+                    ) : jwt ? (
+                      <div className="flex flex-col items-center space-y-2">
+                        <div className="flex items-center text-green-600 dark:text-green-400">
+                          <CheckCheck className="mr-2 h-5 w-5" />
+                          <span>Email successfully verified</span>
+                        </div>
+                        {email && (
+                          <div className="text-sm text-gray-600 dark:text-gray-400 font-medium mt-1">
+                            {email}
+                          </div>
+                        )}
+                      </div>
+                    ) : nonceLoading ? (
+                      <div className="flex items-center">
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        <span>Preparing verification...</span>
+                      </div>
+                    ) : nonce ? (
+                      <GoogleLogin
+                        onSuccess={handleGoogleSuccess}
+                        onError={handleGoogleError}
+                        useOneTap
+                        nonce={nonce}
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center space-y-2">
+                        <div className="text-red-500 dark:text-red-400 mb-2">
+                          Unable to initialize Google login.
+                        </div>
+                        <button
+                          onClick={handleRetryNonce}
+                          className="px-4 py-2 bg-purple-600 dark:bg-blue-600 text-white rounded-md hover:bg-purple-700 dark:hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+              
+              {/* Escrow Information Section */}
+              <div className="p-4 border border-gray-200 dark:border-gray-700 rounded-lg">
+                <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-2">
+                  Step 2: Enter Escrow Details
+                </h3>
+                
+                <div className="space-y-4">
+                  <div className="flex flex-col gap-2">
+                    <label className="text-sm font-bold text-gray-500 dark:text-gray-400">
+                      Escrow Secret
+                    </label>
+                    <input
+                      type="text"
+                      value={escrowSecret}
+                      onChange={(e) => setEscrowSecret(e.target.value)}
+                      placeholder="Enter the escrow secret"
+                      disabled={loading}
+                      className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono"
+                    />
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      The escrow secret should have been shared with you by the sender
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <label className="text-sm font-bold text-gray-500 dark:text-gray-400">
+                      Sender Address
+                    </label>
+                    <input
+                      type="text"
+                      value={senderAddress}
+                      onChange={(e) => setSenderAddress(e.target.value)}
+                      placeholder="Enter the sender address"
+                      disabled={loading}
+                      className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono"
+                    />
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      The sender address should have been shared with you by the sender
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <label className="text-sm font-bold text-gray-500 dark:text-gray-400">
+                      Partial Address
+                    </label>
+                    <input
+                      type="text"
+                      value={partialAddress}
+                      onChange={(e) => setPartialAddress(e.target.value)}
+                      placeholder="Enter the partial address"
+                      disabled={loading}
+                      className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono"
+                    />
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      The partial address should have been shared with you by the sender
+                    </p>
+                  </div>
+
+                </div>
+              </div>
+
+              <button
+                onClick={handleClaim}
+                disabled={loading || !escrowSecret || !senderAddress || !partialAddress || !jwt}
+                className={cn(
+                  "w-full mt-6 px-4 py-3 flex items-center justify-center rounded-md transition-colors",
+                  loading || !escrowSecret || !senderAddress || !partialAddress || !jwt
+                    ? "bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-not-allowed"
+                    : "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900"
+                )}
+              >
+                {loading ? (
+                  <div className="flex items-center">
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Claiming...
+                  </div>
+                ) : (
+                  <div className="flex items-center">
+                    <ArrowDownToLine className="mr-2 h-4 w-4" />
+                    Claim Payment
+                  </div>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+} 
