@@ -12,11 +12,11 @@ import { AccountsManager, AccountCreate, AccountRename, ReceiveFunds } from "./m
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import numeral from "numeral"
 import { TotalBalanceValues, Account } from "src/types"
-import { AccountStorage } from "src/backend"
+import { AccountStorage, BalanceStorage } from "src/backend"
 
 export function Account() {
   const { showUnlockModal, kernelAccount, accountExists } = useAccountContext()
-  const { assets, loadAssets, assetsLoading, saveSelectedAsset } = useAssetContext()
+  const { assets, loadAssets, assetsLoading, saveSelectedAsset, tokenService } = useAssetContext()
 
   const [totalBalanceValue, setTotalBalanceValue] = useState<TotalBalanceValues | null>(null)
 
@@ -101,7 +101,19 @@ export function Account() {
   }
 
   const handleRefresh = async () => {
-    await loadAssets()
+    const currentAccount = AccountStorage.getCurrentAccount();
+    if (currentAccount) {
+      // Dump balances before refresh
+      BalanceStorage.dumpAllBalances(currentAccount.completeAddress);
+    }
+    
+    await loadAssets(true)  // Force blockchain refresh
+    
+    if (currentAccount) {
+      // Dump balances after refresh
+      //logging
+      BalanceStorage.dumpAllBalances(currentAccount.completeAddress);
+    }
   }
 
   return (

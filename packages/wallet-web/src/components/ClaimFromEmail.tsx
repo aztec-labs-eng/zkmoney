@@ -9,9 +9,12 @@ import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { PartialAddress } from "@aztec/stdlib/contract"
 import { computeAddress } from "@aztec/stdlib/keys"
 import { useEmail } from "src/hooks"
+import { useLocation, useNavigate } from "react-router-dom"
 
 
 export function ClaimFromEmail() {
+  const location = useLocation()
+  const navigate = useNavigate()
   const [email, setEmail] = useState("")
   const [escrowSecret, setEscrowSecret] = useState("")
   const [senderAddress, setSenderAddress] = useState("")
@@ -31,6 +34,38 @@ export function ClaimFromEmail() {
   const { emailRegistryService } = useEmail()
   const [showNotification, setShowNotification] = useState(false)
   const [nonceRetries, setNonceRetries] = useState(0)
+  const [fromPaylink, setFromPaylink] = useState(false)
+
+  // Parse URL parameters on component mount
+  useEffect(() => {
+    // Get query parameters from both standard URL and hash-based routing
+    const searchParams = new URLSearchParams(location.search)
+    // Also check hash fragment for parameters in case of hash-based routing
+    const hashParams = location.hash ? new URLSearchParams(location.hash.split('?')[1] || '') : new URLSearchParams()
+    
+    // Try to get params from either source
+    const secretParam = searchParams.get('secret') || hashParams.get('secret')
+    const senderParam = searchParams.get('sender') || hashParams.get('sender')
+    const partialAddressParam = searchParams.get('partial') || hashParams.get('partial')
+    
+    console.log("[ClaimFromEmail] URL parameters check:", { 
+      secret: secretParam ? "present" : "missing", 
+      sender: senderParam ? "present" : "missing", 
+      partial: partialAddressParam ? "present" : "missing"
+    })
+    
+    if (secretParam && senderParam && partialAddressParam) {
+      setEscrowSecret(secretParam)
+      setSenderAddress(senderParam)
+      setPartialAddress(partialAddressParam)
+      setFromPaylink(true)
+      
+      // Clean the URL without reloading the page
+      navigate(location.pathname, { replace: true })
+      
+      console.log("[ClaimFromEmail] Auto-filled escrow details from URL parameters")
+    }
+  }, [location, navigate])
 
   // Effect to hide notification after delay
   useEffect(() => {
@@ -151,7 +186,7 @@ export function ClaimFromEmail() {
     
     // Set success data for display
     setTxId(claimMethod.txHash?.toString() || "Transaction completed")
-    setTokenSymbol("TOKEN") // Default token symbol for display
+    setTokenSymbol("Ethereum") // Default token symbol for display
 
     // Show success notification
     return {
@@ -389,63 +424,78 @@ export function ClaimFromEmail() {
               
               {/* Escrow Information Section */}
               <div className="p-4 border border-gray-200 dark:border-gray-700 rounded-lg">
-                <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-2">
+                <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-2 flex items-center">
                   Step 2: Enter Escrow Details
+                  {fromPaylink && escrowSecret && senderAddress && partialAddress && (
+                    <CheckCheck className="ml-2 h-5 w-5 text-green-500" />
+                  )}
                 </h3>
                 
-                <div className="space-y-4">
-                  <div className="flex flex-col gap-2">
-                    <label className="text-sm font-bold text-gray-500 dark:text-gray-400">
-                      Escrow Secret
-                    </label>
-                    <input
-                      type="text"
-                      value={escrowSecret}
-                      onChange={(e) => setEscrowSecret(e.target.value)}
-                      placeholder="Enter the escrow secret"
-                      disabled={loading}
-                      className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono"
-                    />
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      The escrow secret should have been shared with you by the sender
+                {fromPaylink ? (
+                  <div className="p-4 bg-gray-50 dark:bg-gray-800 rounded-md mb-4">
+                    <div className="flex items-center text-green-600 dark:text-green-400 mb-2">
+                      <CheckCheck className="mr-2 h-5 w-5" />
+                      <span className="font-medium">Payment details pre-filled from link</span>
+                    </div>
+                    <p className="text-sm text-gray-600 dark:text-gray-400">
+                      All required payment details have been automatically filled from the payment link.
+                      Simply verify your email and click "Claim Payment" to receive your funds.
                     </p>
                   </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="flex flex-col gap-2">
+                      <label className="text-sm font-bold text-gray-500 dark:text-gray-400">
+                        Escrow Secret
+                      </label>
+                      <input
+                        type="text"
+                        value={escrowSecret}
+                        onChange={(e) => setEscrowSecret(e.target.value)}
+                        placeholder="Enter the escrow secret"
+                        disabled={loading}
+                        className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono"
+                      />
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        The escrow secret should have been shared with you by the sender
+                      </p>
+                    </div>
 
-                  <div className="flex flex-col gap-2">
-                    <label className="text-sm font-bold text-gray-500 dark:text-gray-400">
-                      Sender Address
-                    </label>
-                    <input
-                      type="text"
-                      value={senderAddress}
-                      onChange={(e) => setSenderAddress(e.target.value)}
-                      placeholder="Enter the sender address"
-                      disabled={loading}
-                      className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono"
-                    />
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      The sender address should have been shared with you by the sender
-                    </p>
+                    <div className="flex flex-col gap-2">
+                      <label className="text-sm font-bold text-gray-500 dark:text-gray-400">
+                        Sender Address
+                      </label>
+                      <input
+                        type="text"
+                        value={senderAddress}
+                        onChange={(e) => setSenderAddress(e.target.value)}
+                        placeholder="Enter the sender address"
+                        disabled={loading}
+                        className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono"
+                      />
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        The sender address should have been shared with you by the sender
+                      </p>
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      <label className="text-sm font-bold text-gray-500 dark:text-gray-400">
+                        Partial Address
+                      </label>
+                      <input
+                        type="text"
+                        value={partialAddress}
+                        onChange={(e) => setPartialAddress(e.target.value)}
+                        placeholder="Enter the partial address"
+                        disabled={loading}
+                        className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono"
+                      />
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        The partial address should have been shared with you by the sender
+                      </p>
+                    </div>
                   </div>
-
-                  <div className="flex flex-col gap-2">
-                    <label className="text-sm font-bold text-gray-500 dark:text-gray-400">
-                      Partial Address
-                    </label>
-                    <input
-                      type="text"
-                      value={partialAddress}
-                      onChange={(e) => setPartialAddress(e.target.value)}
-                      placeholder="Enter the partial address"
-                      disabled={loading}
-                      className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono"
-                    />
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      The partial address should have been shared with you by the sender
-                    </p>
-                  </div>
-
-                </div>
+                )}
               </div>
 
               <button

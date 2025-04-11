@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Mail, SendIcon, Loader2, Copy, CheckCheck } from "lucide-react"
+import { Mail, SendIcon, Loader2, Copy, CheckCheck, Share2 } from "lucide-react"
 import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
 import { AssetDropdown } from "./AssetDropdown"
@@ -26,6 +26,8 @@ export function PayToEmail() {
   const [copiedAddress, setCopiedAddress] = useState(false)
   const [partialAddress, setPartialAddress] = useState("")
   const [copiedPartialAddress, setCopiedPartialAddress] = useState(false)
+  const [copiedPaylink, setCopiedPaylink] = useState(false)
+  const [generatedPaylink, setGeneratedPaylink] = useState<string | null>(null)
 
   const payToEmail = async (email: string, amount: string, asset: Asset) => {
     //these steps should follow the test logic
@@ -227,6 +229,9 @@ export function PayToEmail() {
       const parsedAmount = parseFloat(amount).toString()
       await payToEmail(email, parsedAmount, selectedAsset)
       
+      // Automatically generate the payment link
+      generatePaylink()
+      
       // Set the success state
       setSuccess(true)
       setEmail("")
@@ -262,6 +267,57 @@ export function PayToEmail() {
   const amountValue = parseFloat(amount) || 0
   const dollarValue = selectedAsset ? (amountValue * (selectedAsset.price || 0)).toFixed(2) : "0.00"
 
+  const generatePaylink = () => {
+    if (!escrowSecret || !kernelAccountAddress || !partialAddress) {
+      console.error("Cannot generate paylink: missing required information")
+      return null
+    }
+
+    // Create base URL with origin only
+    const baseUrl = window.location.origin
+    
+    // Create URL parameters
+    const params = new URLSearchParams()
+    params.append('secret', escrowSecret)
+    params.append('sender', kernelAccountAddress)
+    params.append('partial', partialAddress)
+    const queryString = params.toString()
+    
+    // Generate multiple possible URL formats to handle different router configurations
+    // The correct one will be used by the browser, rest will fail gracefully
+    let paylink = `${baseUrl}/#/email_payments?${queryString}` // Hash routing (most common)
+    
+    // Log all options for debugging
+    console.log("[PayToEmail] Generated payment link:", paylink)
+    
+    setGeneratedPaylink(paylink)
+    return paylink
+  }
+
+  const handleSharePaylink = async () => {
+    const link = generatedPaylink || generatePaylink()
+    if (!link) return
+
+    // Use Web Share API if available
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: 'Claim your payment',
+          text: 'Click this link to claim your payment on Obsidion',
+          url: link
+        })
+        console.log('Paylink shared successfully')
+      } catch (err) {
+        console.error('Error sharing paylink:', err)
+        // Fall back to copying to clipboard
+        copyToClipboard(link, setCopiedPaylink)
+      }
+    } else {
+      // Fall back to copying to clipboard
+      copyToClipboard(link, setCopiedPaylink)
+    }
+  }
+
   return (
     <div className="p-6">
       <h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-200 mb-6">
@@ -279,7 +335,7 @@ export function PayToEmail() {
               Your payment has been sent successfully!
             </p>
             
-            {escrowSecret && kernelAccountAddress && (
+            {/* {escrowSecret && kernelAccountAddress && (
               <div className="w-full bg-gray-50 dark:bg-gray-800 rounded-lg p-4 mt-4 text-left">
                 <h4 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-2">
                   Important: Save these recovery details
@@ -343,6 +399,55 @@ export function PayToEmail() {
                 </div>
               </div>
             )}
+             */}
+             
+            {/* Shareable Payment Link */}
+            <div className="w-full bg-purple-50 dark:bg-blue-900/30 rounded-lg p-4 mt-4 text-left border border-purple-200 dark:border-blue-800">
+              <h4 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-2 flex items-center">
+                <Share2 className="h-5 w-5 mr-2 text-purple-500 dark:text-blue-400" />
+                Share Payment Link
+              </h4>
+              <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
+                Generate a link that the recipient can click to instantly claim their payment without manually entering details.
+              </p>
+              
+              {generatedPaylink ? (
+                <div className="space-y-4">
+                  <div className="flex flex-col space-y-2">
+                    <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                      Payment Link:
+                    </label>
+                    <div className="flex items-center">
+                      <div className="bg-white dark:bg-gray-700 px-3 py-2 rounded border border-gray-300 dark:border-gray-600 flex-1 font-mono text-sm overflow-x-auto">
+                        {generatedPaylink}
+                      </div>
+                      <button 
+                        onClick={() => copyToClipboard(generatedPaylink, setCopiedPaylink)}
+                        className="ml-2 p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+                      >
+                        {copiedPaylink ? <CheckCheck className="h-5 w-5 text-green-500" /> : <Copy className="h-5 w-5" />}
+                      </button>
+                    </div>
+                  </div>
+                  
+                  <button
+                    onClick={handleSharePaylink}
+                    className="w-full mt-2 px-4 py-2 flex items-center justify-center bg-purple-100 dark:bg-blue-800 text-purple-700 dark:text-blue-100 rounded-md hover:bg-purple-200 dark:hover:bg-blue-700 transition-colors"
+                  >
+                    <Share2 className="mr-2 h-4 w-4" />
+                    Share Link
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={generatePaylink}
+                  className="w-full mt-2 px-4 py-2 flex items-center justify-center bg-purple-600 dark:bg-blue-600 text-white rounded-md hover:bg-purple-700 dark:hover:bg-blue-700 transition-colors"
+                >
+                  <Share2 className="mr-2 h-4 w-4" />
+                  Generate Payment Link
+                </button>
+              )}
+            </div>
             
             <button
               onClick={() => {

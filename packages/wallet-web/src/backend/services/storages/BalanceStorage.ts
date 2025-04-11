@@ -88,4 +88,21 @@ export class BalanceStorage {
     const balances = this.loadBalances(accountCompleteAddress) ?? new Map<string, Balance>()
     return balances.get(token)
   }
+
+  // Debug helper method
+  public static dumpAllBalances(accountCompleteAddress: string): void {
+    const balances = this.loadBalances(accountCompleteAddress) ?? new Map<string, Balance>()
+    console.log("==== All Balances for Account ====")
+    console.log(`Account: ${accountCompleteAddress.slice(0, 10)}...`)
+    if (balances.size === 0) {
+      console.log("No balances found")
+    } else {
+      balances.forEach((balance, token) => {
+        console.log(`Token: ${token}`)
+        console.log(`  Private: ${balance.privateBalance}`)
+        console.log(`  Public: ${balance.publicBalance}`)
+      })
+    }
+    console.log("================================")
+  }
 }
