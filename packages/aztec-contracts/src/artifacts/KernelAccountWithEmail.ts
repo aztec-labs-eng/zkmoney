@@ -116,15 +116,25 @@ export class KernelAccountWithEmailContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'authenticator_enabled'> {
+  public static get storage(): ContractStorageLayout<'authenticator_enabled' | 'initialized'> {
       return {
         authenticator_enabled: {
       slot: new Fr(1n),
+    },
+initialized: {
+      slot: new Fr(2n),
     }
-      } as ContractStorageLayout<'authenticator_enabled'>;
+      } as ContractStorageLayout<'authenticator_enabled' | 'initialized'>;
     }
     
 
+  public static get notes(): ContractNotes<'BoolNote'> {
+    return {
+      BoolNote: {
+          id: new NoteSelector(0),
+        }
+    } as ContractNotes<'BoolNote'>;
+  }
   
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
@@ -148,8 +158,8 @@ export class KernelAccountWithEmailContract extends ContractBase {
     /** is_authenticator_enabled(authenticator: struct) */
     is_authenticator_enabled: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** process_log(_log_ciphertext: struct, _tx_hash: field, _unique_note_hashes_in_tx: struct, _first_nullifier_in_tx: field, _recipient: struct) */
-    process_log: ((_log_ciphertext: { storage: FieldLike[], len: (bigint | number) }, _tx_hash: FieldLike, _unique_note_hashes_in_tx: { storage: FieldLike[], len: (bigint | number) }, _first_nullifier_in_tx: FieldLike, _recipient: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** process_log(log_ciphertext: struct, tx_hash: field, unique_note_hashes_in_tx: struct, first_nullifier_in_tx: field, recipient: struct) */
+    process_log: ((log_ciphertext: { storage: FieldLike[], len: (bigint | number) }, tx_hash: FieldLike, unique_note_hashes_in_tx: { storage: FieldLike[], len: (bigint | number) }, first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
