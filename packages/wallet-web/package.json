@@ -20,7 +20,6 @@
   "dependencies": {
     "@aztec/accounts": "0.82.0",
     "@aztec/aztec.js": "0.82.0",
-    "@aztec/bb.js": "0.82.0",
     "@aztec/entrypoints": "0.82.0",
     "@aztec/ethereum": "0.82.0",
     "@aztec/foundation": "0.82.0",
