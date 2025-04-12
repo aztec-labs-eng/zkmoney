@@ -285,9 +285,6 @@ importers:
       '@aztec/aztec.js':
         specifier: 0.82.0
         version: 0.82.0(patch_hash=mg4f6neeoels6byz2vm4zkp57a)(typescript@5.0.4)(zod@3.24.2)
-      '@aztec/bb.js':
-        specifier: 0.82.0
-        version: 0.82.0
       '@aztec/entrypoints':
         specifier: 0.82.0
         version: 0.82.0(patch_hash=mts6dqdz7osekm2op75kppekrq)(typescript@5.0.4)
@@ -6691,6 +6688,17 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  '@aztec/bb.js@0.82.0':
+    dependencies:
+      comlink: 4.4.2
+      commander: 12.1.0
+      debug: 4.4.0
+      fflate: 0.8.2
+      pako: 2.1.0
+      tslib: 2.8.1
+    transitivePeerDependencies:
+      - supports-color
+
   '@aztec/blob-lib@0.82.0':
     dependencies:
       '@aztec/constants': 0.82.0
@@ -8600,7 +8608,7 @@ snapshots:
 
   '@shieldswap/wallet-sdk@0.82.0-next.0(@types/react@18.3.20)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
-      '@aztec/aztec.js': 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(typescript@5.0.4)(zod@3.24.2)
+      '@aztec/aztec.js': 0.82.0(patch_hash=mg4f6neeoels6byz2vm4zkp57a)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/constants': 0.82.0
       '@aztec/entrypoints': 0.82.0(patch_hash=mts6dqdz7osekm2op75kppekrq)(typescript@5.0.4)
       '@aztec/protocol-contracts': 0.82.0(typescript@5.0.4)
