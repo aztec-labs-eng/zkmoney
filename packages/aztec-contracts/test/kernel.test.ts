@@ -21,7 +21,7 @@ import {
 } from "../src/kernel/index.js"
 import { KernelAccountContract, EcdsaK256ModuleContract } from "../src/artifacts/index.js"
 import { DepositContract } from "../src/artifacts/Deposit.js"
-import { sendEmptyTxs, SHARED_MUTABLE_DELAY } from "../src/kernel/utils/index.js"
+import { padDeploymentArgs, sendEmptyTxs, SHARED_MUTABLE_DELAY } from "../src/kernel/utils/index.js"
 import { Ecdsa } from "@aztec/foundation/crypto"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
@@ -52,8 +52,8 @@ beforeAll(async () => {
   deployer = (await getDeployedTestAccountsWallets(pxe))[0]
   console.log("deployer address: ", deployer.getAddress())
 
-  console.log("pxe info: ", await pxe.getPXEInfo())
-  console.log("pxe node info: ", await pxe.getNodeInfo())
+  // console.log("pxe info: ", await pxe.getPXEInfo())
+  // console.log("pxe node info: ", await pxe.getNodeInfo())
 
   feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
@@ -83,14 +83,18 @@ beforeAll(async () => {
     secretKey,
     ecdsaAuthWitnessProvider,
     deployer,
-    SALT,
-    { fpcAddress: await getSponsoredFPCAddress() },
-    false,
+    {
+      salt: SALT,
+      feeOps: { fpcAddress: await getSponsoredFPCAddress() },
+    },
   )
 
   console.log("kernelAccount: ", kernelAccount.getAddress().toString())
 
-  kernelAccountContract = await KernelAccountContract.at(kernelAccount.getAddress(), kernelAccount)
+  kernelAccountContract = await KernelAccountContract.at(
+    kernelAccount.getAddress(),
+    kernelAccount,
+  )
   console.log("kernelAccountContract: ", kernelAccountContract.address.toString())
 }, TIMEOUT)
 
@@ -137,6 +141,16 @@ describe("E2E Batcher setup", () => {
 
     console.log("isContractInitialized: ", contractMetadata.isContractInitialized)
     expect(contractMetadata.isContractInitialized).toBe(true)
+  })
+
+  it("should fail to re-initialize the kernel account", async () => {
+    console.log("try re-initializing the kernel account..")
+    await expect(kernelAccountContract.methods.constructor_no_email(
+      ecdsaAuthenticatorContract.address, 
+      padDeploymentArgs([Fr.ZERO])
+    )
+    .send({ fee: { paymentMethod: feePaymentMethod } })
+    .wait()).rejects.toThrow("KernelAccount already initialized")
   })
 
   it("transact with ecdsa authenticator", async () => {

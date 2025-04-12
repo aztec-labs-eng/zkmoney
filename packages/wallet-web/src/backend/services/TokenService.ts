@@ -1,13 +1,4 @@
-import {
-  AccountWallet,
-  Fr,
-  AztecAddress,
-  FeeJuicePaymentMethod,
-  SendMethodOptions,
-  Contract,
-  PXE,
-  CompleteAddress,
-} from "@aztec/aztec.js"
+import { AccountWallet, Fr, AztecAddress, Contract, PXE, CompleteAddress } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
 import { getObsidionDeployer, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"
@@ -259,6 +250,7 @@ export class TokenService {
                 .withWallet(wallet)
                 .methods.balance_of_private(userAddress)
                 .simulate()
+              console.log("[tokenService.getBalances] rawPrivateBalance: ", rawPrivateBalance)
               return Number(formatUnits(rawPrivateBalance, token.decimals))
             } catch (error) {
               console.error(`Error fetching private balance for token ${token.address}:`, error)

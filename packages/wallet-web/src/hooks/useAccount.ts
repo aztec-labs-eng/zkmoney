@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react"
-import { AztecAddress, Fr } from "@aztec/aztec.js"
+import { useEffect, useState, useRef } from "react"
+import { CompleteAddress, Fr } from "@aztec/aztec.js"
 import {
   AccountStorage,
   createKernelAccountWallet,
@@ -18,7 +18,7 @@ import {
   useBroadCastChannel,
 } from "./index"
 import { getObsidionDeployer, isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
-import { SIGN_KEY_TYPE } from "src/types"
+import { EmailParams, SIGN_KEY_TYPE } from "src/types"
 import { assert } from "ts-essentials"
 import { PXEService } from "@aztec/pxe/client/lazy"
 
@@ -26,19 +26,21 @@ export const useAccount = () => {
   // states
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
   const [masterSecretKey, setMasterSecretKey] = useState<Fr | undefined>(undefined)
-  const [pendingMasterSecretKey, setPendingMasterSecretKey] = useState<Fr | undefined>(undefined)
-  const [pendingSignKeyType, setPendingSignKeyType] = useState<SIGN_KEY_TYPE | 0>(0)
   const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
 
   // hooks
   const { pxe } = useNetworkContext()
-  const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
+  const {
+    showUnlockModal,
+    authenticatorService,
+    getAuthenticatorService,
+    authenticatorServiceRef,
+  } = useAuthenticator()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
-  const { wcService, reloadWC } = useWC(kernelAccount)
+  const { reloadWC } = useWC(kernelAccount)
 
-  console.log("wcService in useAccount: ", wcService)
-  console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString())
-  console.log("kernelAccount in useAccount: ", kernelAccount?.getAddress().toString())
+  const pendingSecretKeyRef = useRef<string | null>(null)
+  const pendingSignKeyTypeRef = useRef<SIGN_KEY_TYPE | 0>(0)
 
   useEffect(() => {
     loadAccountOrKey()
@@ -63,9 +65,9 @@ export const useAccount = () => {
     console.log("updateKernelAccount...")
     console.log("[updateKernelAccount] masterSecretKey: ", masterSecretKey?.toString())
 
-    if (masterSecretKey) {
+    if (masterSecretKey && pxe) {
       console.log("loading kernelAccount...")
-      const kernelAccount = await getAccountContract(masterSecretKey)
+      const kernelAccount = await getAccountContract(masterSecretKey, pxe as unknown as PXEService)
       if (!isDefined(kernelAccount, "kernelAccount")) return
 
       console.log("kernelAccount: ", kernelAccount.getAddress().toString())
@@ -88,10 +90,11 @@ export const useAccount = () => {
     }
   }
 
-  const getAccountContract = async (secretKey: Fr) => {
+  const getAccountContract = async (secretKey: Fr, pxe: PXEService) => {
     console.log("getAccountContract...")
     console.log("secretKey in getAccountContract: ", secretKey.toString())
     const currentAccount = AccountStorage.getCurrentAccount()
+    console.log("currentAccount in getAccountContract: ", currentAccount)
     if (!isDefined(currentAccount, "currentAccount") || !isDefined(pxe, "pxe")) {
       return
     }
@@ -114,19 +117,18 @@ export const useAccount = () => {
         secretKey,
         authenticator,
         ACCOUNT_ADDRESS_SALT,
+        {
+          completeAddress: await CompleteAddress.fromString(currentAccount.completeAddress),
+        },
       )
       console.log(
         "kernelAccount in getKernelAccountWallet: ",
         kernelAccount?.getAddress().toString(),
       )
 
-      // TODO: don't remove this as it's gonna be necessary in prod.
+      // Verify the addresses match
       const compAddress = kernelAccount?.getCompleteAddress().toString()
 
-      // This should skip updating kernelAccount if the address is not the same
-      // Necessary when you switch to / create another account with diff authenticator type
-      // this getAccountContract is first called when authenticator has changes,
-      // but address only match when the correct master key is also loaded afterwards.
       if (compAddress !== currentAccount.completeAddress) {
         console.log(
           "Address mismatch. Skipping kernelAccount update.",
@@ -135,7 +137,6 @@ export const useAccount = () => {
           "currentAccount.completeAddress: ",
           currentAccount.completeAddress.slice(0, 8),
         )
-        return
       }
 
       return kernelAccount
@@ -168,16 +169,18 @@ export const useAccount = () => {
     } else {
       secretKey = Fr.random()
       console.log("secretKey in createSecretKey: ", secretKey.toString())
+
       kernelAuthenticator = await authenticatorService.createAuthenticator(
         latestIndex.toString(),
         secretKey.toString(),
       )
     }
-
     assert(kernelAuthenticator, "kernelAuthenticator not found")
-    console.log("kernelAuthenticator in createSecretKey: ", kernelAuthenticator)
-    setPendingMasterSecretKey(secretKey)
-    setPendingSignKeyType(signKeyType)
+
+    // Store the authenticator in the ref
+    authenticatorServiceRef.current = authenticatorService
+    pendingSecretKeyRef.current = secretKey.toString()
+    pendingSignKeyTypeRef.current = signKeyType
 
     if (!isDefined(pxe, "pxe")) return
 
@@ -191,7 +194,7 @@ export const useAccount = () => {
     return precomputedAddress.toString()
   }
 
-  const createAccount = async (isImport: boolean) => {
+  const createAccount = async (isImport: boolean, emailParams?: EmailParams) => {
     console.log("createAccount...")
     const latestIndex = AccountStorage.getTotalAccountLen()
     console.log("latestIndex in createAccount: ", latestIndex)
@@ -204,7 +207,9 @@ export const useAccount = () => {
     }
 
     assert(pxe, "pxe not found")
-    assert(pendingMasterSecretKey, "pendingMasterSecretKey not found")
+    const secretKey = pendingSecretKeyRef.current
+    assert(secretKey, "pendingMasterSecretKey not found")
+    const authenticatorService = authenticatorServiceRef.current
     assert(authenticatorService, "authenticatorService not found")
 
     const kernelAuthenticator = await authenticatorService.getAuthenticator()
@@ -214,9 +219,12 @@ export const useAccount = () => {
     if (isImport) {
       kernelAccount = await getKernelAccountWallet(
         pxe,
-        pendingMasterSecretKey,
+        Fr.fromString(secretKey),
         kernelAuthenticator,
         ACCOUNT_ADDRESS_SALT, // TODO: use secret key as salt?
+        {
+          emailParams,
+        },
       )
     } else {
       try {
@@ -224,16 +232,26 @@ export const useAccount = () => {
         const fpcAddress = await AddressStorage.getFpcAddress()
         const isProd = NetworkStorage.isProd()
 
-        // Create kernel account
+        // Log email registry info to help debug
+        if (emailParams) {
+          console.log("Creating account with email registry integration")
+          console.log("Email registry address:", emailParams.emailRegistryAddr.toString())
+        }
+
         kernelAccount = await createKernelAccountWallet(
           pxe,
-          pendingMasterSecretKey,
+          Fr.fromString(secretKey),
           kernelAuthenticator,
           deployer,
-          ACCOUNT_ADDRESS_SALT,
-          fpcAddress ? { fpcAddress: fpcAddress } : undefined,
-          isProd,
+          {
+            emailParams,
+            feeOps: fpcAddress ? { fpcAddress } : undefined,
+            salt: ACCOUNT_ADDRESS_SALT,
+            isDevnet: isProd,
+          },
         )
+
+        console.log("Account created at:", kernelAccount.getAddress().toString())
       } catch (error) {
         console.error("Failed to create kernel account:", error)
         throw error
@@ -244,8 +262,11 @@ export const useAccount = () => {
 
     if (kernelAccount) {
       const authKey = kernelAuthenticator.getAuthKey()
+      console.log("authKey in createAccount: ", authKey)
+      const signKeyType = pendingSignKeyTypeRef.current
+      console.log("signingkeytype in createAccount: ", signKeyType)
 
-      if (pendingSignKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
+      if (signKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
         console.log("addWebauthnAccount...")
         AccountStorage.addWebauthnAccount(
           accountName,
@@ -255,19 +276,19 @@ export const useAccount = () => {
             pubkey: authKey.publicKey.toString("hex"),
           },
         )
-      } else if (pendingSignKeyType === SIGN_KEY_TYPE.DEV) {
+      } else if (signKeyType === SIGN_KEY_TYPE.DEV) {
         console.log("addDevAccount...")
         // NOT SUPPORTED YET
         AccountStorage.addDevAccount(
           accountName,
           kernelAccount.getCompleteAddress().toString(),
-          pendingMasterSecretKey.toString(),
+          secretKey,
         )
       }
 
       AccountStorage.setCurrentIndex(latestIndex)
 
-      setMasterSecretKey(pendingMasterSecretKey)
+      setMasterSecretKey(Fr.fromString(secretKey))
       setKernelAccount(kernelAccount)
 
       return kernelAccount.getAddress().toString()
@@ -374,7 +395,7 @@ export const useAccount = () => {
           if (!isDefined(kernelAccount, "kernelAccount")) return
           if (!isDefined(pxe, "pxe")) return
           // TODO: check if connected acc is this kernelAccount
-          await reloadWC(pxe as PXEService, kernelAccount)
+          await reloadWC(pxe as unknown as PXEService, kernelAccount)
           break
         // Handle other message types if necessary
         default:

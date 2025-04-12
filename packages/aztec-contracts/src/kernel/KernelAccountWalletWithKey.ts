@@ -4,7 +4,6 @@ import {
   TxReceipt,
   type PXE,
   TxStatus,
-  TxExecutionRequest,
   Salt,
   SendMethodOptions,
   deriveMasterIncomingViewingSecretKey,

@@ -1,9 +1,14 @@
 import { useState, useEffect, useRef } from "react"
-import { Loader2, PartyPopper, Info, CheckCircle2 } from "lucide-react"
-import { useAccountContext, useAssetContext } from "src/contexts"
-import { shortenAddress, shortenAddressSm } from "src/utils"
+import { Loader2, PartyPopper, User, Key, ArrowLeft, Info } from "lucide-react"
+import { GoogleLogin } from "@react-oauth/google"
+import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
+import { shortenAddress } from "src/utils"
 import { obsidionLogoDark3 } from "src/assets"
+import { PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/kernel"
+import { useEmail } from "src/hooks"
 import { CopyIconButton } from ".."
+import { AddressStorage, EmailStorage } from "src/backend"
+import { EmailParams, HashParams } from "src/types/account"
 
 // TODO: add option "use existing passkey" in account create flow...?
 // then ppl can use their yubikey or face id or something for a new obsidion account.
@@ -11,24 +16,38 @@ import { CopyIconButton } from ".."
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   const { accountExists, createAccount, createSecretKey } = useAccountContext()
   const { loadAssets } = useAssetContext()
-  const [step, setStep] = useState(1)
+  const { pxe } = useNetworkContext()
+  const { emailRegistryService } = useEmail()
+
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  const [status, setStatus] = useState<string>("")
   const [accountCreated, setAccountCreated] = useState(false)
   const [accountAddress, setAccountAddress] = useState<string | null>(null)
-  const [IsImportAccount, setIsImportAccount] = useState(false)
-  const [precomputedAddress, setPrecomputedAddress] = useState<string | null>(null)
+  const [isImportAccount, setIsImportAccount] = useState(false)
   const [devMode, setDevMode] = useState(false)
 
-  const buttonRef = useRef<HTMLButtonElement>(null)
+  const emailParamsRef = useRef<EmailParams | undefined>(undefined)
+  const hashParamsRef = useRef<HashParams | undefined>(undefined)
+  const [nonce, setNonce] = useState<string | undefined>()
+  const [isGoogleReady, setIsGoogleReady] = useState(false)
 
+  // Fetch nonce when modal is opened
   useEffect(() => {
-    // Remove focus from the button when step changes
-    if (buttonRef.current) {
-      buttonRef.current.blur()
+    if (opened) {
+      getNonce()
+        .then((nonce) => {
+          setNonce(nonce)
+          setIsGoogleReady(true)
+        })
+        .catch((err) => {
+          console.error("Error fetching nonce:", err)
+          setError("Failed to get nonce for authentication")
+        })
     }
-  }, [step])
+  }, [opened])
 
+  // Auto-close when account is created
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
     if (accountCreated) {
@@ -39,7 +58,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     return () => clearTimeout(timer)
   }, [accountCreated])
 
-  // when popup creates a new accs, this modal in the original page should be closed
+  // Auto-close when account exists (created in another window)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
     if (accountExists && !accountCreated) {
@@ -50,292 +69,374 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     return () => clearTimeout(timer)
   }, [accountExists, accountCreated])
 
-  // console.log("step in AccountCreate: ", step);
-  const handleNext = async () => {
+  const handleCreateAccount = async () => {
     if (isLoading) return
-    console.log("handleNext...")
-    setError(null)
 
-    if (step === 1) {
-      console.log("step 1")
-      try {
-        setIsLoading(true)
-        const precomputedAddr = await createSecretKey(devMode ? 5 : 1, IsImportAccount)
-        console.log("precomputedAddr in AccountCreate: ", precomputedAddr)
-        if (precomputedAddr) {
-          setPrecomputedAddress(precomputedAddr)
-        }
-        setStep(2)
-      } catch (err) {
-        console.error("Failed to create secret key: ", err)
-        setError(IsImportAccount ? "Failed to recover Passkey" : "Failed to create new Passkey")
-      } finally {
+    setError(null)
+    setIsLoading(true)
+    // Use ref values instead of state values for the logs and the rest of the function
+    const currentEmailParams = emailParamsRef.current
+    const currentHashParams = hashParamsRef.current
+
+    if (isImportAccount) {
+      if (devMode) {
+        setError("Importing dev accounts is not supported yet")
         setIsLoading(false)
+        return
       }
-    } else if (step === 2) {
-      await handleAccountCreate()
+      if (currentEmailParams) {
+        setError("Importing accounts with email is not supported yet")
+        setIsLoading(false)
+        return
+      }
+    }
+
+    try {
+      // 1. Create passkey
+      setStatus(`Creating ${devMode ? "signer" : "passkey"}...`)
+
+      await createSecretKey(devMode ? 5 : 1, isImportAccount)
+
+      // 2. Create account
+      setStatus(`Creating ${isImportAccount ? "imported" : "new"} account...`)
+      const address = await createAccount(
+        isImportAccount,
+        currentEmailParams, // Use ref value
+      )
+
+      if (!address) {
+        throw new Error("Failed to create account")
+      }
+
+      // 3. Register email if provided
+      if (currentEmailParams && emailRegistryService) {
+        setStatus("Registering email...")
+        const decoder = new TextDecoder()
+        const nullIndex = currentEmailParams.processedJwt.email_bytes.indexOf(0)
+        const cleanBytes =
+          nullIndex === -1
+            ? currentEmailParams.processedJwt.email_bytes
+            : currentEmailParams.processedJwt.email_bytes.slice(0, nullIndex)
+        const email = decoder.decode(cleanBytes)
+        console.log("Saving email to cache for address:", address.toString(), "email:", email)
+        EmailStorage.saveEmailToCache(address.toString(), email)
+
+        // Add the sub to the backend
+        if (currentHashParams) {
+          console.log("adding subhash to backend")
+          try {
+            await emailRegistryService.sendSubHashToBackend(
+              currentHashParams.preEmailHash,
+              currentHashParams.subHash,
+            )
+            console.log("Successfully sent subhash to backend")
+          } catch (err) {
+            console.error("Error sending subhash to backend:", err)
+          }
+        }
+      }
+
+      // 4. Load assets to update the state
+      setStatus("Finalizing...")
+      loadAssets()
+
+      // 5. Mark as successful
+      setAccountAddress(address)
+
+      // Mark account as created and clear status
+      setAccountCreated(true)
+      setStatus("")
+    } catch (err) {
+      console.error("Failed to create account: ", err)
+      setError(`Failed to create account: ${err instanceof Error ? err.message : "Unknown error"}`)
+      emailParamsRef.current = undefined
+      hashParamsRef.current = undefined
+    } finally {
+      setDevMode(false)
+      setIsLoading(false)
     }
   }
 
-  const handleAccountCreate = async () => {
-    setError(null)
-    setIsLoading(true)
+  //Nonce for the jwt will be the blocknumber that is checked.
+  const getNonce = async () => {
+    if (!pxe) {
+      console.warn("PXE not initialized")
+      return undefined
+    }
+    const blockNumber = await pxe.getBlockNumber()
+    return blockNumber.toString()
+  }
 
-    let accountAddress: string | undefined
+  const handleGoogleSuccess = async (credentialResponse: any) => {
+    if (!pxe || !emailRegistryService) {
+      setError("Email registry not initialized")
+      return
+    }
+
+    setIsLoading(true)
+    setError(null)
     try {
-      accountAddress = await createAccount(IsImportAccount)
-      await loadAssets()
-      setAccountCreated(true)
-      if (!accountAddress) return
-      setAccountAddress(accountAddress)
+      // Process the JWT
+      const publicKeyRegistry = new PublicKeyRegistry()
+      const { input, subHash, emailHash } = await prepareJwtFromGoogle(
+        credentialResponse.credential,
+        publicKeyRegistry,
+      )
+
+      // Get the email registry address from storage
+      const registryAddress = await AddressStorage.getEmailRegistryAddress()
+      if (!registryAddress) {
+        throw new Error("Email registry address not found")
+      }
+
+      const emailParamsValue = {
+        emailRegistryAddr: registryAddress,
+        processedJwt: input,
+      }
+
+      const hashParamsValue = {
+        preEmailHash: emailHash,
+        subHash: subHash,
+      }
+
+      // Update both refs and state - important to set these synchronously
+      emailParamsRef.current = emailParamsValue
+      hashParamsRef.current = hashParamsValue
     } catch (err) {
-      console.error("Failed to create account: ", err)
-      setError("Failed to create account. Please try again.")
+      console.error("Failed to process Google login:", err)
+      setError("Failed to process Google login. Please try again.")
     } finally {
       setIsLoading(false)
     }
   }
 
+  const handleGoogleError = () => {
+    setError("Google login failed. Please try again.")
+  }
+
   const handleClose = () => {
-    setStep(1)
+    // Reset all state and refs in the correct order
     setError(null)
     setAccountCreated(false)
     setAccountAddress(null)
+    emailParamsRef.current = undefined
+    hashParamsRef.current = undefined
+    setStatus("")
     onClose()
-  }
-
-  const handleSwitchCreateImport = () => {
-    setIsImportAccount(!IsImportAccount)
-    setError(null)
-  }
-
-  const handleBack = () => {
-    setError(null)
-    setStep(step - 1)
   }
 
   if (!opened) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="w-full max-w-[600px] rounded-lg bg-white dark:bg-gray-900 p-6 text-gray-900 dark:text-white shadow-xl">
-        <div className="mb-6 flex items-center justify-between">
-          <h2 className="text-2xl font-bold text-gray-800 dark:text-gray-200">
-            {IsImportAccount
-              ? accountCreated
-                ? "Account Imported"
-                : "Import Account"
-              : accountCreated
-              ? "Account Created"
-              : "Create Account"}
-          </h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-fadeIn">
+      <div className="w-full max-w-[600px] rounded-xl bg-white p-6 shadow-2xl dark:bg-gray-800 animate-scaleIn max-h-[90vh] overflow-y-auto">
+        {/* Header */}
+        <div className="flex items-center justify-between mb-6">
+          <div className="flex items-center">
+            <img src={obsidionLogoDark3} alt="Obsidion Logo" className="h-10 w-auto mr-4" />
+            <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
+              {accountCreated
+                ? isImportAccount
+                  ? "Account Imported!"
+                  : "Account Created!"
+                : isImportAccount
+                ? "Import Account"
+                : "Create Account"}
+            </h2>
+          </div>
           <button
             onClick={handleClose}
-            className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 focus:outline-none focus:ring-2 focus:ring-gray-400 dark:focus:ring-gray-500 rounded-full p-1"
+            className="rounded-full p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200"
           >
-            <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
+            &times;
           </button>
         </div>
 
+        {/* Success Message */}
         {accountCreated ? (
-          <div className="flex flex-col items-center space-y-4 text-center">
-            <PartyPopper className="h-12 w-12 text-purple-500 dark:text-blue-500" />
-            <h3 className="text-xl font-bold text-gray-800 dark:text-gray-200">
-              {IsImportAccount ? "Wallet Import Successful" : "Wallet Creation Successful"}
+          <div className="flex flex-col items-center text-center p-6">
+            <PartyPopper className="h-16 w-16 text-green-500 mb-4" />
+            <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">
+              {isImportAccount ? "Account Imported!" : "Account Created!"}
             </h3>
-            <p className="text-gray-600 dark:text-gray-400">
-              {IsImportAccount
-                ? "You've successfully imported your account!"
-                : "You've successfully created your account!"}
+            <p className="text-gray-600 dark:text-gray-300 mb-6">
+              {emailParamsRef.current
+                ? "Your account has been created and your email has been registered successfully. Others can now send assets to you using your email address!"
+                : "Your account has been created successfully. You can now start using Obsidion Wallet!"}
             </p>
-            <p className="text-gray-600 dark:text-gray-400">
-              {accountAddress ? "Aztec Address: " + shortenAddressSm(accountAddress) : ""}
+            {accountAddress && (
+              <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg w-full mb-6">
+                <p className="text-sm text-gray-500 dark:text-gray-400 mb-2">Account Address</p>
+                <div className="flex items-center justify-center">
+                  <span className="font-mono text-gray-800 dark:text-gray-200">
+                    {shortenAddress(accountAddress)}
+                  </span>
+                  <CopyIconButton text={accountAddress} size={14} />
+                </div>
+              </div>
+            )}
+            <p className="text-gray-500 dark:text-gray-400 text-sm">
+              This window will close automatically in a few seconds.
             </p>
-            <button
-              onClick={handleClose}
-              className="mt-8 px-4 py-2 text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-gray-900 transition-colors"
-            >
-              Got it
-            </button>
           </div>
         ) : (
-          <>
-            <div className="space-y-6">
-              {step === 1 && (
-                <div>
-                  {IsImportAccount ? (
-                    <div className="flex flex-col space-y-4 items-center justify-center mb-4 p-4">
-                      <img src={obsidionLogoDark3} alt="Obsidion Logo" className="w-10 h-10" />
-                      <p className="p-4 mb-4 text-sm text-center dark:text-white">
-                        Recover your passkey to import an Obsidion account. <br />
-                        *You can't import Aztec accounts created by other wallets.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col space-y-4 items-center justify-center mb-4 p-4">
-                      <img src={obsidionLogoDark3} alt="Obsidion Logo" className="w-10 h-10" />
-                      {!accountExists && (
-                        <p className="text-sm text-center dark:text-white">
-                          <strong className="text-lg block mb-1 text-gray-800 dark:text-gray-200">
-                            Welcome to Obsidion Wallet!
-                          </strong>
-                        </p>
-                      )}
-                      <p className="text-sm text-center dark:text-white">
-                        Create a passkey credential and deploy a new Aztec account. <br />
-                        {/* TODO: should take user to a better doc page */}
-                        <a
-                          href="https://docs.aztec.network/aztec/concepts/accounts/keys"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="underline text-purple-600 hover:text-purple-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
-                        >
-                          Learn more about keys in Aztec.
-                        </a>
-                      </p>
-                      <div className="flex items-center gap-2 mt-4">
-                        <div className="relative group">
-                          <Info className="h-4 w-4 text-gray-500 cursor-help" />
-                          <div className="absolute bottom-full transform mb-2 hidden group-hover:block w-96 p-4 bg-white dark:bg-gray-900 text-gray-900 dark:text-white text-xs rounded shadow-lg border border-gray-200 dark:border-gray-700">
-                            Devmode deploys passkey-less account with no tx signature validation.
-                            Suitable not only for device with no passkey support but also for
-                            testing and development.
-                          </div>
-                        </div>
-                        <p className="text-sm dark:text-white">Enable Dev Mode</p>
-                        <div>
-                          <input
-                            type="checkbox"
-                            checked={devMode}
-                            onChange={() => setDevMode(!devMode)}
-                            className="sr-only" // Hide actual checkbox but keep it accessible
-                          />
-                          <div
-                            onClick={() => setDevMode(!devMode)}
-                            className={`w-4 h-4 flex items-center justify-center rounded-sm border ${
-                              devMode
-                                ? "border-purple-500 dark:border-blue-500 bg-purple-500 dark:bg-blue-500"
-                                : "border-gray-400 dark:border-gray-600"
-                            }`}
-                          >
-                            {devMode && <CheckCircle2 className="h-3 w-3 text-white" />}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {step === 2 && (
-                <div className="space-y-4">
-                  <h3 className="text-xl font-bold text-gray-800 dark:text-gray-200">
-                    Confirm Account {IsImportAccount ? "Import" : "Creation"}
-                  </h3>
-                  <div className="flex flex-col gap-2">
-                    <p className="text-gray-600 dark:text-gray-400">
-                      {IsImportAccount
-                        ? "Your passkey credential is recovered. Complete the import process?"
-                        : devMode
-                        ? "You're creating a dev mode account without passkey. Proceed to create an account?"
-                        : "Your passkey credential is created. Proceed to create an account?"}
+          <div className="space-y-6">
+            {/* Account Type Selection */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div
+                className={`p-4 border-2 rounded-lg cursor-pointer transition-all ${
+                  !isImportAccount
+                    ? "border-purple-500 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/20"
+                    : "border-gray-200 dark:border-gray-700 hover:border-purple-300 dark:hover:border-blue-700"
+                }`}
+                onClick={() => setIsImportAccount(false)}
+              >
+                <div className="flex items-center">
+                  <div className="w-6 h-6 mr-3 flex items-center justify-center">
+                    <User className="w-5 h-5 text-purple-600 dark:text-blue-400" />
+                  </div>
+                  <div>
+                    <h4 className="font-medium text-gray-900 dark:text-white">
+                      Create New Account
+                    </h4>
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                      Set up a fresh Aztec account with Obsidion. Accounts are secured with
+                      Passkeys.
                     </p>
-                    {precomputedAddress && (
-                      <div className="flex items-center gap-1">
-                        <p className="text-sm text-gray-600 dark:text-gray-400">
-                          Precomputed Address: {shortenAddress(precomputedAddress)}
-                        </p>
-                        <CopyIconButton size={4} text={precomputedAddress} />
-                      </div>
-                    )}
                   </div>
                 </div>
-              )}
+              </div>
 
-              {error && (
-                <div className="mt-4 rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200">
-                  {error}
+              <div
+                className={`p-4 border-2 rounded-lg cursor-pointer transition-all ${
+                  isImportAccount
+                    ? "border-purple-500 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/20"
+                    : "border-gray-200 dark:border-gray-700 hover:border-purple-300 dark:hover:border-blue-700"
+                }`}
+                onClick={() => setIsImportAccount(true)}
+              >
+                <div className="flex items-center">
+                  <div className="w-6 h-6 mr-3 flex items-center justify-center">
+                    <ArrowLeft className="w-5 h-5 text-purple-600 dark:text-blue-400" />
+                  </div>
+                  <div>
+                    <h4 className="font-medium text-gray-900 dark:text-white">
+                      Import Existing Account
+                    </h4>
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                      Recover your existing Obsidion account
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Email Authentication - Always visible */}
+            <div className="mt-6">
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="text-md font-semibold text-gray-900 dark:text-white">
+                  Sign in with Google
+                </h3>
+                <div className="text-xs bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-300 px-2 py-1 rounded">
+                  Optional
+                </div>
+              </div>
+
+              <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
+                Connect your email address to receive payments securely and directly via email.
+              </p>
+
+              {emailParamsRef.current ? (
+                <div className="p-3 bg-green-50 dark:bg-green-900/20 text-green-800 dark:text-green-300 rounded-lg mb-4 flex items-center">
+                  <svg
+                    className="w-5 h-5 mr-2"
+                    fill="none"
+                    strokeWidth="2"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                  <span>Email authenticated successfully!</span>
+                </div>
+              ) : (
+                <div className="w-full mb-4">
+                  {isGoogleReady ? (
+                    <div className=" flex justify-center">
+                      <GoogleLogin
+                        onSuccess={handleGoogleSuccess}
+                        onError={handleGoogleError}
+                        nonce={nonce}
+                        type="standard"
+                        shape="pill"
+                        theme="filled_black"
+                        size="large"
+                        width="50%"
+                      />
+                    </div>
+                  ) : (
+                    <div className="w-full flex justify-center py-3 bg-gray-100 dark:bg-gray-700 rounded-lg">
+                      <Loader2 className="w-6 h-6 animate-spin text-purple-600 dark:text-blue-400" />
+                    </div>
+                  )}
                 </div>
               )}
             </div>
 
-            <div className="flex flex-col items-center justify-center mt-6">
-              <button
-                ref={buttonRef}
-                onClick={handleNext}
-                disabled={isLoading}
-                className={`
-									w-full px-4 py-2 rounded-md font-medium transition-all duration-200 ease-in-out
-									focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-600 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-gray-900
-									${
-                    isLoading
-                      ? "bg-purple-100 dark:bg-blue-600/30 text-purple-400 dark:text-blue-300 cursor-not-allowed"
-                      : "text-purple-600 bg-purple-50 hover:bg-purple-100 dark:text-white dark:bg-blue-600 dark:hover:bg-blue-700"
-                  }
-								`}
-              >
-                {isLoading ? (
-                  <div className="flex items-center justify-center">
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    {step === 1
-                      ? IsImportAccount
-                        ? "Recovering Passkey..."
-                        : devMode
-                        ? "Preparing Dev Account..."
-                        : "Creating Passkey..."
-                      : step === 2
-                      ? IsImportAccount
-                        ? "Importing Account..."
-                        : "Creating Account..."
-                      : ""}
+            {/* Options */}
+            <div className="space-y-3 mt-4">
+              <div className="flex items-center space-x-2">
+                <input
+                  type="checkbox"
+                  id="devMode"
+                  checked={devMode}
+                  onChange={() => !isLoading && setDevMode(!devMode)}
+                  disabled={isLoading}
+                  className="rounded border-gray-300 text-purple-600 focus:ring-purple-500 dark:border-gray-600 dark:bg-gray-700"
+                />
+                <label htmlFor="devMode" className="text-sm text-gray-600 dark:text-gray-400">
+                  Developer mode (no passkey signature validation)
+                </label>
+                <div className="relative group inline-block">
+                  <Info className="w-4 h-4 text-gray-400 cursor-help hover:text-gray-600 dark:hover:text-gray-300" />
+                  <div className="absolute invisible group-hover:visible bottom-full left-1/2 transform -translate-x-1/2 mb-2 w-64 p-2 bg-gray-800 text-white text-xs rounded shadow-lg transition-opacity z-10">
+                    Devmode deploys passkey-less account with no tx signature validation. Suitable
+                    not only for device with no passkey support but also for testing and development
                   </div>
-                ) : step === 2 ? (
-                  "Confirm"
-                ) : (
-                  "Next"
-                )}
-              </button>
-              {step === 2 && isLoading && (
-                <p className="text-sm text-gray-600 dark:text-gray-400 mt-4">
-                  Do not reload the page while creating account.
-                </p>
-              )}
-              {step === 1 && (
+                </div>
+              </div>
+            </div>
+
+            {/* Create Account Button */}
+            <button
+              onClick={handleCreateAccount}
+              disabled={isLoading}
+              className="w-full px-4 py-3 bg-purple-600 text-white rounded-lg hover:bg-purple-700 dark:bg-blue-600 dark:hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center mt-6"
+            >
+              {isLoading ? (
                 <>
-                  {IsImportAccount ? (
-                    <p
-                      onClick={handleSwitchCreateImport}
-                      className="underline text-sm text-purple-600 dark:text-blue-400 mt-4 cursor-pointer hover:text-purple-800 dark:hover:text-blue-300"
-                    >
-                      Create new account?
-                    </p>
-                  ) : (
-                    <p
-                      onClick={handleSwitchCreateImport}
-                      className="underline text-sm text-purple-600 dark:text-blue-400 mt-4 cursor-pointer hover:text-purple-800 dark:hover:text-blue-300"
-                    >
-                      Already have an account?{" "}
-                    </p>
-                  )}
+                  <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+                  {status || "Creating account..."}
+                </>
+              ) : (
+                <>
+                  <Key className="w-5 h-5 mr-2" />
+                  {isImportAccount
+                    ? "Import Account"
+                    : devMode
+                    ? "Create Dev Account"
+                    : "Create Account with Passkey"}
                 </>
               )}
-              {step !== 1 && !isLoading && (
-                <p
-                  onClick={handleBack}
-                  className="underline text-sm text-purple-600 dark:text-blue-400 mt-4 cursor-pointer hover:text-purple-800 dark:hover:text-blue-300"
-                >
-                  Back
-                </p>
-              )}
-            </div>
-          </>
+            </button>
+
+            {/* Error Display */}
+            {error && (
+              <div className="mt-4 p-3 bg-red-50 dark:bg-red-900/20 text-red-800 dark:text-red-300 rounded-lg">
+                {error}
+              </div>
+            )}
+          </div>
         )}
       </div>
     </div>

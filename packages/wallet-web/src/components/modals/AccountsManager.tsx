@@ -15,7 +15,7 @@ type AccountsManagerProps = {
 }
 
 // TODO: add secret/signing key type to account
-type Account = {
+type AccountItem = {
   address: string
   name: string
   type: string
@@ -31,7 +31,7 @@ export function AccountsManager({
   const { kernelAccount, switchAccount } = useAccountContext()
   const { loadAssets, abortBalanceLoading } = useAssetContext()
 
-  const [accounts, setAccounts] = useState<Account[]>([])
+  const [accounts, setAccounts] = useState<AccountItem[]>([])
   const [currentIndex, setCurrentIndex] = useState<number | undefined>(undefined)
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
   const [deleteConfirmation, setDeleteConfirmation] = useState<number | null>(null)

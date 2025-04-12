@@ -124,10 +124,15 @@ jobs:
         cd packages/aztec-contracts
         pnpm test -- identityRegistry.test.ts
 
-    - name: Run Kernel Tests
+    - name: Run Kernel Test
       run: |
         cd packages/aztec-contracts
         pnpm test -- kernel.test.ts
+
+    - name: Run Account Email Test
+      run: |
+        cd packages/aztec-contracts
+        pnpm test -- accountEmail.test.ts
 
     - name: Stop Background Processes
       if: always()
