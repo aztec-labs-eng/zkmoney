@@ -1,4 +1,4 @@
-import { AztecNode } from "@aztec/aztec.js"
+import { AztecAddress, AztecNode } from "@aztec/aztec.js"
 import {
   decodeRegisterContracts,
   SerializedRegisterContract,
@@ -12,10 +12,41 @@ export async function registerContracts(
   pxe: PXE,
   serialized: SerializedRegisterContract[],
 ) {
+  console.log("registering contracts...")
+
+  // if the contract instance and artifact is already registered, rm it from the list
+  for (const serializedContract of serialized) {
+    console.log("serializedContract: ", serializedContract)
+
+    const contractMetadata = await pxe.getContractMetadata(
+      AztecAddress.fromString(serializedContract.address),
+    )
+    // if the contract is already registered, skip
+    console.log("contractMetadata: ", contractMetadata)
+    if (contractMetadata && contractMetadata.contractInstance) {
+      console.log("contractMetadata: ", contractMetadata)
+      const classMetadata = await pxe.getContractClassMetadata(
+        contractMetadata.contractInstance.currentContractClassId,
+        true,
+      )
+      console.log("classMetadata: ", classMetadata)
+      if (classMetadata.artifact) {
+        console.log("skipping contract: ", serializedContract.address.slice(0, 8))
+        serialized = serialized.filter((s) => s.address !== serializedContract.address)
+      }
+    }
+  }
+
+  if (serialized.length === 0) {
+    console.log("no contracts to register")
+    return
+  }
+
+  const deserialized = await decodeRegisterContracts(serialized)
+  console.log("deserialized")
+
   const contracts = await Promise.all(
-    (
-      await decodeRegisterContracts(serialized)
-    ).map(async (c) => {
+    deserialized.map(async (c) => {
       const instance = c.instance ?? (await aztecNode.getContract(c.address))
       if (!instance) {
         // fails the whole RPC call if instance not found
@@ -45,14 +76,18 @@ export async function registerContracts(
       }
     }),
   )
+
+  console.log("contracts: ", contracts)
   for (let i = 0; i < contracts.length; i++) {
     const contract = contracts[i]
     const serializedContract = serialized[i]
     const computedArtifactHash = await computeArtifactHash(contract.artifact)
+    console.log("computedArtifactHash: ", computedArtifactHash.toString())
 
     // If we have a URL-based artifact, validate the hash
     if (serializedContract.artifact?.type === "url" && serializedContract.artifact.url) {
       const fetchedArtifactHash = extractHashFromUrl(serializedContract.artifact.url)
+      console.log("fetchedArtifactHash: ", fetchedArtifactHash)
 
       // Handle both with and without 0x prefix for comparison
       const normalizedComputedHash = computedArtifactHash.toString().startsWith("0x")
@@ -69,7 +104,9 @@ export async function registerContracts(
       )
     }
 
+    console.log("calling getContractClassFromArtifact...")
     const contractClass = await getContractClassFromArtifact(contract.artifact)
+    console.log("contractClass: ", contractClass.artifactHash.toString())
 
     // check if the give artifact corresponds to the given contract class in the instance
     assert(
@@ -77,6 +114,7 @@ export async function registerContracts(
       "Contract class ID mismatch",
     )
 
+    console.log("registering contract with artifact: ", contract.artifact)
     await pxe.registerContract(contract)
   }
 }

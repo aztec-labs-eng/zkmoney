@@ -60,6 +60,7 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     const initPXE = async () => {
       const network = currentNetwork
+      console.log("network: ", network)
       if (!network) return
       // Instantiate pxe with the new pxeURL
       try {
@@ -75,6 +76,7 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
         config.proverEnabled = false
         // config.proverEnabled = true
         console.log("creating pxe with config: ", config)
+
         const pxe = await createPXEService(node, config)
         // console.log("pxe created: ", pxe)
         // const pxe = createPXEClient(network.pxeUrl)

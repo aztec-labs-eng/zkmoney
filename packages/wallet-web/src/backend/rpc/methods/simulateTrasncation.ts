@@ -18,7 +18,6 @@ import { KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
 import { getObsidionDeployer } from "src/utils"
 import { registerContracts } from "./registerContract"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
-import { PXEService } from "@aztec/pxe/client/lazy"
 
 export const simulateTransaction = z
   .function()
@@ -67,7 +66,7 @@ export const simulateTransaction = z
       }),
     ]),
     z.object({
-      pxe: z.custom<PXEService>((val) => val instanceof PXEService),
+      pxe: z.any(),
       account: z.instanceof(KernelAccountWalletWithKey),
     }),
   )
@@ -81,11 +80,11 @@ export const simulateTransaction = z
     try {
       const contractsRegistered = requestParam.registerContracts.length > 0
       if (contractsRegistered) {
-        console.time("registerContracts")
+        console.log("registering contracts")
         const nodeUrl = NetworkStorage.getNetworkSync().nodeUrl
         const aztecNode = createAztecNodeClient(nodeUrl)
         await registerContracts(aztecNode, pxe, requestParam.registerContracts)
-        console.timeEnd("registerContracts")
+        console.log("contracts registered")
       }
 
       const deserializedCalls = await Promise.all(

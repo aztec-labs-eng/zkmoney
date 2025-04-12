@@ -15,7 +15,6 @@ import { KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
 import { UIManager } from "../popupUIManager"
 import { registerContracts } from "./registerContract"
 import { assert } from "ts-essentials"
-import { PXEService } from "@aztec/pxe/client/lazy"
 
 export const sendTransaction = z
   .function()
@@ -84,12 +83,13 @@ export const sendTransaction = z
       }),
     ]),
     z.object({
-      pxe: z.custom<PXEService>((val) => val instanceof PXEService),
+      pxe: z.any(),
       account: z.instanceof(KernelAccountWalletWithKey),
       uiManager: z.instanceof(UIManager),
     }),
   )
   .implement(async ([requestParam], extraParams) => {
+    // 1555.61 ms
     console.log("sendTransaction...")
     console.log("requestParam: ", requestParam)
 
@@ -100,11 +100,9 @@ export const sendTransaction = z
       const contractsRegistered = requestParam.registerContracts.length > 0
 
       if (contractsRegistered) {
-        console.time("registerContracts")
         const nodeUrl = NetworkStorage.getNetworkSync().nodeUrl
         const aztecNode = createAztecNodeClient(nodeUrl)
         await registerContracts(aztecNode, pxe, requestParam.registerContracts)
-        console.timeEnd("registerContracts")
       }
 
       if (requestParam.authWitnesses.length > 0) {
@@ -122,7 +120,6 @@ export const sendTransaction = z
           action: await decodeFunctionCall(pxe, authWitness.action),
         })),
       )
-
       // approve auth witnesses
       const requestHashes: Fr[] = []
       for (const authWitRequest of authWitRequests) {
@@ -130,12 +127,14 @@ export const sendTransaction = z
           chainId: account.getChainId(),
           version: account.getVersion(),
         })
+
         requestHashes.push(requestHash)
       }
 
       const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(pxe, x)))
 
       const options = await getPaymentOptions(account)
+      console.log("options: ", options)
 
       const signed = await uiManager.changeUIToSignTx({ requestParam }, account)
       assert(signed, "User rejected signature")
@@ -173,6 +172,9 @@ export const sendTransaction = z
         simulatedTx.gasUsed.totalGas.l2Gas *
         (options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas?.toNumber() ?? 0)
 
+      console.log("daFees: ", daFees)
+      console.log("l2Fees: ", l2Fees)
+
       await uiManager.feesEstimated({ daFees, l2Fees })
 
       await uiManager.updateLoadingStatus("proving")
@@ -185,7 +187,7 @@ export const sendTransaction = z
       await uiManager.updateLoadingStatus("sending")
       await new Promise((resolve) => setTimeout(resolve, 1000))
 
-      const txHash = await new SentTx(account, account.sendTx(tx.toTx())).getTxHash()
+      const txHash = await new SentTx(pxe, account.sendTx(tx.toTx())).getTxHash()
       const txHashStr = txHash.toString()
 
       console.log("txHashStr: ", txHashStr)
