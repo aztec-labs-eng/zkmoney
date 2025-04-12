@@ -77,11 +77,7 @@ importers:
         version: 10.0.4(typescript@5.0.4)
       ts-node:
         specifier: 10.9.1
-<<<<<<< HEAD
-        version: 10.9.1(@swc/core@1.10.15)(@types/node@18.19.83)(typescript@5.0.4)
-=======
-        version: 10.9.1(@swc/core@1.11.13)(@types/node@18.19.80)(typescript@5.0.4)
->>>>>>> pr/obsidion-bridge
+        version: 10.9.1(@swc/core@1.11.13)(@types/node@18.19.83)(typescript@5.0.4)
       tslib:
         specifier: ^2.8.1
         version: 2.8.1
@@ -93,17 +89,10 @@ importers:
         version: 2.23.7(typescript@5.0.4)(zod@3.24.2)
       vite-plugin-wasm:
         specifier: ^3.3.0
-<<<<<<< HEAD
-        version: 3.4.1(vite@5.4.14(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.2)))
+        version: 3.4.1(vite@5.4.14(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.3)))
       vitest:
         specifier: ^2.1.5
-        version: 2.1.9(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.2))
-=======
-        version: 3.4.1(vite@5.4.14(@types/node@18.19.80)(sugarss@4.0.1(postcss@8.5.3)))
-      vitest:
-        specifier: ^2.1.5
-        version: 2.1.9(@types/node@18.19.80)(sugarss@4.0.1(postcss@8.5.3))
->>>>>>> pr/obsidion-bridge
+        version: 2.1.9(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.3))
       zod:
         specifier: ^3.23.8
         version: 3.24.2
@@ -180,11 +169,7 @@ importers:
         version: 0.82.0(debug@4.4.0)(typescript@5.8.2)(zod@3.24.2)
       '@aztec/aztec.js':
         specifier: 0.82.0
-<<<<<<< HEAD
-        version: 0.82.0(patch_hash=mg4f6neeoels6byz2vm4zkp57a)(typescript@5.0.4)(zod@3.24.2)
-=======
-        version: 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(debug@4.4.0)(typescript@5.8.2)(zod@3.24.2)
->>>>>>> pr/obsidion-bridge
+        version: 0.82.0(patch_hash=mg4f6neeoels6byz2vm4zkp57a)(debug@4.4.0)(typescript@5.8.2)(zod@3.24.2)
       '@aztec/noir-contracts.js':
         specifier: 0.82.0
         version: 0.82.0(debug@4.4.0)(typescript@5.8.2)(zod@3.24.2)
@@ -251,7 +236,7 @@ importers:
         version: 0.82.0
       '@aztec/entrypoints':
         specifier: 0.82.0
-        version: 0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(debug@4.4.0)(typescript@5.8.2)
+        version: 0.82.0(patch_hash=mts6dqdz7osekm2op75kppekrq)(debug@4.4.0)(typescript@5.8.2)
       '@aztec/protocol-contracts':
         specifier: 0.82.0
         version: 0.82.0(debug@4.4.0)(typescript@5.8.2)
@@ -362,20 +347,10 @@ importers:
         version: 0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/aztec.js':
         specifier: 0.82.0
-<<<<<<< HEAD
-        version: 0.82.0(patch_hash=mg4f6neeoels6byz2vm4zkp57a)(typescript@5.0.4)(zod@3.24.2)
+        version: 0.82.0(patch_hash=mg4f6neeoels6byz2vm4zkp57a)(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/entrypoints':
         specifier: 0.82.0
-        version: 0.82.0(patch_hash=mts6dqdz7osekm2op75kppekrq)(typescript@5.0.4)
-=======
-        version: 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
-      '@aztec/bb.js':
-        specifier: 0.82.0
-        version: 0.82.0
-      '@aztec/entrypoints':
-        specifier: 0.82.0
-        version: 0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(debug@4.4.0)(typescript@5.0.4)
->>>>>>> pr/obsidion-bridge
+        version: 0.82.0(patch_hash=mts6dqdz7osekm2op75kppekrq)(debug@4.4.0)(typescript@5.0.4)
       '@aztec/ethereum':
         specifier: 0.82.0
         version: 0.82.0(debug@4.4.0)(typescript@5.0.4)
@@ -387,11 +362,7 @@ importers:
         version: 0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/pxe':
         specifier: 0.82.0
-<<<<<<< HEAD
-        version: 0.82.0(typescript@5.0.4)(zod@3.24.2)
-=======
         version: 0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
->>>>>>> pr/obsidion-bridge
       '@aztec/stdlib':
         specifier: 0.82.0
         version: 0.82.0(debug@4.4.0)(typescript@5.0.4)
@@ -415,11 +386,7 @@ importers:
         version: 0.1.0(typescript@5.0.4)
       '@shieldswap/wallet-sdk':
         specifier: 0.82.0-next.0
-<<<<<<< HEAD
-        version: 0.82.0-next.0(@types/react@18.3.20)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)
-=======
-        version: 0.82.0-next.0(@types/react@18.3.18)(debug@4.4.0)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)
->>>>>>> pr/obsidion-bridge
+        version: 0.82.0-next.0(@types/react@18.3.20)(debug@4.4.0)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)
       '@types/lodash-es':
         specifier: ^4.17.12
         version: 4.17.12
@@ -2549,9 +2516,6 @@ packages:
   '@types/node@18.19.83':
     resolution: {integrity: sha512-D69JeR5SfFS5H6FLbUaS0vE4r1dGhmMBbG4Ed6BNS4wkDK8GZjsdCShT5LCN59vOHEUHnFCY9J4aclXlIphMkA==}
 
-  '@types/node@22.13.1':
-    resolution: {integrity: sha512-jK8uzQlrvXqEU91UxiK5J7pKHyzgnI1Qnl0QDHIgVGuolJhRb9EEl28Cj9b3rGR8B2lhFCtvIm5os8lFnO/1Ew==}
-
   '@types/node@22.13.14':
     resolution: {integrity: sha512-Zs/Ollc1SJ8nKUAgc7ivOEdIBM8JAKgrqqUYi2J997JuKO7/tpQC+WCetQ1sypiKCQWHdvdg9wBNpUPEWZae7w==}
 
@@ -2571,9 +2535,6 @@ packages:
     resolution: {integrity: sha512-P4t6saawp+b/dFrUr2cvkVsfvPguwsxtH6dNIYRllMsefqFzkZk5UIjzyDOv5g1dXIPdG4Sp1yCR4Z6RCUsG/Q==}
     peerDependencies:
       '@types/react': ^18.0.0
-
-  '@types/react@18.3.18':
-    resolution: {integrity: sha512-t4yC+vtgnkYjNSKlFx1jkAhH8LgTo2N/7Qvi83kdEaUtMDiwpbLAktKDaAMlRcJ5eSxZkH74eEGt1ky31d7kfQ==}
 
   '@types/react@18.3.20':
     resolution: {integrity: sha512-IPaCZN7PShZK/3t6Q87pfTkRm6oLTd4vztyoj+cbHUF1g3FfVb2tFIL79uCRKEfv16AhqDMBywP2VW3KIZUvcg==}
@@ -2966,17 +2927,8 @@ packages:
     resolution: {integrity: sha512-hbDljDS53kR/It3oXD91UkcOsT6diNnW5+Zzksm0YEfwww5dop/YfNlcdnc8+jKUhWOL/YDPNQCjzsCSNlVzbw==}
     deprecated: 'Reliability and performance improvements. See: https://github.com/WalletConnect/walletconnect-monorepo/releases'
 
-<<<<<<< HEAD
-  '@walletconnect/sign-client@2.17.1':
-    resolution: {integrity: sha512-6rLw6YNy0smslH9wrFTbNiYrGsL3DrOsS5FcuU4gIN6oh8pGYOFZ5FiSyTTroc5tngOk3/Sd7dlGY9S7O4nveg==}
-    deprecated: 'Reliability and performance improvements. See: https://github.com/WalletConnect/walletconnect-monorepo/releases'
-
-  '@walletconnect/sign-client@2.19.0':
-    resolution: {integrity: sha512-+GkuJzPK9SPq+RZgdKHNOvgRagxh/hhYWFHOeSiGh3DyAQofWuFTq4UrN/MPjKOYswSSBKfIa+iqKYsi4t8zLQ==}
-=======
   '@walletconnect/sign-client@2.19.2':
     resolution: {integrity: sha512-a/K5PRIFPCjfHq5xx3WYKHAAF8Ft2I1LtxloyibqiQOoUtNLfKgFB1r8sdMvXM7/PADNPe4iAw4uSE6PrARrfg==}
->>>>>>> pr/obsidion-bridge
 
   '@walletconnect/time@1.0.2':
     resolution: {integrity: sha512-uzdd9woDcJ1AaBZRhqy5rNC9laqWGErfc4dxA9a87mPdKOgWMD85mcFo9dIYIts/Jwocfwn07EC6EzclKubk/g==}
@@ -7011,8 +6963,8 @@ snapshots:
 
   '@aztec/accounts@0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
-      '@aztec/aztec.js': 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
-      '@aztec/entrypoints': 0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/aztec.js': 0.82.0(patch_hash=mg4f6neeoels6byz2vm4zkp57a)(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
+      '@aztec/entrypoints': 0.82.0(patch_hash=mts6dqdz7osekm2op75kppekrq)(debug@4.4.0)(typescript@5.0.4)
       '@aztec/ethereum': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@aztec/foundation': 0.82.0
       '@aztec/stdlib': 0.82.0(debug@4.4.0)(typescript@5.0.4)
@@ -7027,8 +6979,8 @@ snapshots:
 
   '@aztec/accounts@0.82.0(debug@4.4.0)(typescript@5.8.2)(zod@3.24.2)':
     dependencies:
-      '@aztec/aztec.js': 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(debug@4.4.0)(typescript@5.8.2)(zod@3.24.2)
-      '@aztec/entrypoints': 0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(debug@4.4.0)(typescript@5.8.2)
+      '@aztec/aztec.js': 0.82.0(patch_hash=mg4f6neeoels6byz2vm4zkp57a)(debug@4.4.0)(typescript@5.8.2)(zod@3.24.2)
+      '@aztec/entrypoints': 0.82.0(patch_hash=mts6dqdz7osekm2op75kppekrq)(debug@4.4.0)(typescript@5.8.2)
       '@aztec/ethereum': 0.82.0(debug@4.4.0)(typescript@5.8.2)
       '@aztec/foundation': 0.82.0
       '@aztec/stdlib': 0.82.0(debug@4.4.0)(typescript@5.8.2)
@@ -7057,13 +7009,10 @@ snapshots:
       - utf-8-validate
       - zod
 
-<<<<<<< HEAD
-  '@aztec/aztec.js@0.82.0(patch_hash=mg4f6neeoels6byz2vm4zkp57a)(typescript@5.0.4)(zod@3.24.2)':
-=======
-  '@aztec/aztec.js@0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)':
+  '@aztec/aztec.js@0.82.0(patch_hash=mg4f6neeoels6byz2vm4zkp57a)(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
       '@aztec/constants': 0.82.0
-      '@aztec/entrypoints': 0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/entrypoints': 0.82.0(patch_hash=mts6dqdz7osekm2op75kppekrq)(debug@4.4.0)(typescript@5.0.4)
       '@aztec/ethereum': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@aztec/foundation': 0.82.0
       '@aztec/l1-artifacts': 0.82.0
@@ -7080,10 +7029,10 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/aztec.js@0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(debug@4.4.0)(typescript@5.8.2)(zod@3.24.2)':
+  '@aztec/aztec.js@0.82.0(patch_hash=mg4f6neeoels6byz2vm4zkp57a)(debug@4.4.0)(typescript@5.8.2)(zod@3.24.2)':
     dependencies:
       '@aztec/constants': 0.82.0
-      '@aztec/entrypoints': 0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(debug@4.4.0)(typescript@5.8.2)
+      '@aztec/entrypoints': 0.82.0(patch_hash=mts6dqdz7osekm2op75kppekrq)(debug@4.4.0)(typescript@5.8.2)
       '@aztec/ethereum': 0.82.0(debug@4.4.0)(typescript@5.8.2)
       '@aztec/foundation': 0.82.0
       '@aztec/l1-artifacts': 0.82.0
@@ -7100,8 +7049,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/aztec.js@0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(typescript@5.0.4)(zod@3.24.2)':
->>>>>>> pr/obsidion-bridge
+  '@aztec/aztec.js@0.82.0(patch_hash=mg4f6neeoels6byz2vm4zkp57a)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
       '@aztec/constants': 0.82.0
       '@aztec/entrypoints': 0.82.0(patch_hash=mts6dqdz7osekm2op75kppekrq)(typescript@5.0.4)
@@ -7194,10 +7142,7 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
-<<<<<<< HEAD
-  '@aztec/entrypoints@0.82.0(patch_hash=mts6dqdz7osekm2op75kppekrq)(typescript@5.0.4)':
-=======
-  '@aztec/entrypoints@0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(debug@4.4.0)(typescript@5.0.4)':
+  '@aztec/entrypoints@0.82.0(patch_hash=mts6dqdz7osekm2op75kppekrq)(debug@4.4.0)(typescript@5.0.4)':
     dependencies:
       '@aztec/constants': 0.82.0
       '@aztec/foundation': 0.82.0
@@ -7211,7 +7156,7 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/entrypoints@0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(debug@4.4.0)(typescript@5.8.2)':
+  '@aztec/entrypoints@0.82.0(patch_hash=mts6dqdz7osekm2op75kppekrq)(debug@4.4.0)(typescript@5.8.2)':
     dependencies:
       '@aztec/constants': 0.82.0
       '@aztec/foundation': 0.82.0
@@ -7225,8 +7170,7 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/entrypoints@0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(typescript@5.0.4)':
->>>>>>> pr/obsidion-bridge
+  '@aztec/entrypoints@0.82.0(patch_hash=mts6dqdz7osekm2op75kppekrq)(typescript@5.0.4)':
     dependencies:
       '@aztec/constants': 0.82.0
       '@aztec/foundation': 0.82.0
@@ -7382,7 +7326,7 @@ snapshots:
 
   '@aztec/noir-contracts.js@0.82.0(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
-      '@aztec/aztec.js': 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
+      '@aztec/aztec.js': 0.82.0(patch_hash=mg4f6neeoels6byz2vm4zkp57a)(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       tslib: 2.8.1
     transitivePeerDependencies:
       - bufferutil
@@ -7394,7 +7338,7 @@ snapshots:
 
   '@aztec/noir-contracts.js@0.82.0(debug@4.4.0)(typescript@5.8.2)(zod@3.24.2)':
     dependencies:
-      '@aztec/aztec.js': 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(debug@4.4.0)(typescript@5.8.2)(zod@3.24.2)
+      '@aztec/aztec.js': 0.82.0(patch_hash=mg4f6neeoels6byz2vm4zkp57a)(debug@4.4.0)(typescript@5.8.2)(zod@3.24.2)
       tslib: 2.8.1
     transitivePeerDependencies:
       - bufferutil
@@ -8466,11 +8410,7 @@ snapshots:
   '@grpc/grpc-js@1.9.15':
     dependencies:
       '@grpc/proto-loader': 0.7.13
-<<<<<<< HEAD
-      '@types/node': 18.19.80
-=======
       '@types/node': 22.13.14
->>>>>>> pr/obsidion-bridge
 
   '@grpc/proto-loader@0.7.13':
     dependencies:
@@ -9120,22 +9060,14 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@shieldswap/wallet-sdk@0.82.0-next.0(@types/react@18.3.18)(debug@4.4.0)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)':
+  '@shieldswap/wallet-sdk@0.82.0-next.0(@types/react@18.3.20)(debug@4.4.0)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)':
     dependencies:
-<<<<<<< HEAD
-      '@aztec/aztec.js': 0.82.0(patch_hash=mg4f6neeoels6byz2vm4zkp57a)(typescript@5.0.4)(zod@3.24.2)
+      '@aztec/aztec.js': 0.82.0(patch_hash=mg4f6neeoels6byz2vm4zkp57a)(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
       '@aztec/constants': 0.82.0
-      '@aztec/entrypoints': 0.82.0(patch_hash=mts6dqdz7osekm2op75kppekrq)(typescript@5.0.4)
-      '@aztec/protocol-contracts': 0.82.0(typescript@5.0.4)
-      '@aztec/stdlib': 0.82.0(typescript@5.0.4)
-=======
-      '@aztec/aztec.js': 0.82.0(patch_hash=3n53izqk3jdjg4z7pgln5gpjei)(debug@4.4.0)(typescript@5.0.4)(zod@3.24.2)
-      '@aztec/constants': 0.82.0
-      '@aztec/entrypoints': 0.82.0(patch_hash=3mko2obytcmolokh2xdo6h52eq)(debug@4.4.0)(typescript@5.0.4)
+      '@aztec/entrypoints': 0.82.0(patch_hash=mts6dqdz7osekm2op75kppekrq)(debug@4.4.0)(typescript@5.0.4)
       '@aztec/protocol-contracts': 0.82.0(debug@4.4.0)(typescript@5.0.4)
       '@aztec/stdlib': 0.82.0(debug@4.4.0)(typescript@5.0.4)
->>>>>>> pr/obsidion-bridge
-      '@walletconnect/modal-sign-html': 2.7.0(@types/react@18.3.18)(react@18.3.1)
+      '@walletconnect/modal-sign-html': 2.7.0(@types/react@18.3.20)(react@18.3.1)
       '@walletconnect/universal-provider': 2.19.2(typescript@5.0.4)(zod@3.24.2)
       '@walletconnect/utils': 2.19.2(typescript@5.0.4)(zod@3.24.2)
       lodash-es: 4.17.21
@@ -9143,53 +9075,6 @@ snapshots:
       svelte: 5.25.3
       svelte-persisted-store: 0.11.0(svelte@5.25.3)
       svelte-reactive: 0.0.10(svelte@5.25.3)
-      ts-essentials: 9.4.2(typescript@5.0.4)
-      ufo: 1.5.4
-    optionalDependencies:
-      react: 18.3.1
-    transitivePeerDependencies:
-      - '@azure/app-configuration'
-      - '@azure/cosmos'
-      - '@azure/data-tables'
-      - '@azure/identity'
-      - '@azure/keyvault-secrets'
-      - '@azure/storage-blob'
-      - '@capacitor/preferences'
-      - '@deno/kv'
-      - '@netlify/blobs'
-      - '@planetscale/database'
-      - '@react-native-async-storage/async-storage'
-      - '@types/react'
-      - '@upstash/redis'
-      - '@vercel/blob'
-      - '@vercel/kv'
-      - aws4fetch
-      - bufferutil
-      - db0
-      - debug
-      - encoding
-      - ioredis
-      - supports-color
-      - typescript
-      - uploadthing
-      - utf-8-validate
-      - zod
-
-  '@shieldswap/wallet-sdk@0.82.0-next.0(@types/react@18.3.20)(react@18.3.1)(typescript@5.0.4)(zod@3.24.2)':
-    dependencies:
-      '@aztec/aztec.js': 0.82.0(patch_hash=mg4f6neeoels6byz2vm4zkp57a)(typescript@5.0.4)(zod@3.24.2)
-      '@aztec/constants': 0.82.0
-      '@aztec/entrypoints': 0.82.0(patch_hash=mts6dqdz7osekm2op75kppekrq)(typescript@5.0.4)
-      '@aztec/protocol-contracts': 0.82.0(typescript@5.0.4)
-      '@aztec/stdlib': 0.82.0(typescript@5.0.4)
-      '@walletconnect/modal-sign-html': 2.7.0(@types/react@18.3.20)(react@18.3.1)
-      '@walletconnect/universal-provider': 2.19.0(typescript@5.0.4)(zod@3.24.2)
-      '@walletconnect/utils': 2.19.0(typescript@5.0.4)(zod@3.24.2)
-      lodash-es: 4.17.21
-      ox: 0.6.9(typescript@5.0.4)(zod@3.24.2)
-      svelte: 5.22.6
-      svelte-persisted-store: 0.11.0(svelte@5.22.6)
-      svelte-reactive: 0.0.10(svelte@5.22.6)
       ts-essentials: 9.4.2(typescript@5.0.4)
       ufo: 1.5.4
     optionalDependencies:
@@ -9774,10 +9659,6 @@ snapshots:
     dependencies:
       undici-types: 5.26.5
 
-  '@types/node@22.13.1':
-    dependencies:
-      undici-types: 6.20.0
-
   '@types/node@22.13.14':
     dependencies:
       undici-types: 6.20.0
@@ -9790,18 +9671,9 @@ snapshots:
 
   '@types/range-parser@1.2.7': {}
 
-  '@types/react-dom@18.3.5(@types/react@18.3.18)':
-    dependencies:
-      '@types/react': 18.3.18
-
   '@types/react-dom@18.3.5(@types/react@18.3.20)':
     dependencies:
       '@types/react': 18.3.20
-
-  '@types/react@18.3.18':
-    dependencies:
-      '@types/prop-types': 15.7.14
-      csstype: 3.1.3
 
   '@types/react@18.3.20':
     dependencies:
@@ -10185,9 +10057,6 @@ snapshots:
       chai: 5.1.2
       tinyrainbow: 1.2.0
 
-<<<<<<< HEAD
-  '@vitest/mocker@2.1.9(vite@5.4.14(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.2)))':
-=======
   '@vitest/expect@3.0.9':
     dependencies:
       '@vitest/spy': 3.0.9
@@ -10195,17 +10064,13 @@ snapshots:
       chai: 5.2.0
       tinyrainbow: 2.0.0
 
-  '@vitest/mocker@2.1.9(vite@5.4.14(@types/node@18.19.80)(sugarss@4.0.1(postcss@8.5.3)))':
->>>>>>> pr/obsidion-bridge
+  '@vitest/mocker@2.1.9(vite@5.4.14(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.3)))':
     dependencies:
       '@vitest/spy': 2.1.9
       estree-walker: 3.0.3
       magic-string: 0.30.17
     optionalDependencies:
-<<<<<<< HEAD
-      vite: 5.4.14(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.2))
-=======
-      vite: 5.4.14(@types/node@18.19.80)(sugarss@4.0.1(postcss@8.5.3))
+      vite: 5.4.14(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.3))
 
   '@vitest/mocker@3.0.9(vite@5.4.15(@types/node@22.13.14)(sugarss@4.0.1(postcss@8.5.3)))':
     dependencies:
@@ -10214,7 +10079,6 @@ snapshots:
       magic-string: 0.30.17
     optionalDependencies:
       vite: 5.4.15(@types/node@22.13.14)(sugarss@4.0.1(postcss@8.5.3))
->>>>>>> pr/obsidion-bridge
 
   '@vitest/pretty-format@2.0.5':
     dependencies:
@@ -10515,47 +10379,12 @@ snapshots:
       '@walletconnect/safe-json': 1.0.2
       pino: 7.11.0
 
-  '@walletconnect/modal-core@2.7.0(@types/react@18.3.18)(react@18.3.1)':
-    dependencies:
-      valtio: 1.11.2(@types/react@18.3.18)(react@18.3.1)
-    transitivePeerDependencies:
-      - '@types/react'
-      - react
-
   '@walletconnect/modal-core@2.7.0(@types/react@18.3.20)(react@18.3.1)':
     dependencies:
       valtio: 1.11.2(@types/react@18.3.20)(react@18.3.1)
     transitivePeerDependencies:
       - '@types/react'
       - react
-
-  '@walletconnect/modal-sign-html@2.7.0(@types/react@18.3.18)(react@18.3.1)':
-    dependencies:
-      '@walletconnect/modal': 2.7.0(@types/react@18.3.18)(react@18.3.1)
-      '@walletconnect/sign-client': 2.10.0
-    transitivePeerDependencies:
-      - '@azure/app-configuration'
-      - '@azure/cosmos'
-      - '@azure/data-tables'
-      - '@azure/identity'
-      - '@azure/keyvault-secrets'
-      - '@azure/storage-blob'
-      - '@capacitor/preferences'
-      - '@deno/kv'
-      - '@netlify/blobs'
-      - '@planetscale/database'
-      - '@react-native-async-storage/async-storage'
-      - '@types/react'
-      - '@upstash/redis'
-      - '@vercel/blob'
-      - '@vercel/kv'
-      - aws4fetch
-      - bufferutil
-      - db0
-      - ioredis
-      - react
-      - uploadthing
-      - utf-8-validate
 
   '@walletconnect/modal-sign-html@2.7.0(@types/react@18.3.20)(react@18.3.1)':
     dependencies:
@@ -10585,30 +10414,12 @@ snapshots:
       - uploadthing
       - utf-8-validate
 
-  '@walletconnect/modal-ui@2.7.0(@types/react@18.3.18)(react@18.3.1)':
-    dependencies:
-      '@walletconnect/modal-core': 2.7.0(@types/react@18.3.18)(react@18.3.1)
-      lit: 2.8.0
-      motion: 10.16.2
-      qrcode: 1.5.3
-    transitivePeerDependencies:
-      - '@types/react'
-      - react
-
   '@walletconnect/modal-ui@2.7.0(@types/react@18.3.20)(react@18.3.1)':
     dependencies:
       '@walletconnect/modal-core': 2.7.0(@types/react@18.3.20)(react@18.3.1)
       lit: 2.8.0
       motion: 10.16.2
       qrcode: 1.5.3
-    transitivePeerDependencies:
-      - '@types/react'
-      - react
-
-  '@walletconnect/modal@2.7.0(@types/react@18.3.18)(react@18.3.1)':
-    dependencies:
-      '@walletconnect/modal-core': 2.7.0(@types/react@18.3.18)(react@18.3.1)
-      '@walletconnect/modal-ui': 2.7.0(@types/react@18.3.18)(react@18.3.1)
     transitivePeerDependencies:
       - '@types/react'
       - react
@@ -11015,7 +10826,6 @@ snapshots:
 
   '@zkpassport/poseidon2@0.6.0': {}
 
-<<<<<<< HEAD
   '@zkpassport/poseidon2@0.6.1': {}
 
   '@zkpassport/sdk@0.2.15':
@@ -11051,10 +10861,7 @@ snapshots:
       date-fns: 4.1.0
       i18n-iso-countries: 7.14.0
 
-  abitype@1.0.7(typescript@5.0.4)(zod@3.24.2):
-=======
   abitype@1.0.7(typescript@5.8.2)(zod@3.24.2):
->>>>>>> pr/obsidion-bridge
     optionalDependencies:
       typescript: 5.8.2
       zod: 3.24.2
@@ -13938,11 +13745,7 @@ snapshots:
       '@protobufjs/path': 1.1.2
       '@protobufjs/pool': 1.1.0
       '@protobufjs/utf8': 1.1.0
-<<<<<<< HEAD
-      '@types/node': 18.19.83
-=======
       '@types/node': 22.13.14
->>>>>>> pr/obsidion-bridge
       long: 5.3.0
 
   proxy-addr@2.0.7:
@@ -14842,8 +14645,7 @@ snapshots:
     optionalDependencies:
       '@swc/core': 1.11.13
 
-<<<<<<< HEAD
-  ts-node@10.9.1(@swc/core@1.10.15)(@types/node@18.19.83)(typescript@5.0.4):
+  ts-node@10.9.1(@swc/core@1.11.13)(@types/node@18.19.83)(typescript@5.0.4):
     dependencies:
       '@cspotcode/source-map-support': 0.8.1
       '@tsconfig/node10': 1.0.11
@@ -14861,32 +14663,9 @@ snapshots:
       v8-compile-cache-lib: 3.0.1
       yn: 3.1.1
     optionalDependencies:
-      '@swc/core': 1.10.15
+      '@swc/core': 1.11.13
 
-  ts-node@10.9.1(@swc/core@1.10.15)(@types/node@22.13.1)(typescript@5.0.4):
-    dependencies:
-      '@cspotcode/source-map-support': 0.8.1
-      '@tsconfig/node10': 1.0.11
-      '@tsconfig/node12': 1.0.11
-      '@tsconfig/node14': 1.0.3
-      '@tsconfig/node16': 1.0.4
-      '@types/node': 22.13.1
-      acorn: 8.14.1
-      acorn-walk: 8.3.4
-      arg: 4.1.3
-      create-require: 1.1.1
-      diff: 4.0.2
-      make-error: 1.3.6
-      typescript: 5.0.4
-      v8-compile-cache-lib: 3.0.1
-      yn: 3.1.1
-    optionalDependencies:
-      '@swc/core': 1.10.15
-
-  ts-node@10.9.2(@swc/core@1.10.15)(@types/node@18.19.80)(typescript@5.0.4):
-=======
   ts-node@10.9.2(@swc/core@1.11.13)(@types/node@18.19.80)(typescript@5.0.4):
->>>>>>> pr/obsidion-bridge
     dependencies:
       '@cspotcode/source-map-support': 0.8.1
       '@tsconfig/node10': 1.0.11
@@ -14950,16 +14729,14 @@ snapshots:
       tslib: 1.14.1
       typescript: 5.0.4
 
-<<<<<<< HEAD
-  tsyringe@4.8.0:
-    dependencies:
-      tslib: 1.14.1
-=======
   tsutils@3.21.0(typescript@5.8.2):
     dependencies:
       tslib: 1.14.1
       typescript: 5.8.2
->>>>>>> pr/obsidion-bridge
+
+  tsyringe@4.8.0:
+    dependencies:
+      tslib: 1.14.1
 
   tty-browserify@0.0.1: {}
 
@@ -15171,14 +14948,6 @@ snapshots:
 
   v8-compile-cache-lib@3.0.1: {}
 
-  valtio@1.11.2(@types/react@18.3.18)(react@18.3.1):
-    dependencies:
-      proxy-compare: 2.5.1
-      use-sync-external-store: 1.2.0(react@18.3.1)
-    optionalDependencies:
-      '@types/react': 18.3.18
-      react: 18.3.1
-
   valtio@1.11.2(@types/react@18.3.20)(react@18.3.1):
     dependencies:
       proxy-compare: 2.5.1
@@ -15258,9 +15027,6 @@ snapshots:
       - utf-8-validate
       - zod
 
-<<<<<<< HEAD
-  vite-node@2.1.9(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.2)):
-=======
   viem@2.23.7(typescript@5.8.2)(zod@3.24.2):
     dependencies:
       '@noble/curves': 1.8.1
@@ -15278,17 +15044,13 @@ snapshots:
       - utf-8-validate
       - zod
 
-  vite-node@2.1.9(@types/node@18.19.80)(sugarss@4.0.1(postcss@8.5.3)):
->>>>>>> pr/obsidion-bridge
+  vite-node@2.1.9(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.3)):
     dependencies:
       cac: 6.7.14
       debug: 4.4.0
       es-module-lexer: 1.6.0
       pathe: 1.1.2
-<<<<<<< HEAD
-      vite: 5.4.14(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.2))
-=======
-      vite: 5.4.15(@types/node@18.19.80)(sugarss@4.0.1(postcss@8.5.3))
+      vite: 5.4.15(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.3))
     transitivePeerDependencies:
       - '@types/node'
       - less
@@ -15307,7 +15069,6 @@ snapshots:
       es-module-lexer: 1.6.0
       pathe: 2.0.3
       vite: 5.4.15(@types/node@22.13.14)(sugarss@4.0.1(postcss@8.5.3))
->>>>>>> pr/obsidion-bridge
     transitivePeerDependencies:
       - '@types/node'
       - less
@@ -15341,15 +15102,9 @@ snapshots:
     dependencies:
       lib-esm: 0.4.2
 
-<<<<<<< HEAD
-  vite-plugin-wasm@3.4.1(vite@5.4.14(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.2))):
+  vite-plugin-wasm@3.4.1(vite@5.4.14(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.3))):
     dependencies:
-      vite: 5.4.14(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.2))
-=======
-  vite-plugin-wasm@3.4.1(vite@5.4.14(@types/node@18.19.80)(sugarss@4.0.1(postcss@8.5.3))):
-    dependencies:
-      vite: 5.4.14(@types/node@18.19.80)(sugarss@4.0.1(postcss@8.5.3))
->>>>>>> pr/obsidion-bridge
+      vite: 5.4.14(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.3))
 
   vite@5.4.14(@types/node@18.19.80)(sugarss@4.0.1(postcss@8.5.2)):
     dependencies:
@@ -15361,43 +15116,23 @@ snapshots:
       fsevents: 2.3.3
       sugarss: 4.0.1(postcss@8.5.2)
 
-<<<<<<< HEAD
-  vite@5.4.14(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.2)):
+  vite@5.4.14(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.3)):
     dependencies:
       esbuild: 0.21.5
-      postcss: 8.5.2
+      postcss: 8.5.3
       rollup: 4.34.6
     optionalDependencies:
       '@types/node': 18.19.83
       fsevents: 2.3.3
-      sugarss: 4.0.1(postcss@8.5.2)
-
-  vite@5.4.14(@types/node@22.13.1)(sugarss@4.0.1(postcss@8.5.2)):
-=======
-  vite@5.4.14(@types/node@18.19.80)(sugarss@4.0.1(postcss@8.5.3)):
->>>>>>> pr/obsidion-bridge
-    dependencies:
-      esbuild: 0.21.5
-      postcss: 8.5.3
-      rollup: 4.34.6
-    optionalDependencies:
-      '@types/node': 18.19.80
-      fsevents: 2.3.3
       sugarss: 4.0.1(postcss@8.5.3)
 
-<<<<<<< HEAD
-  vitest@2.1.9(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.2)):
-    dependencies:
-      '@vitest/expect': 2.1.9
-      '@vitest/mocker': 2.1.9(vite@5.4.14(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.2)))
-=======
-  vite@5.4.15(@types/node@18.19.80)(sugarss@4.0.1(postcss@8.5.3)):
+  vite@5.4.15(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.3)):
     dependencies:
       esbuild: 0.21.5
       postcss: 8.5.3
       rollup: 4.34.6
     optionalDependencies:
-      '@types/node': 18.19.80
+      '@types/node': 18.19.83
       fsevents: 2.3.3
       sugarss: 4.0.1(postcss@8.5.3)
 
@@ -15411,11 +15146,10 @@ snapshots:
       fsevents: 2.3.3
       sugarss: 4.0.1(postcss@8.5.3)
 
-  vitest@2.1.9(@types/node@18.19.80)(sugarss@4.0.1(postcss@8.5.3)):
+  vitest@2.1.9(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.3)):
     dependencies:
       '@vitest/expect': 2.1.9
-      '@vitest/mocker': 2.1.9(vite@5.4.14(@types/node@18.19.80)(sugarss@4.0.1(postcss@8.5.3)))
->>>>>>> pr/obsidion-bridge
+      '@vitest/mocker': 2.1.9(vite@5.4.14(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.3)))
       '@vitest/pretty-format': 2.1.9
       '@vitest/runner': 2.1.9
       '@vitest/snapshot': 2.1.9
@@ -15431,13 +15165,8 @@ snapshots:
       tinyexec: 0.3.2
       tinypool: 1.0.2
       tinyrainbow: 1.2.0
-<<<<<<< HEAD
-      vite: 5.4.14(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.2))
-      vite-node: 2.1.9(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.2))
-=======
-      vite: 5.4.14(@types/node@18.19.80)(sugarss@4.0.1(postcss@8.5.3))
-      vite-node: 2.1.9(@types/node@18.19.80)(sugarss@4.0.1(postcss@8.5.3))
->>>>>>> pr/obsidion-bridge
+      vite: 5.4.14(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.3))
+      vite-node: 2.1.9(@types/node@18.19.83)(sugarss@4.0.1(postcss@8.5.3))
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 18.19.83
