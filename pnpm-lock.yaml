@@ -12,7 +12,7 @@ patchedDependencies:
     hash: mts6dqdz7osekm2op75kppekrq
     path: patches/@aztec__entrypoints@0.82.0.patch
   '@obsidion/bridge':
-    hash: qhpznhytkrly5wu4gcjrkm4fam
+    hash: jsu232lwt62haqarx6lluao5be
     path: patches/@obsidion__bridge.patch
 
 importers:
@@ -193,7 +193,7 @@ importers:
         version: 2.2.3
       '@obsidion/bridge':
         specifier: 0.2.0
-        version: 0.2.0(patch_hash=qhpznhytkrly5wu4gcjrkm4fam)
+        version: 0.2.0(patch_hash=jsu232lwt62haqarx6lluao5be)
       '@tabler/icons-react':
         specifier: ^3.31.0
         version: 3.31.0(react@18.3.1)
@@ -377,7 +377,7 @@ importers:
         version: 1.8.1
       '@obsidion/bridge':
         specifier: 0.2.0
-        version: 0.2.0(patch_hash=qhpznhytkrly5wu4gcjrkm4fam)
+        version: 0.2.0(patch_hash=jsu232lwt62haqarx6lluao5be)
       '@obsidion/kernel':
         specifier: workspace:*
         version: link:../aztec-contracts
@@ -8671,7 +8671,7 @@ snapshots:
 
   '@nolyfill/is-core-module@1.0.39': {}
 
-  '@obsidion/bridge@0.2.0(patch_hash=qhpznhytkrly5wu4gcjrkm4fam)':
+  '@obsidion/bridge@0.2.0(patch_hash=jsu232lwt62haqarx6lluao5be)':
     dependencies:
       '@noble/ciphers': 1.2.1
       '@noble/secp256k1': 2.2.3
