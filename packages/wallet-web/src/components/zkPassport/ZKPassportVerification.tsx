@@ -1,9 +1,7 @@
 import { useState, useEffect, useRef } from "react"
 import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpassport/sdk"
 import { QRCodeSVG } from "qrcode.react"
-import { 
-  ZKPassportHelper,
-} from "@obsidion/kernel"
+import { ZKPassportHelper } from "@obsidion/kernel"
 import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { getPaymentOptions } from "src/utils/paymentOptions"
@@ -11,14 +9,15 @@ import { AddressStorage, IdentityStorage } from "src/backend"
 import { ChevronDown, RefreshCw, Shield, Trash2, QrCode, X, Check, Info } from "lucide-react"
 import { ContractProofData } from "@obsidion/kernel"
 import { ZKPassportInfo, ZKPassportInfoButton } from "./Info"
+import { getObsidionDeployer } from "src/utils"
 
 export function ZKPassportVerification() {
   const { kernelAccount } = useAccountContext()
   const [showQRCode, setShowQRCode] = useState(false)
   const [verificationStatus, setVerificationStatus] = useState<{
-    verified: boolean;
-    zkID: bigint;
-    completed: boolean;
+    verified: boolean
+    zkID: bigint
+    completed: boolean
   }>({ verified: false, zkID: BigInt(0), completed: false })
   const [verificationUrl, setVerificationUrl] = useState<string>("")
   const [isLoading, setIsLoading] = useState(true)
@@ -48,8 +47,7 @@ export function ZKPassportVerification() {
           name: "Obsidion Wallet",
           logo: window.location.href + "/wallet-logo.png",
           purpose: "Prove your personhood",
-          scope: serviceScope
-
+          scope: serviceScope,
         })
 
         const {
@@ -61,8 +59,7 @@ export function ZKPassportVerification() {
           onResult,
           onReject,
           onError,
-        } = queryBuilder
-          .done()
+        } = queryBuilder.done()
 
         setVerificationUrl(url)
 
@@ -79,15 +76,15 @@ export function ZKPassportVerification() {
           console.log("Verification key hash", proofResult.vkeyHash)
           console.log("Version", proofResult.version)
           console.log("Name", proofResult.name)
-          
+
           // Store the complete proof in the ref
           if (proofResult.name && proofResult.vkeyHash) {
             // Add to proofs array, replacing any existing proof with the same name
             proofsRef.current = [
-              ...proofsRef.current.filter(p => p.name !== proofResult.name), 
-              proofResult
+              ...proofsRef.current.filter((p) => p.name !== proofResult.name),
+              proofResult,
             ]
-            
+
             console.log("Updated proofs ref:", proofsRef.current)
           }
         })
@@ -106,63 +103,69 @@ export function ZKPassportVerification() {
           }) => {
             console.log("proofs are valid", verified)
             console.log("unique identifier", uniqueIdentifier)
-            
+
             // Set verification status
             setVerificationStatus({
               verified,
               zkID: BigInt(uniqueIdentifier ?? "0"),
-              completed: true
+              completed: true,
             })
-            
+
             // Auto close QR code after successful verification
             if (verified) {
-              console.log("Verification successful, closing QR code");
-              setTimeout(() => setShowQRCode(false), 1000);
+              console.log("Verification successful, closing QR code")
+              setTimeout(() => setShowQRCode(false), 1000)
             }
-            
+
             // Use the proofs from our ref
             const proofs = proofsRef.current
-            
+
             console.log("Collected proofs:", proofs)
             console.log("Verification status:", verified)
             console.log("Proofs length:", proofs.length)
-            console.log("Proof vkeyHashes:", proofs.map(p => p.vkeyHash))
+            console.log(
+              "Proof vkeyHashes:",
+              proofs.map((p) => p.vkeyHash),
+            )
 
-            if(verified && proofs && proofs.length > 0) {
-                try {
-                    console.log("Attempting to format proofs for contract with", proofs.length, "proofs");
-                    
-                    // Log each proof before formatting
-                    proofs.forEach((proof, index) => {
-                        console.log(`Proof ${index + 1}:`, {
-                            name: proof.name,
-                            vkeyHash: proof.vkeyHash,
-                            version: proof.version,
-                            proofType: typeof proof.proof,
-                            proofLength: typeof proof.proof === 'string' ? proof.proof.length : 'unknown'
-                        });
-                    });
-                    
-                    // Use the helper class to format proofs
-                    const contractProofData = await ZKPassportHelper.formatProofsForContract(proofs);
-                    if(contractProofData) {
-                      setContractProofData(contractProofData)
-                      console.log("Formatted proof data for contract:", contractProofData);
-                    }
-                    
-                } catch (error) {
-                    console.error("Error formatting proofs for contract:", error);
-                    // Log more details about the error
-                    if (error instanceof Error) {
-                        console.error("Error message:", error.message);
-                        console.error("Error stack:", error.stack);
-                    }
+            if (verified && proofs && proofs.length > 0) {
+              try {
+                console.log(
+                  "Attempting to format proofs for contract with",
+                  proofs.length,
+                  "proofs",
+                )
+
+                // Log each proof before formatting
+                proofs.forEach((proof, index) => {
+                  console.log(`Proof ${index + 1}:`, {
+                    name: proof.name,
+                    vkeyHash: proof.vkeyHash,
+                    version: proof.version,
+                    proofType: typeof proof.proof,
+                    proofLength: typeof proof.proof === "string" ? proof.proof.length : "unknown",
+                  })
+                })
+
+                // Use the helper class to format proofs
+                const contractProofData = await ZKPassportHelper.formatProofsForContract(proofs)
+                if (contractProofData) {
+                  setContractProofData(contractProofData)
+                  console.log("Formatted proof data for contract:", contractProofData)
                 }
+              } catch (error) {
+                console.error("Error formatting proofs for contract:", error)
+                // Log more details about the error
+                if (error instanceof Error) {
+                  console.error("Error message:", error.message)
+                  console.error("Error stack:", error.stack)
+                }
+              }
             }
           },
         )
 
-        onError((err:any) => {
+        onError((err: any) => {
           console.error("ZKPassport error:", err)
           setError("Failed to initialize ZKPassport verification")
         })
@@ -180,46 +183,48 @@ export function ZKPassportVerification() {
 
   // Check if the user already has a zkID when component loads
   useEffect(() => {
-    checkExistingZkID();
+    checkExistingZkID()
   }, [identityRegistryService, kernelAccount, pxe])
 
   useEffect(() => {
     // Only run this effect when verification status changes
     if (verificationStatus.verified && verificationStatus.completed) {
-      console.log("Verification successful, current QR code state:", showQRCode);
-      
+      console.log("Verification successful, current QR code state:", showQRCode)
+
       // Close QR code on successful verification
       if (showQRCode) {
-        console.log("Auto-closing QR code after successful verification");
+        console.log("Auto-closing QR code after successful verification")
         setTimeout(() => {
-          setShowQRCode(false);
-        }, 500); // Small delay to ensure state updates properly
+          setShowQRCode(false)
+        }, 500) // Small delay to ensure state updates properly
       }
     }
-  }, [verificationStatus.verified, verificationStatus.completed]);
-  
+  }, [verificationStatus.verified, verificationStatus.completed])
+
   const checkExistingZkID = async () => {
     try {
       if (!identityRegistryService || !kernelAccount || !pxe) return
-  
+
+      const obsidionDeployer = await getObsidionDeployer(pxe)
+
       // First check the cache using IdentityStorage
       const accountAddress = kernelAccount.getAddress().toString()
       const storedIdentity = await IdentityStorage.getIdentity(accountAddress)
-      
+
       if (storedIdentity) {
         setZkIDAdded(storedIdentity.hasZkID)
         return
       }
-      
+
       // If not in cache, check contract
-      const isValid = await identityRegistryService.checkExistingzkID(kernelAccount)
-      
+      const isValid = await identityRegistryService.checkExistingzkID(obsidionDeployer)
+
       // Save result to cache
       IdentityStorage.saveIdentityToCache(accountAddress, isValid)
-      
+
       // If zkID exists, set zkIDAdded to true
       if (isValid) {
-        console.log("Found existing zkID for current account:",  isValid)
+        console.log("Found existing zkID for current account:", isValid)
         setZkIDAdded(true)
       } else {
         console.log("No zkID found for current account")
@@ -229,11 +234,11 @@ export function ZKPassportVerification() {
       console.warn("Error checking existing zkID:", error)
     }
   }
-  
+
   // Function to handle refresh button click
   const handleRefresh = async () => {
-    setError(null);
-    await checkExistingZkID();
+    setError(null)
+    await checkExistingZkID()
   }
 
   const addZkIDtoRegistry = async () => {
@@ -256,7 +261,9 @@ export function ZKPassportVerification() {
       const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
       if (!identityRegistryAddress) {
         console.error("Identity registry address not found in storage")
-        setError("Identity registry not deployed yet. Please reload the application to initialize it.")
+        setError(
+          "Identity registry not deployed yet. Please reload the application to initialize it.",
+        )
         setIsAddingZkID(false)
         return
       }
@@ -274,7 +281,7 @@ export function ZKPassportVerification() {
         // Update local cache
         const accountAddress = kernelAccount.getAddress().toString()
         IdentityStorage.saveIdentityToCache(accountAddress, true, verificationStatus.zkID)
-        
+
         setZkIDAdded(true)
         setError(null) // Clear any previous errors
       }
@@ -295,7 +302,7 @@ export function ZKPassportVerification() {
     }
   }
 
-   const removeZkIDWithAddress = async () => {
+  const removeZkIDWithAddress = async () => {
     try {
       setIsRemovingZkID(true)
       setRemovalSuccess(false)
@@ -311,7 +318,9 @@ export function ZKPassportVerification() {
       const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
       if (!identityRegistryAddress) {
         console.error("Identity registry address not found in storage")
-        setError("Identity registry not deployed yet. Please reload the application to initialize it.")
+        setError(
+          "Identity registry not deployed yet. Please reload the application to initialize it.",
+        )
         setIsRemovingZkID(false)
         return
       }
@@ -319,19 +328,22 @@ export function ZKPassportVerification() {
       console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
       const paymentOptions = await getPaymentOptions(pxe)
 
-      const removeZKID = await identityRegistryService.remove_zkID_with_address(kernelAccount, paymentOptions)
+      const removeZKID = await identityRegistryService.remove_zkID_with_address(
+        kernelAccount,
+        paymentOptions,
+      )
       console.log("ZKID removed from registry:", removeZKID)
 
-      if(removeZKID) {
+      if (removeZKID) {
         // Update local cache
         const accountAddress = kernelAccount.getAddress().toString()
         IdentityStorage.clearIdentityCache(accountAddress)
-        
+
         setZkIDAdded(false)
         setRemovalSuccess(true)
         setShowRemoveOptions(false)
         setError(null) // Clear any previous errors
-        
+
         // Reset removal success message after 5 seconds
         setTimeout(() => {
           setRemovalSuccess(false)
@@ -368,7 +380,9 @@ export function ZKPassportVerification() {
       const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
       if (!identityRegistryAddress) {
         console.error("Identity registry address not found in storage")
-        setError("Identity registry not deployed yet. Please reload the application to initialize it.")
+        setError(
+          "Identity registry not deployed yet. Please reload the application to initialize it.",
+        )
         setIsRemovingZkID(false)
         return
       }
@@ -389,7 +403,7 @@ export function ZKPassportVerification() {
         // Update local cache
         const accountAddress = kernelAccount.getAddress().toString()
         IdentityStorage.clearIdentityCache(accountAddress)
-        
+
         setZkIDAdded(false)
         setRemovalSuccess(true)
         setShowRemoveOptions(false)
@@ -424,7 +438,9 @@ export function ZKPassportVerification() {
       <div className="border-t border-gray-200 dark:border-gray-700 pt-6 px-4 flex flex-col mb-6">
         <div className="flex justify-between items-start mb-4">
           <div className="flex flex-col">
-            <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-200">zkPassport Verification</h3>
+            <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-200">
+              zkPassport Verification
+            </h3>
             <p className="text-sm text-gray-500 dark:text-gray-400">Loading verification...</p>
           </div>
         </div>
@@ -437,7 +453,9 @@ export function ZKPassportVerification() {
       <div className="border-t border-gray-200 dark:border-gray-700 pt-6 px-4 flex flex-col mb-6">
         <div className="flex justify-between items-start mb-4">
           <div className="flex flex-col">
-            <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-200">zkPassport Verification</h3>
+            <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-200">
+              zkPassport Verification
+            </h3>
             <p className="text-sm text-red-500 dark:text-red-400">{error}</p>
             <button
               onClick={() => setError(null)}
@@ -456,12 +474,20 @@ export function ZKPassportVerification() {
     <div className="border-t border-gray-200 dark:border-gray-700 pt-6 px-4 flex flex-col mb-6">
       <div className="flex justify-between items-start mb-4">
         <div className="flex flex-col">
-          <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-200">zkPassport Verification</h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400">Verify your identity with zkPassport</p>
+          <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-200">
+            zkPassport Verification
+          </h3>
+          <p className="text-sm text-gray-500 dark:text-gray-400">
+            Verify your identity with zkPassport
+          </p>
 
           {verificationStatus.completed && (
             <div
-              className={`mt-2 flex items-center text-sm ${verificationStatus.verified ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}`}
+              className={`mt-2 flex items-center text-sm ${
+                verificationStatus.verified
+                  ? "text-green-600 dark:text-green-400"
+                  : "text-red-600 dark:text-red-400"
+              }`}
             >
               {verificationStatus.verified ? (
                 <>
@@ -491,10 +517,7 @@ export function ZKPassportVerification() {
       </div>
 
       {/* Info Modal */}
-      <ZKPassportInfo 
-        isOpen={showInfoModal} 
-        onClose={() => setShowInfoModal(false)} 
-      />
+      <ZKPassportInfo isOpen={showInfoModal} onClose={() => setShowInfoModal(false)} />
 
       {showQRCode && (
         <div className="flex flex-col items-center mt-4 p-6 bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">
@@ -502,7 +525,7 @@ export function ZKPassportVerification() {
             <p className="text-sm text-gray-600 dark:text-gray-400">
               Scan this QR code with your zkPassport app to verify your identity
             </p>
-            <button 
+            <button
               onClick={() => setShowQRCode(false)}
               className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
             >
@@ -530,7 +553,9 @@ export function ZKPassportVerification() {
         <div className="mt-4 p-4 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-900/30 rounded-lg">
           <div className="flex items-center">
             <Check className="w-5 h-5 text-green-500 dark:text-green-400 mr-2" />
-            <span className="text-green-700 dark:text-green-400 font-medium">zkID Successfully Removed</span>
+            <span className="text-green-700 dark:text-green-400 font-medium">
+              zkID Successfully Removed
+            </span>
           </div>
           <p className="text-sm text-green-600 dark:text-green-500 mt-1">
             Your zkID has been successfully removed from the registry.
@@ -546,7 +571,9 @@ export function ZKPassportVerification() {
               <div>
                 <div className="flex items-center">
                   <Shield className="w-5 h-5 text-green-500 dark:text-green-400 mr-2" />
-                  <span className="text-gray-800 dark:text-gray-200 font-medium">zkID Added to Registry</span>
+                  <span className="text-gray-800 dark:text-gray-200 font-medium">
+                    zkID Added to Registry
+                  </span>
                 </div>
                 <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
                   Your zkID has been successfully added to the registry
@@ -569,7 +596,9 @@ export function ZKPassportVerification() {
                       <Trash2 className="w-4 h-4" />
                       Remove zkID
                       <ChevronDown
-                        className={`w-4 h-4 transition-transform ${showRemoveOptions ? "rotate-180" : ""}`}
+                        className={`w-4 h-4 transition-transform ${
+                          showRemoveOptions ? "rotate-180" : ""
+                        }`}
                       />
                     </>
                   )}
@@ -601,7 +630,9 @@ export function ZKPassportVerification() {
             <div>
               <div className="flex items-center">
                 <Shield className="w-5 h-5 text-green-500 dark:text-green-400 mr-2" />
-                <span className="text-gray-800 dark:text-gray-200 font-medium">Verification Complete</span>
+                <span className="text-gray-800 dark:text-gray-200 font-medium">
+                  Verification Complete
+                </span>
               </div>
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
                 Your identity has been verified. Add your zkID to the registry.
@@ -629,7 +660,9 @@ export function ZKPassportVerification() {
           <div className="p-4 bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">
             <div className="flex items-center">
               <Shield className="w-5 h-5 text-gray-400 dark:text-gray-500 mr-2" />
-              <span className="text-gray-800 dark:text-gray-200 font-medium">Verification Required</span>
+              <span className="text-gray-800 dark:text-gray-200 font-medium">
+                Verification Required
+              </span>
             </div>
             <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
               Scan the QR code with your zkPassport app to verify your identity.
@@ -640,4 +673,3 @@ export function ZKPassportVerification() {
     </div>
   )
 }
-

@@ -1962,6 +1962,7 @@ packages:
 
   '@shieldswap/wallet-sdk@0.82.0-next.0':
     resolution: {integrity: sha512-MKLse38Z+EEsabaEoyCrlwC8LiAF2abQ9QJaLOA7Ogv1uGAsdjOY/6Jd0qUFcAMTOfagVV2XJSqqGwVwZvMaXA==}
+    deprecated: use @nemi-fi/wallet-sdk
     peerDependencies:
       react: ^18.0.0
     peerDependenciesMeta:

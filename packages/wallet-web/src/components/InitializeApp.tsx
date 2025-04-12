@@ -7,7 +7,7 @@ import {
   registerContractFromObsidionPXE,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import { createFeeJuiceDeployer, IdentityRegistryContract, getSponsoredFPCAddress } from "@obsidion/kernel"
+import { createFeeJuiceDeployer, getSponsoredFPCAddress } from "@obsidion/kernel"
 import { useEmail } from "src/hooks"
 import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
@@ -30,7 +30,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         if (network.type === "devnet") {
           setIsFeeJuiceInitialized(true)
           setIsEmailRegistryInitialized(true)
-        setIsIdentityRegistryInitialized(true)
+          setIsIdentityRegistryInitialized(true)
         }
         setIsNetworkChecked(true)
       } catch (err) {
@@ -185,7 +185,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           const identityRegistry = await identityRegistryService.deployIdentityRegistry()
 
           if (!identityRegistry) return
-          
+
           // Save the newly deployed address to storage
           const identityRegistryAddress = identityRegistry.address.toString()
           console.log("Identity Registry deployment complete. Address:", identityRegistryAddress)
@@ -194,7 +194,10 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
           setIsIdentityRegistryInitialized(true)
         } else {
-          console.log("Using existing Identity Registry at:", storedIdentityRegistryAddress.toString())
+          console.log(
+            "Using existing Identity Registry at:",
+            storedIdentityRegistryAddress.toString(),
+          )
           setIsIdentityRegistryInitialized(true)
         }
       } catch (err) {
