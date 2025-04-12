@@ -8,7 +8,7 @@ import {
   AccountWallet,
   FeeJuicePaymentMethod,
   DeployMethod,
-  CompleteAddress,
+  CompleteAddress
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
@@ -109,32 +109,37 @@ export async function createKernelAccountWallet(
   console.log("feeOptions: ", feeOptions)
 
   try {
-    const deployArgsResult = await kernelAccountContractClass.getDeploymentFunctionAndArgs()
-    console.log("deployArgsResult: ", deployArgsResult)
 
     const deployMethod = new DeployMethod(
       accountManager.getInstance().publicKeys,
       deployer,
       KernelAccountWithEmailContractArtifact,
       KernelAccountWithEmailContract.at,
-      deployArgsResult.constructorArgs,
-      deployArgsResult.constructorName,
+      []
     )
 
-    const deployTx = await deployMethod
-      .send({
-        fee: feeOptions,
-        contractAddressSalt: SALT,
-        universalDeploy: true,
-      })
-      .wait()
+    const deployArgsResult = await kernelAccountContractClass.getSudoConstructorCall(kernelAccount.getAddress(), deployer)
+
+    const deployTx = await deployMethod.send({
+      fee: feeOptions,
+      contractAddressSalt: SALT,
+      universalDeploy: true,
+      skipPublicDeployment: false,
+      skipClassRegistration: false,
+      skipInitialization: false,
+      skipPublicSimulation: true,
+      extraPayloads: [deployArgsResult],
+    }).wait()
+
     console.log("deployTx: ", deployTx.txHash.toString())
+    console.log("deployed contract: ", deployTx.contract.address.toString())
 
     // just to make sure shared mutable state is updated for testing in local sandbox
     //these are causing a failure in multiple PXE tests as proving is disabled,
     if (!options.isDevnet) {
       await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
     }
+    
 
     return kernelAccount
   } catch (error: any) {

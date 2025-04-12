@@ -1,8 +1,8 @@
 use dep::aztec::macros::aztec;
 mod account_actions;
 
-// VERSION=0.75.0 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.75.0 aztec codegen ./ -o ../../src/artifacts
+// VERSION=0.82.0 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.82.0 aztec codegen ./ -o ../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 
@@ -45,6 +45,11 @@ contract KernelAccountWithEmail {
 
     #[private]
     #[initializer]
+    fn constructor() {
+        debug_log("[KernelAccount] constructor...");
+    }
+
+    #[private]
     fn constructor_no_email(
         authenticator_address: AztecAddress,
         signing_pubkeys: [Field; INSTALL_KEYS_LEN],
@@ -58,7 +63,6 @@ contract KernelAccountWithEmail {
     }
 
     #[private]
-    #[initializer]
     fn constructor_email(
         authenticator_address: AztecAddress,
         signing_pubkeys: [Field; INSTALL_KEYS_LEN],
