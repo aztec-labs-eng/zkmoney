@@ -42,6 +42,7 @@ export const popupAccountManager = () => {
         Fr.fromString(secretKey),
         kernelAuthenticator,
         ACCOUNT_ADDRESS_SALT,
+        {},
       )
 
       console.log("kernel account recovered: ", account.getAddress().toString())
