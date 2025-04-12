@@ -17,9 +17,9 @@ import { KernelAccountContractClass } from "./KernelAccountContractClass.js"
 import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
 import {
-  KernelAccountWithEmailContract,
-  KernelAccountWithEmailContractArtifact,
-} from "../artifacts/KernelAccountWithEmail.js"
+  KernelAccountContract,
+  KernelAccountContractArtifact,
+} from "../artifacts/KernelAccount.js"
 import { KernelAuthenticatorInterface } from "./authenticators/index.js"
 import { EmailParams, sendEmptyTxs, SHARED_MUTABLE_DELAY } from "./utils/index.js"
 import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "../fee/index.js"
@@ -27,7 +27,7 @@ import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "..
 export * from "./utils/index.js"
 export * from "./authenticators/index.js"
 export {
-  KernelAccountWithEmailContractArtifact,
+  KernelAccountContractArtifact,
   KernelAccountContractClass,
   KernelAccountWalletWithKey,
   KernelAccount,
@@ -113,8 +113,8 @@ export async function createKernelAccountWallet(
     const deployMethod = new DeployMethod(
       accountManager.getInstance().publicKeys,
       deployer,
-      KernelAccountWithEmailContractArtifact,
-      KernelAccountWithEmailContract.at,
+      KernelAccountContractArtifact,
+      KernelAccountContract.at,
       []
     )
 

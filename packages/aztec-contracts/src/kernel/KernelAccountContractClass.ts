@@ -1,5 +1,5 @@
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
-import { KernelAccountWithEmailContract, KernelAccountWithEmailContractArtifact } from "../artifacts/KernelAccountWithEmail.js"
+import { KernelAccountContract, KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
 import {
   Fr,
   AuthWitness,
@@ -35,7 +35,7 @@ export class KernelAccountContractClass extends DefaultAccountContract {
   }
 
   getContractArtifact(): Promise<ContractArtifact> {
-    return Promise.resolve(KernelAccountWithEmailContractArtifact)
+    return Promise.resolve(KernelAccountContractArtifact)
   }
 
   async getDeploymentFunctionAndArgs() {
@@ -47,27 +47,24 @@ export class KernelAccountContractClass extends DefaultAccountContract {
 
   async getSudoConstructorCall(address: AztecAddress, wallet: AccountWallet) {
     const args = await this.authWitnessProvider.getDeploymentFunctionAndArgs()
-    // const constructorArgs = this.emailParams
-    //   ? (args.constructorArgs[0], args.constructorArgs[1], this.emailParams.emailRegistryAddr, this.emailParams.processedJwt)
-    //   : (args.constructorArgs[0], args.constructorArgs[1])
 
-      const kernelAccounctContract = await KernelAccountWithEmailContract.at(address, wallet)
+    const kernelAccounctContract = await KernelAccountContract.at(address, wallet)
 
-      let sudoContractorCall
-      if (this.emailParams) {
+    let sudoContractorCall
+    if (this.emailParams) {
         sudoContractorCall = await (kernelAccounctContract.methods.constructor_email(
           args.constructorArgs[0], 
           args.constructorArgs[1],
           this.emailParams.emailRegistryAddr,
           this.emailParams.processedJwt as any
         )).request()
-      } else {
+    } else {
         sudoContractorCall =  await (kernelAccounctContract.methods.constructor_no_email(
           args.constructorArgs[0], args.constructorArgs[1]
         )).request()
-      }
+    }
 
-      return sudoContractorCall
+    return sudoContractorCall
   }
 
   getAuthWitnessProvider(address: CompleteAddress): KernelAuthenticatorInterface {

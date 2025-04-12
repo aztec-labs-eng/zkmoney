@@ -19,9 +19,9 @@ import {
   KernelAccountWalletWithKey,
   KernelAuthenticatorInterface,
 } from "../src/kernel/index.js"
-import { KernelAccountWithEmailContract, EcdsaK256ModuleContract } from "../src/artifacts/index.js"
+import { KernelAccountContract, EcdsaK256ModuleContract } from "../src/artifacts/index.js"
 import { DepositContract } from "../src/artifacts/Deposit.js"
-import { sendEmptyTxs, SHARED_MUTABLE_DELAY } from "../src/kernel/utils/index.js"
+import { padDeploymentArgs, sendEmptyTxs, SHARED_MUTABLE_DELAY } from "../src/kernel/utils/index.js"
 import { Ecdsa } from "@aztec/foundation/crypto"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
@@ -40,7 +40,7 @@ let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
 let ecdsaAuthWitnessProvider: KernelAuthenticatorInterface
 let deployer: AccountWalletWithSecretKey
 let kernelAccount: KernelAccountWalletWithKey
-let kernelAccountContract: KernelAccountWithEmailContract
+let kernelAccountContract: KernelAccountContract
 
 let ecdsaSigningKey: Buffer
 let secretKey: Fr
@@ -91,7 +91,7 @@ beforeAll(async () => {
 
   console.log("kernelAccount: ", kernelAccount.getAddress().toString())
 
-  kernelAccountContract = await KernelAccountWithEmailContract.at(
+  kernelAccountContract = await KernelAccountContract.at(
     kernelAccount.getAddress(),
     kernelAccount,
   )
@@ -141,6 +141,16 @@ describe("E2E Batcher setup", () => {
 
     console.log("isContractInitialized: ", contractMetadata.isContractInitialized)
     expect(contractMetadata.isContractInitialized).toBe(true)
+  })
+
+  it("should fail to re-initialize the kernel account", async () => {
+    console.log("try re-initializing the kernel account..")
+    await expect(kernelAccountContract.methods.constructor_no_email(
+      ecdsaAuthenticatorContract.address, 
+      padDeploymentArgs([Fr.ZERO])
+    )
+    .send({ fee: { paymentMethod: feePaymentMethod } })
+    .wait()).rejects.toThrow("KernelAccount already initialized")
   })
 
   it("transact with ecdsa authenticator", async () => {

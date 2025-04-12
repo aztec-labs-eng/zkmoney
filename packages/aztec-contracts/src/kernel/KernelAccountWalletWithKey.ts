@@ -4,14 +4,13 @@ import {
   TxReceipt,
   type PXE,
   TxStatus,
-  TxExecutionRequest,
   Salt,
   SendMethodOptions,
   deriveMasterIncomingViewingSecretKey,
 } from "@aztec/aztec.js"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { KernelAccountInterface } from "./KernelAccount.js"
-import { KernelAccountWithEmailContract } from "../artifacts/KernelAccountWithEmail.js"
+import { KernelAccountContract } from "../artifacts/KernelAccount.js"
 import { computeAddressSecret } from "@aztec/stdlib/keys"
 
 /**
@@ -64,7 +63,7 @@ export class KernelAccountWalletWithKey extends AccountWallet {
     options?: SendMethodOptions,
   ): Promise<TxReceipt | undefined> {
     try {
-      const kernelAccountContract = await KernelAccountWithEmailContract.at(this.getAddress(), this)
+      const kernelAccountContract = await KernelAccountContract.at(this.getAddress(), this)
       const tx = await kernelAccountContract.methods
         .install_authenticator(
           authenticator.getAddress(),
@@ -105,7 +104,7 @@ export class KernelAccountWalletWithKey extends AccountWallet {
   public async uninstallAuthenticator(options?: SendMethodOptions): Promise<TxReceipt | undefined> {
     try {
       const authenticator = this.getAuthWitnessProvider().getAuthenticator()
-      const kernelAccountContract = await KernelAccountWithEmailContract.at(this.getAddress(), this)
+      const kernelAccountContract = await KernelAccountContract.at(this.getAddress(), this)
       const tx = await kernelAccountContract.methods
         .uninstall_authenticator(authenticator.getAddress())
         .send(options)
