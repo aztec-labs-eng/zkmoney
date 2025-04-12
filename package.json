@@ -27,7 +27,8 @@
     },
     "patchedDependencies": {
       "@aztec/entrypoints@0.82.0": "patches/@aztec__entrypoints@0.82.0.patch",
-      "@aztec/aztec.js@0.82.0": "patches/@aztec__aztec.js@0.82.0.patch"
+      "@aztec/aztec.js@0.82.0": "patches/@aztec__aztec.js@0.82.0.patch",
+      "@obsidion/bridge": "patches/@obsidion__bridge.patch"
     }
   }
 }
