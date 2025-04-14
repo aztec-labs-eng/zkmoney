@@ -276,6 +276,9 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       60000 // 1 minute estimated duration
     )
 
+    // Close the AssetDetails component immediately after queue item is created
+    handleCloseAndReset()
+
     let result: FieldsOf<TxReceipt> | undefined
     let transactionType = "send"
 
@@ -309,9 +312,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           result = await sendToken(selectedToken, recipientAddress, amount, sendType === "public")
           break
         case "shield":
-          setError("shield not supported due to bugs in redeem")
-          result = await shieldToken(selectedAsset, recipientAddress, amount)
-          break
+          transactionQueueService.updateStatus(queueItemId, "failed", 100, "Shield not supported due to bugs in redeem")
+          return
         case "unshield":
           result = await unshieldToken(selectedAsset, recipientAddress, amount)
           break
@@ -375,8 +377,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       }
 
       loadAssets(true)
-      setRecipient({ label: "", value: "" })
-      setAmount("")
     } catch (error: any) {
       console.error("Transaction error:", error)
       transactionQueueService.updateStatus(
@@ -387,9 +387,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           ? error.message as string
           : "Unknown error occurred"
       )
-      setError(typeof error === 'object' && error !== null && 'message' in error 
-        ? error.message as string
-        : "Unknown error occurred")
     }
   }
 
@@ -405,10 +402,10 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   }
 
   const handleCloseAndReset = () => {
+    onClose()
     updateSelectedAction(undefined)
     saveSelectedAsset(undefined)
     handleReset()
-    onClose()
   }
 
   if (!selectedAsset) {
@@ -567,23 +564,23 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
             </div>
           )}
 
-          {isLoading && (
+          {/* {isLoading && (
             <div className="flex-col items-center justify-center gap-10 my-auto w-full">
               <Loader className="w-[150px] h-[150px] mx-auto" />
               <p className="text-md text-gray-500 dark:text-gray-400 text-center">
                 Sending Transaction...
               </p>
             </div>
-          )}
+          )} */}
 
-          {!isLoading && error && (
+          {/* {!isLoading && error && (
             <div className="flex-col items-center justify-center gap-10 my-auto w-full">
               <Error className="w-[150px] h-[150px] mx-auto" />
               <p className="text-md text-gray-500 dark:text-gray-400 text-center">{error}</p>
             </div>
-          )}
+          )} */}
 
-          {!isLoading && !error && sendTxHash && (
+          {/* {!isLoading && !error && sendTxHash && (
             <div className="flex-col items-center justify-center gap-4 my-auto w-full">
               <Valid className="w-[150px] h-[150px] mx-auto" />
               <p className="text-md text-gray-500 dark:text-gray-400 mt-10 text-center">
@@ -604,7 +601,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                 </a>
               </div>
             </div>
-          )}
+          )} */}
 
           <div className="mt-auto">
             {selectedAction && (
@@ -640,7 +637,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                     </button>
                   </div>
                 )}
-                {!isLoading && !!sendTxHash && !error && (
+                {/* {!isLoading && !!sendTxHash && !error && (
                   <div className="flex justify-end gap-2">
                     <button
                       onClick={handleReset}
@@ -669,7 +666,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                       Close
                     </button>
                   </div>
-                )}
+                )} */}
                 {!isLoading && !sendTxHash && !!error && (
                   <div className="flex justify-end gap-2">
                     <button

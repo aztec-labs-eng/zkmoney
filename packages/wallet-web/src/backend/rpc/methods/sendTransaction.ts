@@ -154,6 +154,10 @@ export const sendTransaction = z
         transactionQueueService.updateStatus(queueItemId, "pending", 5)
       }
 
+      // Set the UIManager's current toast ID to this queue item
+      // This allows the UIManager to track and update the toast
+      uiManager.setCurrentToastId(queueItemId || null)
+
       const contractsRegistered = requestParam.registerContracts.length > 0
 
       if (contractsRegistered) {
@@ -206,9 +210,6 @@ export const sendTransaction = z
       assert(signed, "User rejected signature")
 
       await uiManager.updateLoadingStatus("signing")
-      if (transactionQueueService && queueItemId) {
-        transactionQueueService.updateStatus(queueItemId, "signing", 30)
-      }
 
       const payload = new ExecutionPayload(
         calls,
@@ -224,9 +225,6 @@ export const sendTransaction = z
       )
 
       await uiManager.updateLoadingStatus("simulating")
-      if (transactionQueueService && queueItemId) {
-        transactionQueueService.updateStatus(queueItemId, "simulating", 40)
-      }
 
       const simulatedTx = await account.simulateTx(
         txRequest,
@@ -247,9 +245,6 @@ export const sendTransaction = z
       await uiManager.feesEstimated({ daFees, l2Fees })
 
       await uiManager.updateLoadingStatus("proving")
-      if (transactionQueueService && queueItemId) {
-        transactionQueueService.updateStatus(queueItemId, "proving", 50)
-      }
 
       const tx = await account.proveTx(txRequest, simulatedTx.privateExecutionResult)
 
@@ -257,31 +252,22 @@ export const sendTransaction = z
       assert(confirmed, "User rejected transaction")
 
       await uiManager.updateLoadingStatus("sending")
-      if (transactionQueueService && queueItemId) {
-        transactionQueueService.updateStatus(queueItemId, "sending", 60)
-      }
 
       await new Promise((resolve) => setTimeout(resolve, 1000))
 
       const txHash = await new SentTx(account, account.sendTx(tx.toTx())).getTxHash()
       const txHashStr = txHash.toString()
 
-      // Update queue with success and include the txHash
-      if (transactionQueueService && queueItemId) {
-        console.log("[sendTransaction] Transaction successful, updating queue status with txHash:", txHashStr)
-        transactionQueueService.updateStatus(queueItemId, "success", 100, undefined, txHashStr)
-      }
+      // Finalize the transaction with success using the UIManager
+      uiManager.finalizeTransaction(true, txHashStr)
 
       console.log("txHashStr: ", txHashStr)
       return txHashStr
     } catch (e:any) {
       console.error("Error in sendTransaction: ", e)
 
-      //update queue with error
-      if(transactionQueueService && queueItemId) {
-        console.log("[sendTransaction] Transaction failed, updating queue status with error")
-        transactionQueueService.updateStatus(queueItemId, "failed", 100, e.message)
-      }
+      // Finalize the transaction with error using the UIManager
+      uiManager.finalizeTransaction(false, undefined, e.message)
 
       throw e
     }
