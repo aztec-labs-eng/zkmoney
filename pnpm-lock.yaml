@@ -12,7 +12,7 @@ patchedDependencies:
     hash: mts6dqdz7osekm2op75kppekrq
     path: patches/@aztec__entrypoints@0.82.0.patch
   '@obsidion/bridge':
-    hash: gqoo7k2dhjs6bzmoft7oafhvbe
+    hash: gg42kumfx7qtftjpxwrvtie6gi
     path: patches/@obsidion__bridge.patch
 
 importers:
@@ -192,8 +192,8 @@ importers:
         specifier: ^2.2.3
         version: 2.2.3
       '@obsidion/bridge':
-        specifier: 0.2.0
-        version: 0.2.0(patch_hash=gqoo7k2dhjs6bzmoft7oafhvbe)
+        specifier: 0.4.1
+        version: 0.4.1(patch_hash=gg42kumfx7qtftjpxwrvtie6gi)
       '@tabler/icons-react':
         specifier: ^3.31.0
         version: 3.31.0(react@18.3.1)
@@ -376,8 +376,8 @@ importers:
         specifier: ^1.7.0
         version: 1.8.1
       '@obsidion/bridge':
-        specifier: 0.2.0
-        version: 0.2.0(patch_hash=gqoo7k2dhjs6bzmoft7oafhvbe)
+        specifier: 0.4.1
+        version: 0.4.1(patch_hash=gg42kumfx7qtftjpxwrvtie6gi)
       '@obsidion/kernel':
         specifier: workspace:*
         version: link:../aztec-contracts
@@ -1632,8 +1632,8 @@ packages:
     resolution: {integrity: sha512-nn5ozdjYQpUCZlWGuxcJY/KpxkWQs4DcbMCmKojjyrYDEAGy4Ce19NN4v5MduafTwJlbKc99UA8YhSVqq9yPZA==}
     engines: {node: '>=12.4.0'}
 
-  '@obsidion/bridge@0.2.0':
-    resolution: {integrity: sha512-BW1jmN3jIWSAMI99LvEf46ESAuVLRyCAkh5XAeL5esbY80B5qzL8qrw6GlXlSFLRMvojSO1Dn6PW+Z6kEnKSVw==}
+  '@obsidion/bridge@0.4.1':
+    resolution: {integrity: sha512-nthqI4eBY4enta7kQuN5qaixoyrti5ZvP/QH+49H+X0LLZFKWzpXmBOwn+RiiqXC6QpX0WA55N+Q861OBMs4Ew==}
 
   '@opentelemetry/api-logs@0.55.0':
     resolution: {integrity: sha512-3cpa+qI45VHYcA5c0bHM6VHo9gicv3p5mlLHNG3rLyjQU8b7e0st1rWtrUn3JbZ3DwwCfhKop4eQ9UuYlC6Pkg==}
@@ -8671,7 +8671,7 @@ snapshots:
 
   '@nolyfill/is-core-module@1.0.39': {}
 
-  '@obsidion/bridge@0.2.0(patch_hash=gqoo7k2dhjs6bzmoft7oafhvbe)':
+  '@obsidion/bridge@0.4.1(patch_hash=gg42kumfx7qtftjpxwrvtie6gi)':
     dependencies:
       '@noble/ciphers': 1.2.1
       '@noble/secp256k1': 2.2.3
