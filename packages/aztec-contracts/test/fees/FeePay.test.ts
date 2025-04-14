@@ -25,7 +25,7 @@ import { getSchnorrAccount } from "@aztec/accounts/schnorr"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { getDeployedSponsoredFPCAddress } from "../../src/fee/sponsored_fpc.js"
-import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepament_method.js"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
 import { sendEmptyTx } from "../../src/kernel/index.js"
 import { ObsidionFeeJuicePaymentMethod } from "../../src/fee/obsidion_feepayment_method.js"
 

@@ -14,15 +14,20 @@ import {
   InitializeApp,
   EmailPayments,
 } from "src/components"
+import GetInfo from "src/components/GetInfo"
+import { TransactionToastContainer } from "src/components/TransactionToastContainer"
+import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import cn from "classnames"
-import GetInfo from "src/components/GetInfo"
 
 export function Main() {
   const { showUnlockModal } = useAccountContext()
   const { selectedAsset, saveSelectedAsset } = useAssetContext()
   const { isHeaderOpen, isDarkMode, selectedPage, updateSelectedAction } = useUIConfigContext()
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
+  
+  // Get the global transaction queue service
+  const transactionQueueService = TransactionQueueService.getInstance()
 
   return (
     // InitializeApp only deploys fee juice in local development
@@ -68,6 +73,13 @@ export function Main() {
               }}
             />
           )}
+        </div>
+        
+        {/* Global Toast Container with portal styling to keep it above everything */}
+        <div className="fixed bottom-8 right-8 z-[9999] pointer-events-none">
+          <div className="pointer-events-auto">
+            <TransactionToastContainer transactionQueueService={transactionQueueService} />
+          </div>
         </div>
       </div>
     </InitializeApp>

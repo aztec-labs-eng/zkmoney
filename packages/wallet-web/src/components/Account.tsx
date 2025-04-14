@@ -12,11 +12,11 @@ import { AccountsManager, AccountCreate, AccountRename, ReceiveFunds } from "./m
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import numeral from "numeral"
 import { TotalBalanceValues, Account } from "src/types"
-import { AccountStorage, BalanceStorage } from "src/backend"
+import { AccountStorage } from "src/backend"
 
 export function AccountWidget() {
   const { showUnlockModal, kernelAccount, accountExists } = useAccountContext()
-  const { assets, loadAssets, assetsLoading, saveSelectedAsset, tokenService } = useAssetContext()
+  const { assets, loadAssets, assetsLoading, saveSelectedAsset } = useAssetContext()
 
   const [totalBalanceValue, setTotalBalanceValue] = useState<TotalBalanceValues | null>(null)
 
@@ -31,6 +31,14 @@ export function AccountWidget() {
   const [accountRenameModalOpen, setAccountRenameModalOpen] = useState<boolean>(false)
 
   useEffect(() => {
+    console.log(
+      "accountExists: ",
+      accountExists,
+      "kernelAccount: ",
+      kernelAccount,
+      "account: ",
+      account,
+    )
     if (accountExists === false && !account) {
       setAccountCreateModalOpen(true)
     }
@@ -101,19 +109,7 @@ export function AccountWidget() {
   }
 
   const handleRefresh = async () => {
-    const currentAccount = AccountStorage.getCurrentAccount();
-    if (currentAccount) {
-      // Dump balances before refresh
-      BalanceStorage.dumpAllBalances(currentAccount.completeAddress);
-    }
-    
-    await loadAssets(true)  // Force blockchain refresh
-    
-    if (currentAccount) {
-      // Dump balances after refresh
-      //logging
-      BalanceStorage.dumpAllBalances(currentAccount.completeAddress);
-    }
+    await loadAssets()
   }
 
   return (

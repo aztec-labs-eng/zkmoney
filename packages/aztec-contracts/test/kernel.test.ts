@@ -27,7 +27,7 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import {
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
-} from "../src/fee/sponsored_feepament_method.js"
+} from "../src/fee/sponsored_feepayment_method.js"
 import { getSponsoredFPCAddress } from "../src/fee/sponsored_fpc.js"
 
 // pnpm test test/kernel.test.ts

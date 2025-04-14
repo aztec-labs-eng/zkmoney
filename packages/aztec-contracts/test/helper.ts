@@ -33,7 +33,7 @@ import { computePartialAddress } from "@aztec/stdlib/contract"
 import { ViemPublicClient, ViemWalletClient } from "@aztec/ethereum"
 import { SponsoredFPCContract } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { ObsidionFeeJuicePaymentMethod } from "../src/fee/obsidion_feepayment_method"
-import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../src/fee/sponsored_feepament_method.js"
+import { getSponsoredFeePaymentMethod } from "../src/fee/sponsored_feepayment_method.js"
 const SPONSORED_FPC_SALT = new Fr(0)
 
 const MNEMONIC = "test test test test test test test test test test test junk"

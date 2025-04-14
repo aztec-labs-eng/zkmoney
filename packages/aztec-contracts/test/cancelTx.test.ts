@@ -37,7 +37,7 @@ import {
   GasBridgingTestHarness,
 } from "./aztec/gas_portal_test_harness.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { SponsoredFeePaymentMethod } from "../src/fee/sponsored_feepament_method.js"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../src/fee/sponsored_feepayment_method.js"
 //test for the fee paying contract, will be similar to the tests in the main repo.
 const LITTLEMONEY = 1000
 const MONEY = 1000000000000000000000000000

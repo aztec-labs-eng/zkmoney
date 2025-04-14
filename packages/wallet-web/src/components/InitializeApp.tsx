@@ -10,7 +10,7 @@ import { useNetworkContext } from "src/contexts"
 import { AccountEscrowContract, createFeeJuiceDeployer, getSponsoredFeePaymentMethod, getSponsoredFPCAddress } from "@obsidion/kernel"
 import { useEmail } from "src/hooks"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { deriveKeys, Fr, SponsoredFeePaymentMethod, Wallet } from "@aztec/aztec.js"
+import { deriveKeys, Fr, Wallet } from "@aztec/aztec.js"
 import { getTestAccount } from "src/utils"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
@@ -197,7 +197,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             amount,
             emailHash,
             admin.getAddress()
-          ).send({ fee: { paymentMethod: paymentMethod } }).wait()
+          ).send({ fee: { paymentMethod: paymentMethod} }).wait()
 
           await AddressStorage.setBurnerInitialized()
           setIsBurnerContractInitialized(true)

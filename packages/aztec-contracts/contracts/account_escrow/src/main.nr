@@ -125,7 +125,7 @@ contract AccountEscrow {
           let current_note = sts_note.note;
           
           // Skip default/empty notes (amount will be 0)
-          if current_note.amount > 0 {
+          if current_note.amount != 0 {
             // Get token address and amount
             let token_address = current_note.token;
             let amount = current_note.amount;

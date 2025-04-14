@@ -29,7 +29,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note }) => {
           <div className="flex gap-2 justify-between">
             <div className="flex flex-col">
               <p className="text-sm text-primary/80 font-semibold dark:text-white">
-                {truncateMiddle(note.processedNote?.value || "")}
+                {Number(truncateMiddle(note.processedNote?.value || "")).toFixed(2)}
               </p>
               <p className="text-xs text-gray-400">
                 {truncateMiddle(note.processedNote?.value || "")} {note.tokenSymbol}

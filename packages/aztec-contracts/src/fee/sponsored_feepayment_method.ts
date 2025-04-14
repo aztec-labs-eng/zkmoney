@@ -41,16 +41,6 @@ export class SponsoredFeePaymentMethod implements FeePaymentMethod {
 }
 
 export async function getSponsoredFeePaymentMethod(pxe: PXE) {
-  try {
-    // Try to get the already deployed contract address
-    const paymentContract = await getDeployedSponsoredFPCAddress(pxe)
-    return new SponsoredFeePaymentMethod(paymentContract)
-  } catch (error) {
-    // If contract not found, deploy it first
-    console.log("Sponsored FPC contract not found in PXE, deploying it first...")
-    // You'll need to import and call the deployment function here
-    // For example: await deploySponsoredFPC(pxe)
-    const paymentContract = await getDeployedSponsoredFPCAddress(pxe)
-    return new SponsoredFeePaymentMethod(paymentContract)
-  }
-} 
+  const paymentContract = await getDeployedSponsoredFPCAddress(pxe)
+  return new SponsoredFeePaymentMethod(paymentContract)
+}

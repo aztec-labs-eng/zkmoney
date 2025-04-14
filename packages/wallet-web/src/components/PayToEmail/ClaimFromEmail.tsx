@@ -3,13 +3,18 @@ import { Mail, ArrowDownToLine, Loader2, Copy, CheckCheck, Info, AlertCircle } f
 import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
 import { AccountEscrowContract, getSponsoredFeePaymentMethod, stringToFixedByteArray, bytesToFields, EMAIL_LEN, prepareJwtFromGoogle, PublicKeyRegistry, JwtInput, SponsoredFeePaymentMethod } from "@obsidion/kernel"
-import { AztecAddress, Fr, Wallet, BatchCall, deriveKeys } from "@aztec/aztec.js"
+import { AztecAddress, Fr, Wallet, BatchCall, deriveKeys, UniqueNote } from "@aztec/aztec.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { PartialAddress } from "@aztec/stdlib/contract"
 import { computeAddress } from "@aztec/stdlib/keys"
 import { useEmail } from "src/hooks"
 import { useLocation, useNavigate } from "react-router-dom"
+import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
+import { TransactionService } from "src/backend/services"
+import { AccountStorage } from "src/backend"
+import { Transaction } from "src/types"
+import { NotesFilter } from "@aztec/stdlib/note"
 
 
 export function ClaimFromEmail() {
@@ -162,36 +167,150 @@ export function ClaimFromEmail() {
       return
     }
 
-    const paymentMethod: SponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
+    try {
+      // Get transaction queue service
+      const queueService = TransactionQueueService.getInstance()
+      
+      // Create claim transaction queue item - estimated 30s
+      const claimQueueId = queueService.addToQueue(`Claim Payment from Email Escrow`, 30000)
+      queueService.updateStatus(claimQueueId, "signing", 10)
+      
+      const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
-    const emailRegistry = await emailRegistryService.getEmailRegistry()
-    const registryAddress = emailRegistry.address
+      const emailRegistry = await emailRegistryService.getEmailRegistry()
+      const registryAddress = emailRegistry.address
 
+      const secret = Fr.fromString(escrowSecretStr)
+      const paddy : PartialAddress = Fr.fromString(partialAddressStr)
+      const sender = AztecAddress.fromString(senderAddressStr)
 
-    const secret = Fr.fromString(escrowSecretStr)
-    const paddy : PartialAddress = Fr.fromString(partialAddressStr)
-    const sender = AztecAddress.fromString(senderAddressStr)
+      // Update status to processing
+      queueService.updateStatus(claimQueueId, "proving", 30)
 
-    pxe.registerAccount(secret, paddy)
-    pxe.registerSender(sender)
+      
+      try {
+        // Register account with PXE
+        try {
+          console.log("[ClaimFromEmail] Registering account with secret and partial address")
+          await pxe.registerAccount(secret, paddy)
+          
+          console.log("[ClaimFromEmail] Registering sender address:", sender.toString())
+          await pxe.registerSender(sender)
+        } catch (registrationError) {
+          console.error("[ClaimFromEmail] Error registering account or sender:", registrationError)
+          throw new Error("Failed to register account or sender. Please check your credentials and try again.")
+        }
 
-    const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
-    const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
+        const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
+        const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
 
-    const escrowInstance = await AccountEscrowContract.at(escrowAddress, kernelAccount as Wallet)
+        console.log("[ClaimFromEmail] Using escrow address:", escrowAddress.toString())
+        
+        // Skip note retrieval - we'll proceed directly with the claim
+        // Just use default token info since we can't retrieve from notes
+        let tokenInfo = {
+          symbol: "TOKEN",
+          name: "Unknown Token",
+          address: "0x0",
+          logo: "",
+          amount: 0,
+          decimals: 18,
+          price: 0
+        };
+        
+        const escrowInstance = await AccountEscrowContract.at(escrowAddress, kernelAccount as Wallet)
 
-    const claimMethod = await escrowInstance.methods.claim(jwt as any, registryAddress).send({ fee: { paymentMethod: paymentMethod } }).wait();
+        // Update status to simulating
+        queueService.updateStatus(claimQueueId, "simulating", 60)
+        
+        try {
+          // Prepare the claim transaction
+          const claimTx = escrowInstance.methods.claim(jwt as any, registryAddress)
+          
+          // Simulate the transaction first
+          await claimTx.simulate()
+          
+          // Update status to sending
+          queueService.updateStatus(claimQueueId, "sending", 80)
 
-    console.log(claimMethod)
-    
-    // Set success data for display
-    setTxId(claimMethod.txHash?.toString() || "Transaction completed")
-    setTokenSymbol("Ethereum") // Default token symbol for display
+          
+          // Now execute the transaction
+          const claimResult = await claimTx.send({ fee: { paymentMethod: paymentMethod } }).wait()
+          
+          // Get current time for successful completion
+          const completionTime = Date.now()
+          
+          // Update status to success
+          queueService.updateStatus(claimQueueId, "success", 100, undefined, claimResult.txHash?.toString())
+          
+          // Record transaction in history with minimal token information
+          TransactionService.createEmailPaymentTransaction(
+            claimQueueId,
+            claimResult.txHash?.toString() || "",
+            "Claim With Email",
+            {
+              symbol: "Asset",
+              name: "Email Payment",
+              address: "0x0",
+              logo: "",
+              amount: 0,
+              decimals: 18,
+              price: 0
+            },
+            ""
+          )
+          
+          // Update transaction timestamp and endTime in account storage
+          const currentAccount = AccountStorage.getCurrentAccount()
+          if (currentAccount) {
+            const txIndex = currentAccount.transactions.findIndex((tx: Transaction) => tx.queueId === claimQueueId);
+            if (txIndex >= 0) {
+              currentAccount.transactions[txIndex].timestamp = completionTime;
+              currentAccount.transactions[txIndex].endTime = completionTime;
+              currentAccount.transactions[txIndex].status = "success";
+              currentAccount.transactions[txIndex].queueId = undefined; // Remove queueId to mark as no longer active
+              AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
+            }
+          }
+          
+          console.log(claimResult)
+          
+          // Set success data for display - with minimal information
+          setTxId(claimResult.txHash?.toString() || "Transaction completed")
+          // Clear these values so they don't show in the UI
+          setReceivedAmount(null)
+          setTokenSymbol(null)
 
-    // Show success notification
-    return {
-      success: true,
-      txId: claimMethod.txHash?.toString() || "Transaction completed"
+          // Show success notification
+          return {
+            success: true,
+            txId: claimResult.txHash?.toString() || "Transaction completed"
+          }
+        } catch (simulationError: any) {
+          console.error("[ClaimFromEmail] Simulation or execution error:", simulationError)
+          
+          // Handle simulation error specifically
+          let errorMessage = simulationError.message || "Transaction simulation failed"
+          if (errorMessage.includes("unable to be added to state")) {
+            errorMessage = "Transaction simulation failed. This could be because the funds have already been claimed or there's an issue with the escrow contract.";
+          }
+          
+          queueService.updateStatus(claimQueueId, "failed", 100, errorMessage)
+          throw new Error(errorMessage)
+        }
+      } catch (setupError) {
+        console.error("[ClaimFromEmail] Setup error:", setupError)
+        queueService.updateStatus(
+          claimQueueId,
+          "failed",
+          100,
+          setupError instanceof Error ? setupError.message : "Failed to set up claim process"
+        )
+        throw setupError
+      }
+    } catch (error) {
+      console.error("[ClaimFromEmail] Claim process error:", error)
+      throw error
     }
   }
 
@@ -297,17 +416,6 @@ export function ClaimFromEmail() {
               </h4>
               
               <div className="space-y-4">
-                {tokenSymbol && (
-                  <div className="flex flex-col space-y-1">
-                    <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                      Token:
-                    </label>
-                    <div className="bg-white dark:bg-gray-700 px-3 py-2 rounded border border-gray-300 dark:border-gray-600 font-mono text-sm">
-                      {tokenSymbol}
-                    </div>
-                  </div>
-                )}
-                
                 {txId && (
                   <div className="flex flex-col space-y-1">
                     <label className="text-sm font-medium text-gray-700 dark:text-gray-300">

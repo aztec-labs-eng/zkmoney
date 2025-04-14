@@ -19,4 +19,6 @@ export * from "./NoteDiscovery"
 export * from "./PayToEmail/ClaimFromEmail"
 export * from "./PayToEmail/EmailPayments"
 export * from "./PayToEmail/PayToEmail"
+export * from "./TransactionToastContainer"
+export * from "./TransactionToast"
 

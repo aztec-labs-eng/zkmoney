@@ -16,6 +16,8 @@ import { UIManager } from "../popupUIManager"
 import { registerContracts } from "./registerContract"
 import { assert } from "ts-essentials"
 import { PXEService } from "@aztec/pxe/client/lazy"
+import { TransactionQueueService } from "../../services/TransactionQueueService"
+import { TransactionService } from "src/backend/services/TransactionService"
 
 export const sendTransaction = z
   .function()
@@ -87,27 +89,86 @@ export const sendTransaction = z
       pxe: z.custom<PXEService>((val) => val instanceof PXEService),
       account: z.instanceof(KernelAccountWalletWithKey),
       uiManager: z.instanceof(UIManager),
+      transactionQueueService: z.instanceof(TransactionQueueService),
     }),
   )
   .implement(async ([requestParam], extraParams) => {
     console.log("sendTransaction...")
     console.log("requestParam: ", requestParam)
 
-    const { pxe, account, uiManager } = extraParams
+    const { pxe, account, uiManager, transactionQueueService } = extraParams
     assert(account.getAddress().toString() === requestParam.from, "Invalid account")
 
+    // Create a transaction in the queue if the service is available
+    let queueItemId: string | undefined
+    if (transactionQueueService) {
+      // Try to get a better description based on the contract calls
+      let description = "Transaction Processing";
+      try {
+        if (requestParam.calls.length > 0) {
+          // If we have function calls, create a more descriptive message
+          // Extract just the function name from the selector (which may be a hash)
+          const functionName = requestParam.calls[0].selector.split('(')[0].replace(/[0-9]/g, ''); 
+          
+          // Capitalize and add spaces between camelCase words
+          const readableName = functionName
+            .replace(/([A-Z])/g, ' $1')
+            .replace(/^./, (str) => str.toUpperCase())
+            .trim();
+            
+          description = readableName || "Contract Interaction";
+          
+          // Add the contract address (shortened)
+          if (requestParam.calls[0].to) {
+            const shortAddr = requestParam.calls[0].to.substring(0, 6) + '...' + 
+                             requestParam.calls[0].to.substring(requestParam.calls[0].to.length - 4);
+            description += ` (${shortAddr})`;
+          }
+          
+          // If there are multiple calls, indicate that
+          if (requestParam.calls.length > 1) {
+            description += ` + ${requestParam.calls.length - 1} more`;
+          }
+        }
+      } catch (e) {
+        console.log("[sendTransaction] Error creating descriptive transaction name:", e);
+        // Fall back to default description
+      }
+      
+      console.log("[sendTransaction] Creating transaction queue item")
+      queueItemId = transactionQueueService.addToQueue(
+        description, 
+        180000 // 3 minutes estimated time
+      )
+      console.log("[sendTransaction] Created queue item:", queueItemId)
+      
+      // Create a transaction record linked to this queue item
+      console.log("[sendTransaction] Creating linked transaction record")
+      TransactionService.createQueueLinkedTransaction(queueItemId);
+    }
+
     try {
+      //update queue status if available
+      if(transactionQueueService && queueItemId) {
+        console.log("[sendTransaction] Updating queue status: pending")
+        transactionQueueService.updateStatus(queueItemId, "pending", 5)
+      }
+
       const contractsRegistered = requestParam.registerContracts.length > 0
 
       if (contractsRegistered) {
         console.time("registerContracts")
         const nodeUrl = NetworkStorage.getNetworkSync().nodeUrl
         const aztecNode = createAztecNodeClient(nodeUrl)
-        await registerContracts(aztecNode, pxe, requestParam.registerContracts)
+        await registerContracts(aztecNode, pxe as unknown as any, requestParam.registerContracts)
         console.timeEnd("registerContracts")
       }
 
       if (requestParam.authWitnesses.length > 0) {
+        if(transactionQueueService && queueItemId) {
+          transactionQueueService.updateStatus(queueItemId, "signing", 10, undefined, undefined)
+        }
+
         const authwitConfirmed = await uiManager.changeUIToConfirmAuthWit(
           { authWitnesses: requestParam.authWitnesses },
           account,
@@ -119,7 +180,7 @@ export const sendTransaction = z
       const authWitRequests = await Promise.all(
         requestParam.authWitnesses.map(async (authWitness) => ({
           caller: AztecAddress.fromString(authWitness.caller),
-          action: await decodeFunctionCall(pxe, authWitness.action),
+          action: await decodeFunctionCall(pxe as unknown as any, authWitness.action),
         })),
       )
 
@@ -133,14 +194,21 @@ export const sendTransaction = z
         requestHashes.push(requestHash)
       }
 
-      const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(pxe, x)))
+      const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(pxe as unknown as any, x)))
 
       const options = await getPaymentOptions(account)
+
+      if(transactionQueueService && queueItemId) {
+        transactionQueueService.updateStatus(queueItemId, "signing", 20)
+      }
 
       const signed = await uiManager.changeUIToSignTx({ requestParam }, account)
       assert(signed, "User rejected signature")
 
       await uiManager.updateLoadingStatus("signing")
+      if (transactionQueueService && queueItemId) {
+        transactionQueueService.updateStatus(queueItemId, "signing", 30)
+      }
 
       const payload = new ExecutionPayload(
         calls,
@@ -156,6 +224,9 @@ export const sendTransaction = z
       )
 
       await uiManager.updateLoadingStatus("simulating")
+      if (transactionQueueService && queueItemId) {
+        transactionQueueService.updateStatus(queueItemId, "simulating", 40)
+      }
 
       const simulatedTx = await account.simulateTx(
         txRequest,
@@ -176,6 +247,9 @@ export const sendTransaction = z
       await uiManager.feesEstimated({ daFees, l2Fees })
 
       await uiManager.updateLoadingStatus("proving")
+      if (transactionQueueService && queueItemId) {
+        transactionQueueService.updateStatus(queueItemId, "proving", 50)
+      }
 
       const tx = await account.proveTx(txRequest, simulatedTx.privateExecutionResult)
 
@@ -183,15 +257,32 @@ export const sendTransaction = z
       assert(confirmed, "User rejected transaction")
 
       await uiManager.updateLoadingStatus("sending")
+      if (transactionQueueService && queueItemId) {
+        transactionQueueService.updateStatus(queueItemId, "sending", 60)
+      }
+
       await new Promise((resolve) => setTimeout(resolve, 1000))
 
       const txHash = await new SentTx(account, account.sendTx(tx.toTx())).getTxHash()
       const txHashStr = txHash.toString()
 
+      // Update queue with success and include the txHash
+      if (transactionQueueService && queueItemId) {
+        console.log("[sendTransaction] Transaction successful, updating queue status with txHash:", txHashStr)
+        transactionQueueService.updateStatus(queueItemId, "success", 100, undefined, txHashStr)
+      }
+
       console.log("txHashStr: ", txHashStr)
       return txHashStr
-    } catch (e) {
+    } catch (e:any) {
       console.error("Error in sendTransaction: ", e)
+
+      //update queue with error
+      if(transactionQueueService && queueItemId) {
+        console.log("[sendTransaction] Transaction failed, updating queue status with error")
+        transactionQueueService.updateStatus(queueItemId, "failed", 100, e.message)
+      }
+
       throw e
     }
   })

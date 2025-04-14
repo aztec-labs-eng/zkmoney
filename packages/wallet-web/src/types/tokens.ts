@@ -31,3 +31,5 @@ export type TokenInTxService = {
 }
 
 export type TokenAction = "send" | "shield" | "unshield" | "redeem" | "mint" | "burn" | ""
+
+export type EmailPaymentAction = "Pay To Email" | "Claim With Email" | "Claim Back"
