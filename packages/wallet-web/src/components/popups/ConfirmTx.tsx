@@ -14,6 +14,15 @@ type ConfirmTxProps = {
   component: "ConfirmTx" | "SignTx"
 }
 
+type LoadingStatus =
+  | "proving"
+  | "signing"
+  | "simulating"
+  | "proving"
+  | "sending"
+  | "rejecting"
+  | null
+
 export function ConfirmTx(params: ConfirmTxProps) {
   const { requestParam, account, uiManager, component } = params
   const sendTxParams = requestParam
@@ -23,9 +32,7 @@ export function ConfirmTx(params: ConfirmTxProps) {
   const [error, setError] = useState<string | null>(null)
   const [fees, setFees] = useState<string | null>(null)
 
-  const [loadingStatus, setLoadingStatus] = useState<
-    "proving" | "signing" | "simulating" | "proving" | "sending" | null
-  >(null)
+  const [loadingStatus, setLoadingStatus] = useState<LoadingStatus>(null)
 
   useEffect(() => {
     setIsLoading(false)
@@ -37,7 +44,14 @@ export function ConfirmTx(params: ConfirmTxProps) {
       setError(null)
       await uiManager.confirm()
       setIsLoading(true)
+
       await uiManager.on("feesEstimated", ({ daFees, l2Fees }) => {
+        console.log(
+          "handleSign: feesEstimated: ",
+          daFees,
+          l2Fees,
+          formatUnits(BigInt(daFees) + BigInt(l2Fees), 18),
+        )
         setFees(formatUnits(BigInt(daFees) + BigInt(l2Fees), 18))
       })
     } catch (error) {
@@ -61,19 +75,16 @@ export function ConfirmTx(params: ConfirmTxProps) {
   const handleReject = async () => {
     try {
       console.log("handleReject...")
+      await uiManager.updateLoadingStatus("rejecting")
       setIsLoading(true)
-      await uiManager.reject()
+      uiManager.reject()
     } catch (error) {
       console.error("Transaction rejection failed:", error)
-    } finally {
-      setIsLoading(false)
     }
   }
 
   useEffect(() => {
-    const handleLoadingStatus = (
-      status: "proving" | "signing" | "simulating" | "proving" | "sending" | null,
-    ) => {
+    const handleLoadingStatus = (status: LoadingStatus) => {
       setLoadingStatus(status)
     }
 
@@ -93,6 +104,8 @@ export function ConfirmTx(params: ConfirmTxProps) {
       ? "Simulating Transaction..."
       : loadingStatus === "signing"
       ? "Signing Transaction..."
+      : loadingStatus === "rejecting"
+      ? "Rejecting Transaction..."
       : "Processing Transaction..."
 
   // Determine if we're in the signing phase (signing, simulating, proving) or the sending phase
@@ -227,7 +240,7 @@ export function ConfirmTx(params: ConfirmTxProps) {
               <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
                 <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Network Fee</p>
                 <p className="text-sm font-medium text-gray-800 dark:text-white">
-                  {numeral(fees).format("0,0.000000")}{" "}
+                  {fees ?? numeral(fees).format("0,0.000000")}{" "}
                   <span className="text-xs text-gray-500 dark:text-gray-400">Fee Juice</span>
                 </p>
               </div>

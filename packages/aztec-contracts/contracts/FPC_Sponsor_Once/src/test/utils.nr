@@ -12,8 +12,8 @@ use std::test::OracleMock;
 
 pub unconstrained fn setupPriv() -> (&mut TestEnvironment, AztecAddress, AztecAddress) {
     let mut env = TestEnvironment::new();
-    let person = env.create_account();
-    let admin = env.create_account();
+    let person = env.create_account(1);
+    let admin = env.create_account(2);
     env.impersonate(admin);
 
     let initializer = FPC_Sponsor_Once::interface().constructor(admin);

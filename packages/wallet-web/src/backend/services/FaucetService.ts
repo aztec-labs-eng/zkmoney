@@ -1,7 +1,7 @@
 import { AccountWallet, AztecAddress, CompleteAddress } from "@aztec/aztec.js"
 import { assert } from "ts-essentials"
 import { daiLogo, ethLogo, unknownLogo, usdcLogo } from "src/assets"
-import { getTestAccount } from "src/utils"
+import { getObsidionDeployer } from "src/utils"
 import { TokenService, AccountStorage, NetworkStorage, AddressStorage } from "./index"
 import { AccountState, Token } from "src/types"
 
@@ -25,7 +25,7 @@ export class FaucetService {
     const tokens = this.tokenService.getTokens()
     console.log("tokens in deployAndFaucet: ", tokens)
 
-    const testAcc = await getTestAccount(this.tokenService.pxe)
+    const testAcc = await getObsidionDeployer(this.tokenService.pxe)
 
     if (tokens.length === 0) {
       if (NetworkStorage.isProd()) {

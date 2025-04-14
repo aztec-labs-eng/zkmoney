@@ -6,8 +6,6 @@ export const sendEmptyTx = async (wallet: AccountWallet, pxe: PXE): Promise<TxRe
   console.log("sendEmptyTx...")
 
   const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
-  console.log("paymentMethod", paymentMethod)
-
   const txRequest = await wallet.createTxExecutionRequest(
     {
       calls: [],

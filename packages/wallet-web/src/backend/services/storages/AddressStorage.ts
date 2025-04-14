@@ -13,6 +13,7 @@ type DeployedContractAddresses = {
   }
   fpcAddress: string
   emailRegistry: string
+  identityRegistry: string
 }
 
 const emptyDeployedAddresses: DeployedContractAddresses = {
@@ -27,6 +28,7 @@ const emptyDeployedAddresses: DeployedContractAddresses = {
   },
   fpcAddress: "",
   emailRegistry: "",
+  identityRegistry: "",
 }
 
 export const ADDRESS_STORAGE_KEY = "obsidion_addresses"
@@ -143,6 +145,14 @@ export class AddressStorage {
     return AztecAddress.fromString(networkAddresses.emailRegistry)
   }
 
+  static async getIdentityRegistryAddress(): Promise<AztecAddress | undefined> {
+    const networkAddresses = await this.getCurrentNetworkAddresses()
+    if (!networkAddresses?.identityRegistry) {
+      return undefined
+    }
+    return AztecAddress.fromString(networkAddresses.identityRegistry)
+  }
+
   static async getObsidionDeployerFPC(): Promise<
     { address: AztecAddress; key: string } | undefined
   > {
@@ -170,6 +180,10 @@ export class AddressStorage {
 
   static async setEmailRegistryAddress(address: string) {
     await this.setNetworkAddresses({ emailRegistry: address })
+  }
+
+  static async setIdentityRegistryAddress(address: string) {
+    await this.setNetworkAddresses({ identityRegistry: address })
   }
 
   static async setObsidionAccount(address: string, key: string) {

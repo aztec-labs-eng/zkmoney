@@ -1,7 +1,7 @@
 import { assert } from "ts-essentials"
 import { AuthWitness, AztecAddress, SendMethodOptions, TxStatus } from "@aztec/aztec.js"
 import { Fr } from "@aztec/foundation/fields"
-import { padDeploymentArgs, padWitness, Witness, AUTH_TYPE } from "../utils/index.js"
+import { padDeploymentArgs, padWitness, Witness, AUTH_TYPE, EmailParams } from "../utils/index.js"
 import { KernelAuthenticatorInterface } from "./interfaces.js"
 import { EcdsaK256ModuleContract } from "../../artifacts/EcdsaK256Module.js"
 import { KernelAccountWalletWithKey } from "../KernelAccountWalletWithKey.js"
@@ -24,7 +24,7 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
   }
 
   async getDeploymentFunctionAndArgs() {
-    const signingPublicKey = await new Ecdsa().computePublicKey(this.authKey)
+    const signingPublicKey = await new Ecdsa().computePublicKey(this.getAuthKey())
     return {
       constructorName: "constructor",
       constructorArgs: [this.address.toField(), padDeploymentArgs(signingPublicKey)],

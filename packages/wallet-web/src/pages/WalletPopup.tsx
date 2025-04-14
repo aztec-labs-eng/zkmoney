@@ -1,58 +1,54 @@
-import { useEffect, useState } from "react"
+import { useEffect } from "react"
 import { obsidionLogoDark2, obsidionLogoLight2 } from "src/assets"
 import { GlobeIcon } from "lucide-react"
+import { PXEService } from "@aztec/pxe/client/lazy"
 import {
-  RpcQueueRequest,
-  rpcResult,
   ExtraParams,
   AccountStorage,
   KernelAccountWalletWithKey,
   TokenService,
-  NetworkStorage,
   popupAccountManager,
-  UIState,
-  UIManager,
+  RpcQueueRequest,
+  ConnectionStorage,
 } from "src/backend"
 import { ConnectWallet, ConfirmTx, Login, AddToken, ConfirmAuthWit } from "src/components"
-import { useWC } from "src/hooks"
 import { useNetworkContext } from "src/contexts"
-import { PXEService } from "@aztec/pxe/client/lazy"
+import {
+  useObsidionBridge,
+  POPUP_MESSAGE_TYPES,
+  useBroadCastChannel,
+  PopupMessage,
+} from "src/hooks"
+
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { TransactionToastContainer } from "src/components/TransactionToastContainer"
 
 export function WalletPopup() {
   const { pxe } = useNetworkContext()
   const { handleGetAccount, handleSendSecretKey } = popupAccountManager()
-  const { rpcService, wcService, sendWCLoadReq, reownUri } = useWC()
-  const [transactionQueueService] = useState<TransactionQueueService>(new TransactionQueueService())
-
-  const [uiState, setUiState] = useState<UIState>({ component: null })
-  const [uiManager, setUiManager] = useState<UIManager | undefined>(undefined)
-  const [currentNetworkName, setCurrentNetworkName] = useState<string>("")
+  const { sendMessage } = useBroadCastChannel()
+  const {
+    bridge,
+    uiManager,
+    uiState,
+    setUiState,
+    currentNetworkName,
+    obsidionRpcService,
+    handleSendResponseToHost,
+  } = useObsidionBridge(true)
 
   useEffect(() => {
-    setUiManager(new UIManager())
-    const network = NetworkStorage.getNetworkSync()
-    if (network) {
-      const networkName = network.type.charAt(0).toUpperCase() + network.type.slice(1)
-      setCurrentNetworkName(networkName)
+    console.log("useEffect in WalletPopup: ", bridge, obsidionRpcService)
+
+    if (!bridge) {
+      console.log("bridge not found")
+      return
     }
-  }, [])
 
-  console.log("rpcService.queue:", rpcService?.queue)
-  console.log("rpcService: ", rpcService)
-
-  useEffect(() => {
-    if (!uiManager) return
-    uiManager.on("stateChanged", setUiState)
-    return () => {
-      uiManager.removeListener("stateChanged", setUiState)
+    if (!obsidionRpcService) {
+      console.log("obsidionRpcService not found")
+      return
     }
-  }, [uiManager])
-
-  useEffect(() => {
-    console.log("useEffect in WalletPopup: ", rpcService, wcService)
-    if (!rpcService) return
 
     // Handler for queue updates
     const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
@@ -60,11 +56,6 @@ export function WalletPopup() {
 
       if (!uiManager) {
         console.log("uiManager not found")
-        return
-      }
-
-      if (!rpcService) {
-        console.log("rpcService not found")
         return
       }
 
@@ -85,19 +76,15 @@ export function WalletPopup() {
       let account: KernelAccountWalletWithKey
       let extraParams = { uiManager } as ExtraParams // Initialize extraParams with uiManager
 
+      let connectCall = false
       switch (latestRequest.rpcRequest.method) {
         case "aztec_requestAccounts":
-          if (!wcService || !reownUri) {
-            console.log("wcService, reownUri, uiManager not found")
-            return
-          }
-
+          console.log("aztec_requestAccounts")
           extraParams = {
             ...extraParams,
-            wcService: wcService,
-            reownUri: reownUri,
-            sendWCLoadReq: sendWCLoadReq,
           }
+
+          connectCall = true
 
           break
         case "aztec_sendTransaction":
@@ -106,6 +93,7 @@ export function WalletPopup() {
             console.log("pxe not found")
             return
           }
+
           account = await handleGetAccount()
 
           extraParams = {
@@ -134,65 +122,78 @@ export function WalletPopup() {
       }
 
       try {
-        const methodResult = await rpcService.executeMethod(
+        const methodResult = await obsidionRpcService.executeMethod(
           latestRequest.rpcRequest.method,
           latestRequest.rpcRequest.params,
           extraParams,
         )
 
         console.log("methodResult: ", methodResult)
-        const result = rpcResult({ id: latestRequest.rpcRequest.id }, methodResult)
 
-        console.log("message: ", {
-          requestId: latestRequest.requestId,
-          data: result,
-        })
+        // Get topic from requesterId
+        await handleSendResponseToHost(bridge, latestRequest.requestId as string, methodResult)
 
-        rpcService.postMessage(
-          { requestId: latestRequest.requestId, data: result },
-          latestRequest.requesterId, // This is the origin
-          latestRequest.source,
-        )
+        // Also resolve the promise
+        latestRequest.promise.resolve(methodResult)
+
+        if (connectCall) {
+          console.log("setting current connection id", bridge.connectionString)
+          ConnectionStorage.setCurrentConnectionId(bridge.connectionString)
+          sendMessage({
+            from: "popup",
+            type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_REQ,
+            payload: null,
+          } as PopupMessage)
+        }
       } catch (error) {
         console.log("error: ", error)
 
         const message = error instanceof Error ? error.message : String(error)
-        console.log("message: ", message)
+        console.log("mesage: ", message)
 
-        // const rpcErrorResult = rpcError(
-        //   { id: latestRequest.rpcRequest.id },
-        //   {
-        //     code: -32000,
-        //     message,
-        //   },
-        // )
+        // Create error response
+        const errorResponse = {
+          code: -32000,
+          message: message,
+        }
 
-        // console.log("rpcErrorResult: ", rpcErrorResult)
+        // Send error response to app via the bridge
+        try {
+          await handleSendResponseToHost(bridge, latestRequest.requestId as string, {
+            error: errorResponse,
+          })
+          console.log("Errorresponse sent to app")
+        } catch (sendError) {
+          console.error("Failed to send error response:", sendError)
+        }
 
-        // // Send error response back to the app
-        // rpcService.postMessage(
-        //   { requestId: latestRequest.requestId, data: rpcErrorResult },
-        //   latestRequest.requesterId,
-        //   latestRequest.source,
-        // )
+        latestRequest.promise.reject(error)
 
-        // latestRequest.promise.reject(error)
+        if (connectCall) {
+          ConnectionStorage.removeCurrentConnectionId()
+          ConnectionStorage.removeConnectionState(bridge.connectionString)
+        }
       } finally {
-        rpcService.removeFromQueue(latestRequest.id)
+        obsidionRpcService.removeFromQueue(latestRequest.requestId)
+
+        // wait 1.5 seconds before closing
+        setTimeout(() => {
+          window.close()
+        }, 1500)
       }
     }
 
     // Subscribe to the 'queueUpdated' event
-    rpcService.on("queueUpdated", handleQueueUpdate)
+    obsidionRpcService.on("queueUpdated", handleQueueUpdate)
 
     // Initialize with the current queue state
-    handleQueueUpdate(rpcService.queue)
+    handleQueueUpdate(obsidionRpcService.queue)
 
     // Cleanup the event listener on unmount or when rpcService changes
     return () => {
-      rpcService.off("queueUpdated", handleQueueUpdate)
+      obsidionRpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [rpcService, wcService, reownUri, uiManager, transactionQueueService])
+  }, [obsidionRpcService, bridge, uiManager, pxe, transactionQueueService])
 
   const handleLogin = async (secretKey: string) => {
     console.log("handleLogin...")

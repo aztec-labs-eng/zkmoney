@@ -112,7 +112,9 @@ export class UIManager extends EventEmitter {
     this.emit("reject")
   }
 
-  async updateLoadingStatus(status: "proving" | "sending" | "simulating" | "signing" | null) {
+  async updateLoadingStatus(
+    status: "proving" | "sending" | "simulating" | "signing" | "rejecting" | null,
+  ) {
     this.emit("loadingStatusChanged", status)
   }
 

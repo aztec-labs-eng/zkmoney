@@ -75,11 +75,6 @@ export function Transactions() {
     }
   }, [loadTxs])
 
-  // // Only for testing
-  // useEffect(() => {
-  //   setTransactions([...transactions, ...dummyTransactions])
-  // }, [])
-
   const formatDate = (timestamp: number) => {
     const date = new Date(timestamp)
     return date.toLocaleString("en-US", {

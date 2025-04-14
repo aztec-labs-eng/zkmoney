@@ -21,7 +21,7 @@ import {
 import { AccountStorage, AddressStorage, NetworkStorage } from "../index"
 import { assert } from "ts-essentials"
 import { AztecAddress, Fr, PXE } from "@aztec/aztec.js"
-import { getTestAccount, getPaymentOptions } from "src/utils"
+import { getObsidionDeployer, getPaymentOptions } from "src/utils"
 import { KernelAuthenticatorService } from "./interface"
 
 let webAuthnInProgress = false
@@ -71,7 +71,7 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
   private async deployModule(): Promise<AztecAddress | undefined> {
     console.debug("deployWebAuthnModule...")
 
-    const deployer = await getTestAccount(this.pxe)
+    const deployer = await getObsidionDeployer(this.pxe)
     const options = await getPaymentOptions(this.pxe, true)
     console.log("deployer: ", deployer.getAddress().toString())
 

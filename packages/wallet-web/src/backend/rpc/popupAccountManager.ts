@@ -1,4 +1,3 @@
-import { useEffect } from "react"
 import {
   POPUP_MESSAGE_TYPES,
   PopupMessage,
@@ -43,6 +42,7 @@ export const popupAccountManager = () => {
         Fr.fromString(secretKey),
         kernelAuthenticator,
         ACCOUNT_ADDRESS_SALT,
+        {},
       )
 
       console.log("kernel account recovered: ", account.getAddress().toString())
@@ -121,35 +121,7 @@ export const popupAccountManager = () => {
     })
   }
 
-  useEffect(() => {
-    const handleMessage = async (event: MessageEvent) => {
-      console.log("Received event in WalletPopup: ", event)
-      const isValid = await validateEvent(event)
-      if (!isValid) {
-        console.warn("Invalid message event in WalletPopup")
-        return
-      }
-
-      const message: PopupMessageSecretKey = event.data
-      console.log("message in handleMessage: ", message)
-      switch (message.type) {
-        case POPUP_MESSAGE_TYPES.WC_LOAD_REQ:
-          console.log("WC_LOAD_REQ received and ignored")
-          break
-        default:
-          console.warn("Unhandled message type in BroadcastChannel:", message.type)
-          break
-      }
-    }
-
-    channelRef.current?.addEventListener("message", handleMessage)
-    return () => {
-      channelRef.current?.removeEventListener("message", handleMessage)
-    }
-  }, [channelRef])
-
   return {
-    // authenticatorService,
     handleSendSecretKey,
     handleGetAccount,
   }

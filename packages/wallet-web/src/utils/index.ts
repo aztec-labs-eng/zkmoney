@@ -1,6 +1,6 @@
 export * from "./shortenAddr"
 export * from "./constants"
-export * from "./testAccounts"
+export * from "./obsidionDeployer"
 export * from "./paymentOptions"
 
 export function isDefined<T>(value: T, name: string): value is NonNullable<T> {

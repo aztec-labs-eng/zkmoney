@@ -6,6 +6,7 @@ import { useUIConfigContext, useAccountContext } from "src/contexts"
 import { AddEmail, RemoveEmailConfirm, AccountsManager } from "../modals"
 import { CompleteAddress } from "@aztec/aztec.js"
 import { AccountStorage, EmailStorage } from "src/backend"
+import { ZKPassportVerification } from "../zkPassport/ZKPassportVerification"
 
 export function General() {
   const [currency, setCurrency] = useState("USD")
@@ -269,6 +270,7 @@ export function General() {
           email={registeredEmail}
         />
       )}
+      <ZKPassportVerification />
     </>
   )
 }

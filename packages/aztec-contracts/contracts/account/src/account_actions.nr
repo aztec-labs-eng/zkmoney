@@ -132,4 +132,3 @@ impl AccountActions<&mut PrivateContext> {
     }
     // docs:end:verify_private_authwit
 }
-

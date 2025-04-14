@@ -14,7 +14,7 @@ import numeral from "numeral"
 import { TotalBalanceValues, Account as AccountType } from "src/types"
 import { AccountStorage } from "src/backend"
 
-export function Account() {
+export function AccountDisplay() {
   const { showUnlockModal, kernelAccount, accountExists } = useAccountContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset } = useAssetContext()
 
@@ -31,6 +31,14 @@ export function Account() {
   const [accountRenameModalOpen, setAccountRenameModalOpen] = useState<boolean>(false)
 
   useEffect(() => {
+    console.log(
+      "accountExists: ",
+      accountExists,
+      "kernelAccount: ",
+      kernelAccount,
+      "account: ",
+      account,
+    )
     if (accountExists === false && !account) {
       setAccountCreateModalOpen(true)
     }

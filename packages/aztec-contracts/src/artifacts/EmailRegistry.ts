@@ -35,7 +35,7 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import EmailRegistryContractArtifactJson from '../../contracts/registry/target/email_registry-EmailRegistry.json' assert { type: 'json' };
+import EmailRegistryContractArtifactJson from '../../contracts/EmailRegistry/target/email_registry-EmailRegistry.json' assert { type: 'json' };
 export const EmailRegistryContractArtifact = loadContractArtifact(EmailRegistryContractArtifactJson as NoirCompiledContract);
 
 

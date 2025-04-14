@@ -23,7 +23,7 @@ export class DevAuthenticator implements KernelAuthenticatorInterface {
 
   async getDeploymentFunctionAndArgs() {
     return {
-      constructorName: "constructor",
+      constructorName: "constructor_no_email",
       constructorArgs: [this.address.toField(), padDeploymentArgs([])],
     }
   }

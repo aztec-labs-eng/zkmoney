@@ -36,8 +36,27 @@ function rewriteWasmRequest(): Plugin {
   }
 }
 
+//Handle missing chunk files
+function handleMissingChunks(): Plugin {
+  return {
+    name: "handle-missing-chunks",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        // Check if the request is for a missing chunk file - expanded pattern matching
+        if ((req.url?.includes("/chunk-") || req.url?.includes("node_modules/.vite/deps/chunk-")) && req.url?.endsWith(".js")) {
+          console.log(`Redirecting chunk request: ${req.url}`)
+          // Redirect to the main bundle instead
+          req.url = "/@vite/client"
+        }
+        next()
+      })
+    },
+  }
+}
+
 const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "kernel_account-KernelAccount.json", chunkName: "kernel-account-artifact" },
+  { pattern: "kernel_account_email-KernelAccountWithEmail.json", chunkName: "kernel-account-email-artifact" },
   { pattern: "webauthn_authenticator-WebauthnModule.json", chunkName: "webauthn-module-artifact" },
   { pattern: "ecdsa_k256_authenticator-EcdsaK256Module.json", chunkName: "ecdsa-module-artifact" },
   { pattern: "fee_juice_contract-FeeJuice.json", chunkName: "fee-juice-artifact" },
@@ -50,6 +69,7 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
     chunkName: "schnorr-account-artifact",
   },
   { pattern: "email_registry-EmailRegistry.json", chunkName: "email-registry-artifact" },
+  { pattern: "identity_registry-IdentityRegistry.json", chunkName: "identity-registry-artifact" },
   { pattern: "dev_authenticator-DevModule.json", chunkName: "dev-module-artifact" },
   { pattern: "sponsored_fpc_contract-SponsoredFPC.json", chunkName: "sponsored-fpc-artifact" },
 ]
@@ -68,6 +88,8 @@ export default defineConfig(() => {
       }),
       // Only add our WASM path rewriting plugin in dev
       isDev && rewriteWasmRequest(),
+      // Add the new plugin to handle missing chunks in dev mode
+      isDev && handleMissingChunks(),
     ].filter(Boolean),
     resolve: {
       alias: {
@@ -76,8 +98,9 @@ export default defineConfig(() => {
     },
     base: "/",
     optimizeDeps: {
-      exclude: ["@noir-lang/acvm_js", "@noir-lang/noirc_abi"],
-      include: ["@zkpassport/poseidon2"],
+      exclude: ["@noir-lang/acvm_js", "@noir-lang/noirc_abi", "chunk-KC4URNXD", "chunk-ISIHFZN7"],
+      //these chucks are causing issues with loading the app
+      include: ["@zkpassport/poseidon2", "@aztec/aztec.js"],
     },
     server: {
       port: 5173,
@@ -88,6 +111,9 @@ export default defineConfig(() => {
       },
     },
     build: {
+      commonjsOptions: {
+        transformMixedEsModules: true,
+      },
       rollupOptions: {
         output: {
           manualChunks: (id) => {

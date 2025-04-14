@@ -1,3 +1,30 @@
+diff --git a/dest/contract/deploy_method.d.ts b/dest/contract/deploy_method.d.ts
+index 0d07566c682f7c9b6b153e22de1785e853445efd..6f473ff0d8d9ae5a479d93f5a97a16d079187a38 100644
+--- a/dest/contract/deploy_method.d.ts
++++ b/dest/contract/deploy_method.d.ts
+@@ -27,6 +27,8 @@ export type DeployOptions = {
+     skipPublicDeployment?: boolean;
+     /** Skip contract initialization. */
+     skipInitialization?: boolean;
++    /** Extra payloads to be added to the deployment. */
++    extraPayloads?: ExecutionPayload[];
+ } & SendMethodOptions;
+ /**
+  * Contract interaction for deployment. Handles class registration, public instance deployment,
+diff --git a/dest/contract/deploy_method.js b/dest/contract/deploy_method.js
+index 3b4cb960296ddbf56879c3d800faaf221d11e881..761c128f3e46b6492f858bc48dd0beb576ea3825 100644
+--- a/dest/contract/deploy_method.js
++++ b/dest/contract/deploy_method.js
+@@ -68,7 +68,8 @@ import { DeploySentTx } from './deploy_sent_tx.js';
+         const bootstrap = await this.getInitializeExecutionPayload(options);
+         const exec = [
+             deployment,
+-            bootstrap
++            bootstrap,
++            ...(options.extraPayloads ?? [])
+         ];
+         const fnCalls = exec.map((exec)=>exec.calls).flat();
+         if (!fnCalls.length) {
 diff --git a/dest/entrypoint/default_multi_call_entrypoint.js b/dest/entrypoint/default_multi_call_entrypoint.js
 index 054f0b508513a9281388638abf745b93a26edb43..a77783b8915c6dbf860877a474a65a23a05f01d9 100644
 --- a/dest/entrypoint/default_multi_call_entrypoint.js

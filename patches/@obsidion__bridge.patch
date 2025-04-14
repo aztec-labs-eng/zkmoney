@@ -1,0 +1,33 @@
+diff --git a/dist/esm/bridge.js b/dist/esm/bridge.js
+index 4e5775459c4d9fa909da16bb167ead76bc622aff..05ec75569d0e79c9831d8e2489c6e80122ab4906 100644
+--- a/dist/esm/bridge.js
++++ b/dist/esm/bridge.js
+@@ -50,6 +50,7 @@ export class Bridge {
+         if (options.resume) {
+             // Set remote public key
+             connection.setRemotePublicKey(options.remotePublicKey);
++            await connection.computeSharedSecret();
+             connection.resume();
+         }
+         // Connect to the bridge service if autoconnect option is true (default behaviour)
+diff --git a/dist/esm/index.d.ts b/dist/esm/index.d.ts
+index 1583e23115da4ca9dab986eec12faf735e9127e3..174617a1ca250447b390e4022351665f0e1ff613 100644
+--- a/dist/esm/index.d.ts
++++ b/dist/esm/index.d.ts
+@@ -1,3 +1,4 @@
+-export { Bridge } from "./bridge";
+-export type { BridgeInterface, CreateOptions, JoinOptions } from "./bridge";
+-export type { KeyPair } from "./encryption";
++export { Bridge } from "./bridge"
++export type { BridgeInterface, CreateOptions, JoinOptions } from "./bridge"
++export type { KeyPair } from "./encryption"
++export { generateECDHKeyPair } from "./encryption"
+diff --git a/dist/esm/index.js b/dist/esm/index.js
+index ace5018bcdcac6e01e313a8a8ab891d78952ee29..8eaf30cc728199cb1011a8e0149a24276f1befc2 100644
+--- a/dist/esm/index.js
++++ b/dist/esm/index.js
+@@ -1,2 +1,3 @@
+ // Export the main class
+-export { Bridge } from "./bridge";
++export { Bridge } from "./bridge"
++export { generateECDHKeyPair } from "./encryption"
