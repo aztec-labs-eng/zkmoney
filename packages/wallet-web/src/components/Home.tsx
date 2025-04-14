@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Account } from "./Account";
+import { AccountWidget } from "./Account";
 import { Balance } from "./Balances";
 
 export function Home() {
   return (
     <>
-      <Account />
+      <AccountWidget />
       <Balance />
     </>
   );

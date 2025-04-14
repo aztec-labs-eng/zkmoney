@@ -7,17 +7,21 @@ import {
   registerContractFromObsidionPXE,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import { createFeeJuiceDeployer, getSponsoredFeePaymentMethod, getSponsoredFPCAddress } from "@obsidion/kernel"
+import { AccountEscrowContract, createFeeJuiceDeployer, getSponsoredFeePaymentMethod, getSponsoredFPCAddress } from "@obsidion/kernel"
 import { useEmail } from "src/hooks"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { deriveKeys, Fr, SponsoredFeePaymentMethod, Wallet } from "@aztec/aztec.js"
+import { getTestAccount } from "src/utils"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { pxe, aztecNode, networkStatus, currentNetwork } = useNetworkContext()
   const [isFeeJuiceInitialized, setIsFeeJuiceInitialized] = useState(false)
   const [isEmailRegistryInitialized, setIsEmailRegistryInitialized] = useState(false)
+  const [isBurnerContractInitialized, setIsBurnerContractInitialized] = useState(false)
   const [isNetworkChecked, setIsNetworkChecked] = useState(false)
   const [error, setError] = useState<string>()
   const { emailRegistryService } = useEmail(!isFeeJuiceInitialized)
+  
 
   useEffect(() => {
     const initializeAppIfDevnet = async () => {
@@ -165,6 +169,51 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       initializeEmail()
     }
   }, [isEmailRegistryInitialized, emailRegistryService, isFeeJuiceInitialized])
+
+  //deploy the burner account here for payto email so that the batched dployment will work
+
+  useEffect(() => {
+    const initializeBurnerAccount = async () => {
+      if (!pxe || !isFeeJuiceInitialized) return
+
+      const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
+      const admin = await getTestAccount(pxe)
+
+      try {
+        const storedBurnerInitialization = await AddressStorage.isBurnerInitialized()
+        console.log("burner registered", storedBurnerInitialization)
+
+        if (storedBurnerInitialization === false) {
+          console.log("deploying burner contract")
+
+          const secret = Fr.random() 
+          const pubKeys = (await deriveKeys(secret)).publicKeys
+          const emailHash = Fr.random()
+          let amount = 0; 
+
+          await AccountEscrowContract.deployWithPublicKeys(
+            pubKeys,
+            admin as Wallet,
+            amount,
+            emailHash,
+            admin.getAddress()
+          ).send({ fee: { paymentMethod: paymentMethod } }).wait()
+
+          await AddressStorage.setBurnerInitialized()
+          setIsBurnerContractInitialized(true)
+        } else {
+          setIsBurnerContractInitialized(true)
+        }
+      } catch (err) {
+        console.error("Initialization failed:", err)
+        setError(err instanceof Error ? err.message : "Failed to initialize app")
+      }
+    }
+
+    if (!isBurnerContractInitialized) {
+      initializeBurnerAccount()
+    }
+  }, [pxe, isFeeJuiceInitialized, isBurnerContractInitialized])
 
   const handleSwitchNetwork = async () => {
     const network = await NetworkStorage.getNetwork()

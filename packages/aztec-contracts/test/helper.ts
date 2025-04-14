@@ -169,6 +169,20 @@ export async function mintTokensToPrivate(
     .wait()
 }
 
+export function calculateTotalGates(profileResult: any): number {
+  let totalGates = 0;
+  
+  if (profileResult && profileResult.executionSteps) {
+    for (const step of profileResult.executionSteps) {
+      if (step.gateCount) {
+        totalGates += step.gateCount;
+      }
+    }
+  }
+  
+  return totalGates;
+}
+
 export async function expectTokenBalance(
   wallet: Wallet,
   token: TokenContract,

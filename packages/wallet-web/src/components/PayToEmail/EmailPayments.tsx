@@ -18,9 +18,15 @@ export function EmailPayments() {
     const hasSecret = searchParams.has('secret') || hashParams.has('secret')
     const hasSender = searchParams.has('sender') || hashParams.has('sender')
     const hasPartial = searchParams.has('partial') || hashParams.has('partial')
+    const tabParam = searchParams.get('tab') || hashParams.get('tab')
     
+    // If tab parameter is specified, switch to that tab
+    if (tabParam === 'claim') {
+      console.log('[EmailPayments] Switching to claim tab due to tab parameter')
+      setActiveTab("claim")
+    }
     // If we detect claim parameters, switch to claim tab
-    if (hasSecret && hasSender && hasPartial) {
+    else if (hasSecret && hasSender && hasPartial) {
       console.log('[EmailPayments] Detected claim parameters in URL, switching to claim tab')
       setActiveTab("claim")
     }

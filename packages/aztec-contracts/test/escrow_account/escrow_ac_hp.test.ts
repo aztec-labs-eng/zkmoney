@@ -17,7 +17,7 @@ import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchI
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { createAccount, deployToken } from "../helper.js"
+import { calculateTotalGates, createAccount, deployToken } from "../helper.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { getSponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
 import { computePartialAddress } from "@aztec/stdlib/contract"
@@ -172,13 +172,28 @@ describe("Account Escrow Contract Happy Path", () => {
     restoreFetch()
   })
 
+  it("deploys an escrow contract to register it in the PXE", async () => {
+    const escrowSecret = Fr.random()
+    const escrowPublicKeys = (await deriveKeys(escrowSecret)).publicKeys
+    const deployMethod = await AccountEscrowContract.deployWithPublicKeys(
+      escrowPublicKeys,
+      tokenOwner,
+      send_amount,
+      preEmailHash1,
+      token.address,
+    )
+
+    const deployTx = await deployMethod.send({ fee: { paymentMethod } }).deployed()
+  })
+
   it("sender sends money and deploys the escrow contract", async () => {
     const escrowSecret = Fr.random()
     const escrowPublicKeys = (await deriveKeys(escrowSecret)).publicKeys
     send_amount = 1000n
 
+    console.log("deploying")
     // Initialize the deployment method
-    const deployMethod = AccountEscrowContract.deployWithPublicKeys(
+    const deployMethod = await AccountEscrowContract.deployWithPublicKeys(
       escrowPublicKeys,
       sender,
       send_amount,
@@ -204,6 +219,12 @@ describe("Account Escrow Contract Happy Path", () => {
       send_amount, 
       0
     )
+
+    //just deploy the contract
+    const deployTx = await deployMethod.profile({profileMode: "gates"})
+    console.log("deployTx", deployTx)
+    const deployTotalGates = calculateTotalGates(deployTx)
+    console.log("Deploy total gates:", deployTotalGates)
     
     // Batch the deployment and transfer together
     await new BatchCall(sender, [deployMethod, transferMethod])
@@ -222,6 +243,13 @@ describe("Account Escrow Contract Happy Path", () => {
   it("sender can claim the money from the escrow contract", async () => {
     //this is all in the same pxe so we do not need to register the contract again
 
+
+    //claim profile
+    const claimProfile = await escrowContract.withWallet(receiver).methods.claim(processedJwt, emailRegistryAddress).profile({profileMode: "gates"})
+    console.log("claimProfile", claimProfile)
+    const claimTotalGates = calculateTotalGates(claimProfile)
+    console.log("Claim total gates:", claimTotalGates)
+    
     //receiver calls the claim method
     const claimMethod = await escrowContract.withWallet(receiver).methods.claim(processedJwt, emailRegistryAddress).send({ fee: { paymentMethod } }).wait();
     expect(claimMethod).toBeDefined()
@@ -236,3 +264,5 @@ describe("Account Escrow Contract Happy Path", () => {
     });
 
 })
+
+

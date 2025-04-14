@@ -13,6 +13,7 @@ type DeployedContractAddresses = {
   }
   fpcAddress: string
   emailRegistry: string
+  burnerContract: boolean
 }
 
 const emptyDeployedAddresses: DeployedContractAddresses = {
@@ -27,6 +28,7 @@ const emptyDeployedAddresses: DeployedContractAddresses = {
   },
   fpcAddress: "",
   emailRegistry: "",
+  burnerContract: false,
 }
 
 export const ADDRESS_STORAGE_KEY = "obsidion_addresses"
@@ -166,8 +168,20 @@ export class AddressStorage {
     }
   }
 
+  static async isBurnerInitialized(): Promise<boolean>  {
+    const networkAddresses = await this.getCurrentNetworkAddresses()
+    if (networkAddresses.burnerContract == false){
+      return false
+    }
+    return true
+  }
+
   static async setWebAuthnModuleAddress(address: string) {
     await this.setNetworkAddresses({ webauthnModule: address })
+  }
+
+  static async setBurnerInitialized() {
+    await this.setNetworkAddresses({ burnerContract: true})
   }
 
   static async setDevModuleAddress(address: string) {
