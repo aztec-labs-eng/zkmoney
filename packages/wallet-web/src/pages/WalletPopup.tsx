@@ -100,7 +100,7 @@ export function WalletPopup() {
             ...extraParams,
             pxe: pxe as unknown as PXEService,
             account: account,
-            transactionQueueService,
+            // transactionQueueService,
           }
 
           break
@@ -193,7 +193,9 @@ export function WalletPopup() {
     return () => {
       obsidionRpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [obsidionRpcService, bridge, uiManager, pxe, transactionQueueService])
+  // }, [obsidionRpcService, bridge, uiManager, pxe, transactionQueueService])
+}, [obsidionRpcService, bridge, uiManager, pxe])
+
 
   const handleLogin = async (secretKey: string) => {
     console.log("handleLogin...")
@@ -277,7 +279,7 @@ export function WalletPopup() {
       </main>
 
       {/* Add the toast container */}
-      <TransactionToastContainer transactionQueueService={transactionQueueService} />
+      {/* <TransactionToastContainer transactionQueueService={transactionQueueService} /> */}
     </div>
   )
 }

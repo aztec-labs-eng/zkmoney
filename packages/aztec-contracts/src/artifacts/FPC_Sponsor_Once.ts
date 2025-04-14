@@ -35,6 +35,7 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
+// @ts-ignore
 import FPC_Sponsor_OnceContractArtifactJson from '../../contracts/FPC_Sponsor_Once/target/fpc_sponsor_once-FPC_Sponsor_Once.json' assert { type: 'json' };
 export const FPC_Sponsor_OnceContractArtifact = loadContractArtifact(FPC_Sponsor_OnceContractArtifactJson as NoirCompiledContract);
 
