@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react"
 import { AccountStorage, UIManager } from "src/backend"
-import { shortenAddressSm } from "src/utils"
+import { compAddrToAztecAddrStr, shortenAddressSm } from "src/utils"
 import { CheckCircle2, Loader2, Shield } from "lucide-react"
-import { CompleteAddress } from "@aztec/aztec.js"
-import { set } from "zod"
 
 type ConnectWalletProps = {
   uiManager: UIManager
@@ -30,7 +28,7 @@ export function ConnectWallet({ uiManager }: ConnectWalletProps) {
         const accountAddrs = await Promise.all(
           AccountStorage.getAccounts().map(async (acc, index) => ({
             id: index,
-            address: (await CompleteAddress.fromString(acc.completeAddress)).address.toString(),
+            address: await compAddrToAztecAddrStr(acc.completeAddress),
             name: acc.name,
           })),
         )

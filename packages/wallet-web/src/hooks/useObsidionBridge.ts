@@ -1,4 +1,4 @@
-import { BridgeInterface, Bridge, generateECDHKeyPair, KeyPair } from "@obsidion/bridge"
+import { BridgeInterface, Bridge, KeyPair } from "@obsidion/bridge"
 import { useEffect, useState } from "react"
 import { useSearchParams } from "react-router-dom"
 import {
@@ -51,7 +51,7 @@ export function useObsidionBridge(isPopup: boolean) {
   }, [uiManager])
 
   useEffect(() => {
-    if (!obsidionRpcService || !pxe || bridge) return
+    if (!obsidionRpcService || !pxe || uiState.component === "AccountNotFound" || bridge) return
 
     // Get URI from query parameters on page load
     const uriParam = searchParams.get("uri")
@@ -63,7 +63,7 @@ export function useObsidionBridge(isPopup: boolean) {
     } else {
       loadBridge(obsidionRpcService)
     }
-  }, [searchParams, obsidionRpcService, bridge, pxe, isPopup])
+  }, [searchParams, obsidionRpcService, bridge, pxe, uiState, isPopup])
 
   const loadBridge = async (obsidionRpcService?: ObsidionRpcService) => {
     if (!obsidionRpcService) {
@@ -96,10 +96,6 @@ export function useObsidionBridge(isPopup: boolean) {
       if (connectionState && connectionState.keyPair) {
         console.log("using existing keyPair")
         keyPair = connectionState.keyPair
-      } else {
-        console.log("generating new keyPair")
-        keyPair = await generateECDHKeyPair()
-        ConnectionStorage.setKeyPair(connectionString, keyPair)
       }
 
       const resume = connectionState?.remotePublicKey !== null && !newConnection
@@ -110,7 +106,7 @@ export function useObsidionBridge(isPopup: boolean) {
       }
 
       const bridgeJoinner = await Bridge.join(connectionString, {
-        keyPair,
+        keyPair: keyPair ?? undefined,
         resume,
       })
       setBridge(bridgeJoinner)
@@ -118,13 +114,9 @@ export function useObsidionBridge(isPopup: boolean) {
 
       // Save remote public key. if not found, fetch it from local storage
       const remotePublicKey = bridgeJoinner.getRemotePublicKey()
-      if (remotePublicKey) {
-        // await saveRemotePublicKey(remotePublicKey, "joiner")
-        ConnectionStorage.setRemotePublicKey(connectionString, remotePublicKey)
-      }
 
       // Listen for messages
-      bridgeJoinner.onMessage(async (message) => {
+      bridgeJoinner.onSecureMessage(async (message: any) => {
         console.log("Message received:", message)
 
         if (message.method === "DISCONNECT") {
@@ -174,9 +166,14 @@ export function useObsidionBridge(isPopup: boolean) {
 
       bridgeJoinner.onSecureChannelEstablished(() => {
         console.log("Secure channel established")
+        ConnectionStorage.setKeyPair(bridgeJoinner.connectionString, bridgeJoinner.getKeyPair())
+        ConnectionStorage.setRemotePublicKey(
+          bridgeJoinner.connectionString,
+          bridgeJoinner.getRemotePublicKey(),
+        )
       })
 
-      bridgeJoinner.onError((error) => {
+      bridgeJoinner.onError((error: any) => {
         console.log("Bridge error:", error)
       })
     } catch (error: unknown) {
@@ -230,6 +227,13 @@ export function useObsidionBridge(isPopup: boolean) {
     ConnectionStorage.removeConnectionState(connectionString)
   }
 
+  const destroyAll = () => {
+    setBridge(null)
+    obsidionRpcService?.destroy()
+    ConnectionStorage.removeCurrentConnectionId()
+    ConnectionStorage.removeAllConnectionStates()
+  }
+
   return {
     bridge,
     obsidionRpcService,
@@ -239,5 +243,6 @@ export function useObsidionBridge(isPopup: boolean) {
     setUiState,
     handleSendResponseToHost,
     loadBridge,
+    destroyAll,
   }
 }

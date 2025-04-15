@@ -1,10 +1,8 @@
 import { useState, useEffect } from "react"
-import { CompleteAddress } from "@aztec/aztec.js"
-import { shortenAddress, getSignKeyTypeIdToName } from "src/utils"
+import { shortenAddress, getSignKeyTypeIdToName, compAddrToAztecAddrStr } from "src/utils"
 import { X, Trash2, Loader2, UserCircle, PlusCircle, SwitchCamera } from "lucide-react"
 import { useAccountContext, useAssetContext } from "src/contexts"
 import { AccountStorage } from "src/backend"
-import { SIGN_KEY_TYPE } from "src/types"
 
 type AccountsManagerProps = {
   opened: boolean
@@ -45,7 +43,7 @@ export function AccountsManager({
       const loadedAccounts = AccountStorage.getAccounts()
       const accounts = await Promise.all(
         loadedAccounts.map(async (acc) => ({
-          address: (await CompleteAddress.fromString(acc.completeAddress)).address.toString(),
+          address: await compAddrToAztecAddrStr(acc.completeAddress),
           name: acc.name,
           type: getSignKeyTypeIdToName(acc.signKeyConfig.type),
         })),

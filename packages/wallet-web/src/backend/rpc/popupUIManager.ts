@@ -7,7 +7,7 @@ export type UIState = {
     | "ConfirmTx"
     | "SignTx"
     | "AddToken"
-    | "Login"
+    | "AccountNotFound"
     | "ConfirmAuthWit"
     | null
   params?: any // TODO: type this

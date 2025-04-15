@@ -11,7 +11,7 @@ import {
   RpcQueueRequest,
   ConnectionStorage,
 } from "src/backend"
-import { ConnectWallet, ConfirmTx, Login, AddToken, ConfirmAuthWit } from "src/components"
+import { ConnectWallet, ConfirmTx, AddToken, ConfirmAuthWit } from "src/components"
 import { useNetworkContext } from "src/contexts"
 import {
   useObsidionBridge,
@@ -19,6 +19,7 @@ import {
   useBroadCastChannel,
   PopupMessage,
 } from "src/hooks"
+import { getWalletURL } from "src/utils"
 
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { TransactionToastContainer } from "src/components/TransactionToastContainer"
@@ -35,10 +36,19 @@ export function WalletPopup() {
     currentNetworkName,
     obsidionRpcService,
     handleSendResponseToHost,
+    destroyAll,
   } = useObsidionBridge(true)
+
+  console.log("uiState in WalletPopup: ", uiState)
 
   useEffect(() => {
     console.log("useEffect in WalletPopup: ", bridge, obsidionRpcService)
+
+    const accLen = AccountStorage.getAccounts().length
+    if (accLen == 0) {
+      setUiState({ component: "AccountNotFound" })
+      return
+    }
 
     if (!bridge) {
       console.log("bridge not found")
@@ -67,16 +77,12 @@ export function WalletPopup() {
       const latestRequest = queue[queue.length - 1]
 
       // check if acc exists
-      const accLen = AccountStorage.getAccounts().length
-      if (accLen == 0) {
-        setUiState({ component: "Login" })
-        return
-      }
 
       let account: KernelAccountWalletWithKey
       let extraParams = { uiManager } as ExtraParams // Initialize extraParams with uiManager
 
       let connectCall = false
+      let watchAssetsCall = false
       switch (latestRequest.rpcRequest.method) {
         case "aztec_requestAccounts":
           console.log("aztec_requestAccounts")
@@ -116,6 +122,8 @@ export function WalletPopup() {
             ...extraParams,
             tokenService: new TokenService(pxe, account),
           }
+
+          watchAssetsCall = true
           break
         default:
           break
@@ -142,6 +150,12 @@ export function WalletPopup() {
           sendMessage({
             from: "popup",
             type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_REQ,
+            payload: null,
+          } as PopupMessage)
+        } else if (watchAssetsCall) {
+          sendMessage({
+            from: "popup",
+            type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ASSET_REQ,
             payload: null,
           } as PopupMessage)
         }
@@ -197,10 +211,14 @@ export function WalletPopup() {
 }, [obsidionRpcService, bridge, uiManager, pxe])
 
 
-  const handleLogin = async (secretKey: string) => {
-    console.log("handleLogin...")
-    await handleSendSecretKey(secretKey)
-    setUiState({ component: "ConnectWallet" })
+  const handleVisitObsidionApp = () => {
+    destroyAll()
+    const url = getWalletURL()
+    // Open in a new tab, not in the popup
+    window.open(url, "_blank", "noopener,noreferrer")
+    setTimeout(() => {
+      window.close()
+    }, 1500)
   }
 
   return (
@@ -270,9 +288,22 @@ export function WalletPopup() {
             />
           )}
 
-          {uiState.component === "Login" && (
-            <div className="p-6 h-full">
-              <Login handleLogin={handleLogin} />
+          {uiState.component === "AccountNotFound" && (
+            <div className="p-10 h-full flex flex-col items-center justify-center gap-4">
+              <h2 className="text-2xl text-center font-normal text-gray-800 dark:text-white">
+                No Account Found
+              </h2>
+              <p className="mt-5 text-gray-600 dark:text-gray-200">
+                Visit{" "}
+                <a
+                  href="#"
+                  onClick={handleVisitObsidionApp}
+                  className="text-purple-600 dark:text-blue-500 cursor-pointer underline"
+                >
+                  Obsidion App
+                </a>{" "}
+                to create an account
+              </p>
             </div>
           )}
         </div>
