@@ -36,4 +36,5 @@ export type Transaction = {
   kernelAccountAddress?: string         // Sender's kernel account address
   partialAddress?: string               // Partial address of the escrow contract
   paylink?: string                      // Generated payment link
+  isRefunded?: boolean                  // Whether the email payment has been refunded
 }

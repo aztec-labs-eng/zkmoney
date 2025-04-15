@@ -169,9 +169,13 @@ contract AccountEscrow {
     #[public]
     fn check_timestamp() {
       let allowed_time = 100;
-      let timestamp = storage.timestamp.read();
-      assert(timestamp > (context.timestamp() - allowed_time), "Refund is not allowed yet");
-    }
+      let deposit_timestamp = storage.timestamp.read();
+      let current_timestamp = context.timestamp();
 
+      assert(
+          current_timestamp >= deposit_timestamp + allowed_time,
+          "Refund is not allowed yet"
+      );
+    }
 
 }

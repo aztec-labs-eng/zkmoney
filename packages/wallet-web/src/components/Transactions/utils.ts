@@ -35,7 +35,8 @@ export const actionAttribution = (action: string) => {
     redeem: "Redeemed",
     "Pay To Email": "Email Payment to",
     "Claim With Email": "Claimed Email Payment from",
-    "Claim Back": "Reclaimed Email Payment from"
+    "Claim Back": "Reclaimed Email Payment from",
+    "Refunded": "Refunded Email Payment to"
   }
   return actions[action as keyof typeof actions] || ""
 }
@@ -62,6 +63,7 @@ export const canRegeneratePaylink = (tx: Transaction): boolean => {
   return (
     tx.emailPaymentAction === "Pay To Email" && 
     tx.status === "success" &&
+    !tx.isRefunded &&
     !!tx.escrowSecret && 
     !!tx.kernelAccountAddress && 
     !!tx.partialAddress

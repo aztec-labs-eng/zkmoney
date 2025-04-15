@@ -162,6 +162,12 @@ export function TransactionItem({
                 Email Payment
               </span>
             )}
+            {/* Add refunded badge for refunded transactions */}
+            {tx.isRefunded && (
+              <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300">
+                Refunded
+              </span>
+            )}
             {/* Add badge for email registry actions */}
             {tx.emailRegistryAction && (
               <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-teal-100 dark:bg-teal-900/30 text-teal-800 dark:text-teal-300">

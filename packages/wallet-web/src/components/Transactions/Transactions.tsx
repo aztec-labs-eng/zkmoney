@@ -90,6 +90,22 @@ export function Transactions() {
     }
   }, [loadTxs])
 
+  // Add effect to listen for account updates
+  useEffect(() => {
+    const handleAccountUpdate = () => {
+      if (isActive.current) {
+        loadTxs();
+      }
+    };
+    
+    // Listen for account update events
+    window.addEventListener('accountUpdated', handleAccountUpdate);
+    
+    return () => {
+      window.removeEventListener('accountUpdated', handleAccountUpdate);
+    };
+  }, [loadTxs]);
+
   // Pagination handlers
   const goToNextPage = () => {
     if (currentPage < totalPages) {

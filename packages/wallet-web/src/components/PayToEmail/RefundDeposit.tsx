@@ -129,6 +129,7 @@ export function RefundDeposit({
       const emailHashField = processEmailHash(emailHash);
 
       //first check the timestamp
+      //todo make this check with the admin account
       const timestamp = await escrowContract.methods.check_timestamp().simulate();
       console.log("[RefundDeposit] Timestamp:", timestamp);
 
@@ -193,6 +194,32 @@ export function RefundDeposit({
       // Clear the stored payment data in localStorage to invalidate the PayToEmail details
       localStorage.removeItem('obsidion_email_payment_data');
       console.log("[RefundDeposit] Cleared stored payment data from localStorage");
+      
+      // Mark the original Pay To Email transaction as refunded
+      if (kernelAccountAddress) {
+        try {
+          const currentAccount = AccountStorage.getCurrentAccount();
+          if (currentAccount) {
+            // Find the original Pay To Email transaction that matches this secret and address
+            const originalTxIndex = currentAccount.transactions.findIndex(tx => 
+              tx.emailPaymentAction === "Pay To Email" &&
+              tx.escrowSecret === escrowSecret &&
+              tx.kernelAccountAddress === kernelAccountAddress
+            );
+            
+            if (originalTxIndex >= 0) {
+              console.log("[RefundDeposit] Found original Pay To Email transaction, marking as refunded");
+              currentAccount.transactions[originalTxIndex].isRefunded = true;
+              // Clear the paylink since it's no longer valid
+              currentAccount.transactions[originalTxIndex].paylink = undefined;
+              AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
+              console.log("[RefundDeposit] Original transaction marked as refunded");
+            }
+          }
+        } catch (markError) {
+          console.error("[RefundDeposit] Error while marking original transaction as refunded:", markError);
+        }
+      }
       
       // Call onSuccess callback if provided
       if (onSuccess) {

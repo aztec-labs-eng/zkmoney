@@ -15,7 +15,7 @@ import {
   EmailPayments,
 } from "src/components"
 import GetInfo from "src/components/GetInfo"
-import { TransactionToastContainer } from "src/components/TransactionToastContainer"
+import { TransactionToastContainer } from "src/components/Transactions/TransactionToastContainer"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import cn from "classnames"

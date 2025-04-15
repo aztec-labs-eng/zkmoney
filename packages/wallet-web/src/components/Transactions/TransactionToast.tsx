@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Loader2, CheckCircle, XCircle, AlertCircle, ExternalLink, Shield, Globe } from "lucide-react";
-import { TransactionQueueItem } from "../backend/services/TransactionQueueService";
+import { TransactionQueueItem } from "../../backend/services/TransactionQueueService";
 import { EXPLORER_URL, shortenTxHash } from "src/utils";
 
 interface TransactionToastProps {
