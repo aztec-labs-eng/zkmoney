@@ -2,10 +2,12 @@ import { useEffect, useState, useRef } from "react"
 import { AccountStorage, ASSET_CONSTANTS, TokenService } from "src/backend"
 import { Asset, Balances, Token } from "src/types"
 import { useAccountContext, useNetworkContext } from "src/contexts"
+import { POPUP_MESSAGE_TYPES, useBroadCastChannel } from "./useBroadCastChannel"
 
 export const useAsset = () => {
   const { pxe } = useNetworkContext()
   const { kernelAccount } = useAccountContext()
+  const { channelRef, validateEvent } = useBroadCastChannel()
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
   const [globalTokens, setGlobalTokens] = useState<Token[]>([])
@@ -217,6 +219,36 @@ export const useAsset = () => {
       abortControllerRef.current = null
     }
   }
+
+  useEffect(() => {
+    const handleMessage = async (event: MessageEvent) => {
+      console.log("Received event in useAccount: ", event)
+      const isValid = await validateEvent(event)
+      if (!isValid) {
+        console.warn("Invalid message event in useAccount")
+        return
+      }
+
+      const message = event.data
+      console.log("message in useAccount: ", message)
+
+      // Handle specific message types
+      switch (message.type) {
+        case POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ASSET_REQ:
+          console.log("Received OBSIDION_LOAD_ASSET_REQ request")
+          loadAssets()
+          break
+        default:
+          console.warn("Unhandled message type in BroadcastChannel:", message.type)
+      }
+    }
+    channelRef.current?.addEventListener("message", handleMessage)
+
+    // Cleanup function to remove the event listener
+    return () => {
+      channelRef.current?.removeEventListener("message", handleMessage)
+    }
+  }, [kernelAccount, tokenService, pxe])
 
   return {
     // services

@@ -74,6 +74,7 @@ export function WalletPopup() {
       let extraParams = { uiManager } as ExtraParams // Initialize extraParams with uiManager
 
       let connectCall = false
+      let watchAssetsCall = false
       switch (latestRequest.rpcRequest.method) {
         case "aztec_requestAccounts":
           console.log("aztec_requestAccounts")
@@ -112,6 +113,8 @@ export function WalletPopup() {
             ...extraParams,
             tokenService: new TokenService(pxe, account),
           }
+
+          watchAssetsCall = true
           break
         default:
           break
@@ -138,6 +141,12 @@ export function WalletPopup() {
           sendMessage({
             from: "popup",
             type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_REQ,
+            payload: null,
+          } as PopupMessage)
+        } else if (watchAssetsCall) {
+          sendMessage({
+            from: "popup",
+            type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ASSET_REQ,
             payload: null,
           } as PopupMessage)
         }
