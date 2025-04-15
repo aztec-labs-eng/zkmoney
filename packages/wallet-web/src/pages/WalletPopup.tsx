@@ -23,7 +23,7 @@ import { getWalletURL } from "src/utils"
 
 export function WalletPopup() {
   const { pxe } = useNetworkContext()
-  const { handleGetAccount, handleSendSecretKey } = popupAccountManager()
+  const { handleGetAccount, fetchSecretKeyTimeout } = popupAccountManager()
   const { sendMessage } = useBroadCastChannel()
   const {
     bridge,
@@ -41,6 +41,7 @@ export function WalletPopup() {
   useEffect(() => {
     console.log("useEffect in WalletPopup: ", bridge, obsidionRpcService)
 
+    // check if acc exists
     const accLen = AccountStorage.getAccounts().length
     if (accLen == 0) {
       setUiState({ component: "AccountNotFound" })
@@ -72,8 +73,6 @@ export function WalletPopup() {
       }
 
       const latestRequest = queue[queue.length - 1]
-
-      // check if acc exists
 
       let account: KernelAccountWalletWithKey
       let extraParams = { uiManager } as ExtraParams // Initialize extraParams with uiManager
@@ -205,8 +204,10 @@ export function WalletPopup() {
     }
   }, [obsidionRpcService, bridge, uiManager, pxe])
 
-  const handleVisitObsidionApp = () => {
-    destroyAll()
+  const handleVisitObsidionApp = (destroyConnection: boolean = false) => {
+    if (destroyConnection) {
+      destroyAll()
+    }
     const url = getWalletURL()
     // Open in a new tab, not in the popup
     window.open(url, "_blank", "noopener,noreferrer")
@@ -237,13 +238,30 @@ export function WalletPopup() {
         {/* Loading state */}
         {uiState.component === null && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm">
-            <div className="w-16 h-16 mb-4 relative">
-              <div className="absolute inset-0 rounded-full border-4 border-purple-200 dark:border-blue-900"></div>
-              <div className="absolute inset-0 rounded-full border-4 border-t-purple-600 dark:border-t-blue-500 animate-spin"></div>
-            </div>
-            <p className="text-gray-600 dark:text-gray-400 text-lg">
-              Initializing wallet on popup...
-            </p>
+            {!fetchSecretKeyTimeout ? (
+              <>
+                <div className="w-16 h-16 mb-4 relative">
+                  <div className="absolute inset-0 rounded-full border-4 border-purple-200 dark:border-blue-900"></div>
+                  <div className="absolute inset-0 rounded-full border-4 border-t-purple-600 dark:border-t-blue-500 animate-spin"></div>
+                </div>
+
+                <p className="text-gray-600 dark:text-gray-400 text-lg">
+                  Initializing wallet on popup...
+                </p>
+              </>
+            ) : (
+              <p className="text-center text-gray-600 dark:text-gray-400 text-lg">
+                Failed to restore account. <br /> Please open{" "}
+                <a
+                  href="#"
+                  onClick={() => handleVisitObsidionApp()}
+                  className="text-purple-600 dark:text-blue-500 cursor-pointer underline"
+                >
+                  main site
+                </a>{" "}
+                and try again
+              </p>
+            )}
           </div>
         )}
 
@@ -291,7 +309,7 @@ export function WalletPopup() {
                 Visit{" "}
                 <a
                   href="#"
-                  onClick={handleVisitObsidionApp}
+                  onClick={() => handleVisitObsidionApp(true)}
                   className="text-purple-600 dark:text-blue-500 cursor-pointer underline"
                 >
                   Obsidion App

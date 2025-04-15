@@ -10,6 +10,7 @@ import { ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { useNetworkContext } from "src/contexts"
 import { assert } from "ts-essentials"
 import { Fr } from "@aztec/aztec.js"
+import { useState } from "react"
 
 // TODO: when VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE = true and user tiggers popup
 // even though the main site is not opened, the secret key should be restored calling webauthn.
@@ -19,6 +20,7 @@ export const popupAccountManager = () => {
   const { pxe } = useNetworkContext()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
   const { getAuthenticatorService } = useAuthenticator()
+  const [fetchSecretKeyTimeout, setFetchSecretKeyTimeout] = useState<boolean>(false)
 
   const recoverKernelAccount = async (secretKey: string) => {
     try {
@@ -76,7 +78,18 @@ export const popupAccountManager = () => {
   const handleGetAccount = async () => {
     console.log("handleFetchSecretKey...")
 
+    // Create a timeout that will trigger after 10 seconds
+    let timeoutId: NodeJS.Timeout
+
     return new Promise<KernelAccountWalletWithKey>((resolve, reject) => {
+      // Set 10 second timeout
+      timeoutId = setTimeout(() => {
+        // If this executes, the secret key fetch is taking too long
+        setFetchSecretKeyTimeout(true)
+        // Note: We don't reject the promise here as we still want to wait for the response
+        console.log("Secret key fetch timeout reached (10s)")
+      }, 10000)
+
       // In test where VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE = true,
       // just fetch it from local storage
       // Set up message handler for the response
@@ -87,6 +100,9 @@ export const popupAccountManager = () => {
         const message: PopupMessageSecretKey = event.data
         if (message.type === POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP) {
           channelRef.current?.removeEventListener("message", messageHandler)
+
+          // Clear the timeout since we got a response
+          clearTimeout(timeoutId)
 
           const payload = message.payload
           if (payload && payload.secretKey !== "") {
@@ -118,10 +134,14 @@ export const popupAccountManager = () => {
 
       sendMessage(message)
       console.log("Sent FETCH_KEY_REQ_POPUP request")
+    }).finally(() => {
+      // Ensure timeout is cleared if promise resolves or rejects quickly
+      clearTimeout(timeoutId)
     })
   }
 
   return {
+    fetchSecretKeyTimeout,
     handleSendSecretKey,
     handleGetAccount,
   }
