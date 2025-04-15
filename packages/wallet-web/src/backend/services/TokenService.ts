@@ -1,4 +1,4 @@
-import { AccountWallet, Fr, AztecAddress, Contract, PXE, CompleteAddress } from "@aztec/aztec.js"
+import { AccountWallet, Fr, AztecAddress, Contract, PXE } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
 import { compAddrToAztecAddr, getObsidionDeployer, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"

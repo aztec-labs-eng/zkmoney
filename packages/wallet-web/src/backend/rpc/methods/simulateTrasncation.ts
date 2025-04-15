@@ -103,7 +103,7 @@ export const simulateTransaction = z
         unconstrained: [FunctionCall, number][]
       }>(
         (acc, current, index) => {
-          if (current.type === FunctionType.UNCONSTRAINED) {
+          if (current.type === FunctionType.UTILITY) {
             acc.unconstrained.push([current, index])
           } else {
             acc.indexedCalls.push([
@@ -125,7 +125,7 @@ export const simulateTransaction = z
       const unconstrainedCalls = unconstrained.map(async ([call, index]) => {
         const fnAbi = await getContractFunctionAbiFromPxe(pxe, call.to, call.selector)
         return [
-          await account.simulateUnconstrained(
+          await account.simulateUtility(
             call.name,
             call.args.map((arg, i) => decodeFromAbi([fnAbi.parameters[i]!.type], [arg])),
             call.to,

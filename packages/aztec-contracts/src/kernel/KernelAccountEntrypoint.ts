@@ -56,7 +56,7 @@ export class KernelAccountEntrypoint implements EntrypointInterface {
     const rawIntentHashes = authWitnesses?.map((aw) => aw.requestHash) ?? []
     const intentHashes = [...rawIntentHashes, ...Array(4 - rawIntentHashes.length).fill(Fr.ZERO)]
 
-    const entrypointHashedArgs = await HashedValues.fromValues(
+    const entrypointHashedArgs = await HashedValues.fromArgs(
       encodeArguments(abi, [appEncodedCalls, feeEncodedCalls, intentHashes, !!cancellable]),
     )
 
@@ -89,8 +89,7 @@ export class KernelAccountEntrypoint implements EntrypointInterface {
       firstCallArgsHash: entrypointHashedArgs.hash,
       origin: this.address,
       functionSelector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
-      // txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
-      txContext: new TxContext(this.chainId, 1, fee.gasSettings),
+       txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
       argsOfCalls: [
         ...appEncodedCalls.hashedArguments,
         ...feeEncodedCalls.hashedArguments,

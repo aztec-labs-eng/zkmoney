@@ -33,11 +33,10 @@ export class KernelAccount implements KernelAccountInterface {
   constructor(
     authenticator: KernelAuthenticatorInterface,
     private address: CompleteAddress,
-    nodeInfo: Pick<NodeInfo, "l1ChainId" | "protocolVersion">,
+    nodeInfo: Pick<NodeInfo, 'l1ChainId' | 'rollupVersion'>,
   ) {
     this.chainId = new Fr(nodeInfo.l1ChainId)
-    // this.version = new Fr(nodeInfo.protocolVersion)
-    this.version = Fr.ONE
+    this.version = new Fr(nodeInfo.rollupVersion)
 
     // wrapper for the authenticator
     this.authWitnessProvider = new KernelAuthWitnessProvider(authenticator)
@@ -46,7 +45,7 @@ export class KernelAccount implements KernelAccountInterface {
       address.address,
       this.authWitnessProvider,
       nodeInfo.l1ChainId,
-      nodeInfo.protocolVersion,
+      nodeInfo.rollupVersion,
     )
   }
 
