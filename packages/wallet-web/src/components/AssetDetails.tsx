@@ -8,8 +8,8 @@ import {
   GlobeIcon,
   SquareArrowOutUpRight,
 } from "lucide-react"
-import { AztecAddress, CompleteAddress, FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
-import { EXPLORER_URL, shortenAddress } from "src/utils"
+import { AztecAddress, FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
+import { compAddrToAztecAddrStr, EXPLORER_URL, shortenAddress } from "src/utils"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import { Asset, TokenAction, TokenInTxService } from "src/types"
 import { AccountStorage, TransactionService } from "src/backend"
@@ -43,6 +43,10 @@ function SendComponent({
 }) {
   const amountValue = parseFloat(amount) || 0
   const dollarValue = (amountValue * selectedAsset.price).toFixed(2)
+
+  console.log("recipient in SendComponent.tsx", recipient)
+  console.log("isShieldOrUnshield in SendComponent.tsx", isShieldOrUnshield)
+  console.log("selectedAsset in SendComponent.tsx", selectedAsset)
 
   return (
     <div className="space-y-4">
@@ -222,8 +226,11 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   }
 
   useEffect(() => {
+    console.log("hey yo")
     if (!kernelAccount || !recipient.value) return
     const address = kernelAccount.getAddress().toString()
+    console.log("address in AssetDetails.tsx", address)
+    console.log("recipient.value in AssetDetails.tsx", recipient.value)
 
     if (address === recipient.value) {
       setIsShieldOrUnshield(true)
@@ -282,7 +289,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
     const recipientAddress = AztecAddress.isAddress(recipient.value)
       ? recipient.value
-      : (await CompleteAddress.fromString(recipient.value)).address.toString()
+      : await compAddrToAztecAddrStr(recipient.value)
 
     const selectedToken = {
       address: selectedAsset.address,
@@ -329,9 +336,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     const recipientAccountState = (
       await Promise.all(
         AccountStorage.getAccounts().map(async (account) => {
-          const address = (
-            await CompleteAddress.fromString(account.completeAddress)
-          ).address.toString()
+          const address = await compAddrToAztecAddrStr(account.completeAddress)
           return { account, address }
         }),
       )

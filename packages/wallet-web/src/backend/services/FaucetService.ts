@@ -1,7 +1,7 @@
-import { AccountWallet, AztecAddress, CompleteAddress } from "@aztec/aztec.js"
+import { AccountWallet, AztecAddress } from "@aztec/aztec.js"
 import { assert } from "ts-essentials"
 import { daiLogo, ethLogo, unknownLogo, usdcLogo } from "src/assets"
-import { getObsidionDeployer } from "src/utils"
+import { compAddrToAztecAddr, getObsidionDeployer } from "src/utils"
 import { TokenService, AccountStorage, NetworkStorage, AddressStorage } from "./index"
 import { AccountState, Token } from "src/types"
 
@@ -93,7 +93,7 @@ export class FaucetService {
     skipMint: boolean,
     wallet: AccountWallet,
   ) {
-    const accAddress = (await CompleteAddress.fromString(account.completeAddress)).address
+    const accAddress = await compAddrToAztecAddr(account.completeAddress)
 
     if (!skipMint) {
       await Promise.all([

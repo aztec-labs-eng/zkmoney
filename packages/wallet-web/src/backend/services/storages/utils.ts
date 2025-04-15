@@ -2,7 +2,6 @@ import {
   AccountManager,
   AztecAddress,
   AztecNode,
-  CompleteAddress,
   createPXEClient,
   Fq,
   Fr,
@@ -27,6 +26,7 @@ import {
   DevModuleContractArtifact,
 } from "@obsidion/kernel"
 import { computePartialAddress } from "@aztec/stdlib/contract"
+import { compAddrToAztecAddrStr } from "src/utils"
 
 export const resetStorageForNetwork = async (networkName: string) => {
   // Get accounts before clearing to handle balance and WebAuthn data
@@ -51,7 +51,7 @@ export const resetStorageForNetwork = async (networkName: string) => {
 
       // Clear EmailStorage data for accounts
       await EmailStorage.removeEmailFromRegistry(
-        (await CompleteAddress.fromString(account.completeAddress)).address.toString(),
+        await compAddrToAztecAddrStr(account.completeAddress),
       )
     }),
   )

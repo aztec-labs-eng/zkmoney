@@ -1,6 +1,6 @@
 import { AccountWallet, Fr, AztecAddress, Contract, PXE, CompleteAddress } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
-import { getObsidionDeployer, getPaymentOptions } from "src/utils"
+import { compAddrToAztecAddr, getObsidionDeployer, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
 import { AccountStorage, BalanceStorage, NetworkStorage } from "./storages"
@@ -100,7 +100,7 @@ export class TokenService {
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
 
-    const address = (await CompleteAddress.fromString(currentAccount.completeAddress)).address
+    const address = await compAddrToAztecAddr(currentAccount.completeAddress)
 
     const balances = await this.getBalances(
       address,

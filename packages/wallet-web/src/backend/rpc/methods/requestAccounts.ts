@@ -2,7 +2,7 @@ import { z } from "zod"
 import { AccountStorage } from "src/backend"
 import { assert } from "ts-essentials"
 import { UIManager } from "../popupUIManager"
-import { CompleteAddress } from "@aztec/aztec.js"
+import { compAddrToAztecAddr } from "src/utils"
 
 export const requestAccounts = z
   .function()
@@ -24,8 +24,8 @@ export const requestAccounts = z
 
     assert(currentAccount && currentAccount.completeAddress, "No accounts found")
 
-    const aztecAddress = (await CompleteAddress.fromString(currentAccount.completeAddress)).address
+    const aztecAddress = await compAddrToAztecAddr(currentAccount.completeAddress)
 
     // TODO: only return selected accounts
-    return [aztecAddress.toString()]
+    return [aztecAddress]
   })
