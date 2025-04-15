@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from "react"
-import { RefreshCcw, Loader2, SquareArrowOutUpRight, ChevronLeft, ChevronRight, Clock, Eye, EyeOff, ArrowRightLeft, CheckCircle, XCircle } from "lucide-react"
+import { RefreshCcw, Loader2, SquareArrowOutUpRight, ChevronLeft, ChevronRight, Clock, Eye, EyeOff, ArrowRightLeft, CheckCircle, XCircle, Filter } from "lucide-react"
 import { EXPLORER_URL, shortenAddressSm, shortenTxHash } from "src/utils"
 import cn from "classnames"
 import { CopyIconButton } from "./CopyIconButton"
@@ -14,6 +14,7 @@ export function Transactions() {
   const [transactionsLoading, setTransactionsLoading] = useState(false)
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [currentPage, setCurrentPage] = useState(1)
+  const [filter, setFilter] = useState<string>("all")
   // Flag to track if this component is handling transaction updates
   const isActive = useRef(false)
 
@@ -21,13 +22,25 @@ export function Transactions() {
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
   const endIndex = startIndex + ITEMS_PER_PAGE
   // Filter transactions - include those with token information, those that are in progress, and email registry transactions
-  const filteredTransactions = transactions.filter(tx => 
-    tx.token !== null || 
-    tx.queueId || 
-    tx.emailRegistryAction || 
-    tx.emailPaymentAction
-  )
+  const filteredTransactions = transactions.filter(tx => {
+    // Basic filtering for valid transactions
+    const isValidTx = tx.token !== null || tx.queueId || tx.emailRegistryAction || tx.emailPaymentAction
+    
+    // Apply type filter
+    if (filter === "all") return isValidTx
+    if (filter === "token") return tx.token !== null && !tx.emailPaymentAction && !tx.emailRegistryAction
+    if (filter === "email-payment") return tx.emailPaymentAction !== undefined
+    if (filter === "email-registry") return tx.emailRegistryAction !== undefined
+    if (filter === "contract") return isValidTx && !tx.token && !tx.emailPaymentAction && !tx.emailRegistryAction
+    
+    return isValidTx
+  })
   const currentTransactions = [...filteredTransactions].reverse().slice(startIndex, endIndex)
+
+  // When filter changes, reset to first page
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [filter])
 
   // We use useCallback to define loadTxs to prevent it from changing on each render
   const loadTxs = useCallback(async () => {
@@ -231,7 +244,28 @@ export function Transactions() {
       <h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-200 mb-6">Transactions</h1>
       <div className="w-full bg-white dark:bg-gray-900 rounded-lg p-4">
         <div className="flex items-end justify-between mb-4">
-          <p></p>
+          <div className="flex items-center space-x-2">
+            <div className="relative group">
+              <div className="flex items-center h-7 px-2 bg-gray-100 dark:bg-gray-800 rounded-md cursor-pointer">
+                <Filter className="w-3.5 h-3.5 text-gray-600 dark:text-gray-400 mr-1" />
+                <select
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  className="text-xs appearance-none bg-transparent text-gray-700 dark:text-gray-300 pr-6 cursor-pointer focus:outline-none"
+                >
+                  <option value="all">All Transactions</option>
+                  <option value="token">Token Transfers</option>
+                  <option value="email-payment">Email Payments</option>
+                  <option value="email-registry">Email Registry</option>
+                  <option value="contract">Contract Interactions</option>
+                </select>
+                <ChevronRight className="w-3.5 h-3.5 absolute right-1 top-1/2 -translate-y-1/2 transform rotate-90 text-gray-500 dark:text-gray-400 pointer-events-none" />
+              </div>
+              <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                Filter transactions
+              </span>
+            </div>
+          </div>
           <div className="flex items-center space-x-2">
             <div className="flex items-center space-x-2 bg-gray-100 dark:bg-gray-800 rounded-md h-7">
               <button
