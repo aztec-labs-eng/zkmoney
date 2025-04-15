@@ -51,7 +51,7 @@ export function useObsidionBridge(isPopup: boolean) {
   }, [uiManager])
 
   useEffect(() => {
-    if (!obsidionRpcService || !pxe || bridge) return
+    if (!obsidionRpcService || !pxe || uiState.component === "AccountNotFound" || bridge) return
 
     // Get URI from query parameters on page load
     const uriParam = searchParams.get("uri")
@@ -63,7 +63,7 @@ export function useObsidionBridge(isPopup: boolean) {
     } else {
       loadBridge(obsidionRpcService)
     }
-  }, [searchParams, obsidionRpcService, bridge, pxe, isPopup])
+  }, [searchParams, obsidionRpcService, bridge, pxe, uiState, isPopup])
 
   const loadBridge = async (obsidionRpcService?: ObsidionRpcService) => {
     if (!obsidionRpcService) {
@@ -227,6 +227,13 @@ export function useObsidionBridge(isPopup: boolean) {
     ConnectionStorage.removeConnectionState(connectionString)
   }
 
+  const destroyAll = () => {
+    setBridge(null)
+    obsidionRpcService?.destroy()
+    ConnectionStorage.removeCurrentConnectionId()
+    ConnectionStorage.removeAllConnectionStates()
+  }
+
   return {
     bridge,
     obsidionRpcService,
@@ -236,5 +243,6 @@ export function useObsidionBridge(isPopup: boolean) {
     setUiState,
     handleSendResponseToHost,
     loadBridge,
+    destroyAll,
   }
 }
