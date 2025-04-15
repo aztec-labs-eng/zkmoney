@@ -14,16 +14,16 @@ global MAX_WITNESS_LEN: u32 = 500;
 // the number of blocks required for the change to be reflected.
 // given increasing the chance of leakage whether the authenticator is enabled or not is consiedered fine,
 // we set this to 1 block, the minimum possible value.
-global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 3;
+global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 6;
 
 #[aztec]
 contract KernelAccount {
     use dep::aztec::{
         macros::{
-            functions::{initializer, internal, noinitcheck, private, public, view},
+            functions::{initializer, internal, noinitcheck, private, public, utility, view},
             storage::storage,
         },
-        encrypted_logs::log_assembly_strategies::default_aes128::note::encode_and_encrypt_note_unconstrained,
+        messages::logs::note::encode_and_encrypt_note_unconstrained,
         note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
         oracle::debug_log::{debug_log, debug_log_format},
         prelude::{AztecAddress, Map, PrivateContext, SharedMutable, PrivateImmutable},
@@ -90,8 +90,8 @@ contract KernelAccount {
     #[contract_library_method]
     fn initialize(context: &mut PrivateContext, this: AztecAddress) {
         debug_log("[KernelAccount] initialize...");
-        let initialized = unsafe { is_initialized() };
-        assert(!initialized, "KernelAccount already initialized");
+        // let initialized = unsafe { is_initialized() };
+        // assert(initialized == false, "KernelAccount already initialized");
 
         let storage = Storage::init(context);
 
@@ -156,11 +156,6 @@ contract KernelAccount {
         verification
     }
 
-    // used when
-    // 1. install a different authenticator
-    // 2. install the same authenticator after uninstalling
-    //   only works if another authenticator is installed and
-    //   authwit generation/validation has be performed with another authenticator
     #[private]
     fn install_authenticator(
         authenticator_address: AztecAddress,
@@ -177,6 +172,29 @@ contract KernelAccount {
         assert(!is_enabled, "authenticator already installed");
 
         Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
+        KernelAccount::at(context.this_address())
+            ._enable_authenticator(authenticator_address)
+            .enqueue(&mut context);
+    }
+
+
+    // used when you want to reinstall an authenticator after uninstalling
+    #[private]
+    fn reinstall_authenticator(
+        authenticator_address: AztecAddress,
+        signing_pubkeys: [Field; INSTALL_KEYS_LEN],
+    ) {
+        debug_log("[KernelAccount] reinstall_authenticator...");
+        assert(
+            context.msg_sender() == context.this_address(),
+            "only kernel account can reinstall authenticator",
+        );
+
+        let is_enabled =
+            storage.authenticator_enabled.at(authenticator_address).get_current_value();
+        assert(!is_enabled, "authenticator already installed");
+
+        Authenticator::at(authenticator_address).reinstall(signing_pubkeys).call(&mut context);
         KernelAccount::at(context.this_address())
             ._enable_authenticator(authenticator_address)
             .enqueue(&mut context);
@@ -214,14 +232,16 @@ contract KernelAccount {
         storage.authenticator_enabled.at(authenticator).schedule_value_change(false);
     }
 
-    #[internal]
-    unconstrained fn is_initialized() -> bool {
-        let initialized = storage.initialized.is_initialized();
-        debug_log_format("initialized: {}", [initialized as Field]);
-        initialized
-        //checked that even if this always returns false, you cannot initialize the account twice
-    }
+    // #[internal]
+    // #[utility]
+    // unconstrained fn is_initialized() -> bool {
+    //     let initialized = storage.initialized.is_initialized();
+    //     debug_log_format("initialized: {}", [initialized as Field]);
+    //     initialized
+    //     //checked that even if this always returns false, you cannot initialize the account twice
+    // }
 
+    #[utility]
     unconstrained fn is_authenticator_enabled(authenticator: AztecAddress) -> pub bool {
         storage.authenticator_enabled.at(authenticator).get_current_value()
     }

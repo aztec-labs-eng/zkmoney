@@ -6,7 +6,7 @@ use dep::aztec::macros::aztec;
 #[aztec]
 pub contract Deposit {
     use dep::aztec::{
-        encrypted_logs::log_assembly_strategies::default_aes128::note::encode_and_encrypt_note,
+        messages::logs::note::encode_and_encrypt_note,
         prelude::{AztecAddress, PrivateContext, PrivateImmutable, PrivateMutable, SharedMutable},
         macros::{functions::{private, public, internal}, storage::storage},
         oracle::debug_log::{debug_log, debug_log_format},
