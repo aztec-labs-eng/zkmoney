@@ -20,8 +20,13 @@ export function Transactions() {
   const totalPages = Math.ceil(transactions.length / ITEMS_PER_PAGE)
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
   const endIndex = startIndex + ITEMS_PER_PAGE
-  // Filter transactions - include those with token information and those that are in progress (have queueId)
-  const filteredTransactions = transactions.filter(tx => tx.token !== null || tx.queueId)
+  // Filter transactions - include those with token information, those that are in progress, and email registry transactions
+  const filteredTransactions = transactions.filter(tx => 
+    tx.token !== null || 
+    tx.queueId || 
+    tx.emailRegistryAction || 
+    tx.emailPaymentAction
+  )
   const currentTransactions = [...filteredTransactions].reverse().slice(startIndex, endIndex)
 
   // We use useCallback to define loadTxs to prevent it from changing on each render
@@ -276,6 +281,8 @@ export function Transactions() {
                     <span className="font-semibold text-gray-800 dark:text-gray-200">
                       {tx.emailPaymentAction 
                         ? tx.emailPaymentAction  // Just display the action name directly
+                        : tx.emailRegistryAction
+                        ? tx.emailRegistryAction  // Display email registry action
                         : tx.token 
                           ? `Token ${capitalize(tx.action || "transfer")}` 
                           : (tx.description || (tx.queueId ? "Transaction Processing" : "Contract Interaction"))
@@ -285,6 +292,12 @@ export function Transactions() {
                     {tx.emailPaymentAction && (
                       <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 dark:bg-blue-900/30 text-purple-800 dark:text-blue-300">
                         Email Payment
+                      </span>
+                    )}
+                    {/* Add badge for email registry actions */}
+                    {tx.emailRegistryAction && (
+                      <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-teal-100 dark:bg-teal-900/30 text-teal-800 dark:text-teal-300">
+                        Email Registry
                       </span>
                     )}
                   </div>
@@ -319,12 +332,25 @@ export function Transactions() {
                           ? `${tx.emailPaymentAction === "Pay To Email" ? "Email Payment to" : 
                                tx.emailPaymentAction === "Claim With Email" ? "Claimed Email Payment from" : 
                                "Reclaimed Email Payment from"} ${shortenAddressSm(tx.to)}`
+                          : tx.to && tx.emailRegistryAction
+                          ? `${tx.emailRegistryAction} for ${tx.to}` // Show email address for registry actions
                           : tx.to && tx.action 
                             ? `${actionAttribution(tx.action)} to ${shortenAddressSm(tx.to)}`
                             : null
                         }
                       </div>
                     </>
+                  ) : tx.emailPaymentAction ? (
+                    <div className="flex items-center justify-center h-full">
+                      <div className="text-sm font-medium text-center text-gray-500 dark:text-gray-400">
+                        {tx.to 
+                          ? `${tx.emailPaymentAction === "Pay To Email" ? "Email Payment to" : 
+                               tx.emailPaymentAction === "Claim With Email" ? "Claimed Email Payment from" : 
+                               "Reclaimed Email Payment from"} ${shortenAddressSm(tx.to)}`
+                          : `${tx.emailPaymentAction}`
+                        }
+                      </div>
+                    </div>
                   ) : (
                     <div className="flex items-center justify-center h-full">
                       <div className="text-sm font-medium text-center text-gray-500 dark:text-gray-400">

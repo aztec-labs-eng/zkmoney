@@ -1,4 +1,4 @@
-import { Transaction, TokenInTxService, TransactionStatus, TokenAction, DetailedTransactionStatus, EmailPaymentAction } from "src/types"
+import { Transaction, TokenInTxService, TransactionStatus, TokenAction, DetailedTransactionStatus, EmailPaymentAction, EmailRegistryAction } from "src/types"
 import { AccountStorage } from "./storages"
 import { assert } from "ts-essentials"
 import { TransactionQueueService, TransactionQueueItem } from "./TransactionQueueService"
@@ -504,6 +504,41 @@ export class TransactionService {
     };
 
     console.log("[TransactionService] Adding new email payment to history:", transaction)
+    this._addTransaction(transaction);
+    return transaction;
+  }
+
+  public static createEmailRegistryTransaction(
+    queueId: string,
+    txHash: string,
+    emailAction: EmailRegistryAction,
+    email: string
+  ) {
+    console.log("[TransactionService] Creating email registry transaction:", queueId)
+    const queueItem = TransactionQueueService.getInstance().getQueue().find(item => item.id === queueId);
+    if (!queueItem) {
+      console.log("[TransactionService] Queue item not found:", queueId)
+      return;
+    }
+
+    // Create email registry transaction object
+    const transaction: Transaction = {
+      action: "", // Empty action since this is not a TokenAction
+      emailRegistryAction: emailAction, // Set the email registry specific action
+      token: null,
+      timestamp: queueItem.startTime,
+      status: "pending",
+      txHash: txHash || "",
+      to: email, // Store the email address as recipient
+      queueId: queueId,
+      detailedStatus: queueItem.status as DetailedTransactionStatus,
+      progress: queueItem.progress,
+      startTime: queueItem.startTime,
+      estimatedDuration: queueItem.estimatedDuration,
+      description: queueItem.description
+    };
+
+    console.log("[TransactionService] Adding new email registry transaction to history:", transaction)
     this._addTransaction(transaction);
     return transaction;
   }

@@ -1,4 +1,4 @@
-import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions, SponsoredFeePaymentMethod } from "@aztec/aztec.js"
+import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions, SentTx, SponsoredFeePaymentMethod } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
 import { stringToFixedByteArray, bytesToFields, EMAIL_LEN, processAud, JwtInput } from "./utils.js"
@@ -197,7 +197,7 @@ export class EmailRegistryService {
     }
   }
 
-  public async removeEmail(account: AccountWallet, email: string) {
+  public async removeEmail(account: AccountWallet, email: string): Promise<string> {
     try {
       const emailRegistry = await this.getEmailRegistry()
       if (!emailRegistry) {
@@ -212,11 +212,19 @@ export class EmailRegistryService {
 
       // Call the remove_email function
       const tx = emailRegistry.withWallet(account).methods.remove_email(emailHash).send({ fee: { paymentMethod: this.paymentMethod } })
-
+      
+      // Get the transaction hash first
+      const txHash = await tx.getTxHash()
+      
+      // Wait for transaction to complete
       await tx.wait()
       console.log("Email removed successfully from contract")
+      
+      // Return the transaction hash
+      return txHash.toString()
     } catch (err) {
       console.error("Failed to remove email:", err)
+      throw err; // Re-throw to be caught and handled by the caller
     }
   }
 

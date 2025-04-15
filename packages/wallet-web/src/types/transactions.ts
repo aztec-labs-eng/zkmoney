@@ -1,4 +1,4 @@
-import { TokenAction, TokenInTxService, EmailPaymentAction } from "./tokens"
+import { TokenAction, TokenInTxService, EmailPaymentAction, EmailRegistryAction } from "./tokens"
 
 export type TransactionStatus = "pending" | "success" | "failed"
 
@@ -14,7 +14,7 @@ export type DetailedTransactionStatus =
 
 export type Transaction = {
   action: TokenAction | EmailPaymentAction
-  token: TokenInTxService | null
+  token?: TokenInTxService | null
   from?: string
   to?: string
   timestamp: number
@@ -30,4 +30,5 @@ export type Transaction = {
   estimatedDuration?: number            // Estimated duration in milliseconds
   description?: string                  // Human-readable description of the transaction
   emailPaymentAction?: EmailPaymentAction
+  emailRegistryAction?: EmailRegistryAction
 }

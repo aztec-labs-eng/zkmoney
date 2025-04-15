@@ -24,6 +24,6 @@
     "forceConsistentCasingInFileNames": true,
     "noUncheckedIndexedAccess": true
   },
-  "include": ["src/**/*.ts", "contracts/**/*.json", "artifacts/**/*.json"],
+  "include": ["src/**/*.ts", "contracts/**/*.json", "artifacts/**/*.json", "src/fee/sponsored_fpc.ts", "src/artifacts/ObsidionDeployerFPC.ts"],
   "exclude": ["node_modules", "dist", "no-commit", "trash"]
 }

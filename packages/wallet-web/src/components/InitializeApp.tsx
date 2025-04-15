@@ -10,7 +10,7 @@ import { useNetworkContext } from "src/contexts"
 import { AccountEscrowContract, createFeeJuiceDeployer, getSponsoredFeePaymentMethod, getSponsoredFPCAddress } from "@obsidion/kernel"
 import { useEmail } from "src/hooks"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { deriveKeys, Fr, Wallet } from "@aztec/aztec.js"
+import { deriveKeys, Fr, PartialAddress, Wallet } from "@aztec/aztec.js"
 import { getTestAccount } from "src/utils"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
@@ -177,6 +177,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       if (!pxe || !isFeeJuiceInitialized) return
 
       const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
+      console.log("payment method", paymentMethod)
       const admin = await getTestAccount(pxe)
 
       try {
@@ -191,14 +192,32 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           const emailHash = Fr.random()
           let amount = 0; 
 
-          await AccountEscrowContract.deployWithPublicKeys(
+          const escrow = AccountEscrowContract.deployWithPublicKeys(
             pubKeys,
             admin as Wallet,
             amount,
             emailHash,
             admin.getAddress()
-          ).send({ fee: { paymentMethod: paymentMethod} }).wait()
+          )
 
+          console.log("checking escrow registration")
+          await escrow.register({skipClassRegistration: false})
+          const instance = await escrow.getInstance()
+          const partialAddress = await escrow.partialAddress
+          if (!partialAddress) {
+            throw new Error("Partial address is undefined")
+          }
+          await pxe.registerContract({ instance: instance, artifact: AccountEscrowContract.artifact })
+          await pxe.registerAccount(secret, partialAddress)
+          console.log("checking escrow send")
+          await escrow.send({ fee: { paymentMethod: paymentMethod}  }).wait()
+          
+
+
+          console.log("registering escrow contract")
+          //register the contract
+          
+          console.log("setting burner initialized")
           await AddressStorage.setBurnerInitialized()
           setIsBurnerContractInitialized(true)
         } else {
@@ -272,3 +291,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 export function InitializeApp({ children }: { children: React.ReactNode }) {
   return <InitializeAppContent>{children}</InitializeAppContent>
 }
+
+
+

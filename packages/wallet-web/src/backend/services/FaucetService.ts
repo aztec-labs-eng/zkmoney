@@ -3,7 +3,14 @@ import { assert } from "ts-essentials"
 import { daiLogo, ethLogo, unknownLogo, usdcLogo } from "src/assets"
 import { getTestAccount } from "src/utils"
 import { TokenService, AccountStorage, NetworkStorage, AddressStorage } from "./index"
-import { AccountState, Token } from "src/types"
+import { AccountState, Token, TokenInTxService } from "src/types"
+
+// Define a type for the result of faucet operations
+export type FaucetResult = {
+  success: boolean
+  tokens: TokenInTxService[]
+  error?: string
+}
 
 export class FaucetService {
   private tokenService: TokenService
@@ -12,77 +19,126 @@ export class FaucetService {
     this.tokenService = tokenService
   }
 
-  public async deployAndFaucet() {
+  public async deployAndFaucet(): Promise<FaucetResult> {
     console.log("deployAndFaucet...")
-    const currentAccount = AccountStorage.getCurrentAccount()
-    assert(currentAccount, "No account selected")
+    try {
+      const currentAccount = AccountStorage.getCurrentAccount()
+      assert(currentAccount, "No account selected")
 
-    const faucetAssets = getFaucetAssets()
+      const faucetAssets = getFaucetAssets()
 
-    const id = currentAccount.tokens.length
-    assert(id <= faucetAssets.length, "No more tokens to deploy")
+      const id = currentAccount.tokens.length
+      assert(id <= faucetAssets.length, "No more tokens to deploy")
 
-    const tokens = this.tokenService.getTokens()
-    console.log("tokens in deployAndFaucet: ", tokens)
+      const tokens = this.tokenService.getTokens()
+      console.log("tokens in deployAndFaucet: ", tokens)
 
-    const testAcc = await getTestAccount(this.tokenService.pxe)
+      const testAcc = await getTestAccount(this.tokenService.pxe)
+      const receivedTokens: TokenInTxService[] = []
 
-    if (tokens.length === 0) {
-      if (NetworkStorage.isProd()) {
-        // Fetch the address from the server
-        const fetchedTokenAddresses = await AddressStorage.getTokenAddresses()
-        console.log("fetchedTokenAddresses in deployAndFaucet: ", fetchedTokenAddresses)
-        if (fetchedTokenAddresses) {
-          const tokenPromises = Object.entries(fetchedTokenAddresses).map(
-            async ([symbol, address]) => {
-              console.log("symbol in deployAndFaucet: ", symbol, "address: ", address)
-              // temp measure to skip non ETH tokens
-              if (symbol !== "ETH") {
-                return
-              }
-
-              const asset = faucetAssets.find((asset) => asset.symbol === symbol)
-              console.log("asset in deployAndFaucet: ", asset)
-              if (asset) {
-                const token = {
-                  address: address,
-                  name: asset.name,
-                  symbol: asset.symbol,
-                  decimals: asset.decimals,
+      if (tokens.length === 0) {
+        if (NetworkStorage.isProd()) {
+          // Fetch the address from the server
+          const fetchedTokenAddresses = await AddressStorage.getTokenAddresses()
+          console.log("fetchedTokenAddresses in deployAndFaucet: ", fetchedTokenAddresses)
+          if (fetchedTokenAddresses) {
+            const tokenPromises = Object.entries(fetchedTokenAddresses).map(
+              async ([symbol, address]) => {
+                console.log("symbol in deployAndFaucet: ", symbol, "address: ", address)
+                // temp measure to skip non ETH tokens
+                if (symbol !== "ETH") {
+                  return
                 }
-                await this.getFaucet(currentAccount, token, asset.amount, true, testAcc)
-              }
-            },
-          )
 
-          await Promise.all(tokenPromises)
+                const asset = faucetAssets.find((asset) => asset.symbol === symbol)
+                console.log("asset in deployAndFaucet: ", asset)
+                if (asset) {
+                  const token = {
+                    address: address,
+                    name: asset.name,
+                    symbol: asset.symbol,
+                    decimals: asset.decimals,
+                  }
+                  await this.getFaucet(currentAccount, token, asset.amount, true, testAcc)
+                  
+                  // Add to list of received tokens
+                  receivedTokens.push({
+                    address: token.address,
+                    name: token.name,
+                    symbol: token.symbol,
+                    decimals: token.decimals,
+                    logo: getLogoForSymbol(token.symbol),
+                    amount: parseFloat(asset.amount),
+                    price: getPriceForSymbol(token.symbol)
+                  })
+                }
+              },
+            )
+
+            await Promise.all(tokenPromises)
+          }
+        } else {
+          // Deploy tokens
+          const deployPromises = faucetAssets.map(async (asset) => {
+            let token = {
+              address: AztecAddress.ZERO.toString(),
+              name: asset.name,
+              symbol: asset.symbol,
+              decimals: asset.decimals,
+            }
+
+            const address = await this.tokenService.deployToken(testAcc, token)
+            token.address = address.toString()
+
+            await this.getFaucet(currentAccount, token, asset.amount, false, testAcc)
+            
+            // Add to list of received tokens
+            receivedTokens.push({
+              address: token.address,
+              name: token.name,
+              symbol: token.symbol,
+              decimals: token.decimals,
+              logo: getLogoForSymbol(token.symbol),
+              amount: parseFloat(asset.amount),
+              price: getPriceForSymbol(token.symbol)
+            })
+          })
+
+          await Promise.all(deployPromises)
         }
       } else {
-        // Deploy tokens
-        const deployPromises = faucetAssets.map(async (asset) => {
-          let token = {
-            address: AztecAddress.ZERO.toString(),
-            name: asset.name,
-            symbol: asset.symbol,
-            decimals: asset.decimals,
-          }
-
-          const address = await this.tokenService.deployToken(testAcc, token)
-          token.address = address.toString()
-
-          await this.getFaucet(currentAccount, token, asset.amount, false, testAcc)
+        const faucetPromises = tokens.map(async (token, i) => {
+          console.log("token in deployAndFaucet: ", token)
+          const asset = i < faucetAssets.length ? faucetAssets[i] : faucetAssets[0]
+          const amount = asset.amount ? asset.amount : "1000"
+          await this.getFaucet(currentAccount, token, amount, true, testAcc)
+          
+          // Add to list of received tokens
+          receivedTokens.push({
+            address: token.address,
+            name: token.name,
+            symbol: token.symbol,
+            decimals: token.decimals,
+            logo: getLogoForSymbol(token.symbol),
+            amount: parseFloat(amount),
+            price: getPriceForSymbol(token.symbol)
+          })
         })
 
-        await Promise.all(deployPromises)
+        await Promise.all(faucetPromises)
       }
-    } else {
-      const faucetPromises = tokens.map(async (token, i) => {
-        console.log("token in deployAndFaucet: ", token)
-        const amount = faucetAssets[i].amount ? faucetAssets[i].amount : "1000"
-        await this.getFaucet(currentAccount, token, amount, true, testAcc)
-      })
-
-      await Promise.all(faucetPromises)
+      
+      return {
+        success: true,
+        tokens: receivedTokens
+      }
+    } catch (error) {
+      console.error("Error in deployAndFaucet:", error)
+      return {
+        success: false,
+        tokens: [],
+        error: error instanceof Error ? error.message : "Unknown error getting faucet tokens"
+      }
     }
   }
 
@@ -173,4 +229,20 @@ export const ASSET_CONSTANTS = {
     changeAmount: 5,
     logo: unknownLogo,
   },
+}
+
+// Helper function to get logo for a token symbol
+function getLogoForSymbol(symbol: string): string {
+  if (symbol === "ETH") return ethLogo;
+  if (symbol === "DAI") return daiLogo;
+  if (symbol === "USDC") return usdcLogo;
+  return unknownLogo;
+}
+
+// Helper function to get price for a token symbol
+function getPriceForSymbol(symbol: string): number {
+  if (symbol === "ETH") return ASSET_CONSTANTS.ETH.price;
+  if (symbol === "DAI") return ASSET_CONSTANTS.DAI.price;
+  if (symbol === "USDC") return ASSET_CONSTANTS.USDC.price;
+  return ASSET_CONSTANTS.ANY.price;
 }

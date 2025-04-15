@@ -52,12 +52,7 @@ export function ClaimFromEmail() {
     const secretParam = searchParams.get('secret') || hashParams.get('secret')
     const senderParam = searchParams.get('sender') || hashParams.get('sender')
     const partialAddressParam = searchParams.get('partial') || hashParams.get('partial')
-    
-    console.log("[ClaimFromEmail] URL parameters check:", { 
-      secret: secretParam ? "present" : "missing", 
-      sender: senderParam ? "present" : "missing", 
-      partial: partialAddressParam ? "present" : "missing"
-    })
+
     
     if (secretParam && senderParam && partialAddressParam) {
       setEscrowSecret(secretParam)
@@ -68,7 +63,6 @@ export function ClaimFromEmail() {
       // Clean the URL without reloading the page
       navigate(location.pathname, { replace: true })
       
-      console.log("[ClaimFromEmail] Auto-filled escrow details from URL parameters")
     }
   }, [location, navigate])
 
@@ -92,10 +86,8 @@ export function ClaimFromEmail() {
         setNonceLoading(true)
         const blockNumber = await pxe.getBlockNumber()
         const nonceValue = blockNumber.toString()
-        console.log("[ClaimFromEmail] Setting nonce value:", nonceValue)
         setNonce(nonceValue)
       } catch (err) {
-        console.error("[ClaimFromEmail] Error getting nonce:", err)
         setError("Failed to initialize email verification. Please reload the page.")
       } finally {
         setNonceLoading(false)
@@ -123,8 +115,6 @@ export function ClaimFromEmail() {
     setLoading(true)
     setError(null)
     try {
-      console.log("[ClaimFromEmail] Processing Google credential")
-      console.log("[ClaimFromEmail] Using nonce value:", nonce)
       const publicKeyRegistry = new PublicKeyRegistry()
       
       // Process the JWT from Google
@@ -133,7 +123,6 @@ export function ClaimFromEmail() {
         subHash,
         emailHash: preEmailHash,
       } = await prepareJwtFromGoogle(credentialResponse.credential, publicKeyRegistry)
-      console.log("input", input)
       setJwt(input)
       
       // Extract email from the credential response
@@ -141,7 +130,6 @@ export function ClaimFromEmail() {
         const decodedToken = JSON.parse(atob(credentialResponse.credential.split('.')[1]));
         if (decodedToken.email) {
           setEmail(decodedToken.email);
-          console.log("[ClaimFromEmail] Verified email:", decodedToken.email);
         }
       } catch (parseErr) {
         console.error("[ClaimFromEmail] Could not extract email from token:", parseErr);
@@ -191,10 +179,7 @@ export function ClaimFromEmail() {
       try {
         // Register account with PXE
         try {
-          console.log("[ClaimFromEmail] Registering account with secret and partial address")
           await pxe.registerAccount(secret, paddy)
-          
-          console.log("[ClaimFromEmail] Registering sender address:", sender.toString())
           await pxe.registerSender(sender)
         } catch (registrationError) {
           console.error("[ClaimFromEmail] Error registering account or sender:", registrationError)
@@ -203,20 +188,11 @@ export function ClaimFromEmail() {
 
         const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
         const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
-
-        console.log("[ClaimFromEmail] Using escrow address:", escrowAddress.toString())
         
         // Skip note retrieval - we'll proceed directly with the claim
         // Just use default token info since we can't retrieve from notes
-        let tokenInfo = {
-          symbol: "TOKEN",
-          name: "Unknown Token",
-          address: "0x0",
-          logo: "",
-          amount: 0,
-          decimals: 18,
-          price: 0
-        };
+        //TODO: need to get token info from the contract
+        
         
         const escrowInstance = await AccountEscrowContract.at(escrowAddress, kernelAccount as Wallet)
 
@@ -248,15 +224,7 @@ export function ClaimFromEmail() {
             claimQueueId,
             claimResult.txHash?.toString() || "",
             "Claim With Email",
-            {
-              symbol: "Asset",
-              name: "Email Payment",
-              address: "0x0",
-              logo: "",
-              amount: 0,
-              decimals: 18,
-              price: 0
-            },
+            null,
             ""
           )
           
