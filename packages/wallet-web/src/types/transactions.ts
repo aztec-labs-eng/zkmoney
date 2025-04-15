@@ -31,4 +31,9 @@ export type Transaction = {
   description?: string                  // Human-readable description of the transaction
   emailPaymentAction?: EmailPaymentAction
   emailRegistryAction?: EmailRegistryAction
+  // Email payment link details
+  escrowSecret?: string                 // Secret used for the escrow contract
+  kernelAccountAddress?: string         // Sender's kernel account address
+  partialAddress?: string               // Partial address of the escrow contract
+  paylink?: string                      // Generated payment link
 }

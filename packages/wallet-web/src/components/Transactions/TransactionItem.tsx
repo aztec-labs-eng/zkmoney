@@ -1,0 +1,345 @@
+import { useState } from "react"
+import { Loader2, SquareArrowOutUpRight, Clock, CheckCircle, XCircle, Share2, Copy, ArrowDown } from "lucide-react"
+import { EXPLORER_URL, shortenAddressSm, shortenTxHash } from "src/utils"
+import cn from "classnames"
+import { Transaction } from "src/types"
+import { CopyIconButton } from "../CopyIconButton"
+
+type TransactionItemProps = {
+  tx: Transaction
+  selectedTransaction: Transaction | null
+  setSelectedTransaction: (tx: Transaction | null) => void
+  handleRegeneratePaylinkClick: (tx: Transaction) => void
+  handleRefundPaymentClick: (tx: Transaction) => void
+  handleCopyPaylink: (link: string) => void
+  canRegeneratePaylink: (tx: Transaction) => boolean
+}
+
+export function TransactionItem({
+  tx,
+  selectedTransaction,
+  setSelectedTransaction,
+  handleRegeneratePaylinkClick,
+  handleRefundPaymentClick,
+  handleCopyPaylink,
+  canRegeneratePaylink
+}: TransactionItemProps) {
+  // Helper functions
+  const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+  
+  const formatTime = (ms: number) => {
+    const seconds = Math.floor(ms / 1000)
+    if (seconds < 60) return `${seconds}s`
+    const minutes = Math.floor(seconds / 60)
+    const remainingSeconds = seconds % 60
+    return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`
+  }
+  
+  const formatDate = (timestamp: number) => {
+    const date = new Date(timestamp)
+    return date.toLocaleString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      hour12: true,
+    })
+  }
+
+  const actionAttribution = (action: string) => {
+    const actions = {
+      mint: "Minted",
+      send: "Sent",
+      shield: "Shielded",
+      unshield: "Unshielded",
+      redeem: "Redeemed",
+      "Pay To Email": "Email Payment to",
+      "Claim With Email": "Claimed Email Payment from",
+      "Claim Back": "Reclaimed Email Payment from"
+    }
+    return actions[action as keyof typeof actions] || ""
+  }
+
+  // Get the appropriate status text to display
+  const getStatusText = (tx: Transaction): string => {
+    // If it's a pending transaction with a detailed status, show the detailed status
+    if (tx.status === "pending" && tx.detailedStatus) {
+      return capitalize(tx.detailedStatus)
+    }
+    // Otherwise use the main status
+    return capitalize(tx.status)
+  }
+
+  // Add function to get status icon for pending transactions
+  const getStatusIcon = (tx: Transaction) => {
+    if (tx.status === "pending") {
+      if (tx.detailedStatus && tx.detailedStatus !== "success" && tx.detailedStatus !== "failed") {
+        return <Loader2 className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400 animate-spin mr-1" />
+      }
+      return null
+    }
+    if (tx.status === "success") {
+      return <CheckCircle className="w-3.5 h-3.5 text-green-500 dark:text-green-400 mr-1" />
+    }
+    if (tx.status === "failed") {
+      return <XCircle className="w-3.5 h-3.5 text-red-500 dark:text-red-400 mr-1" />
+    }
+    return null
+  }
+
+  // Get the appropriate status class
+  const getStatusClassname = (tx: Transaction) => {
+    const baseClass = "text-sm flex items-center"
+    
+    // For in-progress transactions, use blue background to make them stand out
+    if (tx.queueId && tx.status === "pending" && tx.detailedStatus) {
+      // Different colors for different stages
+      const stageColors = {
+        pending: "text-yellow-800 dark:text-yellow-200 bg-yellow-100 dark:bg-yellow-900/30",
+        signing: "text-blue-800 dark:text-blue-200 bg-blue-100 dark:bg-blue-900/30",
+        proving: "text-indigo-800 dark:text-indigo-200 bg-indigo-100 dark:bg-indigo-900/30",
+        simulating: "text-purple-800 dark:text-purple-200 bg-purple-100 dark:bg-purple-900/30",
+        sending: "text-cyan-800 dark:text-cyan-200 bg-cyan-100 dark:bg-cyan-900/30",
+      }
+      
+      return cn(baseClass, stageColors[tx.detailedStatus as keyof typeof stageColors] || "text-blue-800 dark:text-blue-200 bg-blue-100 dark:bg-blue-900/30", "px-2 py-0.5 rounded")
+    }
+    
+    // For completed transactions, use the original styling
+    return cn(
+      baseClass,
+      {
+        success: "text-green-600 dark:text-green-400",
+        failed: "text-red-600 dark:text-red-400",
+        pending: "text-yellow-600 dark:text-yellow-400",
+      }[tx.status] || "text-yellow-600 dark:text-yellow-400",
+    )
+  }
+  
+  // Get the time/date info to display
+  const getTimeInfo = (tx: Transaction) => {
+    // For active transactions, show elapsed time
+    if (tx.queueId && tx.startTime) {
+      const timeElapsed = Date.now() - tx.startTime
+      const estimatedRemaining = tx.estimatedDuration 
+        ? Math.max(0, tx.estimatedDuration - timeElapsed)
+        : undefined
+      
+      return (
+        <div className="flex items-center gap-1 text-blue-700 dark:text-blue-400">
+          <Clock className="w-3.5 h-3.5" />
+          <span>
+            {formatTime(timeElapsed)}
+            {estimatedRemaining && ` (~ ${formatTime(estimatedRemaining)} left)`}
+          </span>
+        </div>
+      )
+    }
+    
+    // For completed transactions, show the date
+    return formatDate(tx.timestamp)
+  }
+
+  return (
+    <div className="py-2 px-4 border-b border-gray-200 dark:border-gray-700 last:border-b-0">
+      <div className="flex justify-between items-center">
+        <div className="flex flex-col justify-between h-full space-y-2">
+          <div className="flex items-center space-x-2">
+            <span className="font-semibold text-gray-800 dark:text-gray-200">
+              {tx.emailPaymentAction 
+                ? tx.emailPaymentAction  // Just display the action name directly
+                : tx.emailRegistryAction
+                ? tx.emailRegistryAction  // Display email registry action
+                : tx.token 
+                  ? `Token ${capitalize(tx.action || "transfer")}` 
+                  : (tx.description || (tx.queueId ? "Transaction Processing" : "Contract Interaction"))
+              }
+            </span>
+            {/* Add badge for email payments */}
+            {tx.emailPaymentAction && (
+              <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 dark:bg-blue-900/30 text-purple-800 dark:text-blue-300">
+                Email Payment
+              </span>
+            )}
+            {/* Add badge for email registry actions */}
+            {tx.emailRegistryAction && (
+              <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-teal-100 dark:bg-teal-900/30 text-teal-800 dark:text-teal-300">
+                Email Registry
+              </span>
+            )}
+          </div>
+          <div className="flex items-center space-x-2 text-sm text-gray-600 dark:text-gray-400">
+            <span>Tx Hash: {tx.txHash ? shortenTxHash(tx.txHash) : "Pending..."}</span>
+            {tx.txHash && (
+              <>
+                <CopyIconButton text={tx.txHash} size={4} />
+                <a
+                  href={`${EXPLORER_URL}${tx.txHash}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
+                >
+                  <SquareArrowOutUpRight className="w-4 h-4" />
+                </a>
+              </>
+            )}
+          </div>
+        </div>
+        <div className="flex hidden md:flex flex-col justify-between items-center h-full space-y-2">
+          {tx.token ? (
+            <>
+              <div className="flex items-center gap-2">
+                <img src={tx.token.logo} alt="logo" className="w-4 h-4" />
+                <div className="text-md font-medium text-center text-gray-800 dark:text-gray-200">
+                  {tx.token.amount} {tx.token.symbol}
+                </div>
+              </div>
+              <div className="text-sm font-medium text-center text-gray-500 dark:text-gray-400">
+                {tx.to && tx.emailPaymentAction 
+                  ? `${tx.emailPaymentAction === "Pay To Email" ? "Email Payment to" : 
+                       tx.emailPaymentAction === "Claim With Email" ? "Claimed Email Payment from" : 
+                       tx.emailPaymentAction === "Claim Back" ? "Reclaimed Payment from Email" :
+                       "Reclaimed Email Payment from"} ${shortenAddressSm(tx.to)}`
+                  : tx.to && tx.emailRegistryAction
+                  ? `${tx.emailRegistryAction} for ${tx.to}` // Show email address for registry actions
+                  : tx.to && tx.action 
+                    ? `${actionAttribution(tx.action)} to ${shortenAddressSm(tx.to)}`
+                    : null
+                }
+              </div>
+            </>
+          ) : tx.emailPaymentAction ? (
+            <div className="flex items-center justify-center h-full">
+              <div className="text-sm font-medium text-center text-gray-500 dark:text-gray-400">
+                {tx.to 
+                  ? `${tx.emailPaymentAction === "Pay To Email" ? "Email Payment to" : 
+                       tx.emailPaymentAction === "Claim With Email" ? "Claimed Email Payment from" : 
+                       tx.emailPaymentAction === "Claim Back" ? "Reclaimed Payment from Email" :
+                       "Reclaimed Email Payment from"} ${shortenAddressSm(tx.to)}`
+                  : `${tx.emailPaymentAction}`
+                }
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-center h-full">
+              <div className="text-sm font-medium text-center text-gray-500 dark:text-gray-400">
+                {tx.description 
+                  ? tx.description 
+                  : (tx.queueId ? "Transaction in progress" : "No token data")}
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="flex flex-col justify-between items-end h-full space-y-2">
+          <div className="flex items-center space-x-2">
+            
+            {/* Add actions dropdown for email payments */}
+            {canRegeneratePaylink(tx) && (
+              <div className="relative group email-action-dropdown">
+                <button
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setSelectedTransaction(tx === selectedTransaction ? null : tx);
+                  }}
+                  className="ml-2 p-1.5 text-white dark:text-white bg-purple-600 dark:bg-blue-600 hover:bg-purple-700 dark:hover:bg-blue-700 rounded flex items-center space-x-1 shadow-sm transition-colors dropdown-trigger"
+                  title="Email payment options"
+                >
+                  <Share2 className="w-3.5 h-3.5 mr-1" />
+                  <span className="text-xs font-medium">Payment Link</span>
+                </button>
+                
+                {selectedTransaction === tx && (
+                  <div 
+                    className="absolute right-0 mt-1 w-56 bg-white dark:bg-gray-800 shadow-xl rounded-md py-1 z-[999] border border-gray-200 dark:border-gray-700 email-action-dropdown"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRegeneratePaylinkClick(tx);
+                      }}
+                      className="flex items-center w-full px-4 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                    >
+                      <Share2 className="mr-2 h-4 w-4 text-purple-600 dark:text-blue-400" />
+                      Regenerate payment link
+                    </button>
+                    
+                    {tx.paylink && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleCopyPaylink(tx.paylink || '');
+                        }}
+                        className="flex items-center w-full px-4 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                      >
+                        <Copy className="mr-2 h-4 w-4 text-gray-600 dark:text-gray-400" />
+                        Copy existing link
+                      </button>
+                    )}
+                    
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        console.log("[Transactions] Refund payment button clicked in dropdown", {
+                          txHash: tx.txHash,
+                          hasEscrowSecret: !!tx.escrowSecret,
+                          hasPartialAddress: !!tx.partialAddress,
+                          hasKernelAccountAddress: !!tx.kernelAccountAddress,
+                        });
+                        handleRefundPaymentClick(tx);
+                      }}
+                      className="flex items-center w-full px-4 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                    >
+                      <ArrowDown className="mr-2 h-4 w-4 text-red-600 dark:text-red-400" />
+                      Refund payment
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+            <div className={getStatusClassname(tx)}>
+              {getStatusIcon(tx)}
+              {getStatusText(tx)}
+            </div>
+          </div>
+          <div className="hidden sm:block text-sm text-gray-500 dark:text-gray-400">
+            {getTimeInfo(tx)}
+          </div>
+        </div>
+      </div>
+      
+      {/* Add progress bar for active transactions */}
+      {tx.queueId && tx.progress !== undefined && tx.status === "pending" && (
+        <div className="mt-2">
+          <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2.5">
+            <div 
+              className="bg-blue-500 dark:bg-blue-600 h-2.5 rounded-full transition-all duration-300 ease-in-out"
+              style={{ width: `${tx.progress}%` }}
+            ></div>
+          </div>
+          <div className="flex justify-between items-center mt-0.5">
+            <div className="text-xs text-gray-600 dark:text-gray-400">
+              {tx.detailedStatus === "signing" && "Signing transaction with your keys..."}
+              {tx.detailedStatus === "proving" && "Generating zero-knowledge proof..."}
+              {tx.detailedStatus === "simulating" && "Simulating transaction execution..."}
+              {tx.detailedStatus === "sending" && "Sending transaction to the network..."}
+              {(!tx.detailedStatus || tx.detailedStatus === "pending") && "Preparing transaction..."}
+            </div>
+            <div className="text-xs text-right text-gray-600 dark:text-gray-400">
+              {tx.progress}% complete
+            </div>
+          </div>
+        </div>
+      )}
+      
+      {/* Show error message if transaction failed */}
+      {tx.error && (
+        <div className="mt-1 text-xs text-red-600 dark:text-red-400">
+          Error: {tx.error}
+        </div>
+      )}
+    </div>
+  )
+} 

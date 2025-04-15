@@ -115,12 +115,15 @@ export class AccountEscrowContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'sts_notes'> {
+  public static get storage(): ContractStorageLayout<'sts_notes' | 'timestamp'> {
       return {
         sts_notes: {
       slot: new Fr(1n),
+    },
+timestamp: {
+      slot: new Fr(2n),
     }
-      } as ContractStorageLayout<'sts_notes'>;
+      } as ContractStorageLayout<'sts_notes' | 'timestamp'>;
     }
     
 
@@ -142,6 +145,9 @@ STSNote: {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
+    /** check_timestamp() */
+    check_timestamp: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** claim(jwt: struct, email_registry_address: struct) */
     claim: ((jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: (bigint | number)[], jwt_iat: (bigint | number), public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }, email_registry_address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 

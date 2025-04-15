@@ -1,6 +1,6 @@
 export * from "./modals"
 export * from "./popups"
-export * from "./Transactions"
+export { Transactions } from "./Transactions/Transactions"
 export * from "./AssetDetails"
 export * from "./Balances"
 export * from "./NavBar"

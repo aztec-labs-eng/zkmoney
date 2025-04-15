@@ -477,7 +477,12 @@ export class TransactionService {
     txHash: string,
     emailAction: EmailPaymentAction,
     token?: TokenInTxService | null,
-    recipient?: string
+    recipient?: string,
+    // Add new optional parameters for paylink data
+    escrowSecret?: string,
+    kernelAccountAddress?: string,
+    partialAddress?: string,
+    paylink?: string
   ) {
     console.log("[TransactionService] Creating email payment transaction:", queueId)
     const queueItem = TransactionQueueService.getInstance().getQueue().find(item => item.id === queueId);
@@ -500,7 +505,12 @@ export class TransactionService {
       progress: queueItem.progress,
       startTime: queueItem.startTime,
       estimatedDuration: queueItem.estimatedDuration,
-      description: queueItem.description
+      description: queueItem.description,
+      // Add paylink data if available
+      escrowSecret,
+      kernelAccountAddress,
+      partialAddress,
+      paylink
     };
 
     console.log("[TransactionService] Adding new email payment to history:", transaction)

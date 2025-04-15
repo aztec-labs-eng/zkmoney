@@ -174,7 +174,11 @@ export function PayToEmail() {
             decimals: asset.decimals,
             price: asset.price || 0
           },
-          email // Using email as recipient
+          email, // Using email as recipient
+          secretStr, // escrowSecret
+          kernelAddressStr, // kernelAccountAddress
+          partialAddressStr, // partialAddress
+          generatedPaylink || undefined // paylink (might be undefined at this point)
         )
         
         // Update transaction timestamp and endTime in account storage
@@ -330,6 +334,27 @@ export function PayToEmail() {
       timestamp: Date.now()
     };
     localStorage.setItem('obsidion_email_payment_data', JSON.stringify(paymentData));
+    
+    // Also update the transaction record if it exists
+    try {
+      const currentAccount = AccountStorage.getCurrentAccount();
+      if (currentAccount) {
+        // Find the most recent Pay To Email transaction
+        const txIndex = currentAccount.transactions.findIndex(tx => 
+          tx.emailPaymentAction === "Pay To Email" &&
+          tx.escrowSecret === escrowSecret &&
+          tx.kernelAccountAddress === kernelAccountAddress
+        );
+        
+        if (txIndex >= 0) {
+          currentAccount.transactions[txIndex].paylink = paylink;
+          AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
+          console.log("[PayToEmail] Updated transaction record with payment link");
+        }
+      }
+    } catch (error) {
+      console.error("[PayToEmail] Error updating transaction record:", error);
+    }
     
     setGeneratedPaylink(paylink)
     return paylink

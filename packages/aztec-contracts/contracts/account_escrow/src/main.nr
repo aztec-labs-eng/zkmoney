@@ -1,11 +1,7 @@
-//this is a prototype of the account escrow contract that porco suggested. 
-
-
-//this is a demo implementation of an escrow contract that could be used for send to socials
+//this is a prototype of the account escrow contract that porco suggested for send to social accounts
+//this is just email for now
 
 use dep::aztec::macros::aztec;
-
-//TODO: working, now need to include the proving of the email jwts in here.
 
 #[aztec]
 contract AccountEscrow {
@@ -41,23 +37,13 @@ contract AccountEscrow {
 
     global SCHEDULED_DELAY_CHANGE: u32 = 3; 
 
-    //this deisgn will maybe have to query the email registry contract to get the google 
-    //public keys if they are going to verify their 
-    //email in the smart contract.
-
-    //i need to think about this one a little more from procos notes
     
     #[storage]
     struct Storage<Context> {
-      //Requirements for Storage
-      // 1. Can store the custom notes for the escrow
-      // the field will be the emailhash of the person the note is for
-      //im not sure if the private set will be the best way to do this
       sts_notes: Map<Field, PrivateSet<STSNote, Context>, Context>,
-      // jwks_allowlist: Map<Field, SharedMutable<bool, SCHEDULED_DELAY_CHANGE, Context>, Context>,
-      // aud_allowlist: Map<Field, SharedMutable<bool, SCHEDULED_DELAY_CHANGE, Context>, Context>,
-
+      timestamp: PublicMutable<u64, Context>,
       //Improvements; could make it a private immutable note 
+      //next would be setting claimed to true
     }
 
     //will have an admin which will be set in the constructor for now
@@ -78,10 +64,10 @@ contract AccountEscrow {
       storage.sts_notes.at(emailhash).insert(sts_note).emit(encode_and_encrypt_note(&mut context, this, this));
 
       //5. transfer the tokens to the account escrow, 
-      //TODO: can include the nonce for the authwit if needed
-      //authwit not available in the deploy options, so will batch a transfer instead
-      
       // Token::at(token).transfer_in_private(sender, context.this_address(), amount, 0).call(&mut context);
+
+      //include a timestamp here for the deposit for refunding
+      AccountEscrow::at(context.this_address()).add_timestamp().enqueue(&mut context);
     }
 
 
@@ -90,23 +76,11 @@ contract AccountEscrow {
     #[private]
     fn claim(jwt: JWTInput, email_registry_address: AztecAddress) {
 
-      //this will be called by the claimer when they want to retreive their tokens
-      //maybe the assertions can be enqueed publically afterwards
-
-      //1.Call the email registry contract to get the google public keys
-      //group these together, the jwk and aud
-      // let is_valid_jwk_id = EmailRegistry::at(email_registry_address).is_valid_jwk_priv(jwt.jwk_id).view(&mut context);
-      // assert(is_valid_jwk_id, "invalid jwk_id");
-
       //2. verify the public keys
       verify_external_jwk_id(jwt.jwk_id, jwt.public_key_limbs, jwt.public_key_redc_limbs, jwt.public_key_e);
 
       //3. extract the aud hash from the jwt
       let aud_hash = extract_aud_hash(jwt.payload_json);
-
-      //5. verify the aud hash
-      // let is_aud_allowed = EmailRegistry::at(email_registry_address).is_aud_allowed_priv(aud_hash).view(&mut context);
-      // assert(is_aud_allowed, "aud not allowed");
 
       verify_jwt(jwt);
 
@@ -153,6 +127,13 @@ contract AccountEscrow {
       assert(is_valid_jwk_id_and_aud, "invalid jwk_id or aud");
     }
 
+    #[public]
+    #[internal]
+    fn add_timestamp() {
+      let timestamp = context.timestamp();
+      storage.timestamp.write(timestamp);
+    }
+
     //logic to claim back if needed
     #[private]
     fn refund_deposit(emailhash: Field) {
@@ -181,6 +162,16 @@ contract AccountEscrow {
       }
       storage.sts_notes.at(emailhash).pop_notes(options);
 
+      //check the timestamp to see if the deposit is refundable
+      AccountEscrow::at(context.this_address()).check_timestamp().enqueue(&mut context);
     }
+
+    #[public]
+    fn check_timestamp() {
+      let allowed_time = 100;
+      let timestamp = storage.timestamp.read();
+      assert(timestamp > (context.timestamp() - allowed_time), "Refund is not allowed yet");
+    }
+
 
 }
