@@ -127,7 +127,17 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
   if (!isOpen) return null
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+    <div
+      className="fixed inset-0 bg-black/50 flex items-center justify-center"
+      style={{
+        zIndex: 9999, // Very high z-index to overcome any other elements
+        position: "fixed",
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+      }}
+    >
       <div className="bg-white dark:bg-gray-800 rounded-lg max-w-md w-full p-6 shadow-lg">
         <div className="mb-4">
           <h2 className="text-xl font-semibold">
