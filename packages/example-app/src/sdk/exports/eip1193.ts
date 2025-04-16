@@ -53,24 +53,32 @@ export class Eip1193Account {
 	): SentTx {
 		const txHashPromise = (async () => {
 			const txRequest_ = await txRequest;
-			return this.provider.request({
-				method: "aztec_sendTransaction",
-				params: [
-					{
-						from: this.address.toString(),
-						calls: txRequest_.calls.map(encodeFunctionCall),
-						authWitnesses: (txRequest_?.authWitnesses ?? []).map((x) => ({
-							caller: x.caller.toString(),
-							action: encodeFunctionCall(x.action),
-						})),
-						capsules: encodeCapsules(txRequest_?.capsules ?? []),
-						registerContracts: await encodeRegisterContracts({
-							contracts: txRequest_?.registerContracts ?? [],
-							artifactStrategy: this.artifactStrategy,
-						}),
-					},
-				],
-			});
+			
+			// Create a params object with all the required data
+			const params = {
+				from: this.address.toString(),
+				calls: txRequest_.calls.map(encodeFunctionCall),
+				authWitnesses: (txRequest_?.authWitnesses ?? []).map((x) => ({
+					caller: x.caller.toString(),
+					action: encodeFunctionCall(x.action),
+				})),
+				capsules: encodeCapsules(txRequest_?.capsules ?? []),
+				registerContracts: await encodeRegisterContracts({
+					contracts: txRequest_?.registerContracts ?? [],
+					artifactStrategy: this.artifactStrategy,
+				}),
+				skipTransactionQueue: txRequest_.skipTransactionQueue,
+			};
+
+			try {
+				return this.provider.request({
+					method: "aztec_sendTransaction",
+					params: [params],
+				});
+			} catch (error) {
+				// Let errors propagate directly to caller
+				throw error;
+			}
 		})().then((x) => TxHash.fromString(x));
 		return new SentTx(this.aztecNode, txHashPromise);
 	}
@@ -128,6 +136,7 @@ export type TransactionRequest = {
 	authWitnesses?: IntentAction[];
 	capsules?: Capsule[];
 	registerContracts?: RegisterContract[];
+	skipTransactionQueue?: boolean;
 };
 
 export type RegisterContract =

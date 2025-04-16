@@ -28,6 +28,7 @@ export type TokenInTxService = {
   logo: string
   amount: number
   price: number
+  hasUnknownAmount?: boolean
 }
 
 export type TokenAction = "send" | "shield" | "unshield" | "redeem" | "mint" | "burn" | ""

@@ -28,6 +28,8 @@ export type RpcRequestMap = {
     capsules?: SerializedCapsule[];
     /** Contracts required to send the transaction */
     registerContracts?: SerializedRegisterContract[];
+    /** Skip transaction queue service (for external apps) */
+    skipTransactionQueue?: boolean;
   }) => string;
 
   // TODO: add aztec_estimateGas

@@ -21,9 +21,6 @@ import {
 } from "src/hooks"
 import { getWalletURL } from "src/utils"
 
-import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { TransactionToastContainer } from "src/components/TransactionToastContainer"
-
 export function WalletPopup() {
   const { pxe } = useNetworkContext()
   const { handleGetAccount, handleSendSecretKey } = popupAccountManager()
@@ -106,7 +103,6 @@ export function WalletPopup() {
             ...extraParams,
             pxe: pxe as unknown as PXEService,
             account: account,
-            // transactionQueueService,
           }
 
           break

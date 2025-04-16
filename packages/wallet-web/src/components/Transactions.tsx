@@ -298,9 +298,13 @@ export function Transactions() {
                   {tx.token ? (
                     <>
                       <div className="flex items-center gap-2">
-                        <img src={tx.token.logo} alt="logo" className="w-4 h-4" />
+                        {tx.token.logo && tx.token.logo !== "" && (
+                          <img src={tx.token.logo} alt="logo" className="w-4 h-4" />
+                        )}
                         <div className="text-md font-medium text-center text-gray-800 dark:text-gray-200">
-                          {tx.token.amount} {tx.token.symbol}
+                          {tx.token.hasUnknownAmount || !tx.token.amount
+                            ? "Unknown amount" 
+                            : `${tx.token.amount} ${tx.token.symbol}`}
                         </div>
                       </div>
                       <div className="text-sm font-medium text-center text-gray-500 dark:text-gray-400">

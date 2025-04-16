@@ -53,6 +53,21 @@ export class TransactionQueueService extends EventEmitter {
     return id
   }
 
+  public updateDescription(
+    id: string,
+    description: string
+  ) {
+    console.log("[TransactionQueueService] Updating description for item:", id, "description:", description)
+    const item = this.queue.find((item) => item.id === id)
+    if (!item) {
+      console.log("[TransactionQueueService] Item not found in queue:", id)
+      return
+    }
+
+    item.description = description
+    this.emit("queueUpdated", this.queue)
+  }
+
   public updateStatus(
     id: string,
     status: TransactionQueueItem["status"],
@@ -64,6 +79,32 @@ export class TransactionQueueService extends EventEmitter {
     const item = this.queue.find((item) => item.id === id)
     if (!item) {
       console.log("[TransactionQueueService] Item not found in queue:", id)
+      
+      // If we're trying to mark an item as success but it doesn't exist in the queue,
+      // create a synthetic record to track this transaction
+      if (status === "success" && txHash) {
+        console.log("[TransactionQueueService] Creating synthetic item for completed transaction:", txHash)
+        const newId = id || `synthetic-${Date.now()}`;
+        const syntheticItem: TransactionQueueItem = {
+          id: newId,
+          txHash,
+          description: "Completed Transaction",
+          status: "success",
+          progress: 100,
+          startTime: Date.now() - 5000, // Assume it started 5 seconds ago
+          endTime: Date.now(),
+        };
+        
+        this.queue.push(syntheticItem);
+        this.emit("transactionComplete", {...syntheticItem});
+        this.emit("queueUpdated", this.queue);
+        
+        // Remove the synthetic item after a short delay
+        setTimeout(() => {
+          this.removeFromQueue(newId);
+        }, 2000);
+      }
+      
       return
     }
 

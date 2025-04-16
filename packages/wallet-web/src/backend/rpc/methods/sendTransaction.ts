@@ -83,6 +83,7 @@ export const sendTransaction = z
           )
           .optional()
           .default([]),
+        skipTransactionQueue: z.boolean().optional(),
       }),
     ]),
     z.object({
@@ -98,10 +99,17 @@ export const sendTransaction = z
 
     const { pxe, account, uiManager, transactionQueueService } = extraParams
     assert(account.getAddress().toString() === requestParam.from, "Invalid account")
-
-    // Create a transaction in the queue if the service is available
+    
+    // Always enable transaction monitoring for the entire duration of this transaction
+    TransactionService.enableMonitoring();
+    
+    // The skipQueue param is only honored for backward compatibility
+    // and is ignored if the flag is false
+    const skipQueue = requestParam.skipTransactionQueue === true;
+    
+    // Create a transaction in the queue
     let queueItemId: string | undefined
-    if (transactionQueueService) {
+    if (!skipQueue) {
       // Try to get a better description based on the contract calls
       let description = "Transaction Processing";
       try {
@@ -119,9 +127,10 @@ export const sendTransaction = z
           description = readableName || "Contract Interaction";
           
           // Add the contract address (shortened)
-          if (requestParam.calls[0].to) {
-            const shortAddr = requestParam.calls[0].to.substring(0, 6) + '...' + 
-                             requestParam.calls[0].to.substring(requestParam.calls[0].to.length - 4);
+          const contractAddress = requestParam.calls[0].to;
+          if (contractAddress) {
+            const shortAddr = contractAddress.substring(0, 6) + '...' + 
+                             contractAddress.substring(contractAddress.length - 4);
             description += ` (${shortAddr})`;
           }
           
@@ -145,11 +154,17 @@ export const sendTransaction = z
       // Create a transaction record linked to this queue item
       console.log("[sendTransaction] Creating linked transaction record")
       TransactionService.createQueueLinkedTransaction(queueItemId);
+      
+      // Try to enhance transaction description with token information if available
+      if (requestParam.calls.length > 0 && requestParam.calls[0].to) {
+        // This will attempt to look up the token and update queue description if found
+        TransactionService.enhanceTransactionDescription(queueItemId, requestParam.calls[0].to);
+      }
     }
 
     try {
       //update queue status if available
-      if(transactionQueueService && queueItemId) {
+      if(!skipQueue && queueItemId) {
         console.log("[sendTransaction] Updating queue status: pending")
         transactionQueueService.updateStatus(queueItemId, "pending", 5)
       }
@@ -165,7 +180,7 @@ export const sendTransaction = z
       }
 
       if (requestParam.authWitnesses.length > 0) {
-        if(transactionQueueService && queueItemId) {
+        if(!skipQueue && queueItemId) {
           transactionQueueService.updateStatus(queueItemId, "signing", 10, undefined, undefined)
         }
 
@@ -198,7 +213,7 @@ export const sendTransaction = z
 
       const options = await getPaymentOptions(account)
 
-      if(transactionQueueService && queueItemId) {
+      if(!skipQueue && queueItemId) {
         transactionQueueService.updateStatus(queueItemId, "signing", 20)
       }
 
@@ -206,7 +221,7 @@ export const sendTransaction = z
       assert(signed, "User rejected signature")
 
       await uiManager.updateLoadingStatus("signing")
-      if (transactionQueueService && queueItemId) {
+      if (!skipQueue && queueItemId) {
         transactionQueueService.updateStatus(queueItemId, "signing", 30)
       }
 
@@ -224,7 +239,7 @@ export const sendTransaction = z
       )
 
       await uiManager.updateLoadingStatus("simulating")
-      if (transactionQueueService && queueItemId) {
+      if (!skipQueue && queueItemId) {
         transactionQueueService.updateStatus(queueItemId, "simulating", 40)
       }
 
@@ -247,7 +262,7 @@ export const sendTransaction = z
       await uiManager.feesEstimated({ daFees, l2Fees })
 
       await uiManager.updateLoadingStatus("proving")
-      if (transactionQueueService && queueItemId) {
+      if (!skipQueue && queueItemId) {
         transactionQueueService.updateStatus(queueItemId, "proving", 50)
       }
 
@@ -257,7 +272,7 @@ export const sendTransaction = z
       assert(confirmed, "User rejected transaction")
 
       await uiManager.updateLoadingStatus("sending")
-      if (transactionQueueService && queueItemId) {
+      if (!skipQueue && queueItemId) {
         transactionQueueService.updateStatus(queueItemId, "sending", 60)
       }
 
@@ -267,10 +282,13 @@ export const sendTransaction = z
       const txHashStr = txHash.toString()
 
       // Update queue with success and include the txHash
-      if (transactionQueueService && queueItemId) {
+      if (!skipQueue && queueItemId) {
         console.log("[sendTransaction] Transaction successful, updating queue status with txHash:", txHashStr)
         transactionQueueService.updateStatus(queueItemId, "success", 100, undefined, txHashStr)
       }
+
+      // Ensure all transactions are properly marked as completed
+      TransactionService.checkTransactionStatuses();
 
       console.log("txHashStr: ", txHashStr)
       return txHashStr
@@ -278,7 +296,7 @@ export const sendTransaction = z
       console.error("Error in sendTransaction: ", e)
 
       //update queue with error
-      if(transactionQueueService && queueItemId) {
+      if(!skipQueue && queueItemId) {
         console.log("[sendTransaction] Transaction failed, updating queue status with error")
         transactionQueueService.updateStatus(queueItemId, "failed", 100, e.message)
       }

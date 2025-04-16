@@ -569,45 +569,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
             </div>
           )}
 
-          {/* {isLoading && (
-            <div className="flex-col items-center justify-center gap-10 my-auto w-full">
-              <Loader className="w-[150px] h-[150px] mx-auto" />
-              <p className="text-md text-gray-500 dark:text-gray-400 text-center">
-                Sending Transaction...
-              </p>
-            </div>
-          )} */}
-
-          {/* {!isLoading && error && (
-            <div className="flex-col items-center justify-center gap-10 my-auto w-full">
-              <Error className="w-[150px] h-[150px] mx-auto" />
-              <p className="text-md text-gray-500 dark:text-gray-400 text-center">{error}</p>
-            </div>
-          )} */}
-
-          {/* {!isLoading && !error && sendTxHash && (
-            <div className="flex-col items-center justify-center gap-4 my-auto w-full">
-              <Valid className="w-[150px] h-[150px] mx-auto" />
-              <p className="text-md text-gray-500 dark:text-gray-400 mt-10 text-center">
-                Transaction Sent!
-              </p>
-              <div className="flex items-center justify-center gap-2 my-2 text-center">
-                <span className="text-sm text-gray-500 dark:text-gray-400">
-                  {shortenAddress("0x" + sendTxHash)}
-                </span>
-                <CopyIconButton text={"0x" + sendTxHash} size={4} />
-                <a
-                  href={`${EXPLORER_URL}${"0x" + sendTxHash}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
-                >
-                  <SquareArrowOutUpRight className="w-4 h-4" />
-                </a>
-              </div>
-            </div>
-          )} */}
-
           <div className="mt-auto">
             {selectedAction && (
               <>
@@ -642,36 +603,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                     </button>
                   </div>
                 )}
-                {/* {!isLoading && !!sendTxHash && !error && (
-                  <div className="flex justify-end gap-2">
-                    <button
-                      onClick={handleReset}
-                      className={`
-                    flex-1 py-2 px-4 rounded-xl font-medium transition-colors
-                    ${
-                      isLoading
-                        ? "bg-gray-300 dark:bg-gray-600 text-gray-500 dark:text-gray-400 cursor-not-allowed"
-                        : "bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600"
-                    }
-                  `}
-                    >
-                      New Transaction
-                    </button>
-                    <button
-                      onClick={handleCloseAndReset}
-                      className={`
-                    flex-1 py-2 px-4 rounded-xl font-medium text-white transition-colors
-                    ${
-                      isLoading
-                        ? "bg-purple-300 dark:bg-blue-300 cursor-not-allowed"
-                        : "bg-purple-500 hover:bg-purple-600 dark:bg-blue-500 dark:hover:bg-blue-600"
-                    }
-                  `}
-                    >
-                      Close
-                    </button>
-                  </div>
-                )} */}
                 {!isLoading && !sendTxHash && !!error && (
                   <div className="flex justify-end gap-2">
                     <button
