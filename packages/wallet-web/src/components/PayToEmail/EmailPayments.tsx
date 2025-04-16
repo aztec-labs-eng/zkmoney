@@ -33,12 +33,12 @@ export function EmailPayments() {
   }, [location])
 
   return (
-    <div className="p-6">
-      <h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-200 mb-6">
+    <div className="flex flex-col h-[80vh] w-2/3 mx-auto">
+      <h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-200 p-6 pb-4">
         Email Payments
       </h1>
 
-      <div className="w-full max-w-2xl mx-auto bg-white dark:bg-gray-900 rounded-lg overflow-hidden shadow-sm">
+      <div className="flex-1 flex flex-col w-full max-w-2xl mx-auto bg-white dark:bg-gray-900 rounded-lg overflow-hidden shadow-sm">
         {/* Tabs */}
         <div className="flex border-b border-gray-200 dark:border-gray-700">
           <button
@@ -74,7 +74,7 @@ export function EmailPayments() {
         </div>
 
         {/* Content */}
-        <div className="p-6">
+        <div className="flex-1 flex items-center justify-center overflow-y-auto p-6">
           {activeTab === "send" ? <PayToEmail /> : <ClaimFromEmail />}
         </div>
       </div>
