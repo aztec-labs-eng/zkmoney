@@ -1,8 +1,8 @@
 import { useState, useEffect } from "react"
 import { AddressStorage, LastJwkIdUpdateStorage } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import { getTestAccount } from "src/utils/testAccounts"
-import { EmailRegistryService, getSponsoredFeePaymentMethod, JWK_UPDATE_INTERVAL, SponsoredFeePaymentMethod } from "@obsidion/kernel"
+import { getObsidionDeployer } from "src/utils/obsidionDeployer"
+import { EmailRegistryService, JWK_UPDATE_INTERVAL } from "@obsidion/kernel"
 
 const backendUrl = import.meta.env.VITE_BACKEND_URL || "https://registry.obsidion.xyz/email"
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
@@ -15,10 +15,8 @@ export const useEmail = (wait?: boolean) => {
   useEffect(() => {
     const initEmailService = async () => {
       if (!pxe || !currentNetwork || wait) return
-      const admin = await getTestAccount(pxe)
+      const admin = await getObsidionDeployer(pxe)
       const networkId = currentNetwork.id
-      const paymentMethod : SponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
-
 
       const emailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
       let emailRegistryService
@@ -28,8 +26,6 @@ export const useEmail = (wait?: boolean) => {
           backendUrl,
           googleClientId,
           networkId,
-          undefined,
-          paymentMethod,
         )
       } else {
         emailRegistryService = new EmailRegistryService(
@@ -38,7 +34,6 @@ export const useEmail = (wait?: boolean) => {
           googleClientId,
           networkId,
           emailRegistryAddress,
-          paymentMethod,
         )
       }
 

@@ -10,7 +10,7 @@ const sections = [
   { id: "block", label: "Block Information" },
 ]
 
-export default function GetInfo() {
+export function GetInfo() {
   const [activeSection, setActiveSection] = useState("node-info")
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
 

@@ -69,6 +69,22 @@ export const createAztecNode = async (pxeUrl: string): Promise<AztecNode> => {
   return aztecNode
 }
 
+export const createAccountWithoutSecretKey = async (pxe: PXE) => {
+  // Generate a new secret key for each wallet
+  const secretKey = Fr.random()
+  const encryptionPrivateKey = deriveMasterIncomingViewingSecretKey(secretKey)
+  const accountContract = new SingleKeyAccountContract(encryptionPrivateKey)
+
+  // Create a new AccountManager instance
+  const account = await AccountManager.create(pxe, secretKey, accountContract)
+
+  // Register the account and get the wallet
+  const wallet = await account.register() // Returns AccountWalletWithSecretKey
+
+  console.log("registered account")
+  return  wallet 
+}
+
 export const createAccount = async (pxe: PXE) => {
   // Generate a new secret key for each wallet
   const secretKey = Fr.random()

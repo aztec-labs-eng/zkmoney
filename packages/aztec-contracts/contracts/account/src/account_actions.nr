@@ -1,8 +1,10 @@
 use dep::aztec::{
     context::PrivateContext,
-    hash::poseidon2_hash_with_separator,
-    protocol_types::constants::{GENERATOR_INDEX__COMBINED_PAYLOAD, GENERATOR_INDEX__TX_NULLIFIER},
-    protocol_types::traits::{Hash},
+    protocol_types::{
+        constants::{GENERATOR_INDEX__COMBINED_PAYLOAD, GENERATOR_INDEX__TX_NULLIFIER},
+        hash::poseidon2_hash_with_separator,
+        traits::Hash,
+    },
     oracle::debug_log::{debug_log, debug_log_format},
 };
 
@@ -132,4 +134,3 @@ impl AccountActions<&mut PrivateContext> {
     }
     // docs:end:verify_private_authwit
 }
-

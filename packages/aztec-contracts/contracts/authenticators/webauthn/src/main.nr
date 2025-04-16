@@ -22,7 +22,7 @@ global CHALLENGE_LEN: u32 = 43;
 #[aztec]
 contract WebauthnModule {
     use dep::aztec::{
-        encrypted_logs::log_assembly_strategies::default_aes128::note::encode_and_encrypt_note,
+        messages::logs::note::encode_and_encrypt_note,
         keys::getters::get_public_keys,
         macros::{functions::{initializer, noinitcheck, private, public, view, internal, utility}, storage::storage},
         oracle::debug_log::{debug_log, debug_log_format},

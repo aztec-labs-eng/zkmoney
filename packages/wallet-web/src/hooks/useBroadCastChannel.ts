@@ -6,12 +6,17 @@ export const POPUP_CHANNEL_NAME = "popup_channel"
 export const POPUP_MESSAGE_TYPES = {
   FETCH_KEY_REQ_POPUP: "FETCH_KEY_REQ_POPUP",
   FETCH_KEY_RES_POPUP: "FETCH_KEY_RES_POPUP",
-  WC_LOAD_REQ: "WC_LOAD_REQ",
+  OBSIDION_LOAD_REQ: "OBSIDION_LOAD_REQ",
+  OBSIDION_LOAD_ASSET_REQ: "OBSIDION_LOAD_ASSET_REQ",
 }
 
 export type PopupMessageFrom = "popup" | "original"
 
-export type PopupMessageType = "FETCH_KEY_REQ_POPUP" | "FETCH_KEY_RES_POPUP" | "WC_LOAD_REQ"
+export type PopupMessageType =
+  | "FETCH_KEY_REQ_POPUP"
+  | "FETCH_KEY_RES_POPUP"
+  | "OBSIDION_LOAD_REQ"
+  | "OBSIDION_LOAD_ASSET_REQ"
 
 export interface PopupMessage {
   from: PopupMessageFrom
@@ -42,8 +47,6 @@ export function useBroadCastChannel() {
         console.error("channelRef not found")
         return
       }
-      // Add a unique id to the message
-      // message.id = crypto.randomUUID()
 
       // Send the message through BroadcastChannel
       channelRef.current.postMessage(message)
@@ -76,7 +79,8 @@ export function useBroadCastChannel() {
     return (
       type === POPUP_MESSAGE_TYPES.FETCH_KEY_REQ_POPUP ||
       type === POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP ||
-      type === POPUP_MESSAGE_TYPES.WC_LOAD_REQ
+      type === POPUP_MESSAGE_TYPES.OBSIDION_LOAD_REQ ||
+      type === POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ASSET_REQ
     )
   }
 

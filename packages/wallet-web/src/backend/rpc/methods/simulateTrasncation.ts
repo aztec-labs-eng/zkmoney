@@ -15,10 +15,9 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { TxSimulationResult } from "@aztec/stdlib/tx"
 import { decodeFunctionCall, getContractFunctionAbiFromPxe } from "@shieldswap/wallet-sdk/internal"
 import { KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
-import { getTestAccount } from "src/utils"
+import { getObsidionDeployer } from "src/utils"
 import { registerContracts } from "./registerContract"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
-import { PXEService } from "@aztec/pxe/client/lazy"
 
 export const simulateTransaction = z
   .function()
@@ -67,7 +66,7 @@ export const simulateTransaction = z
       }),
     ]),
     z.object({
-      pxe: z.custom<PXEService>((val) => val instanceof PXEService),
+      pxe: z.any(),
       account: z.instanceof(KernelAccountWalletWithKey),
     }),
   )
@@ -81,11 +80,11 @@ export const simulateTransaction = z
     try {
       const contractsRegistered = requestParam.registerContracts.length > 0
       if (contractsRegistered) {
-        console.time("registerContracts")
+        console.log("registering contracts")
         const nodeUrl = NetworkStorage.getNetworkSync().nodeUrl
         const aztecNode = createAztecNodeClient(nodeUrl)
         await registerContracts(aztecNode, pxe, requestParam.registerContracts)
-        console.timeEnd("registerContracts")
+        console.log("contracts registered")
       }
 
       const deserializedCalls = await Promise.all(
@@ -104,7 +103,7 @@ export const simulateTransaction = z
         unconstrained: [FunctionCall, number][]
       }>(
         (acc, current, index) => {
-          if (current.type === FunctionType.UNCONSTRAINED) {
+          if (current.type === FunctionType.UTILITY) {
             acc.unconstrained.push([current, index])
           } else {
             acc.indexedCalls.push([
@@ -126,7 +125,7 @@ export const simulateTransaction = z
       const unconstrainedCalls = unconstrained.map(async ([call, index]) => {
         const fnAbi = await getContractFunctionAbiFromPxe(pxe, call.to, call.selector)
         return [
-          await account.simulateUnconstrained(
+          await account.simulateUtility(
             call.name,
             call.args.map((arg, i) => decodeFromAbi([fnAbi.parameters[i]!.type], [arg])),
             call.to,
@@ -141,7 +140,7 @@ export const simulateTransaction = z
       if (indexedCalls.length !== 0) {
         // temp solution: use obsidion deployer fpc to simulate tx
         // so as to avoid invoking passkey popup.
-        const simulationAccount = await getTestAccount(pxe)
+        const simulationAccount = await getObsidionDeployer(pxe)
         if (!simulationAccount) {
           throw new Error("simulationAccount not found")
         }

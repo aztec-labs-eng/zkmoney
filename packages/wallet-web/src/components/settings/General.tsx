@@ -4,8 +4,9 @@ import { useState, useEffect } from "react"
 import { ChevronDown, ToggleLeft, ToggleRight, Trash2, Settings } from "lucide-react"
 import { useUIConfigContext, useAccountContext } from "src/contexts"
 import { AddEmail, RemoveEmailConfirm, AccountsManager } from "../modals"
-import { CompleteAddress } from "@aztec/aztec.js"
 import { AccountStorage, EmailStorage } from "src/backend"
+import { ZKPassportVerification } from "../zkPassport/ZKPassportVerification"
+import { compAddrToAztecAddrStr } from "src/utils"
 
 export function General() {
   const [currency, setCurrency] = useState("USD")
@@ -34,12 +35,7 @@ export function General() {
 
         if (account) {
           try {
-            // Parse the complete address string to get the actual address
-            const completeAddress = await CompleteAddress.fromString(
-              account.completeAddress.toString(),
-            )
-            const address = completeAddress.address.toString()
-            console.log("Parsed address:", address)
+            const address = await compAddrToAztecAddrStr(account.completeAddress)
 
             setCurrentAccount({
               name: account.name,
@@ -269,6 +265,7 @@ export function General() {
           email={registeredEmail}
         />
       )}
+      <ZKPassportVerification />
     </>
   )
 }

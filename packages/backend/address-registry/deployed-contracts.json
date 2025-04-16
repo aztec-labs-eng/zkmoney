@@ -9,7 +9,8 @@
       "DAI": "0x300528bcdb57ce4db3f644def3619c462d0b9a4e5fb19b1c998ffdcfd5ab0b8a",
       "USDC": "0x171af045176c47844814020485a60add7a2794ba949f5890d118f2d091ea7be8"
     },
-    "fpcAddress": "0x26d63afdc340e95f20a1fbafe43d85ddfe9967de2fa62dee344db16033a9698a",
-    "emailRegistry": "0x0bc93103425f99ce603590e5006ee94adde19e04b97f0c07a1576e5adbc33411"
+    "fpcAddress": "0x1fd3c77905da463e783dd79a6751739d9c75dde00afb7e2911062ae101f95a28",
+    "emailRegistry": "0x1da861f6a1bf9b1fde38004df371496c0b887d11ee231d326c07f92bcfae7a52",
+    "identityRegistry": ""
   }
 }

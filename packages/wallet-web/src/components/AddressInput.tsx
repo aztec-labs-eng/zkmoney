@@ -3,7 +3,7 @@ import { AutocompleteInput } from "./AutocompleteInput"
 import { AccountStorage, AddressBookService } from "src/backend"
 import { AddressEntry } from "src/types"
 import { useAccountContext } from "src/contexts/useAccountContext"
-import { CompleteAddress } from "@aztec/aztec.js"
+import { compAddrToAztecAddrStr } from "src/utils"
 
 export const AddressInput: React.FC<{
   value: { label: string; value: string }
@@ -40,7 +40,7 @@ export const AddressInput: React.FC<{
       const loadedAccounts = AccountStorage.getAccounts()
       const accounts = await Promise.all(
         loadedAccounts.map(async (acc) => ({
-          address: (await CompleteAddress.fromString(acc.completeAddress)).toString(),
+          address: await compAddrToAztecAddrStr(acc.completeAddress),
           name: acc.name,
         })),
       )

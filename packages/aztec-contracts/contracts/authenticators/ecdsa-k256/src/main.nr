@@ -1,7 +1,5 @@
 use dep::aztec::macros::aztec;
 use dep::sha256;
-mod ecdsa_public_key_note;
-
 
 // VERSION=0.81.0 aztec-nargo compile
 // rm codegenCache.json && VERSION=0.81.0 aztec codegen ./ -o ../../../src/artifacts
@@ -13,7 +11,7 @@ global PUBKEY_MAX_INDEX: Field = 1000;
 #[aztec]
 contract EcdsaK256Module {
     use dep::aztec::{
-        encrypted_logs::log_assembly_strategies::default_aes128::note::encode_and_encrypt_note,
+        messages::logs::note::encode_and_encrypt_note,
         keys::getters::get_public_keys,
         macros::{functions::{initializer, noinitcheck, private, public, view, internal, utility}, storage::storage},
         note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
@@ -26,8 +24,7 @@ contract EcdsaK256Module {
     };
 
     use dep::authwit::auth_witness::get_auth_witness;
-    // use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
-    use crate::ecdsa_public_key_note::EcdsaPublicKeyNote;
+    use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
     use dep::std;
     use dep::sha256::sha256_var;
 
@@ -40,31 +37,43 @@ contract EcdsaK256Module {
         pubkey_index: Map<AztecAddress, SharedMutable<Field, CHANGE_AUTHORIZED_DELAY_BLOCKS, Context>, Context>,
     }
 
-    // use cases
-    // 1. install for the first time
-    // 2. install after uninstall
     #[private]
     fn install(keys: [Field; MAX_WITNESS_LEN]) {
         debug_log("[EcdsaK256Module] install...");
         let sender = context.msg_sender();
+        debug_log_format("keys {}", keys);
 
+        let pubkey_index = 1;
+
+        // extract the public key from the witness and construct the note
+        let (pub_key_x, pub_key_y) = extract_pubkeys_32(keys);
+
+        let pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
+
+        // initialize the public key in the storage
+        storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
+            encode_and_encrypt_note(&mut context, sender, sender),
+        );
+
+        // update the pubkey_index in the storage
+        EcdsaK256Module::at(context.this_address())._update_pubkey_index(sender, pubkey_index).enqueue(&mut context);
+
+        debug_log("[EcdsaK256Module] install done");
+    }
+
+    #[private]
+    fn reinstall(keys: [Field; MAX_WITNESS_LEN]) {
+        debug_log("[EcdsaK256Module] reinstall...");
+        let sender = context.msg_sender();
         debug_log_format("keys {}", keys);
 
         let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
-        debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
+        assert(pubkey_index as u32 > PUBKEY_MAX_INDEX as u32, "invalid pubkey_index reinstall");
 
-        if (pubkey_index as u32 > PUBKEY_MAX_INDEX as u32) {
-            // if this module is uninstalled already, the index was set to 1000 + the last pubkey index,
-            // so, we need to find the previous index first by doing PUBKEY_MAX_INDEX - pubkey_index
-            let prev_index = pubkey_index - PUBKEY_MAX_INDEX;
-            pubkey_index = prev_index + 1;
-        } else if (pubkey_index == 0) {
-            // if this module is installed for the first time where pubkey_index is 0,
-            // the index is set to 1
-            pubkey_index = 1;
-        } else {
-           assert(false, "invalid pubkey_index");
-        }
+        // if this module is uninstalled already, the index was set to 1000 + the last pubkey index,
+        // so, we need to find the previous index first by doing PUBKEY_MAX_INDEX - pubkey_index
+        let prev_index = pubkey_index - PUBKEY_MAX_INDEX;
+        pubkey_index = prev_index + 1;
 
         debug_log_format("pubkey_index after: {}", [pubkey_index as Field]);
 
@@ -81,9 +90,8 @@ contract EcdsaK256Module {
         // update the pubkey_index in the storage
         EcdsaK256Module::at(context.this_address())._update_pubkey_index(sender, pubkey_index).enqueue(&mut context);
 
-        debug_log("[EcdsaK256Module] install done");
+        debug_log("[EcdsaK256Module] reinstall done");
     }
-
     #[private]
     fn uninstall() {
         debug_log("[EcdsaK256Module] uninstall...");

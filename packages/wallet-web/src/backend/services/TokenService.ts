@@ -1,15 +1,6 @@
-import {
-  AccountWallet,
-  Fr,
-  AztecAddress,
-  FeeJuicePaymentMethod,
-  SendMethodOptions,
-  Contract,
-  PXE,
-  CompleteAddress,
-} from "@aztec/aztec.js"
+import { AccountWallet, Fr, AztecAddress, Contract, PXE } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
-import { getTestAccount, getPaymentOptions } from "src/utils"
+import { compAddrToAztecAddr, getObsidionDeployer, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
 import { AccountStorage, BalanceStorage, NetworkStorage } from "./storages"
@@ -109,7 +100,7 @@ export class TokenService {
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
 
-    const address = (await CompleteAddress.fromString(currentAccount.completeAddress)).address
+    const address = await compAddrToAztecAddr(currentAccount.completeAddress)
 
     const balances = await this.getBalances(
       address,
@@ -259,6 +250,7 @@ export class TokenService {
                 .withWallet(wallet)
                 .methods.balance_of_private(userAddress)
                 .simulate()
+              console.log("[tokenService.getBalances] rawPrivateBalance: ", rawPrivateBalance)
               return Number(formatUnits(rawPrivateBalance, token.decimals))
             } catch (error) {
               console.error(`Error fetching private balance for token ${token.address}:`, error)
@@ -276,7 +268,7 @@ export class TokenService {
             // temp measure to skip public token balance fetching on devnet
             if (!NetworkStorage.isProd()) {
               try {
-                const testAccount = await getTestAccount(this.pxe)
+                const testAccount = await getObsidionDeployer(this.pxe)
                 const rawPublicBalance = await tokenContract
                   .withWallet(testAccount)
                   .methods.balance_of_public(userAddress)

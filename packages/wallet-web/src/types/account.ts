@@ -1,4 +1,6 @@
+import { JwtInput } from "@obsidion/kernel"
 import { Transaction } from "./transactions"
+import { AztecAddress } from "@aztec/aztec.js"
 
 export enum SIGN_KEY_TYPE {
   WEB_AUTHN = 1,
@@ -7,6 +9,17 @@ export enum SIGN_KEY_TYPE {
   MULTISIG = 4,
   DEV = 5,
 }
+
+export interface EmailParams {
+  emailRegistryAddr: AztecAddress
+  processedJwt: JwtInput
+}
+
+export interface HashParams {
+  preEmailHash: bigint
+  subHash: bigint
+}
+
 
 export type WebAuthnData = {
   credentialId: string
@@ -38,4 +51,5 @@ export interface AddressEntry {
   name: string
   address: string
   email?: string
+  verified?: boolean
 }

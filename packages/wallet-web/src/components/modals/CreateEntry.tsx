@@ -1,14 +1,15 @@
-import { X, Search } from "lucide-react"
-import { useState } from "react"
-import { useAccountContext } from "src/contexts/useAccountContext"
+import { X, Search, Shield, RefreshCw, Info } from "lucide-react"
+import { useState, useEffect } from "react"
 import { useNetworkContext } from "src/contexts"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "src/hooks"
+import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
+import { getObsidionDeployer } from "src/utils"
 
 interface CreateEntryModalProps {
   opened: boolean
   onClose: () => void
-  onSave: (name: string, address: string, email?: string) => void
+  onSave: (name: string, address: string, email?: string, verified?: boolean) => void
 }
 
 export function CreateEntry(
@@ -24,12 +25,78 @@ export function CreateEntry(
   const [email, setEmail] = useState("")
   const [isSearching, setIsSearching] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const { kernelAccount } = useAccountContext()
   const { emailRegistryService } = useEmail()
+  const [isVerifyingIdentity, setIsVerifyingIdentity] = useState(false)
+  const [isVerified, setIsVerified] = useState<boolean | null>(null)
+  const { identityRegistryService } = useIdentityRegistry()
+
+  // Reset verification status when address changes
+  useEffect(() => {
+    setIsVerified(null)
+  }, [address])
+
+  const handleVerifyIdentity = async () => {
+    if (!address || !identityRegistryService || !pxe) {
+      setError("Missing required data to verify identity")
+      return
+    }
+
+    setIsVerifyingIdentity(true)
+    setError(null)
+
+    try {
+      // Convert string address to AztecAddress
+      let aztecAddress
+      try {
+        aztecAddress = AztecAddress.fromString(address)
+      } catch (error) {
+        console.error("Invalid address format:", error)
+        setError("Invalid address format")
+        setIsVerified(false)
+        setIsVerifyingIdentity(false)
+        return
+      }
+
+      if (!aztecAddress) {
+        setError("Invalid address")
+        setIsVerified(false)
+        setIsVerifyingIdentity(false)
+        return
+      }
+
+      if (!pxe) {
+        setError("PXE not found")
+        setIsVerified(false)
+        setIsVerifyingIdentity(false)
+        return
+      }
+
+      try {
+        // Use the checkOtherUserZkID method to check if the address is verified
+        // Using type assertion to avoid TypeScript errors if the method isn't in the type definitions
+        const service = identityRegistryService as any
+        const acc = await getObsidionDeployer(pxe)
+        const isValid = await service.checkOtherUserZkID(acc, aztecAddress)
+        console.log("Address verification status:", isValid)
+        setIsVerified(isValid)
+      } catch (error) {
+        console.error("Failed to check verification status:", error)
+        setError("Failed to verify identity. The identity registry may not be available.")
+        setIsVerified(null)
+      }
+    } catch (error) {
+      console.error("Error in verification check:", error)
+      setError("An unexpected error occurred during verification")
+      setIsVerified(null)
+    } finally {
+      setIsVerifyingIdentity(false)
+    }
+  }
+
   if (!opened) return null
 
   const handleFindAddress = async () => {
-    if (!emailRegistryService || !email || !pxe || !kernelAccount) return
+    if (!emailRegistryService || !email || !pxe) return
 
     setIsSearching(true)
     setError(null) // Clear any previous errors
@@ -53,10 +120,11 @@ export function CreateEntry(
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    onSave(name, address, email || undefined)
+    onSave(name, address, email || undefined, isVerified || undefined)
     setName("")
     setAddress("")
     setEmail("")
+    setIsVerified(null)
     onClose()
   }
 
@@ -125,15 +193,76 @@ export function CreateEntry(
               className="block text-sm font-medium text-gray-700 dark:text-gray-300"
             >
               Address <span className="text-purple-600 dark:text-blue-400">*</span>
+              <span className="tooltip-container ml-1 inline-flex items-center">
+                <Info className="h-4 w-4 text-gray-400 dark:text-gray-500" />
+                <span className="tooltip-text w-72 bg-black text-xs leading-tight">
+                  <p className="mt-1">Verifying identity confirms that the </p>
+                  <p>address owner has linked verifiable credentials </p>
+                  <p className="mb-1">to their account using zkPassport.</p>
+                </span>
+              </span>
             </label>
-            <input
-              id="address"
-              type="text"
-              required
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              className="w-full rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-purple-300 focus:ring focus:ring-purple-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200"
-            />
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <input
+                  id="address"
+                  type="text"
+                  required
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  className="w-full rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-purple-300 focus:ring focus:ring-purple-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200"
+                />
+                {address && isVerified !== null && (
+                  <div className="absolute right-3 top-1/2 transform -translate-y-1/2 flex items-center">
+                    {isVerified ? (
+                      <div className="flex items-center text-green-600 dark:text-green-400 tooltip-container">
+                        <Shield className="w-5 h-5 fill-green-500 dark:fill-green-400" />
+                        <span className="tooltip-text">Identity verified with zkPassport</span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center text-gray-400 dark:text-gray-500 tooltip-container">
+                        <Shield className="w-5 h-5" />
+                        <span className="tooltip-text">Not verified with zkPassport</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleVerifyIdentity}
+                disabled={!address || isVerifyingIdentity}
+                className={`flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors ${
+                  isVerified === true
+                    ? "bg-green-100 text-green-700 hover:bg-green-200 dark:bg-green-900/30 dark:text-green-400 dark:hover:bg-green-900/50"
+                    : isVerified === false
+                    ? "bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50"
+                    : "bg-purple-50 text-purple-600 hover:bg-purple-100 dark:bg-blue-900 dark:text-white dark:hover:bg-blue-800"
+                } disabled:opacity-50 disabled:cursor-not-allowed`}
+              >
+                {isVerifyingIdentity ? (
+                  <>
+                    <RefreshCw className="h-4 w-4 animate-spin" />
+                    Verifying...
+                  </>
+                ) : isVerified === true ? (
+                  <>
+                    <Shield className="h-4 w-4 fill-green-500 dark:fill-green-400" />
+                    Verified
+                  </>
+                ) : isVerified === false ? (
+                  <>
+                    <Shield className="h-4 w-4 fill-red-200 stroke-red-500 dark:fill-red-900 dark:stroke-red-400" />
+                    Not Verified
+                  </>
+                ) : (
+                  <>
+                    <Shield className="h-4 w-4" />
+                    Verify Identity
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           {error && (
@@ -159,6 +288,34 @@ export function CreateEntry(
           </div>
         </form>
       </div>
+
+      <style>
+        {`
+          .tooltip-container {
+            position: relative;
+          }
+          .tooltip-container:hover .tooltip-text {
+            visibility: visible;
+            opacity: 1;
+          }
+          .tooltip-text {
+            visibility: hidden;
+            opacity: 0;
+            position: absolute;
+            top: -30px;
+            right: 0;
+            background-color: #333;
+            color: white;
+            padding: 8px 10px;
+            border-radius: 4px;
+            font-size: 12px;
+            white-space: normal;
+            transition: opacity 0.2s;
+            z-index: 10;
+            line-height: 1.4;
+          }
+        `}
+      </style>
     </div>
   )
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react"
-import { CompleteAddress } from "@aztec/aztec.js"
 import { NoteStore, Account } from "src/types"
 import { NotesFilter } from "@aztec/stdlib/note"
+import { compAddrToAztecAddr } from "src/utils"
 
 export function useNotePolling(
   pxe: any,
@@ -22,7 +22,7 @@ export function useNotePolling(
 
     const checkForNewNotes = async () => {
       try {
-        const address = (await CompleteAddress.fromString(account.completeAddress)).address
+        const address = await compAddrToAztecAddr(account.completeAddress)
         const filter: NotesFilter = {
           recipient: address,
         }

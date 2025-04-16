@@ -1,7 +1,8 @@
 export * from "./shortenAddr"
 export * from "./constants"
-export * from "./testAccounts"
+export * from "./obsidionDeployer"
 export * from "./paymentOptions"
+export * from "./compAddrToAztecAddr"
 
 export function isDefined<T>(value: T, name: string): value is NonNullable<T> {
   if (value === undefined || value === null) {

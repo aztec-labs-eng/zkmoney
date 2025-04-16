@@ -1,5 +1,17 @@
 import { useEffect, useState } from "react"
-import { Button, Checkbox, Loader, Stack, Text, TextInput } from "@mantine/core"
+import {
+  ActionIcon,
+  Button,
+  Checkbox,
+  CheckIcon,
+  CopyButton,
+  Loader,
+  Stack,
+  Text,
+  TextInput,
+  Tooltip,
+} from "@mantine/core"
+import { IconCopy } from "@tabler/icons-react"
 import {
   AztecAddress,
   ContractArtifact,
@@ -10,17 +22,17 @@ import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/T
 import { BatchCall, Contract, IntentAction } from "@shieldswap/wallet-sdk/eip1193"
 import { useAccount } from "@shieldswap/wallet-sdk/react"
 import { AztecWalletSdk, obsidion } from "@shieldswap/wallet-sdk"
+
 import { formatUnits, parseUnits } from "viem"
 
 class Token extends Contract.fromAztec(TokenContract) {}
 
 const NODE_URL = "http://localhost:8080" // or "http://104.198.9.75:8080"
 const WALLET_URL = "http://localhost:5173" // or "https://app.obsidion.xyz"
-const PROJECT_ID = "067a11239d95dd939ee98ea22bde21da"
 
 const sdk = new AztecWalletSdk({
   aztecNode: NODE_URL,
-  connectors: [obsidion({ walletUrl: WALLET_URL, projectId: PROJECT_ID })],
+  connectors: [obsidion({ walletUrl: WALLET_URL })],
 })
 
 type TokenType = {
@@ -55,14 +67,18 @@ export function Example() {
 
   const [amount, setAmount] = useState<string | null>(null)
   const [recipient, setRecipient] = useState<string | null>(null)
+
   const [withAuthWitness, setWithAuthWitness] = useState<boolean>(false)
   const [loading, setLoading] = useState<boolean>(false)
+  const [loadingFetchBalances, setLoadingFetchBalances] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
+  const [txHash, setTxHash] = useState<string | null>(null)
 
   useEffect(() => {
     const loadToken = async () => {
       console.log("token: ", token, tokenContract)
       if (
+        account &&
         token &&
         tokenContract &&
         contractForRegister &&
@@ -72,27 +88,12 @@ export function Example() {
       ) {
         console.log("fetching token info...")
 
-        const registerContracts = [
-          {
-            address: contractForRegister.address,
-            instance: contractForRegister.instance,
-            artifact: contractForRegister.artifact,
-          },
-        ]
         const name = readFieldCompressedString(
-          (await tokenContract.methods
-            .public_get_name({
-              registerContracts,
-            })
-            .simulate()) as any,
+          (await tokenContract.methods.public_get_name({}).simulate()) as any,
         )
 
         const symbol = readFieldCompressedString(
-          (await tokenContract.methods
-            .public_get_symbol({
-              registerContracts,
-            })
-            .simulate()) as any,
+          (await tokenContract.methods.public_get_symbol({}).simulate()) as any,
         )
 
         const decimals = await tokenContract.methods.public_get_decimals().simulate()
@@ -138,47 +139,50 @@ export function Example() {
   }
 
   const handleFetchBalances = async () => {
+    if (loadingFetchBalances) return
+    setLoadingFetchBalances(true)
+    setError(null)
     console.log("fetching balances...")
     console.log("account: ", account)
     console.log("tokenContract: ", tokenContract)
 
     if (!account) {
       setError("Account not found")
+      setLoadingFetchBalances(false)
       return
     }
-
-    if (!token) {
+    if (!token || token.decimals === 0) {
       setError("Token contract not found")
+      setLoadingFetchBalances(false)
       return
     }
-
     if (!tokenContract) {
       setError("Token contract not found")
+      setLoadingFetchBalances(false)
       return
     }
-
     try {
       const [privateBalance, publicBalance] = await Promise.all([
         tokenContract.methods.balance_of_private(account.getAddress()).simulate(),
         tokenContract.methods.balance_of_public(account.getAddress()).simulate(),
       ])
-
       console.log("privateBalance: ", privateBalance)
       console.log("publicBalance: ", publicBalance)
-
-      setPublicBalance(formatUnits(BigInt(publicBalance.toString()), token.decimals))
-      setPrivateBalance(formatUnits(BigInt(privateBalance.toString()), token.decimals))
+      setPublicBalance(formatUnits(publicBalance as bigint, token.decimals))
+      setPrivateBalance(formatUnits(privateBalance as bigint, token.decimals))
     } catch (e) {
       setError("Error fetching balances")
       console.error("Error fetching balances: ", e)
+    } finally {
+      setLoadingFetchBalances(false)
     }
   }
 
   useEffect(() => {
-    if (account && tokenContract) {
+    if (account && tokenContract && token) {
       handleFetchBalances()
     }
-  }, [account, tokenContract])
+  }, [account, tokenContract, token])
 
   useEffect(() => {
     if (token && account) {
@@ -202,6 +206,8 @@ export function Example() {
   const handleSendTx = async (isPrivate: boolean, withAuthWitness: boolean = false) => {
     setLoading(true)
     setError(null)
+    setTxHash(null)
+
     if (!account) {
       setError("Account not found")
       setLoading(false)
@@ -264,7 +270,7 @@ export function Example() {
       }
       console.log("authwitRequests: ", authwitRequests)
 
-      const txHash = await tokenContract.methods[
+      const tx = await tokenContract.methods[
         isPrivate ? "transfer_in_private" : "transfer_in_public"
       ](
         account.getAddress(),
@@ -275,15 +281,18 @@ export function Example() {
       )
         .send()
         .wait()
-      console.log("txHash: ", txHash)
-    } catch (e) {
-      setError("Error sending transaction")
-      setLoading(false)
-      return
-    }
+      console.log("tx: ", tx)
 
-    setLoading(false)
-    handleFetchBalances()
+      setTxHash(tx.txHash.toString())
+      console.log("fetching balances after sending tx")
+      handleFetchBalances()
+    } catch (e) {
+      console.error("Error sending transaction: ", e)
+      setError("Error sending transaction")
+      return
+    } finally {
+      setLoading(false)
+    }
   }
 
   const handleMintToken = async () => {
@@ -313,13 +322,13 @@ export function Example() {
         .request()
 
       const batchedTx = new BatchCall(account, [mintPrivateTx, mintPublicTx], {
-        registerContracts: [
-          {
-            address: tokenContract.address,
-            instance: tokenContract.instance,
-            artifact: TokenContractArtifact,
-          },
-        ],
+        // registerContracts: [
+        //   {
+        //     address: tokenContract.address,
+        //     instance: tokenContract.instance,
+        //     artifact: TokenContractArtifact,
+        //   },
+        // ],
       })
       const batchedTxHash = await batchedTx.send().wait()
       console.log("batchedTxHash: ", batchedTxHash)
@@ -403,15 +412,26 @@ export function Example() {
               backgroundColor: "#f8f9fa",
               padding: "10px 16px",
               borderRadius: "8px",
-              marginBottom: "24px",
+              width: "50%",
+              margin: "0 auto",
+              marginBottom: "32px",
             }}
           >
-            <Text size="sm" w={500}>
-              Connected Account:{" "}
+            <Text size="md" w={500}>
+              Connected:{" "}
             </Text>
-            <Text size="sm" color="dimmed" ml={8}>
-              {account.getAddress().toString()}
+            <Text size="md" color="dimmed" mx={8}>
+              {shortenAddress(account.getAddress().toString())}
             </Text>
+            <CopyButton value={account.getAddress().toString()} timeout={2000}>
+              {({ copied, copy }) => (
+                <Tooltip label={copied ? "Copied" : "Copy"} withArrow position="right">
+                  <ActionIcon color={copied ? "blue" : "gray"} onClick={copy} ml={4}>
+                    {copied ? <CheckIcon size={12} /> : <IconCopy size={12} />}
+                  </ActionIcon>
+                </Tooltip>
+              )}
+            </CopyButton>
           </div>
 
           {tokenContract && token ? (
@@ -492,7 +512,13 @@ export function Example() {
                     <Text size="sm" color="dimmed" mb={4}>
                       Token Address
                     </Text>
-                    <Text size="sm" style={{ wordBreak: "break-all", fontFamily: "monospace" }}>
+                    <Text
+                      size="sm"
+                      style={{
+                        wordBreak: "break-all",
+                        fontFamily: "monospace",
+                      }}
+                    >
                       {token.address}
                     </Text>
                   </div>
@@ -549,7 +575,12 @@ export function Example() {
                       marginTop: "16px",
                     }}
                   >
-                    <Button size="sm" variant="light" onClick={() => handleFetchBalances()}>
+                    <Button
+                      size="sm"
+                      variant="light"
+                      disabled={loadingFetchBalances}
+                      onClick={() => handleFetchBalances()}
+                    >
                       Refresh Balances
                     </Button>
                     <Button size="sm" variant="light" onClick={() => handleAddToken()}>
@@ -583,6 +614,17 @@ export function Example() {
 
                 <div style={{ padding: "20px" }}>
                   <TextInput
+                    label="Recipient Address"
+                    placeholder="0x..."
+                    value={recipient || ""}
+                    onChange={(e) => setRecipient(e.target.value)}
+                    styles={{
+                      root: { marginBottom: "16px" },
+                      label: { marginBottom: "8px", fontWeight: 500 },
+                    }}
+                  />
+
+                  <TextInput
                     label="Amount"
                     placeholder="Enter amount to send"
                     value={amount || ""}
@@ -594,17 +636,6 @@ export function Example() {
                     }}
                   />
 
-                  <TextInput
-                    label="Recipient Address"
-                    placeholder="0x..."
-                    value={recipient || ""}
-                    onChange={(e) => setRecipient(e.target.value)}
-                    styles={{
-                      root: { marginBottom: "16px" },
-                      label: { marginBottom: "8px", fontWeight: 500 },
-                    }}
-                  />
-
                   <Checkbox
                     label="Include Auth Witness (for demo purposes)"
                     checked={withAuthWitness}
@@ -613,7 +644,13 @@ export function Example() {
                     mb={20}
                   />
 
-                  <div style={{ display: "flex", gap: "12px", justifyContent: "center" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: "12px",
+                      justifyContent: "center",
+                    }}
+                  >
                     <Button disabled={loading} onClick={() => handleSendTx(true, withAuthWitness)}>
                       Send Private
                     </Button>
@@ -637,6 +674,25 @@ export function Example() {
                       }}
                     >
                       <Text size="sm">{error}</Text>
+                    </div>
+                  )}
+                  {txHash && (
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "center",
+                        gap: "2px",
+                        textAlign: "center",
+                        padding: "12px",
+                        marginTop: "16px",
+                      }}
+                    >
+                      <Text size="sm" color="dimmed">
+                        Transaction Hash:{" "}
+                      </Text>
+                      <Text size="sm" color="dimmed">
+                        {shortenAddress(txHash)}
+                      </Text>
                     </div>
                   )}
                 </div>
@@ -777,4 +833,8 @@ export function Example() {
       )}
     </Stack>
   )
+}
+
+export function shortenAddress(address: string) {
+  return address.substring(0, 10) + "..." + address.substring(address.length - 10)
 }

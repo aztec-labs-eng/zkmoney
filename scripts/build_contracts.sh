@@ -55,6 +55,33 @@ if [[ -n "$TARGET_CONTRACT" ]]; then
   echo "Building only contract containing: $TARGET_CONTRACT"
 fi
 
+# Parse command line arguments - more flexible parsing
+TARGET_CONTRACT=""
+
+# Process all arguments
+i=1
+while [ $i -le $# ]; do
+  arg="${!i}"
+  
+  # Look for any flag that might indicate a contract name
+  if [[ "$arg" == "-contract_name" || "$arg" == "-contract" || "$arg" == "-c" ]]; then
+    # Get the next argument as the contract name
+    i=$((i+1))
+    if [ $i -le $# ]; then
+      TARGET_CONTRACT="${!i}"
+    fi
+  elif [[ "$arg" == -* && "$arg" != "--" ]]; then
+    # Handle case where flag and value are combined (e.g. -identityRegistry)
+    TARGET_CONTRACT="${arg#-}"
+  fi
+  
+  i=$((i+1))
+done
+
+if [[ -n "$TARGET_CONTRACT" ]]; then
+  echo "Building only contract containing: $TARGET_CONTRACT"
+fi
+
 # Clean up all codegenCache.json files first
 echo "Cleaning up all codegenCache.json files..."
 find packages/aztec-contracts -name "codegenCache.json" -type f -delete

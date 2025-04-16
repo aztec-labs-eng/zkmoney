@@ -13,6 +13,7 @@ import {
   NoteDiscovery,
   InitializeApp,
   EmailPayments,
+  GetInfo,
 } from "src/components"
 import GetInfo from "src/components/GetInfo"
 import { TransactionToastContainer } from "src/components/Transactions/TransactionToastContainer"

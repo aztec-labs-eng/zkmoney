@@ -13,11 +13,9 @@ type AddTokenProps = {
 
 export function AddToken(params: AddTokenProps) {
   const { requestParam, tokenService, uiManager } = params
-  console.log("params: ", params)
-  console.log("requestParam: ", requestParam)
   const addTokenParams = requestParam
-  console.log("addTokenParams: ", addTokenParams)
   const [isLoading, setIsLoading] = useState(false)
+  const [loadingMessage, setLoadingMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [existingTokens, setExistingTokens] = useState<string[]>([])
 
@@ -43,8 +41,10 @@ export function AddToken(params: AddTokenProps) {
   const handleConfirm = async () => {
     try {
       console.log("handleConfirm...")
-      setIsLoading(true)
+
       await uiManager.confirm()
+      setIsLoading(true)
+      setLoadingMessage("Adding token...")
       // Simulated delay to show loading state
       await new Promise((resolve) => setTimeout(resolve, 500))
     } catch (error) {
@@ -57,8 +57,11 @@ export function AddToken(params: AddTokenProps) {
   const handleReject = async () => {
     try {
       console.log("handleReject...")
-      setIsLoading(true)
+
       await uiManager.reject()
+      setIsLoading(true)
+      setLoadingMessage(allTokensExist ? "Closing..." : "Cancelling...")
+      await new Promise((resolve) => setTimeout(resolve, 500))
     } catch (error) {
       console.error("Failed to reject token addition:", error)
     } finally {
@@ -169,7 +172,7 @@ export function AddToken(params: AddTokenProps) {
       </div>
 
       <div className="border-t border-gray-200 dark:border-gray-700 p-6 fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900">
-        {!isLoading ? (
+        {!isLoading && !loadingMessage ? (
           <div className="flex justify-between gap-4">
             <button
               onClick={handleReject}
@@ -194,7 +197,7 @@ export function AddToken(params: AddTokenProps) {
           <div className="flex items-center justify-center gap-3 py-3">
             <Loader2 className="w-5 h-5 animate-spin text-purple-500 dark:text-blue-500" />
             <p className="text-base font-medium text-gray-700 dark:text-gray-300">
-              {allTokensExist ? "Confirming..." : "Adding Token..."}
+              {loadingMessage}
             </p>
           </div>
         )}

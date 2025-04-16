@@ -61,24 +61,25 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     const initPXE = async () => {
       const network = currentNetwork
+      console.log("network: ", network)
       if (!network) return
+      const isProd = network.type === "devnet"
       // Instantiate pxe with the new pxeURL
       try {
         const node = createAztecNodeClient(network.nodeUrl)
         const l1Contracts = await node.getL1ContractAddresses()
         const config = getPXEServiceConfig()
         config.dataDirectory = "pxe"
-        config.l1ChainId = network.type === "devnet" ? 1337 : 31337
+        config.l1ChainId = isProd ? 1337 : 31337
         config.l1Contracts = l1Contracts
 
         // TODO: set this false only in initialization.
         // after that, set it to true to enable prover
-        config.proverEnabled = true
+        config.proverEnabled = isProd
         // config.proverEnabled = true
         console.log("creating pxe with config: ", config)
-        // const pxe = await createPXEService(node, config)
-        // console.log("pxe created: ", pxe)
-        const pxe = createPXEClient(network.pxeUrl)
+
+        const pxe = await createPXEService(node, config)
 
         // Create a promise that rejects after 10 seconds
         const timeoutPromise = new Promise((_, reject) => {

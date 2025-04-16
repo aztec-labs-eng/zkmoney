@@ -299,6 +299,15 @@ export class EmailRegistryService {
     }
   }
 
+  public async sendSubHashToBackend(preEmailHash: bigint, subHash: bigint) {
+    await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
+  }
+
+  public async is_valid_jwk(jwkId: Fr): Promise<boolean> {
+    const emailRegistry = await this.getEmailRegistry()
+    return await emailRegistry.methods.is_valid_jwk(jwkId).simulate()
+  }
+
   private async removeOldJWK_ID(googlePublicKeys: Fr[]) {
     const convertedCurrentGoogleKeys = googlePublicKeys.map((key) => `${key.toString()}`)
     console.log("currentGoogleKeys", convertedCurrentGoogleKeys)

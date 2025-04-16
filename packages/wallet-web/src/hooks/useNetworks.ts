@@ -42,7 +42,7 @@ export const useNetworks = () => {
     return 0
   })
 
-  const handleSwitchNetwork = async () => {
+  const handleSwitchNetwork = async (selectedNetwork: NetworkConfig) => {
     if (!selectedNetwork) return
     setIsSwitchingNetwork(true)
     // Update networks array to mark the selected network as current
