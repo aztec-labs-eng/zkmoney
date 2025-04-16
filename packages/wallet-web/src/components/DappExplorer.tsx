@@ -1,6 +1,6 @@
 import { ArrowLeft, Search } from "lucide-react"
-import { useCallback, useEffect, useState, useRef } from "react"
-import { shieldSwapLogo, mach34Logo } from "../assets"
+import { useCallback, useEffect, useState } from "react"
+import { nemiLogo, mach34Logo } from "../assets"
 import cn from "classnames"
 import { useUIConfigContext } from "src/contexts"
 
@@ -8,11 +8,11 @@ const categories = ["All categories", "Community", "DeFi", "Gaming", "Infra", "N
 
 const protocols = [
   {
-    name: "ShieldSwap",
+    name: "Nemi",
     category: "DeFi",
     description: "Decentralized exchange that allows you to trade assets privately.",
-    logo: shieldSwapLogo,
-    url: `https://app.shieldswap.org?wallet=${window.location.origin}`,
+    logo: nemiLogo,
+    url: `https://app.nemi.fi?wallet=${window.location.origin}`,
   },
   {
     name: "Z-Imburse",

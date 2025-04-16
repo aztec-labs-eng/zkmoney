@@ -7,6 +7,7 @@ import aztecLogoLight from "./aztecLogoLight.svg"
 import shieldSwapLogo from "./shieldswap.jpg"
 import mach34Logo from "./mach34.png"
 import unknownLogo from "./unknown.png"
+import nemiLogo from "./nemi.png"
 import {
   obsidionLogoDark,
   obsidionLogoLight,
@@ -30,4 +31,5 @@ export {
   shieldSwapLogo,
   mach34Logo,
   unknownLogo,
+  nemiLogo,
 }
