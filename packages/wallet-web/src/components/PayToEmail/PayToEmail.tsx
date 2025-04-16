@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react"
-import { Mail, SendIcon, Loader2, Copy, CheckCheck, Share2 } from "lucide-react"
+import { Mail, SendIcon, Loader2, Copy, CheckCheck, Share2, CheckCircle } from "lucide-react"
 import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
 import { AssetDropdown } from "../AssetDropdown"
@@ -252,21 +252,19 @@ export function PayToEmail() {
       const parsedAmount = parseFloat(amount).toString()
       await payToEmail(email, parsedAmount, selectedAsset)
       
-      // Automatically generate the payment link
-      generatePaylink()
+      // Automatically generate the payment link after successful payment
+      const paylink = generatePaylink()
       
       // Set the success state
       setSuccess(true)
-      setEmail("")
-      setAmount("")
       
       // Store the payment data when successful
-      if (escrowSecret && kernelAccountAddress && partialAddress && generatedPaylink) {
+      if (escrowSecret && kernelAccountAddress && partialAddress && paylink) {
         const paymentData = {
           escrowSecret,
           kernelAccountAddress,
           partialAddress,
-          generatedPaylink,
+          generatedPaylink: paylink,
           timestamp: Date.now()
         };
         localStorage.setItem('obsidion_email_payment_data', JSON.stringify(paymentData));
@@ -392,171 +390,116 @@ export function PayToEmail() {
     setKernelAccountAddress(null);
     setPartialAddress("");
     setGeneratedPaylink(null);
+    setEmail("");
+    setAmount("");
   }
 
   return (
-    <div className="p-6">
-      <h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-200 mb-6">
-        Pay to Email
-      </h1>
+    <div className="w-full max-w-md mx-auto">
+      <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm overflow-hidden">
+        {/* Header */}
+        <div className="p-6 border-b border-gray-200 dark:border-gray-700">
+          <h2 className="text-xl font-bold text-gray-800 dark:text-gray-200 text-center">
+            {success ? "Payment Sent" : "Pay to Email"}
+          </h2>
+          <p className="mt-1 text-center text-gray-600 dark:text-gray-400">
+            {success ? "Your payment has been sent successfully" : "Send assets to someone using their email address"}
+          </p>
+        </div>
 
-      <div className="w-full max-w-2xl mx-auto bg-white dark:bg-gray-900 rounded-lg p-6 shadow-sm">
-        {success ? (
-          <div className="flex flex-col items-center space-y-4 text-center p-6">
-            <Mail className="h-12 w-12 text-purple-500 dark:text-blue-500" />
-            <h3 className="text-xl font-bold text-gray-800 dark:text-gray-200">
-              Payment Sent Successfully
-            </h3>
-            <p className="text-gray-600 dark:text-gray-400 mb-4">
-              Your payment has been sent successfully!
-            </p>
-            
-            {/* {escrowSecret && kernelAccountAddress && (
-              <div className="w-full bg-gray-50 dark:bg-gray-800 rounded-lg p-4 mt-4 text-left">
-                <h4 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-2">
-                  Important: Save these recovery details
-                </h4>
-                <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                  These details allow the recipient to recover funds if they don't claim them. 
-                  Write them down and keep them safe.
-                </p>
-                
-                <div className="space-y-4">
-                  <div className="flex flex-col space-y-2">
-                    <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                      Escrow Secret:
-                    </label>
-                    <div className="flex items-center">
-                      <div className="bg-white dark:bg-gray-700 px-3 py-2 rounded border border-gray-300 dark:border-gray-600 flex-1 font-mono text-sm overflow-x-auto">
-                        {escrowSecret}
-                      </div>
-                      <button 
-                        onClick={() => copyToClipboard(escrowSecret, setCopiedSecret)}
-                        className="ml-2 p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-                      >
-                        {copiedSecret ? <CheckCheck className="h-5 w-5 text-green-500" /> : <Copy className="h-5 w-5" />}
-                      </button>
-                    </div>
-                  </div>
-                  
-                  <div className="flex flex-col space-y-2">
-                    <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                      Kernel Account Address:
-                    </label>
-                    <div className="flex items-center">
-                      <div className="bg-white dark:bg-gray-700 px-3 py-2 rounded border border-gray-300 dark:border-gray-600 flex-1 font-mono text-sm overflow-x-auto">
-                        {kernelAccountAddress}
-                      </div>
-                      <button 
-                        onClick={() => copyToClipboard(kernelAccountAddress, setCopiedAddress)}
-                        className="ml-2 p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-                      >
-                        {copiedAddress ? <CheckCheck className="h-5 w-5 text-green-500" /> : <Copy className="h-5 w-5" />}
-                      </button>
-                    </div>
-                  </div>
+        {/* Content */}
+        <div className="p-6">
+          {error && (
+            <div className="mb-4 rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200">
+              {error}
+            </div>
+          )}
 
-                  <div className="flex flex-col space-y-2">
-                    <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                      Escrow Partial Address:
-                    </label>
-                    <div className="flex items-center">
-                      <div className="bg-white dark:bg-gray-700 px-3 py-2 rounded border border-gray-300 dark:border-gray-600 flex-1 font-mono text-sm overflow-x-auto">
-                        {partialAddress}
-                      </div>
-                      <button 
-                        onClick={() => copyToClipboard(partialAddress, setCopiedPartialAddress)}
-                        className="ml-2 p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-                      >
-                        {copiedPartialAddress ? <CheckCheck className="h-5 w-5 text-green-500" /> : <Copy className="h-5 w-5" />}
-                      </button>
-                    </div>
-                  </div>
+          {success ? (
+            <div className="space-y-6">
+              <div className="flex justify-center">
+                <div className="w-16 h-16 rounded-full bg-green-50 dark:bg-green-900/20 flex items-center justify-center">
+                  <CheckCircle className="h-8 w-8 text-green-500 dark:text-green-400" />
                 </div>
               </div>
-            )}
-             */}
-             
-            {/* Shareable Payment Link */}
-            <div className="w-full bg-purple-50 dark:bg-blue-900/30 rounded-lg p-4 mt-4 text-left border border-purple-200 dark:border-blue-800">
-              <h4 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-2 flex items-center">
-                <Share2 className="h-5 w-5 mr-2 text-purple-500 dark:text-blue-400" />
-                Share Payment Link
-              </h4>
-              <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                Generate a link that the recipient can click to instantly claim their payment without manually entering details.
-              </p>
-              
-              {generatedPaylink ? (
-                <div className="space-y-4">
-                  <div className="flex flex-col space-y-2">
-                    <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                      Payment Link:
-                    </label>
-                    <div className="flex items-center">
-                      <div className="bg-white dark:bg-gray-700 px-3 py-2 rounded border border-gray-300 dark:border-gray-600 flex-1 font-mono text-sm overflow-x-auto">
-                        {generatedPaylink}
-                      </div>
-                      <button 
-                        onClick={() => copyToClipboard(generatedPaylink, setCopiedPaylink)}
-                        className="ml-2 p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-                      >
-                        {copiedPaylink ? <CheckCheck className="h-5 w-5 text-green-500" /> : <Copy className="h-5 w-5" />}
-                      </button>
-                    </div>
-                  </div>
-                  
+
+              {/* Payment Link Card - The focal point */}
+              <div className="bg-purple-50 dark:bg-blue-900/30 rounded-lg p-5 border border-purple-200 dark:border-blue-800">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-lg font-medium text-gray-800 dark:text-gray-200 flex items-center">
+                    <Share2 className="h-5 w-5 mr-2 text-purple-500 dark:text-blue-400" />
+                    Payment Link
+                  </h3>
+
                   <button
-                    onClick={handleSharePaylink}
-                    className="w-full mt-2 px-4 py-2 flex items-center justify-center bg-purple-100 dark:bg-blue-800 text-purple-700 dark:text-blue-100 rounded-md hover:bg-purple-200 dark:hover:bg-blue-700 transition-colors"
+                    onClick={() => generatedPaylink && copyToClipboard(generatedPaylink, setCopiedPaylink)}
+                    className="p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700"
+                    title="Copy to clipboard"
                   >
-                    <Share2 className="mr-2 h-4 w-4" />
-                    Share Link
+                    {copiedPaylink ? (
+                      <CheckCircle className="h-5 w-5 text-green-500 dark:text-green-400" />
+                    ) : (
+                      <Copy className="h-5 w-5" />
+                    )}
                   </button>
                 </div>
-              ) : (
-                <button
-                  onClick={generatePaylink}
-                  className="w-full mt-2 px-4 py-2 flex items-center justify-center bg-purple-600 dark:bg-blue-600 text-white rounded-md hover:bg-purple-700 dark:hover:bg-blue-700 transition-colors"
-                >
-                  <Share2 className="mr-2 h-4 w-4" />
-                  Generate Payment Link
-                </button>
-              )}
-            </div>
-            
-            <button
-              onClick={() => {
-                clearStoredPaymentData();
-              }}
-              className="mt-8 px-4 py-2 text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-gray-900 transition-colors"
-            >
-              Send Another Payment
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-6">
-            <div className="flex items-center justify-center">
-              <Mail className="h-12 w-12 text-purple-500 dark:text-blue-500" />
-            </div>
-            <h2 className="text-xl font-bold text-center text-gray-800 dark:text-gray-200">
-              Send Payment to Email
-            </h2>
-            <p className="text-center text-gray-600 dark:text-gray-400">
-              Send assets to someone using their email address
-            </p>
 
-            {error && (
-              <div className="rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200">
-                {error}
+                {generatedPaylink ? (
+                  <>
+                    <div className="bg-white dark:bg-gray-700 p-3 rounded-md border border-gray-200 dark:border-gray-600 mb-4">
+                      <p className="font-mono text-xs text-gray-800 dark:text-gray-200 break-all">{generatedPaylink}</p>
+                    </div>
+
+                    <div className="flex space-x-2">
+                      <button
+                        onClick={handleSharePaylink}
+                        className="flex-1 py-2 px-4 bg-purple-600 dark:bg-blue-600 text-white rounded-md hover:bg-purple-700 dark:hover:bg-blue-700 transition-colors flex items-center justify-center"
+                      >
+                        <Share2 className="h-4 w-4 mr-2" />
+                        Share Link
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <button
+                    onClick={generatePaylink}
+                    className="w-full py-2 px-4 bg-purple-600 dark:bg-blue-600 text-white rounded-md hover:bg-purple-700 dark:hover:bg-blue-700 transition-colors flex items-center justify-center"
+                  >
+                    <Share2 className="h-4 w-4 mr-2" />
+                    Generate Payment Link
+                  </button>
+                )}
               </div>
-            )}
 
+              <div className="bg-gray-50 dark:bg-gray-700 rounded-md p-4 text-sm">
+                <h4 className="font-medium text-gray-800 dark:text-gray-200 mb-2">Payment Details</h4>
+                <div className="space-y-1 text-gray-600 dark:text-gray-400">
+                  <p>
+                    Recipient: <span className="font-medium">{email}</span>
+                  </p>
+                  <p>
+                    Amount:{" "}
+                    <span className="font-medium">
+                      {amount} {selectedAsset?.symbol || "ETH"}
+                    </span>
+                  </p>
+                  <p>
+                    Value: <span className="font-medium">${dollarValue}</span>
+                  </p>
+                </div>
+              </div>
+
+              <button
+                onClick={clearStoredPaymentData}
+                className="w-full py-2 px-4 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+              >
+                Send Another Payment
+              </button>
+            </div>
+          ) : (
             <div className="space-y-4">
               <div className="flex flex-col gap-2">
-                <label className="text-sm font-bold text-gray-500 dark:text-gray-400">
-                  Recipient Email
-                </label>
+                <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Recipient Email</label>
                 <input
                   type="email"
                   value={email}
@@ -568,15 +511,9 @@ export function PayToEmail() {
               </div>
 
               <div className="flex flex-col gap-2">
-                <label className="text-sm font-bold text-gray-500 dark:text-gray-400">
-                  Asset
-                </label>
+                <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Asset</label>
                 {selectedAsset && assets ? (
-                  <AssetDropdown
-                    selectedAsset={selectedAsset}
-                    assets={assets}
-                    onAssetSelect={setSelectedAsset}
-                  />
+                  <AssetDropdown selectedAsset={selectedAsset} assets={assets} onAssetSelect={setSelectedAsset} />
                 ) : (
                   <div className="p-2 text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded-md">
                     No assets available
@@ -585,9 +522,7 @@ export function PayToEmail() {
               </div>
 
               <div className="flex flex-col gap-2">
-                <label className="text-sm font-bold text-gray-500 dark:text-gray-400">
-                  Amount
-                </label>
+                <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Amount</label>
                 <div className="space-y-1">
                   <input
                     type="text"
@@ -597,9 +532,7 @@ export function PayToEmail() {
                     disabled={loading}
                     className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500"
                   />
-                  {amount && (
-                    <p className="text-xs text-gray-500 dark:text-gray-400 pl-1">≈ ${dollarValue}</p>
-                  )}
+                  {amount && <p className="text-xs text-gray-500 dark:text-gray-400 pl-1">≈ ${dollarValue}</p>}
                 </div>
               </div>
 
@@ -607,10 +540,10 @@ export function PayToEmail() {
                 onClick={handleSend}
                 disabled={loading || !email || !amount || !selectedAsset}
                 className={cn(
-                  "w-full mt-6 px-4 py-3 flex items-center justify-center rounded-md transition-colors",
+                  "w-full mt-4 px-4 py-3 flex items-center justify-center rounded-md transition-colors",
                   loading || !email || !amount || !selectedAsset
                     ? "bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-not-allowed"
-                    : "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900"
+                    : "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900",
                 )}
               >
                 {loading ? (
@@ -626,8 +559,8 @@ export function PayToEmail() {
                 )}
               </button>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
   )

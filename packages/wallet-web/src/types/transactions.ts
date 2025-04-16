@@ -29,6 +29,7 @@ export type Transaction = {
   endTime?: number                      // When the transaction finished processing
   estimatedDuration?: number            // Estimated duration in milliseconds
   description?: string                  // Human-readable description of the transaction
+  // Actions for internal Contracts
   emailPaymentAction?: EmailPaymentAction
   emailRegistryAction?: EmailRegistryAction
   identityRegistryAction?: IdentityRegistryAction

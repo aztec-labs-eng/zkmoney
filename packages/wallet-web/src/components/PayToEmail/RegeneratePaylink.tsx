@@ -1,5 +1,5 @@
-import { useState } from "react"
-import { Copy, CheckCheck, Share2, X } from "lucide-react"
+import { useState, useEffect } from "react"
+import { Copy, CheckCheck, Share2, X, Loader2 } from "lucide-react"
 import cn from "classnames"
 import { Transaction } from "src/types"
 import { AccountStorage } from "src/backend"
@@ -12,6 +12,7 @@ interface RegeneratePaymentProps {
 export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentProps) {
   const [copiedPaylink, setCopiedPaylink] = useState(false)
   const [generatedPaylink, setGeneratedPaylink] = useState<string | null>(transaction.paylink || null)
+  const [isGenerating, setIsGenerating] = useState(!transaction.paylink)
 
   // Generate payment link from transaction data
   const generatePaylink = () => {
@@ -31,7 +32,7 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
     const queryString = params.toString()
     
     // Generate the payment link URL
-    const paylink = `${baseUrl}/#/email_payments?${queryString}` // Hash routing
+    const paylink = `${baseUrl}/email_payments?${queryString}` // Hash routing
     
     console.log("[RegeneratePaylink] Generated payment link:", paylink)
     
@@ -57,8 +58,36 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
     }
     
     setGeneratedPaylink(paylink)
+    setIsGenerating(false)
     return paylink
   }
+
+  // Automatically generate link when component mounts
+  useEffect(() => {
+    if (!generatedPaylink && transaction.escrowSecret && 
+        transaction.kernelAccountAddress && transaction.partialAddress) {
+      setIsGenerating(true)
+      // Add a small delay to show loading state
+      const timer = setTimeout(() => {
+        generatePaylink()
+      }, 300)
+      return () => clearTimeout(timer)
+    }
+  }, [])
+
+  // Add keyboard event handler to close with Escape key
+  useEffect(() => {
+    const handleEscapeKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    
+    window.addEventListener('keydown', handleEscapeKey);
+    return () => {
+      window.removeEventListener('keydown', handleEscapeKey);
+    };
+  }, [onClose]);
 
   const copyToClipboard = async (text: string, setIsCopied: (copied: boolean) => void) => {
     try {
@@ -97,14 +126,6 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
       setTimeout(() => onClose(), 1000)
     }
   }
-
-  const handleGeneratePaylink = () => {
-    const link = generatePaylink();
-    // Close the modal after successful generation
-    if (link) {
-      setTimeout(() => onClose(), 1000);
-    }
-  }
   
   const handleCopyAndClose = async (text: string) => {
     await copyToClipboard(text, setCopiedPaylink);
@@ -135,10 +156,16 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
         {canRegenerateLink ? (
           <div className="space-y-4">
             <p className="text-sm text-gray-600 dark:text-gray-400">
-              You can regenerate a payment link for this email payment. The recipient can use this link to easily claim their funds.
+              {isGenerating 
+                ? "Generating payment link..." 
+                : "Here's the payment link for this email payment. The recipient can use this link to claim their funds."}
             </p>
 
-            {generatedPaylink ? (
+            {isGenerating ? (
+              <div className="flex justify-center py-8">
+                <Loader2 className="h-8 w-8 animate-spin text-purple-600 dark:text-blue-400" />
+              </div>
+            ) : generatedPaylink ? (
               <div className="space-y-4">
                 <div className="flex flex-col space-y-2">
                   <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -166,13 +193,11 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
                 </button>
               </div>
             ) : (
-              <button
-                onClick={handleGeneratePaylink}
-                className="w-full mt-2 px-4 py-2 flex items-center justify-center bg-purple-600 dark:bg-blue-600 text-white rounded-md hover:bg-purple-700 dark:hover:bg-blue-700 transition-colors"
-              >
-                <Share2 className="mr-2 h-4 w-4" />
-                Generate Payment Link
-              </button>
+              <div className="text-center py-4">
+                <p className="text-red-600 dark:text-red-400">
+                  Error generating payment link. Please try again.
+                </p>
+              </div>
             )}
           </div>
         ) : (

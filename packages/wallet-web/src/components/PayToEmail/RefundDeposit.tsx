@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react"
 import { AztecAddress, Fr } from "@aztec/aztec.js"
 import { PartialAddress } from "@aztec/stdlib/contract"
-import { AccountEscrowContract, getSponsoredFeePaymentMethod } from "@obsidion/kernel"
+import { AccountEscrowContract, getObsidionDeployerFPCWallet, getSponsoredFeePaymentMethod } from "@obsidion/kernel"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { Loader2, AlertCircle } from "lucide-react"
 import cn from "classnames"
@@ -10,6 +10,7 @@ import { TransactionService, AccountStorage } from "src/backend/services"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { bytesToFields, EMAIL_LEN, stringToFixedByteArray } from "@obsidion/kernel"
 import { Transaction } from "src/types"
+import { getObsidionDeployer } from "src/utils"
 
 interface RefundDepositProps {
   emailHash: string
@@ -167,8 +168,9 @@ export function RefundDeposit({
       const emailHashField = processEmailHash(emailHash);
 
       //first check the timestamp
+      const obsidionAccount = await getObsidionDeployer(pxe)
       //todo make this check with the admin account
-      const timestamp = await escrowContract.methods.check_timestamp().simulate();
+      const timestamp = await escrowContract.withWallet(obsidionAccount).methods.check_timestamp().simulate();
       console.log("[RefundDeposit] Timestamp:", timestamp);
 
       if (timestamp > 0) {

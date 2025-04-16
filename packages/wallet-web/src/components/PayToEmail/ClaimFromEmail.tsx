@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react"
-import { Mail, ArrowDownToLine, Loader2, Copy, CheckCheck, Info, AlertCircle } from "lucide-react"
+import { Mail, ArrowDownToLine, Loader2, Copy, CheckCheck, Info, AlertCircle, CheckCircle } from "lucide-react"
 import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
 import { AccountEscrowContract, getSponsoredFeePaymentMethod, stringToFixedByteArray, bytesToFields, EMAIL_LEN, prepareJwtFromGoogle, PublicKeyRegistry, JwtInput, SponsoredFeePaymentMethod } from "@obsidion/kernel"
@@ -21,6 +21,9 @@ export function ClaimFromEmail() {
   const location = useLocation()
   const navigate = useNavigate()
   const [email, setEmail] = useState("")
+  const [copied, setCopied] = useState(false)
+  const [emailVerified, setEmailVerified] = useState(false)
+  const [step, setStep] = useState("verify")
   const [escrowSecret, setEscrowSecret] = useState("")
   const [senderAddress, setSenderAddress] = useState("")
   const [loading, setLoading] = useState(false)
@@ -40,6 +43,8 @@ export function ClaimFromEmail() {
   const [showNotification, setShowNotification] = useState(false)
   const [nonceRetries, setNonceRetries] = useState(0)
   const [fromPaylink, setFromPaylink] = useState(false)
+  const [copiedAddress, setCopiedAddress] = useState(false)
+  const [copiedPartialAddress, setCopiedPartialAddress] = useState(false)
 
   // Parse URL parameters on component mount
   useEffect(() => {
@@ -60,9 +65,11 @@ export function ClaimFromEmail() {
       setPartialAddress(partialAddressParam)
       setFromPaylink(true)
       
+      // We've pre-filled the parameters but still need email verification
+      // Don't auto-set emailVerified or step
+      
       // Clean the URL without reloading the page
       navigate(location.pathname, { replace: true })
-      
     }
   }, [location, navigate])
 
@@ -135,6 +142,10 @@ export function ClaimFromEmail() {
         console.error("[ClaimFromEmail] Could not extract email from token:", parseErr);
       }
       
+      // Set email as verified and move to the details step
+      setEmailVerified(true)
+      setStep("details")
+      
     } catch (err) {
       console.error("[ClaimFromEmail] Failed to verify email:", err)
       setError("Failed to verify email. Please try again.")
@@ -202,9 +213,6 @@ export function ClaimFromEmail() {
         try {
           // Prepare the claim transaction
           const claimTx = escrowInstance.methods.claim(jwt as any, registryAddress)
-          
-          // Simulate the transaction first
-          await claimTx.simulate()
           
           // Update status to sending
           queueService.updateStatus(claimQueueId, "sending", 80)
@@ -307,6 +315,7 @@ export function ClaimFromEmail() {
       
       // Set the success state
       setSuccess(true)
+      setStep("success")
       
       // Show success notification popup
       setShowNotification(true)
@@ -334,260 +343,284 @@ export function ClaimFromEmail() {
     setError(null)
   }
 
+  const reset = () => {
+    setStep("verify")
+    setEmail("")
+    setEmailVerified(false)
+    setEscrowSecret("")
+    setSenderAddress("")
+    setPartialAddress("")
+    setTxId("")
+    setError(null)
+  }
+
   return (
-    <div className="relative">
-      {/* Success Notification Popup */}
+    <div className="w-full max-w-md mx-auto">
+      {/* Success notification */}
       {showNotification && (
-        <div className="fixed inset-0 flex items-center justify-center z-50 pointer-events-none">
-          <div className="bg-white dark:bg-gray-800 py-4 px-6 rounded-lg shadow-lg border border-green-500 dark:border-green-600 max-w-md transform transition-all pointer-events-auto animate-scaleIn">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-3">
-                <div className="flex-shrink-0">
-                  <CheckCheck className="h-6 w-6 text-green-500" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-medium text-gray-900 dark:text-gray-100">
-                    Payment Claimed Successfully!
-                  </h3>
-                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                    Your payment has been claimed and added to your wallet.
-                  </p>
-                </div>
-              </div>
-              <button 
-                onClick={() => setShowNotification(false)}
-                className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 focus:outline-none"
-              >
-                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
+        <div className="fixed top-4 right-4 z-50 bg-green-100 dark:bg-green-900/50 border border-green-200 dark:border-green-800 shadow-md rounded-md p-4 max-w-sm">
+          <div className="flex items-start">
+            <CheckCircle className="h-5 w-5 text-green-500 dark:text-green-400 mr-3 mt-0.5" />
+            <div>
+              <h4 className="font-medium text-green-800 dark:text-green-200">Payment Claimed Successfully</h4>
+              <p className="text-sm text-green-700 dark:text-green-300 mt-1">
+                Your payment has been successfully claimed to your wallet.
+              </p>
             </div>
           </div>
         </div>
       )}
+      
+      <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm overflow-hidden">
+        {/* Header */}
+        <div className="p-6 border-b border-gray-200 dark:border-gray-700">
+          <h2 className="text-xl font-bold text-gray-800 dark:text-gray-200 text-center">
+            {step === "verify" && "Verify Your Email"}
+            {step === "details" && "Enter Payment Details"}
+            {step === "success" && "Payment Claimed"}
+          </h2>
+          <p className="mt-1 text-center text-gray-600 dark:text-gray-400">
+            {step === "verify" && "Verify your email to claim your payment"}
+            {step === "details" && "Enter payment details to complete the claim"}
+            {step === "success" && "Your payment has been successfully claimed"}
+          </p>
+        </div>
 
-      <div>
-        {success ? (
-          <div className="flex flex-col items-center space-y-4 text-center p-6">
-            <ArrowDownToLine className="h-12 w-12 text-green-500" />
-            <h3 className="text-xl font-bold text-gray-800 dark:text-gray-200">
-              Payment Claimed Successfully
-            </h3>
-            <p className="text-gray-600 dark:text-gray-400">
-              You have successfully claimed the payment sent to your email!
-            </p>
-            
-            <div className="w-full bg-gray-50 dark:bg-gray-800 rounded-lg p-4 mt-4 text-left">
-              <h4 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-2">
-                Transaction Details
-              </h4>
-              
-              <div className="space-y-4">
-                {txId && (
-                  <div className="flex flex-col space-y-1">
-                    <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                      Transaction ID:
-                    </label>
-                    <div className="flex items-center">
-                      <div className="bg-white dark:bg-gray-700 px-3 py-2 rounded border border-gray-300 dark:border-gray-600 flex-1 font-mono text-sm overflow-x-auto">
-                        {txId}
-                      </div>
-                      <button 
-                        onClick={() => copyToClipboard(txId, setCopiedTxId)}
-                        className="ml-2 p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-                      >
-                        {copiedTxId ? <CheckCheck className="h-5 w-5 text-green-500" /> : <Copy className="h-5 w-5" />}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
+        {/* Content */}
+        <div className="p-6">
+          {error && (
+            <div className="mb-4 rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200">
+              {error}
             </div>
-            
-            <button
-              onClick={() => {
-                setSuccess(false)
-                setEscrowSecret("")
-                setEmail("")
-                setSenderAddress("")
-                setReceivedAmount(null)
-                setTokenSymbol(null)
-                setTxId(null)
-              }}
-              className="mt-8 px-4 py-2 text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-gray-900 transition-colors"
-            >
-              Claim Another Payment
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-6">
-            <div className="flex items-center justify-center">
-              <ArrowDownToLine className="h-12 w-12 text-purple-500 dark:text-blue-500" />
-            </div>
-            <h2 className="text-xl font-bold text-center text-gray-800 dark:text-gray-200">
-              Claim Email Payment
-            </h2>
-            <p className="text-center text-gray-600 dark:text-gray-400">
-              Verify your email and enter the escrow secret to claim your payment
-            </p>
+          )}
 
-            {error && (
-              <div className="rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200">
-                {error}
-              </div>
-            )}
-
-            <div className="space-y-4">
-              {/* Email Verification Section */}
-              <div className="p-4 border border-gray-200 dark:border-gray-700 rounded-lg">
-                <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-2 flex items-center">
-                  Step 1: Verify Your Email
-                  {jwt && <CheckCheck className="ml-2 h-5 w-5 text-green-500" />}
-                </h3>
-                
-                <div>
-                  <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-                    Sign in with the same email address the funds were sent to.
-                  </p>
-                  
-                  <div className="flex items-center justify-center">
-                    {loading ? (
-                      <div className="flex items-center">
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        <span>Verifying Email...</span>
-                      </div>
-                    ) : jwt ? (
-                      <div className="flex flex-col items-center space-y-2">
-                        <div className="flex items-center text-green-600 dark:text-green-400">
-                          <CheckCheck className="mr-2 h-5 w-5" />
-                          <span>Email successfully verified</span>
-                        </div>
-                        {email && (
-                          <div className="text-sm text-gray-600 dark:text-gray-400 font-medium mt-1">
-                            {email}
-                          </div>
-                        )}
-                      </div>
-                    ) : nonceLoading ? (
-                      <div className="flex items-center">
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        <span>Preparing verification...</span>
-                      </div>
-                    ) : nonce ? (
-                      <GoogleLogin
-                        onSuccess={handleGoogleSuccess}
-                        onError={handleGoogleError}
-                        useOneTap
-                        nonce={nonce}
-                      />
-                    ) : (
-                      <div className="flex flex-col items-center space-y-2">
-                        <div className="text-red-500 dark:text-red-400 mb-2">
-                          Unable to initialize Google login.
-                        </div>
-                        <button
-                          onClick={handleRetryNonce}
-                          className="px-4 py-2 bg-purple-600 dark:bg-blue-600 text-white rounded-md hover:bg-purple-700 dark:hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500"
-                        >
-                          Retry
-                        </button>
-                      </div>
-                    )}
-                  </div>
+          {step === "verify" && (
+            <div className="space-y-6">
+              <div className="flex justify-center">
+                <div className="w-16 h-16 rounded-full bg-purple-100 dark:bg-blue-900/50 flex items-center justify-center">
+                  <ArrowDownToLine className="h-8 w-8 text-purple-500 dark:text-blue-500" />
                 </div>
               </div>
               
-              {/* Escrow Information Section */}
-              <div className="p-4 border border-gray-200 dark:border-gray-700 rounded-lg">
-                <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-2 flex items-center">
-                  Step 2: Enter Escrow Details
-                  {fromPaylink && escrowSecret && senderAddress && partialAddress && (
-                    <CheckCheck className="ml-2 h-5 w-5 text-green-500" />
-                  )}
-                </h3>
-                
-                {fromPaylink ? (
-                  <div className="p-4 bg-gray-50 dark:bg-gray-800 rounded-md mb-4">
-                    <div className="flex items-center text-green-600 dark:text-green-400 mb-2">
-                      <CheckCheck className="mr-2 h-5 w-5" />
-                      <span className="font-medium">Payment details pre-filled from link</span>
-                    </div>
-                    <p className="text-sm text-gray-600 dark:text-gray-400">
-                      All required payment details have been automatically filled from the payment link.
-                      Simply verify your email and click "Claim Payment" to receive your funds.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    <div className="flex flex-col gap-2">
-                      <label className="text-sm font-bold text-gray-500 dark:text-gray-400">
-                        Escrow Secret
-                      </label>
-                      <input
-                        type="text"
-                        value={escrowSecret}
-                        onChange={(e) => setEscrowSecret(e.target.value)}
-                        placeholder="Enter the escrow secret"
-                        disabled={loading}
-                        className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono"
-                      />
-                      <p className="text-xs text-gray-500 dark:text-gray-400">
-                        The escrow secret should have been shared with you by the sender
-                      </p>
-                    </div>
+              <div className="text-center">
+                <p className="text-sm text-gray-600 dark:text-gray-400">
+                  Please verify your email address using the Google sign-in below.
+                  This is required to claim your payment securely.
+                </p>
+              </div>
+            </div>
+          )}
 
-                    <div className="flex flex-col gap-2">
-                      <label className="text-sm font-bold text-gray-500 dark:text-gray-400">
-                        Sender Address
-                      </label>
-                      <input
-                        type="text"
-                        value={senderAddress}
-                        onChange={(e) => setSenderAddress(e.target.value)}
-                        placeholder="Enter the sender address"
-                        disabled={loading}
-                        className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono"
-                      />
-                      <p className="text-xs text-gray-500 dark:text-gray-400">
-                        The sender address should have been shared with you by the sender
-                      </p>
-                    </div>
-
-                    <div className="flex flex-col gap-2">
-                      <label className="text-sm font-bold text-gray-500 dark:text-gray-400">
-                        Partial Address
-                      </label>
-                      <input
-                        type="text"
-                        value={partialAddress}
-                        onChange={(e) => setPartialAddress(e.target.value)}
-                        placeholder="Enter the partial address"
-                        disabled={loading}
-                        className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono"
-                      />
-                      <p className="text-xs text-gray-500 dark:text-gray-400">
-                        The partial address should have been shared with you by the sender
-                      </p>
-                    </div>
+          {step === "details" && (
+            <div className="space-y-6">
+              {emailVerified && (
+                <div className="p-3 bg-green-50 dark:bg-green-900/20 rounded-md flex items-center space-x-3">
+                  <CheckCircle className="h-5 w-5 text-green-500 dark:text-green-400" />
+                  <div>
+                    <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Email verified</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">{email}</p>
                   </div>
-                )}
+                </div>
+              )}
+
+              <div className="h-px bg-gray-200 dark:bg-gray-700 my-4"></div>
+
+              {/* <div className="space-y-4">
+                <div className="space-y-2">
+                  <label className="text-sm font-bold text-gray-500 dark:text-gray-400">Escrow Secret</label>
+                  <input
+                    type="text"
+                    placeholder="Enter escrow secret"
+                    value={escrowSecret}
+                    onChange={(e) => setEscrowSecret(e.target.value)}
+                    disabled={loading}
+                    className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono text-sm"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-sm font-bold text-gray-500 dark:text-gray-400">Sender Address</label>
+                  <input
+                    type="text"
+                    placeholder="Enter sender address"
+                    value={senderAddress}
+                    onChange={(e) => setSenderAddress(e.target.value)}
+                    disabled={loading}
+                    className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono text-sm"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-sm font-bold text-gray-500 dark:text-gray-400">Partial Address</label>
+                  <input
+                    type="text"
+                    placeholder="Enter partial address"
+                    value={partialAddress}
+                    onChange={(e) => setPartialAddress(e.target.value)}
+                    disabled={loading}
+                    className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono text-sm"
+                  />
+                </div>
+              </div> */}
+              {/* </div> */}
+            </div>
+          )}
+
+          {step === "success" && (
+            <div className="space-y-6">
+              <div className="flex justify-center">
+                <div className="w-16 h-16 rounded-full bg-green-50 dark:bg-green-900/20 flex items-center justify-center">
+                  <CheckCircle className="h-8 w-8 text-green-500 dark:text-green-400" />
+                </div>
               </div>
 
+              <h3 className="text-center font-medium text-lg text-gray-800 dark:text-gray-200">
+                Payment Claimed Successfully
+              </h3>
+              
+              <p className="text-center text-sm text-gray-600 dark:text-gray-400">
+                Your payment has been successfully claimed to your wallet. The transaction has been recorded on the blockchain.
+              </p>
+
+              <div className="bg-green-50 dark:bg-green-900/20 rounded-lg p-4 border border-green-200 dark:border-green-800">
+                <h4 className="text-sm font-medium text-gray-800 dark:text-gray-200 mb-3 flex items-center">
+                  <CheckCircle className="h-4 w-4 mr-2 text-green-500 dark:text-green-400" />
+                  Transaction Details
+                </h4>
+                
+                <div className="space-y-3">
+                  {email && (
+                    <div className="flex justify-between items-center text-sm">
+                      <span className="text-gray-600 dark:text-gray-400">Email:</span>
+                      <span className="font-medium text-gray-800 dark:text-gray-200">{email}</span>
+                    </div>
+                  )}
+                  
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs text-gray-600 dark:text-gray-400">Transaction ID:</span>
+                    <div className="flex items-center">
+                      <div className="bg-white dark:bg-gray-700 p-2 rounded border border-gray-300 dark:border-gray-600 overflow-x-auto">
+                        <p className="font-mono text-xs truncate text-gray-800 dark:text-gray-200 max-w-[200px]">{txId}</p>
+                      </div>
+                      <button
+                        onClick={() => copyToClipboard(txId, setCopiedTxId)}
+                        className="ml-2 p-1 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+                      >
+                        {copiedTxId ? (
+                          <CheckCircle className="h-4 w-4 text-green-500 dark:text-green-400" />
+                        ) : (
+                          <Copy className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="p-6 border-t border-gray-200 dark:border-gray-700">
+          {step === "verify" && (
+            <div className="w-full flex flex-col items-center justify-center">
+              {nonceLoading ? (
+                <div className="flex items-center justify-center py-3">
+                  <Loader2 className="h-5 w-5 animate-spin text-gray-500 dark:text-gray-400" />
+                </div>
+              ) : nonce ? (
+                <div style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
+                  <GoogleLogin
+                        onSuccess={handleGoogleSuccess}
+                        onError={handleGoogleError}
+                        nonce={nonce}
+                        type="standard"
+                        shape="pill"
+                        theme="filled_black"
+                        size="large"
+                        width="50%"
+                      />
+                </div>
+              ) : (
+                <div className="flex items-center justify-center py-3">
+                  <span>Unable to initialize verification</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {step === "details" && (
+            <div className="space-y-4">
+              {fromPaylink && (
+                <div className="bg-purple-50 dark:bg-blue-900/30 rounded-lg p-4 border border-purple-200 dark:border-blue-800 mb-4">
+                  <h3 className="text-sm font-medium text-gray-800 dark:text-gray-200 mb-2 flex items-center">
+                    <Mail className="h-4 w-4 mr-2 text-purple-500 dark:text-blue-400" />
+                    Payment Link Details
+                  </h3>
+                  
+                  <div className="space-y-2 text-xs">
+                    <div className="flex justify-between items-center">
+                      <span className="text-gray-600 dark:text-gray-400">Escrow Secret:</span>
+                      <div className="flex items-center">
+                        <span className="font-mono text-gray-800 dark:text-gray-200 mr-2 truncate max-w-[150px]">
+                          {escrowSecret.substring(0, 12)}...
+                        </span>
+                        <button
+                          onClick={() => copyToClipboard(escrowSecret, setCopied)}
+                          className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+                        >
+                          {copied ? <CheckCircle className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </div>
+                    
+                    <div className="flex justify-between items-center">
+                      <span className="text-gray-600 dark:text-gray-400">Sender Address:</span>
+                      <div className="flex items-center">
+                        <span className="font-mono text-gray-800 dark:text-gray-200 mr-2 truncate max-w-[150px]">
+                          {senderAddress.substring(0, 10)}...
+                        </span>
+                        <button
+                          onClick={() => copyToClipboard(senderAddress, setCopiedAddress)}
+                          className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+                        >
+                          {copiedAddress ? <CheckCircle className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </div>
+                    
+                    <div className="flex justify-between items-center">
+                      <span className="text-gray-600 dark:text-gray-400">Partial Address:</span>
+                      <div className="flex items-center">
+                        <span className="font-mono text-gray-800 dark:text-gray-200 mr-2 truncate max-w-[150px]">
+                          {partialAddress.substring(0, 10)}...
+                        </span>
+                        <button
+                          onClick={() => copyToClipboard(partialAddress, setCopiedPartialAddress)}
+                          className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+                        >
+                          {copiedPartialAddress ? <CheckCircle className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+              
               <button
                 onClick={handleClaim}
-                disabled={loading || !escrowSecret || !senderAddress || !partialAddress || !jwt}
+                disabled={loading || !escrowSecret || !senderAddress || !partialAddress}
                 className={cn(
-                  "w-full mt-6 px-4 py-3 flex items-center justify-center rounded-md transition-colors",
-                  loading || !escrowSecret || !senderAddress || !partialAddress || !jwt
+                  "w-full px-4 py-3 flex items-center justify-center rounded-md transition-colors",
+                  loading || !escrowSecret || !senderAddress || !partialAddress
                     ? "bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-not-allowed"
-                    : "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900"
+                    : "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900",
                 )}
               >
                 {loading ? (
                   <div className="flex items-center">
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Claiming...
+                    Claiming Payment...
                   </div>
                 ) : (
                   <div className="flex items-center">
@@ -596,10 +629,26 @@ export function ClaimFromEmail() {
                   </div>
                 )}
               </button>
+              <button
+                onClick={() => setStep("verify")}
+                disabled={loading}
+                className="w-full px-4 py-2 text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 focus:outline-none transition-colors"
+              >
+                Back
+              </button>
             </div>
-          </div>
-        )}
+          )}
+
+          {step === "success" && (
+            <button
+              onClick={reset}
+              className="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-md text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900 transition-colors"
+            >
+              Claim Another Payment
+            </button>
+          )}
+        </div>
       </div>
     </div>
   )
-} 
+}

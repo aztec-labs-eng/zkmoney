@@ -121,8 +121,29 @@ export function Transactions() {
 
   // Handle click on regenerate payment link button
   const handleRegeneratePaylinkClick = (tx: Transaction) => {
-    setSelectedTransaction(tx)
-    setShowPaylinkPopup(true)
+    console.log("[Transactions] Opening regenerate paylink modal for transaction:", tx.txHash);
+    // Verify required fields exist
+    if (!tx.escrowSecret) {
+      console.error("[Transactions] Cannot regenerate paylink: missing escrow secret");
+      alert("Cannot regenerate payment link: missing escrow secret");
+      return;
+    }
+    
+    if (!tx.kernelAccountAddress) {
+      console.error("[Transactions] Cannot regenerate paylink: missing kernel account address");
+      alert("Cannot regenerate payment link: missing kernel account address");
+      return;
+    }
+    
+    if (!tx.partialAddress) {
+      console.error("[Transactions] Cannot regenerate paylink: missing partial address");
+      alert("Cannot regenerate payment link: missing partial address");
+      return;
+    }
+    
+    // Use the transaction directly - no need to update selectedTransaction if we're showing the modal right away
+    setSelectedTransaction(tx);
+    setShowPaylinkPopup(true);
   }
 
   // Handle click on refund payment button
@@ -211,18 +232,30 @@ export function Transactions() {
   // Add effect to close menu when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      // Check if clicking outside dropdown
-      if (selectedTransaction && 
-          !(event.target as Element).closest('.email-action-dropdown') &&
-          !(event.target as Element).closest('.dropdown-trigger')) {
+      // Don't process if there's no selected transaction
+      if (!selectedTransaction) return;
+      
+      const target = event.target as Element;
+      
+      // Only close if clicked outside both the dropdown and button
+      // Make sure we're not clicking on any child of the dropdown
+      const isClickInsideDropdown = !!target.closest('.email-action-dropdown');
+      const isClickOnDropdownTrigger = !!target.closest('.dropdown-trigger');
+      
+      // If clicked anywhere else, close the dropdown
+      if (!isClickInsideDropdown && !isClickOnDropdownTrigger) {
         setSelectedTransaction(null);
       }
     };
 
-    // Add document level event listener
-    document.addEventListener('mousedown', handleClickOutside);
+    // Add document level event listener, but only if dropdown is open
+    if (selectedTransaction) {
+      // Use 'click' instead of 'mousedown' for better behavior
+      document.addEventListener('click', handleClickOutside);
+    }
+    
     return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('click', handleClickOutside);
     };
   }, [selectedTransaction]);
 

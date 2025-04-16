@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, useRef, useEffect } from "react"
 import { Loader2, SquareArrowOutUpRight, Clock, CheckCircle, XCircle, Share2, Copy, ArrowDown } from "lucide-react"
 import { EXPLORER_URL, shortenAddressSm, shortenTxHash } from "src/utils"
 import cn from "classnames"
@@ -24,6 +24,11 @@ export function TransactionItem({
   handleCopyPaylink,
   canRegeneratePaylink
 }: TransactionItemProps) {
+  // Refs for dropdown menu and button
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const dropdownButtonRef = useRef<HTMLButtonElement>(null);
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  
   // Helper functions
   const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
   
@@ -140,6 +145,60 @@ export function TransactionItem({
     // For completed transactions, show the date
     return formatDate(tx.timestamp)
   }
+
+  // Effect to handle dropdown local state
+  useEffect(() => {
+    // Only sync from parent to local state when the dropdown is being opened
+    // This prevents auto-closing when selectedTransaction changes elsewhere
+    if (selectedTransaction === tx) {
+      setIsDropdownOpen(true);
+    }
+  }, [selectedTransaction, tx]);
+  
+  // Handle dropdown toggle with local state first
+  const handleDropdownToggle = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    
+    // Toggle local state for immediate UI feedback
+    const newDropdownState = !isDropdownOpen;
+    setIsDropdownOpen(newDropdownState);
+    
+    // Update parent state based on the new dropdown state
+    if (newDropdownState) {
+      setSelectedTransaction(tx);
+    } else {
+      setSelectedTransaction(null);
+    }
+  };
+
+  // Add a click event handler to the document to close dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        dropdownRef.current && 
+        !dropdownRef.current.contains(event.target as Node) &&
+        dropdownButtonRef.current &&
+        !dropdownButtonRef.current.contains(event.target as Node)
+      ) {
+        // Only close if dropdown is open
+        if (isDropdownOpen) {
+          setIsDropdownOpen(false);
+          setSelectedTransaction(null);
+        }
+      }
+    };
+
+    // Add event listener if dropdown is open
+    if (isDropdownOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+
+    // Clean up event listener
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [isDropdownOpen, setSelectedTransaction]);
 
   return (
     <div className="py-2 px-4 border-b border-gray-200 dark:border-gray-700 last:border-b-0">
@@ -284,48 +343,69 @@ export function TransactionItem({
             
             {/* Add actions dropdown for email payments */}
             {canRegeneratePaylink(tx) && (
-              <div className="relative group email-action-dropdown">
+              <div ref={dropdownRef} className="relative group email-action-dropdown">
                 <button
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setSelectedTransaction(tx === selectedTransaction ? null : tx);
-                  }}
-                  className="ml-2 p-1.5 text-white dark:text-white bg-purple-600 dark:bg-blue-600 hover:bg-purple-700 dark:hover:bg-blue-700 rounded flex items-center space-x-1 shadow-sm transition-colors dropdown-trigger"
+                  ref={dropdownButtonRef}
+                  onClick={handleDropdownToggle}
+                  className="ml-2 p-1.5 text-white dark:text-white bg-purple-600 dark:bg-blue-800 hover:bg-purple-700 dark:hover:bg-blue-700 rounded flex items-center space-x-1 shadow-sm transition-colors dropdown-trigger"
                   title="Email payment options"
                 >
-                  <Share2 className="w-3.5 h-3.5 mr-1" />
-                  <span className="text-xs font-medium">Payment Link</span>
+                  <span className="text-xs font-medium">Manage Payment</span>
                 </button>
                 
-                {selectedTransaction === tx && (
+                {isDropdownOpen && (
                   <div 
                     className="absolute right-0 mt-1 w-56 bg-white dark:bg-gray-800 shadow-xl rounded-md py-1 z-[999] border border-gray-200 dark:border-gray-700 email-action-dropdown"
                     onClick={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => e.stopPropagation()}
                   >
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleRegeneratePaylinkClick(tx);
+                        // Close the dropdown immediately
+                        setIsDropdownOpen(false);
+                        setSelectedTransaction(null);
+                        
+                        // Generate and copy the payment link directly
+                        if (tx.escrowSecret && tx.kernelAccountAddress && tx.partialAddress) {
+                          // Create base URL with origin only
+                          const baseUrl = window.location.origin
+                          
+                          // Create URL parameters
+                          const params = new URLSearchParams()
+                          params.append('secret', tx.escrowSecret)
+                          params.append('sender', tx.kernelAccountAddress)
+                          params.append('partial', tx.partialAddress)
+                          const queryString = params.toString()
+                          
+                          // Generate the payment link URL
+                          const paylink = `${baseUrl}/email_payments?${queryString}`
+                          
+                          // Copy to clipboard
+                          navigator.clipboard.writeText(paylink)
+                            .then(() => {
+                              // Save the paylink to the transaction if it doesn't exist
+                              if (!tx.paylink) {
+                                handleRegeneratePaylinkClick(tx);
+                              } else {
+                                // Just show toast notification for copy
+                                handleCopyPaylink(paylink);
+                              }
+                            })
+                            .catch(err => {
+                              console.error("Failed to copy payment link:", err);
+                              alert("Failed to copy payment link");
+                            });
+                        } else {
+                          alert("Cannot generate payment link: missing required information");
+                        }
                       }}
                       className="flex items-center w-full px-4 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
                     >
-                      <Share2 className="mr-2 h-4 w-4 text-purple-600 dark:text-blue-400" />
-                      Regenerate payment link
+                    <Copy className="mr-2 h-4 w-4 text-gray-600 dark:text-gray-400" />
+
+                      Copy Payment link
                     </button>
-                    
-                    {tx.paylink && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleCopyPaylink(tx.paylink || '');
-                        }}
-                        className="flex items-center w-full px-4 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-                      >
-                        <Copy className="mr-2 h-4 w-4 text-gray-600 dark:text-gray-400" />
-                        Copy existing link
-                      </button>
-                    )}
                     
                     <button
                       onClick={(e) => {
