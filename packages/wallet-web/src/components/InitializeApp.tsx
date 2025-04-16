@@ -228,7 +228,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     return <div>Error initializing app: {error}</div>
   }
 
-  if (!isFeeJuiceInitialized || !isEmailRegistryInitialized) {
+  if (!isFeeJuiceInitialized || !isEmailRegistryInitialized || !isIdentityRegistryInitialized) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-white dark:bg-black">
         <div className="flex flex-col items-center justify-center space-y-8">
@@ -238,7 +238,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
                 PXE might be down. Please check the status of{" "}
                 {currentNetwork && currentNetwork.type}.
               </h3>
-
               <button
                 className="text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap px-4 py-2 text-sm font-medium"
                 onClick={handleSwitchNetwork}
