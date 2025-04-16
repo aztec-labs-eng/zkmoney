@@ -4,6 +4,8 @@ import "./index.css"
 import { WalletPopup } from "./pages/WalletPopup"
 import { AccountProvider, AssetProvider, NetworkProvider, UIConfigProvider } from "src/contexts"
 import { GoogleOAuthProvider } from "@react-oauth/google"
+import { NotFound } from "./components/NotFound"
+
 const App = () => {
   return (
     <>
@@ -23,7 +25,16 @@ const App = () => {
                       </AccountProvider>
                     </>
                   }
-                />
+                >
+                  <Route index element={null} />
+                  <Route path="transactions" element={null} />
+                  <Route path="apps" element={null} />
+                  <Route path="addressbook" element={null} />
+                  <Route path="email_payments" element={null} />
+                  <Route path="note_discovery" element={null} />
+                  <Route path="getinfo" element={null} />
+                  <Route path="settings" element={null} />
+                </Route>
                 <Route
                   path="/sign"
                   element={
@@ -32,7 +43,7 @@ const App = () => {
                     </>
                   }
                 />
-                <Route path="*" element={<div>404 Not Found</div>} />
+                <Route path="*" element={<NotFound />} />
               </Routes>
             </BrowserRouter>
           </GoogleOAuthProvider>

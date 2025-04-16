@@ -65,6 +65,7 @@ export const canRegeneratePaylink = (tx: Transaction): boolean => {
     tx.emailPaymentAction === "Pay To Email" && 
     tx.status === "success" &&
     !tx.isRefunded &&
+    !tx.isClaimed &&
     !!tx.escrowSecret && 
     !!tx.kernelAccountAddress && 
     !!tx.partialAddress

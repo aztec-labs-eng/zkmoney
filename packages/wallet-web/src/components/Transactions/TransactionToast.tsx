@@ -150,6 +150,32 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
     setExpanded(!expanded)
   }
 
+  // Function to get a user-friendly error message
+  const getReadableErrorMessage = (errorMessage: string | undefined) => {
+    if (!errorMessage) return undefined;
+    
+    // Check for "No notes to claim" error
+    if (errorMessage.includes("No notes to claim for this email hash")) {
+      return "This payment has already been claimed by the recipient.";
+    }
+    
+    // Check for other common errors and simplify them
+    if (errorMessage.includes("Refund is not allowed yet")) {
+      return "Refund is not allowed yet. Please try again later.";
+    }
+    
+    if (errorMessage.includes("Timeout")) {
+      return "The operation timed out. Please try again.";
+    }
+    
+    if (errorMessage.includes("Insufficient funds")) {
+      return "Insufficient funds to complete this transaction.";
+    }
+    
+    // Return original error if no specific handling
+    return errorMessage;
+  }
+
   return (
     <div 
       className={`bg-white dark:bg-gray-800 rounded-lg shadow-lg mb-2 max-w-md w-full border border-gray-200 dark:border-gray-700 transition-all duration-300 ease-in-out cursor-pointer ${
@@ -212,7 +238,7 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
       {transaction.error && (
         <div className={`mt-2 text-sm text-red-600 dark:text-red-400 flex items-center gap-1 transition-all duration-300 ${expanded ? 'mt-4 text-base' : 'mt-2 text-sm'}`}>
           <AlertCircle className={`transition-transform duration-300 ${expanded ? 'w-5 h-5' : 'w-4 h-4'}`} />
-          <span>{transaction.error}</span>
+          <span>{getReadableErrorMessage(transaction.error)}</span>
         </div>
       )}
       

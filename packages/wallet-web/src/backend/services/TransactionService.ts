@@ -2,24 +2,23 @@ import { Transaction, TokenInTxService, TransactionStatus, TokenAction, Detailed
 import { AccountStorage } from "./storages"
 import { assert } from "ts-essentials"
 import { TransactionQueueService, TransactionQueueItem } from "./TransactionQueueService"
+import { Token } from "src/types/tokens"
 
 export class TransactionService {
   private static txQueueListenerAdded = false;
+  private static isActivelyMonitoring = false;
+  private static _refreshInterval: ReturnType<typeof setInterval> | null = null;
 
   // Add a static initializer to run when the module is loaded
   private static _staticInitializer = (() => {
-    // Only enable automatic initialization in production
-    // In development, we'll explicitly call initialize when needed
     if (process.env.NODE_ENV === 'production') {
-      console.log("[TransactionService] Static initializer in production mode, initializing")
+      console.log("[TransactionService] Production mode, initializing")
       TransactionService.initialize();
-    } else {
-      console.log("[TransactionService] Development mode, waiting for explicit initialization")
     }
     return true;
   })();
 
-  // Configure whether to use verbose logging
+  // Method to enable/disable verbose logging
   private static verboseLogging = false;
   
   // Method to enable/disable verbose logging
@@ -34,61 +33,27 @@ export class TransactionService {
     }
   }
 
-  // Add a debug function to log all transactions
-  public static logAllTransactions() {
-    this.log("Logging all transactions");
-    const currentAccount = AccountStorage.getCurrentAccount();
-    if (!currentAccount) {
-      this.log("No current account, no transactions to log");
-      return;
-    }
-    
-    const allTxs = currentAccount.transactions;
-    const activeTxs = allTxs.filter(tx => tx.queueId);
-    
-    console.log(`[TransactionService] Total transactions: ${allTxs.length}`);
-    console.log(`[TransactionService] Active transactions: ${activeTxs.length}`);
-    
-    if (activeTxs.length > 0) {
-      console.log("[TransactionService] Active transaction details:", 
-                 activeTxs.map(tx => ({
-                   id: tx.queueId,
-                   status: tx.status,
-                   detailed: tx.detailedStatus,
-                   progress: tx.progress,
-                   txHash: tx.txHash
-                 })));
-    }
-  }
-
   // Add initialization method to set up listeners
   public static initialize() {
     console.log("[TransactionService] Initializing...")
     
-    // Always set up the listener when initializing (even if it was set before)
-    // This ensures proper connectivity even if the service was disconnected
+    // Always set up the listener when initializing
     if (!this.txQueueListenerAdded) {
       console.log("[TransactionService] Setting up queue listeners")
       const txQueueService = TransactionQueueService.getInstance();
       
-      // Listen for transaction completions - these are important events and should always trigger an update
+      // Listen for transaction completions
       txQueueService.onTransactionComplete((queueItem) => {
-        console.log("[TransactionService] Transaction complete event received:", queueItem.id, queueItem.status)
-        // Process all transaction complete events regardless of monitoring state
+        console.log("[TransactionService] Transaction complete event received:", queueItem.id)
+        // Process all transaction complete events
         this.updateTransactionFromQueue(queueItem);
       });
 
       // Listen for queue updates to maintain real-time status
       txQueueService.on("queueUpdated", (queue: TransactionQueueItem[]) => {
-        console.log("[TransactionService] Queue updated event received, items:", queue.length)
+        if (!this.isActivelyMonitoring) return;
         
-        // Skip processing if not actively monitoring
-        if (!this.isActivelyMonitoring) {
-          console.log("[TransactionService] Skipping update due to inactive monitoring")
-          return;
-        }
-        
-        // Always process updates for active transactions
+        // Only process updates for active transactions
         const hasActiveTransactions = queue.some(item => 
           item.status !== "success" && item.status !== "failed"
         );
@@ -99,8 +64,6 @@ export class TransactionService {
       });
       
       this.txQueueListenerAdded = true;
-    } else {
-      console.log("[TransactionService] Listeners already initialized")
     }
   }
 
@@ -291,7 +254,6 @@ export class TransactionService {
       description: queueItem.description
     };
 
-    console.log("[TransactionService] Adding new transaction to history:", transaction)
     this._addTransaction(transaction);
     return transaction;
   }
@@ -323,16 +285,38 @@ export class TransactionService {
     status: TransactionStatus,
     txHash: string,
     recipient?: string,
-    queueId?: string
+    queueId?: string,
+    hasUnknownAmount?: boolean
   ) {
     assert(token, "Token must be provided")
     assert(action !== "", "Action must be token related")
+    
+    console.log("[TransactionService] Adding token transaction:", {
+      action,
+      tokenSymbol: token.symbol,
+      tokenAddress: token.address,
+      amount: token.amount,
+      hasUnknownAmount,
+      txHash
+    });
 
     // If a queueId is provided, get the queue item to include its detailed information
     let queueItem: TransactionQueueItem | undefined;
     if (queueId) {
       queueItem = TransactionQueueService.getInstance().getQueue().find(item => item.id === queueId);
     }
+
+    // Set unknown amount flag if specified
+    if (hasUnknownAmount) {
+      console.log("[TransactionService] Setting hasUnknownAmount flag to true for", token.symbol);
+      token.hasUnknownAmount = true;
+    }
+
+    console.log("[TransactionService] Final token data:", { 
+      symbol: token.symbol, 
+      amount: token.amount, 
+      hasUnknownAmount: token.hasUnknownAmount
+    });
 
     this._addTransaction({
       action,
@@ -358,9 +342,6 @@ export class TransactionService {
     AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
   }
 
-  // Flag to indicate if the service should be actively monitoring
-  private static isActivelyMonitoring = false;
-  
   // Enable active monitoring
   public static enableMonitoring(): void {
     if (this.isActivelyMonitoring) return;
@@ -371,15 +352,27 @@ export class TransactionService {
     // Make sure service is initialized
     this.initialize();
     
-    // Set up a background refresher when monitoring is active
+    // Start background refresh when monitoring is active
     if (!this._refreshInterval) {
-      console.log("[TransactionService] Starting background refresh");
-      this._startBackgroundRefresh();
+      this._refreshInterval = setInterval(() => {
+        if (!this.isActivelyMonitoring) {
+          this._stopBackgroundRefresh();
+          return;
+        }
+        
+        // Get the current transaction queue
+        const queue = TransactionQueueService.getInstance().getQueue();
+        
+        // Update active transactions based on queue state
+        this.updateActiveTransactionsFromQueue(queue);
+        
+        // Ensure all queue items have corresponding transactions
+        this._ensureAllQueueItemsHaveTransactions(queue);
+        
+        // Check transaction statuses with txHash but still pending
+        this.checkTransactionStatuses();
+      }, 5000); // Check every 5 seconds
     }
-    
-    // Immediately refresh active transactions when monitoring is enabled
-    // This ensures any pending transactions are immediately visible
-    this._refreshActiveTransactions();
   }
   
   // Disable active monitoring
@@ -390,30 +383,7 @@ export class TransactionService {
     console.log("[TransactionService] Active monitoring disabled");
     
     // Stop the background refresher
-    if (this._refreshInterval) {
-      console.log("[TransactionService] Stopping background refresh");
-      this._stopBackgroundRefresh();
-    }
-  }
-  
-  // Background refresh interval
-  private static _refreshInterval: ReturnType<typeof setInterval> | null = null;
-  
-  // Start background refresh for active transactions
-  private static _startBackgroundRefresh(): void {
-    // Clear any existing interval first
     this._stopBackgroundRefresh();
-    
-    // Set up a new refresh interval
-    this._refreshInterval = setInterval(() => {
-      if (!this.isActivelyMonitoring) {
-        this._stopBackgroundRefresh();
-        return;
-      }
-      
-      // Check for active transactions and update them
-      this._refreshActiveTransactions();
-    }, 5000); // Check every 5 seconds
   }
   
   // Stop background refresh
@@ -423,9 +393,9 @@ export class TransactionService {
       this._refreshInterval = null;
     }
   }
-  
-  // Refresh active transactions in the background
-  private static _refreshActiveTransactions(): void {
+
+   // Refresh active transactions in the background
+   private static _refreshActiveTransactions(): void {
     if (!this.isActivelyMonitoring) return;
     
     console.log("[TransactionService] Refreshing active transactions");
@@ -518,6 +488,214 @@ export class TransactionService {
     return transaction;
   }
 
+  // // Enhance transaction descriptions by looking up token information 
+  // public static enhanceTransactionDescription(queueId: string, contractAddress?: string) {
+  //   console.log("[TransactionService] Enhancing transaction description for:", queueId)
+  //   if (!contractAddress) {
+  //     console.log("[TransactionService] No contract address provided")
+  //     return
+  //   }
+
+  //   try {
+  //     // Get the current account to look up tokens
+  //     const currentAccount = AccountStorage.getCurrentAccount()
+  //     if (!currentAccount) {
+  //       console.log("[TransactionService] No current account found")
+  //       return
+  //     }
+
+  //     // Get tokens from the account to look up token information
+  //     const tokenAddresses = currentAccount.tokens || []
+
+  //     // Match the contract address with known tokens - ignore case when comparing
+  //     const normalizedContractAddress = contractAddress.toLowerCase()
+  //     const hasToken = tokenAddresses.some(addr => addr.toLowerCase() === normalizedContractAddress)
+      
+  //     if (hasToken) {
+  //       console.log("[TransactionService] Found token in account's token list")
+  //       // First try to find transactions with more detailed token info
+  //       const tokens = currentAccount.transactions
+  //         .filter(tx => tx.token && 
+  //                 tx.token.address && 
+  //                 tx.token.address.toLowerCase() === normalizedContractAddress &&
+  //                 tx.token.name !== "Token Transfer" && 
+  //                 tx.token.name !== "TOKEN" && 
+  //                 tx.token.name !== "Unknown Token")
+  //         .map(tx => tx.token)
+  //         .filter(Boolean) as TokenInTxService[]
+
+  //       // If we found token matches with details, use the first one
+  //       if (tokens.length > 0) {
+  //         const token = tokens[0]
+  //         console.log("[TransactionService] Found token information:", token.symbol)
+          
+  //         // Update the queue item's description with proper token information
+  //         const txQueueService = TransactionQueueService.getInstance()
+  //         const description = `${token.name} (${token.symbol})`
+  //         txQueueService.updateDescription(queueId, description)
+          
+  //         // Also update any linked transactions
+  //         const existingTx = currentAccount.transactions.find(tx => tx.queueId === queueId)
+  //         if (existingTx) {
+  //           existingTx.token = token
+  //           AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+  //         }
+  //       } else {
+  //         // We know it's a token but don't have details, check if we can find ANY other transaction with this token
+  //         const anyTokenTx = currentAccount.transactions
+  //           .find(tx => tx.token && tx.token.address && tx.token.address.toLowerCase() === normalizedContractAddress)
+          
+  //         if (anyTokenTx && anyTokenTx.token) {
+  //           // Even if we found a token with minimal details, use it
+  //           console.log("[TransactionService] Found minimal token information")
+            
+  //           const txQueueService = TransactionQueueService.getInstance()
+  //           const tokenName = anyTokenTx.token.name || "Unknown Token"
+  //           const tokenSymbol = anyTokenTx.token.symbol || "TOKEN"
+  //           const description = `${tokenName} (${tokenSymbol})`
+  //           txQueueService.updateDescription(queueId, description)
+            
+  //           // Also update any linked transactions
+  //           const existingTx = currentAccount.transactions.find(tx => tx.queueId === queueId)
+  //           if (existingTx) {
+  //             existingTx.token = anyTokenTx.token
+  //             AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+  //           }
+  //         } else {
+  //           // Try to find token info in localStorage
+  //           try {
+  //             const storedTokensJson = localStorage.getItem("obsidion_tokens");
+  //             console.log("[TransactionService] Stored tokens JSON:", storedTokensJson);
+  //             if (storedTokensJson) {
+  //               const allNetworkTokens = JSON.parse(storedTokensJson);
+  //               const network = localStorage.getItem("aztec_network") || "localhost";
+  //               const networkTokens = allNetworkTokens[network] || [];
+                
+  //               // Find token in network tokens
+  //               let matchingToken = null;
+  //               for (const entry of networkTokens) {
+  //                 if (entry[0].toLowerCase() === normalizedContractAddress) {
+  //                   matchingToken = entry;
+  //                   break;
+  //                 }
+  //               }
+                
+  //               if (matchingToken && matchingToken[1]) {
+  //                 const token = matchingToken[1];
+  //                 console.log("[TransactionService] Found token in localStorage:", token);
+                  
+  //                 const txQueueService = TransactionQueueService.getInstance()
+  //                 const description = `${token.name} (${token.symbol})`
+  //                 txQueueService.updateDescription(queueId, description)
+                  
+  //                 // Update any linked transactions
+  //                 const existingTx = currentAccount.transactions.find(tx => tx.queueId === queueId)
+  //                 if (existingTx) {
+  //                   if (!existingTx.token) {
+  //                     existingTx.token = {
+  //                       address: contractAddress,
+  //                       name: token.name,
+  //                       symbol: token.symbol,
+  //                       decimals: token.decimals || 18,
+  //                       logo: token.logo || "",
+  //                       amount: 0,
+  //                       price: 0,
+  //                     }
+  //                   } else {
+  //                     existingTx.token.name = token.name;
+  //                     existingTx.token.symbol = token.symbol;
+  //                     existingTx.token.decimals = token.decimals || 18;
+  //                     if (token.logo) existingTx.token.logo = token.logo;
+  //                   }
+  //                   AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+  //                 }
+  //                 return;
+  //               }
+  //             }
+  //           } catch (error) {
+  //             console.error("[TransactionService] Error reading tokens from localStorage:", error);
+  //           }
+            
+  //           // We have no prior transactions with this token, but it's in our token list
+  //           // Just update with generic token info
+  //           console.log("[TransactionService] Using generic token information")
+            
+  //           const txQueueService = TransactionQueueService.getInstance()
+  //           txQueueService.updateDescription(queueId, "Unknown Token")
+            
+  //           // Also update any linked transactions with basic token info and unknown token logo
+  //           const existingTx = currentAccount.transactions.find(tx => tx.queueId === queueId)
+  //           if (existingTx) {
+  //             if (!existingTx.token) {
+  //               // Get logo dynamically from assets
+  //               let logo = "";
+  //               try {
+  //                 // We can't directly import here, so check if it's already in another transaction
+  //                 const assetsFromExistingTx = currentAccount.transactions
+  //                   .filter(tx => tx.token && tx.token.logo)
+  //                   .map(tx => tx.token?.logo)
+  //                   .filter(Boolean);
+                    
+  //                 if (assetsFromExistingTx.length > 0) {
+  //                   const tokenWithUnknownLogo = currentAccount.transactions.find(
+  //                     tx => tx.token && tx.token.name === "Unknown Token" && tx.token.logo
+  //                   );
+                    
+  //                   if (tokenWithUnknownLogo && tokenWithUnknownLogo.token) {
+  //                     logo = tokenWithUnknownLogo.token.logo;
+  //                   }
+  //                 }
+  //               } catch (err) {
+  //                 console.error("[TransactionService] Error getting unknown logo:", err);
+  //               }
+                
+  //               existingTx.token = {
+  //                 address: contractAddress,
+  //                 name: "Unknown Token",
+  //                 symbol: "TOKEN",
+  //                 decimals: 18,
+  //                 logo: logo,
+  //                 amount: 0,
+  //                 price: 0,
+  //               }
+  //             }
+  //             AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+  //           }
+  //         }
+  //       }
+  //     }
+  //   } catch (error) {
+  //     console.error("[TransactionService] Error enhancing transaction description:", error)
+  //   }
+  // }
+  
+  // Check and refresh transaction status for transactions that should be completed
+  public static async checkTransactionStatuses() {
+    const currentAccount = AccountStorage.getCurrentAccount()
+    if (!currentAccount) return;
+    
+    // Get the transaction queue service
+    const txQueueService = TransactionQueueService.getInstance()
+    const queueItems = txQueueService.getQueue()
+    
+    // Find pending transactions with a queueId
+    const pendingTransactions = currentAccount.transactions.filter(
+      tx => tx.status === "pending" && tx.queueId
+    )
+    
+    // Check if any completed transactions weren't updated
+    pendingTransactions.forEach(tx => {
+      if (tx.txHash && tx.queueId) {
+        const queueItem = queueItems.find(item => item.id === tx.queueId)
+        
+        // If we have a txHash but queue is pending/missing, update to success
+        if (!queueItem || queueItem.status === "pending") {
+          console.log(`[TransactionService] Transaction ${tx.txHash} has hash but queue status is pending`)
+          txQueueService.updateStatus(tx.queueId, "success", 100, undefined, tx.txHash)
+        }
+      }
+    })
+  }
   public static createEmailRegistryTransaction(
     queueId: string,
     txHash: string,
@@ -588,3 +766,5 @@ export class TransactionService {
     return transaction;
   }
 }
+
+  

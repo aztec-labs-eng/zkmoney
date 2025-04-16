@@ -170,6 +170,12 @@ export function TransactionItem({
                 Refunded
               </span>
             )}
+            {/* Add claimed badge for claimed transactions */}
+            {tx.isClaimed && (
+              <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300">
+                Claimed
+              </span>
+            )}
             {/* Add badge for email registry actions */}
             {tx.emailRegistryAction && (
               <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-teal-100 dark:bg-teal-900/30 text-teal-800 dark:text-teal-300">
@@ -206,7 +212,7 @@ export function TransactionItem({
               <div className="flex items-center gap-2">
                 <img src={tx.token.logo} alt="logo" className="w-4 h-4" />
                 <div className="text-md font-medium text-center text-gray-800 dark:text-gray-200">
-                  {tx.token.amount} {tx.token.symbol}
+                  {tx.token.hasUnknownAmount ? "Transaction processed" : `${tx.token.amount} ${tx.token.symbol}`}
                 </div>
               </div>
               <div className="text-sm font-medium text-center text-gray-500 dark:text-gray-400">

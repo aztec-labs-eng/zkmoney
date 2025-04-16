@@ -72,6 +72,44 @@ export function RefundDeposit({
     return Fr.fromString(email);
   };
 
+  // Helper function to mark a transaction as claimed
+  const markTransactionAsClaimed = (escrowSecret: string, kernelAccountAddress: string) => {
+    try {
+      console.log("[RefundDeposit] Marking transaction as claimed");
+      const currentAccount = AccountStorage.getCurrentAccount();
+      if (currentAccount) {
+        // Find the original Pay To Email transaction that matches this secret and address
+        const originalTxIndex = currentAccount.transactions.findIndex(tx => 
+          tx.emailPaymentAction === "Pay To Email" &&
+          tx.escrowSecret === escrowSecret &&
+          tx.kernelAccountAddress === kernelAccountAddress
+        );
+        
+        if (originalTxIndex >= 0) {
+          console.log("[RefundDeposit] Found original Pay To Email transaction, marking as claimed");
+          currentAccount.transactions[originalTxIndex].isClaimed = true;
+          // Clear the paylink since it's no longer valid
+          currentAccount.transactions[originalTxIndex].paylink = undefined;
+          AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
+          console.log("[RefundDeposit] Original transaction marked as claimed");
+          
+          // Trigger the accountUpdated event to refresh UI
+          const event = new Event('accountUpdated');
+          window.dispatchEvent(event);
+          
+          return true;
+        } else {
+          console.log("[RefundDeposit] Could not find original transaction to mark as claimed");
+          return false;
+        }
+      }
+      return false;
+    } catch (error) {
+      console.error("[RefundDeposit] Error marking transaction as claimed:", error);
+      return false;
+    }
+  };
+
   const handleRefundDeposit = async () => {
     console.log("[RefundDeposit] Refund button clicked");
     
@@ -231,6 +269,25 @@ export function RefundDeposit({
       
       const errorMessage = err instanceof Error ? err.message : "Unknown error occurred";
       setError(`Failed to refund deposit: ${errorMessage}`);
+      
+      // Check if the error indicates that the payment has already been claimed
+      if (errorMessage.includes("No notes to claim for this email hash") && kernelAccountAddress && escrowSecret) {
+        console.log("[RefundDeposit] Error indicates payment has already been claimed");
+        
+        // Mark the transaction as claimed in the account storage
+        const wasMarkedAsClaimed = markTransactionAsClaimed(escrowSecret, kernelAccountAddress);
+        
+        if (wasMarkedAsClaimed) {
+          setError("This payment has already been claimed by the recipient. It cannot be refunded.");
+          
+          // Update UI after a short delay
+          setTimeout(() => {
+            if (onCancel) {
+              onCancel();
+            }
+          }, 3000);
+        }
+      }
       
       // Update queue item if it exists
       try {

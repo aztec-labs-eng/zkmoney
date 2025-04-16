@@ -320,7 +320,7 @@ export function PayToEmail() {
     
     // Generate multiple possible URL formats to handle different router configurations
     // The correct one will be used by the browser, rest will fail gracefully
-    let paylink = `${baseUrl}/#/email_payments?${queryString}` // Hash routing (most common)
+    let paylink = `${baseUrl}/email_payments?${queryString}` // Hash routing (most common)
     
     // Log all options for debugging
     console.log("[PayToEmail] Generated payment link:", paylink)

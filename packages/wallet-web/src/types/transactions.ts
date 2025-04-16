@@ -38,4 +38,5 @@ export type Transaction = {
   partialAddress?: string               // Partial address of the escrow contract
   paylink?: string                      // Generated payment link
   isRefunded?: boolean                  // Whether the email payment has been refunded
+  isClaimed?: boolean                   // Whether the email payment has been claimed by the recipient
 }

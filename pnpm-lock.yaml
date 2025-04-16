@@ -178,7 +178,7 @@ importers:
         version: 7.17.4(@mantine/core@7.17.4(@mantine/hooks@7.17.4(react@18.3.1))(@types/react@18.3.20)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mantine/hooks@7.17.4(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@shieldswap/wallet-sdk':
         specifier: github:nemi-fi/wallet-sdk#obsidion/bridge-0.85.0
-        version: '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/c41ed9f7e1c51a987acd5fea9025e58ddbc34500(@types/react@18.3.20)(react@18.3.1)(typescript@5.8.3)(zod@3.24.2)'
+        version: '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/3ad873e563ef9e0980124e3a174943b59a365480(@types/react@18.3.20)(react@18.3.1)(typescript@5.8.3)(zod@3.24.2)'
       '@tabler/icons-react':
         specifier: ^3.31.0
         version: 3.31.0(react@18.3.1)
@@ -320,7 +320,7 @@ importers:
         version: 0.1.0(typescript@5.8.3)
       '@shieldswap/wallet-sdk':
         specifier: github:nemi-fi/wallet-sdk#obsidion/bridge-0.85.0
-        version: '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/c41ed9f7e1c51a987acd5fea9025e58ddbc34500(@types/react@18.3.20)(debug@4.4.0)(react@18.3.1)(typescript@5.8.3)(zod@3.24.2)'
+        version: '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/3ad873e563ef9e0980124e3a174943b59a365480(@types/react@18.3.20)(debug@4.4.0)(react@18.3.1)(typescript@5.8.3)(zod@3.24.2)'
       '@types/lodash-es':
         specifier: ^4.17.12
         version: 4.17.12
@@ -328,11 +328,11 @@ importers:
         specifier: ^0.6.1
         version: 0.6.1
       '@zkpassport/sdk':
-        specifier: ^0.2.15
+        specifier: 0.2.15
         version: 0.2.15
       '@zkpassport/utils':
-        specifier: ^0.4.2
-        version: 0.4.2
+        specifier: 0.2.30
+        version: 0.2.30
       autoprefixer:
         specifier: ^10.4.20
         version: 10.4.21(postcss@8.5.3)
@@ -379,7 +379,7 @@ importers:
         specifier: ^18.2.0
         version: 18.3.1(react@18.3.1)
       react-router-dom:
-        specifier: ^6.22.3
+        specifier: ^6.30.0
         version: 6.30.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       tailwindcss:
         specifier: ^3.4.14
@@ -1534,8 +1534,8 @@ packages:
   '@napi-rs/wasm-runtime@0.2.8':
     resolution: {integrity: sha512-OBlgKdX7gin7OIq4fadsjpg+cp2ZphvAIKucHsNfTdJiqdOmOEwQd/bHi0VwNrcw5xpBJyUw6cK/QilCqy1BSg==}
 
-  '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/c41ed9f7e1c51a987acd5fea9025e58ddbc34500':
-    resolution: {tarball: https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/c41ed9f7e1c51a987acd5fea9025e58ddbc34500}
+  '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/3ad873e563ef9e0980124e3a174943b59a365480':
+    resolution: {tarball: https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/3ad873e563ef9e0980124e3a174943b59a365480}
     version: 0.85.0-obsidion.1
     peerDependencies:
       react: '>=18.0.0'
@@ -2816,11 +2816,11 @@ packages:
   '@zkpassport/sdk@0.2.15':
     resolution: {integrity: sha512-7Ec4LYjignJaOwU43K2rzERZ2xckhS32LidG/wU0WdUA5YUI+UWXDfKbI16gcpf/v2yFz1iDC3C3mIm1gi0noA==}
 
+  '@zkpassport/utils@0.2.30':
+    resolution: {integrity: sha512-OHZm/pTfvcpmFRsx/7CldiQORENYnEzl+c7w2XQTVKYdVilHU/3etlVgeZYbuDp6dRY3208wb824TQw3235x5w==}
+
   '@zkpassport/utils@0.2.34':
     resolution: {integrity: sha512-01ibcgegt5rjF0z7iKh4Y0t1DbVsQR09r4tIrx77KGTPmxWDOntRVOYIeSTpjk65ZdOy2XoQwTL8oRJ59V3IBw==}
-
-  '@zkpassport/utils@0.4.2':
-    resolution: {integrity: sha512-O1yqj97JJA/1BNpD+m6bNz86uIqnLdstCQ4tISoIy4raRMl1PklaSTIZzqWrDX6wd5S6lg0bLO2mJat7HKgmwA==}
 
   abitype@1.0.7:
     resolution: {integrity: sha512-ZfYYSktDQUwc2eduYu8C4wOs+RDPmnRYMh7zNfzeMtGGgb0U+6tLGjixUic6mXf5xKKCcgT5Qp6cv39tOARVFw==}
@@ -8459,7 +8459,7 @@ snapshots:
       '@tybys/wasm-util': 0.9.0
     optional: true
 
-  '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/c41ed9f7e1c51a987acd5fea9025e58ddbc34500(@types/react@18.3.20)(debug@4.4.0)(react@18.3.1)(typescript@5.8.3)(zod@3.24.2)':
+  '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/3ad873e563ef9e0980124e3a174943b59a365480(@types/react@18.3.20)(debug@4.4.0)(react@18.3.1)(typescript@5.8.3)(zod@3.24.2)':
     dependencies:
       '@aztec/aztec.js': 0.85.0(patch_hash=t7fcxxcjjydbdjblt4wdstjgwi)(debug@4.4.0)(typescript@5.8.3)(zod@3.24.2)
       '@aztec/constants': 0.85.0
@@ -8506,7 +8506,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/c41ed9f7e1c51a987acd5fea9025e58ddbc34500(@types/react@18.3.20)(react@18.3.1)(typescript@5.8.3)(zod@3.24.2)':
+  '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/3ad873e563ef9e0980124e3a174943b59a365480(@types/react@18.3.20)(react@18.3.1)(typescript@5.8.3)(zod@3.24.2)':
     dependencies:
       '@aztec/aztec.js': 0.85.0(patch_hash=t7fcxxcjjydbdjblt4wdstjgwi)(typescript@5.8.3)(zod@3.24.2)
       '@aztec/constants': 0.85.0
@@ -10381,7 +10381,7 @@ snapshots:
       '@aztec/bb.js': 0.76.4
       '@noble/ciphers': 1.2.1
       '@noble/secp256k1': 2.2.3
-      '@zkpassport/utils': 0.2.34
+      '@zkpassport/utils': 0.2.30
       buffer: 6.0.3
       i18n-iso-countries: 7.14.0
       pako: 2.1.0
@@ -10391,7 +10391,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@zkpassport/utils@0.2.34':
+  '@zkpassport/utils@0.2.30':
     dependencies:
       '@lapo/asn1js': 2.0.5
       '@noble/ciphers': 1.2.1
@@ -10412,7 +10412,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@zkpassport/utils@0.4.2':
+  '@zkpassport/utils@0.2.34':
     dependencies:
       '@lapo/asn1js': 2.0.5
       '@noble/ciphers': 1.2.1

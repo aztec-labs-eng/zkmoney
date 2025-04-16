@@ -87,11 +87,20 @@ export function TransactionToastContainer({ transactionQueueService }: Transacti
     const handleQueueUpdate = (updatedQueue: TransactionQueueItem[]) => {
       setQueue(updatedQueue)
 
-      // If tray is hidden and there are updates, unhide it
+      // If tray is hidden and there are updates with NEW transactions, unhide it
+      // But ignore updates to existing transactions if the tray is hidden
       if (trayHidden && updatedQueue.length > 0) {
-        setTrayHidden(false)
-        setIsTrayExpanded(true)
-        setIsAnimating(false) // Ensure animation state is reset
+        const newTransactions = updatedQueue.filter(item => 
+          !visibleToasts.includes(item.id) && 
+          item.status !== "success" && 
+          item.status !== "failed"
+        )
+        
+        if (newTransactions.length > 0) {
+          setTrayHidden(false)
+          setIsTrayExpanded(true)
+          setIsAnimating(false) // Ensure animation state is reset
+        }
       }
 
       // Ensure we don't have duplicate IDs in visibleToasts
@@ -102,9 +111,11 @@ export function TransactionToastContainer({ transactionQueueService }: Transacti
         updatedQueue.forEach(item => {
           if (!newVisibleToasts.includes(item.id)) {
             newVisibleToasts.push(item.id)
-            // Expand tray for new items
-            setIsTrayExpanded(true)
-            setIsAnimating(false) // Ensure animation state is reset
+            // Expand tray for new items if the tray isn't hidden
+            if (!trayHidden) {
+              setIsTrayExpanded(true)
+              setIsAnimating(false) // Ensure animation state is reset
+            }
           }
         })
         
@@ -140,6 +151,26 @@ export function TransactionToastContainer({ transactionQueueService }: Transacti
         transactionQueueService.removeFromQueue(id)
       }, 500)
     }
+  }
+
+  // Function to close all visible toasts
+  const closeAllToasts = () => {
+    // First hide the toast visually
+    setVisibleToasts([])
+    
+    // Forcibly hide the tray and prevent it from automatically reopening
+    setTrayHidden(true)
+    
+    // For completed/failed toasts, remove them from the queue after a delay
+    // Pending transactions will stay in the queue but won't be shown until the user clicks the bell icon
+    visibleToasts.forEach(id => {
+      const item = queue.find(item => item.id === id)
+      if (item && (item.status === "success" || item.status === "failed")) {
+        setTimeout(() => {
+          transactionQueueService.removeFromQueue(id)
+        }, 500)
+      }
+    })
   }
 
   // Counter for transaction status
@@ -193,13 +224,13 @@ export function TransactionToastContainer({ transactionQueueService }: Transacti
             onClick={toggleTray}
             className="p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
           >
-            {isTrayExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+            {isTrayExpanded ? <ChevronDown className="w-4 h-4 text-gray-400 hover:text-gray-500" /> : <ChevronUp className="w-4 h-4 text-gray-400 hover:text-gray-500" />}
           </button>
           <button 
-            onClick={() => setTrayHidden(true)}
+            onClick={closeAllToasts}
             className="p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4 text-gray-400 hover:text-gray-500" />
           </button>
         </div>
       </div>

@@ -1,4 +1,5 @@
-import { useState } from "react"
+import { useState, useEffect } from "react"
+import { useLocation, Outlet } from "react-router-dom"
 import {
   NavBar,
   Header,
@@ -23,11 +24,18 @@ import cn from "classnames"
 export function Main() {
   const { showUnlockModal } = useAccountContext()
   const { selectedAsset, saveSelectedAsset } = useAssetContext()
-  const { isHeaderOpen, isDarkMode, selectedPage, updateSelectedAction } = useUIConfigContext()
+  const { isHeaderOpen, isDarkMode, selectedPage, updateSelectedPage, updateSelectedAction } = useUIConfigContext()
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
+  const location = useLocation()
   
   // Get the global transaction queue service
   const transactionQueueService = TransactionQueueService.getInstance()
+
+  // Update selectedPage based on URL path
+  useEffect(() => {
+    const path = location.pathname.substring(1)
+    updateSelectedPage(path || "")
+  }, [location.pathname, updateSelectedPage])
 
   return (
     // InitializeApp only deploys fee juice in local development
@@ -52,8 +60,7 @@ export function Main() {
             <Header isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} />
           )}
           <div className="flex flex-col h-full">
-            {/* Content */}
-
+            {/* Content - Conditionally render based on selectedPage */}
             {!selectedPage && <Home />}
             {selectedPage === "transactions" && <Transactions />}
             {selectedPage === "apps" && <DappExplorer />}
@@ -62,6 +69,9 @@ export function Main() {
             {selectedPage === "email_payments" && <EmailPayments />}
             {selectedPage === "note_discovery" && <NoteDiscovery />}
             {selectedPage === "getinfo" && <GetInfo />}
+            
+            {/* React Router outlet (not used, but needed for routing to work) */}
+            <div style={{ display: 'none' }}><Outlet /></div>
           </div>
           <Footer isDarkMode={isDarkMode} />
 

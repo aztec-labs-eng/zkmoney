@@ -113,6 +113,21 @@ export class TransactionQueueService extends EventEmitter {
     }
   }
 
+  public updateDescription(
+    id: string,
+    description: string
+  ) {
+    console.log("[TransactionQueueService] Updating description for item:", id, "description:", description)
+    const item = this.queue.find((item) => item.id === id)
+    if (!item) {
+      console.log("[TransactionQueueService] Item not found in queue:", id)
+      return
+    }
+
+    item.description = description
+    this.emit("queueUpdated", this.queue)
+  }
+
   // public getItem(id: string): TransactionQueueItem | undefined {
   //   return this.queue.find((item) => item.id === id)
   // }

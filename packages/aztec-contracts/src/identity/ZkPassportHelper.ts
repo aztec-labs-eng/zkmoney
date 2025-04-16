@@ -67,7 +67,6 @@ export class ZKPassportHelper {
    */
   public static formatProofData(proofData: any): bigint[] {
     const fields = proofToFields(proofData.proof)
-    console.log("proofData: ", proofData)
 
     const bigIntFields = fields.map((f: string) => BigInt(f.startsWith('0x') ? f : '0x' + f))
     const bigIntFieldsBigInt = this.ensureSize(bigIntFields, this.PROOF_SIZE)
@@ -516,4 +515,3 @@ async function formatProofsForContract(proofs: ProofResult[]): Promise<ContractP
 function base64ToUint8Array(base64: string): Uint8Array {
   return ZKPassportHelper.base64ToUint8Array(base64);
 }
-
