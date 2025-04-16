@@ -14,10 +14,8 @@ contract EscrowForSTS {
             storage::storage,
             events::event,
         },
-        encrypted_logs::log_assembly_strategies::default_aes128::{
-          note::{encode_and_encrypt_note, encode_and_encrypt_note_unconstrained},
-          event::{encode_and_encrypt_event_unconstrained},
-        },
+        messages::logs::{note::{encode_and_encrypt_note, encode_and_encrypt_note_unconstrained},
+        event::{encode_and_encrypt_event_unconstrained}},
         event::event_interface::EventInterface,
         note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
         oracle::debug_log::{debug_log, debug_log_format},

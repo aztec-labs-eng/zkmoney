@@ -17,7 +17,7 @@ global MAX_WITNESS_LEN: u32 = 500;
 global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 6;
 
 #[aztec]
-contract KernelAccount {
+contract KernelAccount {   
     use dep::aztec::{
         macros::{
             functions::{initializer, internal, noinitcheck, private, public, utility, view},

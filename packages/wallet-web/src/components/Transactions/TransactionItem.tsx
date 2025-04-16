@@ -151,6 +151,8 @@ export function TransactionItem({
                 ? tx.emailPaymentAction  // Just display the action name directly
                 : tx.emailRegistryAction
                 ? tx.emailRegistryAction  // Display email registry action
+                : tx.identityRegistryAction
+                ? tx.identityRegistryAction  // Display identity registry action
                 : tx.token 
                   ? `Token ${capitalize(tx.action || "transfer")}` 
                   : (tx.description || (tx.queueId ? "Transaction Processing" : "Contract Interaction"))
@@ -172,6 +174,12 @@ export function TransactionItem({
             {tx.emailRegistryAction && (
               <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-teal-100 dark:bg-teal-900/30 text-teal-800 dark:text-teal-300">
                 Email Registry
+              </span>
+            )}
+            {/* Add badge for identity registry actions */}
+            {tx.identityRegistryAction && (
+              <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-indigo-100 dark:bg-indigo-900/30 text-indigo-800 dark:text-indigo-300">
+                ZKID Registry
               </span>
             )}
           </div>
@@ -209,6 +217,12 @@ export function TransactionItem({
                        "Reclaimed Email Payment from"} ${shortenAddressSm(tx.to)}`
                   : tx.to && tx.emailRegistryAction
                   ? `${tx.emailRegistryAction} for ${tx.to}` // Show email address for registry actions
+                  : tx.to && tx.identityRegistryAction
+                  ? `${tx.identityRegistryAction} with ID ${
+                       tx.identityRegistryAction === "Remove ZKID" && tx.to === "0" 
+                         ? "removed by address" 
+                         : shortenAddressSm(tx.to)
+                     }` // Show ZKID for identity registry actions
                   : tx.to && tx.action 
                     ? `${actionAttribution(tx.action)} to ${shortenAddressSm(tx.to)}`
                     : null
@@ -224,6 +238,28 @@ export function TransactionItem({
                        tx.emailPaymentAction === "Claim Back" ? "Reclaimed Payment from Email" :
                        "Reclaimed Email Payment from"} ${shortenAddressSm(tx.to)}`
                   : `${tx.emailPaymentAction}`
+                }
+              </div>
+            </div>
+          ) : tx.emailRegistryAction ? (
+            <div className="flex items-center justify-center h-full">
+              <div className="text-sm font-medium text-center text-gray-500 dark:text-gray-400">
+                {tx.to 
+                  ? `${tx.emailRegistryAction} for ${tx.to}`
+                  : `${tx.emailRegistryAction}`
+                }
+              </div>
+            </div>
+          ) : tx.identityRegistryAction ? (
+            <div className="flex items-center justify-center h-full">
+              <div className="text-sm font-medium text-center text-gray-500 dark:text-gray-400">
+                {tx.to 
+                  ? `${tx.identityRegistryAction} with ID ${
+                       tx.identityRegistryAction === "Remove ZKID" && tx.to === "0" 
+                         ? "removed by address" 
+                         : shortenAddressSm(tx.to)
+                     }`
+                  : `${tx.identityRegistryAction}`
                 }
               </div>
             </div>

@@ -67,6 +67,7 @@ export class ZKPassportHelper {
    */
   public static formatProofData(proofData: any): bigint[] {
     const fields = proofToFields(proofData.proof)
+    console.log("proofData: ", proofData)
 
     const bigIntFields = fields.map((f: string) => BigInt(f.startsWith('0x') ? f : '0x' + f))
     const bigIntFieldsBigInt = this.ensureSize(bigIntFields, this.PROOF_SIZE)

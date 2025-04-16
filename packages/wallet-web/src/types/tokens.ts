@@ -35,3 +35,5 @@ export type TokenAction = "send" | "shield" | "unshield" | "redeem" | "mint" | "
 export type EmailPaymentAction = "Pay To Email" | "Claim With Email" | "Claim Back" | "Refunded"
 
 export type EmailRegistryAction = "Register Email" | "Change Email" | "Remove Email"
+
+export type IdentityRegistryAction = "Add ZKID" | "Remove ZKID"

@@ -1,4 +1,4 @@
-import { TokenAction, TokenInTxService, EmailPaymentAction, EmailRegistryAction } from "./tokens"
+import { TokenAction, TokenInTxService, EmailPaymentAction, EmailRegistryAction, IdentityRegistryAction } from "./tokens"
 
 export type TransactionStatus = "pending" | "success" | "failed"
 
@@ -31,6 +31,7 @@ export type Transaction = {
   description?: string                  // Human-readable description of the transaction
   emailPaymentAction?: EmailPaymentAction
   emailRegistryAction?: EmailRegistryAction
+  identityRegistryAction?: IdentityRegistryAction
   // Email payment link details
   escrowSecret?: string                 // Secret used for the escrow contract
   kernelAccountAddress?: string         // Sender's kernel account address

@@ -45,14 +45,15 @@ export const actionAttribution = (action: string) => {
 export const filterTransactions = (transactions: Transaction[], filter: string) => {
   return transactions.filter(tx => {
     // Basic filtering for valid transactions
-    const isValidTx = tx.token !== null || tx.queueId || tx.emailRegistryAction || tx.emailPaymentAction
+    const isValidTx = tx.token !== null || tx.queueId || tx.emailRegistryAction || tx.emailPaymentAction || tx.identityRegistryAction
     
     // Apply type filter
     if (filter === "all") return isValidTx
-    if (filter === "token") return tx.token !== null && !tx.emailPaymentAction && !tx.emailRegistryAction
+    if (filter === "token") return tx.token !== null && !tx.emailPaymentAction && !tx.emailRegistryAction && !tx.identityRegistryAction
     if (filter === "email-payment") return tx.emailPaymentAction !== undefined
     if (filter === "email-registry") return tx.emailRegistryAction !== undefined
-    if (filter === "contract") return isValidTx && !tx.token && !tx.emailPaymentAction && !tx.emailRegistryAction
+    if (filter === "zkid-registry") return tx.identityRegistryAction !== undefined
+    if (filter === "contract") return isValidTx && !tx.token && !tx.emailPaymentAction && !tx.emailRegistryAction && !tx.identityRegistryAction
     
     return isValidTx
   })

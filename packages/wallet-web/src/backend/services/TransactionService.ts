@@ -1,4 +1,4 @@
-import { Transaction, TokenInTxService, TransactionStatus, TokenAction, DetailedTransactionStatus, EmailPaymentAction, EmailRegistryAction } from "src/types"
+import { Transaction, TokenInTxService, TransactionStatus, TokenAction, DetailedTransactionStatus, EmailPaymentAction, EmailRegistryAction, IdentityRegistryAction } from "src/types"
 import { AccountStorage } from "./storages"
 import { assert } from "ts-essentials"
 import { TransactionQueueService, TransactionQueueItem } from "./TransactionQueueService"
@@ -549,6 +549,41 @@ export class TransactionService {
     };
 
     console.log("[TransactionService] Adding new email registry transaction to history:", transaction)
+    this._addTransaction(transaction);
+    return transaction;
+  }
+
+  public static createIdentityRegistryTransaction(
+    queueId: string,
+    txHash: string,
+    identityRegistryAction: IdentityRegistryAction,
+    zkID: string
+  ) {
+    console.log("[TransactionService] Creating identity registry transaction:", queueId)
+    const queueItem = TransactionQueueService.getInstance().getQueue().find(item => item.id === queueId);
+    if (!queueItem) {
+      console.log("[TransactionService] Queue item not found:", queueId)
+      return;
+    }
+
+    // Create identity registry transaction object
+    const transaction: Transaction = {
+      action: "", // Empty action since this is not a TokenAction
+      identityRegistryAction: identityRegistryAction, // Set the identity registry specific action
+      token: null,
+      timestamp: queueItem.startTime,
+      status: "pending",
+      txHash: txHash || "",
+      to: zkID, // Store the zkID as recipient
+      queueId: queueId,
+      detailedStatus: queueItem.status as DetailedTransactionStatus,
+      progress: queueItem.progress,
+      startTime: queueItem.startTime,
+      estimatedDuration: queueItem.estimatedDuration,
+      description: queueItem.description
+    };
+
+    console.log("[TransactionService] Adding new identity registry transaction to history:", transaction)
     this._addTransaction(transaction);
     return transaction;
   }

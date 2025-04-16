@@ -29,6 +29,6 @@
       "@zkpassport/*": ["./node_modules/@zkpassport/*"]
     }
   },
-  "include": ["src/**/*.ts", "contracts/**/*.json", "artifacts/**/*.json", "src/fee/sponsored_fpc.ts", "src/artifacts/ObsidionDeployerFPC.ts"],
+  "include": ["src/**/*.ts", "contracts/**/*.json", "artifacts/**/*.json", "src/fee/sponsored_fpc.ts", "src/artifacts/ObsidionDeployerFPC.ts", "src/artifacts/IdentityRegistry.ts", "src/identity/identityRegistryService.ts"],
   "exclude": ["node_modules", "dist", "no-commit", "trash"]
 }
