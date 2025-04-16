@@ -9,7 +9,7 @@ import {
 } from "@aztec/aztec.js"
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
-import { decodeCapsules, decodeFunctionCall } from "@shieldswap/wallet-sdk/internal"
+import { decodeCapsules, decodeFunctionCall } from "@nemi-fi/wallet-sdk/internal"
 import { getPaymentOptions } from "src/utils/paymentOptions"
 import { KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
 import { UIManager } from "../popupUIManager"

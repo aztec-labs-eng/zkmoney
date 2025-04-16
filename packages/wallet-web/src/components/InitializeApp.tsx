@@ -181,30 +181,29 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
         console.log("storedIdentityRegistryAddress: ", storedIdentityRegistryAddress?.toString())
 
-        // if (!storedIdentityRegistryAddress) {
-        //   console.log("Deploying new Identity Registry contract...")
+        if (!storedIdentityRegistryAddress) {
+          console.log("Deploying new Identity Registry contract...")
 
-        //   if (!identityRegistryService) return
+          if (!identityRegistryService) return
 
-        //   const identityRegistry = await identityRegistryService.deployIdentityRegistry()
+          const identityRegistry = await identityRegistryService.deployIdentityRegistry()
 
-        //   if (!identityRegistry) return
+          if (!identityRegistry) return
 
-        //   // Save the newly deployed address to storage
-        //   const identityRegistryAddress = identityRegistry.address.toString()
-        //   console.log("Identity Registry deployment complete. Address:", identityRegistryAddress)
-        //   await AddressStorage.setIdentityRegistryAddress(identityRegistryAddress)
-        //   console.log("Identity Registry address saved to storage successfully")
+          // Save the newly deployed address to storage
+          const identityRegistryAddress = identityRegistry.address.toString()
+          console.log("Identity Registry deployment complete. Address:", identityRegistryAddress)
+          await AddressStorage.setIdentityRegistryAddress(identityRegistryAddress)
+          console.log("Identity Registry address saved to storage successfully")
 
-        //   setIsIdentityRegistryInitialized(true)
-        // } else {
-        //   console.log(
-        //     "Using existing Identity Registry at:",
-        //     storedIdentityRegistryAddress.toString(),
-        //   )
-        //   setIsIdentityRegistryInitialized(true)
-        // }
-        setIsIdentityRegistryInitialized(true)
+          setIsIdentityRegistryInitialized(true)
+        } else {
+          console.log(
+            "Using existing Identity Registry at:",
+            storedIdentityRegistryAddress.toString(),
+          )
+          setIsIdentityRegistryInitialized(true)
+        }
       } catch (err) {
         console.error("Identity Registry initialization failed:", err)
         setError(err instanceof Error ? err.message : "Failed to initialize app")

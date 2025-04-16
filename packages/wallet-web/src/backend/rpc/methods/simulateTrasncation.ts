@@ -13,7 +13,7 @@ import {
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { TxSimulationResult } from "@aztec/stdlib/tx"
-import { decodeFunctionCall, getContractFunctionAbiFromPxe } from "@shieldswap/wallet-sdk/internal"
+import { decodeFunctionCall, getContractFunctionAbiFromPxe } from "@nemi-fi/wallet-sdk/internal"
 import { KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
 import { getObsidionDeployer } from "src/utils"
 import { registerContracts } from "./registerContract"

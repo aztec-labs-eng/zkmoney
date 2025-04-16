@@ -32,7 +32,7 @@
     "@obsidion/kernel": "workspace:*",
     "@react-oauth/google": "^0.12.1",
     "@shield-labs/utils": "0.1.0",
-    "@shieldswap/wallet-sdk": "github:nemi-fi/wallet-sdk#obsidion/bridge-0.85.0",
+    "@nemi-fi/wallet-sdk": "0.85.0-obsidion.1",
     "@types/lodash-es": "^4.17.12",
     "@zkpassport/poseidon2": "^0.6.1",
     "@zkpassport/sdk": "^0.2.13",
