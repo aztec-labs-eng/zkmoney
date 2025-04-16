@@ -348,7 +348,7 @@ export const useAccount = () => {
             emailParams,
             feeOps: fpcAddress ? { fpcAddress } : undefined,
             salt: ACCOUNT_ADDRESS_SALT,
-            isDevnet: isProd,
+            skipSendEmptyTxs: isProd,
           },
         )
 

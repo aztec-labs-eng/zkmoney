@@ -44,10 +44,6 @@ function SendComponent({
   const amountValue = parseFloat(amount) || 0
   const dollarValue = (amountValue * selectedAsset.price).toFixed(2)
 
-  console.log("recipient in SendComponent.tsx", recipient)
-  console.log("isShieldOrUnshield in SendComponent.tsx", isShieldOrUnshield)
-  console.log("selectedAsset in SendComponent.tsx", selectedAsset)
-
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-2">
@@ -226,19 +222,14 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   }
 
   useEffect(() => {
-    console.log("hey yo")
     if (!kernelAccount || !recipient.value) return
     const address = kernelAccount.getAddress().toString()
-    console.log("address in AssetDetails.tsx", address)
-    console.log("recipient.value in AssetDetails.tsx", recipient.value)
 
     if (address === recipient.value) {
       setIsShieldOrUnshield(true)
     } else {
       setIsShieldOrUnshield(false)
     }
-
-    console.log("address in AssetDetails.tsx", address)
   }, [kernelAccount, recipient])
 
   useEffect(() => {

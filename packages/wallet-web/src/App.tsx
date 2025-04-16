@@ -4,6 +4,8 @@ import "./index.css"
 import { WalletPopup } from "./pages/WalletPopup"
 import { AccountProvider, AssetProvider, NetworkProvider, UIConfigProvider } from "src/contexts"
 import { GoogleOAuthProvider } from "@react-oauth/google"
+import { OAuth2Callback } from "./components/modals/AccountCreate"
+
 const App = () => {
   return (
     <>
@@ -32,6 +34,7 @@ const App = () => {
                     </>
                   }
                 />
+                <Route path="/oauth2/callback" element={<OAuth2Callback />} />
                 <Route path="*" element={<div>404 Not Found</div>} />
               </Routes>
             </BrowserRouter>

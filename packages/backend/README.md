@@ -12,7 +12,7 @@ Run PXE For Devnet in the server
 
 ```shell
 # in pxe
-aztec start --pxe --pxe.nodeUrl=http://104.198.9.16:8080 --l1-rpc-urls=[http://35.233.242.32:8545] --l1-chain-id=1337
+aztec start --pxe --pxe.nodeUrl=http://34.169.170.55:8080 --l1-rpc-urls=[http://34.169.72.63:8545] --l1-chain-id=1337
 ```
 
 ## Address Registry
@@ -26,7 +26,8 @@ rsync -av -e "ssh -i ~/.ssh/aws_pixie" ./address-registry/ ubuntu@18.143.122.241
 run script locally ( not on the server )
 
 ```shell
-node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./index.ts
+# node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./index.ts
+pnpm test index.test.ts
 ```
 
 ### run the script on the server

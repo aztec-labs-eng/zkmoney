@@ -17,12 +17,16 @@
     "sourceMap": true,
     "declaration": true,
     "declarationMap": true,
-    
-    // output
-    "outDir": "./dist",
+
+    "forceConsistentCasingInFileNames": true,
+    "noUncheckedIndexedAccess": true,
 
     // strictness
-    "strict": true
+    "strict": true,
+    // Add this to handle @zkpassport modules
+    "paths": {
+      "@zkpassport/*": ["./node_modules/@zkpassport/*"]
+    }
   },
-  "include": ["**/*.ts", "**/*.json"]
+  "include": ["**/*.ts", "./index.test.ts", "**/*.json"]
 }

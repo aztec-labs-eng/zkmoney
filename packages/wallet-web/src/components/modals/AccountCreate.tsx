@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react"
 import { Loader2, PartyPopper, User, Key, ArrowLeft, Info } from "lucide-react"
-import { GoogleLogin } from "@react-oauth/google"
+import { GoogleLogin, useGoogleLogin } from "@react-oauth/google"
 import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { obsidionLogoDark3 } from "src/assets"
@@ -9,6 +9,7 @@ import { useEmail } from "src/hooks"
 import { CopyIconButton } from ".."
 import { AddressStorage, EmailStorage } from "src/backend"
 import { EmailParams, HashParams } from "src/types/account"
+import { useNavigate } from "react-router-dom"
 
 // TODO: add option "use existing passkey" in account create flow...?
 // then ppl can use their yubikey or face id or something for a new obsidion account.
@@ -31,6 +32,16 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   const hashParamsRef = useRef<HashParams | undefined>(undefined)
   const [nonce, setNonce] = useState<string | undefined>()
   const [isGoogleReady, setIsGoogleReady] = useState(false)
+
+  useEffect(() => {
+    const credential = sessionStorage.getItem("googleCredential")
+    if (credential) {
+      // Process the credential
+      handleGoogleSuccess({ credential })
+      // Clear it to prevent reprocessing
+      sessionStorage.removeItem("googleCredential")
+    }
+  }, [])
 
   // Fetch nonce when modal is opened
   useEffect(() => {
@@ -371,7 +382,8 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                         shape="pill"
                         theme="filled_black"
                         size="large"
-                        width="50%"
+                        ux_mode="redirect"
+                        login_uri={`${window.location.origin}/oauth2/callback`}
                       />
                     </div>
                   ) : (
@@ -441,4 +453,50 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       </div>
     </div>
   )
+}
+
+// export function GoogleCallback() {
+//   const navigate = useNavigate()
+
+//   useEffect(() => {
+//     // Google will add #credential=... to your URL
+//     const hashParams = new URLSearchParams(window.location.hash.substring(1))
+//     const credential = hashParams.get("credential")
+
+//     if (credential) {
+//       // Store the credential or process it
+//       localStorage.setItem("googleCredential", credential)
+
+//       // Redirect to your app's main page or where you want to handle the login
+//       navigate("/dashboard", { replace: true })
+//     } else {
+//       // Handle error case
+//       navigate("/login", { replace: true })
+//     }
+//   }, [navigate])
+
+//   return <div>Processing login...</div>
+// }
+
+export function OAuth2Callback() {
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    // Process the Google credential from the URL fragment
+    const hashParams = new URLSearchParams(window.location.hash.substring(1))
+    const credential = hashParams.get("credential")
+
+    if (credential) {
+      // Store the credential in localStorage or sessionStorage
+      sessionStorage.setItem("googleCredential", credential)
+
+      // Redirect back to your account creation page
+      navigate("/", { replace: true }) // or navigate to specific path where AccountCreate is
+    } else {
+      // Handle error case
+      navigate("/", { replace: true })
+    }
+  }, [navigate])
+
+  return <div>Processing authentication...</div>
 }

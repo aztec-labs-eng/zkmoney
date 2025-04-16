@@ -8,8 +8,8 @@ import {
   getObsidionDeployerFPCWallet,
   DevModuleContract,
   IdentityRegistryService,
+  createFeeJuiceDeployer,
 } from "@obsidion/kernel"
-import { createFeeJuiceDeployer } from "@obsidion/kernel"
 import dotenv from "dotenv"
 dotenv.config()
 
@@ -60,10 +60,10 @@ const pxe = createPXEClient(PXE_URL)
 
 // const L1_RPC_URL = "http://localhost:8545"
 // const NETWORK_NAME = "sandbox"
-const L1_RPC_URL = "http://35.233.242.32:8545"
+const L1_RPC_URL = "http://34.169.72.63:8545"
 const NETWORK_NAME = "devnet"
 
-async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) {
+export async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) {
   const pxeInfo = await pxe.getPXEInfo()
   console.log("PXE info:", pxeInfo)
 
@@ -148,6 +148,7 @@ async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) 
       { ETH: "", DAI: "", USDC: "" } as DeployedContractAddresses["tokens"],
     )
 
+    // const obsidionDeployerFPC = await getObsidionDeployerFPC(pxe)
     console.log("Deploying identity registry...")
     const identityRegistry = new IdentityRegistryService(obsidionDeployerFPC)
 
@@ -161,8 +162,6 @@ async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) 
 
     const networkId = (await (await pxe.getBlock(1))?.hash())?.toString() || ""
     console.log("Network ID:", networkId)
-
-    // const obsidionDeployerFPC = await getObsidionDeployerFPC(pxe)
 
     const emailRegistryService = new EmailRegistryService(
       obsidionDeployerFPC,
@@ -201,16 +200,17 @@ async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) 
   }
 }
 
-deployContracts(pxe, L1_RPC_URL, NETWORK_NAME)
+// deployContracts(pxe, L1_RPC_URL, NETWORK_NAME)
 
 const getObsidionDeployerFPC = async (pxe: PXE) => {
   // read from deployed-contracts.json
   const deployedContracts = JSON.parse(
     readFileSync("./address-registry/deployed-contracts.json", "utf8"),
   )
-  const signingKey = deployedContracts[NETWORK_NAME].obsidionDeployerFPCSigningKey
+  console.log("deployedContracts", deployedContracts)
+  const signingKey = deployedContracts[NETWORK_NAME + "_(remote_pxe)"].obsidionDeployerFPCSigningKey
   const obsidionDeployerFPCAddress = AztecAddress.fromString(
-    deployedContracts[NETWORK_NAME].obsidionDeployerFPC,
+    deployedContracts[NETWORK_NAME + "_(remote_pxe)"].obsidionDeployerFPC,
   )
   const obsidionDeployerFPC = await getObsidionDeployerFPCWallet(
     pxe,
