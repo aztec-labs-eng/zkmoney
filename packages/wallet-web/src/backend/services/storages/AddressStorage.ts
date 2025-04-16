@@ -1,5 +1,5 @@
 import { AztecAddress } from "@aztec/aztec.js"
-import { NetworkStorage, NETWORK, defaultNetworks } from "./NetworkStorage"
+import { NetworkStorage, NETWORK, defaultNetworks, NetworkConfig } from "./NetworkStorage"
 
 type DeployedContractAddresses = {
   obsidionDeployerFPC: string
@@ -35,8 +35,10 @@ export const ADDRESS_STORAGE_KEY = "obsidion_addresses"
 const SERVER_URL = "https://registry.obsidion.xyz/addresses"
 
 export class AddressStorage {
-  private static async fetchDeployedAddresses(network: string): Promise<DeployedContractAddresses> {
-    if (network !== NETWORK.DEVNET) {
+  private static async fetchDeployedAddresses(
+    network: NetworkConfig,
+  ): Promise<DeployedContractAddresses> {
+    if (network.type !== NETWORK.DEVNET) {
       // throw new Error(`Unsupported network: ${network}`)
       return emptyDeployedAddresses
     }
@@ -59,12 +61,13 @@ export class AddressStorage {
       throw new Error("No data returned from server")
     }
 
-    const addresses = data[network]
+    const networkName = network.name
+    const addresses = data[networkName]
 
     const existingAddresses = localStorage.getItem(ADDRESS_STORAGE_KEY)
     const storedAddresses = existingAddresses
-      ? { ...JSON.parse(existingAddresses), [network]: addresses }
-      : { [network]: addresses }
+      ? { ...JSON.parse(existingAddresses), [networkName]: addresses }
+      : { [networkName]: addresses }
     localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(storedAddresses))
     return addresses
   }
@@ -76,7 +79,7 @@ export class AddressStorage {
     }
 
     const network = NetworkStorage.getNetworkSync()
-    const addresses = await this.fetchDeployedAddresses(network.type)
+    const addresses = await this.fetchDeployedAddresses(network)
     return { [network.name]: addresses }
   }
 
@@ -84,12 +87,11 @@ export class AddressStorage {
     const network = NetworkStorage.getNetworkSync()
     const networkKey = network.name
     const addresses = await this.getStoredAddresses()
-
     // Check if the current network key exists in addresses
     if (!addresses[networkKey] && network.id === defaultNetworks[0].id) {
       // If not, fetch and store addresses for this network
       // a condiiton: it should be the same devnet
-      const newAddresses = await this.fetchDeployedAddresses(network.type)
+      const newAddresses = await this.fetchDeployedAddresses(network)
       addresses[networkKey] = newAddresses
       localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(addresses))
     }

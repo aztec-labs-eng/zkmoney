@@ -106,7 +106,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     try {
       if (!formData.id) {
         try {
-          const id = await NetworkStorage.getNetworkId(formData.pxeUrl)
+          const id = await NetworkStorage.getNetworkId(formData.nodeUrl)
           formData.id = id
         } catch (err) {
           setError("Failed to connect to PXE URL. Please check the URL and try again.")

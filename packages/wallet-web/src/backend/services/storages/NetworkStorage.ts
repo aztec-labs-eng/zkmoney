@@ -1,7 +1,7 @@
-import { createPXEClient } from "@aztec/aztec.js"
+import { createAztecNodeClient } from "@aztec/aztec.js"
 
 export const DEFAULT_DEVNET_ID =
-  "0x14d6bc75f23ef442f5b9a527dc034ed47422baa3cdcc87f33c204bab3374accd" // first block hash of devnet
+  "0x0b48fd494af6b44479df3c133be954d9578da43b8bf5b523bcba30bf6ae9f045" // first block hash of devnet
 export const DEFAULT_DEVNET_PXE_URL = "https://pxe.obsidion.xyz"
 export const DEFAULT_DEVNET_NODE_URL = "http://34.169.170.55:8080"
 export const DEFAULT_DEVNET_L1_RPC_URL = "http://34.169.72.63:8545"
@@ -105,7 +105,7 @@ export class NetworkStorage {
 
     // if network id is not found, get the network id
     if (!network.id) {
-      network.id = await this.getNetworkId(network.pxeUrl)
+      network.id = await this.getNetworkId(network.nodeUrl)
     }
 
     // Add the new network (not setting it as current)
@@ -145,7 +145,7 @@ export class NetworkStorage {
     const oldConfig = networkConfigs[oldName]
     if (oldConfig.pxeUrl !== updatedNetwork.pxeUrl) {
       // Get network ID from the new PXE URL
-      const newNetworkId = await this.getNetworkId(updatedNetwork.pxeUrl)
+      const newNetworkId = await this.getNetworkId(updatedNetwork.nodeUrl)
 
       // If old network had an ID and it's different from the new one, throw error
       if (oldConfig.id && oldConfig.id !== newNetworkId) {
@@ -192,7 +192,7 @@ export class NetworkStorage {
         defaultNetworks.map(async (network) => {
           if (!network.id) {
             // Get network id if it doesn't exist
-            network.id = await this.getNetworkId(network.pxeUrl)
+            network.id = await this.getNetworkId(network.nodeUrl)
           }
           return network
         }),
@@ -230,11 +230,11 @@ export class NetworkStorage {
     return this.getNetworkSync().type === NETWORK.DEVNET
   }
 
-  public static async getNetworkId(pxeUrl: string): Promise<string> {
-    const pxe = createPXEClient(pxeUrl)
+  public static async getNetworkId(nodeUrl: string): Promise<string> {
+    const node = createAztecNodeClient(nodeUrl)
 
     try {
-      const firstBlock = await pxe.getBlock(1)
+      const firstBlock = await node.getBlock(1)
       if (!firstBlock) {
         throw new Error("Failed to get first block")
       }

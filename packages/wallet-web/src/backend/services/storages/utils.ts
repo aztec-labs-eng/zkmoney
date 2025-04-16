@@ -92,7 +92,7 @@ export const resetStorageForNetwork = async (networkName: string) => {
     if (network.id) {
       delete parsedData[network.id]
     } else {
-      const networkId = await NetworkStorage.getNetworkId(network.pxeUrl)
+      const networkId = await NetworkStorage.getNetworkId(network.nodeUrl)
       if (networkId) {
         delete parsedData[networkId]
       }

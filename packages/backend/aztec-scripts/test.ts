@@ -13,24 +13,24 @@ import { TokenBlacklistContractArtifact } from "@aztec/noir-contracts.js/TokenBl
 import { getObsidionDeployerFPCWallet, KernelAccountContract } from "@obsidion/kernel"
 // node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./aztec-scripts/test.ts
 
-const PXE_URL = "http://localhost:8080"
-// const PXE_URL = "https://pxe.obsidion.xyz"
+//const PXE_URL = "http://localhost:8080"
+const PXE_URL = "https://pxe.obsidion.xyz"
 const client = createPXEClient(PXE_URL)
 
-// async function getFirstBlock() {
-//   console.log("Waiting for PXE...")
-//   await waitForPXE(client)
+async function getFirstBlock() {
+  console.log("Waiting for PXE...")
+  await waitForPXE(client)
 
-//   console.log("Getting first block...")
-//   const firstBlock = await client.getBlock(1)
-//   if (!firstBlock) {
-//     throw new Error("First block not found")
-//   }
+  console.log("Getting first block...")
+  const firstBlock = await client.getBlock(1)
+  if (!firstBlock) {
+    throw new Error("First block not found")
+  }
 
-//   console.log("hash: ", (await firstBlock.hash()).toString())
-// }
+  console.log("hash: ", (await firstBlock.hash()).toString())
+}
 
-// getFirstBlock()
+getFirstBlock()
 
 // 0x1bf729d6820c7353a18c2da120b9f2155fd319aa6e563ed03ba0bf17297e539c
 
@@ -77,27 +77,27 @@ const client = createPXEClient(PXE_URL)
 
 // getBlock()
 
-async function getPXEAndNodeInfo() {
-  console.log("Waiting for PXE...")
-  await waitForPXE(client)
+// async function getPXEAndNodeInfo() {
+//   console.log("Waiting for PXE...")
+//   await waitForPXE(client)
 
-  console.log("Getting first block...")
-  const nodeInfo = await client.getNodeInfo()
-  if (!nodeInfo) {
-    throw new Error("First block not found")
-  }
+//   console.log("Getting first block...")
+//   const nodeInfo = await client.getNodeInfo()
+//   if (!nodeInfo) {
+//     throw new Error("First block not found")
+//   }
 
-  console.log("nodeInfo: ", nodeInfo)
+//   console.log("nodeInfo: ", nodeInfo)
 
-  const pxeInfo = await client.getPXEInfo()
-  if (!pxeInfo) {
-    throw new Error("PXE not found")
-  }
+//   const pxeInfo = await client.getPXEInfo()
+//   if (!pxeInfo) {
+//     throw new Error("PXE not found")
+//   }
 
-  console.log("pxeInfo: ", pxeInfo)
-}
+//   console.log("pxeInfo: ", pxeInfo)
+// }
 
-getPXEAndNodeInfo()
+// getPXEAndNodeInfo()
 
 // async function getNetworkId() {
 //   console.log("Waiting for PXE...")

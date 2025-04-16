@@ -28,6 +28,10 @@ export function Header({
     updateSelectedSettingPage("networks")
   }
 
+  console.log("networks: ", networks)
+  console.log("selectedNetwork: ", selectedNetwork)
+  console.log("sortedNetworks: ", sortedNetworks)
+
   return (
     <header className="h-16 py-4 flex items-center justify-between px-4 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
       <div className="flex items-center">
@@ -64,7 +68,7 @@ export function Header({
             {networkStatus === "stable" && <span className="w-2 h-2 bg-green-400 rounded-full" />}
             {networkStatus === "unstable" && <span className="w-2 h-2 bg-red-400 rounded-full" />}
           </div>
-          {/* Network Settings Dropdown */}
+
           <div className="absolute text-left right-0 top-full mt-2 w-60 p-4 bg-white dark:bg-gray-800 shadow-lg rounded-md border border-gray-200 dark:border-gray-700 z-10 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200">
             <div className="flex items-center justify-between mb-3 border-b border-gray-200 dark:border-gray-700 pb-2">
               <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200">
@@ -96,7 +100,11 @@ export function Header({
             </div>
             <div className="mt-3 flex gap-2">
               <button
-                onClick={handleSwitchNetwork}
+                onClick={() => {
+                  if (selectedNetwork) {
+                    handleSwitchNetwork(selectedNetwork)
+                  }
+                }}
                 disabled={selectedNetwork?.current}
                 className="w-full py-2 text-sm text-center text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 rounded-md disabled:opacity-50 disabled:cursor-not-allowed"
               >

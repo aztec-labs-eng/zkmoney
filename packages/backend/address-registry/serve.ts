@@ -8,6 +8,7 @@ type DeployedContractAddresses = {
   obsidionDeployerFPC: string
   obsidionDeployerFPCSigningKey: string
   webauthnModule: string
+  devModule: string
   tokens: {
     ETH: string
     DAI: string

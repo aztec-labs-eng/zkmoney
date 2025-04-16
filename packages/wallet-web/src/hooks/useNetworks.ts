@@ -120,7 +120,7 @@ export const useNetworks = () => {
         await resetStorageForNetwork(selectedNetwork.name)
 
         const currentNetwork = await NetworkStorage.getNetwork()
-        const newNetworkId = await NetworkStorage.getNetworkId(currentNetwork.pxeUrl)
+        const newNetworkId = await NetworkStorage.getNetworkId(currentNetwork.nodeUrl)
 
         if (currentNetwork.id !== newNetworkId) {
           // Update the network with the new ID
