@@ -7,17 +7,41 @@ import {
   Shield,
   GlobeIcon,
   SquareArrowOutUpRight,
+  AlertCircle,
+  CheckCircle,
+  Loader2,
 } from "lucide-react"
 import { AztecAddress, FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
 import { compAddrToAztecAddrStr, EXPLORER_URL, shortenAddress } from "src/utils"
-import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
+import { useAccountContext, useAssetContext, useUIConfigContext, useNetworkContext } from "src/contexts"
 import { Asset, TokenAction, TokenInTxService } from "src/types"
 import { AccountStorage, TransactionService } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useTokenAction } from "src/hooks"
+import { useEmail } from "src/hooks/useEmail"
 import { Loader, Error, Valid } from "./animated"
 import { AddressInput, CopyIconButton } from "."
 import { AssetDropdown } from "./AssetDropdown"
+
+// Regex to check if a string is an email
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const DEBOUNCE_TIME = 2500
+
+// Define a proper interface for email lookup status
+interface EmailLookupStatus {
+  success: boolean;
+  message: string;
+}
+
+// Debounce function to delay execution
+function debounce<T extends (...args: any[]) => any>(func: T, wait: number): (...args: Parameters<T>) => void {
+  let timeout: ReturnType<typeof setTimeout> | null = null;
+  
+  return function(...args: Parameters<T>) {
+    if (timeout) clearTimeout(timeout);
+    timeout = setTimeout(() => func(...args), wait);
+  };
+}
 
 function SendComponent({
   sendType,
@@ -30,6 +54,10 @@ function SendComponent({
   isShieldOrUnshield,
   selectedAsset,
   amountError,
+  emailLookupStatus,
+  handleLookupEmail,
+  lookupLoading,
+  lastCheckedEmail,
 }: {
   sendType: "public" | "private"
   setSendType: (sendType: "public" | "private") => void
@@ -41,6 +69,10 @@ function SendComponent({
   isShieldOrUnshield: boolean
   selectedAsset: Asset
   amountError: string | undefined
+  emailLookupStatus: EmailLookupStatus | null
+  handleLookupEmail: (force?: boolean) => Promise<void>
+  lookupLoading: boolean
+  lastCheckedEmail: string
 }) {
   const amountValue = parseFloat(amount) || 0
   const dollarValue = (amountValue * selectedAsset.price).toFixed(2)
@@ -48,6 +80,9 @@ function SendComponent({
   console.log("recipient in SendComponent.tsx", recipient)
   console.log("isShieldOrUnshield in SendComponent.tsx", isShieldOrUnshield)
   console.log("selectedAsset in SendComponent.tsx", selectedAsset)
+
+  // Check if the recipient input looks like an email
+  const isEmail = EMAIL_REGEX.test(recipient.value)
 
   return (
     <div className="space-y-4">
@@ -88,13 +123,48 @@ function SendComponent({
       </div>
       <div className="flex flex-col gap-2">
         <p className="text-sm font-bold text-gray-500 dark:text-gray-400">Recipient</p>
-        <AddressInput
-          value={recipient}
-          onChange={setRecipient}
-          disabled={isLoading}
-          placeholder="e.g. Account 1"
-        />
-        {recipient.label !== recipient.value && (
+        <div>
+          <AddressInput
+            value={recipient}
+            onChange={setRecipient}
+            disabled={isLoading || lookupLoading}
+            placeholder="e.g. Account 1 or email@example.com"
+          />
+          
+          {/* Display email lookup with manual check button only */}
+          {isEmail && (
+            <div className="mt-2">
+              {lookupLoading ? (
+                <div className="flex items-center text-sm text-gray-500 dark:text-gray-400">
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  Checking email...
+                </div>
+              ) : (
+                <button
+                  onClick={() => handleLookupEmail(true)}
+                  className="px-3 py-1 text-sm font-medium rounded-md bg-purple-100 dark:bg-blue-900 text-purple-700 dark:text-blue-300 hover:bg-purple-200 dark:hover:bg-blue-800 transition-colors w-full"
+                >
+                  Check Email Registry
+                </button>
+              )}
+            </div>
+          )}
+
+          {emailLookupStatus && (
+            <div className={`mt-2 p-2 text-sm rounded-md 
+              ${emailLookupStatus.success ? 
+                'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300' : 
+                'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300'}`}>
+              <div className="flex items-center">
+                {emailLookupStatus.success ? 
+                  <CheckCircle className="w-4 h-4 mr-2" /> : 
+                  <AlertCircle className="w-4 h-4 mr-2" />}
+                {emailLookupStatus.message}
+              </div>
+            </div>
+          )}
+        </div>
+        {recipient.label !== recipient.value && !isEmail && (
           <div className="flex justify-end mr-2 -mb-4">
             <div className="text-xs text-gray-500 text-end dark:text-gray-400">
               {shortenAddress(recipient.value)}
@@ -148,6 +218,7 @@ type SendTokenInput = {
 export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { selectedAction, updateSelectedAction } = useUIConfigContext()
   const { kernelAccount } = useAccountContext()
+  const { pxe } = useNetworkContext()
   const {
     loadAssets,
     selectedAsset,
@@ -168,6 +239,11 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     unshieldToken,
   } = useTokenAction(tokenService ?? null)
 
+  const { emailRegistryService } = useEmail()
+  const [lookupLoading, setLookupLoading] = useState(false)
+  const [emailLookupStatus, setEmailLookupStatus] = useState<EmailLookupStatus | null>(null)
+  const [lastCheckedEmail, setLastCheckedEmail] = useState<string>("")
+
   const [isShieldOrUnshield, setIsShieldOrUnshield] = useState<boolean>(false)
   const [sendType, setSendType] = useState<"public" | "private">("private")
   const [amount, setAmount] = useState<string>("")
@@ -179,6 +255,74 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
   // Get the global singleton instance instead of creating a new one
   const transactionQueueService = TransactionQueueService.getInstance();
+
+  // Check if recipient input is an email address
+  const isEmailRecipient = EMAIL_REGEX.test(recipient.value)
+
+  // Handle email registry lookup
+  const handleLookupEmail = async (force = false) => {
+    // Skip if not an email, already checking, or we've already checked this email (unless force=true)
+    if (!isEmailRecipient || !emailRegistryService || !pxe || (lastCheckedEmail === recipient.value && !force)) {
+      return
+    }
+
+    setLookupLoading(true)
+    setEmailLookupStatus(null)
+
+    try {
+      const email = recipient.value
+      // Store that we're checking this email
+      setLastCheckedEmail(email)
+      
+      const associatedAddress = await emailRegistryService.getRegisteredAddress(email)
+      
+      if (associatedAddress) {
+        // Register the address with PXE
+        const aztecAddress = AztecAddress.fromString(associatedAddress)
+        await pxe.registerSender(aztecAddress)
+        
+        // Update the recipient with the found address
+        setRecipient({
+          label: `${email} (${shortenAddress(associatedAddress)})`,
+          value: associatedAddress
+        })
+        
+        const successStatus: EmailLookupStatus = {
+          success: true,
+          message: `Address found for ${email}: ${shortenAddress(associatedAddress)}`
+        };
+        setEmailLookupStatus(successStatus)
+      } else {
+        const notFoundStatus: EmailLookupStatus = {
+          success: false,
+          message: "No registered address found for this email"
+        };
+        setEmailLookupStatus(notFoundStatus)
+      }
+    } catch (err) {
+      console.error("Failed to lookup email:", err)
+      
+      let errorMessage = "Failed to lookup email address"
+      
+      const errorStatus: EmailLookupStatus = {
+        success: false,
+        message: errorMessage
+      };
+      setEmailLookupStatus(errorStatus)
+    } finally {
+      setLookupLoading(false)
+    }
+  }
+  
+  // Create a debounced version of the lookup function with a longer delay (1500ms)
+  const debouncedLookupEmail = debounce(handleLookupEmail, DEBOUNCE_TIME)
+  
+  // Add useEffect to automatically check email when recipient changes
+  useEffect(() => {
+    if (recipient.value !== lastCheckedEmail && isEmailRecipient) {
+      setEmailLookupStatus(null)
+    }
+  }, [recipient.value, lastCheckedEmail])
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -565,6 +709,10 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                 isShieldOrUnshield={isShieldOrUnshield}
                 selectedAsset={selectedAsset}
                 amountError={amountError}
+                emailLookupStatus={emailLookupStatus}
+                handleLookupEmail={handleLookupEmail}
+                lookupLoading={lookupLoading}
+                lastCheckedEmail={lastCheckedEmail}
               />
             </div>
           )}
@@ -628,11 +776,11 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                     </button>
                     <button
                       onClick={handleConfirm}
-                      disabled={!amount || !!amountError || !recipient.value}
+                      disabled={!amount || !!amountError || !recipient.value || lookupLoading || (isEmailRecipient && !emailLookupStatus?.success)}
                       className={`
                     flex-1 py-2 px-4 rounded-xl font-medium text-white transition-colors
                     ${
-                      isLoading || !amount || !!amountError || !recipient.value
+                      isLoading || !amount || !!amountError || !recipient.value || lookupLoading || (isEmailRecipient && !emailLookupStatus?.success)
                         ? "bg-purple-300 dark:bg-blue-500 dark:opacity-50 cursor-not-allowed"
                         : "bg-purple-500 hover:bg-purple-600 dark:bg-blue-500 dark:hover:bg-blue-600"
                     }

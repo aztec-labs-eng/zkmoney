@@ -1,18 +1,21 @@
 import { useState, useEffect } from "react"
-import { Mail, SendIcon, Loader2, Copy, CheckCheck, Share2, CheckCircle } from "lucide-react"
+import { Mail, SendIcon, Loader2, Copy, CheckCheck, Share2, CheckCircle, AlertCircle } from "lucide-react"
 import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
 import { AssetDropdown } from "../AssetDropdown"
 import { Asset } from "src/types"
 import { AccountEscrowContract, bytesToFields, EMAIL_LEN, stringToFixedByteArray, getSponsoredFeePaymentMethod } from "@obsidion/kernel"
-import { AztecAddress, BatchCall, deriveKeys, Fr, SponsoredFeePaymentMethod, Wallet } from "@aztec/aztec.js"
+import { AztecAddress, BatchCall, deriveKeys, Fr, SponsoredFeePaymentMethod, TxStatus, Wallet } from "@aztec/aztec.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { TransactionService } from "src/backend/services"
 import { AccountStorage } from "src/backend"
 import { Transaction } from "src/types"
+import { useEmail } from "src/hooks/useEmail"
 
+// Email validation regex
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export function PayToEmail() {
   const [email, setEmail] = useState("")
@@ -21,9 +24,9 @@ export function PayToEmail() {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
   const { kernelAccount } = useAccountContext()
-  const { assets } = useAssetContext()
-  const [selectedAsset, setSelectedAsset] = useState(assets?.[0] || null)
+  const { assets, loadAssets } = useAssetContext()
   const { pxe } = useNetworkContext()
+  const [selectedAsset, setSelectedAsset] = useState(assets?.[0] || null)
   const [escrowSecret, setEscrowSecret] = useState<string | null>(null)
   const [kernelAccountAddress, setKernelAccountAddress] = useState<string | null>(null)
   const [copiedSecret, setCopiedSecret] = useState(false)
@@ -32,7 +35,24 @@ export function PayToEmail() {
   const [copiedPartialAddress, setCopiedPartialAddress] = useState(false)
   const [copiedPaylink, setCopiedPaylink] = useState(false)
   const [generatedPaylink, setGeneratedPaylink] = useState<string | null>(null)
-
+  
+  // Add emailRegistry service
+  const { emailRegistryService } = useEmail()
+  const [emailLookupStatus, setEmailLookupStatus] = useState<{ success: boolean; message: string; address?: string } | null>(null)
+  const [isCheckingEmail, setIsCheckingEmail] = useState(false)
+  
+  // Add effect to update selectedAsset when assets are loaded
+  useEffect(() => {
+    if ((!assets || assets.length === 0) && loadAssets) {
+      // If assets are empty or null, try to load them
+      console.log("PayToEmail: Assets not found, attempting to load assets")
+      loadAssets()
+    } else if (assets && assets.length > 0 && !selectedAsset) {
+      setSelectedAsset(assets[0]);
+      console.log("Setting initial selectedAsset:", assets[0].symbol);
+    }
+  }, [assets, selectedAsset, loadAssets]);
+  
   // Load stored paylink data on component mount
   useEffect(() => {
     const storedPaymentData = localStorage.getItem('obsidion_email_payment_data');
@@ -51,6 +71,147 @@ export function PayToEmail() {
       }
     }
   }, []);
+  
+  // instead just clear the status when email changes
+  useEffect(() => {
+    if (EMAIL_REGEX.test(email)) {
+      setEmailLookupStatus(null);
+    }
+  }, [email]);
+
+  const handleCheckEmail = async (force = false) => {
+    if (!emailRegistryService || !EMAIL_REGEX.test(email) || (isCheckingEmail && !force)) {
+      return;
+    }
+    
+    setIsCheckingEmail(true);
+    setEmailLookupStatus(null);
+    
+    try {
+      const associatedAddress = await emailRegistryService.getRegisteredAddress(email);
+      
+      if (associatedAddress) {
+        // Register the address with PXE
+        const aztecAddress = AztecAddress.fromString(associatedAddress);
+        await pxe?.registerSender(aztecAddress);
+        
+        setEmailLookupStatus({
+          success: true,
+          message: `Address found: Tokens will be sent directly to ${email}`,
+          address: associatedAddress
+        });
+      } else {
+        setEmailLookupStatus({
+          success: false,
+          message: "Email not registered - will create a paylink"
+        });
+      }
+    } catch (err: unknown) {
+      console.error("Failed to check email registry:", err);
+      
+      setEmailLookupStatus({
+        success: false,
+        message: typeof err === 'object' && err !== null && 'message' in err 
+          ? String(err.message) 
+          : "Failed to check email registry"
+      } as { success: boolean; message: string });
+    } finally {
+      setIsCheckingEmail(false);
+    }
+  };
+  
+  // New function to send directly to an address
+  const sendDirectToAddress = async (address: string, amount: string, asset: Asset) => {
+    if (!kernelAccount || !pxe) {
+      console.error("[PayToEmail] Missing kernelAccount or pxe");
+      throw new Error("Missing account or connection");
+    }
+    
+    try {
+      // Get transaction queue service
+      const queueService = TransactionQueueService.getInstance();
+      
+      // Create transaction queue item
+      const txQueueId = queueService.addToQueue(`Send ${amount} ${asset.symbol} to ${email}`, 20000);
+      
+      // Convert amount string to BigInt based on token decimals
+      let sendAmount: bigint;
+      try {
+        const floatAmount = parseFloat(amount);
+        if (isNaN(floatAmount) || floatAmount <= 0) {
+          throw new Error("Invalid amount");
+        }
+        const amountWithDecimals = floatAmount * (10 ** asset.decimals);
+        sendAmount = BigInt(Math.floor(amountWithDecimals));
+      } catch (amountError) {
+        queueService.updateStatus(txQueueId, "failed", 100, "Invalid amount format");
+        throw new Error("Invalid amount format");
+      }
+      
+      // Get fee payment method
+      const paymentMethod: any = await getSponsoredFeePaymentMethod(pxe);
+      
+      // Update status
+      queueService.updateStatus(txQueueId, "signing", 20);
+      
+      // Make token instance
+      const tokenInstance = await TokenContract.at(
+        AztecAddress.fromString(asset.address),
+        kernelAccount as Wallet
+      );
+      
+      // Create transfer tx
+      const transferMethod = tokenInstance.methods.transfer(
+        AztecAddress.fromString(address),
+        sendAmount
+      );
+      
+      queueService.updateStatus(txQueueId, "simulating", 40);
+      
+      // Send transaction
+      const tx = await transferMethod.send({ fee: { paymentMethod: paymentMethod } });
+      
+      queueService.updateStatus(txQueueId, "sending", 70);
+      
+      // Wait for transaction receipt
+      const receipt = await tx.wait();
+      const txHash = receipt.txHash.toString();
+      
+      // Update status based on result
+      if (receipt.status === TxStatus.SUCCESS) {
+        queueService.updateStatus(txQueueId, "success", 100, undefined, txHash);
+        
+        // Create transaction record
+        TransactionService.addTokenTransaction(
+          "send",
+          {
+            symbol: asset.symbol,
+            name: asset.name,
+            address: asset.address,
+            logo: asset.logo,
+            amount: parseFloat(amount),
+            decimals: asset.decimals,
+            price: asset.price || 0
+          },
+          "success",
+          txHash,
+          address,
+          email
+        );
+        
+        // Update transaction with completion information
+        TransactionService.updateTransactionCompletion(txQueueId, "success", Date.now());
+        
+        return { txHash };
+      } else {
+        queueService.updateStatus(txQueueId, "failed", 100, "Transaction failed");
+        throw new Error("Transaction failed");
+      }
+    } catch (error: unknown) {
+      console.error("[PayToEmail] Error sending direct payment:", error);
+      throw error;
+    }
+  };
 
   const payToEmail = async (email: string, amount: string, asset: Asset) => {
     
@@ -64,7 +225,7 @@ export function PayToEmail() {
       const queueService = TransactionQueueService.getInstance()
       
       // Create deployment transaction queue item - estimated 30s for full process
-      const deployQueueId = queueService.addToQueue(`Deploy Email Escrow for ${email}`, 30000)
+      const deployQueueId = queueService.addToQueue(`Creating paylink for ${email}`, 30000)
       
       // Validate email length
       if (email.length > 64) {
@@ -238,26 +399,34 @@ export function PayToEmail() {
     setError(null)
 
     try {
-      // Call the actual payment function
-      const parsedAmount = parseFloat(amount).toString()
-      await payToEmail(email, parsedAmount, selectedAsset)
-      
-      // Automatically generate the payment link after successful payment
-      const paylink = generatePaylink()
-      
-      // Set the success state
-      setSuccess(true)
-      
-      // Store the payment data when successful
-      if (escrowSecret && kernelAccountAddress && partialAddress && paylink) {
-        const paymentData = {
-          escrowSecret,
-          kernelAccountAddress,
-          partialAddress,
-          generatedPaylink: paylink,
-          timestamp: Date.now()
-        };
-        localStorage.setItem('obsidion_email_payment_data', JSON.stringify(paymentData));
+      // Check if email is registered and we should send directly
+      if (emailLookupStatus?.success && emailLookupStatus.address) {
+        // Direct transfer to the registered address
+        await sendDirectToAddress(emailLookupStatus.address, amount, selectedAsset);
+        setSuccess(true);
+      } else {
+        // Use the escrow process for unregistered emails
+        // Call the actual payment function
+        const parsedAmount = parseFloat(amount).toString()
+        await payToEmail(email, parsedAmount, selectedAsset)
+        
+        // Automatically generate the payment link after successful payment
+        const paylink = generatePaylink()
+        
+        // Set the success state
+        setSuccess(true)
+        
+        // Store the payment data when successful
+        if (escrowSecret && kernelAccountAddress && partialAddress && paylink) {
+          const paymentData = {
+            escrowSecret,
+            kernelAccountAddress,
+            partialAddress,
+            generatedPaylink: paylink,
+            timestamp: Date.now()
+          };
+          localStorage.setItem('obsidion_email_payment_data', JSON.stringify(paymentData));
+        }
       }
     } catch (err) {
       console.error("Failed to send payment:", err)
@@ -413,53 +582,55 @@ export function PayToEmail() {
                 </div>
               </div>
 
-              {/* Payment Link Card - The focal point */}
-              <div className="bg-purple-50 dark:bg-blue-900/30 rounded-lg p-5 border border-purple-200 dark:border-blue-800">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-lg font-medium text-gray-800 dark:text-gray-200 flex items-center">
-                    <Share2 className="h-5 w-5 mr-2 text-purple-500 dark:text-blue-400" />
-                    Payment Link
-                  </h3>
+              {/* Only show payment link if we used the escrow flow */}
+              {escrowSecret && (
+                <div className="bg-purple-50 dark:bg-blue-900/30 rounded-lg p-5 border border-purple-200 dark:border-blue-800">
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="text-lg font-medium text-gray-800 dark:text-gray-200 flex items-center">
+                      <Share2 className="h-5 w-5 mr-2 text-purple-500 dark:text-blue-400" />
+                      Payment Link
+                    </h3>
 
-                  <button
-                    onClick={() => generatedPaylink && copyToClipboard(generatedPaylink, setCopiedPaylink)}
-                    className="p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700"
-                    title="Copy to clipboard"
-                  >
-                    {copiedPaylink ? (
-                      <CheckCircle className="h-5 w-5 text-green-500 dark:text-green-400" />
-                    ) : (
-                      <Copy className="h-5 w-5" />
-                    )}
-                  </button>
+                    <button
+                      onClick={() => generatedPaylink && copyToClipboard(generatedPaylink, setCopiedPaylink)}
+                      className="p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700"
+                      title="Copy to clipboard"
+                    >
+                      {copiedPaylink ? (
+                        <CheckCircle className="h-5 w-5 text-green-500 dark:text-green-400" />
+                      ) : (
+                        <Copy className="h-5 w-5" />
+                      )}
+                    </button>
+                  </div>
+
+                  {generatedPaylink ? (
+                    <>
+                      <div className="bg-white dark:bg-gray-700 p-3 rounded-md border border-gray-200 dark:border-gray-600 mb-4">
+                        <p className="font-mono text-xs text-gray-800 dark:text-gray-200 break-all">{generatedPaylink}</p>
+                      </div>
+
+                      <div className="flex space-x-2">
+                        <button
+                          onClick={handleSharePaylink}
+                          className="flex-1 py-2 px-4 bg-purple-600 dark:bg-blue-600 text-white rounded-md hover:bg-purple-700 dark:hover:bg-blue-700 transition-colors flex items-center justify-center"
+                        >
+                          <Share2 className="h-4 w-4 mr-2" />
+                          Share Link
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <button
+                      onClick={generatePaylink}
+                      className="w-full py-2 px-4 bg-purple-600 dark:bg-blue-600 text-white rounded-md hover:bg-purple-700 dark:hover:bg-blue-700 transition-colors flex items-center justify-center"
+                    >
+                      <Share2 className="h-4 w-4 mr-2" />
+                      Generate Payment Link
+                    </button>
+                  )}
                 </div>
-
-                {generatedPaylink ? (
-                  <>
-                    <div className="bg-white dark:bg-gray-700 p-3 rounded-md border border-gray-200 dark:border-gray-600 mb-4">
-                      <p className="font-mono text-xs text-gray-800 dark:text-gray-200 break-all">{generatedPaylink}</p>
-                    </div>
-
-                    <div className="flex space-x-2">
-                      <button
-                        onClick={handleSharePaylink}
-                        className="flex-1 py-2 px-4 bg-purple-600 dark:bg-blue-600 text-white rounded-md hover:bg-purple-700 dark:hover:bg-blue-700 transition-colors flex items-center justify-center"
-                      >
-                        <Share2 className="h-4 w-4 mr-2" />
-                        Share Link
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <button
-                    onClick={generatePaylink}
-                    className="w-full py-2 px-4 bg-purple-600 dark:bg-blue-600 text-white rounded-md hover:bg-purple-700 dark:hover:bg-blue-700 transition-colors flex items-center justify-center"
-                  >
-                    <Share2 className="h-4 w-4 mr-2" />
-                    Generate Payment Link
-                  </button>
-                )}
-              </div>
+              )}
 
               <div className="bg-gray-50 dark:bg-gray-700 rounded-md p-4 text-sm">
                 <h4 className="font-medium text-gray-800 dark:text-gray-200 mb-2">Payment Details</h4>
@@ -498,6 +669,42 @@ export function PayToEmail() {
                   disabled={loading}
                   className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500"
                 />
+                
+                {/* Email registry status and check button */}
+                {EMAIL_REGEX.test(email) && (
+                  <div className="flex items-center justify-between mt-1">
+                    {isCheckingEmail ? (
+                      <div className="text-xs text-gray-500 dark:text-gray-400 flex items-center">
+                        <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                        Checking email registry...
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => handleCheckEmail(true)}
+                        disabled={loading}
+                        className="w-full text-sm py-1 px-3 mt-1 bg-purple-100 dark:bg-blue-900 text-purple-700 dark:text-blue-300 rounded hover:bg-purple-200 dark:hover:bg-blue-800 transition-colors"
+                      >
+                        Check Email Registry
+                      </button>
+                    )}
+                  </div>
+                )}
+                
+                {emailLookupStatus && (
+                  <div className={`text-xs rounded p-2 ${
+                    emailLookupStatus.success 
+                      ? "bg-green-50 dark:bg-green-900/20 text-green-600 dark:text-green-400" 
+                      : "bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400"
+                  }`}>
+                    <div className="flex items-center">
+                      {emailLookupStatus.success 
+                        ? <CheckCircle className="w-3 h-3 mr-1" />
+                        : <AlertCircle className="w-3 h-3 mr-1" />
+                      }
+                      {emailLookupStatus.message}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="flex flex-col gap-2">
@@ -528,10 +735,10 @@ export function PayToEmail() {
 
               <button
                 onClick={handleSend}
-                disabled={loading || !email || !amount || !selectedAsset}
+                disabled={loading || !email || !amount || !selectedAsset || isCheckingEmail}
                 className={cn(
                   "w-full mt-4 px-4 py-3 flex items-center justify-center rounded-md transition-colors",
-                  loading || !email || !amount || !selectedAsset
+                  loading || !email || !amount || !selectedAsset || isCheckingEmail
                     ? "bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-not-allowed"
                     : "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900",
                 )}

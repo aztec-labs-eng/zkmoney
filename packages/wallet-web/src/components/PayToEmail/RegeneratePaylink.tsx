@@ -172,7 +172,7 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
                     Payment Link:
                   </label>
                   <div className="flex items-center">
-                    <div className="bg-white dark:bg-gray-700 px-3 py-2 rounded border border-gray-300 dark:border-gray-600 flex-1 font-mono text-sm overflow-x-auto">
+                    <div className="bg-white dark:bg-gray-400 px-3 py-2 rounded border border-gray-300 dark:border-gray-600 flex-1 font-mono text-sm overflow-x-auto">
                       {generatedPaylink}
                     </div>
                     <button 

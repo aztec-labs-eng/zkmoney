@@ -33,7 +33,7 @@ export function EmailPayments() {
   }, [location])
 
   return (
-    <div className="flex flex-col h-[80vh] w-2/3 mx-auto">
+    <div className="flex flex-col h-[85vh] w-2/3 mx-auto">
       <h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-200 p-6 pb-4">
         Email Payments
       </h1>

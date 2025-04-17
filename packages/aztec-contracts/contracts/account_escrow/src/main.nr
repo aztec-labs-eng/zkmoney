@@ -164,6 +164,7 @@ contract AccountEscrow {
       AccountEscrow::at(context.this_address()).check_timestamp().enqueue(&mut context);
     }
 
+    #[view]
     #[public]
     fn check_timestamp() {
       let allowed_time = 100;

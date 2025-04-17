@@ -171,7 +171,7 @@ export function ClaimFromEmail() {
       const queueService = TransactionQueueService.getInstance()
       
       // Create claim transaction queue item - estimated 30s
-      const claimQueueId = queueService.addToQueue(`Claim Payment from Email Escrow`, 30000)
+      const claimQueueId = queueService.addToQueue(`Claim Payment using paylink`, 30000)
       queueService.updateStatus(claimQueueId, "signing", 10)
       
       const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
@@ -257,8 +257,12 @@ export function ClaimFromEmail() {
           
           // Handle simulation error specifically
           let errorMessage = simulationError.message || "Transaction simulation failed"
-          if (errorMessage.includes("unable to be added to state")) {
-            errorMessage = "Transaction simulation failed. This could be because the funds have already been claimed or there's an issue with the escrow contract.";
+          
+          // Check for the "No notes to claim" error specifically
+          if (errorMessage.includes("No notes to claim for this email hash")) {
+            errorMessage = "No funds available to claim. This payment may have already been claimed, refunded, or for another email.";
+          } else if (errorMessage.includes("unable to be added to state")) {
+            errorMessage = "Transaction simulation failed. This could be because the funds have already been claimed or there's an issue with the claim with email contract.";
           }
           
           queueService.updateStatus(claimQueueId, "failed", 100, errorMessage)
@@ -282,7 +286,7 @@ export function ClaimFromEmail() {
 
   const handleClaim = async () => {
     if (!escrowSecret) {
-      setError("Please enter the escrow secret")
+      setError("Please enter the email claim secret")
       return
     }
 
@@ -309,9 +313,18 @@ export function ClaimFromEmail() {
       
       // Show success notification popup
       setShowNotification(true)
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to claim payment:", err)
-      setError(`Failed to claim payment: ${err instanceof Error ? err.message : 'Unknown error'}`)
+      
+      // Format error message more user-friendly
+      let errorMessage = err instanceof Error ? err.message : 'Unknown error';
+      
+      // If this specific error occurs, display a more user-friendly message
+      if (errorMessage.includes("No notes to claim for this email hash")) {
+        errorMessage = "No funds available to claim. This payment may have already been claimed or refunded.";
+      }
+      
+      setError(`Failed to claim payment: ${errorMessage}`)
     } finally {
       setLoading(false)
     }
@@ -417,10 +430,10 @@ export function ClaimFromEmail() {
 
               {/* <div className="space-y-4">
                 <div className="space-y-2">
-                  <label className="text-sm font-bold text-gray-500 dark:text-gray-400">Escrow Secret</label>
+                  <label className="text-sm font-bold text-gray-500 dark:text-gray-400">Email Claim Secret</label>
                   <input
                     type="text"
-                    placeholder="Enter escrow secret"
+                    placeholder="Enter email claimsecret"
                     value={escrowSecret}
                     onChange={(e) => setEscrowSecret(e.target.value)}
                     disabled={loading}
