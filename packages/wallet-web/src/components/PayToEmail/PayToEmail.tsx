@@ -13,9 +13,7 @@ import { TransactionService } from "src/backend/services"
 import { AccountStorage } from "src/backend"
 import { Transaction } from "src/types"
 import { useEmail } from "src/hooks/useEmail"
-
-// Email validation regex
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+import { lookupEmailAddress, EmailLookupResult, EMAIL_REGEX } from "src/utils/emailUtils"
 
 export function PayToEmail() {
   const [email, setEmail] = useState("")
@@ -80,7 +78,7 @@ export function PayToEmail() {
   }, [email]);
 
   const handleCheckEmail = async (force = false) => {
-    if (!emailRegistryService || !EMAIL_REGEX.test(email) || (isCheckingEmail && !force)) {
+    if (!EMAIL_REGEX.test(email) || (isCheckingEmail && !force)) {
       return;
     }
     
@@ -88,33 +86,9 @@ export function PayToEmail() {
     setEmailLookupStatus(null);
     
     try {
-      const associatedAddress = await emailRegistryService.getRegisteredAddress(email);
+      const result = await lookupEmailAddress(email, emailRegistryService, pxe);
       
-      if (associatedAddress) {
-        // Register the address with PXE
-        const aztecAddress = AztecAddress.fromString(associatedAddress);
-        await pxe?.registerSender(aztecAddress);
-        
-        setEmailLookupStatus({
-          success: true,
-          message: `Address found: Tokens will be sent directly to ${email}`,
-          address: associatedAddress
-        });
-      } else {
-        setEmailLookupStatus({
-          success: false,
-          message: "Email not registered - will create a paylink"
-        });
-      }
-    } catch (err: unknown) {
-      console.error("Failed to check email registry:", err);
-      
-      setEmailLookupStatus({
-        success: false,
-        message: typeof err === 'object' && err !== null && 'message' in err 
-          ? String(err.message) 
-          : "Failed to check email registry"
-      } as { success: boolean; message: string });
+      setEmailLookupStatus(result);
     } finally {
       setIsCheckingEmail(false);
     }

@@ -22,9 +22,8 @@ import { useEmail } from "src/hooks/useEmail"
 import { Loader, Error, Valid } from "./animated"
 import { AddressInput, CopyIconButton } from "."
 import { AssetDropdown } from "./AssetDropdown"
+import { lookupEmailAddress, EmailLookupResult, EMAIL_REGEX } from "src/utils/emailUtils"
 
-// Regex to check if a string is an email
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const DEBOUNCE_TIME = 2500
 
 // Define a proper interface for email lookup status
@@ -262,55 +261,31 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   // Handle email registry lookup
   const handleLookupEmail = async (force = false) => {
     // Skip if not an email, already checking, or we've already checked this email (unless force=true)
-    if (!isEmailRecipient || !emailRegistryService || !pxe || (lastCheckedEmail === recipient.value && !force)) {
-      return
+    if (!isEmailRecipient || lookupLoading || (lastCheckedEmail === recipient.value && !force)) {
+      return;
     }
 
-    setLookupLoading(true)
-    setEmailLookupStatus(null)
+    setLookupLoading(true);
+    setEmailLookupStatus(null);
 
     try {
-      const email = recipient.value
+      const email = recipient.value;
       // Store that we're checking this email
-      setLastCheckedEmail(email)
+      setLastCheckedEmail(email);
       
-      const associatedAddress = await emailRegistryService.getRegisteredAddress(email)
+      const result = await lookupEmailAddress(email, emailRegistryService, pxe);
       
-      if (associatedAddress) {
-        // Register the address with PXE
-        const aztecAddress = AztecAddress.fromString(associatedAddress)
-        await pxe.registerSender(aztecAddress)
-        
+      if (result.success && result.address) {
         // Update the recipient with the found address
         setRecipient({
-          label: `${email} (${shortenAddress(associatedAddress)})`,
-          value: associatedAddress
-        })
-        
-        const successStatus: EmailLookupStatus = {
-          success: true,
-          message: `Address found for ${email}: ${shortenAddress(associatedAddress)}`
-        };
-        setEmailLookupStatus(successStatus)
-      } else {
-        const notFoundStatus: EmailLookupStatus = {
-          success: false,
-          message: "No registered address found for this email"
-        };
-        setEmailLookupStatus(notFoundStatus)
+          label: `${email} (${shortenAddress(result.address)})`,
+          value: result.address
+        });
       }
-    } catch (err) {
-      console.error("Failed to lookup email:", err)
       
-      let errorMessage = "Failed to lookup email address"
-      
-      const errorStatus: EmailLookupStatus = {
-        success: false,
-        message: errorMessage
-      };
-      setEmailLookupStatus(errorStatus)
+      setEmailLookupStatus(result);
     } finally {
-      setLookupLoading(false)
+      setLookupLoading(false);
     }
   }
   
