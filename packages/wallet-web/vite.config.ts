@@ -133,7 +133,7 @@ export default defineConfig(() => {
       port: 5173,
       // Headers needed for multithreaded WASM to work
       headers: {
-        // "Cross-Origin-Opener-Policy": "same-origin",
+        "Cross-Origin-Opener-Policy": "same-origin",
         "Cross-Origin-Embedder-Policy": "require-corp",
       },
       // Enable history API fallback for SPA routing
