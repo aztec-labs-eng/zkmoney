@@ -28,20 +28,20 @@ export const AccountModalProvider = ({ children }: { children: ReactNode }) => {
   // Track the previous route to detect navigation
   const prevRouteRef = useRef<string | null>(null);
 
-  // Check on mount and whenever location or accountExists changes
+  // Only handle route changes, not initialization
   useEffect(() => {
-    // Show modal if no account exists AND either:
-    // 1. We've navigated to a new route
-    // 2. This is the initial route and it hasn't been dismissed before
-    const currentPath = location.pathname;
-    const isNewRoute = currentPath !== prevRouteRef.current;
+    // Skip if we're still initializing or on the home page
+    if (accountExists === undefined) {
+      return;
+    }
     
-    if (accountExists === false) {
-      const hasBeenDismissedOnThisRoute = dismissedRoutes.current.has(currentPath);
-      
-      if (isNewRoute && !hasBeenDismissedOnThisRoute) {
-        setAccountCreateModalOpen(true);
-      }
+    const currentPath = location.pathname;
+    const isNewRoute = currentPath !== prevRouteRef.current && prevRouteRef.current !== null;
+    const hasBeenDismissedOnThisRoute = dismissedRoutes.current.has(currentPath);
+    
+    // Only show modal on navigation to new routes (not including initial load)
+    if (accountExists === false && isNewRoute && !hasBeenDismissedOnThisRoute) {
+      setAccountCreateModalOpen(true);
     }
     
     // Update previous route ref

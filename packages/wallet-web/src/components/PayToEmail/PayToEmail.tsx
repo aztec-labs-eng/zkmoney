@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { Mail, SendIcon, Loader2, Copy, CheckCheck, Share2, CheckCircle, AlertCircle } from "lucide-react"
 import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
@@ -39,9 +39,15 @@ export function PayToEmail() {
   const [emailLookupStatus, setEmailLookupStatus] = useState<{ success: boolean; message: string; address?: string } | null>(null)
   const [isCheckingEmail, setIsCheckingEmail] = useState(false)
   
+  // Add a ref to track if we've attempted to load assets
+  const hasAttemptedLoad = useRef(false);
+  
   // Add effect to update selectedAsset when assets are loaded
   useEffect(() => {
-    if ((!assets || assets.length === 0) && loadAssets) {
+    if ((!assets || assets.length === 0) && loadAssets && !hasAttemptedLoad.current) {
+      // Mark that we've attempted to load assets to prevent infinite loops
+      hasAttemptedLoad.current = true;
+      
       // If assets are empty or null, try to load them
       console.log("PayToEmail: Assets not found, attempting to load assets")
       loadAssets()
