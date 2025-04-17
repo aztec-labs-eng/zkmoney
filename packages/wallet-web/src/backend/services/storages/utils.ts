@@ -24,6 +24,7 @@ import {
   ObsidionDeployerFPCContractArtifact,
   WebauthnModuleContractArtifact,
   DevModuleContractArtifact,
+  OBSIDION_DEPLOYER_SECRET_KEY,
 } from "@obsidion/kernel"
 import { computePartialAddress } from "@aztec/stdlib/contract"
 import { compAddrToAztecAddrStr } from "src/utils"
@@ -171,7 +172,7 @@ export const synchNetwork = async (networkFrom: NetworkConfig, networkTo: Networ
         )
         const accountTo = await AccountManager.create(
           pxeTo,
-          new Fr(0),
+          Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
           accountContract,
           obsidionDeployerFPCContractMetadata.contractInstance.salt,
         )
@@ -333,16 +334,12 @@ export const registerContractFromObsidionPXE = async (
       if (network.type === "devnet" && addresses.obsidionDeployerFPC) {
         console.log("registering obsidion deployer fpc")
 
-        const obsidionDeployerFPCContractInstanceExists = (
-          await pxe.getContractMetadata(AztecAddress.fromString(addresses.obsidionDeployerFPC))
-        ).contractInstance
-
-        if (obsidionDeployerFPCContractInstanceExists) {
-          console.log(
-            "Obsidion deployer fpc contract already registered for network:" + network.name,
-          )
-          return
-        }
+        const contract = await pxe.getContractMetadata(
+          AztecAddress.fromString(addresses.obsidionDeployerFPC),
+        )
+        console.log("contract", contract)
+        console.log("contract addr", contract.contractInstance?.address.toString())
+        console.log("contract public keys", contract.contractInstance?.publicKeys.toString())
 
         const fetchedContract = await node.getContract(
           AztecAddress.fromString(addresses.obsidionDeployerFPC),
@@ -360,7 +357,11 @@ export const registerContractFromObsidionPXE = async (
           artifact: ObsidionDeployerFPCContractArtifact,
         })
 
-        await pxe.registerAccount(new Fr(0), await computePartialAddress(fetchedContract))
+        await pxe.registerAccount(
+          // Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
+          Fr.ZERO,
+          await computePartialAddress(fetchedContract),
+        )
       }
     })(),
 
@@ -463,16 +464,16 @@ export const registerContractFromObsidionPXE = async (
           .TokenContractArtifact
         await Promise.all(
           Object.entries(addresses.tokens).map(async ([symbol, address]) => {
-            const tokenContractInstanceExists = (
-              await pxe.getContractMetadata(AztecAddress.fromString(address))
-            ).contractInstance
+            // const tokenContractInstanceExists = (
+            //   await pxe.getContractMetadata(AztecAddress.fromString(address))
+            // ).contractInstance
 
-            if (tokenContractInstanceExists) {
-              console.log(
-                `Token contract already registered for ${symbol} on network: ${network.name}`,
-              )
-              return
-            }
+            // if (tokenContractInstanceExists) {
+            //   console.log(
+            //     `Token contract already registered for ${symbol} on network: ${network.name}`,
+            //   )
+            //   return
+            // }
 
             console.log("registering token", symbol, address)
 

@@ -365,10 +365,21 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                 <div className="w-full mb-4">
                   {isGoogleReady ? (
                     <div className=" flex justify-center">
+                      {/* <GoogleLogin
+                        onSuccess={handleGoogleSuccess}
+                        onError={handleGoogleError}
+                        nonce={nonce}
+                        type="standard"
+                        shape="pill"
+                        theme="filled_black"
+                        size="large"
+                      /> */}
+
                       <GoogleLogin
                         onSuccess={handleGoogleSuccess}
                         onError={handleGoogleError}
                         nonce={nonce}
+                        useOneTap
                         type="standard"
                         shape="pill"
                         theme="filled_black"

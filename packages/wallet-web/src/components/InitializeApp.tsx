@@ -9,7 +9,7 @@ import {
 import { useNetworkContext } from "src/contexts"
 import { createFeeJuiceDeployer, getSponsoredFPCAddress, sendEmptyTxs } from "@obsidion/kernel"
 import { useEmail } from "src/hooks"
-import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
+// import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { AccountWallet } from "@aztec/aztec.js"
 
@@ -17,11 +17,11 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { pxe, aztecNode, networkStatus, currentNetwork } = useNetworkContext()
   const [isFeeJuiceInitialized, setIsFeeJuiceInitialized] = useState(false)
   const [isEmailRegistryInitialized, setIsEmailRegistryInitialized] = useState(false)
-  const [isIdentityRegistryInitialized, setIsIdentityRegistryInitialized] = useState(false)
+  const [isIdentityRegistryInitialized, setIsIdentityRegistryInitialized] = useState(true)
   const [isNetworkChecked, setIsNetworkChecked] = useState(false)
   const [error, setError] = useState<string>()
   const { emailRegistryService } = useEmail(!isFeeJuiceInitialized)
-  const { identityRegistryService } = useIdentityRegistry(!isFeeJuiceInitialized)
+  // const { identityRegistryService } = useIdentityRegistry(!isFeeJuiceInitialized)
   const [deployer, setDeployer] = useState<AccountWallet | null>(null)
 
   useEffect(() => {
@@ -172,55 +172,56 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     }
   }, [isEmailRegistryInitialized, emailRegistryService, isFeeJuiceInitialized, deployer, pxe])
 
-  useEffect(() => {
-    const initializeIdentityRegistry = async () => {
-      if (!pxe && isFeeJuiceInitialized) return
+  // useEffect(() => {
+  // const initializeIdentityRegistry = async () => {
+  //   if (!pxe && isFeeJuiceInitialized) return
 
-      try {
-        const storedIdentityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
+  //   try {
+  //     const storedIdentityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
 
-        console.log("storedIdentityRegistryAddress: ", storedIdentityRegistryAddress?.toString())
+  //     console.log("storedIdentityRegistryAddress: ", storedIdentityRegistryAddress?.toString())
 
-        if (!storedIdentityRegistryAddress) {
-          console.log("Deploying new Identity Registry contract...")
+  //     if (!storedIdentityRegistryAddress) {
+  //       console.log("Deploying new Identity Registry contract...")
 
-          if (!identityRegistryService) return
+  //       if (!identityRegistryService) return
 
-          const identityRegistry = await identityRegistryService.deployIdentityRegistry()
+  //       const identityRegistry = await identityRegistryService.deployIdentityRegistry()
 
-          if (!identityRegistry) return
+  //       if (!identityRegistry) return
 
-          // Save the newly deployed address to storage
-          const identityRegistryAddress = identityRegistry.address.toString()
-          console.log("Identity Registry deployment complete. Address:", identityRegistryAddress)
-          await AddressStorage.setIdentityRegistryAddress(identityRegistryAddress)
-          console.log("Identity Registry address saved to storage successfully")
+  //       // Save the newly deployed address to storage
+  //       const identityRegistryAddress = identityRegistry.address.toString()
+  //       console.log("Identity Registry deployment complete. Address:", identityRegistryAddress)
+  //       await AddressStorage.setIdentityRegistryAddress(identityRegistryAddress)
+  //       console.log("Identity Registry address saved to storage successfully")
 
-          setIsIdentityRegistryInitialized(true)
-        } else {
-          console.log(
-            "Using existing Identity Registry at:",
-            storedIdentityRegistryAddress.toString(),
-          )
-          setIsIdentityRegistryInitialized(true)
-        }
-      } catch (err) {
-        console.error("Identity Registry initialization failed:", err)
-        setError(err instanceof Error ? err.message : "Failed to initialize app")
-      }
-    }
+  //       setIsIdentityRegistryInitialized(true)
+  //     } else {
+  //       console.log(
+  //         "Using existing Identity Registry at:",
+  //         storedIdentityRegistryAddress.toString(),
+  //       )
+  //       setIsIdentityRegistryInitialized(true)
+  //     }
+  //   } catch (err) {
+  //     console.error("Identity Registry initialization failed:", err)
+  //     setError(err instanceof Error ? err.message : "Failed to initialize app")
+  //   }
+  // }
 
-    if (!isIdentityRegistryInitialized) {
-      initializeIdentityRegistry()
-    }
-  }, [isIdentityRegistryInitialized, identityRegistryService, isFeeJuiceInitialized])
+  // if (!isIdentityRegistryInitialized) {
+  //   initializeIdentityRegistry()
+  // }
+
+  // }, [isIdentityRegistryInitialized, identityRegistryService, isFeeJuiceInitialized])
 
   const handleSwitchNetwork = async () => {
     const network = await NetworkStorage.getNetwork()
     if (network.type === "devnet") {
-      await NetworkStorage.switchNetwork("sandbox_(local_pxe)")
+      await NetworkStorage.switchNetwork("sandbox_(browser_pxe)")
     } else {
-      await NetworkStorage.switchNetwork("devnet_(remote_pxe)")
+      await NetworkStorage.switchNetwork("devnet_(browser_pxe)")
     }
     window.location.reload()
   }

@@ -15,29 +15,34 @@ export const useEmail = (wait?: boolean) => {
   useEffect(() => {
     const initEmailService = async () => {
       if (!pxe || !currentNetwork || wait) return
-      const admin = await getObsidionDeployer(pxe)
-      const networkId = currentNetwork.id
 
-      const emailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
-      let emailRegistryService
-      if (!emailRegistryAddress) {
-        emailRegistryService = new EmailRegistryService(
-          admin,
-          backendUrl,
-          googleClientId,
-          networkId,
-        )
-      } else {
-        emailRegistryService = new EmailRegistryService(
-          admin,
-          backendUrl,
-          googleClientId,
-          networkId,
-          emailRegistryAddress,
-        )
+      try {
+        const admin = await getObsidionDeployer(pxe)
+        const networkId = currentNetwork.id
+
+        const emailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
+        let emailRegistryService
+        if (!emailRegistryAddress) {
+          emailRegistryService = new EmailRegistryService(
+            admin,
+            backendUrl,
+            googleClientId,
+            networkId,
+          )
+        } else {
+          emailRegistryService = new EmailRegistryService(
+            admin,
+            backendUrl,
+            googleClientId,
+            networkId,
+            emailRegistryAddress,
+          )
+        }
+
+        setEmailRegistryService(emailRegistryService)
+      } catch (error) {
+        console.log("Error initializing email registry service", error)
       }
-
-      setEmailRegistryService(emailRegistryService)
     }
     initEmailService()
   }, [pxe, wait, currentNetwork])

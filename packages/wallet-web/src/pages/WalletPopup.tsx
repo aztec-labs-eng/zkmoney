@@ -22,7 +22,7 @@ import {
 import { getWalletURL } from "src/utils"
 
 export function WalletPopup() {
-  const { pxe } = useNetworkContext()
+  const { pxe, aztecNode } = useNetworkContext()
   const { handleGetAccount, fetchSecretKeyTimeout } = popupAccountManager()
   const { sendMessage } = useBroadCastChannel()
   const {
@@ -106,8 +106,8 @@ export function WalletPopup() {
 
           break
         case "wallet_watchAssets":
-          if (!pxe) {
-            console.log("pxe not found")
+          if (!pxe || !aztecNode) {
+            console.log("pxe or aztecNode not found")
             return
           }
 
@@ -115,7 +115,7 @@ export function WalletPopup() {
 
           extraParams = {
             ...extraParams,
-            tokenService: new TokenService(pxe, account),
+            tokenService: new TokenService(pxe, aztecNode, account),
           }
 
           watchAssetsCall = true
@@ -202,7 +202,7 @@ export function WalletPopup() {
     return () => {
       obsidionRpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [obsidionRpcService, bridge, uiManager, pxe])
+  }, [obsidionRpcService, bridge, uiManager, pxe, aztecNode])
 
   const handleVisitObsidionApp = (destroyConnection: boolean = false) => {
     if (destroyConnection) {

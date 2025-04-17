@@ -1,9 +1,10 @@
-import { AccountWallet, Fr, AztecAddress, Contract, PXE } from "@aztec/aztec.js"
+import { AccountWallet, Fr, AztecAddress, Contract, PXE, type AztecNode } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
 import { compAddrToAztecAddr, getObsidionDeployer, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
 import { AccountStorage, BalanceStorage, NetworkStorage } from "./storages"
+import { TokenContract } from "@aztec/noir-contracts.js/Token"
 
 export const TOKENS_LOCAL_STORAGE_KEY = "obsidion_tokens"
 
@@ -12,8 +13,9 @@ interface NetworkTokenData {
 }
 
 export class TokenService {
-  constructor(public pxe: PXE, private currentWallet: AccountWallet) {
+  constructor(public pxe: PXE, private node: AztecNode, private currentWallet: AccountWallet) {
     this.pxe = pxe
+    this.node = node
     this.currentWallet = currentWallet
   }
 
@@ -213,6 +215,8 @@ export class TokenService {
       userAddress.toString(),
       "tokenAddresses: ",
       tokenAddresses,
+      "wallet: ",
+      wallet?.getAddress().toString(),
     )
     assert(this.pxe, "No pxe set. Please call setupTokens first.")
 
@@ -266,22 +270,22 @@ export class TokenService {
             }
 
             // temp measure to skip public token balance fetching on devnet
-            if (!NetworkStorage.isProd()) {
-              try {
-                const testAccount = await getObsidionDeployer(this.pxe)
-                const rawPublicBalance = await tokenContract
-                  .withWallet(testAccount)
-                  .methods.balance_of_public(userAddress)
-                  .simulate()
-                console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
-                return Number(formatUnits(rawPublicBalance, token.decimals))
-              } catch (error) {
-                console.error(`Error fetching public balance for token ${token.address}:`, error)
-                return 0
-              }
-            } else {
+            // if (!NetworkStorage.isProd()) {
+            try {
+              const testAccount = await getObsidionDeployer(this.pxe)
+              const rawPublicBalance = await tokenContract
+                .withWallet(testAccount)
+                .methods.balance_of_public(userAddress)
+                .simulate()
+              console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
+              return Number(formatUnits(rawPublicBalance, token.decimals))
+            } catch (error) {
+              console.error(`Error fetching public balance for token ${token.address}:`, error)
               return 0
             }
+            // } else {
+            //   return 0
+            // }
           })(),
         ])
 
@@ -369,6 +373,8 @@ export class TokenService {
     const wallet = sender ?? this.currentWallet
     assert(wallet, "No sender wallet available. Please create an account first.")
 
+    await this.pxe.registerSender(wallet.getAddress())
+
     try {
       const tokenContract = await this.getTokenContract(
         AztecAddress.fromString(token.address),
@@ -406,7 +412,10 @@ export class TokenService {
           sendAmount,
         )
 
-        sendTx = tokenContract.methods.transfer(recipient, sendAmount).send(options)
+        // sendTx = tokenContract.methods.transfer(recipient, sendAmount).send(options)
+        sendTx = tokenContract.methods
+          .transfer_in_private(wallet.getAddress(), recipient, sendAmount, 0)
+          .send(options)
       }
 
       return await sendTx.wait()
@@ -519,7 +528,12 @@ export class TokenService {
   }
 
   private async importTokenContract(address: AztecAddress) {
-    const tokenContractMetadata = await this.pxe.getContractMetadata(address)
+    let tokenContractMetadata = await this.pxe.getContractMetadata(address)
+    const instanceNotFound = !tokenContractMetadata.contractInstance
+    if (instanceNotFound) {
+      tokenContractMetadata.contractInstance = await this.node.getContract(address)
+    }
+
     if (!tokenContractMetadata.contractInstance) {
       throw new Error("Token contract not found")
     }
@@ -529,7 +543,15 @@ export class TokenService {
       true,
     )
     if (!tokenContractClass.artifact) {
-      throw new Error("Token contract artifact not found")
+      // throw new Error("Token contract artifact not found")
+      tokenContractClass.artifact = TokenContract.artifact
+    }
+
+    if (instanceNotFound) {
+      await this.pxe.registerContract({
+        instance: tokenContractMetadata.contractInstance,
+        artifact: tokenContractClass.artifact,
+      })
     }
 
     return {

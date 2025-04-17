@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react"
 import {
   DEFAULT_DEVNET_L1_RPC_URL,
-  DEFAULT_DEVNET_NODE_URL,
   DEFAULT_DEVNET_PXE_URL,
   NetworkConfig,
   NetworkStorage,
@@ -59,7 +58,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     if (formData.type === "sandbox") {
       return ["http://localhost:8080"]
     } else {
-      return ["http://localhost:8080", DEFAULT_DEVNET_NODE_URL]
+      return ["http://localhost:8080", DEFAULT_DEVNET_PXE_URL]
     }
   }
 

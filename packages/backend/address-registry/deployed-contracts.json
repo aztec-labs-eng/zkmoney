@@ -1,16 +1,16 @@
 {
-  "devnet_(remote_pxe)": {
-    "obsidionDeployerFPC": "0x13caed4a521e8f8b7903c34cd844375f8467cf6ff760abfc752bab37d657d4ae",
-    "obsidionDeployerFPCSigningKey": "0x2cd3996a3397d03cdb371071891c2bcd686997ccac1530f8ceb3be61158c15e9",
-    "webauthnModule": "0x15beae0fa1cd2b78a1f83dc0574d91ff1822c286fc277a9a691262fac7445017",
-    "devModule": "0x24d0694f482a1fa2a01a0057ad42108b755ac8fc1dbad37c9d07f87c5ba5a625",
+  "devnet_(browser_pxe)": {
+    "obsidionDeployerFPC": "0x070a5ba43a5798ce9db97b7d8a6405139521fdcc6dedbe96ef55b22c55da0fbd",
+    "obsidionDeployerFPCSigningKey": "0x0ed7685e943c17d1621a54d06711abd8ad4239ba42c0864cd081a2a878ccc04f",
+    "webauthnModule": "0x1b8c74f669522e205b5bd9e9bad8898a0ee1b661c541b14c554d78f89191f732",
+    "devModule": "0x2ead7c3f074ea46e386bbe19482ac6e93a1b29a1ed59883d106fdfa329a7690e",
     "tokens": {
-      "ETH": "0x106815fd6d951c3a3e15c588ca01f33336ac04dc37cb8d3d67e41a57a275f3d6",
-      "DAI": "0x1f0fd90202ad6f08cba0d1b57a090cfe8f2ed4f8b26b2573eb0aec50d2520bbc",
-      "USDC": "0x23a265de202f0fad7912405ba88d04472e9432b602d520dee3af82adc245025a"
+      "ETH": "0x0aa9d3c542203df2a1975b1924ab94b96b55c6389112150ca8f9406253ec84c3",
+      "DAI": "0x01bb719e70897caf2d3dbdf7e5aa0f1561203cab57e5fd9d07454f346946f725",
+      "USDC": "0x09477cd5c3984533187412f13e3a7e8ac348a52bf683ddb72bfeb04a52e44d37"
     },
-    "fpcAddress": "0x13caed4a521e8f8b7903c34cd844375f8467cf6ff760abfc752bab37d657d4ae",
-    "emailRegistry": "0x1fa150b1bbd53da04bdc7818dcc24ad0a4303ec306d6e953b268ccbf65bd3635",
-    "identityRegistry": "0x30442add32988d44b33bb03ed2f572cf2941df81c0b25116f1f1322bb422e4eb"
+    "fpcAddress": "0x070a5ba43a5798ce9db97b7d8a6405139521fdcc6dedbe96ef55b22c55da0fbd",
+    "emailRegistry": "0x042a39d0e9f02d60353e921163adf2d5d2231b2c43c8360465f6dfce68b5f46e",
+    "identityRegistry": "0x24bd8cbacc82fef18c28638e4e60e0449659d54f0f9095523a9985064522d13a"
   }
 }

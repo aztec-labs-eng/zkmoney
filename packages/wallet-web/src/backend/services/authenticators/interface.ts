@@ -1,4 +1,4 @@
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js"
 import { KernelAuthenticatorInterface } from "@obsidion/kernel"
 
 export interface KernelAuthenticatorService {

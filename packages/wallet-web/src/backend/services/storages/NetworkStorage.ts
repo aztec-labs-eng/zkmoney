@@ -2,8 +2,8 @@ import { createAztecNodeClient } from "@aztec/aztec.js"
 
 export const DEFAULT_DEVNET_ID =
   "0x0b48fd494af6b44479df3c133be954d9578da43b8bf5b523bcba30bf6ae9f045" // first block hash of devnet
-export const DEFAULT_DEVNET_PXE_URL = "https://pxe.obsidion.xyz"
-export const DEFAULT_DEVNET_NODE_URL = "http://34.169.170.55:8080"
+// export const DEFAULT_DEVNET_PXE_URL = "https://registry.obsidion.xyz/node"
+export const DEFAULT_DEVNET_PXE_URL = "http://34.169.170.55:8080"
 export const DEFAULT_DEVNET_L1_RPC_URL = "http://34.169.72.63:8545"
 
 // TODO: add chain id...?
@@ -27,21 +27,21 @@ export interface NetworkConfig {
 
 export const defaultNetworks: NetworkConfig[] = [
   {
-    name: "devnet_(remote_pxe)",
-    displayName: "Devnet (Remote PXE)",
+    name: "devnet_(browser_pxe)",
+    displayName: "Devnet (Browser PXE)",
     id: DEFAULT_DEVNET_ID,
     type: "devnet",
-    pxeUrl: DEFAULT_DEVNET_PXE_URL,
-    nodeUrl: DEFAULT_DEVNET_NODE_URL,
+    pxeUrl: "",
+    nodeUrl: DEFAULT_DEVNET_PXE_URL,
     l1RpcUrl: DEFAULT_DEVNET_L1_RPC_URL,
     current: import.meta.env.VITE_ENV === "production",
   },
   {
-    name: "sandbox_(local_pxe)",
-    displayName: "Sandbox (Local PXE)",
+    name: "sandbox_(browser_pxe)",
+    displayName: "Sandbox (Browser PXE)",
     id: "",
     type: "sandbox",
-    pxeUrl: "http://localhost:8080",
+    pxeUrl: "",
     nodeUrl: "http://localhost:8080",
     l1RpcUrl: "http://localhost:8545",
     current: import.meta.env.VITE_ENV === "development",
@@ -97,8 +97,7 @@ export class NetworkStorage {
     // Enforce default URLs for devnet networks
     if (
       network.type === NETWORK.DEVNET &&
-      (network.nodeUrl !== DEFAULT_DEVNET_NODE_URL ||
-        network.l1RpcUrl !== DEFAULT_DEVNET_L1_RPC_URL)
+      (network.nodeUrl !== DEFAULT_DEVNET_PXE_URL || network.l1RpcUrl !== DEFAULT_DEVNET_L1_RPC_URL)
     ) {
       throw new Error("Devnet network must use default URLs")
     }
@@ -135,7 +134,7 @@ export class NetworkStorage {
     console.log("updatedNetwork.l1RpcUrl", updatedNetwork.l1RpcUrl)
     if (
       updatedNetwork.type === NETWORK.DEVNET &&
-      (updatedNetwork.nodeUrl !== DEFAULT_DEVNET_NODE_URL ||
+      (updatedNetwork.nodeUrl !== DEFAULT_DEVNET_PXE_URL ||
         updatedNetwork.l1RpcUrl !== DEFAULT_DEVNET_L1_RPC_URL)
     ) {
       throw new Error("Devnet network must use default URLs")

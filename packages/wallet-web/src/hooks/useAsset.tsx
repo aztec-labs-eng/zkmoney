@@ -5,7 +5,7 @@ import { useAccountContext, useNetworkContext } from "src/contexts"
 import { POPUP_MESSAGE_TYPES, useBroadCastChannel } from "./useBroadCastChannel"
 
 export const useAsset = () => {
-  const { pxe } = useNetworkContext()
+  const { pxe, aztecNode } = useNetworkContext()
   const { kernelAccount } = useAccountContext()
   const { channelRef, validateEvent } = useBroadCastChannel()
 
@@ -41,12 +41,12 @@ export const useAsset = () => {
 
   // Initialize services and load global tokens
   useEffect(() => {
-    if (!pxe || !kernelAccount) return
+    if (!pxe || !aztecNode || !kernelAccount) return
 
-    const tokenService = new TokenService(pxe, kernelAccount)
+    const tokenService = new TokenService(pxe, aztecNode, kernelAccount)
 
     setTokenService(tokenService)
-  }, [pxe, kernelAccount])
+  }, [pxe, aztecNode, kernelAccount])
 
   // Keep track of all tokens across accounts
   useEffect(() => {

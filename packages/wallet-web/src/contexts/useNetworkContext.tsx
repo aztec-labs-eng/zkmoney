@@ -64,21 +64,29 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
       if (!network) return
       const isProd = network.type === "devnet"
       // Instantiate pxe with the new pxeURL
+
+      let pxe: PXE | null = null
       try {
+        console.log("network.nodeUrl: ", network.nodeUrl)
         const node = createAztecNodeClient(network.nodeUrl)
-        const l1Contracts = await node.getL1ContractAddresses()
-        const config = getPXEServiceConfig()
-        config.dataDirectory = "pxe"
-        config.l1ChainId = isProd ? 1337 : 31337
-        config.l1Contracts = l1Contracts
+        console.log("node: ", node)
 
-        // TODO: set this false only in initialization.
-        // after that, set it to true to enable prover
-        config.proverEnabled = isProd
-        // config.proverEnabled = true
-        console.log("creating pxe with config: ", config)
+        if (network.pxeUrl !== "") {
+          pxe = createPXEClient(network.pxeUrl)
+        } else {
+          const config = getPXEServiceConfig()
+          config.rollupVersion = (await node.getNodeInfo()).rollupVersion
+          config.dataDirectory = network.name
+          config.l1ChainId = isProd ? 1337 : 31337
 
-        const pxe = await createPXEService(node, config)
+          // TODO: set this false only in initialization.
+          // after that, set it to true to enable prover
+          //config.proverEnabled = isProd
+          config.proverEnabled = false
+          console.log("creating pxe with config: ", config)
+
+          pxe = await createPXEService(node, config)
+        }
 
         // Create a promise that rejects after 10 seconds
         const timeoutPromise = new Promise((_, reject) => {
@@ -90,7 +98,6 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
 
         setPXE(pxe)
         setAztecNode(node)
-
         setNetworkStatus("stable")
       } catch (error) {
         console.error("Error initializing PXE", error)
