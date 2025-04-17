@@ -107,23 +107,7 @@ export function Balance() {
         }
         
         // Update transaction timestamp and endTime in account storage
-        const currentAccount = AccountStorage.getCurrentAccount()
-        if (currentAccount) {
-          const txsWithQueueId = currentAccount.transactions.filter(tx => tx.queueId === queueId);
-          txsWithQueueId.forEach((tx, index) => {
-            const txIndex = currentAccount.transactions.findIndex(t => t === tx);
-            if (txIndex >= 0) {
-              currentAccount.transactions[txIndex].timestamp = completionTime;
-              currentAccount.transactions[txIndex].endTime = completionTime;
-              currentAccount.transactions[txIndex].status = "success";
-              currentAccount.transactions[txIndex].queueId = undefined; // Remove queueId to mark as no longer active
-            }
-          });
-          
-          if (txsWithQueueId.length > 0) {
-            AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
-          }
-        }
+        TransactionService.updateTransactionCompletion(queueId, "success", completionTime)
         
         // Refresh asset list to show new tokens
         await loadAssets(true)

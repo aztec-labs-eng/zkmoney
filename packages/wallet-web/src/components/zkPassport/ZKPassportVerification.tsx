@@ -73,10 +73,6 @@ export function ZKPassportVerification() {
         })
 
         onProofGenerated((proofResult: ProofResult) => {
-          console.log("Proof generated", proofResult.proof)
-          console.log("Verification key hash", proofResult.vkeyHash)
-          console.log("Version", proofResult.version)
-          console.log("Name", proofResult.name)
 
           // Store the complete proof in the ref
           if (proofResult.name && proofResult.vkeyHash) {
@@ -85,7 +81,6 @@ export function ZKPassportVerification() {
               ...proofsRef.current.filter((p) => p.name !== proofResult.name),
               proofResult,
             ]
-
             console.log("Updated proofs ref:", proofsRef.current)
           }
         })
@@ -121,34 +116,11 @@ export function ZKPassportVerification() {
             // Use the proofs from our ref
             const proofs = proofsRef.current
 
-            console.log("Collected proofs:", proofs)
-            console.log("Verification status:", verified)
-            console.log("Proofs length:", proofs.length)
-            console.log(
-              "Proof vkeyHashes:",
-              proofs.map((p) => p.vkeyHash),
-            )
-
             if (verified && proofs && proofs.length > 0) {
               try {
-                console.log(
-                  "Attempting to format proofs for contract with",
-                  proofs.length,
-                  "proofs",
-                )
-
-                // Log each proof before formatting
-                proofs.forEach((proof, index) => {
-                  console.log(`Proof ${index + 1}:`, {
-                    name: proof.name,
-                    vkeyHash: proof.vkeyHash,
-                    version: proof.version,
-                    proofType: typeof proof.proof,
-                    proofLength: typeof proof.proof === "string" ? proof.proof.length : "unknown",
-                  })
-                })
-
                 // Use the helper class to format proofs
+                console.log("Formatting proofs for contract")
+                console.log("Proofs:", proofs)
                 const contractProofData = await ZKPassportHelper.formatProofsForContract(proofs)
                 if (contractProofData) {
                   setContractProofData(contractProofData)
@@ -306,18 +278,8 @@ export function ZKPassportVerification() {
 
       const completionTime = Date.now();
 
-      // Update transaction timestamp and endTime in account storage
-      const currentAccount = AccountStorage.getCurrentAccount()
-      if (currentAccount) {
-        const txIndex = currentAccount.transactions.findIndex((tx) => tx.queueId === queueId);
-        if (txIndex >= 0) {
-          currentAccount.transactions[txIndex].timestamp = completionTime;
-          currentAccount.transactions[txIndex].endTime = completionTime;
-          currentAccount.transactions[txIndex].status = "success";
-          currentAccount.transactions[txIndex].queueId = undefined; // Remove queueId to mark as no longer active
-          AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
-        }
-      }
+      // Update transaction with completion information
+      TransactionService.updateTransactionCompletion(queueId, "success", completionTime)
 
       if (addZKID) {
         // Update local cache
@@ -523,18 +485,8 @@ export function ZKPassportVerification() {
 
       const completionTime = Date.now();
 
-      // Update transaction timestamp and endTime in account storage
-      const currentAccount = AccountStorage.getCurrentAccount()
-      if (currentAccount) {
-        const txIndex = currentAccount.transactions.findIndex((tx) => tx.queueId === queueId);
-        if (txIndex >= 0) {
-          currentAccount.transactions[txIndex].timestamp = completionTime;
-          currentAccount.transactions[txIndex].endTime = completionTime;
-          currentAccount.transactions[txIndex].status = "success";
-          currentAccount.transactions[txIndex].queueId = undefined; // Remove queueId to mark as no longer active
-          AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
-        }
-      }
+      // Update transaction with completion information
+      TransactionService.updateTransactionCompletion(queueId, "success", completionTime)
 
       if (removeZKID) {
         // Update local cache

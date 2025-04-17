@@ -2,6 +2,8 @@ import { ContractProofData } from "./identityRegistryService.js"
 // @ts-ignore - The @zkpassport/utils package lacks proper TypeScript declarations
 import { type ProofResult, getHostedPackagedCircuitByName, getProofData, getCommitmentFromDSCProof, getMerkleRootFromDSCProof, getCommitmentInFromIDDataProof, getCommitmentOutFromIDDataProof, getNullifierFromDisclosureProof, getCommitmentInFromIntegrityProof, getCommitmentOutFromIntegrityProof, getCommitmentInFromDisclosureProof, ultraVkToFields, proofToFields } from "@zkpassport/utils"
 
+
+
 /**
  * ZKPassportHelper class provides methods for working with zkPassport proofs
  * and preparing them for use with Aztec contracts.
@@ -20,14 +22,18 @@ export class ZKPassportHelper {
       if (!proofResult.name || !proofResult.vkeyHash || !proofResult.version) {
         throw new Error("Missing required proof information (name, vkeyHash, or version)")
       }
+      console.log("proofResult:", proofResult)
 
       // Fetch the packaged circuit data using vkeyHash
       console.log("Fetching packaged circuit with vkeyHash:", proofResult.vkeyHash)
       try {
+        console.log("version:", proofResult.version)
+        console.log("name:", proofResult.name)
         const fallbackCircuit = await getHostedPackagedCircuitByName(
           proofResult.version,
           proofResult.name,
         )
+        console.log("Fallback circuit:", fallbackCircuit)
         console.log("Packaged circuit:", fallbackCircuit ? "Found" : "Not found")
 
         if (fallbackCircuit && fallbackCircuit.vkey) {
@@ -67,6 +73,7 @@ export class ZKPassportHelper {
    */
   public static formatProofData(proofData: any): bigint[] {
     const fields = proofToFields(proofData.proof)
+    console.log("Fields:", fields)
 
     const bigIntFields = fields.map((f: string) => BigInt(f.startsWith('0x') ? f : '0x' + f))
     const bigIntFieldsBigInt = this.ensureSize(bigIntFields, this.PROOF_SIZE)
@@ -106,7 +113,6 @@ export class ZKPassportHelper {
         // Get the verification key directly as BigInt array
         vkey = await this.getCircuitVerificationKey(proofResult)
         console.log("Got vkey array:", vkey.length, "elements")
-        console.log("Successfully prepared verification key with 128 elements")
       } catch (vkeyError) {
         console.error(`Error getting verification key for SubCircuit${circuitType}:`, vkeyError)
         vkey = Array(128).fill(BigInt(0))
@@ -262,6 +268,7 @@ export class ZKPassportHelper {
       
       // Check if proofs are in the expected order by looking for keywords in names
       const detectedOrder = proofs.map(proof => {
+        if (!proof.name) return "unknown";
         const name = proof.name.toLowerCase();
         if (name.includes(proofKeywords.A)) return proofKeywords.A;
         if (name.includes(proofKeywords.B)) return proofKeywords.B;
@@ -302,6 +309,7 @@ export class ZKPassportHelper {
       });
       
       // Find the proofs by keyword rather than position
+      
       const proofA = proofs.find(p => p.name.toLowerCase().includes(proofKeywords.A));
       const proofB = proofs.find(p => p.name.toLowerCase().includes(proofKeywords.B));
       const proofC = proofs.find(p => p.name.toLowerCase().includes(proofKeywords.C));

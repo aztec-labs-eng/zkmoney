@@ -765,6 +765,26 @@ export class TransactionService {
     this._addTransaction(transaction);
     return transaction;
   }
+
+  /**
+   * Updates a transaction record with completion information
+   * @param queueId The queue ID of the transaction to update
+   * @param status The final status to set ('success' or 'failed')
+   * @param completionTime The timestamp when the transaction completed
+   */
+  static updateTransactionCompletion(queueId: string, status: 'success' | 'failed' = 'success', completionTime: number = Date.now()) {
+    const currentAccount = AccountStorage.getCurrentAccount();
+    if (!currentAccount) return;
+    
+    const txIndex = currentAccount.transactions.findIndex((tx) => tx.queueId === queueId);
+    if (txIndex >= 0) {
+      currentAccount.transactions[txIndex].timestamp = completionTime;
+      currentAccount.transactions[txIndex].endTime = completionTime;
+      currentAccount.transactions[txIndex].status = status;
+      currentAccount.transactions[txIndex].queueId = undefined; // Remove queueId to mark as no longer active
+      AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
+    }
+  }
 }
 
   

@@ -120,21 +120,8 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
           result.email
         )
         
-        // Get current time for successful completion
-        const completionTime = Date.now();
-        
-        // Update transaction timestamp and endTime in account storage
-        const currentAccount = AccountStorage.getCurrentAccount()
-        if (currentAccount) {
-          const txIndex = currentAccount.transactions.findIndex((tx) => tx.queueId === queueId);
-          if (txIndex >= 0) {
-            currentAccount.transactions[txIndex].timestamp = completionTime;
-            currentAccount.transactions[txIndex].endTime = completionTime;
-            currentAccount.transactions[txIndex].status = "success";
-            currentAccount.transactions[txIndex].queueId = undefined; // Remove queueId to mark as no longer active
-            AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
-          }
-        }
+        // Update transaction with completion information
+        TransactionService.updateTransactionCompletion(queueId, "success", Date.now());
         
         EmailStorage.saveEmailToCache(kernelAccount.getAddress().toString(), result.email)
 

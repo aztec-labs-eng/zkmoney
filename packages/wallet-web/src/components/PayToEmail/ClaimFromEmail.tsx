@@ -236,18 +236,8 @@ export function ClaimFromEmail() {
             ""
           )
           
-          // Update transaction timestamp and endTime in account storage
-          const currentAccount = AccountStorage.getCurrentAccount()
-          if (currentAccount) {
-            const txIndex = currentAccount.transactions.findIndex((tx: Transaction) => tx.queueId === claimQueueId);
-            if (txIndex >= 0) {
-              currentAccount.transactions[txIndex].timestamp = completionTime;
-              currentAccount.transactions[txIndex].endTime = completionTime;
-              currentAccount.transactions[txIndex].status = "success";
-              currentAccount.transactions[txIndex].queueId = undefined; // Remove queueId to mark as no longer active
-              AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
-            }
-          }
+          // Update transaction with completion information
+          TransactionService.updateTransactionCompletion(claimQueueId, "success", completionTime)
           
           console.log(claimResult)
           

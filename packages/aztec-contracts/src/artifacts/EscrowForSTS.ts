@@ -34,6 +34,7 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
+//@ts-ignore
 import EscrowForSTSContractArtifactJson from '../../contracts/escrow_for_STS/target/escrow_for_STS-EscrowForSTS.json' assert { type: 'json' };
 export const EscrowForSTSContractArtifact = loadContractArtifact(EscrowForSTSContractArtifactJson as NoirCompiledContract);
 

@@ -205,10 +205,10 @@ export class EmailRegistryService {
       const emailHash = poseidon2Hash([BigInt(subHash), preEmailHash])
 
       // Call the remove_email function
-      const tx = emailRegistry.withWallet(account).methods.remove_email(emailHash).send()
-
-      await tx.wait()
+      const tx = await emailRegistry.withWallet(account).methods.remove_email(emailHash).send().wait()
+      const txHash = await tx.txHash
       console.log("Email removed successfully from contract")
+      return txHash
     } catch (err) {
       console.error("Failed to remove email:", err)
     }

@@ -9,7 +9,7 @@ import {
   ArrowUpRight,
 } from "lucide-react"
 import { AccountsManager, AccountCreate, AccountRename, ReceiveFunds } from "./modals"
-import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
+import { useAccountContext, useAssetContext, useUIConfigContext, useAccountModal } from "src/contexts"
 import numeral from "numeral"
 import { TotalBalanceValues, Account } from "src/types"
 import { AccountStorage } from "src/backend"
@@ -17,6 +17,7 @@ import { AccountStorage } from "src/backend"
 export function AccountDisplay() {
   const { showUnlockModal, kernelAccount, accountExists } = useAccountContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset } = useAssetContext()
+  const { showAccountCreateModal } = useAccountModal()
 
   const [totalBalanceValue, setTotalBalanceValue] = useState<TotalBalanceValues | null>(null)
 
@@ -24,7 +25,6 @@ export function AccountDisplay() {
 
   const [account, setAccount] = useState<Account | null>(null)
   const [accountSwitchModalOpen, setAccountSwitchModalOpen] = useState<boolean>(false)
-  const [accountCreateModalOpen, setAccountCreateModalOpen] = useState<boolean>(false)
   const [receiveFundsModalOpen, setReceiveFundsModalOpen] = useState<boolean>(false)
   const [privateBalancePercentage, setPrivateBalancePercentage] = useState<string>("0")
   const [publicBalancePercentage, setPublicBalancePercentage] = useState<string>("0")
@@ -39,9 +39,6 @@ export function AccountDisplay() {
       "account: ",
       account,
     )
-    if (accountExists === false && !account) {
-      setAccountCreateModalOpen(true)
-    }
   }, [accountExists, kernelAccount, account])
 
   useEffect(() => {
@@ -253,12 +250,8 @@ export function AccountDisplay() {
       <AccountsManager
         opened={accountSwitchModalOpen}
         onClose={() => setAccountSwitchModalOpen(false)}
-        onAddAccount={() => setAccountCreateModalOpen(true)}
+        onAddAccount={() => showAccountCreateModal()}
         onDeleteAccount={async (accountCompleteAddress) => {}}
-      />
-      <AccountCreate
-        opened={accountCreateModalOpen}
-        onClose={() => setAccountCreateModalOpen(false)}
       />
       <AccountRename
         opened={accountRenameModalOpen}

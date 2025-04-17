@@ -1,15 +1,10 @@
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { AccountWalletWithSecretKey, AztecAddress, createPXEClient, deriveKeys, Fr, PXE, SendMethodOptions } from "@aztec/aztec.js"
 import { beforeAll, describe, expect, it } from "vitest"
-import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry"
-import * as fs from 'fs'
-import * as path from 'path'
 import { getContractProofDataFromFixture, getProofsFromFixture, getVkeysFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
-import { ZKPassportHelper } from "../../src/identity/ZkPassportHelper"
 import { IdentityRegistryService } from "../../src/identity/identityRegistryService"
 import { sendEmptyTxs } from "../../src/kernel/utils"
-import { createAccountWithoutSecretKey } from "../helper"
-import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepament_method"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method"
 
 describe("ZkPassportHelper with IdentityRegistryService", () => {
   let pxe: PXE
@@ -26,7 +21,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
 
   beforeAll(async () => {
     pxe = await createPXEClient(SANDBOX_URL)
-    user = await createAccountWithoutSecretKey(pxe)
+    user = (await getDeployedTestAccountsWallets(pxe))[1]
     admin = (await getDeployedTestAccountsWallets(pxe))[0]
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
   })
@@ -35,7 +30,6 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     // Create the IdentityRegistryService
     identityRegistryService = new IdentityRegistryService(
       admin,
-      NETWORK_ID
     )
 
     // Deploy the identity registry contract

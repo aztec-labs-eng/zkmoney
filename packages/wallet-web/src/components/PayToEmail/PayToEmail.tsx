@@ -181,18 +181,8 @@ export function PayToEmail() {
           generatedPaylink || undefined // paylink (might be undefined at this point)
         )
         
-        // Update transaction timestamp and endTime in account storage
-        const currentAccount = AccountStorage.getCurrentAccount()
-        if (currentAccount) {
-          const txIndex = currentAccount.transactions.findIndex((tx: Transaction) => tx.queueId === deployQueueId);
-          if (txIndex >= 0) {
-            currentAccount.transactions[txIndex].timestamp = completionTime;
-            currentAccount.transactions[txIndex].endTime = completionTime;
-            currentAccount.transactions[txIndex].status = "success";
-            currentAccount.transactions[txIndex].queueId = undefined; // Remove queueId to mark as no longer active
-            AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
-          }
-        }
+        // Update transaction with completion information
+        TransactionService.updateTransactionCompletion(deployQueueId, "success", Date.now());
         
       } catch (batchError: unknown) {
         console.error("[PayToEmail] Batch execution failed:", batchError);

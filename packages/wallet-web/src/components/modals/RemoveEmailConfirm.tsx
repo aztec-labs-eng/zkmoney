@@ -43,37 +43,27 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
       // Note: emailRegistryService.removeEmail only takes account and email parameters
       const txHash = await emailRegistryService.removeEmail(kernelAccount, email)
       console.log("txHash", txHash)
-      
-      // Get current time for successful completion
-      const completionTime = Date.now();
-    
-      // Update status to completed
-      queueService.updateStatus(queueId, "success", 100, undefined, txHash)
-      
       if (!txHash) {
         throw new Error("Failed to remove email")
       }
+      // Get current time for successful completion
+      const completionTime = Date.now();
+
+    
+      // Update status to completed
+      queueService.updateStatus(queueId, "success", 100, undefined, txHash.toString())
+      
 
       // Create transaction record
       TransactionService.createEmailRegistryTransaction(
         queueId,
-        txHash,
+        txHash.toString(),
         "Remove Email",
         email
       )
       
-      // Update transaction timestamp and endTime in account storage
-      const currentAccount = AccountStorage.getCurrentAccount()
-      if (currentAccount) {
-        const txIndex = currentAccount.transactions.findIndex((tx) => tx.queueId === queueId);
-        if (txIndex >= 0) {
-          currentAccount.transactions[txIndex].timestamp = completionTime;
-          currentAccount.transactions[txIndex].endTime = completionTime;
-          currentAccount.transactions[txIndex].status = "success";
-          currentAccount.transactions[txIndex].queueId = undefined; // Remove queueId to mark as no longer active
-          AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
-        }
-      }
+      // Update transaction with completion information
+      TransactionService.updateTransactionCompletion(queueId, "success", completionTime)
       
       // Remove from local storage
       EmailStorage.removeEmailFromRegistry(kernelAccount.getAddress().toString())

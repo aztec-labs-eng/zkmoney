@@ -34,6 +34,7 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
+//@ts-ignore
 import DepositContractArtifactJson from '../../contracts/deposit/target/deposit_contract-Deposit.json' assert { type: 'json' };
 export const DepositContractArtifact = loadContractArtifact(DepositContractArtifactJson as NoirCompiledContract);
 
