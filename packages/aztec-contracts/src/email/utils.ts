@@ -60,7 +60,7 @@ export async function prepareJwtFromGoogle(
   const sub = jwtDecoded.payload.sub
   const subBytes = stringToFixedByteArray(sub, JWT_SUB_MAX_LEN)
   const subHash = poseidon2Hash(bytesToFields(subBytes))
-  const jwt_nonce = blockNumberToNoirNonce(jwtDecoded.payload.nonce)
+  const jwt_nonce = blockNumberToNoirNonce(1)
 
   const email = jwtDecoded.payload.email
   const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
@@ -103,7 +103,7 @@ export function decodeJwt(jwt: string) {
     sub: z.string(),
     iss: z.string(),
     iat: z.number(),
-    nonce: z.string(),
+    // nonce: z.string(),
     email: z.string(),
   })
   return {

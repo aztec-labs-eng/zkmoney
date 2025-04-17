@@ -536,6 +536,8 @@ export function ClaimFromEmail() {
                   <GoogleLogin
                         onSuccess={handleGoogleSuccess}
                         onError={handleGoogleError}
+                        useOneTap={true}
+                        use_fedcm_for_prompt={false} 
                         nonce={nonce}
                         type="standard"
                         shape="pill"

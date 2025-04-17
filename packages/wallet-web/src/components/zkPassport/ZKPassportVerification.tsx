@@ -235,8 +235,8 @@ export function ZKPassportVerification() {
 
       // Initialize queue service
       queueService = TransactionQueueService.getInstance()
-      const actionType = isAddingZkID ? "Add ZKID" : "Remove ZKID"
-      queueId = queueService.addToQueue(`${actionType} in Registry`, 30000)
+      const actionType = "Add ZKID"
+      queueId = queueService.addToQueue(`${actionType} from Registry`, 30000)
       queueService.updateStatus(queueId, "signing", 10)
 
       // Verify that the Identity Registry address exists
@@ -331,7 +331,7 @@ export function ZKPassportVerification() {
       // Initialize queue service
       queueService = TransactionQueueService.getInstance()
       const actionType = "Remove ZKID"
-      queueId = queueService.addToQueue(`${actionType} in Registry`, 30000)
+      queueId = queueService.addToQueue(`${actionType} fromRegistry`, 30000)
       queueService.updateStatus(queueId, "signing", 10)
 
       // Verify that the Identity Registry address exists
@@ -441,7 +441,7 @@ export function ZKPassportVerification() {
       // Initialize queue service
       queueService = TransactionQueueService.getInstance()
       const actionType = "Remove ZKID"
-      queueId = queueService.addToQueue(`${actionType} in Registry with Proof`, 30000)
+      queueId = queueService.addToQueue(`${actionType} from Registry with Proof`, 30000)
       queueService.updateStatus(queueId, "signing", 10)
 
       const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()

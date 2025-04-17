@@ -12,6 +12,7 @@ import { EmailParams, HashParams } from "src/types/account"
 
 // TODO: add option "use existing passkey" in account create flow...?
 // then ppl can use their yubikey or face id or something for a new obsidion account.
+const NONCE = "1"
 
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   const { accountExists, createAccount, createSecretKey } = useAccountContext()
@@ -366,12 +367,17 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                       <GoogleLogin
                         onSuccess={handleGoogleSuccess}
                         onError={handleGoogleError}
-                        nonce={nonce}
+                        useOneTap={true}
+                        use_fedcm_for_prompt={false} 
+                        nonce={NONCE}
                         type="standard"
                         shape="pill"
                         theme="filled_black"
                         size="large"
                         width="50%"
+                        cancel_on_tap_outside={true}
+                        auto_select={false}
+                        prompt_parent_id="google-one-tap-container"
                       />
                     </div>
                   ) : (
