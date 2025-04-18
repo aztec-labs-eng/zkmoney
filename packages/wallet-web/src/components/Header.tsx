@@ -28,10 +28,6 @@ export function Header({
     updateSelectedSettingPage("networks")
   }
 
-  console.log("networks: ", networks)
-  console.log("selectedNetwork: ", selectedNetwork)
-  console.log("sortedNetworks: ", sortedNetworks)
-
   return (
     <header className="h-16 py-4 flex items-center justify-between px-4 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
       <div className="flex items-center">

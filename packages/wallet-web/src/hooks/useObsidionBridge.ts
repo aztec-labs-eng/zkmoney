@@ -40,8 +40,6 @@ export function useObsidionBridge(isPopup: boolean) {
     setObsidionRpcService(new ObsidionRpcService(uiManager))
   }, [obsidionRpcService, uiManager])
 
-  console.log("rpcService.queue:", obsidionRpcService?.queue)
-
   useEffect(() => {
     if (!uiManager) return
     uiManager.on("stateChanged", setUiState)
@@ -58,7 +56,6 @@ export function useObsidionBridge(isPopup: boolean) {
     console.log("uriParam", uriParam)
 
     if (isPopup && uriParam) {
-      console.log("Connection string:", uriParam)
       handleJoinBridge(obsidionRpcService, uriParam, true)
     } else {
       loadBridge(obsidionRpcService)

@@ -31,7 +31,7 @@ contract EmailRegistry {
     global JWT_PAYLOAD_MAX_LEN: u32 =
         comptime { nodash::div_ceil(JWT_PAYLOAD_JSON_MAX_LEN, 3) * 4 };
     global JWT_NONCE_LEN: u32 = 64;
-    global SCHEDULED_DELAY_CHANGE: u32 = 3; //3 blocks to align with porcos findings with devnet
+    global SCHEDULED_DELAY_CHANGE: u32 = 6; //3 blocks to align with porcos findings with devnet
     global GOOGLE_PUBLIC_KEY_LIMBS_LEN: u32 = 36;
 
     //TODO: change, this is for testing

@@ -2,7 +2,7 @@ use dep::aztec::prelude::{PrivateContext, SharedMutable};
 use dep::aztec::protocol_types::traits::{Deserialize, FromField, Packable, Serialize, ToField};
 use std::hash::poseidon2;
 
-global SCHEDULED_DELAY_CHANGE: u32 = 3;
+global SCHEDULED_DELAY_CHANGE: u32 = 6;
 global GOOGLE_PUBLIC_KEY_LIMBS_LEN: u32 = 36;
 global EMAIL_LEN: u32 = 64;
 global E_LEN: u32 = 1;

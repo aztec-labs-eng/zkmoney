@@ -39,10 +39,7 @@ export class KernelAccountContractClass extends DefaultAccountContract {
   }
 
   async getDeploymentFunctionAndArgs() {
-    return {
-      constructorName: "constructor",
-      constructorArgs: [],
-    }
+    return undefined
   }
 
   async getSudoConstructorCall(address: AztecAddress, wallet: AccountWallet) {
@@ -52,16 +49,18 @@ export class KernelAccountContractClass extends DefaultAccountContract {
 
     let sudoContractorCall
     if (this.emailParams) {
-        sudoContractorCall = await (kernelAccounctContract.methods.constructor_email(
-          args.constructorArgs[0], 
+      sudoContractorCall = await kernelAccounctContract.methods
+        .constructor_email(
+          args.constructorArgs[0],
           args.constructorArgs[1],
           this.emailParams.emailRegistryAddr,
-          this.emailParams.processedJwt as any
-        )).request()
+          this.emailParams.processedJwt as any,
+        )
+        .request()
     } else {
-        sudoContractorCall =  await (kernelAccounctContract.methods.constructor_no_email(
-          args.constructorArgs[0], args.constructorArgs[1]
-        )).request()
+      sudoContractorCall = await kernelAccounctContract.methods
+        .constructor_no_email(args.constructorArgs[0], args.constructorArgs[1])
+        .request()
     }
 
     return sudoContractorCall

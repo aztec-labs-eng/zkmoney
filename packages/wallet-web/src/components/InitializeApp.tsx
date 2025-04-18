@@ -7,7 +7,12 @@ import {
   registerContractFromObsidionPXE,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import { createFeeJuiceDeployer, getSponsoredFPCAddress, sendEmptyTxs } from "@obsidion/kernel"
+import {
+  createFeeJuiceDeployer,
+  getSponsoredFPCAddress,
+  sendEmptyTxs,
+  SHARED_MUTABLE_DELAY,
+} from "@obsidion/kernel"
 import { useEmail, useIdentityRegistry } from "src/hooks"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { AccountWallet } from "@aztec/aztec.js"
@@ -132,7 +137,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           if (!emailRegistryService || !deployer || !pxe) return
 
           const emailRegistry = await emailRegistryService.deployEmailRegistryAndInitialize()
-          await sendEmptyTxs(deployer, pxe, 3)
+          await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
           await LastJwkIdUpdateStorage.setLastJwkIdUpdateCheck(Date.now())
 
           const emailRegistryAddress = emailRegistry.address.toString()

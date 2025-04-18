@@ -39,7 +39,6 @@ export function Balance() {
 
   useEffect(() => {
     const handleGetAssets = async () => {
-      console.log("handleGetAssets...")
       await loadAssets(false)
     }
 
@@ -56,11 +55,9 @@ export function Balance() {
   const handleFaucet = async () => {
     console.log("handleFaucet...")
     if (!faucetService) return
-    console.log("faucetService in Balances.tsx", faucetService)
     setIsFaucetLoading(true)
     await faucetService.deployAndFaucet()
     setIsFaucetLoading(false)
-    console.log("handleFaucet after await")
     await loadAssets(true)
   }
 

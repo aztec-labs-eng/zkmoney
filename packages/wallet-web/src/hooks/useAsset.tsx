@@ -148,8 +148,6 @@ export const useAsset = () => {
         }
       })
 
-      console.log("Updated assets:", updatedAssets)
-
       // Single account check at the start
       if (!checkIsSameAccount(accountCompleteAddress)) {
         console.log(

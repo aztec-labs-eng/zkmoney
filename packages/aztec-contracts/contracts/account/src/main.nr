@@ -48,12 +48,7 @@ contract KernelAccount {
     }
 
     #[private]
-    #[initializer]
-    fn constructor() {
-        debug_log("[KernelAccount] constructor...");
-    }
-
-    #[private]
+    #[noinitcheck]
     fn constructor_no_email(
         authenticator_address: AztecAddress,
         signing_pubkeys: [Field; INSTALL_KEYS_LEN],
@@ -69,6 +64,7 @@ contract KernelAccount {
     }
 
     #[private]
+    #[noinitcheck]
     fn constructor_email(
         authenticator_address: AztecAddress,
         signing_pubkeys: [Field; INSTALL_KEYS_LEN],
@@ -110,6 +106,7 @@ contract KernelAccount {
 
 
     #[private]
+    #[noinitcheck]
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
         debug_log("verify_private_authwit()...");
@@ -118,6 +115,7 @@ contract KernelAccount {
     }
 
     #[private]
+    #[noinitcheck]
     fn entrypoint(
         app_payload: AppPayload,
         fee_payload: FeePayload,

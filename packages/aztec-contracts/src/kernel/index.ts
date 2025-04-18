@@ -116,7 +116,6 @@ export async function createKernelAccountWallet(
       deployer,
       KernelAccountContractArtifact,
       KernelAccountContract.at,
-      [],
     )
 
     const deployArgsResult = await kernelAccountContractClass.getSudoConstructorCall(
@@ -131,8 +130,6 @@ export async function createKernelAccountWallet(
         universalDeploy: true,
         skipPublicDeployment: false,
         skipClassRegistration: false,
-        skipInitialization: false,
-        skipPublicSimulation: true,
         extraPayloads: [deployArgsResult],
       })
       .wait()

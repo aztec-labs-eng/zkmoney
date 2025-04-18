@@ -19,8 +19,6 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   const { pxe } = useNetworkContext()
   const { emailRegistryService } = useEmail()
 
-  console.log("origin", window.location.origin)
-
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [status, setStatus] = useState<string>("")

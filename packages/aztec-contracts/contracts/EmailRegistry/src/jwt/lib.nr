@@ -21,7 +21,7 @@ global JWT_AUD_MAX_LEN: u32 = 128;
 global JWT_ISS_MAX_LEN: u32 = 32;
 comptime global JWT_PAYLOAD_JSON_MAX_LEN: u32 = 768;
 global JWT_PAYLOAD_MAX_LEN: u32 = comptime { nodash::div_ceil(JWT_PAYLOAD_JSON_MAX_LEN, 3) * 4 };
-global SCHEDULED_DELAY_CHANGE: u32 = 3; //3 blocks to align with porcos findings with devnet
+global SCHEDULED_DELAY_CHANGE: u32 = 6; //3 blocks to align with porcos findings with devnet
 
 global AUD_BYTES: [u8; JWT_AUD_MAX_LEN] = [
     // "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"

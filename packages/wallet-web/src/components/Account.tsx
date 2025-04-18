@@ -31,14 +31,6 @@ export function AccountDisplay() {
   const [accountRenameModalOpen, setAccountRenameModalOpen] = useState<boolean>(false)
 
   useEffect(() => {
-    console.log(
-      "accountExists: ",
-      accountExists,
-      "kernelAccount: ",
-      kernelAccount,
-      "account: ",
-      account,
-    )
     if (accountExists === false && !account) {
       setAccountCreateModalOpen(true)
     }
