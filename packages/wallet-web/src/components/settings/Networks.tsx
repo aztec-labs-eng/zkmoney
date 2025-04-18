@@ -122,7 +122,9 @@ export function Networks() {
 
                     {_selectedNetwork?.name === network.name && (
                       <>
-                        <p className="text-sm text-gray-500">PXE URL: {network.pxeUrl}</p>
+                        {network.pxeUrl && (
+                          <p className="text-sm text-gray-500">PXE URL: {network.pxeUrl}</p>
+                        )}
                         <p className="text-sm text-gray-500">Node URL: {network.nodeUrl}</p>
                         <p className="text-sm text-gray-500">L1 RPC URL: {network.l1RpcUrl}</p>
                       </>

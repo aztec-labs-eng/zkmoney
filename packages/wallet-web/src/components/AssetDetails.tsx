@@ -172,8 +172,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     value: "",
   })
 
-  console.log("recipient in AssetDetails.tsx", recipient)
-
   useEffect(() => {
     if (typeof window !== "undefined") {
       const storedConfig = localStorage.getItem("obsidion_send_token_input")

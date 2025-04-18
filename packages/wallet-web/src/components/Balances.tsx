@@ -13,21 +13,15 @@ import {
 } from "lucide-react"
 import numeral from "numeral"
 import { Asset } from "src/types"
-import {
-  useAccountContext,
-  useAssetContext,
-  useUIConfigContext,
-  useNetworkContext,
-} from "src/contexts"
+import { useAssetContext, useUIConfigContext, useNetworkContext } from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { useCopyText } from "src/hooks"
-import { FaucetService, AddressStorage } from "src/backend"
+import { FaucetService } from "src/backend"
 import { AddTokenModal, RemoveTokenModal } from "./modals"
 
 const ITEMS_PER_PAGE = 10
 
 export function Balance() {
-  const { pxe } = useNetworkContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset, tokenService } = useAssetContext()
   const { updateSelectedAction } = useUIConfigContext()
 

@@ -3,25 +3,9 @@
     "target": "ES2022",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    // "allowSyntheticDefaultImports": true,
-    // "esModuleInterop": true,
-    // "downlevelIteration": true,
-    // "importHelpers": false,
-    // "resolveJsonModule": true,
     "resolveJsonModule": true,
-    // "composite": true,
-    // "skipLibCheck": true,
-    // "noImplicitOverride": true,
-    // "allowArbitraryExtensions": true,
-
-    // // lib
-    // "sourceMap": true,
-    // "declaration": true,
-    // "declarationMap": true,
-    // compatibility
     "esModuleInterop": true,
     "skipLibCheck": true,
-    // "verbatimModuleSyntax": true,
 
     // lib
     "sourceMap": true,

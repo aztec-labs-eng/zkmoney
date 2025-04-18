@@ -27,7 +27,7 @@
     "express-rate-limit": "^7.5.0",
     "node-fetch": "^3.3.2",
     "ts-node": "10.9.1",
-    "typescript": "^5.0.4",
+    "typescript": "5.7.3",
     "viem": "2.23.7",
     "vite": "^6.3.0",
     "vite-node": "^3.1.1",

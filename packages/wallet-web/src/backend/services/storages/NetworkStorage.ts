@@ -2,8 +2,7 @@ import { createAztecNodeClient } from "@aztec/aztec.js"
 
 export const DEFAULT_DEVNET_ID =
   "0x0b48fd494af6b44479df3c133be954d9578da43b8bf5b523bcba30bf6ae9f045" // first block hash of devnet
-// export const DEFAULT_DEVNET_PXE_URL = "https://registry.obsidion.xyz/node"
-export const DEFAULT_DEVNET_PXE_URL = "http://34.169.170.55:8080"
+export const DEFAULT_DEVNET_PXE_URL = "https://registry.obsidion.xyz/node"
 export const DEFAULT_DEVNET_L1_RPC_URL = "http://34.169.72.63:8545"
 
 // TODO: add chain id...?

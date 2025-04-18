@@ -106,9 +106,9 @@ export class FaucetService {
     const getTokenPromises = []
 
     // temp measure to skip public token transfers on devnet
-    // if (!NetworkStorage.isProd()) {
-    //getTokenPromises.push(this.tokenService.sendToken(token, accAddress, amount, true, wallet))
-    //}
+    if (!NetworkStorage.isProd()) {
+      getTokenPromises.push(this.tokenService.sendToken(token, accAddress, amount, true, wallet))
+    }
 
     getTokenPromises.push(this.tokenService.sendToken(token, accAddress, amount, false, wallet))
 

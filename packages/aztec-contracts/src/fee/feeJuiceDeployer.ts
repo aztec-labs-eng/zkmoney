@@ -27,10 +27,11 @@ const MONEYMONEY = 1000000000000000000n
 const MNEMONIC = "test test test test test test test test test test test junk"
 const logger = createLogger("FeeJuice")
 
-export const OBSIDION_DEPLOYER_SECRET_KEY =
-  "0x11b81fdfba64c70a6bd01c54c7939b7335d511eb4d848f48b1e0c7048849b8f0"
 // export const OBSIDION_DEPLOYER_SECRET_KEY =
-//   "0x0000000000000000000000000000000000000000000000000000000000000000"
+//   "0x11b81fdfba64c70a6bd01c54c7939b7335d511eb4d848f48b1e0c7048849b8f0"
+export const OBSIDION_DEPLOYER_SECRET_KEY =
+  "0x0000000000000000000000000000000000000000000000000000000000000000"
+
 //When testing locally, this will auto deploy.
 //when testing on testnet/ our hosted pxe, this will be already deployed.
 //all deployed on one pxe instance for now.

@@ -240,13 +240,6 @@ export const useAccount = () => {
         )
       }
 
-      // await pxe.registerAccount(
-      //   secretKey,
-      //   (
-      //     await CompleteAddress.fromString(currentAccount.completeAddress)
-      //   ).partialAddress,
-      // )
-
       return kernelAccount
     } catch (error) {
       console.error("Failed to get kernel account: ", error)

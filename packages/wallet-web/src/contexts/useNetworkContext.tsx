@@ -81,8 +81,20 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
 
           // TODO: set this false only in initialization.
           // after that, set it to true to enable prover
-          //config.proverEnabled = isProd
-          config.proverEnabled = false
+          const storedProverSetting = localStorage.getItem("prover_enabled")
+          if (storedProverSetting !== null) {
+            // User has explicitly set a preference
+            config.proverEnabled =
+              storedProverSetting === "true"
+                ? true
+                : storedProverSetting === "false"
+                ? false
+                : isProd
+          } else {
+            // No user preference, default to isProd
+            config.proverEnabled = isProd
+          }
+
           console.log("creating pxe with config: ", config)
 
           pxe = await createPXEService(node, config)

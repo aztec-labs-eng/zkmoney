@@ -270,7 +270,6 @@ export class TokenService {
             }
 
             // temp measure to skip public token balance fetching on devnet
-            // if (!NetworkStorage.isProd()) {
             try {
               const testAccount = await getObsidionDeployer(this.pxe)
               const rawPublicBalance = await tokenContract
@@ -283,9 +282,6 @@ export class TokenService {
               console.error(`Error fetching public balance for token ${token.address}:`, error)
               return 0
             }
-            // } else {
-            //   return 0
-            // }
           })(),
         ])
 
@@ -543,7 +539,7 @@ export class TokenService {
       true,
     )
     if (!tokenContractClass.artifact) {
-      // throw new Error("Token contract artifact not found")
+      // TODO: How to support multiple types of token contracts?
       tokenContractClass.artifact = TokenContract.artifact
     }
 
