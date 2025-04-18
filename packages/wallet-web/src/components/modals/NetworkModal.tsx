@@ -72,7 +72,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
 
   const handleSubmit = async () => {
     // Check for empty required fields
-    if (!formData.displayName || !formData.pxeUrl || !formData.nodeUrl || !formData.l1RpcUrl) {
+    if (!formData.displayName || !formData.nodeUrl || !formData.l1RpcUrl) {
       setError("All fields are required")
       return
     }
