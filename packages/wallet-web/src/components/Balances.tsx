@@ -38,6 +38,7 @@ export function Balance() {
   const currentAssets = assets?.slice(startIndex, endIndex) || []
 
   useEffect(() => {
+    if (!tokenService) return
     const handleGetAssets = async () => {
       await loadAssets(false)
     }

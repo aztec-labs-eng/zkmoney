@@ -7,12 +7,7 @@ import {
   registerContractFromObsidionPXE,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import {
-  createFeeJuiceDeployer,
-  getSponsoredFPCAddress,
-  sendEmptyTxs,
-  SHARED_MUTABLE_DELAY,
-} from "@obsidion/kernel"
+import { createFeeJuiceDeployer, getSponsoredFPCAddress } from "@obsidion/kernel"
 import { useEmail, useIdentityRegistry } from "src/hooks"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { AccountWallet } from "@aztec/aztec.js"
@@ -21,7 +16,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { pxe, aztecNode, networkStatus, currentNetwork } = useNetworkContext()
   const [isFeeJuiceInitialized, setIsFeeJuiceInitialized] = useState(false)
   const [isEmailRegistryInitialized, setIsEmailRegistryInitialized] = useState(false)
-  const [isIdentityRegistryInitialized, setIsIdentityRegistryInitialized] = useState(true)
+  const [isIdentityRegistryInitialized, setIsIdentityRegistryInitialized] = useState(false)
   const [isNetworkChecked, setIsNetworkChecked] = useState(false)
   const [error, setError] = useState<string>()
   const { emailRegistryService } = useEmail(!isFeeJuiceInitialized)
@@ -66,10 +61,10 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         const storedFpcAddress = await AddressStorage.getFpcAddress()
         console.log("storedFpcAddress: ", storedFpcAddress)
 
-        console.log("Deploying new FeeJuice contract...")
         const network = NetworkStorage.getNetworkSync()
 
         if (!storedFpcAddress) {
+          console.log("Deploying new FeeJuice contract...")
           const sponsoredFPCAddress = await getSponsoredFPCAddress()
           console.log("sponsoredFPCAddress", sponsoredFPCAddress)
 
@@ -137,7 +132,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           if (!emailRegistryService || !deployer || !pxe) return
 
           const emailRegistry = await emailRegistryService.deployEmailRegistryAndInitialize()
-          await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
           await LastJwkIdUpdateStorage.setLastJwkIdUpdateCheck(Date.now())
 
           const emailRegistryAddress = emailRegistry.address.toString()
@@ -161,7 +155,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initializeIdentityRegistry = async () => {
-      if (!pxe && isFeeJuiceInitialized) return
+      if (!pxe || !isFeeJuiceInitialized) return
 
       try {
         const storedIdentityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
@@ -185,10 +179,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
           setIsIdentityRegistryInitialized(true)
         } else {
-          console.log(
-            "Using existing Identity Registry at:",
-            storedIdentityRegistryAddress.toString(),
-          )
           setIsIdentityRegistryInitialized(true)
         }
       } catch (err) {
