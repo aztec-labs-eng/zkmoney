@@ -4,6 +4,7 @@ import cn from "classnames"
 import { PayToEmail } from "./PayToEmail"
 import { ClaimFromEmail } from "./ClaimFromEmail"
 import { useLocation } from "react-router-dom"
+import { useAccountContext } from "src/contexts"
 
 export function EmailPayments() {
   const [activeTab, setActiveTab] = useState<"send" | "claim">("send")
@@ -19,6 +20,7 @@ export function EmailPayments() {
     const hasSender = searchParams.has('sender') || hashParams.has('sender')
     const hasPartial = searchParams.has('partial') || hashParams.has('partial')
     const tabParam = searchParams.get('tab') || hashParams.get('tab')
+    const hasCode = searchParams.has('code') // Check if we have a Google auth code
     
     // If tab parameter is specified, switch to that tab
     if (tabParam === 'claim') {
@@ -29,6 +31,16 @@ export function EmailPayments() {
     else if (hasSecret && hasSender && hasPartial) {
       console.log('[EmailPayments] Detected claim parameters in URL, switching to claim tab')
       setActiveTab("claim")
+    }
+    // If we have a code parameter and stored intent is claim, switch to claim tab
+    else if (hasCode && localStorage.getItem('email_payments_intent') === 'claim') {
+      console.log('[EmailPayments] Detected auth code with claim intent, switching to claim tab')
+      setActiveTab("claim")
+    }
+    
+    // Clean up localStorage after checking
+    if (hasCode) {
+      localStorage.removeItem('email_payments_intent')
     }
   }, [location])
 

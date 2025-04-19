@@ -14,7 +14,6 @@ use std::hash::poseidon2;
 // TODO(security): if sub is too long, account is lost
 global JWT_SUB_MAX_LEN: u32 = 64; // UUID is 36 chars but we add some buffer to be safe
 // Note: keep in sync with JS
-global JWT_NONCE_LEN: u32 = 64; // 32 bytes
 // Add this with the other constants
 global EMAIL_LEN: u32 = 64;
 global JWT_AUD_MAX_LEN: u32 = 128;
@@ -64,7 +63,6 @@ pub fn assert_verify_jwt<let HeaderAndPayloadMaxLen: u32, let PayloadJsonMaxLen:
 pub fn assert_verify_jwt_payload<let N: u32>(
     payload_json_padded: [u8; N],
     expected_jwt_iat: u64,
-    expected_jwt_nonce: [u8; JWT_NONCE_LEN],
     expected_email_bytes: [u8; EMAIL_LEN],
 ) {
     // TODO(security): haystack size should be based on N
@@ -94,15 +92,6 @@ pub fn assert_verify_jwt_payload<let N: u32>(
         );
     }
     //TODO: does this need to be turned to bytes at all?
-
-    {
-        // verify "jwt.nonce"
-        let jwt_nonce: [u8; JWT_NONCE_LEN] = extract_jwt_payload_field_str(haystack, "nonce");
-        assert(
-            jwt_nonce == expected_jwt_nonce,
-            f"jwt.nonce mismatch: expected {expected_jwt_nonce}, got {jwt_nonce}",
-        );
-    }
 
     {
         // verify "jwt.iat"

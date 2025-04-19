@@ -144,7 +144,7 @@ initialized: {
     constructor: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** constructor_email(authenticator_address: struct, signing_pubkeys: array, emailRegistryAddress: struct, jwt: struct) */
-    constructor_email: ((authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[], emailRegistryAddress: AztecAddressLike, jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: (bigint | number)[], jwt_iat: (bigint | number), public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    constructor_email: ((authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[], emailRegistryAddress: AztecAddressLike, jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: (bigint | number)[], jwt_iat: (bigint | number), public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], jwk_id: FieldLike, email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** constructor_no_email(authenticator_address: struct, signing_pubkeys: array) */
     constructor_no_email: ((authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

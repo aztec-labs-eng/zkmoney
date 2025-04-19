@@ -373,6 +373,7 @@ export function TransactionItem({
                           
                           // Create URL parameters
                           const params = new URLSearchParams()
+                          params.append('tab', 'claim')
                           params.append('secret', tx.escrowSecret)
                           params.append('sender', tx.kernelAccountAddress)
                           params.append('partial', tx.partialAddress)

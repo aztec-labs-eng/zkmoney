@@ -25,7 +25,6 @@ export interface JwtInput {
   public_key_limbs: string[]
   public_key_redc_limbs: string[]
   jwk_id: `0x${string}`
-  jwt_nonce: number[]
   email_bytes: Uint8Array
 }
 
@@ -60,7 +59,7 @@ export async function prepareJwtFromGoogle(
   const sub = jwtDecoded.payload.sub
   const subBytes = stringToFixedByteArray(sub, JWT_SUB_MAX_LEN)
   const subHash = poseidon2Hash(bytesToFields(subBytes))
-  const jwt_nonce = blockNumberToNoirNonce(1)
+  // const jwt_nonce = blockNumberToNoirNonce(1)
 
   const email = jwtDecoded.payload.email
   const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
@@ -82,7 +81,6 @@ export async function prepareJwtFromGoogle(
     public_key_limbs: publicKey.limbs.public_key_limbs,
     public_key_redc_limbs: publicKey.limbs.public_key_redc_limbs,
     jwk_id,
-    jwt_nonce,
     email_bytes: emailBytes,
   }
 

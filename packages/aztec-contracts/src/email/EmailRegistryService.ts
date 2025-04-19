@@ -191,7 +191,7 @@ export class EmailRegistryService {
     }
   }
 
-  public async removeEmail(account: AccountWallet, email: string) {
+  public async removeEmail(account: AccountWallet, email: string, options?: SendMethodOptions) {
     try {
       const emailRegistry = await this.getEmailRegistry()
       if (!emailRegistry) {
@@ -204,8 +204,19 @@ export class EmailRegistryService {
       const subHash = await this.emailRegistryStoreClient.getSubHashFromBackend(preEmailHash)
       const emailHash = poseidon2Hash([BigInt(subHash), preEmailHash])
 
+
+      const sendOptions: SendMethodOptions = options ?? {
+        fee: {
+          gasSettings: GasSettings.default({
+            maxFeesPerGas: await account.getCurrentBaseFees(),
+          }),
+        },
+        nonce: Fr.random(),
+        cancellable: true,
+      }
+
       // Call the remove_email function
-      const tx = await emailRegistry.withWallet(account).methods.remove_email(emailHash).send().wait()
+      const tx = await emailRegistry.withWallet(account).methods.remove_email(emailHash).send({...sendOptions}).wait()
       const txHash = await tx.txHash
       console.log("Email removed successfully from contract")
       return txHash

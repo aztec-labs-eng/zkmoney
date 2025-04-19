@@ -1,11 +1,11 @@
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { Mail, ArrowDownToLine, Loader2, Copy, CheckCheck, Info, AlertCircle, CheckCircle } from "lucide-react"
 import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
-import { AccountEscrowContract, getSponsoredFeePaymentMethod, stringToFixedByteArray, bytesToFields, EMAIL_LEN, prepareJwtFromGoogle, PublicKeyRegistry, JwtInput, SponsoredFeePaymentMethod } from "@obsidion/kernel"
+import { AccountEscrowContract, getSponsoredFeePaymentMethod, stringToFixedByteArray, bytesToFields, EMAIL_LEN, prepareJwtFromGoogle, PublicKeyRegistry, JwtInput, SponsoredFeePaymentMethod, decodeJwt } from "@obsidion/kernel"
 import { AztecAddress, Fr, Wallet, BatchCall, deriveKeys, UniqueNote } from "@aztec/aztec.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
-import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
+import { CredentialResponse, GoogleLogin, useGoogleLogin } from "@react-oauth/google"
 import { PartialAddress } from "@aztec/stdlib/contract"
 import { computeAddress } from "@aztec/stdlib/keys"
 import { useEmail } from "src/hooks"
@@ -15,6 +15,7 @@ import { TransactionService } from "src/backend/services"
 import { AccountStorage } from "src/backend"
 import { Transaction } from "src/types"
 import { NotesFilter } from "@aztec/stdlib/note"
+import axios from "axios"
 
 
 export function ClaimFromEmail() {
@@ -35,16 +36,17 @@ export function ClaimFromEmail() {
   const [tokenSymbol, setTokenSymbol] = useState<string | null>(null)
   const [copiedTxId, setCopiedTxId] = useState(false)
   const [txId, setTxId] = useState<string | null>(null)
-  const [nonce, setNonce] = useState<string | null>(null)
-  const [nonceLoading, setNonceLoading] = useState(true)
   const [jwt, setJwt] = useState<JwtInput | null>(null)
   const [partialAddress, setPartialAddress] = useState("")
   const { emailRegistryService } = useEmail()
   const [showNotification, setShowNotification] = useState(false)
-  const [nonceRetries, setNonceRetries] = useState(0)
   const [fromPaylink, setFromPaylink] = useState(false)
   const [copiedAddress, setCopiedAddress] = useState(false)
   const [copiedPartialAddress, setCopiedPartialAddress] = useState(false)
+  const [isGoogleReady, setIsGoogleReady] = useState(true)
+  
+  // Component is always considered 'opened' when rendered
+  const componentVisible = true
 
   // Parse URL parameters on component mount
   useEffect(() => {
@@ -57,7 +59,9 @@ export function ClaimFromEmail() {
     const secretParam = searchParams.get('secret') || hashParams.get('secret')
     const senderParam = searchParams.get('sender') || hashParams.get('sender')
     const partialAddressParam = searchParams.get('partial') || hashParams.get('partial')
-
+    console.log("secretParam", secretParam)
+    console.log("senderParam", senderParam)
+    console.log("partialAddressParam", partialAddressParam)
     
     if (secretParam && senderParam && partialAddressParam) {
       setEscrowSecret(secretParam)
@@ -71,7 +75,141 @@ export function ClaimFromEmail() {
       // Clean the URL without reloading the page
       navigate(location.pathname, { replace: true })
     }
+    
+    // Check for stored parameters that might have been saved before Google auth redirect
+    checkForStoredParams()
   }, [location, navigate])
+
+  // Check URL for Google OAuth redirect code
+  useEffect(() => {
+    if (componentVisible) {
+      const urlParams = new URLSearchParams(window.location.search)
+      const code = urlParams.get('code')
+      console.log("window.location.origin", window.location.origin)
+      console.log("window.location.pathname", window.location.pathname)
+      console.log("window.location.search", window.location.search)
+      console.log("window",  window.location.origin + window.location.pathname)
+      
+      if (code) {
+        // Clear the URL without refreshing the page
+        window.history.replaceState({}, document.title, window.location.pathname)
+        
+        // Process the code
+        processGoogleAuthCode(code)
+        console.log("[ClaimFromEmail] Processed Google auth code:", code)
+        console.log("[ClaimFromEmail] kernelAccount status:", kernelAccount ? "initialized" : "not initialized")
+        
+        // Check for stored payment parameters after authentication
+        checkForStoredParams()
+      }
+    }
+  }, [componentVisible])
+
+  // Store payment parameters before Google authentication
+  const storePaymentParams = () => {
+    // Get the current parameters
+    const searchParams = new URLSearchParams(location.search)
+    const hashParams = location.hash ? new URLSearchParams(location.hash.split('?')[1] || '') : new URLSearchParams()
+    
+    // Check for and store payment parameters
+    const secret = searchParams.get('secret') || hashParams.get('secret') || escrowSecret
+    const sender = searchParams.get('sender') || hashParams.get('sender') || senderAddress
+    const partial = searchParams.get('partial') || hashParams.get('partial') || partialAddress
+    
+    if (secret && sender && partial) {
+      localStorage.setItem('claim_payment_params', JSON.stringify({
+        secret,
+        sender,
+        partial
+      }))
+      console.log("[ClaimFromEmail] Stored payment parameters in localStorage")
+    }
+  }
+
+  // Check for stored payment parameters after authentication
+  const checkForStoredParams = () => {
+    const storedParams = localStorage.getItem('claim_payment_params')
+    if (storedParams) {
+      try {
+        const { secret, sender, partial } = JSON.parse(storedParams)
+        console.log("[ClaimFromEmail] Retrieved stored payment parameters:", { secret, sender, partial })
+        setEscrowSecret(secret)
+        setSenderAddress(sender)
+        setPartialAddress(partial)
+        setFromPaylink(true)
+        
+        // Don't remove the stored params yet - they'll be cleared after successful claim
+      } catch (e) {
+        console.error("[ClaimFromEmail] Failed to parse stored payment parameters", e)
+        localStorage.removeItem('claim_payment_params')
+      }
+    }
+  }
+
+  const processGoogleAuthCode = async (code: string) => {
+    console.log("[ClaimFromEmail] Processing Google auth code:", code)
+    // Comment out these checks to allow processing even if kernelAccount isn't initialized yet
+    // if (!kernelAccount) {
+    //   setError("Kernel account not initialized")
+    //   return
+    // }
+    // if (!pxe) {
+    //   setError("PXE not initialized")
+    //   return
+    // }
+    // if (!emailRegistryService) {
+    //   setError("Email registry not initialized")
+    //   return
+    // }
+
+    setLoading(true)
+    setError(null)
+    
+    try {
+      // Exchange the code for tokens through our backend
+      console.log("Exchanging code for tokens")
+      const response = await axios.post(`${import.meta.env.VITE_BACKEND_URL}/api/auth/google/token`, { 
+        code, 
+        redirect_uri: window.location.origin + "/email_payments?tab=claim" 
+      })
+      const { tokens } = response.data
+      console.log("tokens", tokens.id_token)
+
+      if (!tokens || !tokens.id_token) {
+        throw new Error("Failed to get valid tokens from Google")
+      }
+
+      //decode the id_token
+      const decoded = decodeJwt(tokens.id_token)
+      console.log("decoded", decoded)
+      
+      // Process the JWT token
+      const publicKeyRegistry = new PublicKeyRegistry()
+      const { input, subHash, emailHash } = await prepareJwtFromGoogle(
+        tokens.id_token,
+        publicKeyRegistry,
+      )
+
+      // Extract email from the decoded token
+      if (decoded.payload && decoded.payload.email) {
+        setEmail(decoded.payload.email)
+      }
+
+      // Set the JWT input for later use in claiming
+      setJwt(input)
+      
+      // Set email as verified and move to the details step
+      setEmailVerified(true)
+      setStep("details")
+      console.log("step", step)
+    } catch (err) {
+      console.error("[ClaimFromEmail] Failed to process Google login:", err)
+      setError("Failed to process Google login. Please try again.")
+    } finally {
+      console.log("loading false")
+      setLoading(false)
+    }
+  }
 
   // Effect to hide notification after delay
   useEffect(() => {
@@ -86,76 +224,31 @@ export function ClaimFromEmail() {
     };
   }, [showNotification]);
 
-  useEffect(() => {
-    const getNonce = async () => {
-      if (!pxe) return
-      try {
-        setNonceLoading(true)
-        const blockNumber = await pxe.getBlockNumber()
-        const nonceValue = blockNumber.toString()
-        setNonce(nonceValue)
-      } catch (err) {
-        setError("Failed to initialize email verification. Please reload the page.")
-      } finally {
-        setNonceLoading(false)
-      }
+  // Use redirect flow instead of popup
+  const googleLogin = useGoogleLogin({
+    flow: "auth-code",
+    ux_mode: "redirect",
+    redirect_uri: window.location.origin + "/email_payments?tab=claim",
+    onNonOAuthError: (error) => {
+      console.error("Google login non-OAuth error:", error)
+      setError("Google login failed. Please try again.")
     }
-    getNonce()
-  }, [pxe, nonceRetries])
-
-  const handleGoogleSuccess = async (credentialResponse: CredentialResponse) => {
-    if (!kernelAccount || !pxe) {
-      setError("Wallet not initialized")
-      return
-    }
-
-    if (!credentialResponse.credential) {
-      setError("No credential received from Google")
-      return
-    }
-
-    if (!nonce) {
-      setError("Nonce not initialized. Please refresh the page.")
-      return
-    }
-
-    setLoading(true)
-    setError(null)
-    try {
-      const publicKeyRegistry = new PublicKeyRegistry()
-      
-      // Process the JWT from Google
-      const {
-        input,
-        subHash,
-        emailHash: preEmailHash,
-      } = await prepareJwtFromGoogle(credentialResponse.credential, publicKeyRegistry)
-      setJwt(input)
-      
-      // Extract email from the credential response
-      try {
-        const decodedToken = JSON.parse(atob(credentialResponse.credential.split('.')[1]));
-        if (decodedToken.email) {
-          setEmail(decodedToken.email);
-        }
-      } catch (parseErr) {
-        console.error("[ClaimFromEmail] Could not extract email from token:", parseErr);
-      }
-      
-      // Set email as verified and move to the details step
-      setEmailVerified(true)
-      setStep("details")
-      
-    } catch (err) {
-      console.error("[ClaimFromEmail] Failed to verify email:", err)
-      setError("Failed to verify email. Please try again.")
-    } finally {
-      setLoading(false)
-    }
-  }
+  })
 
   const handleGoogleError = () => {
     setError("Google login failed. Please try again.")
+  }
+
+  // Modified helper function to also store payment parameters before Google login
+  const handleGoogleLoginClick = () => {
+    // Store payment parameters before redirect
+    storePaymentParams()
+    
+    // Set flag in localStorage to remember we're in claim flow
+    localStorage.setItem('email_payments_intent', 'claim');
+    
+    // Start Google login process
+    googleLogin();
   }
 
   const claimFromEmail = async (escrowSecretStr: string, senderAddressStr: string, partialAddressStr: string) => {
@@ -247,6 +340,9 @@ export function ClaimFromEmail() {
           setReceivedAmount(null)
           setTokenSymbol(null)
 
+          // Clear stored payment parameters after successful claim
+          localStorage.removeItem('claim_payment_params')
+          
           // Show success notification
           return {
             success: true,
@@ -313,6 +409,9 @@ export function ClaimFromEmail() {
       
       // Show success notification popup
       setShowNotification(true)
+      
+      // Clear stored payment parameters after successful claim
+      localStorage.removeItem('claim_payment_params')
     } catch (err: any) {
       console.error("Failed to claim payment:", err)
       
@@ -341,10 +440,6 @@ export function ClaimFromEmail() {
     }
   }
 
-  const handleRetryNonce = () => {
-    setNonceRetries(prev => prev + 1)
-    setError(null)
-  }
 
   const reset = () => {
     setStep("verify")
@@ -355,6 +450,8 @@ export function ClaimFromEmail() {
     setPartialAddress("")
     setTxId("")
     setError(null)
+    // Clear stored payment parameters when resetting
+    localStorage.removeItem('claim_payment_params')
   }
 
   return (
@@ -523,32 +620,39 @@ export function ClaimFromEmail() {
           )}
         </div>
 
-        {/* Footer */}
         <div className="p-6 border-t border-gray-200 dark:border-gray-700">
           {step === "verify" && (
             <div className="w-full flex flex-col items-center justify-center">
-              {nonceLoading ? (
-                <div className="flex items-center justify-center py-3">
-                  <Loader2 className="h-5 w-5 animate-spin text-gray-500 dark:text-gray-400" />
-                </div>
-              ) : nonce ? (
-                <div style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
-                  <GoogleLogin
-                        onSuccess={handleGoogleSuccess}
-                        onError={handleGoogleError}
-                        useOneTap={true}
-                        use_fedcm_for_prompt={false} 
-                        nonce={nonce}
-                        type="standard"
-                        shape="pill"
-                        theme="filled_black"
-                        size="large"
-                        width="50%"
+              {isGoogleReady ? (
+                <div className="flex justify-center">
+                  <button
+                    onClick={() => handleGoogleLoginClick()}
+                    className="flex items-center justify-center gap-2 px-4 py-2 bg-white text-gray-800 rounded-full border border-gray-300 hover:bg-gray-50 font-medium transition-colors"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18">
+                      <path
+                        fill="#4285F4"
+                        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
                       />
+                      <path
+                        fill="#34A853"
+                        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                      />
+                    </svg>
+                    Sign in with Google
+                  </button>
                 </div>
               ) : (
-                <div className="flex items-center justify-center py-3">
-                  <span>Unable to initialize verification</span>
+                <div className="w-full flex justify-center py-3 bg-gray-100 dark:bg-gray-700 rounded-lg">
+                  <Loader2 className="w-6 h-6 animate-spin text-purple-600 dark:text-blue-400" />
                 </div>
               )}
             </div>
@@ -657,3 +761,4 @@ export function ClaimFromEmail() {
     </div>
   )
 }
+

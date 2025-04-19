@@ -4,6 +4,7 @@ import dotenv from "dotenv"
 import cors from "cors"
 import googlePubKeyRouter from "./src/routes/googlePubKey.js"
 import emailRegistryRouter from "./src/routes/emailRegistry.js"
+import googleAuthRouter from "./src/routes/googleAuth.js"
 
 // rsync -av --exclude='.git' --exclude='node_modules'  --exclude='data' --exclude='*.log' -e "ssh -i ~/.ssh/aws_pixie" ./email-registry/ ubuntu@18.143.122.241:/home/ubuntu/email-registry/
 
@@ -33,6 +34,7 @@ app.use(express.json())
 
 app.use("/email/api/google", googlePubKeyRouter)
 app.use("/email/api/email-registry", emailRegistryRouter)
+app.use("/email/api/auth/google", googleAuthRouter)
 
 app.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`)

@@ -38,10 +38,11 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
     try {
       // Update status to simulating
       queueService.updateStatus(queueId, "simulating", 30)
-      
+
+      const paymentOptions = await getPaymentOptions(pxe)
       // Perform the email removal
       // Note: emailRegistryService.removeEmail only takes account and email parameters
-      const txHash = await emailRegistryService.removeEmail(kernelAccount, email)
+      const txHash = await emailRegistryService.removeEmail(kernelAccount, email, paymentOptions)
       console.log("txHash", txHash)
       if (!txHash) {
         throw new Error("Failed to remove email")

@@ -9,6 +9,7 @@ import { ZKPassportVerification } from "../zkPassport/ZKPassportVerification"
 import { compAddrToAztecAddrStr } from "src/utils"
 
 export function General() {
+  console.log("[General] Component rendering")
   const [currency, setCurrency] = useState("USD")
   const { isDarkMode, toggleTheme } = useUIConfigContext()
   const [showEmailModal, setShowEmailModal] = useState(false)
@@ -21,6 +22,57 @@ export function General() {
   const [currentAccount, setCurrentAccount] = useState<{ name: string; address: string } | null>(
     null,
   )
+  
+  // Initial check for pending Google auth code - runs every time the component renders
+  useEffect(() => {
+    console.log("[General] Checking for pending Google auth code on mount or re-render")
+    const pendingCode = sessionStorage.getItem('pending_google_auth_code');
+    
+    if (pendingCode) {
+      console.log("[General] Found pending Google auth code, opening email modal:", pendingCode.substring(0, 10) + "...")
+      // Open the modal immediately on mount if we find a pending code
+      setShowEmailModal(true);
+    } else {
+      console.log("[General] No pending Google auth code found in sessionStorage")
+    }
+  }, []);
+
+  // Listen for open_email_modal event from Settings component
+  useEffect(() => {
+    console.log("[General] Setting up open_email_modal event listener")
+    const handleOpenEmailModal = (event: CustomEvent<{code?: string}>) => {
+      console.log("[General] Received open_email_modal event with code:", event.detail?.code ? (event.detail.code.substring(0, 10) + "...") : "none")
+      
+      // Immediately open the modal without delay
+      console.log("[General] Opening email modal immediately")
+      setShowEmailModal(true)
+    }
+    
+    // Use a more specific event name to avoid conflicts
+    console.log("[General] Adding event listener for open_email_modal")
+    window.addEventListener('open_email_modal', handleOpenEmailModal as EventListener)
+    
+    return () => {
+      console.log("[General] Removing event listener for open_email_modal")
+      window.removeEventListener('open_email_modal', handleOpenEmailModal as EventListener)
+    }
+  }, [])
+
+  // Also check for pending code whenever the modal status changes
+  useEffect(() => {
+    console.log("[General] Email modal state changed to:", showEmailModal ? "open" : "closed")
+    
+    if (!showEmailModal) {
+      // If modal just closed, check if we need to reopen it due to pending code
+      const pendingCode = sessionStorage.getItem('pending_google_auth_code');
+      if (pendingCode) {
+        console.log("[General] Modal closed but there's still a pending code, reopening modal")
+        setTimeout(() => {
+          setShowEmailModal(true);
+        }, 500); // Small delay to avoid immediate reopening
+      }
+    }
+  }, [showEmailModal]);
 
   // Load current account
   useEffect(() => {
@@ -85,7 +137,15 @@ export function General() {
   }, [currentAccount, showEmailModal])
 
   const handleEmailModalClose = () => {
+    console.log("[General] Email modal close requested")
     setShowEmailModal(false)
+    
+    // Check if we should clear the pending code
+    const pendingCode = sessionStorage.getItem('pending_google_auth_code');
+    if (pendingCode) {
+      console.log("[General] Removing pending code on modal close")
+      sessionStorage.removeItem('pending_google_auth_code');
+    }
   }
 
   const handleRemoveEmailModalClose = () => {

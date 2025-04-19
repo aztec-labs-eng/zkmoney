@@ -163,8 +163,7 @@ contract AccountEscrow {
       //check the timestamp to see if the deposit is refundable
       AccountEscrow::at(context.this_address()).check_timestamp().enqueue(&mut context);
     }
-
-    #[view]
+    
     #[public]
     fn check_timestamp() {
       let allowed_time = 100;

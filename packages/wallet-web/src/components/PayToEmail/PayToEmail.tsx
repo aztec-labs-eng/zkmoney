@@ -450,13 +450,13 @@ export function PayToEmail() {
     
     // Create URL parameters
     const params = new URLSearchParams()
+    params.append('tab', 'claim')
     params.append('secret', escrowSecret)
     params.append('sender', kernelAccountAddress)
     params.append('partial', partialAddress)
     const queryString = params.toString()
     
-    // Generate multiple possible URL formats to handle different router configurations
-    // The correct one will be used by the browser, rest will fail gracefully
+    // Generate the payment link URL
     let paylink = `${baseUrl}/email_payments?${queryString}` // Hash routing (most common)
     
     // Log all options for debugging

@@ -26,13 +26,14 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
     
     // Create URL parameters
     const params = new URLSearchParams()
+    params.append('tab', 'claim')
     params.append('secret', transaction.escrowSecret)
     params.append('sender', transaction.kernelAccountAddress)
     params.append('partial', transaction.partialAddress)
     const queryString = params.toString()
     
     // Generate the payment link URL
-    const paylink = `${baseUrl}/email_payments?${queryString}` // Hash routing
+    const paylink = `${baseUrl}/email_payments?${queryString}`
     
     console.log("[RegeneratePaylink] Generated payment link:", paylink)
     
