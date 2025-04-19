@@ -60,7 +60,7 @@ export async function prepareJwtFromGoogle(
   const sub = jwtDecoded.payload.sub
   const subBytes = stringToFixedByteArray(sub, JWT_SUB_MAX_LEN)
   const subHash = poseidon2Hash(bytesToFields(subBytes))
-  const jwt_nonce = blockNumberToNoirNonce(1)
+  const jwt_nonce = blockNumberToNoirNonce(jwtDecoded.payload.nonce)
 
   const email = jwtDecoded.payload.email
   const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
@@ -103,7 +103,7 @@ export function decodeJwt(jwt: string) {
     sub: z.string(),
     iss: z.string(),
     iat: z.number(),
-    // nonce: z.string(),
+    nonce: z.string(),
     email: z.string(),
   })
   return {
@@ -116,12 +116,6 @@ export function splitJwt(jwt: string) {
   const [headerBase64Url, payloadBase64Url, signatureBase64Url] = jwt.split(".")
   assert(headerBase64Url && payloadBase64Url && signatureBase64Url, "invalid jwt")
   return [headerBase64Url, payloadBase64Url, signatureBase64Url] as const
-}
-
-export function hashEmail(email: string) {
-  const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
-  const emailHash = poseidon2Hash(bytesToFields(emailBytes))
-  return emailHash
 }
 
 export function toBoundedVec(arr: number[], maxLen: number) {

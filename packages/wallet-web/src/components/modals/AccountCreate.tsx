@@ -368,8 +368,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                         onSuccess={handleGoogleSuccess}
                         onError={handleGoogleError}
                         useOneTap={true}
-                        use_fedcm_for_prompt={false} 
-                        nonce={NONCE}
+                        nonce={nonce}
                         type="standard"
                         shape="pill"
                         theme="filled_black"
