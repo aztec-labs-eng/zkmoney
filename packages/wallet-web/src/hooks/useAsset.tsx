@@ -1,5 +1,12 @@
 import { useEffect, useState, useRef } from "react"
-import { AccountStorage, ASSET_CONSTANTS, TokenService } from "src/backend"
+import {
+  AccountStorage,
+  ASSET_CONSTANTS,
+  NETWORK,
+  NetworkStorage,
+  TESTNET_TIMEOUT,
+  TokenService,
+} from "src/backend"
 import { Asset, Balances, Token } from "src/types"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { POPUP_MESSAGE_TYPES, useBroadCastChannel } from "./useBroadCastChannel"
@@ -43,7 +50,13 @@ export const useAsset = () => {
   useEffect(() => {
     if (!pxe || !aztecNode || !kernelAccount) return
 
-    const tokenService = new TokenService(pxe, aztecNode, kernelAccount)
+    const network = NetworkStorage.getNetworkSync()
+    const tokenService = new TokenService(
+      pxe,
+      aztecNode,
+      kernelAccount,
+      network.type === NETWORK.TESTNET ? TESTNET_TIMEOUT : undefined,
+    )
 
     setTokenService(tokenService)
   }, [pxe, aztecNode, kernelAccount])

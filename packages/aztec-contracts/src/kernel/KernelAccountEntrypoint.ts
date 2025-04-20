@@ -14,7 +14,7 @@ import { Capsule, TxContext } from "@aztec/stdlib/tx"
 import { GeneratorIndex } from "@aztec/constants"
 import { EntrypointInterface, FeeOptions, TxExecutionOptions } from "@aztec/entrypoints/interfaces"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
-import { CAPSULE_SLOT } from "./utils/constants.js"
+import { CAPSULE_SLOT } from "../utils/constants.js"
 
 /** Default L1 chain ID to use when constructing txs (matches hardhat and anvil's default). */
 export const DEFAULT_CHAIN_ID = 31337
@@ -89,7 +89,7 @@ export class KernelAccountEntrypoint implements EntrypointInterface {
       firstCallArgsHash: entrypointHashedArgs.hash,
       origin: this.address,
       functionSelector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
-       txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
+      txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
       argsOfCalls: [
         ...appEncodedCalls.hashedArguments,
         ...feeEncodedCalls.hashedArguments,

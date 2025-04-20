@@ -2,7 +2,7 @@ import { AccountWallet, AztecAddress } from "@aztec/aztec.js"
 import { assert } from "ts-essentials"
 import { daiLogo, ethLogo, unknownLogo, usdcLogo } from "src/assets"
 import { compAddrToAztecAddr, getObsidionDeployer } from "src/utils"
-import { TokenService, AccountStorage, NetworkStorage, AddressStorage } from "./index"
+import { TokenService, AccountStorage, NetworkStorage, AddressStorage, NETWORK } from "./index"
 import { AccountState, Token } from "src/types"
 
 export class FaucetService {
@@ -120,7 +120,7 @@ export class FaucetService {
 
 const getFaucetAssets = () => {
   const networkType = NetworkStorage.getNetworkSync().type
-  if (networkType === "devnet") {
+  if (networkType === NETWORK.TESTNET) {
     return [faucetAssets[0]]
   } else {
     return [faucetAssets[0]]

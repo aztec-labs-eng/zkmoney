@@ -1,15 +1,15 @@
 import {
-  createPXEClient,
   type PXE,
   AztecAddress,
   GrumpkinScalar,
-  Fq,
   AccountManager,
   Fr,
   createAztecNodeClient,
+  AccountWallet,
 } from "@aztec/aztec.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { parseUnits } from "viem"
+import { sepolia } from "viem/chains"
 import { readFileSync, writeFileSync } from "fs"
 import {
   WebauthnModuleContract,
@@ -21,9 +21,11 @@ import {
   OBSIDION_DEPLOYER_SECRET_KEY,
   ObsidionDeployerFPCContractClass,
   ObsidionDeployerFPCContractArtifact,
+  TESTNET_TIMEOUT,
 } from "@obsidion/kernel"
 import dotenv from "dotenv"
 import { computePartialAddress } from "@aztec/stdlib/contract"
+import { createEthereumChain, createL1Clients } from "@aztec/ethereum"
 dotenv.config()
 
 // run: node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./index.ts
@@ -66,44 +68,58 @@ const faucetAssets = [
   },
 ]
 
-// const PXE_URL = "http://localhost:8081"
-// const PXE_URL = "http://localhost:8080"
-const PXE_URL = "https://pxe.obsidion.xyz"
-const pxe = createPXEClient(PXE_URL)
-
-const NODE_URL = "https://registry.obsidion.xyz/node"
-
-// const L1_RPC_URL = "http://localhost:8545"
-// const NETWORK_NAME = "sandbox"
-const L1_RPC_URL = "http://34.169.72.63:8545"
-const NETWORK_NAME = "devnet"
-
-export async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: string) {
+export async function deployContracts(
+  pxe: PXE,
+  nodeUrl: string,
+  l1RpcUrl: string,
+  networkName: string,
+  deployer?: AccountWallet,
+) {
   const pxeInfo = await pxe.getPXEInfo()
   console.log("PXE info:", pxeInfo)
 
   const nodeInfo = await pxe.getNodeInfo()
   console.log("Node info:", nodeInfo)
 
+  const privateKey = process.env.L1_PRIVATE_KEY
+  if (!privateKey) {
+    throw new Error("L1_PRIVATE_KEY is not set")
+  }
   try {
     console.log("Deploying contracts...")
-    const feeJuiceDeployer = await createFeeJuiceDeployer(pxe, l1RpcUrl, networkName == "devnet")
+
+    const l1Clients = createL1Clients(
+      [l1RpcUrl],
+      privateKey,
+      createEthereumChain([l1RpcUrl], sepolia.id).chainInfo,
+    )
+
+    const feeJuiceDeployer = await createFeeJuiceDeployer(pxe, l1RpcUrl, networkName == "testnet", {
+      l1Clients,
+      deployer,
+    })
 
     const { obsidionDeployerFPC, obsidionDeployerFPCSigningKey } = await feeJuiceDeployer.setup()
 
     console.log("Deployer:", obsidionDeployerFPC.getAddress().toString())
     console.log("Deployer signing key:", obsidionDeployerFPCSigningKey)
 
-    // const obsidionDeployerFPC = await getObsidionDeployerFPC(pxe)
+    const timeout = networkName == "testnet" ? TESTNET_TIMEOUT : undefined
 
     // Deploy the contract
     console.log("Deploying WebauthnModule...")
-    const webauthnModule = await WebauthnModuleContract.deploy(obsidionDeployerFPC).send().wait()
+    const webauthnModule = await WebauthnModuleContract.deploy(obsidionDeployerFPC).send().wait({
+      timeout,
+    })
     const webauthnModuleAddress = webauthnModule.contract.address.toString() as string
     console.log("WebauthnModule deployed at:", webauthnModuleAddress)
 
+    // const obsidionDeployerFPC = await getObsidionDeployerFPC(pxe, nodeUrl, networkName)
+
     console.log("Deploying DevModule...")
-    const devModule = await DevModuleContract.deploy(obsidionDeployerFPC).send().wait()
+    const devModule = await DevModuleContract.deploy(obsidionDeployerFPC).send().wait({
+      timeout,
+    })
     const devModuleAddress = devModule.contract.address.toString() as string
     console.log("DevModule deployed at:", devModuleAddress)
 
@@ -118,7 +134,9 @@ export async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: s
         asset.decimals,
       )
         .send()
-        .wait()
+        .wait({
+          timeout,
+        })
 
       console.log("token address: ", token.contract.address.toString())
 
@@ -130,13 +148,17 @@ export async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: s
       await tokenContract.methods
         .mint_to_public(obsidionDeployerFPC.getAddress(), amount)
         .send()
-        .wait()
+        .wait({
+          timeout,
+        })
 
       console.log(`Minting ${asset.symbol} to private...`)
       await tokenContract.methods
         .mint_to_private(obsidionDeployerFPC.getAddress(), obsidionDeployerFPC.getAddress(), amount)
         .send()
-        .wait()
+        .wait({
+          timeout,
+        })
 
       console.log(
         `${asset.symbol} Private balance:`,
@@ -150,7 +172,6 @@ export async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: s
       const key = asset.symbol
       return {
         symbol: key,
-        // address: token.contract.address.toString() as string,
         address: tokenContract.address.toString(),
       }
     })
@@ -206,7 +227,7 @@ export async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: s
     }
 
     const DEPLOYED_ADDRESS: DEPLOYED_ADDRESS = {
-      [NETWORK_NAME + "_(browser_pxe)"]: deployedContracts,
+      [networkName + "_(browser_pxe)"]: deployedContracts,
     }
 
     console.log("DEPLOYED_ADDRESS:", DEPLOYED_ADDRESS)
@@ -223,16 +244,15 @@ export async function deployContracts(pxe: PXE, l1RpcUrl: string, networkName: s
 
 // deployContracts(pxe, L1_RPC_URL, NETWORK_NAME)
 
-const getObsidionDeployerFPC = async (pxe: PXE) => {
+const getObsidionDeployerFPC = async (pxe: PXE, nodeUrl: string, networkName: string) => {
   // read from deployed-contracts.json
   const deployedContracts = JSON.parse(
     readFileSync("./address-registry/deployed-contracts.json", "utf8"),
   )
   console.log("deployedContracts", deployedContracts)
-  const signingKey =
-    deployedContracts[NETWORK_NAME + "_(browser_pxe)"].obsidionDeployerFPCSigningKey
+  const signingKey = deployedContracts[networkName + "_(browser_pxe)"].obsidionDeployerFPCSigningKey
   const obsidionDeployerFPCAddress = AztecAddress.fromString(
-    deployedContracts[NETWORK_NAME + "_(browser_pxe)"].obsidionDeployerFPC,
+    deployedContracts[networkName + "_(browser_pxe)"].obsidionDeployerFPC,
   )
 
   console.log("obsidionDeployerFPCAddress", obsidionDeployerFPCAddress)
@@ -248,7 +268,7 @@ const getObsidionDeployerFPC = async (pxe: PXE) => {
   } catch (error) {
     console.log("Error getting obsidionDeployerFPCWallet", error)
     // in case pxe is no longer the instance that deployed the contract
-    const node = createAztecNodeClient(NODE_URL)
+    const node = createAztecNodeClient(nodeUrl)
     const contract = await node.getContract(obsidionDeployerFPCAddress)
     if (!contract) {
       throw new Error("Contract not found")

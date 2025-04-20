@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react"
 import {
-  DEFAULT_DEVNET_L1_RPC_URL,
-  DEFAULT_DEVNET_PXE_URL,
+  DEFAULT_TESTNET_L1_RPC_URL,
+  DEFAULT_TESTNET_PXE_URL,
+  NETWORK,
   NetworkConfig,
   NetworkStorage,
 } from "src/backend"
@@ -18,7 +19,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     name: network?.name || "",
     displayName: network?.displayName || "",
     id: network?.id || "",
-    type: network?.type || "devnet",
+    type: network?.type || "testnet",
     pxeUrl: network?.pxeUrl || "",
     nodeUrl: network?.nodeUrl || "",
     l1RpcUrl: network?.l1RpcUrl || "",
@@ -50,7 +51,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     if (formData.type === "sandbox") {
       return ["http://localhost:8080"]
     } else {
-      return ["http://localhost:8080", DEFAULT_DEVNET_PXE_URL]
+      return ["http://localhost:8080", DEFAULT_TESTNET_PXE_URL]
     }
   }
 
@@ -58,7 +59,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     if (formData.type === "sandbox") {
       return ["http://localhost:8080"]
     } else {
-      return ["http://localhost:8080", DEFAULT_DEVNET_PXE_URL]
+      return ["http://localhost:8080", DEFAULT_TESTNET_PXE_URL]
     }
   }
 
@@ -66,7 +67,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     if (formData.type === "sandbox") {
       return ["http://localhost:8545"]
     } else {
-      return ["http://localhost:8545", DEFAULT_DEVNET_L1_RPC_URL]
+      return ["http://localhost:8545", DEFAULT_TESTNET_L1_RPC_URL]
     }
   }
 

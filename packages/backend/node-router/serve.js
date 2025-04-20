@@ -31,7 +31,7 @@ app.options("*", (req, res) => {
 
 app.all("*", (req, res) => {
   const actualPath = req.path.replace(/^\/node/, "")
-  req.pipe(request("http://34.169.170.55:8080" + actualPath)).pipe(res)
+  req.pipe(request("http://34.107.66.170" + actualPath)).pipe(res)
 })
 
 // Start your Node server on port 8003

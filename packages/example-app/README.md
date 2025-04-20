@@ -23,7 +23,7 @@ import { Contract } from "@nemi-fi/wallet-sdk/eip1193"
 import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 
 const NODE_URL = "http://localhost:8080"
-// devnet: "http://34.169.170.55:8080" or "https://registry.obsidion.xyz/node"
+// "https://registry.obsidion.xyz/node"
 
 const sdk = new AztecWalletSdk({
   aztecNode: NODE_URL,
@@ -69,11 +69,10 @@ Obsiidon App offeres two default networks below
 - Node URL: http://localhost:8080
 - L1 RPC URL: http://localhost:8545
 
-#### Devnet
+#### Testnet
 
 - Browser PXE
 - Proving Enabled
-  - You can disable proving by setting `prover_enabled` to `false` in local storage.
 - Node URL: https://registry.obsidion.xyz/node (http://34.169.170.55:8080 )
 - L1 RPC URL: http://34.169.72.63:8545
 

@@ -10,7 +10,7 @@ import {
 } from "@aztec/aztec.js"
 import { AuthWitnessProvider } from "@aztec/aztec.js"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
-import { EmailParams } from "./utils/types.js"
+import { EmailParams } from "../utils/types.js"
 
 export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>

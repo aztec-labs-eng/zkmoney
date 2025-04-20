@@ -7,10 +7,10 @@ import {
 } from "@aztec/aztec.js"
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 import { assert } from "ts-essentials"
-import { NetworkConfig, NetworkStorage } from "src/backend"
+import { NETWORK, NetworkConfig, NetworkStorage } from "src/backend"
 import type { L1Clients } from "@aztec/ethereum"
 import { createPXEService, getPXEServiceConfig } from "@aztec/pxe/client/lazy"
-
+import { L1_CHAIN_ID } from "@obsidion/kernel"
 interface NetworkContextProps {
   pxe: PXE | null
   aztecNode: AztecNode | null
@@ -62,7 +62,7 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
       const network = currentNetwork
       console.log("network: ", network)
       if (!network) return
-      const isProd = network.type === "devnet"
+      const isProd = network.type === NETWORK.TESTNET
       // Instantiate pxe with the new pxeURL
 
       let pxe: PXE | null = null
@@ -77,7 +77,7 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
           const config = getPXEServiceConfig()
           config.rollupVersion = (await node.getNodeInfo()).rollupVersion
           config.dataDirectory = network.name
-          config.l1ChainId = isProd ? 1337 : 31337
+          config.l1ChainId = isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL
 
           // TODO: set this false only in initialization.
           // after that, set it to true to enable prover

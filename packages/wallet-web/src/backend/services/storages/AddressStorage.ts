@@ -38,7 +38,7 @@ export class AddressStorage {
   private static async fetchDeployedAddresses(
     network: NetworkConfig,
   ): Promise<DeployedContractAddresses> {
-    if (network.type !== NETWORK.DEVNET) {
+    if (network.type !== NETWORK.TESTNET) {
       // throw new Error(`Unsupported network: ${network}`)
       return emptyDeployedAddresses
     }

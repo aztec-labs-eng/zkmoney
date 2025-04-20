@@ -7,7 +7,7 @@ import {
   Fr,
   PXE,
 } from "@aztec/aztec.js"
-import { NetworkConfig, NetworkStorage } from "./NetworkStorage"
+import { NETWORK, NetworkConfig, NetworkStorage } from "./NetworkStorage"
 import {
   ADDRESS_STORAGE_KEY,
   TOKENS_LOCAL_STORAGE_KEY,
@@ -143,7 +143,7 @@ export const synchNetwork = async (networkFrom: NetworkConfig, networkTo: Networ
   await Promise.all([
     // Obsidion deployer fpc
     (async () => {
-      if (networkTo.type === "devnet" && addressesFrom.obsidionDeployerFPC) {
+      if (networkTo.type === NETWORK.TESTNET && addressesFrom.obsidionDeployerFPC) {
         console.log("registering obsidion deployer fpc")
 
         const obsidionDeployerFPCContractInstanceExists = (
@@ -333,7 +333,7 @@ export const registerContractFromObsidionPXE = async (
   await Promise.all([
     // Obsidion deployer fpc
     (async () => {
-      if (network.type === "devnet" && addresses.obsidionDeployerFPC) {
+      if (network.type === NETWORK.TESTNET && addresses.obsidionDeployerFPC) {
         console.log("registering obsidion deployer fpc")
 
         const obsidionDeployerFPCContractInstanceExists = (

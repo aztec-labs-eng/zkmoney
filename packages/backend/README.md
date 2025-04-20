@@ -10,9 +10,18 @@ ssh -i ~/.ssh/aws_pixie ubuntu@pxe.obsidion.xyz
 
 Run PXE For Devnet in the server
 
+via https://pxe.obsidion.xyz
+
 ```shell
-# in pxe
-aztec start --pxe --pxe.nodeUrl=http://34.169.170.55:8080 --l1-rpc-urls=[http://34.169.72.63:8545] --l1-chain-id=1337
+VERSION=0.85.0-alpha-testnet.2 aztec start --pxe --pxe.nodeUrl=http://localhost:8003 --l1-rpc-urls=[https://eth-sepolia.public.blastapi.io] --l1-chain-id=11155111
+# PXE_PROVER_ENABLED=none
+```
+
+local
+
+```shell
+VERSION=0.85.0-alpha-testnet.2 aztec start --pxe --pxe.nodeUrl=https://registry.obsidion.xyz/node --l1-rpc-urls=[https://eth-sepolia.public.blastapi.io] --l1-chain-id=11155111
+# PXE_PROVER_ENABLED=none
 ```
 
 ## Address Registry

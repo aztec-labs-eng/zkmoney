@@ -1,9 +1,9 @@
 import { createAztecNodeClient } from "@aztec/aztec.js"
 
-export const DEFAULT_DEVNET_ID =
-  "0x0b48fd494af6b44479df3c133be954d9578da43b8bf5b523bcba30bf6ae9f045" // first block hash of devnet
-export const DEFAULT_DEVNET_PXE_URL = "https://registry.obsidion.xyz/node"
-export const DEFAULT_DEVNET_L1_RPC_URL = "http://34.169.72.63:8545"
+export const DEFAULT_TESTNET_ID =
+  "0x1af44ebac4ba6e311b8f88b4a6e386a75fa89814788684b70ecca96af4681beb" // first block hash of devnet
+export const DEFAULT_TESTNET_PXE_URL = "https://registry.obsidion.xyz/node"
+export const DEFAULT_TESTNET_L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
 
 // TODO: add chain id...?
 export const NETWORK = {
@@ -25,14 +25,24 @@ export interface NetworkConfig {
 }
 
 export const defaultNetworks: NetworkConfig[] = [
+  // {
+  //   name: "devnet_(browser_pxe)",
+  //   displayName: "Devnet (Browser PXE)",
+  //   id: DEFAULT_TESTNET_ID,
+  //   type: "devnet",
+  //   pxeUrl: "",
+  //   nodeUrl: DEFAULT_TESTNET_PXE_URL,
+  //   l1RpcUrl: DEFAULT_TESTNET_L1_RPC_URL,
+  //   current: import.meta.env.VITE_ENV === "production",
+  // },
   {
-    name: "devnet_(browser_pxe)",
-    displayName: "Devnet (Browser PXE)",
-    id: DEFAULT_DEVNET_ID,
-    type: "devnet",
+    name: "testnet_(browser_pxe)",
+    displayName: "Testnet (Browser PXE)",
+    id: DEFAULT_TESTNET_ID,
+    type: "testnet",
     pxeUrl: "",
-    nodeUrl: DEFAULT_DEVNET_PXE_URL,
-    l1RpcUrl: DEFAULT_DEVNET_L1_RPC_URL,
+    nodeUrl: DEFAULT_TESTNET_PXE_URL,
+    l1RpcUrl: DEFAULT_TESTNET_L1_RPC_URL,
     current: import.meta.env.VITE_ENV === "production",
   },
   {
@@ -95,10 +105,11 @@ export class NetworkStorage {
 
     // Enforce default URLs for devnet networks
     if (
-      network.type === NETWORK.DEVNET &&
-      (network.nodeUrl !== DEFAULT_DEVNET_PXE_URL || network.l1RpcUrl !== DEFAULT_DEVNET_L1_RPC_URL)
+      network.type === NETWORK.TESTNET &&
+      (network.nodeUrl !== DEFAULT_TESTNET_PXE_URL ||
+        network.l1RpcUrl !== DEFAULT_TESTNET_L1_RPC_URL)
     ) {
-      throw new Error("Devnet network must use default URLs")
+      throw new Error("Testnet network must use default URLs")
     }
 
     // if network id is not found, get the network id
@@ -132,11 +143,11 @@ export class NetworkStorage {
     console.log("updatedNetwork.nodeUrl", updatedNetwork.nodeUrl)
     console.log("updatedNetwork.l1RpcUrl", updatedNetwork.l1RpcUrl)
     if (
-      updatedNetwork.type === NETWORK.DEVNET &&
-      (updatedNetwork.nodeUrl !== DEFAULT_DEVNET_PXE_URL ||
-        updatedNetwork.l1RpcUrl !== DEFAULT_DEVNET_L1_RPC_URL)
+      updatedNetwork.type === NETWORK.TESTNET &&
+      (updatedNetwork.nodeUrl !== DEFAULT_TESTNET_PXE_URL ||
+        updatedNetwork.l1RpcUrl !== DEFAULT_TESTNET_L1_RPC_URL)
     ) {
-      throw new Error("Devnet network must use default URLs")
+      throw new Error("Testnet network must use default URLs")
     }
 
     // Check if PXE URL has changed and verify network ID consistency
@@ -225,7 +236,7 @@ export class NetworkStorage {
   }
 
   public static isProd(): boolean {
-    return this.getNetworkSync().type === NETWORK.DEVNET
+    return this.getNetworkSync().type === NETWORK.TESTNET
   }
 
   public static async getNetworkId(nodeUrl: string): Promise<string> {

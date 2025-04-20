@@ -12,6 +12,7 @@ import {
   ExtraSimulateTxParams,
   ExtraParams,
   RpcQueueRequest,
+  TESTNET_TIMEOUT,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import {
@@ -348,7 +349,7 @@ export const useAccount = () => {
             emailParams,
             feeOps: fpcAddress ? { fpcAddress } : undefined,
             salt: ACCOUNT_ADDRESS_SALT,
-            skipSendEmptyTxs: isProd,
+            timeout: isProd ? TESTNET_TIMEOUT : undefined,
           },
         )
 

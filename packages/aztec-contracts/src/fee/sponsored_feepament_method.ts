@@ -1,6 +1,5 @@
 import type { FeePaymentMethod } from "@aztec/aztec.js"
-import { ProtocolContractAddress } from "@aztec/protocol-contracts"
-import { type FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
+import { FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { PXE } from "@aztec/stdlib/interfaces/client"
 

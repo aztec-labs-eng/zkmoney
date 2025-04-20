@@ -1,6 +1,6 @@
 import { AccountWallet, Fr, PXE, SentTx, TxReceipt } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { getSponsoredFeePaymentMethod } from "../../fee/sponsored_feepament_method.js"
+import { getSponsoredFeePaymentMethod } from "../fee/index.js"
 
 export const sendEmptyTx = async (wallet: AccountWallet, pxe: PXE): Promise<TxReceipt> => {
   console.log("sendEmptyTx...")

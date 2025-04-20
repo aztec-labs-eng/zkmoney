@@ -1,6 +1,6 @@
 import { Fr } from "@aztec/foundation/fields"
 import { AuthWitness, AuthWitnessProvider, AztecAddress, SendMethodOptions } from "@aztec/aztec.js"
-import { AUTH_TYPE } from "../utils/types.js"
+import { AUTH_TYPE } from "../../utils/types.js"
 import { KernelAccountWalletWithKey } from "../KernelAccountWalletWithKey.js"
 
 export interface KernelAuthenticatorInterface extends AuthWitnessProvider {

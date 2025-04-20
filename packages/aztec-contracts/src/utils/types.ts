@@ -1,5 +1,5 @@
 import { type AztecAddress } from "@aztec/aztec.js"
-import { JwtInput } from "../../email/utils.js"
+import { JwtInput } from "../email/utils.js"
 
 export enum AUTH_TYPE {
   WEB_AUTHN = 1,
