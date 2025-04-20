@@ -1,5 +1,8 @@
 import { TokenAction, TokenInTxService, EmailPaymentAction, EmailRegistryAction, IdentityRegistryAction } from "./tokens"
 
+// Add a new action type for faucet transactions
+export type FaucetAction = "faucet"
+
 export type TransactionStatus = "pending" | "success" | "failed"
 
 // More detailed status that mirrors the queue status
@@ -12,32 +15,66 @@ export type DetailedTransactionStatus =
   | "success" 
   | "failed"
 
-export type Transaction = {
-  action: TokenAction | EmailPaymentAction
-  token?: TokenInTxService | null
-  from?: string
-  to?: string
+// Base transaction type with common fields
+export type BaseTransaction = {
   timestamp: number
   status: TransactionStatus
   txHash: string
-  // New fields for real-time tracking
-  queueId?: string                      // ID from the transaction queue if still active
-  detailedStatus?: DetailedTransactionStatus // More granular status from the queue
-  progress?: number                     // Progress percentage (0-100)
-  error?: string                        // Error message if failed
-  startTime?: number                    // When the transaction started processing
-  endTime?: number                      // When the transaction finished processing
-  estimatedDuration?: number            // Estimated duration in milliseconds
-  description?: string                  // Human-readable description of the transaction
-  // Actions for internal Contracts
-  emailPaymentAction?: EmailPaymentAction
-  emailRegistryAction?: EmailRegistryAction
-  identityRegistryAction?: IdentityRegistryAction
-  // Email payment link details
-  escrowSecret?: string                 // Secret used for the escrow contract
-  kernelAccountAddress?: string         // Sender's kernel account address
-  partialAddress?: string               // Partial address of the escrow contract
-  paylink?: string                      // Generated payment link
-  isRefunded?: boolean                  // Whether the email payment has been refunded
-  isClaimed?: boolean                   // Whether the email payment has been claimed by the recipient
+  // Real-time tracking fields
+  queueId?: string
+  detailedStatus?: DetailedTransactionStatus
+  progress?: number
+  error?: string
+  startTime?: number
+  endTime?: number
+  estimatedDuration?: number
+  description?: string
 }
+
+// Token-related transaction
+export type TokenTransaction = BaseTransaction & {
+  action: TokenAction
+  token: TokenInTxService
+  from?: string
+  to?: string
+}
+
+// Add new Faucet transaction type
+export type FaucetTransaction = BaseTransaction & {
+  action: FaucetAction
+  token: TokenInTxService
+  // We could add additional faucet-specific fields here if needed
+}
+
+// Email payment transaction
+export type EmailPaymentTransaction = BaseTransaction & {
+  action: EmailPaymentAction
+  token?: TokenInTxService
+  emailPaymentAction: EmailPaymentAction
+  from?: string
+  to?: string
+  escrowSecret?: string
+  kernelAccountAddress?: string
+  partialAddress?: string
+  paylink?: string
+  isRefunded?: boolean
+  isClaimed?: boolean
+}
+
+// Email registry transaction
+export type EmailRegistryTransaction = BaseTransaction & {
+  emailRegistryAction: EmailRegistryAction
+}
+
+// Identity registry transaction
+export type IdentityRegistryTransaction = BaseTransaction & {
+  identityRegistryAction: IdentityRegistryAction
+}
+
+// Union type for all transaction types
+export type Transaction = 
+  | TokenTransaction 
+  | FaucetTransaction
+  | EmailPaymentTransaction 
+  | EmailRegistryTransaction
+  | IdentityRegistryTransaction

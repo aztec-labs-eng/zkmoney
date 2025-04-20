@@ -82,24 +82,21 @@ export function Balance() {
         if (result.tokens.length > 0) {
           // Create a transaction record for each token received
           result.tokens.forEach(token => {
-            // Generate a fake but unique transaction hash for the faucet transaction
-            // Don't include "0x" prefix as TransactionService will add it
-            const fakeHash = `${Date.now()}${token.symbol}${Math.floor(Math.random() * 10000)}`.padEnd(64, '0');
             
-            TransactionService.addTokenTransaction(
-              "mint", // Using "mint" as the action type for faucet tokens
-              token,   // Now we have detailed token information
+            if (result.txHash) {
+            TransactionService.addFaucetTransaction(
+              token,
               "success",
-              fakeHash,     // Use a fake hash to avoid issues with the 0x prefix
-              undefined, // No recipient as these are tokens coming to the current account
+              result.txHash,
               queueId
-            )
+              )
+            }
           })
         } else {
           // If no tokens were received but operation was successful, create a generic transaction
           TransactionService.createQueueLinkedTransaction(
             queueId,
-            undefined, 
+            result.txHash, // Pass the real tx hash if available
             "mint",
             null,
             undefined

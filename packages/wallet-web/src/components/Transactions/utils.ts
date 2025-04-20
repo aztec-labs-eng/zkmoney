@@ -1,7 +1,29 @@
-import { Transaction } from "src/types"
+import { Transaction, TokenTransaction, EmailPaymentTransaction, EmailRegistryTransaction, IdentityRegistryTransaction, FaucetTransaction } from "src/types"
 
 // Constants
 export const ITEMS_PER_PAGE = 10
+
+// Type guard functions
+export function isTokenTransaction(tx: Transaction): tx is TokenTransaction {
+  return 'action' in tx && !('emailPaymentAction' in tx) && !('emailRegistryAction' in tx) && 
+         !('identityRegistryAction' in tx) && tx.action !== 'faucet';
+}
+
+export function isFaucetTransaction(tx: Transaction): tx is FaucetTransaction {
+  return 'action' in tx && tx.action === 'faucet';
+}
+
+export function isEmailPaymentTransaction(tx: Transaction): tx is EmailPaymentTransaction {
+  return 'emailPaymentAction' in tx;
+}
+
+export function isEmailRegistryTransaction(tx: Transaction): tx is EmailRegistryTransaction {
+  return 'emailRegistryAction' in tx;
+}
+
+export function isIdentityRegistryTransaction(tx: Transaction): tx is IdentityRegistryTransaction {
+  return 'identityRegistryAction' in tx;
+}
 
 // Helper Functions
 export const formatDate = (timestamp: number) => {
@@ -33,6 +55,7 @@ export const actionAttribution = (action: string) => {
     shield: "Shielded",
     unshield: "Unshielded",
     redeem: "Redeemed",
+    faucet: "Received from faucet",
     "Pay To Email": "Email Payment to",
     "Claim With Email": "Claimed Email Payment from",
     "Claim Back": "Reclaimed Email Payment from",
@@ -45,22 +68,33 @@ export const actionAttribution = (action: string) => {
 export const filterTransactions = (transactions: Transaction[], filter: string) => {
   return transactions.filter(tx => {
     // Basic filtering for valid transactions
-    const isValidTx = tx.token !== null || tx.queueId || tx.emailRegistryAction || tx.emailPaymentAction || tx.identityRegistryAction
+    const isValidTx = (isTokenTransaction(tx) || isFaucetTransaction(tx)) || 
+                      tx.queueId || 
+                      isEmailRegistryTransaction(tx) || 
+                      isEmailPaymentTransaction(tx) || 
+                      isIdentityRegistryTransaction(tx);
     
     // Apply type filter
-    if (filter === "all") return isValidTx
-    if (filter === "token") return tx.token !== null && !tx.emailPaymentAction && !tx.emailRegistryAction && !tx.identityRegistryAction
-    if (filter === "email-payment") return tx.emailPaymentAction !== undefined
-    if (filter === "email-registry") return tx.emailRegistryAction !== undefined
-    if (filter === "zkid-registry") return tx.identityRegistryAction !== undefined
-    if (filter === "contract") return isValidTx && !tx.token && !tx.emailPaymentAction && !tx.emailRegistryAction && !tx.identityRegistryAction
+    if (filter === "all") return isValidTx;
+    if (filter === "token") return isTokenTransaction(tx) || isFaucetTransaction(tx);
+    if (filter === "email-payment") return isEmailPaymentTransaction(tx);
+    if (filter === "email-registry") return isEmailRegistryTransaction(tx);
+    if (filter === "zkid-registry") return isIdentityRegistryTransaction(tx);
+    if (filter === "contract") return isValidTx && 
+                                     !isTokenTransaction(tx) && 
+                                     !isFaucetTransaction(tx) &&
+                                     !isEmailPaymentTransaction(tx) && 
+                                     !isEmailRegistryTransaction(tx) && 
+                                     !isIdentityRegistryTransaction(tx);
     
-    return isValidTx
+    return isValidTx;
   })
 }
 
 // Check if a transaction is an email payment that can have a link regenerated
 export const canRegeneratePaylink = (tx: Transaction): boolean => {
+  if (!isEmailPaymentTransaction(tx)) return false;
+  
   return (
     tx.emailPaymentAction === "Pay To Email" && 
     tx.status === "success" &&

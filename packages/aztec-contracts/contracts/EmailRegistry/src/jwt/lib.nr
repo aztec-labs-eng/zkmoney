@@ -1,4 +1,4 @@
-use dep::aztec::prelude::{Map, PrivateContext, SharedMutable};
+use dep::aztec::prelude::{Map, PrivateContext, PublicMutable};
 use bignum::{params::BigNumParams, RuntimeBigNum};
 use rsa::{rsa::verify_sha256_pkcs1v15, types::RBN2048};
 use dep::sha256::sha256_var;
@@ -21,7 +21,6 @@ global JWT_AUD_MAX_LEN: u32 = 128;
 global JWT_ISS_MAX_LEN: u32 = 32;
 comptime global JWT_PAYLOAD_JSON_MAX_LEN: u32 = 768;
 global JWT_PAYLOAD_MAX_LEN: u32 = comptime { nodash::div_ceil(JWT_PAYLOAD_JSON_MAX_LEN, 3) * 4 };
-global SCHEDULED_DELAY_CHANGE: u32 = 3; //3 blocks to align with porcos findings with devnet
 
 global AUD_BYTES: [u8; JWT_AUD_MAX_LEN] = [
     // "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
@@ -158,16 +157,9 @@ pub fn get_sub_hash<let N: u32>(payload_json: [u8; N]) -> Field {
     sub_hash
 }
 
-pub fn verify_aud<let N: u32>(
-    location_aud: Map<Field, SharedMutable<bool, SCHEDULED_DELAY_CHANGE, &mut PrivateContext>, &mut PrivateContext>,
+pub fn compute_aud_hash<let N: u32>(
     payload_json_padded: [u8; N],
-) {
-    let aud_hash = extract_aud_hash(payload_json_padded);
-    let aud_allowed = location_aud.at(aud_hash).get_current_value();
-    assert(aud_allowed, "aud not whitelisted");
-}
-
-pub fn extract_aud_hash<let N: u32>(payload_json_padded: [u8; N]) -> Field {
+) -> Field {
     assert(N <= 1024, "payload_json length must be less than 1024");
     let haystack: string_search::StringBody1024 =
         string_search::StringBody::new(payload_json_padded, payload_json_padded.len());
@@ -177,7 +169,6 @@ pub fn extract_aud_hash<let N: u32>(payload_json_padded: [u8; N]) -> Field {
     let aud_hash = poseidon2::Poseidon2::hash(aud_fields, JWT_AUD_MAX_LEN);
     aud_hash
 }
-
 
 fn extract_jwt_payload_field_str<let N: u32, let H: u32>(
     haystack: string_search::StringBody1024,
@@ -244,4 +235,3 @@ unconstrained fn find_dot<let N: u32>(input: [u8; N]) -> u32 {
     assert(found, "dot not found");
     result
 }
-

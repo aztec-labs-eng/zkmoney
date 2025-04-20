@@ -58,6 +58,8 @@ describe("Account Escrow Contract Happy Path", () => {
   let tokenInstance: ContractInstanceWithAddress
   let tokenArtifact: ContractArtifact
   let emailRegistryInstance: ContractInstanceWithAddress
+  let wallets: AccountWalletWithSecretKey[]
+
 
 
   // let wallets: AccountWalletWithSecretKey[]
@@ -113,8 +115,8 @@ describe("Account Escrow Contract Happy Path", () => {
     paymentMethod2 = await getSponsoredFeePaymentMethod(pxe2)
 
 
-    const {wallet: registryDeployerwallet, secretKey: registryDeployerSecretKey} = await createAccount(pxe1)
-    registryDeployer = registryDeployerwallet
+    wallets = await getDeployedTestAccountsWallets(pxe1)
+    registryDeployer = wallets[0]
 
     // jwt = process.env.JWT!
     // jwt2 = process.env.JWT2!
@@ -129,8 +131,6 @@ describe("Account Escrow Contract Happy Path", () => {
       BACKEND_URL,
       GOOGLE_CLIENT_ID,
       networkID.toString(),
-      undefined,
-      paymentMethod1,
     )
 
     // await emailRegistryService.initialize()

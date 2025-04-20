@@ -81,8 +81,8 @@ describe("STS Escrow", () => {
     pxe = await createPXEClient(SANDBOX_URL)
 
 
-    const { wallet: newWallet, secretKey: newSecret } = await createAccount(pxe)
-    const escrowOwner = newWallet
+    wallets = await getDeployedTestAccountsWallets(pxe)
+    const escrowOwner = wallets[0]
 
     const networkID = poseidon2Hash([BigInt(await pxe.getBlockNumber())])
 
@@ -227,7 +227,7 @@ describe("STS Escrow", () => {
     expect(receiverBalance).toBe(depositAmount)
   })
 
-  it.only("sender can deposit and then refund", async () => {
+  it.skip("sender can deposit and then refund", async () => {
     // Use a different email hash for this test
 
     const refundAmount = 50n

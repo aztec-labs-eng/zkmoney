@@ -1,8 +1,8 @@
-import { Transaction, TokenInTxService, TransactionStatus, TokenAction, DetailedTransactionStatus, EmailPaymentAction, EmailRegistryAction, IdentityRegistryAction } from "src/types"
+import { Transaction, TokenInTxService, TransactionStatus, TokenAction, DetailedTransactionStatus, EmailPaymentAction, EmailRegistryAction, IdentityRegistryAction, TokenTransaction, FaucetTransaction, EmailPaymentTransaction, EmailRegistryTransaction, IdentityRegistryTransaction } from "src/types"
 import { AccountStorage } from "./storages"
 import { assert } from "ts-essentials"
 import { TransactionQueueService, TransactionQueueItem } from "./TransactionQueueService"
-import { Token } from "src/types/tokens"
+import { FaucetAction, Token } from "src/types/tokens"
 
 export class TransactionService {
   private static txQueueListenerAdded = false;
@@ -73,10 +73,63 @@ export class TransactionService {
     return currentAccount.transactions
   }
 
-  private static _addTransaction(transaction: Transaction) {
+  // Use a helper function to determine the transaction type
+  private static _createTransactionObject(params: Partial<TokenTransaction | FaucetTransaction | EmailPaymentTransaction | EmailRegistryTransaction | IdentityRegistryTransaction>): Transaction {
+    // For TokenTransaction
+    if ('action' in params && params.action && typeof params.action === 'string' && 
+        ['send', 'shield', 'unshield', 'redeem', 'mint', 'burn'].includes(params.action)) {
+      return {
+        ...params,
+        action: params.action as TokenAction,
+        token: params.token as TokenInTxService,
+      } as TokenTransaction;
+    }
+    
+    // For FaucetTransaction
+    if ('action' in params && params.action === 'faucet') {
+      return {
+        ...params,
+        action: 'faucet' as FaucetAction,
+        token: params.token as TokenInTxService,
+      } as FaucetTransaction;
+    }
+    
+    // For EmailPaymentTransaction
+    if ('emailPaymentAction' in params) {
+      return {
+        ...params,
+        action: params.emailPaymentAction as EmailPaymentAction,
+        emailPaymentAction: params.emailPaymentAction,
+      } as EmailPaymentTransaction;
+    }
+    
+    // For EmailRegistryTransaction
+    if ('emailRegistryAction' in params) {
+      return {
+        ...params,
+        emailRegistryAction: params.emailRegistryAction,
+      } as EmailRegistryTransaction;
+    }
+    
+    // For IdentityRegistryTransaction
+    if ('identityRegistryAction' in params) {
+      return {
+        ...params,
+        identityRegistryAction: params.identityRegistryAction,
+      } as IdentityRegistryTransaction;
+    }
+    
+    // If we need a generic unknown transaction type as fallback
+    // (create a special "unknown" type in the transactions.ts file)
+    throw new Error('Invalid transaction parameters');
+  }
+
+  // Then update _addTransaction to use this helper
+  private static _addTransaction(params: Partial<TokenTransaction | FaucetTransaction | EmailPaymentTransaction | EmailRegistryTransaction | IdentityRegistryTransaction>) {
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
 
+    const transaction = this._createTransactionObject(params);
     currentAccount.transactions.push(transaction)
     AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
   }
@@ -129,7 +182,7 @@ export class TransactionService {
       try {
         this._addTransaction({
           action: "",
-          token: null,
+          token: undefined,
           timestamp: queueItem.startTime,
           status: queueItem.status === "success" ? "success" : 
                  queueItem.status === "failed" ? "failed" : "pending",
@@ -238,34 +291,45 @@ export class TransactionService {
       return;
     }
 
-    // Create initial transaction object
-    const transaction: Transaction = {
-      action,
-      token,
-      timestamp: queueItem.startTime,
-      status: "pending",
-      txHash: txHash || "",
-      to: recipient,
-      queueId: queueId,
-      detailedStatus: queueItem.status as DetailedTransactionStatus,
-      progress: queueItem.progress,
-      startTime: queueItem.startTime,
-      estimatedDuration: queueItem.estimatedDuration,
-      description: queueItem.description
-    };
-
-    this._addTransaction(transaction);
-    return transaction;
+    // Create initial transaction object with appropriate type based on available data
+    if (token && action) {
+      // If we have both token and action, create a TokenTransaction
+      this._addTransaction({
+        action,
+        token,
+        timestamp: queueItem.startTime,
+        status: "pending",
+        txHash: txHash || "",
+        to: recipient,
+        queueId: queueId,
+        detailedStatus: queueItem.status as DetailedTransactionStatus,
+        progress: queueItem.progress,
+        startTime: queueItem.startTime,
+        estimatedDuration: queueItem.estimatedDuration,
+        description: queueItem.description
+      });
+    } else {
+      // Otherwise create a minimal transaction without token/action
+      this._addTransaction({
+        timestamp: queueItem.startTime,
+        status: "pending",
+        txHash: txHash || "",
+        to: recipient,
+        queueId: queueId,
+        detailedStatus: queueItem.status as DetailedTransactionStatus,
+        progress: queueItem.progress,
+        startTime: queueItem.startTime,
+        estimatedDuration: queueItem.estimatedDuration,
+        description: queueItem.description
+      });
+    }
   }
 
   public static addNonTokenTransaction(transaction: Transaction) {
     console.log("[TransactionService] Adding non-token transaction:", transaction)
-    // Updated assertion to allow empty action strings for non-token transactions from queue
-    assert(!transaction.token, "Use addTokenTransaction for token transactions")
     
+    // Create a minimal transaction with common properties
     this._addTransaction({
-      action: "",
-      token: null,
       timestamp: Date.now(),
       status: transaction.status,
       txHash: transaction.txHash,
@@ -332,6 +396,44 @@ export class TransactionService {
       startTime: queueItem?.startTime,
       endTime: queueItem?.endTime,
       estimatedDuration: queueItem?.estimatedDuration
+    })
+  }
+
+  public static addFaucetTransaction(
+    token: TokenInTxService | null,
+    status: TransactionStatus,
+    txHash: string,
+    queueId?: string
+  ) {
+    assert(token, "Token must be provided")
+    
+    console.log("[TransactionService] Adding faucet transaction:", {
+      tokenSymbol: token.symbol,
+      tokenAddress: token.address,
+      amount: token.amount,
+      txHash
+    });
+
+    // If a queueId is provided, get the queue item to include its detailed information
+    let queueItem: TransactionQueueItem | undefined;
+    if (queueId) {
+      queueItem = TransactionQueueService.getInstance().getQueue().find(item => item.id === queueId);
+    }
+
+    this._addTransaction({
+      action: "faucet", // Using our new action type
+      token,
+      timestamp: Date.now(),
+      status,
+      txHash: "0x" + txHash,
+      queueId,
+      detailedStatus: queueItem?.status as DetailedTransactionStatus | undefined,
+      progress: queueItem?.progress,
+      error: queueItem?.error,
+      startTime: queueItem?.startTime,
+      endTime: queueItem?.endTime,
+      estimatedDuration: queueItem?.estimatedDuration,
+      description: "Received tokens from faucet" // Clear description
     })
   }
 
@@ -448,7 +550,6 @@ export class TransactionService {
     emailAction: EmailPaymentAction,
     token?: TokenInTxService | null,
     recipient?: string,
-    // Add new optional parameters for paylink data
     escrowSecret?: string,
     kernelAccountAddress?: string,
     partialAddress?: string,
@@ -462,10 +563,9 @@ export class TransactionService {
     }
 
     // Create email payment transaction object
-    const transaction: Transaction = {
-      action: "", // Empty action since this is not a TokenAction
+    this._addTransaction({
       emailPaymentAction: emailAction, // Set the email-specific action
-      token: token || null,
+      token: token || undefined, // Use undefined instead of null
       timestamp: queueItem.startTime,
       status: "pending",
       txHash: txHash || "",
@@ -476,16 +576,11 @@ export class TransactionService {
       startTime: queueItem.startTime,
       estimatedDuration: queueItem.estimatedDuration,
       description: queueItem.description,
-      // Add paylink data if available
       escrowSecret,
       kernelAccountAddress,
       partialAddress,
       paylink
-    };
-
-    console.log("[TransactionService] Adding new email payment to history:", transaction)
-    this._addTransaction(transaction);
-    return transaction;
+    });
   }
 
   // // Enhance transaction descriptions by looking up token information 
@@ -710,10 +805,8 @@ export class TransactionService {
     }
 
     // Create email registry transaction object
-    const transaction: Transaction = {
-      action: "", // Empty action since this is not a TokenAction
-      emailRegistryAction: emailAction, // Set the email registry specific action
-      token: null,
+    this._addTransaction({
+      emailRegistryAction: emailAction, // Only include this field
       timestamp: queueItem.startTime,
       status: "pending",
       txHash: txHash || "",
@@ -724,11 +817,7 @@ export class TransactionService {
       startTime: queueItem.startTime,
       estimatedDuration: queueItem.estimatedDuration,
       description: queueItem.description
-    };
-
-    console.log("[TransactionService] Adding new email registry transaction to history:", transaction)
-    this._addTransaction(transaction);
-    return transaction;
+    });
   }
 
   public static createIdentityRegistryTransaction(
@@ -745,10 +834,8 @@ export class TransactionService {
     }
 
     // Create identity registry transaction object
-    const transaction: Transaction = {
-      action: "", // Empty action since this is not a TokenAction
-      identityRegistryAction: identityRegistryAction, // Set the identity registry specific action
-      token: null,
+    this._addTransaction({
+      identityRegistryAction: identityRegistryAction, // Only include this field
       timestamp: queueItem.startTime,
       status: "pending",
       txHash: txHash || "",
@@ -759,11 +846,7 @@ export class TransactionService {
       startTime: queueItem.startTime,
       estimatedDuration: queueItem.estimatedDuration,
       description: queueItem.description
-    };
-
-    console.log("[TransactionService] Adding new identity registry transaction to history:", transaction)
-    this._addTransaction(transaction);
-    return transaction;
+    });
   }
 
   /**

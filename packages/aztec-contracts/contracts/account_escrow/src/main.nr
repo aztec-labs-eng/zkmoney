@@ -1,6 +1,10 @@
 //this is a prototype of the account escrow contract that porco suggested for send to social accounts
 //this is just email for now
 
+// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../src/artifacts
+
+
 use dep::aztec::macros::aztec;
 
 #[aztec]
@@ -27,13 +31,12 @@ contract AccountEscrow {
     use dep::email_registry::{
       jwt::{
       verifyJwt::{verify_jwt, JWTInput},
-      lib::{extract_aud_hash},
-      helpers::{verify_external_jwk_id, emailHashFromBytes},
+      lib::{compute_aud_hash},
+      helpers::{verify_public_key, emailHashFromBytes},
     },
     EmailRegistry
     };
 
-    global SCHEDULED_DELAY_CHANGE: u32 = 3; 
 
     
     #[storage]
@@ -75,10 +78,10 @@ contract AccountEscrow {
     fn claim(jwt: JWTInput, email_registry_address: AztecAddress) {
 
       //2. verify the public keys
-      verify_external_jwk_id(jwt.jwk_id, jwt.public_key_limbs, jwt.public_key_redc_limbs, jwt.public_key_e);
+      verify_public_key(jwt.jwk_id, jwt.public_key_limbs, jwt.public_key_redc_limbs, jwt.public_key_e);
 
       //3. extract the aud hash from the jwt
-      let aud_hash = extract_aud_hash(jwt.payload_json);
+      let aud_hash = compute_aud_hash(jwt.payload_json);
 
       verify_jwt(jwt);
 
@@ -164,7 +167,6 @@ contract AccountEscrow {
       AccountEscrow::at(context.this_address()).check_timestamp().enqueue(&mut context);
     }
 
-    #[view]
     #[public]
     fn check_timestamp() {
       let allowed_time = 100;

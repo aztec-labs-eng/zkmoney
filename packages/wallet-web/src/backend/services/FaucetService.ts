@@ -9,6 +9,7 @@ import { AccountState, Token, TokenInTxService } from "src/types"
 export type FaucetResult = {
   success: boolean
   tokens: TokenInTxService[]
+  txHash?: string
   error?: string
 }
 
@@ -36,6 +37,9 @@ export class FaucetService {
       const testAcc = await getObsidionDeployer(this.tokenService.pxe)
       const receivedTokens: TokenInTxService[] = []
 
+      // Store the last transaction hash for the faucet operations
+      let lastTxHash: string | undefined;
+
       if (tokens.length === 0) {
         if (NetworkStorage.isProd()) {
           // Fetch the address from the server
@@ -59,7 +63,10 @@ export class FaucetService {
                     symbol: asset.symbol,
                     decimals: asset.decimals,
                   }
-                  await this.getFaucet(currentAccount, token, asset.amount, true, testAcc)
+                  const txResult = await this.getFaucet(currentAccount, token, asset.amount, true, testAcc)
+                  if (txResult && txResult.txHash) {
+                    lastTxHash = txResult.txHash
+                  }
                   
                   // Add to list of received tokens
                   receivedTokens.push({
@@ -90,7 +97,10 @@ export class FaucetService {
             const address = await this.tokenService.deployToken(testAcc, token)
             token.address = address.toString()
 
-            await this.getFaucet(currentAccount, token, asset.amount, false, testAcc)
+            const txResult = await this.getFaucet(currentAccount, token, asset.amount, false, testAcc)
+            if (txResult && txResult.txHash) {
+              lastTxHash = txResult.txHash
+            }
             
             // Add to list of received tokens
             receivedTokens.push({
@@ -111,7 +121,10 @@ export class FaucetService {
           console.log("token in deployAndFaucet: ", token)
           const asset = i < faucetAssets.length ? faucetAssets[i] : faucetAssets[0]
           const amount = asset.amount ? asset.amount : "1000"
-          await this.getFaucet(currentAccount, token, amount, true, testAcc)
+          const txResult = await this.getFaucet(currentAccount, token, amount, true, testAcc)
+          if (txResult && txResult.txHash) {
+            lastTxHash = txResult.txHash
+          }
           
           // Add to list of received tokens
           receivedTokens.push({
@@ -130,7 +143,8 @@ export class FaucetService {
       
       return {
         success: true,
-        tokens: receivedTokens
+        tokens: receivedTokens,
+        txHash: lastTxHash
       }
     } catch (error) {
       console.error("Error in deployAndFaucet:", error)
@@ -148,7 +162,7 @@ export class FaucetService {
     amount: string,
     skipMint: boolean,
     wallet: AccountWallet,
-  ) {
+  ): Promise<{ txHash?: string }> {
     const accAddress = await compAddrToAztecAddr(account.completeAddress)
 
     if (!skipMint) {
@@ -166,11 +180,19 @@ export class FaucetService {
       getTokenPromises.push(this.tokenService.sendToken(token, accAddress, amount, true, wallet))
     }
 
-    getTokenPromises.push(this.tokenService.sendToken(token, accAddress, amount, false, wallet))
+    // This will be the transaction we capture for history
+    const privateTransferPromise = this.tokenService.sendToken(token, accAddress, amount, false, wallet)
+    getTokenPromises.push(privateTransferPromise)
 
-    await Promise.all(getTokenPromises)
+    const results = await Promise.all(getTokenPromises)
+    
+    // Get the last transaction result (should be the private transfer)
+    const lastTxResult = results[results.length - 1]
+    const txHash = lastTxResult?.txHash?.toString()
 
     await this.tokenService.addTokenToAccount(token)
+    
+    return { txHash }
   }
 }
 

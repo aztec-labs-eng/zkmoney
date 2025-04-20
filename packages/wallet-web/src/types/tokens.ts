@@ -38,3 +38,5 @@ export type EmailPaymentAction = "Pay To Email" | "Claim With Email" | "Claim Ba
 export type EmailRegistryAction = "Register Email" | "Change Email" | "Remove Email"
 
 export type IdentityRegistryAction = "Add ZKID" | "Remove ZKID"
+
+export type FaucetAction = "faucet"

@@ -47,7 +47,6 @@ export class AddressStorage {
 
     let data
     try {
-      console.log("fetching deployed addresses")
       const response = await fetch(SERVER_URL)
 
       if (!response.ok) {
@@ -55,7 +54,6 @@ export class AddressStorage {
       }
 
       data = (await response.json()) as Record<string, DeployedContractAddresses>
-      console.log("data: ", data)
     } catch (error) {
       console.error("[AddressStorage] Error fetching deployed addresses", error)
       throw error
@@ -65,13 +63,12 @@ export class AddressStorage {
       throw new Error("No data returned from server")
     }
 
-    const networkName = network.name
-    const addresses = data[networkName]
+    const addresses = data[network.name]
 
     const existingAddresses = localStorage.getItem(ADDRESS_STORAGE_KEY)
     const storedAddresses = existingAddresses
-      ? { ...JSON.parse(existingAddresses), [networkName]: addresses }
-      : { [networkName]: addresses }
+      ? { ...JSON.parse(existingAddresses), [network.name]: addresses }
+      : { [network.name]: addresses }
     localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(storedAddresses))
     return addresses
   }
@@ -79,34 +76,27 @@ export class AddressStorage {
   private static async getStoredAddresses(): Promise<Record<string, DeployedContractAddresses>> {
     const stored = localStorage.getItem(ADDRESS_STORAGE_KEY)
     if (stored) {
-      console.log("stored: ", stored)
       return JSON.parse(stored)
     }
 
     const network = NetworkStorage.getNetworkSync()
-    console.log("network: ", network)
     const addresses = await this.fetchDeployedAddresses(network)
-    console.log("addresses: ", addresses)
     return { [network.name]: addresses }
   }
 
   public static async getCurrentNetworkAddresses(): Promise<DeployedContractAddresses> {
     const network = NetworkStorage.getNetworkSync()
-    console.log("network: ", network)
-    const networkKey = network.name
-    console.log("networkKey: ", networkKey)
     const addresses = await this.getStoredAddresses()
-    console.log("addresses: ", addresses)
     // Check if the current network key exists in addresses
-    if (!addresses[networkKey] && network.id === defaultNetworks[0].id) {
+    if (!addresses[network.name] && network.id === defaultNetworks[0].id) {
       // If not, fetch and store addresses for this network
       // a condiiton: it should be the same devnet
       const newAddresses = await this.fetchDeployedAddresses(network)
-      addresses[networkKey] = newAddresses
+      addresses[network.name] = newAddresses
       localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(addresses))
     }
 
-    return addresses[networkKey]
+    return addresses[network.name]
   }
 
   private static async setNetworkAddresses(updates: Partial<DeployedContractAddresses>) {

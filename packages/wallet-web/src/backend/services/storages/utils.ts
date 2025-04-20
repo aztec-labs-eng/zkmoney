@@ -320,7 +320,6 @@ export const registerContractFromObsidionPXE = async (
   network: NetworkConfig,
 ) => {
   try {
-    console.log("getting addresses")
     const addresses = await AddressStorage.getCurrentNetworkAddresses()
     console.log("addresses: ", addresses)
 

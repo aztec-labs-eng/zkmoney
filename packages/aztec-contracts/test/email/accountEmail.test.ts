@@ -24,9 +24,9 @@ import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { EmailParams, sendEmptyTxs } from "../../src/kernel/utils/index.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import {
-  KernelAccountWithEmailContract,
-  KernelAccountWithEmailContractArtifact,
-} from "../../src/artifacts/KernelAccountWithEmail.js"
+  KernelAccountContract,
+  KernelAccountContractArtifact,
+} from "../../src/artifacts/KernelAccount.js"
 import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry.js"
 import { EmailRegistryService } from "../../src/email/EmailRegistryService.js"
 import { bytesToFields } from "../../src/email/index.js"
@@ -41,7 +41,7 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import {
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
-} from "../../src/fee/sponsored_feepament_method.js"
+} from "../../src/fee/sponsored_feepayment_method.js"
 import {
   KernelAccountWalletWithKey as StandardKernelAccountWalletWithKey,
   createKernelAccountWallet,
@@ -291,8 +291,8 @@ describe("deploy email in account constructor", () => {
     const deployMethod = new DeployMethod(
       accountManager.getInstance().publicKeys,
       deployer,
-      KernelAccountWithEmailContractArtifact,
-      KernelAccountWithEmailContract.at,
+      KernelAccountContractArtifact,
+      KernelAccountContract.at,
       argsResult.constructorArgs,
       argsResult.constructorName,
     )
@@ -353,7 +353,7 @@ describe("deploy email in account constructor", () => {
     await pxe.registerAccount(secretKey2, completeAddress2.partialAddress)
     await pxe.registerContract({
       instance: await accountManager2.getInstance(),
-      artifact: KernelAccountWithEmailContractArtifact,
+      artifact: KernelAccountContractArtifact,
     })
 
     // Setup fee payment
@@ -376,8 +376,8 @@ describe("deploy email in account constructor", () => {
     const deployMethod = new DeployMethod(
       accountManager2.getInstance().publicKeys,
       deployer,
-      KernelAccountWithEmailContractArtifact,
-      KernelAccountWithEmailContract.at,
+      KernelAccountContractArtifact,
+      KernelAccountContract.at,
       deployArgsResult.constructorArgs,
       deployArgsResult.constructorName,
     )

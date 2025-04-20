@@ -6,6 +6,9 @@ use dep::aztec::macros::aztec;
 //has a 1:1 mapping between a zkpassportID and a user address.
 //should be able to be linked, unlinked, needs to verfiy the proof in the function
 
+// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../src/artifacts
+
 #[aztec]
 contract IdentityRegistry {
     use dep::aztec::{

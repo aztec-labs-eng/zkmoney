@@ -51,6 +51,8 @@ describe("Account Escrow Contract Happy Path", () => {
   let paymentMethod: SponsoredFeePaymentMethod
   let escrowContract: AccountEscrowContract
   let send_amount: bigint
+  let wallets: AccountWalletWithSecretKey[]
+
 
 
   // let wallets: AccountWalletWithSecretKey[]
@@ -101,9 +103,8 @@ describe("Account Escrow Contract Happy Path", () => {
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
 
-    const {wallet: registryDeployerwallet, secretKey: registryDeployerSecretKey} = await createAccount(pxe)
-    registryDeployer = registryDeployerwallet
-
+    wallets = await getDeployedTestAccountsWallets(pxe)
+    registryDeployer = wallets[0]
     // jwt = process.env.JWT!
     // jwt2 = process.env.JWT2!
     // console.log("jwt", jwt)
@@ -117,8 +118,6 @@ describe("Account Escrow Contract Happy Path", () => {
       BACKEND_URL,
       GOOGLE_CLIENT_ID,
       networkID.toString(),
-      undefined,
-      paymentMethod,
     )
     // await emailRegistryService.initialize()
     // emailRegistryContract = await emailRegistryService.getOrDeployContract()
@@ -172,24 +171,10 @@ describe("Account Escrow Contract Happy Path", () => {
     restoreFetch()
   })
 
-  it("deploys an escrow contract to register it in the PXE", async () => {
-    const escrowSecret = Fr.random()
-    const escrowPublicKeys = (await deriveKeys(escrowSecret)).publicKeys
-    const deployMethod = await AccountEscrowContract.deployWithPublicKeys(
-      escrowPublicKeys,
-      tokenOwner,
-      send_amount,
-      preEmailHash1,
-      token.address,
-    )
-
-    const deployTx = await deployMethod.send({ fee: { paymentMethod } }).deployed()
-  })
-
   it("sender sends money and deploys the escrow contract", async () => {
+    send_amount = 1000n
     const escrowSecret = Fr.random()
     const escrowPublicKeys = (await deriveKeys(escrowSecret)).publicKeys
-    send_amount = 1000n
 
     console.log("deploying")
     // Initialize the deployment method

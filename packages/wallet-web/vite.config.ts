@@ -54,30 +54,30 @@ function handleMissingChunks(): Plugin {
   }
 }
 
-// SPA History API fallback for client-side routing
-function spaFallback(): Plugin {
-  return {
-    name: "spa-fallback",
-    configureServer(server) {
-      return () => {
-        server.middlewares.use((req, res, next) => {
-          // Skip API requests or direct file requests
-          if (req.url?.includes('.')) {
-            next()
-            return
-          }
+// // SPA History API fallback for client-side routing
+// function spaFallback(): Plugin {
+//   return {
+//     name: "spa-fallback",
+//     configureServer(server) {
+//       return () => {
+//         server.middlewares.use((req, res, next) => {
+//           // Skip API requests or direct file requests
+//           if (req.url?.includes('.')) {
+//             next()
+//             return
+//           }
           
-          // For requests that look like routes, serve the index.html
-          if (req.url?.startsWith('/') && !req.url?.includes('.')) {
-            req.url = '/'
-          }
+//           // For requests that look like routes, serve the index.html
+//           if (req.url?.startsWith('/') && !req.url?.includes('.')) {
+//             req.url = '/'
+//           }
           
-          next()
-        })
-      }
-    }
-  }
-}
+//           next()
+//         })
+//       }
+//     }
+//   }
+// }
 
 const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "kernel_account-KernelAccount.json", chunkName: "kernel-account-artifact" },
@@ -116,7 +116,7 @@ export default defineConfig(() => {
       // Add the new plugin to handle missing chunks in dev mode
       isDev && handleMissingChunks(),
       // Add SPA fallback for client-side routing
-      spaFallback(),
+      // spaFallback(),
     ].filter(Boolean),
     resolve: {
       alias: {
@@ -137,7 +137,7 @@ export default defineConfig(() => {
         "Cross-Origin-Embedder-Policy": "require-corp",
       },
       // Enable history API fallback for SPA routing
-      historyApiFallback: true,
+      // historyApiFallback: true,
     },
     build: {
       commonjsOptions: {

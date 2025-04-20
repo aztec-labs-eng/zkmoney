@@ -5,6 +5,9 @@ use dep::aztec::macros::aztec;
 //This is for testing purposes only.
 //Will sponsor any transaction
 
+// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../src/artifacts
+
 #[aztec]
 contract ObsidionSponsor {
     use dep::aztec::{

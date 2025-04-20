@@ -4,7 +4,8 @@ use dep::aztec::macros::aztec;
 mod notes;
 // mod test;
 
-//TODO: working, now need to include the proving of the email jwts in here.
+// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../src/artifacts
 
 #[aztec]
 contract EscrowForSTS {
@@ -29,7 +30,7 @@ contract EscrowForSTS {
 
     use dep::email_registry::jwt::{
       verifyJwt::{verify_jwt, JWTInput},
-      lib::verify_aud,
+      lib::compute_aud_hash,
       helpers::{verify_public_key, emailHashFromBytes},
     };
 
@@ -54,8 +55,8 @@ contract EscrowForSTS {
       //im not sure if the private set will be the best way to do this
       admin: PublicMutable<AztecAddress, Context>,
       sts_notes: Map<Field, PrivateSet<STSNote, Context>, Context>,
-      jwks_allowlist: Map<Field, SharedMutable<bool, SCHEDULED_DELAY_CHANGE, Context>, Context>,
-      aud_allowlist: Map<Field, SharedMutable<bool, SCHEDULED_DELAY_CHANGE, Context>, Context>,
+      jwks_allowlist: Map<Field, PublicMutable<bool, Context>, Context>,
+      aud_allowlist: Map<Field, PublicMutable<bool, Context>, Context>,
     }
 
     //will have an admin which will be set in the constructor for now
@@ -81,7 +82,7 @@ contract EscrowForSTS {
         let admin = storage.admin.read();
         assert(context.msg_sender() == admin, "only admin can add a jwk_id to the allowlist");
 
-        storage.jwks_allowlist.at(jwk_id).schedule_value_change(true);
+        storage.jwks_allowlist.at(jwk_id).write(true);
     }
 
     #[public]
@@ -89,13 +90,13 @@ contract EscrowForSTS {
         let admin = storage.admin.read();
         assert(context.msg_sender() == admin, "only admin can update the google public key hash");
 
-        storage.jwks_allowlist.at(jwk_id).schedule_value_change(false);
+        storage.jwks_allowlist.at(jwk_id).write(false);
     }
 
     #[view]
     #[public]
     fn is_valid_jwk(jwk_id: Field) -> bool {
-        storage.jwks_allowlist.at(jwk_id).get_current_value()
+        storage.jwks_allowlist.at(jwk_id).read()
     }
 
     //--------------------------AUD--------------------------
@@ -105,7 +106,7 @@ contract EscrowForSTS {
         let admin = storage.admin.read();
         assert(context.msg_sender() == admin, "only admin can add a aud to the allowlist");
 
-        storage.aud_allowlist.at(aud).schedule_value_change(true);
+        storage.aud_allowlist.at(aud).write(true);
     }
 
     #[public]
@@ -113,13 +114,22 @@ contract EscrowForSTS {
         let admin = storage.admin.read();
         assert(context.msg_sender() == admin, "only admin can remove a aud from the allowlist");
 
-        storage.aud_allowlist.at(aud).schedule_value_change(false);
+        storage.aud_allowlist.at(aud).write(false);
     }
 
     #[view]
     #[public]
     fn is_aud_allowed(aud: Field) -> bool {
-        storage.aud_allowlist.at(aud).get_current_value()
+        storage.aud_allowlist.at(aud).read()
+    }
+
+    #[public]
+    #[internal]
+    fn _is_aud_and_jwk_id_allowed(jwk_id: Field, aud: Field) {
+        let is_valid_jwk_id = storage.jwks_allowlist.at(jwk_id).read();
+        let is_valid_aud = storage.aud_allowlist.at(aud).read();
+        assert(is_valid_jwk_id, "invalid jwk_id");
+        assert(is_valid_aud, "invalid aud");
     }
 
     //have a look at the normal escrow contract then emit the notes for this contract
@@ -150,10 +160,7 @@ contract EscrowForSTS {
     #[private]
     fn claim(jwt: JWTInput) {
 
-      //0. can include the verification of the jwt here or could do this off chain
-      let location_jwk = storage.jwks_allowlist.at(jwt.jwk_id);
       verify_public_key(
-          location_jwk,
           jwt.jwk_id,
           jwt.public_key_limbs,
           jwt.public_key_redc_limbs,
@@ -161,7 +168,7 @@ contract EscrowForSTS {
       );
 
       let location_aud = storage.aud_allowlist;
-      verify_aud(location_aud, jwt.payload_json);
+      let aud_hash = compute_aud_hash(jwt.payload_json);
 
       verify_jwt(jwt);
 
@@ -200,7 +207,12 @@ contract EscrowForSTS {
         }
       }
     storage.sts_notes.at(emailhash).pop_notes(options);
+
+    //Check the aud and jwk_id are allowed
+    EscrowForSTS::at(context.this_address())._is_aud_and_jwk_id_allowed(jwt.jwk_id, aud_hash).enqueue(&mut context);
+
     }
+
 
     //if the person has not claimed then the sender can recover the tokens 
     #[private]
