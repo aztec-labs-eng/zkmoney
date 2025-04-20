@@ -101,8 +101,6 @@ export async function createKernelAccountWallet(
 
   // TODO: now that deployer is always obsidion deployer regardless of the network, we don't pass feeOps
   // once we get rid of obsidion deployer, we can uncomment this again
-  const feeOptions = await constructFeeOptions(pxe, deployer, options.feeOps)
-  console.log("feeOptions: ", feeOptions)
 
   try {
     const deployMethod = new DeployMethod(
@@ -116,6 +114,9 @@ export async function createKernelAccountWallet(
       kernelAccount.getAddress(),
       deployer,
     )
+
+    let feeOptions = await constructFeeOptions(pxe, deployer, options.feeOps)
+    console.log("feeOptions: ", feeOptions)
 
     const deployTx = await deployMethod
       .send({
@@ -215,9 +216,8 @@ export const constructFeeOptions = async (
     return undefined
   }
 
-  const fees = await pxe.getCurrentBaseFees()
   const gasSettings = GasSettings.default({
-    maxFeesPerGas: fees,
+    maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(1.5),
   })
 
   // if fpc address is the same as the deployer, use the fee juice payment method

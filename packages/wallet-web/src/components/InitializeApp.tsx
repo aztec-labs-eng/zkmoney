@@ -6,6 +6,8 @@ import {
   LastJwkIdUpdateStorage,
   registerContractFromObsidionPXE,
   NETWORK,
+  DEFAULT_SANDBOX_PXE_NAME,
+  DEFAULT_TESTNET_PXE_NAME,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import { createFeeJuiceDeployer, getSponsoredFPCAddress } from "@obsidion/kernel"
@@ -26,33 +28,68 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   // Check if we're in local development
 
   useEffect(() => {
-    const initializeAppIfDevnet = async () => {
+    const initializeAppIfTestnet = async () => {
       if (!pxe || !aztecNode) return
 
       try {
-        const network = await NetworkStorage.getNetwork()
+        let network = await NetworkStorage.getNetwork()
         if (network.type === NETWORK.TESTNET) {
-          if (network.id === DEFAULT_TESTNET_ID) {
+          if (network.id === DEFAULT_TESTNET_ID && !network.isInitialized) {
             await registerContractFromObsidionPXE(pxe, aztecNode, network)
+            network.isInitialized = true
+            await NetworkStorage.updateNetwork(network.name, network)
           }
 
           setIsFeeJuiceInitialized(true)
           setIsEmailRegistryInitialized(true)
           setIsIdentityRegistryInitialized(true)
+          setIsNetworkChecked(true)
+        } else if (network.type === NETWORK.SANDBOX) {
+          if (network.isInitialized) {
+            setIsFeeJuiceInitialized(true)
+            setIsEmailRegistryInitialized(true)
+            setIsIdentityRegistryInitialized(true)
+          }
+
+          setIsNetworkChecked(true)
         }
-        setIsNetworkChecked(true)
       } catch (err) {
         console.error("Initialization failed:", err)
         setError(err instanceof Error ? err.message : "Failed to initialize app")
         setIsNetworkChecked(true)
       }
     }
-    initializeAppIfDevnet()
+    initializeAppIfTestnet()
   }, [pxe, aztecNode])
 
   useEffect(() => {
+    const updateSandbox = async () => {
+      if (
+        isNetworkChecked &&
+        isEmailRegistryInitialized &&
+        isIdentityRegistryInitialized &&
+        isFeeJuiceInitialized &&
+        currentNetwork
+      ) {
+        let network = currentNetwork
+        if (network.type === NETWORK.SANDBOX && !network.isInitialized) {
+          network.isInitialized = true
+          await NetworkStorage.updateNetwork(currentNetwork.name, network)
+        }
+      }
+    }
+    updateSandbox()
+  }, [
+    isNetworkChecked,
+    isEmailRegistryInitialized,
+    isIdentityRegistryInitialized,
+    isFeeJuiceInitialized,
+    currentNetwork,
+  ])
+
+  useEffect(() => {
     const initializeFPC = async () => {
-      if (!pxe || !aztecNode) return
+      if (!pxe || !aztecNode || !isNetworkChecked) return
 
       try {
         // fetch address regardless of whether we're in prod or not
@@ -118,7 +155,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initializeEmail = async () => {
-      if (!isFeeJuiceInitialized) return
+      if (!isFeeJuiceInitialized || !isNetworkChecked) return
 
       try {
         const storedEmailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
@@ -147,10 +184,10 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       }
     }
 
-    if (!isEmailRegistryInitialized) {
+    if (!isEmailRegistryInitialized && isNetworkChecked) {
       initializeEmail()
     }
-  }, [isEmailRegistryInitialized, emailRegistryService, isFeeJuiceInitialized])
+  }, [isEmailRegistryInitialized, emailRegistryService, isFeeJuiceInitialized, isNetworkChecked])
 
   useEffect(() => {
     const initializeIdentityRegistry = async () => {
@@ -194,9 +231,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const handleSwitchNetwork = async () => {
     const network = await NetworkStorage.getNetwork()
     if (network.type === NETWORK.TESTNET) {
-      await NetworkStorage.switchNetwork("sandbox_(browser_pxe)")
+      await NetworkStorage.switchNetwork(DEFAULT_SANDBOX_PXE_NAME)
     } else {
-      await NetworkStorage.switchNetwork("testnet_(browser_pxe)")
+      await NetworkStorage.switchNetwork(DEFAULT_TESTNET_PXE_NAME)
     }
     window.location.reload()
   }
@@ -231,8 +268,13 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
                   Initializing Obsidion...
                 </h2>
                 <p className="text-black dark:text-white text-center">
-                  Setting up fee payment infra and bridging Fee Juice. This may take a few
-                  minutes...
+                  {currentNetwork && currentNetwork.type === NETWORK.TESTNET
+                    ? "Syncing PXE service..."
+                    : currentNetwork &&
+                      currentNetwork.type === NETWORK.SANDBOX &&
+                      currentNetwork.isInitialized
+                    ? "Syncing PXE service..."
+                    : "Setting up fee payment infra and bridging Fee Juice. This may take a few minutes..."}
                 </p>
               </div>
               <div className="animate-spin rounded-full h-20 w-20 border-b-2 border-black dark:border-purple-500" />

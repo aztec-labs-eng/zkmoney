@@ -133,7 +133,7 @@ export const sendTransaction = z
 
       const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(pxe, x)))
 
-      const options = await getPaymentOptions(account)
+      const options = await getPaymentOptions(pxe)
       console.log("options: ", options)
 
       const signed = await uiManager.changeUIToSignTx({ requestParam }, account)

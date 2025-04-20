@@ -48,12 +48,7 @@ export const useAccount = () => {
   const pendingSecretKeyRef = useRef<string | null>(null)
   const pendingSignKeyTypeRef = useRef<SIGN_KEY_TYPE | 0>(0)
 
-  // console.log("wcService in useAccount: ", wcService)
-  console.log("masterSecretKey in useAccount: ", masterSecretKey?.toString())
-  console.log("kernelAccount in useAccount: ", kernelAccount?.getAddress().toString())
-
   useEffect(() => {
-    console.log("useEffect in useAccount: ", obsidionRpcService, bridge)
     if (!obsidionRpcService || !bridge || !kernelAccount || !pxe) return
 
     // Handler for queue updates
@@ -61,7 +56,6 @@ export const useAccount = () => {
       console.log("Queue updated:", queue)
 
       if (queue.length === 0) {
-        console.log("queue is empty")
         return
       }
 
@@ -145,6 +139,7 @@ export const useAccount = () => {
   }, [obsidionRpcService, bridge, kernelAccount, pxe])
 
   useEffect(() => {
+    if (!pxe) return
     loadAccountOrKey()
   }, [pxe, masterSecretKey, authenticatorService])
 
@@ -164,15 +159,11 @@ export const useAccount = () => {
   }, [pxe, kernelAccount, accountExists, masterSecretKey, authenticatorService, showUnlockModal])
 
   const loadAccountOrKey = async () => {
-    console.log("updateKernelAccount...")
-    console.log("[updateKernelAccount] masterSecretKey: ", masterSecretKey?.toString())
+    console.log("loadAccountOrKey...")
 
     if (masterSecretKey && pxe) {
-      console.log("loading kernelAccount...")
       const kernelAccount = await getAccountContract(masterSecretKey, pxe as unknown as PXEService)
       if (!isDefined(kernelAccount, "kernelAccount")) return
-
-      console.log("kernelAccount: ", kernelAccount.getAddress().toString())
 
       setKernelAccount(kernelAccount)
       setAccountExists(true)
@@ -194,9 +185,7 @@ export const useAccount = () => {
 
   const getAccountContract = async (secretKey: Fr, pxe: PXEService) => {
     console.log("getAccountContract...")
-    console.log("secretKey in getAccountContract: ", secretKey.toString())
     const currentAccount = AccountStorage.getCurrentAccount()
-    console.log("currentAccount in getAccountContract: ", currentAccount)
     if (!isDefined(currentAccount, "currentAccount") || !isDefined(pxe, "pxe")) {
       return
     }
@@ -205,13 +194,6 @@ export const useAccount = () => {
     const authenticator = await authenticatorService.getAuthenticator()
 
     if (!isDefined(authenticator, "authenticator not found")) return
-    console.log("authenticator getAuthType in getAccountContract: ", authenticator?.getAuthType())
-    console.log(
-      "authenticator getAddress in getAccountContract: ",
-      authenticator?.getAddress().toString(),
-    )
-
-    console.log("secretKey in getAccountContract: ", secretKey.toString())
 
     try {
       const kernelAccount = await getKernelAccountWallet(
@@ -223,22 +205,13 @@ export const useAccount = () => {
           completeAddress: await CompleteAddress.fromString(currentAccount.completeAddress),
         },
       )
-      console.log(
-        "kernelAccount in getKernelAccountWallet: ",
-        kernelAccount?.getAddress().toString(),
-      )
+      console.log("kernelAccount in getAccountContract: ", kernelAccount?.getAddress().toString())
 
       // Verify the addresses match
       const compAddress = kernelAccount?.getCompleteAddress().toString()
 
       if (compAddress !== currentAccount.completeAddress) {
-        console.log(
-          "Address mismatch. Skipping kernelAccount update.",
-          "compAddress: ",
-          compAddress.slice(0, 8),
-          "currentAccount.completeAddress: ",
-          currentAccount.completeAddress.slice(0, 8),
-        )
+        return
       }
 
       return kernelAccount

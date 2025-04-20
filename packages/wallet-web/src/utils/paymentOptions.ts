@@ -1,13 +1,10 @@
-import { AccountWallet, FeeJuicePaymentMethod, PXE, SendMethodOptions } from "@aztec/aztec.js"
+import { FeeJuicePaymentMethod, PXE, SendMethodOptions } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AddressStorage } from "src/backend"
 import { assert } from "ts-essentials"
 import { ObsidionFeeJuicePaymentMethod } from "@obsidion/kernel"
 
-export async function getPaymentOptions(
-  pxe: PXE | AccountWallet,
-  isObsidionDeployerSender = false,
-) {
+export async function getPaymentOptions(pxe: PXE, isObsidionDeployerSender = false) {
   const fpcAddress = await AddressStorage.getFpcAddress()
   assert(fpcAddress, "FPC address not found")
 
@@ -19,7 +16,7 @@ export async function getPaymentOptions(
     ? new FeeJuicePaymentMethod(fpcAddress)
     : new ObsidionFeeJuicePaymentMethod(fpcAddress, pxe)
   const gasSettings = GasSettings.default({
-    maxFeesPerGas: await pxe.getCurrentBaseFees(),
+    maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(1.5),
   })
   const options: SendMethodOptions = {
     fee: { paymentMethod, gasSettings },

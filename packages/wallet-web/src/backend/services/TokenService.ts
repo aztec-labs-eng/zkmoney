@@ -95,11 +95,9 @@ export class TokenService {
   }
 
   public getCurrentAccountTokens(): Token[] {
-    console.log("[tokenService.getCurrentAccountTokens]...")
     const accountTokens = AccountStorage.getTokens()
     const tokens = this.getTokens()
     const currentAccountTokens = tokens.filter((token) => accountTokens.includes(token.address))
-    console.log("currentAccountTokens in getCurrentAccountTokens: ", currentAccountTokens)
 
     return currentAccountTokens
   }
@@ -183,7 +181,7 @@ export class TokenService {
       token.name,
     )
     const TokenContract = (await import("@aztec/noir-contracts.js/Token")).TokenContract
-    const options = await getPaymentOptions(wallet, true)
+    const options = await getPaymentOptions(this.pxe, true)
 
     try {
       const deploy = await TokenContract.deploy(
@@ -305,7 +303,6 @@ export class TokenService {
 
       // Wait for all balance fetches to complete
       const results = await Promise.all(balancePromises)
-      console.log("[tokenService.getBalances] balance results: ", results)
 
       // Populate the balances object
       results.forEach((result) => {
@@ -388,7 +385,7 @@ export class TokenService {
         wallet,
       )
       const sendAmount = this.parseAmount(amount, token.address, token.decimals)
-      const options = await getPaymentOptions(wallet, sender !== undefined)
+      const options = await getPaymentOptions(this.pxe, sender !== undefined)
 
       // TODO: save pending tx with tx service
       let sendTx
@@ -461,7 +458,7 @@ export class TokenService {
       AztecAddress.fromString(token.address),
       wallet,
     )
-    const options = await getPaymentOptions(wallet, sender !== undefined)
+    const options = await getPaymentOptions(this.pxe, sender !== undefined)
 
     // Convert the amount to a number, multiply by 1e9, then convert to BigInt
     const shieldAmount = this.parseAmount(amount, token.address, token.decimals)
@@ -508,7 +505,7 @@ export class TokenService {
         wallet,
       )
       const unshieldAmount = this.parseAmount(amount, token.address, token.decimals)
-      const options = await getPaymentOptions(wallet, sender !== undefined)
+      const options = await getPaymentOptions(this.pxe, sender !== undefined)
 
       // Perform the unshield transaction
       const unshieldTx = tokenContract.methods
@@ -534,7 +531,6 @@ export class TokenService {
 
   public parseAmount(amount: string, address: string, decimals: number): bigint {
     if (decimals === 0) {
-      console.log("decimals 0 for address: ", address)
       return BigInt(amount)
     }
     return parseUnits(amount.toString(), decimals)

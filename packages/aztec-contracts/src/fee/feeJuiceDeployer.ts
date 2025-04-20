@@ -126,7 +126,7 @@ export class FeeJuiceDeployer {
               ? new FeeJuicePaymentMethod(this.deployer.getAddress())
               : await getSponsoredFeePaymentMethod(this.pxe),
             gasSettings: GasSettings.default({
-              maxFeesPerGas: await this.pxe.getCurrentBaseFees(),
+              maxFeesPerGas: (await this.pxe.getCurrentBaseFees()).mul(1.5),
             }),
           },
           skipClassRegistration: false,
@@ -252,7 +252,7 @@ export class FeeJuiceDeployer {
               messageLeafIndex,
             }),
             gasSettings: GasSettings.default({
-              maxFeesPerGas: await this.obsidionDeployerFPC.getCurrentBaseFees(),
+              maxFeesPerGas: (await this.obsidionDeployerFPC.getCurrentBaseFees()).mul(1.5),
             }),
           },
           skipClassRegistration: false,
@@ -279,7 +279,7 @@ export class FeeJuiceDeployer {
               ? new FeeJuicePaymentMethod(this.deployer.getAddress())
               : await getSponsoredFeePaymentMethod(this.pxe),
             gasSettings: GasSettings.default({
-              maxFeesPerGas: await this.obsidionDeployerFPC.getCurrentBaseFees(),
+              maxFeesPerGas: (await this.obsidionDeployerFPC.getCurrentBaseFees()).mul(1.5),
             }),
           },
         })

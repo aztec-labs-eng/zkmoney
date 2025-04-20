@@ -5,14 +5,14 @@
 - Obsidion app: https://app.obsidion.xyz/
 - Our hosted PXE url: https://pxe.obsidion.xyz/
 - Our Node url: https://registry.obsidion.xyz/node
-- aztec-package/sandbox version: _0.85.0-alpha-testnet.0_
+- aztec-package/sandbox version: _0.85.0-alpha-testnet.2_
 - wallet sdk: https://www.npmjs.com/package/@nemi-fi/wallet-sdk
-  - \*use 0.85.0-obsidion.2 version of this sdk.
+  - \*use 0.85.0-obsidion.4 version of this sdk.
 
 ### 1. install obsidion wallet sdk
 
 ```shell
-pnpm i @nemi-fi/wallet-sdk@0.85.0-obsidion.2
+pnpm i @nemi-fi/wallet-sdk@0.85.0-obsidion.4
 ```
 
 ### 2. how to use sdk
@@ -22,8 +22,10 @@ import { AztecWalletSdk, obsidion } from "@nemi-fi/wallet-sdk"
 import { Contract } from "@nemi-fi/wallet-sdk/eip1193"
 import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 
-const NODE_URL = "http://localhost:8080"
-// "https://registry.obsidion.xyz/node"
+// const NODE_URL = "http://localhost:8080"
+const NODE_URL = "https://registry.obsidion.xyz/node"
+
+const WALLET_URL = "https://app.obsidion.xyz"
 
 const sdk = new AztecWalletSdk({
   aztecNode: NODE_URL,

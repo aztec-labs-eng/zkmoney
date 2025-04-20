@@ -20,7 +20,7 @@ export class ObsidionFeeJuicePaymentMethod implements FeePaymentMethod {
 
   async getExecutionPayload(): Promise<ExecutionPayload> {
     const gasSettings = GasSettings.default({
-      maxFeesPerGas: await this.pxe.getCurrentBaseFees(),
+      maxFeesPerGas: (await this.pxe.getCurrentBaseFees()).mul(1.5),
     })
     const maxFee = gasSettings.getFeeLimit()
     const nonce = Fr.random()

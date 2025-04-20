@@ -60,7 +60,6 @@ export function useObsidionBridge(isPopup: boolean) {
 
     // Get URI from query parameters on page load
     const uriParam = searchParams.get("uri")
-    console.log("uriParam", uriParam)
 
     if (isPopup && uriParam) {
       handleJoinBridge(obsidionRpcService, uriParam, true)
@@ -76,7 +75,6 @@ export function useObsidionBridge(isPopup: boolean) {
     }
 
     const storedConnectionState = ConnectionStorage.getCurrentConnectionId()
-    console.log("storedConnectionState", storedConnectionState)
 
     if (storedConnectionState) {
       handleJoinBridge(obsidionRpcService, storedConnectionState, false)

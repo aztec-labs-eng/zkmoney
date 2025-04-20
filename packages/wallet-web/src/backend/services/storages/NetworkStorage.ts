@@ -1,5 +1,7 @@
 import { createAztecNodeClient } from "@aztec/aztec.js"
 
+export const DEFAULT_TESTNET_PXE_NAME = "testnet_(browser_pxe)"
+export const DEFAULT_SANDBOX_PXE_NAME = "sandbox_(browser_pxe)"
 export const DEFAULT_TESTNET_ID =
   "0x1af44ebac4ba6e311b8f88b4a6e386a75fa89814788684b70ecca96af4681beb" // first block hash of devnet
 export const DEFAULT_TESTNET_PXE_URL = "https://registry.obsidion.xyz/node"
@@ -8,7 +10,7 @@ export const DEFAULT_TESTNET_L1_RPC_URL = "https://eth-sepolia.public.blastapi.i
 // TODO: add chain id...?
 export const NETWORK = {
   SANDBOX: "sandbox", // whatever localhost
-  DEVNET: "devnet", // pxe.obsidion.xyz
+  DEVNET: "devnet",
   TESTNET: "testnet",
   MAINNET: "mainnet",
 }
@@ -22,21 +24,12 @@ export interface NetworkConfig {
   nodeUrl: string
   l1RpcUrl: string
   current?: boolean
+  isInitialized?: boolean
 }
 
 export const defaultNetworks: NetworkConfig[] = [
-  // {
-  //   name: "devnet_(browser_pxe)",
-  //   displayName: "Devnet (Browser PXE)",
-  //   id: DEFAULT_TESTNET_ID,
-  //   type: "devnet",
-  //   pxeUrl: "",
-  //   nodeUrl: DEFAULT_TESTNET_PXE_URL,
-  //   l1RpcUrl: DEFAULT_TESTNET_L1_RPC_URL,
-  //   current: import.meta.env.VITE_ENV === "production",
-  // },
   {
-    name: "testnet_(browser_pxe)",
+    name: DEFAULT_TESTNET_PXE_NAME,
     displayName: "Testnet (Browser PXE)",
     id: DEFAULT_TESTNET_ID,
     type: "testnet",
@@ -44,9 +37,10 @@ export const defaultNetworks: NetworkConfig[] = [
     nodeUrl: DEFAULT_TESTNET_PXE_URL,
     l1RpcUrl: DEFAULT_TESTNET_L1_RPC_URL,
     current: import.meta.env.VITE_ENV === "production",
+    isInitialized: false,
   },
   {
-    name: "sandbox_(browser_pxe)",
+    name: DEFAULT_SANDBOX_PXE_NAME,
     displayName: "Sandbox (Browser PXE)",
     id: "",
     type: "sandbox",
@@ -54,6 +48,7 @@ export const defaultNetworks: NetworkConfig[] = [
     nodeUrl: "http://localhost:8080",
     l1RpcUrl: "http://localhost:8545",
     current: import.meta.env.VITE_ENV === "development",
+    isInitialized: false,
   },
 ]
 

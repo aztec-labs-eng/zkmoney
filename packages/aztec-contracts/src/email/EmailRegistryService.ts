@@ -84,7 +84,7 @@ export class EmailRegistryService {
       const sendOptions: SendMethodOptions = options ?? {
         fee: {
           gasSettings: GasSettings.default({
-            maxFeesPerGas: await account.getCurrentBaseFees(),
+            maxFeesPerGas: (await account.getCurrentBaseFees()).mul(1.5),
           }),
         },
         nonce: Fr.random(),
@@ -148,7 +148,7 @@ export class EmailRegistryService {
       const sendOptions: SendMethodOptions = options ?? {
         fee: {
           gasSettings: GasSettings.default({
-            maxFeesPerGas: await account.getCurrentBaseFees(),
+            maxFeesPerGas: (await account.getCurrentBaseFees()).mul(1.5),
           }),
         },
         nonce: Fr.random(),
