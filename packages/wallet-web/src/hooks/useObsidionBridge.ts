@@ -9,6 +9,7 @@ import {
   RpcRequest,
   RpcResponse,
   ConnectionStorage,
+  AccountStorage,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 
@@ -36,11 +37,15 @@ export function useObsidionBridge(isPopup: boolean) {
   }, [isPopup])
 
   useEffect(() => {
-    if (obsidionRpcService) return
-    setObsidionRpcService(new ObsidionRpcService(uiManager))
-  }, [obsidionRpcService, uiManager])
+    if (obsidionRpcService || !pxe) return
 
-  console.log("rpcService.queue:", obsidionRpcService?.queue)
+    if (!isPopup) {
+      const accLen = AccountStorage.getTotalAccountLen()
+      if (accLen === 0) return
+    }
+
+    setObsidionRpcService(new ObsidionRpcService(uiManager))
+  }, [obsidionRpcService, uiManager, pxe])
 
   useEffect(() => {
     if (!uiManager) return
@@ -58,7 +63,6 @@ export function useObsidionBridge(isPopup: boolean) {
     console.log("uriParam", uriParam)
 
     if (isPopup && uriParam) {
-      console.log("Connection string:", uriParam)
       handleJoinBridge(obsidionRpcService, uriParam, true)
     } else {
       loadBridge(obsidionRpcService)

@@ -40,7 +40,7 @@ export class AddressStorage {
   private static async fetchDeployedAddresses(
     network: NetworkConfig,
   ): Promise<DeployedContractAddresses> {
-    if (network.type !== NETWORK.DEVNET) {
+    if (network.type !== NETWORK.TESTNET) {
       // throw new Error(`Unsupported network: ${network}`)
       return emptyDeployedAddresses
     }
@@ -63,12 +63,13 @@ export class AddressStorage {
       throw new Error("No data returned from server")
     }
 
-    const addresses = data[network.name]
+    const networkName = network.name
+    const addresses = data[networkName]
 
     const existingAddresses = localStorage.getItem(ADDRESS_STORAGE_KEY)
     const storedAddresses = existingAddresses
-      ? { ...JSON.parse(existingAddresses), [network.name]: addresses }
-      : { [network.name]: addresses }
+      ? { ...JSON.parse(existingAddresses), [networkName]: addresses }
+      : { [networkName]: addresses }
     localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(storedAddresses))
     return addresses
   }
@@ -92,7 +93,7 @@ export class AddressStorage {
       // If not, fetch and store addresses for this network
       // a condiiton: it should be the same devnet
       const newAddresses = await this.fetchDeployedAddresses(network)
-      addresses[network.name] = newAddresses
+      addresses[networkKey] = newAddresses
       localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(addresses))
     }
 

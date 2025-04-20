@@ -13,7 +13,7 @@ import {
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { TxSimulationResult } from "@aztec/stdlib/tx"
-import { decodeFunctionCall, getContractFunctionAbiFromPxe } from "@shieldswap/wallet-sdk/internal"
+import { decodeFunctionCall, getContractFunctionAbiFromPxe } from "@nemi-fi/wallet-sdk/internal"
 import { KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
 import { getObsidionDeployer } from "src/utils"
 import { registerContracts } from "./registerContract"
@@ -80,11 +80,9 @@ export const simulateTransaction = z
     try {
       const contractsRegistered = requestParam.registerContracts.length > 0
       if (contractsRegistered) {
-        console.log("registering contracts")
         const nodeUrl = NetworkStorage.getNetworkSync().nodeUrl
         const aztecNode = createAztecNodeClient(nodeUrl)
         await registerContracts(aztecNode, pxe, requestParam.registerContracts)
-        console.log("contracts registered")
       }
 
       const deserializedCalls = await Promise.all(

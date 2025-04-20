@@ -1,10 +1,9 @@
-import { createPXEClient } from "@aztec/aztec.js"
+import { createAztecNodeClient } from "@aztec/aztec.js"
 
-export const DEFAULT_DEVNET_ID =
-  "0x17780bffd0524cefe73884670b61b332c4f85fd4ff6e721b623bf4ab50fad619" // first block hash of devnet
-export const DEFAULT_DEVNET_PXE_URL = "https://pxe.obsidion.xyz"
-export const DEFAULT_DEVNET_NODE_URL = "http://104.198.9.75:8080"
-export const DEFAULT_DEVNET_L1_RPC_URL = "http://34.169.129.31:8545"
+export const DEFAULT_TESTNET_ID =
+  "0x1af44ebac4ba6e311b8f88b4a6e386a75fa89814788684b70ecca96af4681beb" // first block hash of devnet
+export const DEFAULT_TESTNET_PXE_URL = "https://registry.obsidion.xyz/node"
+export const DEFAULT_TESTNET_L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
 
 // TODO: add chain id...?
 export const NETWORK = {
@@ -26,22 +25,32 @@ export interface NetworkConfig {
 }
 
 export const defaultNetworks: NetworkConfig[] = [
+  // {
+  //   name: "devnet_(browser_pxe)",
+  //   displayName: "Devnet (Browser PXE)",
+  //   id: DEFAULT_TESTNET_ID,
+  //   type: "devnet",
+  //   pxeUrl: "",
+  //   nodeUrl: DEFAULT_TESTNET_PXE_URL,
+  //   l1RpcUrl: DEFAULT_TESTNET_L1_RPC_URL,
+  //   current: import.meta.env.VITE_ENV === "production",
+  // },
   {
-    name: "devnet_(remote_pxe)",
-    displayName: "Devnet (Remote PXE)",
-    id: DEFAULT_DEVNET_ID,
-    type: "devnet",
-    pxeUrl: DEFAULT_DEVNET_PXE_URL,
-    nodeUrl: DEFAULT_DEVNET_NODE_URL,
-    l1RpcUrl: DEFAULT_DEVNET_L1_RPC_URL,
+    name: "testnet_(browser_pxe)",
+    displayName: "Testnet (Browser PXE)",
+    id: DEFAULT_TESTNET_ID,
+    type: "testnet",
+    pxeUrl: "",
+    nodeUrl: DEFAULT_TESTNET_PXE_URL,
+    l1RpcUrl: DEFAULT_TESTNET_L1_RPC_URL,
     current: import.meta.env.VITE_ENV === "production",
   },
   {
-    name: "sandbox_(local_pxe)",
-    displayName: "Sandbox (Local PXE)",
+    name: "sandbox_(browser_pxe)",
+    displayName: "Sandbox (Browser PXE)",
     id: "",
     type: "sandbox",
-    pxeUrl: "http://localhost:8080",
+    pxeUrl: "",
     nodeUrl: "http://localhost:8080",
     l1RpcUrl: "http://localhost:8545",
     current: import.meta.env.VITE_ENV === "development",
@@ -96,16 +105,16 @@ export class NetworkStorage {
 
     // Enforce default URLs for devnet networks
     if (
-      network.type === NETWORK.DEVNET &&
-      (network.nodeUrl !== DEFAULT_DEVNET_NODE_URL ||
-        network.l1RpcUrl !== DEFAULT_DEVNET_L1_RPC_URL)
+      network.type === NETWORK.TESTNET &&
+      (network.nodeUrl !== DEFAULT_TESTNET_PXE_URL ||
+        network.l1RpcUrl !== DEFAULT_TESTNET_L1_RPC_URL)
     ) {
-      throw new Error("Devnet network must use default URLs")
+      throw new Error("Testnet network must use default URLs")
     }
 
     // if network id is not found, get the network id
     if (!network.id) {
-      network.id = await this.getNetworkId(network.pxeUrl)
+      network.id = await this.getNetworkId(network.nodeUrl)
     }
 
     // Add the new network (not setting it as current)
@@ -134,18 +143,18 @@ export class NetworkStorage {
     console.log("updatedNetwork.nodeUrl", updatedNetwork.nodeUrl)
     console.log("updatedNetwork.l1RpcUrl", updatedNetwork.l1RpcUrl)
     if (
-      updatedNetwork.type === NETWORK.DEVNET &&
-      (updatedNetwork.nodeUrl !== DEFAULT_DEVNET_NODE_URL ||
-        updatedNetwork.l1RpcUrl !== DEFAULT_DEVNET_L1_RPC_URL)
+      updatedNetwork.type === NETWORK.TESTNET &&
+      (updatedNetwork.nodeUrl !== DEFAULT_TESTNET_PXE_URL ||
+        updatedNetwork.l1RpcUrl !== DEFAULT_TESTNET_L1_RPC_URL)
     ) {
-      throw new Error("Devnet network must use default URLs")
+      throw new Error("Testnet network must use default URLs")
     }
 
     // Check if PXE URL has changed and verify network ID consistency
     const oldConfig = networkConfigs[oldName]
     if (oldConfig.pxeUrl !== updatedNetwork.pxeUrl) {
       // Get network ID from the new PXE URL
-      const newNetworkId = await this.getNetworkId(updatedNetwork.pxeUrl)
+      const newNetworkId = await this.getNetworkId(updatedNetwork.nodeUrl)
 
       // If old network had an ID and it's different from the new one, throw error
       if (oldConfig.id && oldConfig.id !== newNetworkId) {
@@ -192,7 +201,7 @@ export class NetworkStorage {
         defaultNetworks.map(async (network) => {
           if (!network.id) {
             // Get network id if it doesn't exist
-            network.id = await this.getNetworkId(network.pxeUrl)
+            network.id = await this.getNetworkId(network.nodeUrl)
           }
           return network
         }),
@@ -227,14 +236,14 @@ export class NetworkStorage {
   }
 
   public static isProd(): boolean {
-    return this.getNetworkSync().type === NETWORK.DEVNET
+    return this.getNetworkSync().type === NETWORK.TESTNET
   }
 
-  public static async getNetworkId(pxeUrl: string): Promise<string> {
-    const pxe = createPXEClient(pxeUrl)
+  public static async getNetworkId(nodeUrl: string): Promise<string> {
+    const node = createAztecNodeClient(nodeUrl)
 
     try {
-      const firstBlock = await pxe.getBlock(1)
+      const firstBlock = await node.getBlock(1)
       if (!firstBlock) {
         throw new Error("Failed to get first block")
       }

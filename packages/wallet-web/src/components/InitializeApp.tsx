@@ -2,18 +2,17 @@ import { useEffect, useState } from "react"
 import {
   AddressStorage,
   NetworkStorage,
-  DEFAULT_DEVNET_ID,
+  DEFAULT_TESTNET_ID,
   LastJwkIdUpdateStorage,
   registerContractFromObsidionPXE,
+  NETWORK,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import { AccountEscrowContract, createFeeJuiceDeployer, getSponsoredFeePaymentMethod, getSponsoredFPCAddress, sendEmptyTxs } from "@obsidion/kernel"
-import { useEmail } from "src/hooks"
-import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
+import { AccountEscrowContract, createFeeJuiceDeployer, getSponsoredFeePaymentMethod, getSponsoredFPCAddress } from "@obsidion/kernel"
+import { useEmail, useIdentityRegistry } from "src/hooks"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { deriveKeys, Fr, PartialAddress, Wallet } from "@aztec/aztec.js"
+import { AccountWallet, deriveKeys, Fr, Wallet } from "@aztec/aztec.js"
 import { getObsidionDeployer } from "src/utils"
-import { AccountWallet } from "@aztec/aztec.js"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { pxe, aztecNode, networkStatus, currentNetwork } = useNetworkContext()
@@ -26,7 +25,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { emailRegistryService } = useEmail(!isFeeJuiceInitialized)
   
   const { identityRegistryService } = useIdentityRegistry(!isFeeJuiceInitialized)
-  const [deployer, setDeployer] = useState<AccountWallet | null>(null)
+
+  // Purpose of this is to initialise the app for local development to deploy the fee juice and and associated accounts to the sandbox/ environment.
+  // Check if we're in local development
 
     useEffect(() => {
       const initializeAppIfDevnet = async () => {
@@ -35,6 +36,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         try {
           const network = await NetworkStorage.getNetwork()
           if (network.type === "devnet") {
+            if (network.id === DEFAULT_TESTNET_ID) {
+              await registerContractFromObsidionPXE(pxe, aztecNode, network)
+            }
             setIsFeeJuiceInitialized(true)
             setIsEmailRegistryInitialized(true)
             setIsIdentityRegistryInitialized(true)
@@ -49,26 +53,26 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       initializeAppIfDevnet()
     }, [pxe, aztecNode])
   
-    useEffect(() => {
-      const initializeContracts = async () => {
-        if (!pxe || !aztecNode) return
+    // useEffect(() => {
+    //   const initializeContracts = async () => {
+    //     if (!pxe || !aztecNode) return
   
-        try {
-          const network = await NetworkStorage.getNetwork()
-          if (network.type === "devnet" && network.id === DEFAULT_DEVNET_ID) {
-            console.log("register accounts/contracts from remote obsidion pxe...")
-            await registerContractFromObsidionPXE(pxe, aztecNode, network)
-          }
-        } catch (err) {
-          console.error("Initialization failed:", err)
-          setError(err instanceof Error ? err.message : "Failed to initialize app")
-        }
-      }
+    //     try {
+    //       const network = await NetworkStorage.getNetwork()
+    //       if (network.type === "devnet" && network.id === DEFAULT_DEVNET_ID) {
+    //         console.log("register accounts/contracts from remote obsidion pxe...")
+    //         await registerContractFromObsidionPXE(pxe, aztecNode, network)
+    //       }
+    //     } catch (err) {
+    //       console.error("Initialization failed:", err)
+    //       setError(err instanceof Error ? err.message : "Failed to initialize app")
+    //     }
+    //   }
   
-      if (isNetworkChecked) {
-        initializeContracts()
-      }
-    }, [isNetworkChecked, pxe, aztecNode])
+    //   if (isNetworkChecked) {
+    //     initializeContracts()
+    //   }
+    // }, [isNetworkChecked, pxe, aztecNode])
   
     // Purpose of this is to initialise the app for local development to deploy the fee juice and and associated accounts to the sandbox/ environment.
     // Check if we're in local development
@@ -87,6 +91,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           const network = NetworkStorage.getNetworkSync()
   
           if (!storedFpcAddress) {
+          console.log("Deploying new FeeJuice contract...")
             const sponsoredFPCAddress = await getSponsoredFPCAddress()
             console.log("sponsoredFPCAddress", sponsoredFPCAddress)
   
@@ -106,7 +111,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             const feeJuicedeployer = await createFeeJuiceDeployer(
               pxe,
               network.l1RpcUrl,
-              network.type === "devnet",
+              network.type === NETWORK.TESTNET,
             )
             const { feeJuiceContract, obsidionDeployerFPC, obsidionDeployerFPCSigningKey } =
               await feeJuicedeployer.setup()
@@ -151,10 +156,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           if (!storedEmailRegistryAddress) {
             console.log("Deploying new Email Registry contract...")
   
-            if (!emailRegistryService || !deployer || !pxe) return
+            if (!emailRegistryService || !pxe) return
   
             const emailRegistry = await emailRegistryService.deployEmailRegistryAndInitialize()
-            await sendEmptyTxs(deployer, pxe, 3)
             await LastJwkIdUpdateStorage.setLastJwkIdUpdateCheck(Date.now())
   
             const emailRegistryAddress = emailRegistry.address.toString()
@@ -174,7 +178,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       if (!isEmailRegistryInitialized) {
         initializeEmail()
       }
-    }, [isEmailRegistryInitialized, emailRegistryService, isFeeJuiceInitialized, deployer, pxe])
+    }, [isEmailRegistryInitialized, emailRegistryService, isFeeJuiceInitialized, pxe])
   
     useEffect(() => {
       const initializeIdentityRegistry = async () => {
@@ -202,10 +206,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   
             setIsIdentityRegistryInitialized(true)
           } else {
-            console.log(
-              "Using existing Identity Registry at:",
-              storedIdentityRegistryAddress.toString(),
-            )
             setIsIdentityRegistryInitialized(true)
           }
           setIsIdentityRegistryInitialized(true)
@@ -225,6 +225,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         if (!pxe || !isFeeJuiceInitialized) return
   
         const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
+        //make this its own service
         console.log("payment method", paymentMethod)
         const admin = await getObsidionDeployer(pxe)
   
@@ -284,10 +285,10 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   
     const handleSwitchNetwork = async () => {
       const network = await NetworkStorage.getNetwork()
-      if (network.type === "devnet") {
-        await NetworkStorage.switchNetwork("sandbox_(local_pxe)")
+      if (network.type === NETWORK.TESTNET) {
+        await NetworkStorage.switchNetwork("sandbox_(browser_pxe)")
       } else {
-        await NetworkStorage.switchNetwork("devnet_(remote_pxe)")
+        await NetworkStorage.switchNetwork("testnet_(browser_pxe)")
       }
       window.location.reload()
     }
@@ -295,7 +296,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       return <div>Error initializing app: {error}</div>
     }
   
-    if (!isFeeJuiceInitialized || !isEmailRegistryInitialized) {
+    if (!isFeeJuiceInitialized || !isEmailRegistryInitialized || !isIdentityRegistryInitialized || !isBurnerContractInitialized) {
       return (
         <div className="flex items-center justify-center min-h-screen bg-white dark:bg-black">
           <div className="flex flex-col items-center justify-center space-y-8">
@@ -311,7 +312,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
                   onClick={handleSwitchNetwork}
                 >
                   Switch Network to{" "}
-                  {currentNetwork && currentNetwork.type === "devnet" ? "sandbox" : "devnet"}
+                  {currentNetwork && currentNetwork.type === NETWORK.TESTNET
+                  ? NETWORK.SANDBOX
+                  : NETWORK.TESTNET}
                 </button>
               </>
             ) : (

@@ -1,5 +1,5 @@
 import { KernelAccountWalletWithKey, UIManager } from "src/backend"
-import { SerializedFunctionCall } from "@shieldswap/wallet-sdk/internal"
+import { SerializedFunctionCall } from "@nemi-fi/wallet-sdk/internal"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
 import {

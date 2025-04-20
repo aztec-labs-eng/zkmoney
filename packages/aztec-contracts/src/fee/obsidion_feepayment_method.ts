@@ -1,10 +1,12 @@
-import { FunctionType } from "@aztec/aztec.js"
-import { FeePaymentMethod } from "@aztec/aztec.js"
-import { FunctionSelector } from "@aztec/aztec.js"
-import { PXE } from "@aztec/aztec.js"
-import { AztecAddress } from "@aztec/aztec.js"
-import { FunctionCall, ProtocolContractAddress } from "@aztec/aztec.js"
-import { Fr } from "@aztec/aztec.js"
+import {
+  FunctionType,
+  FeePaymentMethod,
+  FunctionSelector,
+  PXE,
+  AztecAddress,
+  Fr,
+  ProtocolContractAddress,
+} from "@aztec/aztec.js"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { GasSettings } from "@aztec/stdlib/gas"
 

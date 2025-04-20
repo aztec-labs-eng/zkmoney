@@ -1,4 +1,4 @@
-import { AUTH_TYPE, padDeploymentArgs, padWitness } from "../utils/index.js"
+import { AUTH_TYPE, padDeploymentArgs, padWitness } from "../../utils/index.js"
 import { KernelAuthenticatorInterface } from "./interfaces.js"
 import { KernelAccountWalletWithKey } from "../KernelAccountWalletWithKey.js"
 import { assert } from "ts-essentials"

@@ -1,5 +1,5 @@
 import { EventEmitter } from "events" // Import EventEmitter
-import { RpcRequestMap, RpcEventsMap } from "@shieldswap/wallet-sdk/internal"
+import { RpcRequestMap, RpcEventsMap } from "@nemi-fi/wallet-sdk/internal"
 import {
   UIManager,
   ExtraAddTokenParams,

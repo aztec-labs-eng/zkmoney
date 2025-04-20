@@ -124,8 +124,6 @@ export class PublicKeyRegistry {
     const hash = poseidon2Hash(allLimbs)
     const hexString = ("0x" + hash.toString(16).padStart(64, "0")) as `0x${string}`
 
-    console.log("Resulting hash:", hexString)
-
     return hexString
   }
 }

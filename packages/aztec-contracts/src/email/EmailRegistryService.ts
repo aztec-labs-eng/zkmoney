@@ -5,6 +5,7 @@ import { stringToFixedByteArray, bytesToFields, EMAIL_LEN, processAud, JwtInput 
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { EmailRegistryStoreClient } from "./RegistryStoreClient.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
+import { TESTNET_TIMEOUT } from "../utils/constants.js"
 
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 
@@ -97,7 +98,9 @@ export class EmailRegistryService {
           .send({ ...sendOptions })
 
         // Wait for transaction confirmation
-        await tx.wait()
+        await tx.wait({
+          timeout: TESTNET_TIMEOUT,
+        })
 
         await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
 
@@ -168,7 +171,9 @@ export class EmailRegistryService {
 
       // Wait for transaction to be included in a block
       console.log("Waiting for transaction confirmation...")
-      await tx.wait()
+      await tx.wait({
+        timeout: TESTNET_TIMEOUT,
+      })
       console.log("Transaction confirmed")
 
       // Update email in local registry after successful transaction
@@ -206,7 +211,9 @@ export class EmailRegistryService {
 
       // Call the remove_email function
       const tx = await emailRegistry.withWallet(account).methods.remove_email(emailHash).send({...options})
-      const txHash = await tx.getTxHash()
+      const txHash = await tx.getTxHash({
+        timeout: TESTNET_TIMEOUT,
+      })
       console.log("Email removed successfully from contract")
       return txHash
     } catch (err) {
@@ -272,7 +279,9 @@ export class EmailRegistryService {
         .simulate()
 
       if (!isValid) {
-        await emailRegistry.withWallet(this.admin).methods.add_jwk(hash).send().wait()
+        await emailRegistry.withWallet(this.admin).methods.add_jwk(hash).send().wait({
+          timeout: TESTNET_TIMEOUT,
+        })
         await this.emailRegistryStoreClient.addJwtToBackend(hash.toString())
 
         console.log(`Added JWK ID: ${hash.toString()}`)
@@ -322,7 +331,9 @@ export class EmailRegistryService {
             .withWallet(this.admin)
             .methods.remove_jwk(Fr.fromString(storedJwkId))
             .send()
-            .wait()
+            .wait({
+              timeout: TESTNET_TIMEOUT,
+            })
 
           await this.emailRegistryStoreClient.removeJwtFromBackend(storedJwkId)
         }
@@ -348,7 +359,9 @@ export class EmailRegistryService {
         return
       }
 
-      await emailRegistry.methods.add_aud(audHashFr).send().wait()
+      await emailRegistry.methods.add_aud(audHashFr).send().wait({
+        timeout: TESTNET_TIMEOUT,
+      })
       console.log("Aud added to contract")
     } catch (error) {
       console.error("Error adding aud to contract:", error)
@@ -361,7 +374,9 @@ export class EmailRegistryService {
       await emailRegistry.methods
         .remove_aud(Fr.fromString(processAud(aud)))
         .send()
-        .wait()
+        .wait({
+          timeout: TESTNET_TIMEOUT,
+        })
       console.log("Aud removed from contract")
     } catch (error) {
       console.error("Error removing aud from contract:", error)
@@ -387,7 +402,9 @@ export class EmailRegistryService {
       this.admin.getAddress(),
     )
 
-    const deployed = await contract.send().deployed()
+    const deployed = await contract.send().deployed({
+      timeout: TESTNET_TIMEOUT,
+    })
     this.emailRegistryAddress = deployed.address
     return deployed
   }

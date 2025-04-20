@@ -8,10 +8,10 @@ import {
 } from "@aztec/aztec.js"
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 import { assert } from "ts-essentials"
-import { NetworkConfig, NetworkStorage } from "src/backend"
+import { NETWORK, NetworkConfig, NetworkStorage } from "src/backend"
 import type { L1Clients } from "@aztec/ethereum"
 import { createPXEService, getPXEServiceConfig } from "@aztec/pxe/client/lazy"
-
+import { L1_CHAIN_ID } from "@obsidion/kernel"
 interface NetworkContextProps {
   pxe: PXE | null
   aztecNode: AztecNode | null
@@ -63,23 +63,43 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
       const network = currentNetwork
       console.log("network: ", network)
       if (!network) return
-      const isProd = network.type === "devnet"
+      const isProd = network.type === NETWORK.TESTNET
       // Instantiate pxe with the new pxeURL
+
+      let pxe: PXE | null = null
       try {
+        console.log("network.nodeUrl: ", network.nodeUrl)
         const node = createAztecNodeClient(network.nodeUrl)
-        const l1Contracts = await node.getL1ContractAddresses()
-        const config = getPXEServiceConfig()
-        config.dataDirectory = "pxe"
-        config.l1ChainId = isProd ? 1337 : 31337
-        config.l1Contracts = l1Contracts
+        console.log("node: ", node)
 
-        // TODO: set this false only in initialization.
-        // after that, set it to true to enable prover
-        config.proverEnabled = isProd
-        // config.proverEnabled = true
-        console.log("creating pxe with config: ", config)
+        if (network.pxeUrl !== "") {
+          pxe = createPXEClient(network.pxeUrl)
+        } else {
+          const config = getPXEServiceConfig()
+          config.rollupVersion = (await node.getNodeInfo()).rollupVersion
+          config.dataDirectory = network.name
+          config.l1ChainId = isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL
 
-        const pxe = await createPXEService(node, config)
+          // TODO: set this false only in initialization.
+          // after that, set it to true to enable prover
+          const storedProverSetting = localStorage.getItem("prover_enabled")
+          if (storedProverSetting !== null) {
+            // User has explicitly set a preference
+            config.proverEnabled =
+              storedProverSetting === "true"
+                ? true
+                : storedProverSetting === "false"
+                ? false
+                : isProd
+          } else {
+            // No user preference, default to isProd
+            config.proverEnabled = isProd
+          }
+
+          console.log("creating pxe with config: ", config)
+
+          pxe = await createPXEService(node, config)
+        }
 
         // Create a promise that rejects after 10 seconds
         const timeoutPromise = new Promise((_, reject) => {
@@ -91,7 +111,6 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
 
         setPXE(pxe)
         setAztecNode(node)
-
         setNetworkStatus("stable")
       } catch (error) {
         console.error("Error initializing PXE", error)

@@ -3,27 +3,22 @@
     "target": "ES2022",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "allowSyntheticDefaultImports": true,
-    "esModuleInterop": true,
-    "downlevelIteration": true,
-    "importHelpers": false,
     "resolveJsonModule": true,
-    "composite": true,
+    "esModuleInterop": true,
     "skipLibCheck": true,
-    "noImplicitOverride": true,
-    "allowArbitraryExtensions": true,
 
     // lib
     "sourceMap": true,
     "declaration": true,
     "declarationMap": true,
-    "outDir": "./dist",
 
     // strictness
     "strict": true,
     "forceConsistentCasingInFileNames": true,
     "noUncheckedIndexedAccess": true,
-    
+
+    "outDir": "./dist",
+
     // Add this to handle @zkpassport modules
     // "paths": {
     //   "@zkpassport/*": ["./node_modules/@zkpassport/*"]

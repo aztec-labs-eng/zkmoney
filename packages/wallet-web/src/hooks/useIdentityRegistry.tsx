@@ -12,7 +12,7 @@ export const useIdentityRegistry = (wait?: boolean) => {
 
   useEffect(() => {
     const initIdentityRegistryService = async () => {
-      if (!pxe|| wait) return
+      if (!pxe || wait) return
 
       const admin = await getObsidionDeployer(pxe)
 
@@ -21,10 +21,7 @@ export const useIdentityRegistry = (wait?: boolean) => {
       if (!identityRegistryAddress) {
         identityRegistryService = new IdentityRegistryService(admin)
       } else {
-        identityRegistryService = new IdentityRegistryService(
-          admin,
-          identityRegistryAddress,
-        )
+        identityRegistryService = new IdentityRegistryService(admin, identityRegistryAddress)
       }
 
       setIdentityRegistryService(identityRegistryService)

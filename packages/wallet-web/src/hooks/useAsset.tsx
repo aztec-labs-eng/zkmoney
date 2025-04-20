@@ -1,11 +1,18 @@
 import { useEffect, useState, useRef } from "react"
-import { AccountStorage, ASSET_CONSTANTS, TokenService } from "src/backend"
+import {
+  AccountStorage,
+  ASSET_CONSTANTS,
+  NETWORK,
+  NetworkStorage,
+  TESTNET_TIMEOUT,
+  TokenService,
+} from "src/backend"
 import { Asset, Balances, Token } from "src/types"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { POPUP_MESSAGE_TYPES, useBroadCastChannel } from "./useBroadCastChannel"
 
 export const useAsset = () => {
-  const { pxe } = useNetworkContext()
+  const { pxe, aztecNode } = useNetworkContext()
   const { kernelAccount } = useAccountContext()
   const { channelRef, validateEvent } = useBroadCastChannel()
 
@@ -41,12 +48,18 @@ export const useAsset = () => {
 
   // Initialize services and load global tokens
   useEffect(() => {
-    if (!pxe || !kernelAccount) return
+    if (!pxe || !aztecNode || !kernelAccount) return
 
-    const tokenService = new TokenService(pxe, kernelAccount)
+    const network = NetworkStorage.getNetworkSync()
+    const tokenService = new TokenService(
+      pxe,
+      aztecNode,
+      kernelAccount,
+      network.type === NETWORK.TESTNET ? TESTNET_TIMEOUT : undefined,
+    )
 
     setTokenService(tokenService)
-  }, [pxe, kernelAccount])
+  }, [pxe, aztecNode, kernelAccount])
 
   // Keep track of all tokens across accounts
   useEffect(() => {
@@ -147,8 +160,6 @@ export const useAsset = () => {
           privateBalance: tokenBalances.privateBalance,
         }
       })
-
-      console.log("Updated assets:", updatedAssets)
 
       // Single account check at the start
       if (!checkIsSameAccount(accountCompleteAddress)) {

@@ -8,7 +8,7 @@ import {
   AccountWallet,
   FeeJuicePaymentMethod,
   DeployMethod,
-  CompleteAddress
+  CompleteAddress,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
@@ -16,15 +16,11 @@ import { type Salt } from "@aztec/aztec.js/account"
 import { KernelAccountContractClass } from "./KernelAccountContractClass.js"
 import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
-import {
-  KernelAccountContract,
-  KernelAccountContractArtifact,
-} from "../artifacts/KernelAccount.js"
+import { KernelAccountContract, KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
 import { KernelAuthenticatorInterface } from "./authenticators/index.js"
-import { EmailParams, sendEmptyTxs, SHARED_MUTABLE_DELAY } from "./utils/index.js"
+import { EmailParams } from "../utils/index.js"
 import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "../fee/index.js"
 
-export * from "./utils/index.js"
 export * from "./authenticators/index.js"
 export {
   KernelAccountContractArtifact,
@@ -42,7 +38,7 @@ type CreateKernelAccountWalletOptions = {
   emailParams?: EmailParams
   salt?: Salt
   feeOps?: FeeOps
-  isDevnet?: boolean
+  timeout?: number
 }
 /**
  * Creates an Account that relies on an ECDSA signing key for authentication.
@@ -105,44 +101,41 @@ export async function createKernelAccountWallet(
 
   // TODO: now that deployer is always obsidion deployer regardless of the network, we don't pass feeOps
   // once we get rid of obsidion deployer, we can uncomment this again
-  const feeOptions = await constructFeeOptions(pxe, deployer, options.feeOps, options.isDevnet)
+  const feeOptions = await constructFeeOptions(pxe, deployer, options.feeOps)
   console.log("feeOptions: ", feeOptions)
 
   const feePayer = await feeOptions?.paymentMethod.getFeePayer(feeOptions.gasSettings)
   console.log("feePayer: ", feePayer?.toString())
 
   try {
-
     const deployMethod = new DeployMethod(
       accountManager.getInstance().publicKeys,
       deployer,
       KernelAccountContractArtifact,
       KernelAccountContract.at,
-      []
     )
 
-    const deployArgsResult = await kernelAccountContractClass.getSudoConstructorCall(kernelAccount.getAddress(), deployer)
+    const deployArgsResult = await kernelAccountContractClass.getSudoConstructorCall(
+      kernelAccount.getAddress(),
+      deployer,
+    )
 
-    const deployTx = await deployMethod.send({
-      fee: feeOptions,
-      contractAddressSalt: SALT,
-      universalDeploy: true,
-      skipPublicDeployment: false,
-      skipClassRegistration: false,
-      skipInitialization: false,
-      skipPublicSimulation: true,
-      extraPayloads: [deployArgsResult],
-    }).wait()
+    const deployTx = await deployMethod
+      .send({
+        fee: feeOptions,
+        contractAddressSalt: SALT,
+        universalDeploy: true,
+        skipPublicDeployment: false,
+        skipClassRegistration: false,
+        skipPublicSimulation: false,
+        extraPayloads: [deployArgsResult],
+      })
+      .wait({
+        timeout: options.timeout,
+      })
 
     console.log("deployTx: ", deployTx.txHash.toString())
     console.log("deployed contract: ", deployTx.contract.address.toString())
-
-    // just to make sure shared mutable state is updated for testing in local sandbox
-    //these are causing a failure in multiple PXE tests as proving is disabled,
-    if (!options.isDevnet) {
-      await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
-    }
-    
 
     return kernelAccount
   } catch (error: any) {

@@ -13,7 +13,7 @@ import {
 } from "lucide-react"
 import numeral from "numeral"
 import { Asset } from "src/types"
-import { useAssetContext, useUIConfigContext } from "src/contexts"
+import { useAssetContext, useUIConfigContext, useNetworkContext } from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { useCopyText } from "src/hooks"
 import { FaucetService, TransactionService, AccountStorage } from "src/backend"
@@ -39,8 +39,8 @@ export function Balance() {
   const currentAssets = assets?.slice(startIndex, endIndex) || []
 
   useEffect(() => {
+    if (!tokenService) return
     const handleGetAssets = async () => {
-      console.log("handleGetAssets...")
       await loadAssets(false)
     }
 

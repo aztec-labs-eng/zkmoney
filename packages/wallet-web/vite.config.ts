@@ -43,7 +43,10 @@ function handleMissingChunks(): Plugin {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         // Check if the request is for a missing chunk file - expanded pattern matching
-        if ((req.url?.includes("/chunk-") || req.url?.includes("node_modules/.vite/deps/chunk-")) && req.url?.endsWith(".js")) {
+        if (
+          (req.url?.includes("/chunk-") || req.url?.includes("node_modules/.vite/deps/chunk-")) &&
+          req.url?.endsWith(".js")
+        ) {
           console.log(`Redirecting chunk request: ${req.url}`)
           // Redirect to the main bundle instead
           req.url = "/@vite/client"
@@ -81,7 +84,6 @@ function handleMissingChunks(): Plugin {
 
 const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "kernel_account-KernelAccount.json", chunkName: "kernel-account-artifact" },
-  { pattern: "kernel_account_email-KernelAccountWithEmail.json", chunkName: "kernel-account-email-artifact" },
   { pattern: "webauthn_authenticator-WebauthnModule.json", chunkName: "webauthn-module-artifact" },
   { pattern: "ecdsa_k256_authenticator-EcdsaK256Module.json", chunkName: "ecdsa-module-artifact" },
   { pattern: "fee_juice_contract-FeeJuice.json", chunkName: "fee-juice-artifact" },
@@ -101,7 +103,6 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
 export default defineConfig(() => {
   const isDev = process.env.NODE_ENV === "development"
   console.log("isDev", isDev)
-
   return {
     plugins: [
       nodePolyfillsFix({ protocolImports: true }),

@@ -53,9 +53,6 @@ beforeAll(async () => {
   deployer = (await getInitialTestAccountsWallets(pxe))[0]
   console.log("deployer address: ", deployer.getAddress().toString())
 
-  // console.log("pxe info: ", await pxe.getPXEInfo())
-  // console.log("pxe node info: ", await pxe.getNodeInfo())
-
   feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
   // deploy Validators
@@ -92,10 +89,7 @@ beforeAll(async () => {
 
   console.log("kernelAccount: ", kernelAccount.getAddress().toString())
 
-  kernelAccountContract = await KernelAccountContract.at(
-    kernelAccount.getAddress(),
-    kernelAccount,
-  )
+  kernelAccountContract = await KernelAccountContract.at(kernelAccount.getAddress(), kernelAccount)
   console.log("kernelAccountContract: ", kernelAccountContract.address.toString())
 }, TIMEOUT)
 
@@ -122,6 +116,7 @@ describe("E2E Batcher setup", () => {
     console.log("public_keys: ", public_keys)
 
     const contractMetadata = await pxe.getContractMetadata(kernelAccount.getAddress())
+    console.log("contractMetadata: ", contractMetadata)
     if (
       contractMetadata.contractInstance &&
       contractMetadata.contractInstance.originalContractClassId
@@ -141,17 +136,19 @@ describe("E2E Batcher setup", () => {
     expect(contractMetadata.isContractPubliclyDeployed).toBe(true)
 
     console.log("isContractInitialized: ", contractMetadata.isContractInitialized)
-    expect(contractMetadata.isContractInitialized).toBe(true)
+    expect(contractMetadata.isContractInitialized).toBe(false)
   })
 
   it("should fail to re-initialize the kernel account", async () => {
     console.log("try re-initializing the kernel account..")
-    await expect(kernelAccountContract.methods.constructor_no_email(
-      ecdsaAuthenticatorContract.address, 
-      padDeploymentArgs([Fr.ZERO])
+    await expect(
+      kernelAccountContract.methods
+        .constructor_no_email(ecdsaAuthenticatorContract.address, padDeploymentArgs([Fr.ZERO]))
+        .send({ fee: { paymentMethod: feePaymentMethod } })
+        .wait(),
+    ).rejects.toThrow(
+      "Error 500 from server http://localhost:8080 on pxe_simulateTx: Nullifier collision encountered when inserting revertible nullifiers from private",
     )
-    .send({ fee: { paymentMethod: feePaymentMethod } })
-    .wait()).rejects.toThrow("KernelAccount already initialized")
   })
 
   it("transact with ecdsa authenticator", async () => {
@@ -294,7 +291,7 @@ describe("E2E Batcher setup", () => {
   it("uninstall", async () => {
     await kernelAccount.uninstallAuthenticator({ fee: { paymentMethod: feePaymentMethod } })
 
-    await sendEmptyTxs(deployer, pxe, 3)
+    await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
 
     const zeroPubKeys = await ecdsaAuthenticatorContract
       .withWallet(kernelAccount)

@@ -82,7 +82,7 @@ for json_file in $(find . -type f -name 'package.json' -not -path '*/node_module
   echo " -> Updating $json_file"
 
   # Use double quotes to allow variable expansion and properly escape the pattern
-  sed -i.bak -E "/\"@shieldswap\/wallet-sdk\"/! s|\"$OLD_VERSION\"|\"$NEW_VERSION\"|g" "$json_file"
+  sed -i.bak -E "/\"@nemi-fi\/wallet-sdk\"/! s|\"$OLD_VERSION\"|\"$NEW_VERSION\"|g" "$json_file"
 
   rm -f "$json_file.bak"
 done

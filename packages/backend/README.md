@@ -10,16 +10,18 @@ ssh -i ~/.ssh/aws_pixie ubuntu@pxe.obsidion.xyz
 
 Run PXE For Devnet in the server
 
+via https://pxe.obsidion.xyz
+
 ```shell
-# in pxe
-aztec start --pxe --pxe.nodeUrl=http://104.198.9.75:8080 --l1-rpc-urls=[http://34.169.129.31:8545] --l1-chain-id=1337
+VERSION=0.85.0-alpha-testnet.2 aztec start --pxe --pxe.nodeUrl=http://localhost:8003 --l1-rpc-urls=[https://eth-sepolia.public.blastapi.io] --l1-chain-id=11155111
+# PXE_PROVER_ENABLED=none
 ```
 
-If disabling proving:
+local
+
 ```shell
-export PXE_RROVER_ENABLED=none
-# or
-PXE_RROVER_ENABLED=none aztec start --pxe --pxe.nodeUrl=http://104.198.9.75:8080 --l1-rpc-urls=[http://34.169.129.31:8545] --l1-chain-id=1337
+VERSION=0.85.0-alpha-testnet.2 aztec start --pxe --pxe.nodeUrl=https://registry.obsidion.xyz/node --l1-rpc-urls=[https://eth-sepolia.public.blastapi.io] --l1-chain-id=11155111
+# PXE_PROVER_ENABLED=none
 ```
 
 
@@ -34,7 +36,8 @@ rsync -av -e "ssh -i ~/.ssh/aws_pixie" ./address-registry/ ubuntu@18.143.122.241
 run script locally ( not on the server )
 
 ```shell
-node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./index.ts
+# node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./index.ts
+pnpm test index.test.ts
 ```
 
 ### run the script on the server

@@ -93,7 +93,35 @@ contract IdentityRegistry {
         //     KEY_HASH,
         //     HONK_IDENTIFIER,
         // );
+        // verify_proof_with_type(
+        //     circuitInputs.vkeys.vkey_a,
+        //     circuitInputs.proofs.proof_a,
+        //     circuitInputs.public_inputs.input_a,
+        //     KEY_HASH,
+        //     HONK_IDENTIFIER,
+        // );
 
+        // verify_proof_with_type(
+        //     circuitInputs.vkeys.vkey_b,
+        //     circuitInputs.proofs.proof_b,
+        //     circuitInputs.public_inputs.input_b,
+        //     KEY_HASH,
+        //     HONK_IDENTIFIER,
+        // );
+        // std::verify_proof_with_type(
+        //     circuitInputs.vkeys.vkey_c,
+        //     circuitInputs.proofs.proof_c,
+        //     circuitInputs.public_inputs.input_c,
+        //     KEY_HASH,
+        //     HONK_IDENTIFIER,
+        // );
+        // verify_proof_with_type(
+        //     circuitInputs.vkeys.vkey_d,
+        //     circuitInputs.proofs.proof_d,
+        //     circuitInputs.public_inputs.input_d,
+        //     KEY_HASH,
+        //     HONK_IDENTIFIER,
+        // );
         // verify_proof_with_type(
         //     circuitInputs.vkeys.vkey_b,
         //     circuitInputs.proofs.proof_b,

@@ -9,6 +9,7 @@
     "build": "pnpm clean && pnpm build:kernel",
     "build:kernel": "pnpm --prefix ../aztec-contracts build && pnpm update @obsidion/kernel",
     "clean": "rm -rf ./dist .tsbuildinfo",
+    "deploy": "vite-node --config vite.config.ts --env-file=.env ./index.ts",
     "test": "vitest run"
   },
   "dependencies": {
@@ -26,8 +27,12 @@
     "express-rate-limit": "^7.5.0",
     "node-fetch": "^3.3.2",
     "ts-node": "10.9.1",
-    "typescript": "^5.0.4",
-    "viem": "2.23.7"
+    "typescript": "5.7.3",
+    "update": "^0.7.4",
+    "viem": "2.23.7",
+    "vite": "^6.3.0",
+    "vite-node": "^3.1.1",
+    "vitest": "^2.1.5"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",

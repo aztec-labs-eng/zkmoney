@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { type RpcRequestMap } from "@shieldswap/wallet-sdk/internal"
+import { type RpcRequestMap } from "@nemi-fi/wallet-sdk/internal"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
 import { Loader2, Check, AlertCircle, Coins } from "lucide-react"
