@@ -26,10 +26,10 @@ import { formatUnits, parseUnits } from "viem"
 
 class Token extends Contract.fromAztec(TokenContract) {}
 
-// const NODE_URL = "http://localhost:8080"
+//const NODE_URL = "http://localhost:8080"
 const NODE_URL = "https://registry.obsidion.xyz/node"
-// const WALLET_URL = "http://localhost:5173"
-const WALLET_URL = "https://app.obsidion.xyz"
+const WALLET_URL = "http://localhost:5173"
+// const WALLET_URL = "https://app.obsidion.xyz"
 
 const sdk = new AztecWalletSdk({
   aztecNode: NODE_URL,
@@ -89,15 +89,14 @@ export function Example() {
       ) {
         console.log("fetching token info...")
 
-        const name = readFieldCompressedString(
-          (await tokenContract.methods.public_get_name({}).simulate()) as any,
-        )
+        const [nameResponse, symbolResponse, decimals] = await Promise.all([
+          tokenContract.methods.public_get_name({}).simulate(),
+          tokenContract.methods.public_get_symbol({}).simulate(),
+          tokenContract.methods.public_get_decimals().simulate(),
+        ])
 
-        const symbol = readFieldCompressedString(
-          (await tokenContract.methods.public_get_symbol({}).simulate()) as any,
-        )
-
-        const decimals = await tokenContract.methods.public_get_decimals().simulate()
+        const name = readFieldCompressedString(nameResponse as any)
+        const symbol = readFieldCompressedString(symbolResponse as any)
 
         setToken({
           address: token.address,

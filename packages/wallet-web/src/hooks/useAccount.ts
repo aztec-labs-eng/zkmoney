@@ -322,6 +322,7 @@ export const useAccount = () => {
             emailParams,
             feeOps: fpcAddress ? { fpcAddress } : undefined,
             salt: ACCOUNT_ADDRESS_SALT,
+            skipEmptyTx: isProd,
             timeout: isProd ? TESTNET_TIMEOUT : undefined,
           },
         )
