@@ -3,6 +3,8 @@ import { obsidionLogoDark3 } from "src/assets"
 import { Menu } from "lucide-react"
 import { useNetworkContext, useUIConfigContext } from "src/contexts"
 import { useNetworks } from "src/hooks/useNetworks"
+import { useEffect, useState } from "react"
+import { NetworkConfig } from "src/backend"
 
 export function Header({
   isSidebarOpen,
@@ -11,17 +13,18 @@ export function Header({
   isSidebarOpen: boolean
   setIsSidebarOpen: (isSidebarOpen: boolean) => void
 }) {
-  const {
-    networks,
-    selectedNetwork,
-    isSwitchingNetwork,
-    sortedNetworks,
-    setSelectedNetwork,
-    handleSwitchNetwork,
-  } = useNetworks()
+  const { networks, selectedNetwork, isSwitchingNetwork, sortedNetworks, handleSwitchNetwork } =
+    useNetworks()
   const { isDarkMode, toggleTheme, updateSelectedPage, updateSelectedSettingPage } =
     useUIConfigContext()
   const { networkStatus } = useNetworkContext()
+  const [_selectedNetwork, _setSelectedNetwork] = useState<NetworkConfig | null>(null)
+
+  useEffect(() => {
+    if (selectedNetwork) {
+      _setSelectedNetwork(selectedNetwork)
+    }
+  }, [selectedNetwork])
 
   const handleVisitNetworkSettings = (e: React.MouseEvent<HTMLButtonElement>) => {
     updateSelectedPage("settings")
@@ -84,9 +87,9 @@ export function Header({
                 <div
                   key={network.id}
                   className={`flex items-center justify-between p-2 rounded-md cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 mb-1 ${
-                    selectedNetwork?.id === network.id ? "bg-gray-100 dark:bg-gray-700" : ""
+                    _selectedNetwork?.id === network.id ? "bg-gray-100 dark:bg-gray-700" : ""
                   }`}
-                  onClick={() => setSelectedNetwork(network)}
+                  onClick={() => _setSelectedNetwork(network)}
                 >
                   <span className="text-sm text-gray-700 dark:text-gray-300">
                     {network.displayName}
@@ -97,11 +100,11 @@ export function Header({
             <div className="mt-3 flex gap-2">
               <button
                 onClick={() => {
-                  if (selectedNetwork) {
-                    handleSwitchNetwork(selectedNetwork)
+                  if (_selectedNetwork) {
+                    handleSwitchNetwork(_selectedNetwork)
                   }
                 }}
-                disabled={selectedNetwork?.current}
+                disabled={_selectedNetwork?.current}
                 className="w-full py-2 text-sm text-center text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 rounded-md disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isSwitchingNetwork ? "Switching Network..." : "Confirm"}
