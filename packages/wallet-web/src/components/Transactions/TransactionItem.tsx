@@ -2,8 +2,21 @@ import { useState, useRef, useEffect } from "react"
 import { Loader2, SquareArrowOutUpRight, Clock, CheckCircle, XCircle, Share2, Copy, ArrowDown } from "lucide-react"
 import { EXPLORER_URL, shortenAddressSm, shortenTxHash } from "src/utils"
 import cn from "classnames"
-import { Transaction } from "src/types"
+import { Transaction, EmailPaymentTransaction, EmailRegistryTransaction, IdentityRegistryTransaction, TokenTransaction } from "src/types"
 import { CopyIconButton } from "../CopyIconButton"
+
+// Helper functions for type checking
+const isEmailPaymentTx = (tx: Transaction): tx is EmailPaymentTransaction => 
+  'emailPaymentAction' in tx;
+
+const isEmailRegistryTx = (tx: Transaction): tx is EmailRegistryTransaction => 
+  'emailRegistryAction' in tx;
+  
+const isIdentityRegistryTx = (tx: Transaction): tx is IdentityRegistryTransaction => 
+  'identityRegistryAction' in tx;
+  
+const isTokenTx = (tx: Transaction): tx is TokenTransaction => 
+  'token' in tx && !isEmailPaymentTx(tx) && !isEmailRegistryTx(tx) && !isIdentityRegistryTx(tx);
 
 type TransactionItemProps = {
   tx: Transaction
@@ -200,49 +213,123 @@ export function TransactionItem({
     };
   }, [isDropdownOpen, setSelectedTransaction]);
 
+  const renderDropdownContent = (tx: Transaction) => {
+    // Handle the dropdown content based on transaction type
+    if (isEmailPaymentTx(tx)) {
+      return (
+        <>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              // Don't close the dropdown immediately
+              
+              // Generate and copy the payment link directly
+              if (tx.escrowSecret && tx.kernelAccountAddress && tx.partialAddress) {
+                // Create base URL with origin only
+                const baseUrl = window.location.origin
+                
+                // Create URL parameters
+                const params = new URLSearchParams()
+                params.append('secret', tx.escrowSecret)
+                params.append('sender', tx.kernelAccountAddress)
+                params.append('partial', tx.partialAddress)
+                const queryString = params.toString()
+                
+                // Generate the payment link URL
+                const paylink = `${baseUrl}/email_payments?${queryString}`
+                
+                // Copy to clipboard
+                navigator.clipboard.writeText(paylink)
+                  .then(() => {
+                    // Show feedback message without closing dropdown
+                    handleCopyPaylink(paylink);
+                    
+                    // Save the paylink to the transaction if it doesn't exist
+                    if (!tx.paylink) {
+                      handleRegeneratePaylinkClick(tx);
+                    }
+                  })
+                  .catch(err => {
+                    console.error("Failed to copy payment link:", err);
+                    alert("Failed to copy payment link");
+                  });
+              } else {
+                alert("Cannot generate payment link: missing required information");
+              }
+            }}
+            className="flex items-center w-full px-4 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+          >
+            <Copy className="mr-2 h-4 w-4 text-gray-600 dark:text-gray-400" />
+            Copy Payment link
+          </button>
+          
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              console.log("[Transactions] Refund payment button clicked in dropdown", {
+                txHash: tx.txHash,
+                hasEscrowSecret: !!tx.escrowSecret,
+                hasPartialAddress: !!tx.partialAddress,
+                hasKernelAccountAddress: !!tx.kernelAccountAddress,
+              });
+              handleRefundPaymentClick(tx);
+            }}
+            className="flex items-center w-full px-4 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+          >
+            <ArrowDown className="mr-2 h-4 w-4 text-red-600 dark:text-red-400" />
+            Refund payment
+          </button>
+        </>
+      );
+    }
+    
+    // Default empty dropdown for other transaction types
+    return null;
+  };
+
   return (
     <div className="py-2 px-4 border-b border-gray-200 dark:border-gray-700 last:border-b-0">
       <div className="flex justify-between items-center">
         <div className="flex flex-col justify-between h-full space-y-2">
           <div className="flex items-center space-x-2">
             <span className="font-semibold text-gray-800 dark:text-gray-200">
-              {tx.emailPaymentAction 
+              {isEmailPaymentTx(tx) 
                 ? tx.emailPaymentAction  // Just display the action name directly
-                : tx.emailRegistryAction
+                : isEmailRegistryTx(tx)
                 ? tx.emailRegistryAction  // Display email registry action
-                : tx.identityRegistryAction
+                : isIdentityRegistryTx(tx)
                 ? tx.identityRegistryAction  // Display identity registry action
-                : tx.token 
+                : isTokenTx(tx) 
                   ? `Token ${capitalize(tx.action || "transfer")}` 
                   : (tx.description || (tx.queueId ? "Transaction Processing" : "Contract Interaction"))
               }
             </span>
             {/* Add badge for email payments */}
-            {tx.emailPaymentAction && (
+            {isEmailPaymentTx(tx) && (
               <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 dark:bg-blue-900/30 text-purple-800 dark:text-blue-300">
                 Email Payment
               </span>
             )}
             {/* Add refunded badge for refunded transactions */}
-            {tx.isRefunded && (
+            {isEmailPaymentTx(tx) && tx.isRefunded && (
               <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300">
                 Refunded
               </span>
             )}
             {/* Add claimed badge for claimed transactions */}
-            {tx.isClaimed && (
+            {isEmailPaymentTx(tx) && tx.isClaimed && (
               <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300">
                 Claimed
               </span>
             )}
             {/* Add badge for email registry actions */}
-            {tx.emailRegistryAction && (
+            {isEmailRegistryTx(tx) && (
               <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-teal-100 dark:bg-teal-900/30 text-teal-800 dark:text-teal-300">
                 Email Registry
               </span>
             )}
             {/* Add badge for identity registry actions */}
-            {tx.identityRegistryAction && (
+            {isIdentityRegistryTx(tx) && (
               <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-indigo-100 dark:bg-indigo-900/30 text-indigo-800 dark:text-indigo-300">
                 ZKID Registry
               </span>
@@ -266,7 +353,7 @@ export function TransactionItem({
           </div>
         </div>
         <div className="flex hidden md:flex flex-col justify-between items-center h-full space-y-2">
-          {tx.token ? (
+          {isTokenTx(tx) ? (
             <>
               <div className="flex items-center gap-2">
                 <img src={tx.token.logo} alt="logo" className="w-4 h-4" />
@@ -275,54 +362,55 @@ export function TransactionItem({
                 </div>
               </div>
               <div className="text-sm font-medium text-center text-gray-500 dark:text-gray-400">
-                {tx.to && tx.emailPaymentAction 
-                  ? `${tx.emailPaymentAction === "Pay To Email" ? "Email Payment to" : 
-                       tx.emailPaymentAction === "Claim With Email" ? "Claimed Email Payment from" : 
-                       tx.emailPaymentAction === "Claim Back" ? "Reclaimed Payment from Email" :
-                       "Reclaimed Email Payment from"} ${shortenAddressSm(tx.to)}`
-                  : tx.to && tx.emailRegistryAction
-                  ? `${tx.emailRegistryAction} for ${tx.to}` // Show email address for registry actions
-                  : tx.to && tx.identityRegistryAction
-                  ? `${tx.identityRegistryAction} with ID ${
-                       tx.identityRegistryAction === "Remove ZKID" && tx.to === "0" 
-                         ? "removed by address" 
-                         : shortenAddressSm(tx.to)
-                     }` // Show ZKID for identity registry actions
-                  : tx.to && tx.action 
-                    ? `${actionAttribution(tx.action)} to ${shortenAddressSm(tx.to)}`
-                    : null
-                }
+                {('to' in tx) ? (
+                  isEmailPaymentTx(tx) ? 
+                    `${(tx as EmailPaymentTransaction).emailPaymentAction === "Pay To Email" ? "Email Payment to" : 
+                      (tx as EmailPaymentTransaction).emailPaymentAction === "Claim With Email" ? "Claimed Email Payment from" : 
+                      (tx as EmailPaymentTransaction).emailPaymentAction === "Claim Back" ? "Reclaimed Payment from Email" :
+                      "Reclaimed Email Payment from"} ${shortenAddressSm((tx as EmailPaymentTransaction).to as string)}`
+                  : isEmailRegistryTx(tx) ?
+                    `${tx.emailRegistryAction} for ${tx.to}`
+                  : isIdentityRegistryTx(tx) ?
+                    `${tx.identityRegistryAction} with ID ${
+                      tx.identityRegistryAction === "Remove ZKID" && tx.to === "0" 
+                        ? "removed by address" 
+                        : shortenAddressSm(tx.to as string)
+                    }`
+                  : isTokenTx(tx) && 'action' in tx ?
+                    `${actionAttribution(tx.action)} to ${shortenAddressSm(tx.to as string)}`
+                  : null
+                ) : null}
               </div>
             </>
-          ) : tx.emailPaymentAction ? (
+          ) : isEmailPaymentTx(tx) ? (
             <div className="flex items-center justify-center h-full">
               <div className="text-sm font-medium text-center text-gray-500 dark:text-gray-400">
-                {tx.to 
-                  ? `${tx.emailPaymentAction === "Pay To Email" ? "Email Payment to" : 
-                       tx.emailPaymentAction === "Claim With Email" ? "Claimed Email Payment from" : 
-                       tx.emailPaymentAction === "Claim Back" ? "Reclaimed Payment from Email" :
-                       "Reclaimed Email Payment from"} ${shortenAddressSm(tx.to)}`
-                  : `${tx.emailPaymentAction}`
+                {'to' in tx 
+                  ? `${(tx as EmailPaymentTransaction).emailPaymentAction === "Pay To Email" ? "Email Payment to" : 
+                       (tx as EmailPaymentTransaction).emailPaymentAction === "Claim With Email" ? "Claimed Email Payment from" : 
+                       (tx as EmailPaymentTransaction).emailPaymentAction === "Claim Back" ? "Reclaimed Payment from Email" :
+                       "Reclaimed Email Payment from"} ${shortenAddressSm((tx as EmailPaymentTransaction).to!)}`
+                  : `${(tx as EmailPaymentTransaction).emailPaymentAction}`
                 }
               </div>
             </div>
-          ) : tx.emailRegistryAction ? (
+          ) : isEmailRegistryTx(tx) ? (
             <div className="flex items-center justify-center h-full">
               <div className="text-sm font-medium text-center text-gray-500 dark:text-gray-400">
-                {tx.to 
+                {'to' in tx 
                   ? `${tx.emailRegistryAction} for ${tx.to}`
                   : `${tx.emailRegistryAction}`
                 }
               </div>
             </div>
-          ) : tx.identityRegistryAction ? (
+          ) : isIdentityRegistryTx(tx) ? (
             <div className="flex items-center justify-center h-full">
               <div className="text-sm font-medium text-center text-gray-500 dark:text-gray-400">
-                {tx.to 
+                {'to' in tx 
                   ? `${tx.identityRegistryAction} with ID ${
                        tx.identityRegistryAction === "Remove ZKID" && tx.to === "0" 
                          ? "removed by address" 
-                         : shortenAddressSm(tx.to)
+                         : shortenAddressSm(tx.to as string)
                      }`
                   : `${tx.identityRegistryAction}`
                 }
@@ -359,70 +447,7 @@ export function TransactionItem({
                     onClick={(e) => e.stopPropagation()}
                     onMouseDown={(e) => e.stopPropagation()}
                   >
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        // Close the dropdown immediately
-                        setIsDropdownOpen(false);
-                        setSelectedTransaction(null);
-                        
-                        // Generate and copy the payment link directly
-                        if (tx.escrowSecret && tx.kernelAccountAddress && tx.partialAddress) {
-                          // Create base URL with origin only
-                          const baseUrl = window.location.origin
-                          
-                          // Create URL parameters
-                          const params = new URLSearchParams()
-                          params.append('secret', tx.escrowSecret)
-                          params.append('sender', tx.kernelAccountAddress)
-                          params.append('partial', tx.partialAddress)
-                          const queryString = params.toString()
-                          
-                          // Generate the payment link URL
-                          const paylink = `${baseUrl}/email_payments?${queryString}`
-                          
-                          // Copy to clipboard
-                          navigator.clipboard.writeText(paylink)
-                            .then(() => {
-                              // Save the paylink to the transaction if it doesn't exist
-                              if (!tx.paylink) {
-                                handleRegeneratePaylinkClick(tx);
-                              } else {
-                                // Just show toast notification for copy
-                                handleCopyPaylink(paylink);
-                              }
-                            })
-                            .catch(err => {
-                              console.error("Failed to copy payment link:", err);
-                              alert("Failed to copy payment link");
-                            });
-                        } else {
-                          alert("Cannot generate payment link: missing required information");
-                        }
-                      }}
-                      className="flex items-center w-full px-4 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-                    >
-                    <Copy className="mr-2 h-4 w-4 text-gray-600 dark:text-gray-400" />
-
-                      Copy Payment link
-                    </button>
-                    
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        console.log("[Transactions] Refund payment button clicked in dropdown", {
-                          txHash: tx.txHash,
-                          hasEscrowSecret: !!tx.escrowSecret,
-                          hasPartialAddress: !!tx.partialAddress,
-                          hasKernelAccountAddress: !!tx.kernelAccountAddress,
-                        });
-                        handleRefundPaymentClick(tx);
-                      }}
-                      className="flex items-center w-full px-4 py-2 text-sm text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-                    >
-                      <ArrowDown className="mr-2 h-4 w-4 text-red-600 dark:text-red-400" />
-                      Refund payment
-                    </button>
+                    {renderDropdownContent(tx)}
                   </div>
                 )}
               </div>

@@ -57,6 +57,7 @@ function SendComponent({
   handleLookupEmail,
   lookupLoading,
   lastCheckedEmail,
+  isEmailRecipient,
 }: {
   sendType: "public" | "private"
   setSendType: (sendType: "public" | "private") => void
@@ -72,6 +73,7 @@ function SendComponent({
   handleLookupEmail: (force?: boolean) => Promise<void>
   lookupLoading: boolean
   lastCheckedEmail: string
+  isEmailRecipient: boolean
 }) {
   const amountValue = parseFloat(amount) || 0
   const dollarValue = (amountValue * selectedAsset.price).toFixed(2)
@@ -124,7 +126,7 @@ function SendComponent({
           />
           
           {/* Display email lookup with manual check button only */}
-          {isEmail && (
+          {isEmailRecipient && (
             <div className="mt-2">
               {lookupLoading ? (
                 <div className="flex items-center text-sm text-gray-500 dark:text-gray-400">
@@ -156,7 +158,8 @@ function SendComponent({
             </div>
           )}
         </div>
-        {recipient.label !== recipient.value && !isEmail && (
+        
+        {recipient.label !== recipient.value && !isEmailRecipient && (
           <div className="flex justify-end mr-2 -mb-4">
             <div className="text-xs text-gray-500 text-end dark:text-gray-400">
               {shortenAddress(recipient.value)}
@@ -247,6 +250,11 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
   // Get the global singleton instance instead of creating a new one
   const transactionQueueService = TransactionQueueService.getInstance();
+  
+  // Initialize TransactionService
+  useEffect(() => {
+    TransactionService.initialize();
+  }, []);
 
   // Check if recipient input is an email address
   const isEmailRecipient = EMAIL_REGEX.test(recipient.value)
@@ -428,7 +436,9 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           result = await sendToken(selectedToken, recipientAddress, amount, sendType === "public")
           break
         case "shield":
-          transactionQueueService.updateStatus(queueItemId, "failed", 100, "Shield not supported due to bugs in redeem")
+          transactionQueueService.updateStatus(queueItemId, "failed", 100, "Sending yourself assets is not supported")
+          // Mark completion for failed shield transaction with the correct timestamp
+          TransactionService.updateTransactionCompletion(queueItemId, "failed", Date.now())
           return
         case "unshield":
           result = await unshieldToken(selectedAsset, recipientAddress, amount)
@@ -440,7 +450,10 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         return
       }
 
-      // Update queue to success
+      // Get completion timestamp
+      const completionTime = Date.now()
+      
+      // Update queue to success or failed based on transaction status
       if (result.status === TxStatus.SUCCESS) {
         transactionQueueService.updateStatus(
           queueItemId, 
@@ -457,11 +470,10 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           "Transaction failed"
         )
       }
-
-      // add token transaction to account storage
-      // TODO: this should be done in token service
+      
+      // Add token transaction to account storage
       TransactionService.addTokenTransaction(
-        selectedAction as TokenAction,
+        transactionType as TokenAction,
         {
           address: selectedAsset.address,
           name: selectedAsset.name,
@@ -474,16 +486,24 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         result.status === TxStatus.SUCCESS ? "success" : "failed",
         result.txHash.toString(),
         recipient.value,
+        queueItemId // Add queue ID here
+      )
+      
+      // Update transaction with completion information with the correct timestamp
+      TransactionService.updateTransactionCompletion(
+        queueItemId, 
+        result.status === TxStatus.SUCCESS ? "success" : "failed", 
+        completionTime
       )
 
-    const recipientAccountState = (
-      await Promise.all(
-        AccountStorage.getAccounts().map(async (account) => {
-          const address = await compAddrToAztecAddrStr(account.completeAddress)
-          return { account, address }
-        }),
-      )
-    ).find(({ address }) => address === recipientAddress)?.account
+      const recipientAccountState = (
+        await Promise.all(
+          AccountStorage.getAccounts().map(async (account) => {
+            const address = await compAddrToAztecAddrStr(account.completeAddress)
+            return { account, address }
+          }),
+        )
+      ).find(({ address }) => address === recipientAddress)?.account
 
       if (recipientAccountState) {
         recipientAccountState.tokens.push(selectedAsset.address)
@@ -493,6 +513,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       loadAssets(true)
     } catch (error: any) {
       console.error("Transaction error:", error)
+      const completionTime = Date.now()
+      
       transactionQueueService.updateStatus(
         queueItemId, 
         "failed", 
@@ -501,6 +523,9 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           ? error.message as string
           : "Unknown error occurred"
       )
+      
+      // Mark completion for failed transaction with the correct timestamp
+      TransactionService.updateTransactionCompletion(queueItemId, "failed", completionTime)
     }
   }
 
@@ -678,6 +703,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                 handleLookupEmail={handleLookupEmail}
                 lookupLoading={lookupLoading}
                 lastCheckedEmail={lastCheckedEmail}
+                isEmailRecipient={isEmailRecipient}
               />
             </div>
           )}

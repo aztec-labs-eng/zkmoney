@@ -11,7 +11,7 @@ import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { TransactionService } from "src/backend/services"
 import { AccountStorage } from "src/backend"
-import { Transaction } from "src/types"
+import {  EmailPaymentTransaction } from "src/types"
 import { useEmail } from "src/hooks/useEmail"
 import { lookupEmailAddress, EmailLookupResult, EMAIL_REGEX } from "src/utils/emailUtils"
 
@@ -477,14 +477,18 @@ export function PayToEmail() {
       const currentAccount = AccountStorage.getCurrentAccount();
       if (currentAccount) {
         // Find the most recent Pay To Email transaction
-        const txIndex = currentAccount.transactions.findIndex(tx => 
-          tx.emailPaymentAction === "Pay To Email" &&
-          tx.escrowSecret === escrowSecret &&
-          tx.kernelAccountAddress === kernelAccountAddress
-        );
+        const txIndex = currentAccount.transactions.findIndex(tx => {
+          // Check if this is an EmailPaymentTransaction first
+          return 'emailPaymentAction' in tx && 
+            tx.emailPaymentAction === "Pay To Email" &&
+            tx.escrowSecret === escrowSecret &&
+            tx.kernelAccountAddress === kernelAccountAddress;
+        });
         
         if (txIndex >= 0) {
-          currentAccount.transactions[txIndex].paylink = paylink;
+          // Safely cast to EmailPaymentTransaction
+          const emailTx = currentAccount.transactions[txIndex] as EmailPaymentTransaction;
+          emailTx.paylink = paylink;
           AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
           console.log("[PayToEmail] Updated transaction record with payment link");
         }

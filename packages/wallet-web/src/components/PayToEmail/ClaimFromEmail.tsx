@@ -40,7 +40,6 @@ export function ClaimFromEmail() {
   const [jwt, setJwt] = useState<JwtInput | null>(null)
   const [partialAddress, setPartialAddress] = useState("")
   const { emailRegistryService } = useEmail()
-  const [showNotification, setShowNotification] = useState(false)
   const [nonceRetries, setNonceRetries] = useState(0)
   const [fromPaylink, setFromPaylink] = useState(false)
   const [copiedAddress, setCopiedAddress] = useState(false)
@@ -72,19 +71,6 @@ export function ClaimFromEmail() {
       navigate(location.pathname, { replace: true })
     }
   }, [location, navigate])
-
-  // Effect to hide notification after delay
-  useEffect(() => {
-    let notificationTimer: ReturnType<typeof setTimeout>;
-    if (showNotification) {
-      notificationTimer = setTimeout(() => {
-        setShowNotification(false);
-      }, 5000); // Hide after 5 seconds
-    }
-    return () => {
-      if (notificationTimer) clearTimeout(notificationTimer);
-    };
-  }, [showNotification]);
 
   useEffect(() => {
     const getNonce = async () => {
@@ -165,13 +151,14 @@ export function ClaimFromEmail() {
       console.error("[ClaimFromEmail] Missing kernelAccount, pxe, or email hash")
       return
     }
+    const queueService = TransactionQueueService.getInstance()
+    const claimQueueId = queueService.addToQueue(`Claim Payment using paylink`, 30000)
+
 
     try {
       // Get transaction queue service
-      const queueService = TransactionQueueService.getInstance()
       
       // Create claim transaction queue item - estimated 30s
-      const claimQueueId = queueService.addToQueue(`Claim Payment using paylink`, 30000)
       queueService.updateStatus(claimQueueId, "signing", 10)
       
       const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
@@ -280,6 +267,12 @@ export function ClaimFromEmail() {
       }
     } catch (error) {
       console.error("[ClaimFromEmail] Claim process error:", error)
+      queueService.updateStatus(
+        claimQueueId,
+        "failed",
+        100,
+        error instanceof Error ? error.message : "Failed to set up claim process"
+      )
       throw error
     }
   }
@@ -311,8 +304,6 @@ export function ClaimFromEmail() {
       setSuccess(true)
       setStep("success")
       
-      // Show success notification popup
-      setShowNotification(true)
     } catch (err: any) {
       console.error("Failed to claim payment:", err)
       
@@ -359,20 +350,6 @@ export function ClaimFromEmail() {
 
   return (
     <div className="w-full max-w-md mx-auto">
-      {/* Success notification */}
-      {showNotification && (
-        <div className="fixed top-4 right-4 z-50 bg-green-100 dark:bg-green-900/50 border border-green-200 dark:border-green-800 shadow-md rounded-md p-4 max-w-sm">
-          <div className="flex items-start">
-            <CheckCircle className="h-5 w-5 text-green-500 dark:text-green-400 mr-3 mt-0.5" />
-            <div>
-              <h4 className="font-medium text-green-800 dark:text-green-200">Payment Claimed Successfully</h4>
-              <p className="text-sm text-green-700 dark:text-green-300 mt-1">
-                Your payment has been successfully claimed to your wallet.
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
       
       <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm overflow-hidden">
         {/* Header */}

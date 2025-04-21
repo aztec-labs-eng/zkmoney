@@ -9,7 +9,7 @@ import { TransactionQueueService } from "src/backend/services/TransactionQueueSe
 import { TransactionService, AccountStorage } from "src/backend/services"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { bytesToFields, EMAIL_LEN, stringToFixedByteArray } from "@obsidion/kernel"
-import { Transaction } from "src/types"
+import { Transaction, EmailPaymentTransaction } from "src/types"
 import { getObsidionDeployer } from "src/utils"
 
 interface RefundDepositProps {
@@ -98,16 +98,18 @@ export function RefundDeposit({
       if (currentAccount) {
         // Find the original Pay To Email transaction that matches this secret and address
         const originalTxIndex = currentAccount.transactions.findIndex(tx => 
-          tx.emailPaymentAction === "Pay To Email" &&
-          tx.escrowSecret === escrowSecret &&
-          tx.kernelAccountAddress === kernelAccountAddress
+          'emailPaymentAction' in tx && tx.emailPaymentAction === "Pay To Email" &&
+          'escrowSecret' in tx && tx.escrowSecret === escrowSecret &&
+          'kernelAccountAddress' in tx && tx.kernelAccountAddress === kernelAccountAddress
         );
         
         if (originalTxIndex >= 0) {
           console.log("[RefundDeposit] Found original Pay To Email transaction, marking as claimed");
-          currentAccount.transactions[originalTxIndex].isClaimed = true;
+          // Cast to EmailPaymentTransaction to access email-specific properties
+          const emailTx = currentAccount.transactions[originalTxIndex] as EmailPaymentTransaction;
+          emailTx.isClaimed = true;
           // Clear the paylink since it's no longer valid
-          currentAccount.transactions[originalTxIndex].paylink = undefined;
+          emailTx.paylink = undefined;
           AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
           console.log("[RefundDeposit] Original transaction marked as claimed");
           
@@ -228,26 +230,8 @@ export function RefundDeposit({
         );
         
         // Update transaction timestamp and status in account storage
-        const completionTime = Date.now();
-        const currentAccount = AccountStorage.getCurrentAccount();
-        if (currentAccount) {
-          console.log("[RefundDeposit] Looking for transaction with queueId:", refundQueueId);
-          
-          const txIndex = currentAccount.transactions.findIndex((tx: Transaction) => tx.queueId === refundQueueId);
-          if (txIndex >= 0) {
-            
-            console.log("[RefundDeposit] Updating transaction record with timestamp and success status");
-            currentAccount.transactions[txIndex].timestamp = completionTime;
-            currentAccount.transactions[txIndex].endTime = completionTime;
-            currentAccount.transactions[txIndex].status = "success";
-            currentAccount.transactions[txIndex].queueId = undefined; // Remove queueId to mark as no longer active
-            AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
-            
-            console.log("[RefundDeposit] Transaction record updated successfully");
-          } else {
-            console.log("[RefundDeposit] Could not find transaction with queueId:", refundQueueId);
-          }
-        }
+        TransactionService.updateTransactionCompletion(refundQueueId, "success", Date.now());
+
         
         // Clear the stored payment data in localStorage to invalidate the PayToEmail details
         localStorage.removeItem('obsidion_email_payment_data');
@@ -260,16 +244,18 @@ export function RefundDeposit({
             if (currentAccount) {
               // Find the original Pay To Email transaction that matches this secret and address
               const originalTxIndex = currentAccount.transactions.findIndex(tx => 
-                tx.emailPaymentAction === "Pay To Email" &&
-                tx.escrowSecret === escrowSecret &&
-                tx.kernelAccountAddress === kernelAccountAddress
+                'emailPaymentAction' in tx && tx.emailPaymentAction === "Pay To Email" &&
+                'escrowSecret' in tx && tx.escrowSecret === escrowSecret &&
+                'kernelAccountAddress' in tx && tx.kernelAccountAddress === kernelAccountAddress
               );
               
               if (originalTxIndex >= 0) {
                 console.log("[RefundDeposit] Found original Pay To Email transaction, marking as refunded");
-                currentAccount.transactions[originalTxIndex].isRefunded = true;
+                // Cast to EmailPaymentTransaction to access email-specific properties
+                const emailTx = currentAccount.transactions[originalTxIndex] as EmailPaymentTransaction;
+                emailTx.isRefunded = true;
                 // Clear the paylink since it's no longer valid
-                currentAccount.transactions[originalTxIndex].paylink = undefined;
+                emailTx.paylink = undefined;
                 AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
                 console.log("[RefundDeposit] Original transaction marked as refunded");
               }
@@ -368,6 +354,25 @@ export function RefundDeposit({
         // Mark the transaction as claimed in the account storage
         const wasMarkedAsClaimed = markTransactionAsClaimed(escrowSecret, kernelAccountAddress);
         
+        // Get queue service and find the refund transaction
+        const queueService = TransactionQueueService.getInstance();
+        const queue = queueService.getQueue();
+        const refundQueueItem = queue.find(item => item.description === "Refund Email Payment");
+        
+        if (refundQueueItem) {
+          console.log("[RefundDeposit] Updating queue item to failed state");
+          // Update the queue status to reflect the payment was already claimed
+          queueService.updateStatus(
+            refundQueueItem.id,
+            "failed",
+            100,
+            "Payment already claimed by recipient"
+          );
+          
+          // Mark the transaction as failed in the account storage
+          TransactionService.updateTransactionCompletion(refundQueueItem.id, "failed", Date.now());
+        }
+        
         if (wasMarkedAsClaimed) {
           setError("This payment has already been claimed by the recipient. It cannot be refunded.");
           
@@ -399,19 +404,7 @@ export function RefundDeposit({
             );
             
             // Set the transaction as failed in account storage
-            const currentAccount = AccountStorage.getCurrentAccount();
-            if (currentAccount) {
-              const txIndex = currentAccount.transactions.findIndex((tx: Transaction) => tx.queueId === refundQueueItem.id);
-              if (txIndex >= 0) {
-                console.log("[RefundDeposit] Updating transaction record to failed status");
-                currentAccount.transactions[txIndex].status = "failed";
-                currentAccount.transactions[txIndex].error = errorMessage;
-                currentAccount.transactions[txIndex].endTime = Date.now();
-                currentAccount.transactions[txIndex].queueId = undefined; // Remove queueId to mark as no longer active
-                AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
-                console.log("[RefundDeposit] Transaction record updated with failed status");
-              }
-            }
+            TransactionService.updateTransactionCompletion(refundQueueItem.id, "failed", Date.now());
           }
         } catch (queueError) {
           console.error("[RefundDeposit] Error updating queue:", queueError);
