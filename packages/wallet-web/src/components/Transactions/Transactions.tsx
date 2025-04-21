@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from "react"
 import { AccountStorage, TransactionService } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { Transaction } from "src/types"
+import { Transaction, EmailPaymentTransaction } from "src/types"
 import { RegeneratePaylink } from "../PayToEmail/RegeneratePaylink"
 import { RefundDeposit } from "../PayToEmail/RefundDeposit"
 import { FilterToolbar } from "./FilterToolbar"
@@ -122,20 +122,31 @@ export function Transactions() {
   // Handle click on regenerate payment link button
   const handleRegeneratePaylinkClick = (tx: Transaction) => {
     console.log("[Transactions] Opening regenerate paylink modal for transaction:", tx.txHash);
+    
+    // First check if it's an EmailPaymentTransaction
+    if (!('emailPaymentAction' in tx)) {
+      console.error("[Transactions] Cannot regenerate paylink: not an email payment transaction");
+      alert("Cannot regenerate payment link: invalid transaction type");
+      return;
+    }
+    
+    // Now TypeScript knows tx is an EmailPaymentTransaction
+    const emailTx = tx as EmailPaymentTransaction;
+    
     // Verify required fields exist
-    if (!tx.escrowSecret) {
+    if (!emailTx.escrowSecret) {
       console.error("[Transactions] Cannot regenerate paylink: missing escrow secret");
       alert("Cannot regenerate payment link: missing escrow secret");
       return;
     }
     
-    if (!tx.kernelAccountAddress) {
+    if (!emailTx.kernelAccountAddress) {
       console.error("[Transactions] Cannot regenerate paylink: missing kernel account address");
       alert("Cannot regenerate payment link: missing kernel account address");
       return;
     }
     
-    if (!tx.partialAddress) {
+    if (!emailTx.partialAddress) {
       console.error("[Transactions] Cannot regenerate paylink: missing partial address");
       alert("Cannot regenerate payment link: missing partial address");
       return;
@@ -148,35 +159,45 @@ export function Transactions() {
 
   // Handle click on refund payment button
   const handleRefundPaymentClick = (tx: Transaction) => {
+    // First check if it's an EmailPaymentTransaction
+    if (!('emailPaymentAction' in tx)) {
+      console.error("[Transactions] Cannot refund payment: not an email payment transaction");
+      alert("Cannot refund payment: invalid transaction type");
+      return;
+    }
+    
+    // Now TypeScript knows tx is an EmailPaymentTransaction
+    const emailTx = tx as EmailPaymentTransaction;
+    
     console.log("[Transactions] Refund payment clicked for transaction:", {
       txHash: tx.txHash,
-      emailPaymentAction: tx.emailPaymentAction,
-      to: tx.to,
-      escrowSecret: tx.escrowSecret ? "exists" : "missing",
-      kernelAccountAddress: tx.kernelAccountAddress ? "exists" : "missing",
-      partialAddress: tx.partialAddress ? "exists" : "missing"
+      emailPaymentAction: emailTx.emailPaymentAction,
+      to: emailTx.to,
+      escrowSecret: emailTx.escrowSecret ? "exists" : "missing",
+      kernelAccountAddress: emailTx.kernelAccountAddress ? "exists" : "missing",
+      partialAddress: emailTx.partialAddress ? "exists" : "missing"
     });
     
     // Verify required fields exist
-    if (!tx.escrowSecret) {
+    if (!emailTx.escrowSecret) {
       console.error("[Transactions] Cannot refund payment: missing escrow secret");
       alert("Cannot refund payment: missing escrow secret");
       return;
     }
     
-    if (!tx.kernelAccountAddress) {
+    if (!emailTx.kernelAccountAddress) {
       console.error("[Transactions] Cannot refund payment: missing kernel account address");
       alert("Cannot refund payment: missing kernel account address");
       return;
     }
     
-    if (!tx.partialAddress) {
+    if (!emailTx.partialAddress) {
       console.error("[Transactions] Cannot refund payment: missing partial address");
       alert("Cannot refund payment: missing partial address");
       return;
     }
     
-    if (!tx.to) {
+    if (!emailTx.to) {
       console.error("[Transactions] Cannot refund payment: missing recipient (to field)");
       alert("Cannot refund payment: missing recipient information");
       return;
@@ -185,11 +206,11 @@ export function Transactions() {
     // Store transaction details in a local copy to keep modal data stable
     const refundTransaction = {
       txHash: tx.txHash,
-      to: tx.to,
-      escrowSecret: tx.escrowSecret,
-      kernelAccountAddress: tx.kernelAccountAddress,
-      partialAddress: tx.partialAddress,
-      tokenInfo: tx.token
+      to: emailTx.to,
+      escrowSecret: emailTx.escrowSecret,
+      kernelAccountAddress: emailTx.kernelAccountAddress,
+      partialAddress: emailTx.partialAddress,
+      tokenInfo: 'token' in tx ? tx.token : null
     };
     
     // Save refund data first
