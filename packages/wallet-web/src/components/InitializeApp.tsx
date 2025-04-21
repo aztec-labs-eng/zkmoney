@@ -6,6 +6,8 @@ import {
   LastJwkIdUpdateStorage,
   registerContractFromObsidionPXE,
   NETWORK,
+  DEFAULT_SANDBOX_PXE_NAME,
+  DEFAULT_TESTNET_PXE_NAME,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import { AccountEscrowContract, createFeeJuiceDeployer, getSponsoredFeePaymentMethod, getSponsoredFPCAddress } from "@obsidion/kernel"
@@ -23,35 +25,45 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const [isNetworkChecked, setIsNetworkChecked] = useState(false)
   const [error, setError] = useState<string>()
   const { emailRegistryService } = useEmail(!isFeeJuiceInitialized)
-  
   const { identityRegistryService } = useIdentityRegistry(!isFeeJuiceInitialized)
 
   // Purpose of this is to initialise the app for local development to deploy the fee juice and and associated accounts to the sandbox/ environment.
   // Check if we're in local development
 
-    useEffect(() => {
-      const initializeAppIfDevnet = async () => {
-        if (!pxe || !aztecNode) return
-  
-        try {
-          const network = await NetworkStorage.getNetwork()
-          if (network.type === "devnet") {
-            if (network.id === DEFAULT_TESTNET_ID) {
-              await registerContractFromObsidionPXE(pxe, aztecNode, network)
-            }
+  useEffect(() => {
+    const initializeAppIfTestnet = async () => {
+      if (!pxe || !aztecNode) return
+
+      try {
+        let network = await NetworkStorage.getNetwork()
+        if (network.type === NETWORK.TESTNET) {
+          if (network.id === DEFAULT_TESTNET_ID && !network.isInitialized) {
+            await registerContractFromObsidionPXE(pxe, aztecNode, network)
+            network.isInitialized = true
+            await NetworkStorage.updateNetwork(network.name, network)
+          }
+
+          setIsFeeJuiceInitialized(true)
+          setIsEmailRegistryInitialized(true)
+          setIsIdentityRegistryInitialized(true)
+          setIsNetworkChecked(true)
+        } else if (network.type === NETWORK.SANDBOX) {
+          if (network.isInitialized) {
             setIsFeeJuiceInitialized(true)
             setIsEmailRegistryInitialized(true)
             setIsIdentityRegistryInitialized(true)
           }
-          setIsNetworkChecked(true)
-        } catch (err) {
-          console.error("Initialization failed:", err)
-          setError(err instanceof Error ? err.message : "Failed to initialize app")
+
           setIsNetworkChecked(true)
         }
+      } catch (err) {
+        console.error("Initialization failed:", err)
+        setError(err instanceof Error ? err.message : "Failed to initialize app")
+        setIsNetworkChecked(true)
       }
-      initializeAppIfDevnet()
-    }, [pxe, aztecNode])
+    }
+    initializeAppIfTestnet()
+  }, [pxe, aztecNode])
   
     // useEffect(() => {
     //   const initializeContracts = async () => {
@@ -79,7 +91,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   
     useEffect(() => {
       const initializeFPC = async () => {
-        if (!pxe || !aztecNode) return
+        if (!pxe || !aztecNode || !isNetworkChecked) return
   
         try {
           // fetch address regardless of whether we're in prod or not
@@ -87,11 +99,10 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           const storedFpcAddress = await AddressStorage.getFpcAddress()
           console.log("storedFpcAddress: ", storedFpcAddress)
   
-          console.log("Deploying new FeeJuice contract...")
           const network = NetworkStorage.getNetworkSync()
   
           if (!storedFpcAddress) {
-          console.log("Deploying new FeeJuice contract...")
+            console.log("Deploying new FeeJuice contract...")
             const sponsoredFPCAddress = await getSponsoredFPCAddress()
             console.log("sponsoredFPCAddress", sponsoredFPCAddress)
   
@@ -112,11 +123,11 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
               pxe,
               network.l1RpcUrl,
               network.type === NETWORK.TESTNET,
+              {},
             )
             const { feeJuiceContract, obsidionDeployerFPC, obsidionDeployerFPCSigningKey } =
               await feeJuicedeployer.setup()
   
-            setDeployer(obsidionDeployerFPC)
             await AddressStorage.setFpcAddress(obsidionDeployerFPC.getAddress().toString())
             await AddressStorage.setObsidionAccount(
               obsidionDeployerFPC.getAddress().toString(),

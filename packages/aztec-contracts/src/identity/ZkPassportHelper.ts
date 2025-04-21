@@ -27,6 +27,8 @@ import {
   ultraVkToFields,
   // @ts-ignore
   proofToFields,
+  // @ts-ignore
+  getNumberOfPublicInputs,
 } from "@zkpassport/utils"
 
 /**
@@ -99,7 +101,8 @@ export class ZKPassportHelper {
    * @returns An array of bigints representing the formatted proof data
    */
   public static formatProofData(proofData: any): bigint[] {
-    const fields = proofToFields(proofData.proof)
+    const startIndex = 4
+    const fields = proofToFields(proofData.proof, startIndex)
     console.log("Fields:", fields)
 
     const bigIntFields = fields.map((f: string) => BigInt(f.startsWith("0x") ? f : "0x" + f))
@@ -128,7 +131,7 @@ export class ZKPassportHelper {
       let proofData: any
       try {
         console.log("Getting proof data from:", typeof proofResult.proof)
-        proofData = getProofData(proofResult.proof as string, true)
+        proofData = getProofData(proofResult.proof as string, getNumberOfPublicInputs(proofResult.name!))
         console.log("Proof data:", proofData)
       } catch (proofError) {
         console.error("Error getting proof data:", proofError)

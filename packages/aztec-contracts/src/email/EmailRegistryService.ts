@@ -211,9 +211,10 @@ export class EmailRegistryService {
 
       // Call the remove_email function
       const tx = await emailRegistry.withWallet(account).methods.remove_email(emailHash).send({...options})
-      const txHash = await tx.getTxHash({
+      await tx.wait({
         timeout: TESTNET_TIMEOUT,
       })
+      const txHash = await tx.getTxHash()
       console.log("Email removed successfully from contract")
       return txHash
     } catch (err) {

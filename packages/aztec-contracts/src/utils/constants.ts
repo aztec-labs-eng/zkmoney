@@ -1,0 +1,21 @@
+export const MAX_OWNER_LEN = 5
+export const MAX_WITNESS_LEN = 500
+export const MAX_INSTALL_KEYS_LEN = 500
+export const VALIDATE_SELECTOR = 0xdd0526f3
+export const INSTALL_SELECTOR = 0x7b42afcc
+export const UNINSTALL_SELECTOR = 0x0d638f30
+export const SHARED_MUTABLE_DELAY = 6
+export const CAPSULE_SLOT = 1234
+export const TESTNET_TIMEOUT = 120000
+
+export const L1_CHAIN_ID = {
+  LOCAL: 31337,
+  SEPOLIA: 11155111,
+  MAINNET: 1,
+}
+
+export const L1_RPC_URL = {
+  LOCAL: "http://localhost:8545",
+  SEPOLIA: "https://eth-sepolia.public.blastapi.io",
+  MAINNET: "https://eth-mainnet.public.blastapi.io",
+}
