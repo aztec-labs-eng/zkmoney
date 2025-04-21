@@ -121,4 +121,17 @@ export class KernelAccountWalletWithKey extends AccountWallet {
       return undefined
     }
   }
+
+  public async isAuthenticatorEnabled(wallet: AccountWallet) {
+    try {
+      const kernelAccountContract = await KernelAccountContract.at(this.getAddress(), wallet)
+      const isEnabled = await kernelAccountContract.methods
+        .is_authenticator_enabled(this.getAuthenticator().getAddress())
+        .simulate()
+      return isEnabled
+    } catch (error) {
+      console.error("Error checking if authenticator is enabled in kernel account: ", error)
+      return false
+    }
+  }
 }

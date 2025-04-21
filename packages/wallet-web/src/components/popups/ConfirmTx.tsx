@@ -241,7 +241,7 @@ export function ConfirmTx(params: ConfirmTxProps) {
                 <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Network Fee</p>
                 <p className="text-sm font-medium text-gray-800 dark:text-white">
                   {fees ?? numeral(fees).format("0,0.000000")}{" "}
-                  <span className="text-xs text-gray-500 dark:text-gray-400">Fee Juice</span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">FEE</span>
                 </p>
               </div>
             )}
@@ -251,11 +251,18 @@ export function ConfirmTx(params: ConfirmTxProps) {
 
       <div className="border-t border-gray-200 dark:border-gray-700 p-6 fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900">
         {isLoading ? (
-          <div className="flex items-center justify-center gap-3 py-3">
-            <Loader2 className="w-5 h-5 animate-spin text-purple-500 dark:text-blue-500" />
-            <p className="text-base font-medium text-gray-700 dark:text-gray-300">
-              {loadingMessage}
-            </p>
+          <div className="flex flex-col gap-2 text-center items-center justify-center h-[52px]">
+            <div className="flex items-center justify-center gap-3">
+              <Loader2 className="w-5 h-5 animate-spin text-purple-500 dark:text-blue-500" />
+              <p className="text-base font-medium text-gray-700 dark:text-gray-300">
+                {loadingMessage}
+              </p>
+            </div>
+            {loadingStatus === "proving" && (
+              <span className="text-xs text-gray-500 dark:text-gray-400">
+                Doing some privacy magic things (This may take a few minutes)
+              </span>
+            )}
           </div>
         ) : (
           <div className="flex justify-between gap-4">

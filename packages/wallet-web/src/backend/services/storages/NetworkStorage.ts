@@ -50,6 +50,17 @@ export const defaultNetworks: NetworkConfig[] = [
     current: import.meta.env.VITE_ENV === "development",
     isInitialized: false,
   },
+  {
+    name: "sandbox_(remote_pxe)",
+    displayName: "Sandbox (Remote PXE)",
+    id: "",
+    type: "sandbox",
+    pxeUrl: "https://pxe.obsidion.xyz/sandbox",
+    nodeUrl: "https://pxe.obsidion.xyz/sandbox",
+    l1RpcUrl: "https://pxe.obsidion.xyz/sandbox-l1",
+    current: false,
+    isInitialized: false,
+  },
 ]
 
 const NETWORK_STORAGE_KEY = "obsidion_network"

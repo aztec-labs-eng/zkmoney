@@ -100,6 +100,8 @@ export const sendTransaction = z
       const contractsRegistered = requestParam.registerContracts.length > 0
 
       if (contractsRegistered) {
+        await uiManager.updateInitializationStatus("registering")
+
         const nodeUrl = NetworkStorage.getNetworkSync().nodeUrl
         const aztecNode = createAztecNodeClient(nodeUrl)
         await registerContracts(aztecNode, pxe, requestParam.registerContracts)

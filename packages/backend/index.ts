@@ -290,9 +290,6 @@ const getObsidionDeployerFPC = async (pxe: PXE, nodeUrl: string, networkName: st
       instance: contract,
       artifact: ObsidionDeployerFPCContractArtifact,
     })
-
-    // wait 3 seconds
-    await new Promise((resolve) => setTimeout(resolve, 3000))
   }
   console.log("obsidionDeployerFPC", obsidionDeployerFPC.getAddress().toString())
   return obsidionDeployerFPC

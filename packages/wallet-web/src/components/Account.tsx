@@ -15,7 +15,7 @@ import { TotalBalanceValues, Account } from "src/types"
 import { AccountStorage } from "src/backend"
 
 export function AccountDisplay() {
-  const { showUnlockModal, kernelAccount, accountExists } = useAccountContext()
+  const { showUnlockModal, kernelAccount, accountExists, activated } = useAccountContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset } = useAssetContext()
 
   const [totalBalanceValue, setTotalBalanceValue] = useState<TotalBalanceValues | null>(null)
@@ -47,13 +47,14 @@ export function AccountDisplay() {
       setAccount({
         name: showUnlockModal ? " " : currentAccount.name,
         completeAddress: address,
+        activated: activated || currentAccount.activated,
       })
     }
 
     loadAccount()
 
     // kernelAccount just to reflect account changes
-  }, [kernelAccount, showUnlockModal])
+  }, [kernelAccount, showUnlockModal, activated])
 
   useEffect(() => {
     if (!assets) return
@@ -139,6 +140,22 @@ export function AccountDisplay() {
                           View Accounts
                         </span>
                       </div>
+                      {!account.activated && (
+                        <div className="group relative">
+                          <div
+                            className={
+                              "ml-2 px-4 py-1 rounded-md text-sm font-medium bg-yellow-100/20 text-yellow-300"
+                            }
+                          >
+                            Not Activated
+                          </div>
+                          <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                            Obsidion Accounts are activated 4-6 minutes after the deployment. <br />
+                            During this time, accounts can't send any transactions but can still
+                            receive funds.
+                          </span>
+                        </div>
+                      )}
                       <div className="group relative ml-auto">
                         <button
                           className="p-2 dark:text-gray-200 text-gray-700 rounded-lg bg-gray-50 dark:bg-gray-800 transition-colors duration-200"

@@ -15,25 +15,32 @@ export const useNetworks = () => {
   const [editingNetwork, setEditingNetwork] = useState<NetworkConfig | null>(null)
   const [isSwitchingNetwork, setIsSwitchingNetwork] = useState(false)
 
-  useEffect(() => {
-    const initNetworkId = async () => {
-      if (!pxe) return
-      const network = NetworkStorage.getNetworkSync()
-      // only apply to sandbox network
-      if (network.type !== "sandbox" && network.id !== "") return
-      const firstBlock = await pxe.getBlock(1)
-      if (!firstBlock) {
-        throw new Error("Failed to get first block")
-      }
+  // TODO: Temp disable this,
+  // because this gets triggered when you switch to the "same" but different instnace of network.
+  // useEffect(() => {
+  //   const initNetworkId = async () => {
+  //     if (!pxe) return
+  //     const network = NetworkStorage.getNetworkSync()
+  //     // only apply to sandbox network
+  //     if (
+  //       network.type !== "sandbox" &&
+  //       network.name === "sandbox_(remote_pxe)" &&
+  //       network.id !== ""
+  //     )
+  //       return
+  //     const firstBlock = await pxe.getBlock(1)
+  //     if (!firstBlock) {
+  //       throw new Error("Failed to get first block")
+  //     }
 
-      const firstBlockHash = await firstBlock.hash()
+  //     const firstBlockHash = await firstBlock.hash()
 
-      if (network.id !== firstBlockHash.toString()) {
-        await handleResetNetwork(true)
-      }
-    }
-    initNetworkId()
-  }, [pxe, selectedNetwork])
+  //     if (network.id !== firstBlockHash.toString()) {
+  //       await handleResetNetwork(true)
+  //     }
+  //   }
+  //   initNetworkId()
+  // }, [pxe, selectedNetwork])
 
   // Sort networks to show current network at the top
   const sortedNetworks = [...networks].sort((a, b) => {
