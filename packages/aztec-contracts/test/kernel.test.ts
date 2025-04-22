@@ -8,6 +8,7 @@ import {
   computeAuthWitMessageHash,
   AuthWitness,
   SentTx,
+  AztecAddress,
 } from "@aztec/aztec.js"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { CounterContract } from "@aztec/noir-contracts.js/Counter"
@@ -169,8 +170,9 @@ describe("E2E Batcher setup", () => {
   })
 
   it("transact with ecdsa authenticator", async () => {
+    // 1. deployment tx
     const counter = (
-      await CounterContract.deploy(deployer, 0, kernelAccount.getAddress())
+      await CounterContract.deploy(kernelAccount, 0, kernelAccount.getAddress())
         .send({ fee: { paymentMethod: feePaymentMethod } })
         .wait()
     ).contract
@@ -180,6 +182,7 @@ describe("E2E Batcher setup", () => {
     const countBefore = await counter.methods.get_counter(kernelAccount.getAddress()).simulate()
     console.log("countBefore: ", countBefore)
 
+    // 2. normal tx
     const tx = await counter
       .withWallet(kernelAccount)
       .methods.increment(kernelAccount.getAddress(), kernelAccount.getAddress())

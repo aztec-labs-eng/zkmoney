@@ -6,8 +6,8 @@
 mod jwt;
 use dep::aztec::macros::aztec;
 
-// VERSION=0.85.0-alpha-testnet.0 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.0 aztec codegen ./ -o ../../src/artifacts
+// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../src/artifacts
 
 #[aztec]
 contract EmailRegistry {

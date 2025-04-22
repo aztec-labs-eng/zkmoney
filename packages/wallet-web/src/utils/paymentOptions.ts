@@ -16,7 +16,7 @@ export async function getPaymentOptions(pxe: PXE, isObsidionDeployerSender = fal
     ? new FeeJuicePaymentMethod(fpcAddress)
     : new ObsidionFeeJuicePaymentMethod(fpcAddress, pxe)
   const gasSettings = GasSettings.default({
-    maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(1.5),
+    maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(3.1),
   })
   const options: SendMethodOptions = {
     fee: { paymentMethod, gasSettings },

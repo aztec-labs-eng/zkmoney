@@ -117,19 +117,21 @@ export async function createKernelAccountWallet(
     let feeOptions = await constructFeeOptions(pxe, deployer, options.feeOps)
     console.log("feeOptions: ", feeOptions)
 
-    const deployTx = await deployMethod
-      .send({
-        fee: feeOptions,
-        contractAddressSalt: SALT,
-        universalDeploy: true,
-        skipPublicDeployment: false,
-        skipClassRegistration: false,
-        skipPublicSimulation: false,
-        extraPayloads: [deployArgsResult],
-      })
-      .wait({
-        timeout: options.timeout,
-      })
+    const tx = deployMethod.send({
+      fee: feeOptions,
+      contractAddressSalt: SALT,
+      universalDeploy: true,
+      skipPublicDeployment: false,
+      skipClassRegistration: false,
+      skipPublicSimulation: true,
+      extraPayloads: [deployArgsResult],
+    })
+
+    console.time("waiting for tx to be mined")
+    const deployTx = await tx.wait({
+      timeout: options.timeout,
+    })
+    console.timeEnd("waiting for tx to be mined")
 
     console.log("deployTx: ", deployTx.txHash.toString())
     console.log("deployed contract: ", deployTx.contract.address.toString())
@@ -216,7 +218,7 @@ export const constructFeeOptions = async (
   }
 
   const gasSettings = GasSettings.default({
-    maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(1.5),
+    maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(3.1),
   })
 
   // if fpc address is the same as the deployer, use the fee juice payment method
@@ -240,13 +242,6 @@ export const constructFeeOptions = async (
   const paymentMethod = feeOps.privateFees
     ? new PrivateFeePaymentMethod(fpcAddress, deployer)
     : new PublicFeePaymentMethod(fpcAddress, deployer)
-
-  console.log("Deploying with options:", {
-    gasSettings: {
-      maxFeesPerGas: gasSettings.maxFeesPerGas.toString(),
-    },
-    fpcAddress: fpcAddress.toString(),
-  })
 
   return { gasSettings, paymentMethod }
 }
