@@ -18,7 +18,7 @@ import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
 import { KernelAccountContract, KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
 import { KernelAuthenticatorInterface } from "./authenticators/index.js"
-import { EmailParams, sendEmptyTxs, SHARED_MUTABLE_DELAY } from "../utils/index.js"
+import { EmailParams } from "../utils/index.js"
 import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "../fee/index.js"
 export * from "./authenticators/index.js"
 export {
@@ -37,7 +37,6 @@ type CreateKernelAccountWalletOptions = {
   emailParams?: EmailParams
   salt?: Salt
   feeOps?: FeeOps
-  skipEmptyTx?: boolean
   timeout?: number
 }
 /**
@@ -134,10 +133,6 @@ export async function createKernelAccountWallet(
 
     console.log("deployTx: ", deployTx.txHash.toString())
     console.log("deployed contract: ", deployTx.contract.address.toString())
-
-    if (!options.skipEmptyTx) {
-      await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
-    }
 
     return kernelAccount
   } catch (error: any) {

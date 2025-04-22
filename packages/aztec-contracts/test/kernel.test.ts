@@ -88,7 +88,6 @@ beforeAll(async () => {
     {
       salt: SALT,
       feeOps: { fpcAddress: await getSponsoredFPCAddress() },
-      skipEmptyTx: true,
     },
   )
 
