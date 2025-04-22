@@ -3,11 +3,12 @@ use dep::sha256;
 mod utils;
 mod base64;
 
-// VERSION=0.81.0 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.81.0 aztec codegen ./ -o ../../../src/artifacts
+// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 6;
+global INITIAL_DELAY_BLOCKS: u32 = 0;
 global PUBKEY_MAX_INDEX: Field = 1000;
 
 global SIGNATURE_LEN: u32 = 64;
@@ -18,7 +19,7 @@ global CHALLENGE_LEN: u32 = 43;
 #[aztec]
 contract WebauthnModule {
     use dep::aztec::{
-        messages::logs::note::encode_and_encrypt_note,
+        messages::logs::note::encode_and_encrypt_note_unconstrained,
         keys::getters::get_public_keys,
         macros::{functions::{initializer, noinitcheck, private, public, view, internal, utility}, storage::storage},
         oracle::debug_log::{debug_log, debug_log_format},
@@ -35,7 +36,7 @@ contract WebauthnModule {
     use dep::sha256::{sha256, sha256_var};
 
     use crate::{
-        MAX_WITNESS_LEN, CHANGE_AUTHORIZED_DELAY_BLOCKS, PUBKEY_MAX_INDEX,
+        MAX_WITNESS_LEN, CHANGE_AUTHORIZED_DELAY_BLOCKS, INITIAL_DELAY_BLOCKS, PUBKEY_MAX_INDEX,
         AUTHENTICATOR_DATA_LEN, CHALLENGE_LEN, MAX_CLIENT_DATA_JSON_LEN, SIGNATURE_LEN
     };
     use crate::base64::base64_encode_url_safe_no_pad;
@@ -48,7 +49,7 @@ contract WebauthnModule {
     #[storage]
     struct Storage<Context> {
         public_keys: Map<AztecAddress, Map<Field, PrivateImmutable<EcdsaPublicKeyNote, Context>, Context>, Context>,
-        pubkey_index: Map<AztecAddress, SharedMutable<Field, CHANGE_AUTHORIZED_DELAY_BLOCKS, Context>, Context>,
+        pubkey_index: Map<AztecAddress, SharedMutable<Field, INITIAL_DELAY_BLOCKS, Context>, Context>,
     }
 
     #[private]
@@ -66,11 +67,11 @@ contract WebauthnModule {
 
         // initialize the public key in the storage
         storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
-            encode_and_encrypt_note(&mut context, sender, sender),
+            encode_and_encrypt_note_unconstrained(&mut context, sender, sender),
         );
 
         // update the pubkey_index in the storage
-        WebauthnModule::at(context.this_address())._update_pubkey_index(sender, pubkey_index).enqueue(&mut context);
+        WebauthnModule::at(context.this_address())._update_pubkey_index(sender, pubkey_index, true).enqueue(&mut context);
 
         debug_log("[WebAuthnModule] install done");
     }
@@ -98,11 +99,11 @@ contract WebauthnModule {
 
         // initialize the public key in the storage
         storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
-            encode_and_encrypt_note(&mut context, sender, sender),
+            encode_and_encrypt_note_unconstrained(&mut context, sender, sender),
         );
 
         // update the pubkey_index in the storage
-        WebauthnModule::at(context.this_address())._update_pubkey_index(sender, pubkey_index).enqueue(&mut context);
+        WebauthnModule::at(context.this_address())._update_pubkey_index(sender, pubkey_index, false).enqueue(&mut context);
 
         debug_log("[WebAuthnModule] reinstall done");
     }
@@ -120,7 +121,7 @@ contract WebauthnModule {
         assert(pubkey_index as u32 < PUBKEY_MAX_INDEX as u32, "this module has been uninstalled");
         pubkey_index = pubkey_index + PUBKEY_MAX_INDEX;
 
-        WebauthnModule::at(context.this_address())._update_pubkey_index(sender, pubkey_index).enqueue(&mut context);
+        WebauthnModule::at(context.this_address())._update_pubkey_index(sender, pubkey_index, false).enqueue(&mut context);
 
         debug_log("[WebAuthnModule] uninstall done");
     }
@@ -142,11 +143,11 @@ contract WebauthnModule {
 
         // initialize the public key in the storage
         storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
-            encode_and_encrypt_note(&mut context, sender, sender),
+            encode_and_encrypt_note_unconstrained(&mut context, sender, sender),
         );
 
         // update the pubkey_index in the storage
-        WebauthnModule::at(context.this_address())._update_pubkey_index(sender, pubkey_index).enqueue(&mut context);
+        WebauthnModule::at(context.this_address())._update_pubkey_index(sender, pubkey_index, false).enqueue(&mut context);
 
         debug_log("[WebAuthnModule] rotate done");
     }
@@ -245,10 +246,27 @@ contract WebauthnModule {
 
     #[public]
     #[internal]
-    fn _update_pubkey_index(account: AztecAddress, pubkey_index: Field) {
+    fn _update_pubkey_index(account: AztecAddress, pubkey_index: Field, deployment: bool) {
         debug_log("[WebAuthnModule] _update_pubkey_index...");
         debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
         storage.pubkey_index.at(account).schedule_value_change(pubkey_index);
+
+        let current_delay = storage.pubkey_index.at(account).get_current_delay();
+        if ((deployment) & (current_delay == INITIAL_DELAY_BLOCKS)) {
+            storage.pubkey_index.at(account).schedule_delay_change(CHANGE_AUTHORIZED_DELAY_BLOCKS);
+        }
+    }
+
+
+    #[public]
+    #[view]
+    fn get_current_pubkey_index_delay(account: AztecAddress) -> pub u32 {
+        storage.pubkey_index.at(account).get_current_delay()
+    }
+
+    #[utility]
+    unconstrained fn get_current_pubkey_index(account: AztecAddress) -> pub Field {
+        storage.pubkey_index.at(account).get_current_value()
     }
 
     #[utility]

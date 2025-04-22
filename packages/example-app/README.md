@@ -7,12 +7,12 @@
 - Our Node url: https://registry.obsidion.xyz/node
 - aztec-package/sandbox version: _0.85.0-alpha-testnet.2_
 - wallet sdk: https://www.npmjs.com/package/@nemi-fi/wallet-sdk
-  - \*use 0.85.0-obsidion.4 version of this sdk.
+  - \*use 0.85.0-obsidion.5 version of this sdk.
 
 ### 1. install obsidion wallet sdk
 
 ```shell
-pnpm i @nemi-fi/wallet-sdk@0.85.0-obsidion.4
+pnpm i @nemi-fi/wallet-sdk@0.85.0-obsidion.5
 ```
 
 ### 2. how to use sdk
@@ -61,9 +61,9 @@ For more details, see the [src/example.tsx](./src/example.tsx)
 
 ### Networks
 
-Obsiidon App offeres two default networks below
+Obsiidon App offeres three default networks below
 
-#### Sandbox
+#### Sandbox ( Browser PXE )
 
 - Browser PXE
 - Proving Disabled
@@ -71,7 +71,14 @@ Obsiidon App offeres two default networks below
 - Node URL: http://localhost:8080
 - L1 RPC URL: http://localhost:8545
 
-#### Testnet
+#### Sandbox ( Remote PXE )
+
+- Docker PXE in cloud
+- Proving Disabled
+- Node URL: http://pxe.obsidion.xyz/sandbox
+- L1 RPC URL: http://pxe.obsidion.xyz/sandbox-l1
+
+#### Testnet ( Browser PXE )
 
 - Browser PXE
 - Proving Enabled

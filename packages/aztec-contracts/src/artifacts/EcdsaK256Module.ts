@@ -142,6 +142,9 @@ pubkey_index: {
     /** get_current_pubkey_index(account: struct) */
     get_current_pubkey_index: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
+    /** get_current_pubkey_index_delay(account: struct) */
+    get_current_pubkey_index_delay: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** install(keys: array) */
     install: ((keys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 

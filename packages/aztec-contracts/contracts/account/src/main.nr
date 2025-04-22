@@ -2,8 +2,8 @@ use dep::aztec::macros::aztec;
 mod account_actions;
 mod bool_note;
 
-// VERSION=0.82.0 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.82.0 aztec codegen ./ -o ../../src/artifacts
+// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../src/artifacts
 
 global MAX_WITNESS_LEN: u32 = 500;
 
@@ -15,6 +15,7 @@ global MAX_WITNESS_LEN: u32 = 500;
 // given increasing the chance of leakage whether the authenticator is enabled or not is consiedered fine,
 // we set this to 1 block, the minimum possible value.
 global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 6;
+global INITIAL_DELAY_BLOCKS: u32 = 0;
 
 #[aztec]
 contract KernelAccount {
@@ -37,13 +38,13 @@ contract KernelAccount {
 
     use crate::bool_note::BoolNote;
     use crate::account_actions::AccountActions;
-    use crate::{CHANGE_AUTHORIZED_DELAY_BLOCKS, MAX_WITNESS_LEN};
+    use crate::{CHANGE_AUTHORIZED_DELAY_BLOCKS, INITIAL_DELAY_BLOCKS, MAX_WITNESS_LEN};
     use dep::authenticator_interface::{Authenticator, INSTALL_KEYS_LEN};
     use dep::email_registry::{EmailRegistry, jwt::verifyJwt::JWTInput};
 
     #[storage]
     struct Storage<Context> {
-        authenticator_enabled: Map<AztecAddress, SharedMutable<bool, CHANGE_AUTHORIZED_DELAY_BLOCKS, Context>, Context>,
+        authenticator_enabled: Map<AztecAddress, SharedMutable<bool, INITIAL_DELAY_BLOCKS, Context>, Context>,
         initialized: PrivateImmutable<BoolNote, Context>,
     }
 
@@ -59,7 +60,7 @@ contract KernelAccount {
         initialize(&mut context, this);
 
         Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
-        KernelAccount::at(this)._enable_authenticator(authenticator_address).enqueue(&mut context);
+        KernelAccount::at(this)._enable_authenticator(authenticator_address, true).enqueue(&mut context);
         debug_log("[KernelAccount] enable authenticator done");
     }
 
@@ -77,7 +78,7 @@ contract KernelAccount {
         initialize(&mut context, this);
 
         Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
-        KernelAccount::at(this)._enable_authenticator(authenticator_address).enqueue(&mut context);
+        KernelAccount::at(this)._enable_authenticator(authenticator_address, true).enqueue(&mut context);
         EmailRegistry::at(emailRegistryAddress).add_email(jwt).call(&mut context);
         
         debug_log("[KernelAccount] enable authenticator done");
@@ -100,8 +101,9 @@ contract KernelAccount {
 
         // TODO: remove this as it's maybe ok to not check
         // storage.initialize() would prolly fail anyway if anybody tries to call it again
-        let initialized_check = storage.initialized.get_note().boolean;
-        assert(initialized_check, "KernelAccount not initialized");
+        // UPDATE: commented out to save gates. 
+        // let initialized_check = storage.initialized.get_note().boolean;
+        // assert(initialized_check, "KernelAccount not initialized");
     }
 
 
@@ -171,7 +173,7 @@ contract KernelAccount {
 
         Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
         KernelAccount::at(context.this_address())
-            ._enable_authenticator(authenticator_address)
+            ._enable_authenticator(authenticator_address, false)
             .enqueue(&mut context);
     }
 
@@ -194,7 +196,7 @@ contract KernelAccount {
 
         Authenticator::at(authenticator_address).reinstall(signing_pubkeys).call(&mut context);
         KernelAccount::at(context.this_address())
-            ._enable_authenticator(authenticator_address)
+            ._enable_authenticator(authenticator_address, false)
             .enqueue(&mut context);
     }
 
@@ -218,9 +220,13 @@ contract KernelAccount {
 
     #[public]
     #[internal]
-    fn _enable_authenticator(authenticator: AztecAddress) {
+    fn _enable_authenticator(authenticator: AztecAddress, deployment: bool) {
         debug_log("[KernelAccount] _enable_authenticator...");
         storage.authenticator_enabled.at(authenticator).schedule_value_change(true);
+
+        if (deployment) {
+            storage.authenticator_enabled.at(authenticator).schedule_delay_change(CHANGE_AUTHORIZED_DELAY_BLOCKS);
+        }
     }
 
     #[public]
@@ -230,19 +236,22 @@ contract KernelAccount {
         storage.authenticator_enabled.at(authenticator).schedule_value_change(false);
     }
 
-    // #[internal]
-    // #[utility]
-    // unconstrained fn is_initialized() -> bool {
-    //     let initialized = storage.initialized.is_initialized();
-    //     debug_log_format("initialized: {}", [initialized as Field]);
-    //     initialized
-    //     //checked that even if this always returns false, you cannot initialize the account twice
-    // }
+    /// ---- View functions ---- ///
+
+    #[public]
+    #[view]
+    fn get_current_authenticator_enabled_delay(authenticator: AztecAddress) -> pub u32 {
+        storage.authenticator_enabled.at(authenticator).get_current_delay()
+    }
 
     #[utility]
     unconstrained fn is_authenticator_enabled(authenticator: AztecAddress) -> pub bool {
         storage.authenticator_enabled.at(authenticator).get_current_value()
     }
 
+    #[utility]
+    unconstrained fn is_initialized() -> pub bool {
+        storage.initialized.is_initialized()
+    }
 
 }

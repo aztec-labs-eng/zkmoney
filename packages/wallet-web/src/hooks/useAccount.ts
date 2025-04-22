@@ -29,7 +29,6 @@ import { useObsidionBridge } from "./useObsidionBridge"
 export const useAccount = () => {
   // states
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
-  const [activated, setActivated] = useState<boolean | undefined>(undefined)
   const [masterSecretKey, setMasterSecretKey] = useState<Fr | undefined>(undefined)
   const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
 
@@ -143,32 +142,6 @@ export const useAccount = () => {
     if (!pxe) return
     loadAccountOrKey()
   }, [pxe, masterSecretKey, authenticatorService])
-
-  useEffect(() => {
-    if (!kernelAccount || !pxe || !activated) return
-    const currentAccountActivated = AccountStorage.getActivatedForCurrentAccount()
-    if (!currentAccountActivated) {
-      const checkActivated = async () => {
-        console.log("checkActivated...")
-        const obsidionDeployer = await getObsidionDeployer(pxe)
-        const isActivated = await kernelAccount.isAuthenticatorEnabled(obsidionDeployer)
-        if (isActivated) {
-          console.log("Account activated")
-          AccountStorage.setActivatedForCurrentAccount(true)
-          setActivated(true)
-        }
-      }
-
-      // Initial check
-      checkActivated()
-
-      // Set up periodic checks every 30 seconds
-      const intervalId = setInterval(checkActivated, 30000)
-
-      // Clean up interval on component unmount or when kernelAccount changes
-      return () => clearInterval(intervalId)
-    }
-  }, [kernelAccount, pxe, activated])
 
   // keep calling loadKernelAccountOrKey when kernelAccount is undefined and accountExists is true
   useEffect(() => {
@@ -349,7 +322,6 @@ export const useAccount = () => {
             emailParams,
             feeOps: fpcAddress ? { fpcAddress } : undefined,
             salt: ACCOUNT_ADDRESS_SALT,
-            skipEmptyTx: isProd,
             timeout: isProd ? TESTNET_TIMEOUT : undefined,
           },
         )
@@ -515,7 +487,6 @@ export const useAccount = () => {
     showUnlockModal,
     masterSecretKey,
     accountExists,
-    activated,
     kernelAccount,
     createAccount,
     removeAccount,

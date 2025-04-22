@@ -280,7 +280,9 @@ export function Example() {
         withAuthWitness ? { authWitnesses: authwitRequests } : undefined,
       )
         .send()
-        .wait()
+        .wait({
+          timeout: 200000,
+        })
       console.log("tx: ", tx)
 
       setTxHash(tx.txHash.toString())
@@ -309,7 +311,9 @@ export function Example() {
     try {
       const deployTx = await Token.deploy(account, account.getAddress(), "Token", "TEST", 18n)
         .send()
-        .wait()
+        .wait({
+          timeout: 200000,
+        })
 
       console.log("deployTx: ", deployTx)
 
@@ -322,7 +326,9 @@ export function Example() {
         .request()
 
       const batchedTx = new BatchCall(account, [mintPrivateTx, mintPublicTx])
-      const batchedTxHash = await batchedTx.send().wait()
+      const batchedTxHash = await batchedTx.send().wait({
+        timeout: 200000,
+      })
       console.log("batchedTxHash: ", batchedTxHash)
 
       const token = await Token.at(tokenContract.address, account)

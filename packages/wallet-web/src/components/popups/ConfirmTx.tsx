@@ -45,13 +45,7 @@ export function ConfirmTx(params: ConfirmTxProps) {
       await uiManager.confirm()
       setIsLoading(true)
 
-      await uiManager.on("feesEstimated", ({ daFees, l2Fees }) => {
-        console.log(
-          "handleSign: feesEstimated: ",
-          daFees,
-          l2Fees,
-          formatUnits(BigInt(daFees) + BigInt(l2Fees), 18),
-        )
+      uiManager.on("feesEstimated", ({ daFees, l2Fees }) => {
         setFees(formatUnits(BigInt(daFees) + BigInt(l2Fees), 18))
       })
     } catch (error) {

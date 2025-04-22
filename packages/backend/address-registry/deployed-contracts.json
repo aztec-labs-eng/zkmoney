@@ -16,7 +16,7 @@
   "testnet_(browser_pxe)": {
     "obsidionDeployerFPC": "0x28d118da8dd65c84be751064a43c004fdc339b4fec7d182890ea8aba452f76b7",
     "obsidionDeployerFPCSigningKey": "0x126945909ee9c28b702071eb37c6a37bf4b1a8547b9bb6b9e699abd4c568a28a",
-    "webauthnModule": "0x01f3750154cc9986f31b912d50d2d8693bdfbca77c158815f3325ace7f3a090d",
+    "webauthnModule": "0x17581323ed8baa44a1e4639ab1d1b9209a02dc6b8b5aac4e858709a88603e28f",
     "devModule": "0x0763f606a2e3813914e0ee331b1ad6673e05216569c199b34e7c0549fb4a0e5f",
     "tokens": {
       "ETH": "0x238db017688ebc844746d40a35036eda40474c64c54e7e6508fb25bd7e1935ab",

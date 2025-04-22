@@ -81,7 +81,6 @@ export class AccountStorage {
       },
       tokens: [],
       transactions: [],
-      activated: false,
     }
 
     this.addAccount(accountState)
@@ -103,7 +102,6 @@ export class AccountStorage {
       },
       tokens: [],
       transactions: [],
-      activated: false,
     }
     this.addAccount(accountState)
   }
@@ -255,18 +253,5 @@ export class AccountStorage {
     const currentAccount = this.getCurrentAccount()
     if (!currentAccount) return undefined
     return currentAccount.signKeyConfig.devKey
-  }
-
-  public static getActivatedForCurrentAccount(): boolean {
-    const currentAccount = this.getCurrentAccount()
-    if (!currentAccount) return false
-    return currentAccount.activated
-  }
-
-  public static setActivatedForCurrentAccount(activated: boolean) {
-    const currentAccount = this.getCurrentAccount()
-    if (!currentAccount) return
-    currentAccount.activated = activated
-    this.updateAccount(currentAccount.completeAddress, currentAccount)
   }
 }

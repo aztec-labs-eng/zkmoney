@@ -21,7 +21,12 @@ import {
 } from "../src/kernel/index.js"
 import { KernelAccountContract, EcdsaK256ModuleContract } from "../src/artifacts/index.js"
 import { DepositContract } from "../src/artifacts/Deposit.js"
-import { padDeploymentArgs, sendEmptyTxs, SHARED_MUTABLE_DELAY } from "../src/kernel/utils/index.js"
+import {
+  INITIAL_DELAY_BLOCKS,
+  padDeploymentArgs,
+  sendEmptyTxs,
+  SHARED_MUTABLE_DELAY,
+} from "../src/utils/index.js"
 import { Ecdsa } from "@aztec/foundation/crypto"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
@@ -83,6 +88,7 @@ beforeAll(async () => {
     {
       salt: SALT,
       feeOps: { fpcAddress: await getSponsoredFPCAddress() },
+      skipEmptyTx: true,
     },
   )
 
@@ -99,10 +105,23 @@ describe("E2E Batcher setup", () => {
       .simulate()
     expect(isInstalled_Acc).toBe(true)
 
+    const isInitialized_Acc = await kernelAccountContract.methods.is_initialized().simulate()
+    expect(isInitialized_Acc).toBe(true)
+
+    const currentDelay = await kernelAccountContract.methods
+      .get_current_authenticator_enabled_delay(ecdsaAuthenticatorContract.address)
+      .simulate()
+    expect(currentDelay).toBe(6n)
+
     const isInstalled_Mod = await ecdsaAuthenticatorContract.methods
       .is_installed(kernelAccount.getAddress())
       .simulate()
     expect(isInstalled_Mod).toBe(true)
+
+    const currentDelay_Mod = await ecdsaAuthenticatorContract.methods
+      .get_current_pubkey_index_delay(kernelAccount.getAddress())
+      .simulate()
+    expect(currentDelay_Mod).toBe(6n)
 
     const signingPublicKey = new Ecdsa().computePublicKey(ecdsaAuthWitnessProvider.getAuthKey())
 

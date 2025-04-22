@@ -39,13 +39,11 @@ export type AccountState = {
   signKeyConfig: SignKeyConfig
   tokens: string[]
   transactions: Transaction[]
-  activated: boolean
 }
 
 export type Account = {
   name: string
   completeAddress: string
-  activated: boolean
 }
 
 export interface AddressEntry {

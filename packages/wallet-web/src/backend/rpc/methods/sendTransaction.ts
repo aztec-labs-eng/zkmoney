@@ -174,9 +174,6 @@ export const sendTransaction = z
         simulatedTx.gasUsed.totalGas.l2Gas *
         (options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas?.toNumber() ?? 0)
 
-      console.log("daFees: ", daFees)
-      console.log("l2Fees: ", l2Fees)
-
       await uiManager.feesEstimated({ daFees, l2Fees })
 
       await uiManager.updateLoadingStatus("proving")
