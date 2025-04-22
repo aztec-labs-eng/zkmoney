@@ -28,8 +28,8 @@ class Token extends Contract.fromAztec(TokenContract) {}
 
 //const NODE_URL = "http://localhost:8080"
 const NODE_URL = "https://registry.obsidion.xyz/node"
-const WALLET_URL = "http://localhost:5173"
-// const WALLET_URL = "https://app.obsidion.xyz"
+//const WALLET_URL = "http://localhost:5173"
+const WALLET_URL = "https://app.obsidion.xyz"
 
 const sdk = new AztecWalletSdk({
   aztecNode: NODE_URL,

@@ -110,7 +110,7 @@ describe("E2E Batcher setup", () => {
     const currentDelay = await kernelAccountContract.methods
       .get_current_authenticator_enabled_delay(ecdsaAuthenticatorContract.address)
       .simulate()
-    expect(currentDelay).toBe(6n)
+    expect(currentDelay).toBe(BigInt(SHARED_MUTABLE_DELAY))
 
     const isInstalled_Mod = await ecdsaAuthenticatorContract.methods
       .is_installed(kernelAccount.getAddress())
@@ -120,7 +120,7 @@ describe("E2E Batcher setup", () => {
     const currentDelay_Mod = await ecdsaAuthenticatorContract.methods
       .get_current_pubkey_index_delay(kernelAccount.getAddress())
       .simulate()
-    expect(currentDelay_Mod).toBe(6n)
+    expect(currentDelay_Mod).toBe(BigInt(SHARED_MUTABLE_DELAY))
 
     const signingPublicKey = new Ecdsa().computePublicKey(ecdsaAuthWitnessProvider.getAuthKey())
 

@@ -5,8 +5,6 @@ mod bool_note;
 // VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
 // rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../src/artifacts
 
-global MAX_WITNESS_LEN: u32 = 500;
-
 // witness format:
 // witness[0] = authenticator_address
 // witness[1..] = authenticator_signature
@@ -14,8 +12,6 @@ global MAX_WITNESS_LEN: u32 = 500;
 // the number of blocks required for the change to be reflected.
 // given increasing the chance of leakage whether the authenticator is enabled or not is consiedered fine,
 // we set this to 1 block, the minimum possible value.
-global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 6;
-global INITIAL_DELAY_BLOCKS: u32 = 0;
 
 #[aztec]
 contract KernelAccount {
@@ -38,7 +34,7 @@ contract KernelAccount {
 
     use crate::bool_note::BoolNote;
     use crate::account_actions::AccountActions;
-    use crate::{CHANGE_AUTHORIZED_DELAY_BLOCKS, INITIAL_DELAY_BLOCKS, MAX_WITNESS_LEN};
+    use dep::constants::{CHANGE_AUTHORIZED_DELAY_BLOCKS, INITIAL_DELAY_BLOCKS, MAX_WITNESS_LEN};
     use dep::authenticator_interface::{Authenticator, INSTALL_KEYS_LEN};
     use dep::email_registry::{EmailRegistry, jwt::verifyJwt::JWTInput};
 

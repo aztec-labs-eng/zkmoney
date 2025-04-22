@@ -4,11 +4,6 @@ use dep::sha256;
 // VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
 // rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../../src/artifacts
 
-global MAX_WITNESS_LEN: u32 = 500;
-global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 6;
-global PUBKEY_MAX_INDEX: Field = 1000;
-global INITIAL_DELAY_BLOCKS: u32 = 0;
-
 #[aztec]
 contract EcdsaK256Module {
     use dep::aztec::{
@@ -29,8 +24,9 @@ contract EcdsaK256Module {
     use dep::std;
     use dep::sha256::sha256_var;
 
-    use crate::{MAX_WITNESS_LEN, CHANGE_AUTHORIZED_DELAY_BLOCKS, INITIAL_DELAY_BLOCKS, PUBKEY_MAX_INDEX};
     use dep::parser::{field_32_to_u8_32, concat_u8_32, extract_pubkeys_32, u8_32_to_field_array, u8_64_to_field_array, parse_witness_to_key};
+    use dep::constants::{CHANGE_AUTHORIZED_DELAY_BLOCKS, INITIAL_DELAY_BLOCKS, MAX_WITNESS_LEN, PUBKEY_MAX_INDEX};
+    use dep::authenticator_interface::INSTALL_KEYS_LEN;
 
     #[storage]
     struct Storage<Context> {
@@ -39,7 +35,7 @@ contract EcdsaK256Module {
     }
 
     #[private]
-    fn install(keys: [Field; MAX_WITNESS_LEN]) {
+    fn install(keys: [Field; INSTALL_KEYS_LEN]) {
         debug_log("[EcdsaK256Module] install...");
         let sender = context.msg_sender();
         debug_log_format("keys {}", keys);
@@ -63,7 +59,7 @@ contract EcdsaK256Module {
     }
 
     #[private]
-    fn reinstall(keys: [Field; MAX_WITNESS_LEN]) {
+    fn reinstall(keys: [Field; INSTALL_KEYS_LEN]) {
         debug_log("[EcdsaK256Module] reinstall...");
         let sender = context.msg_sender();
         debug_log_format("keys {}", keys);

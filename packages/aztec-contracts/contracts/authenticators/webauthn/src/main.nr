@@ -6,11 +6,6 @@ mod base64;
 // VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
 // rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../../src/artifacts
 
-global MAX_WITNESS_LEN: u32 = 500;
-global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 6;
-global INITIAL_DELAY_BLOCKS: u32 = 0;
-global PUBKEY_MAX_INDEX: Field = 1000;
-
 global SIGNATURE_LEN: u32 = 64;
 global AUTHENTICATOR_DATA_LEN: u32 = 37;
 global MAX_CLIENT_DATA_JSON_LEN: u32 = 256;
@@ -35,16 +30,15 @@ contract WebauthnModule {
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
     use dep::sha256::{sha256, sha256_var};
 
-    use crate::{
-        MAX_WITNESS_LEN, CHANGE_AUTHORIZED_DELAY_BLOCKS, INITIAL_DELAY_BLOCKS, PUBKEY_MAX_INDEX,
-        AUTHENTICATOR_DATA_LEN, CHALLENGE_LEN, MAX_CLIENT_DATA_JSON_LEN, SIGNATURE_LEN
-    };
+    use crate::{AUTHENTICATOR_DATA_LEN, CHALLENGE_LEN, MAX_CLIENT_DATA_JSON_LEN, SIGNATURE_LEN};
     use crate::base64::base64_encode_url_safe_no_pad;
     use crate::utils::concat;
     use dep::parser::{
         concat_u8_32, extract_pubkeys_32, parse_witness_to_key_webauthn, u8_134_to_field_array,
         u8_243_to_field_array, u8_32_to_field_array, u8_43_to_field_array, u8_64_to_field_array,
     };
+    use dep::constants::{CHANGE_AUTHORIZED_DELAY_BLOCKS, INITIAL_DELAY_BLOCKS, MAX_WITNESS_LEN, PUBKEY_MAX_INDEX};
+    use dep::authenticator_interface::INSTALL_KEYS_LEN;
 
     #[storage]
     struct Storage<Context> {
@@ -53,7 +47,7 @@ contract WebauthnModule {
     }
 
     #[private]
-    fn install(keys: [Field; MAX_WITNESS_LEN]) {
+    fn install(keys: [Field; INSTALL_KEYS_LEN]) {
         debug_log("[WebAuthnModule] install...");
         let sender = context.msg_sender();
         debug_log_format("keys {}", keys);
@@ -77,7 +71,7 @@ contract WebauthnModule {
     }
 
     #[private]
-    fn reinstall(keys: [Field; MAX_WITNESS_LEN]) {
+    fn reinstall(keys: [Field; INSTALL_KEYS_LEN]) {
         debug_log("[WebAuthnModule] reinstall...");
         let sender = context.msg_sender();
         debug_log_format("keys {}", keys);
