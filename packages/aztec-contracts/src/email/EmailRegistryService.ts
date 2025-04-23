@@ -210,7 +210,10 @@ export class EmailRegistryService {
       const emailHash = poseidon2Hash([BigInt(subHash), preEmailHash])
 
       // Call the remove_email function
-      const tx = await emailRegistry.withWallet(account).methods.remove_email(emailHash).send({...options})
+      const tx = await emailRegistry
+        .withWallet(account)
+        .methods.remove_email(emailHash)
+        .send({ ...options })
       await tx.wait({
         timeout: TESTNET_TIMEOUT,
       })
@@ -407,11 +410,14 @@ export class EmailRegistryService {
       timeout: TESTNET_TIMEOUT,
     })
     this.emailRegistryAddress = deployed.address
+    console.log("Email registry deployed to address:", deployed.address)
     return deployed
   }
 
   async deployEmailRegistryAndInitialize() {
-    const emailRegistry = await this.deployEmailRegistry()
+    const emailRegistry = !this.emailRegistryAddress
+      ? await this.deployEmailRegistry()
+      : await EmailRegistryContract.at(this.emailRegistryAddress, this.admin)
     await this.updateContractJWK_ID(true)
     await this.addAudToContract()
     return emailRegistry

@@ -111,38 +111,34 @@ export async function deployEmailRegistryandAccountEscrow(
   }
 
   const networkId = (await (await pxe.getBlock(1))?.hash())?.toString() || ""
-    console.log("Network ID:", networkId)
-  
+  console.log("Network ID:", networkId)
+
   const emailRegistryService = new EmailRegistryService(
     obsidionDeployerFPC,
     process.env.BACKEND_URL || "https://registry.obsidion.xyz/email",
     process.env.GOOGLE_CLIENT_ID,
     networkId,
+    AztecAddress.fromString("0x16fd882c721c8219c17f6b4158801858e60627df488e808830e5697ad09b29bd"),
   )
 
   const emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
   console.log("EmailRegistryContract deployed at:", emailRegistryContract.address.toString())
 
-
-  const secret = Fr.random() 
+  const secret = Fr.random()
   const pubKeys = (await deriveKeys(secret)).publicKeys
   const emailHash = Fr.random()
-  let amount = 0; 
-
-  if (!deployer) {
-    throw new Error("Deployer is not set")
-  }
+  let amount = 0
 
   const escrow = AccountEscrowContract.deployWithPublicKeys(
     pubKeys,
-    deployer as Wallet,
+    obsidionDeployerFPC,
     amount,
     emailHash,
-    deployer.getAddress()
+    obsidionDeployerFPC.getAddress(),
   )
 
   console.log("checking escrow registration")
-  await escrow.register({skipClassRegistration: false})
+  await escrow.register({ skipClassRegistration: false })
   const instance = await escrow.getInstance()
   const partialAddress = await escrow.partialAddress
   if (!partialAddress) {
@@ -151,10 +147,9 @@ export async function deployEmailRegistryandAccountEscrow(
   await pxe.registerContract({ instance: instance, artifact: AccountEscrowContract.artifact })
   await pxe.registerAccount(secret, partialAddress)
   console.log("checking escrow send")
-  await escrow.send({ fee: { paymentMethod: fee.paymentMethod}  }).wait()
-  
-
-
+  await escrow.send({ fee: { paymentMethod: fee.paymentMethod } }).wait({
+    timeout,
+  })
 }
 
 export async function deployContracts(

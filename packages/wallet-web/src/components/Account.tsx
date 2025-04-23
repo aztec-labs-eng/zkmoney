@@ -9,13 +9,18 @@ import {
   ArrowUpRight,
 } from "lucide-react"
 import { AccountsManager, AccountCreate, AccountRename, ReceiveFunds } from "./modals"
-import { useAccountContext, useAssetContext, useUIConfigContext, useAccountModal } from "src/contexts"
+import {
+  useAccountContext,
+  useAssetContext,
+  useUIConfigContext,
+  useAccountModal,
+} from "src/contexts"
 import numeral from "numeral"
 import { TotalBalanceValues, Account } from "src/types"
 import { AccountStorage } from "src/backend"
 
 export function AccountDisplay() {
-  const { showUnlockModal, kernelAccount, accountExists } = useAccountContext()
+  const { showUnlockModal, kernelAccount } = useAccountContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset } = useAssetContext()
   const { showAccountCreateModal } = useAccountModal()
 
@@ -29,17 +34,6 @@ export function AccountDisplay() {
   const [privateBalancePercentage, setPrivateBalancePercentage] = useState<string>("0")
   const [publicBalancePercentage, setPublicBalancePercentage] = useState<string>("0")
   const [accountRenameModalOpen, setAccountRenameModalOpen] = useState<boolean>(false)
-
-  useEffect(() => {
-    console.log(
-      "accountExists: ",
-      accountExists,
-      "kernelAccount: ",
-      kernelAccount,
-      "account: ",
-      account,
-    )
-  }, [accountExists, kernelAccount, account])
 
   useEffect(() => {
     const loadAccount = async () => {

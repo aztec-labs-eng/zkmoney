@@ -40,25 +40,27 @@ describe("Backend", async () => {
   //   if (!contract) {
   //     throw new Error("Contract not found")
   //   }
-
   //   await pxe.registerContract({ instance: contract, artifact: SchnorrAccountContractArtifact })
+  // await pxe.registerAccount(
+  //   Fr.fromString(cliWallet.SecretKey),
+  //   Fr.fromString(cliWallet.PartialAddress),
+  // )
+  // await deployEmailRegistryandAccountEscrow(
+  //   pxe,
+  //   NODE_URL,
+  //   L1_RPC_URL,
+  //   NETWORK_NAME,
+  //   await deployerWallet.getWallet(),
+  // )
+  // await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME, await deployerWallet.getWallet())
+})
 
-    await pxe.registerAccount(
-      Fr.fromString(cliWallet.SecretKey),
-      Fr.fromString(cliWallet.PartialAddress),
-    )
-    await deployEmailRegistryandAccountEscrow(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME, await deployerWallet.getWallet())
-    // await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME, await deployerWallet.getWallet())
-  })
+// it("should be able to deploy contracts", async () => {
+//   await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME)
+// })
 
-  // it("should be able to deploy contracts", async () => {
-  //   await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME)
-
-  // })
-
-  it("should be able to deploy contracts", async () => {
-    await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME)
-  })
+it("should be able to deploy contracts", async () => {
+  await deployEmailRegistryandAccountEscrow(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME)
 })
 
 const cliWallet = {
