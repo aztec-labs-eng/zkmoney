@@ -87,9 +87,10 @@ export class AddressStorage {
 
   public static async getCurrentNetworkAddresses(): Promise<DeployedContractAddresses> {
     const network = NetworkStorage.getNetworkSync()
+    const networkKey = network.name
     const addresses = await this.getStoredAddresses()
     // Check if the current network key exists in addresses
-    if (!addresses[network.name] && network.id === defaultNetworks[0].id) {
+    if (!addresses[networkKey] && network.id === defaultNetworks[0].id) {
       // If not, fetch and store addresses for this network
       // a condiiton: it should be the same devnet
       const newAddresses = await this.fetchDeployedAddresses(network)
@@ -97,7 +98,7 @@ export class AddressStorage {
       localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(addresses))
     }
 
-    return addresses[network.name]
+    return addresses[networkKey]
   }
 
   private static async setNetworkAddresses(updates: Partial<DeployedContractAddresses>) {

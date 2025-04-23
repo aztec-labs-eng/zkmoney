@@ -8,8 +8,6 @@ import {
   NETWORK,
   DEFAULT_SANDBOX_PXE_NAME,
   DEFAULT_TESTNET_PXE_NAME,
-  DEFAULT_SANDBOX_PXE_NAME,
-  DEFAULT_TESTNET_PXE_NAME,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import { AccountEscrowContract, createFeeJuiceDeployer, getSponsoredFeePaymentMethod, getSponsoredFPCAddress } from "@obsidion/kernel"
