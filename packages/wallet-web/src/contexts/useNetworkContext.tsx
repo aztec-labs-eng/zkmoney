@@ -82,7 +82,7 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
           // TODO: set this false only in initialization.
           // after that, set it to true to enable prover
           const storedProverSetting = localStorage.getItem("prover_enabled")
-          if (storedProverSetting !== null) {
+          if (!isProd && storedProverSetting !== null) {
             // User has explicitly set a preference
             config.proverEnabled =
               storedProverSetting === "true"
