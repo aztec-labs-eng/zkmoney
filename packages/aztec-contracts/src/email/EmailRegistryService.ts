@@ -196,7 +196,7 @@ export class EmailRegistryService {
     }
   }
 
-  public async removeEmail(account: AccountWallet, email: string) {
+  public async removeEmail(account: AccountWallet, email: string, options?: SendMethodOptions) {
     try {
       const emailRegistry = await this.getEmailRegistry()
       if (!emailRegistry) {
@@ -210,12 +210,13 @@ export class EmailRegistryService {
       const emailHash = poseidon2Hash([BigInt(subHash), preEmailHash])
 
       // Call the remove_email function
-      const tx = emailRegistry.withWallet(account).methods.remove_email(emailHash).send()
-
+      const tx = await emailRegistry.withWallet(account).methods.remove_email(emailHash).send({...options})
       await tx.wait({
         timeout: TESTNET_TIMEOUT,
       })
+      const txHash = await tx.getTxHash()
       console.log("Email removed successfully from contract")
+      return txHash
     } catch (err) {
       console.error("Failed to remove email:", err)
     }

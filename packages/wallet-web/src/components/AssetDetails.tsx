@@ -7,16 +7,40 @@ import {
   Shield,
   GlobeIcon,
   SquareArrowOutUpRight,
+  AlertCircle,
+  CheckCircle,
+  Loader2,
 } from "lucide-react"
 import { AztecAddress, FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
 import { compAddrToAztecAddrStr, EXPLORER_URL, shortenAddress } from "src/utils"
-import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
+import { useAccountContext, useAssetContext, useUIConfigContext, useNetworkContext } from "src/contexts"
 import { Asset, TokenAction, TokenInTxService } from "src/types"
 import { AccountStorage, TransactionService } from "src/backend"
+import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useTokenAction } from "src/hooks"
+import { useEmail } from "src/hooks/useEmail"
 import { Loader, Error, Valid } from "./animated"
 import { AddressInput, CopyIconButton } from "."
 import { AssetDropdown } from "./AssetDropdown"
+import { lookupEmailAddress, EmailLookupResult, EMAIL_REGEX } from "src/utils/emailUtils"
+
+const DEBOUNCE_TIME = 2500
+
+// Define a proper interface for email lookup status
+interface EmailLookupStatus {
+  success: boolean;
+  message: string;
+}
+
+// Debounce function to delay execution
+function debounce<T extends (...args: any[]) => any>(func: T, wait: number): (...args: Parameters<T>) => void {
+  let timeout: ReturnType<typeof setTimeout> | null = null;
+  
+  return function(...args: Parameters<T>) {
+    if (timeout) clearTimeout(timeout);
+    timeout = setTimeout(() => func(...args), wait);
+  };
+}
 
 function SendComponent({
   sendType,
@@ -29,6 +53,11 @@ function SendComponent({
   isShieldOrUnshield,
   selectedAsset,
   amountError,
+  emailLookupStatus,
+  handleLookupEmail,
+  lookupLoading,
+  lastCheckedEmail,
+  isEmailRecipient,
 }: {
   sendType: "public" | "private"
   setSendType: (sendType: "public" | "private") => void
@@ -40,6 +69,11 @@ function SendComponent({
   isShieldOrUnshield: boolean
   selectedAsset: Asset
   amountError: string | undefined
+  emailLookupStatus: EmailLookupStatus | null
+  handleLookupEmail: (force?: boolean) => Promise<void>
+  lookupLoading: boolean
+  lastCheckedEmail: string
+  isEmailRecipient: boolean
 }) {
   const amountValue = parseFloat(amount) || 0
   const dollarValue = (amountValue * selectedAsset.price).toFixed(2)
@@ -83,13 +117,49 @@ function SendComponent({
       </div>
       <div className="flex flex-col gap-2">
         <p className="text-sm font-bold text-gray-500 dark:text-gray-400">Recipient</p>
-        <AddressInput
-          value={recipient}
-          onChange={setRecipient}
-          disabled={isLoading}
-          placeholder="e.g. Account 1"
-        />
-        {recipient.label !== recipient.value && (
+        <div>
+          <AddressInput
+            value={recipient}
+            onChange={setRecipient}
+            disabled={isLoading || lookupLoading}
+            placeholder="e.g. Account 1 or email@example.com"
+          />
+          
+          {/* Display email lookup with manual check button only */}
+          {isEmailRecipient && (
+            <div className="mt-2">
+              {lookupLoading ? (
+                <div className="flex items-center text-sm text-gray-500 dark:text-gray-400">
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  Checking email...
+                </div>
+              ) : (
+                <button
+                  onClick={() => handleLookupEmail(true)}
+                  className="px-3 py-1 text-sm font-medium rounded-md bg-purple-100 dark:bg-blue-900 text-purple-700 dark:text-blue-300 hover:bg-purple-200 dark:hover:bg-blue-800 transition-colors w-full"
+                >
+                  Check Email Registry
+                </button>
+              )}
+            </div>
+          )}
+
+          {emailLookupStatus && (
+            <div className={`mt-2 p-2 text-sm rounded-md 
+              ${emailLookupStatus.success ? 
+                'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300' : 
+                'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300'}`}>
+              <div className="flex items-center">
+                {emailLookupStatus.success ? 
+                  <CheckCircle className="w-4 h-4 mr-2" /> : 
+                  <AlertCircle className="w-4 h-4 mr-2" />}
+                {emailLookupStatus.message}
+              </div>
+            </div>
+          )}
+        </div>
+        
+        {recipient.label !== recipient.value && !isEmailRecipient && (
           <div className="flex justify-end mr-2 -mb-4">
             <div className="text-xs text-gray-500 text-end dark:text-gray-400">
               {shortenAddress(recipient.value)}
@@ -143,6 +213,7 @@ type SendTokenInput = {
 export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { selectedAction, updateSelectedAction } = useUIConfigContext()
   const { kernelAccount } = useAccountContext()
+  const { pxe } = useNetworkContext()
   const {
     loadAssets,
     selectedAsset,
@@ -163,6 +234,11 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     unshieldToken,
   } = useTokenAction(tokenService ?? null)
 
+  const { emailRegistryService } = useEmail()
+  const [lookupLoading, setLookupLoading] = useState(false)
+  const [emailLookupStatus, setEmailLookupStatus] = useState<EmailLookupStatus | null>(null)
+  const [lastCheckedEmail, setLastCheckedEmail] = useState<string>("")
+
   const [isShieldOrUnshield, setIsShieldOrUnshield] = useState<boolean>(false)
   const [sendType, setSendType] = useState<"public" | "private">("private")
   const [amount, setAmount] = useState<string>("")
@@ -171,6 +247,58 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     label: "",
     value: "",
   })
+
+  // Get the global singleton instance instead of creating a new one
+  const transactionQueueService = TransactionQueueService.getInstance();
+  
+  // Initialize TransactionService
+  useEffect(() => {
+    TransactionService.initialize();
+  }, []);
+
+  // Check if recipient input is an email address
+  const isEmailRecipient = EMAIL_REGEX.test(recipient.value)
+
+  // Handle email registry lookup
+  const handleLookupEmail = async (force = false) => {
+    // Skip if not an email, already checking, or we've already checked this email (unless force=true)
+    if (!isEmailRecipient || lookupLoading || (lastCheckedEmail === recipient.value && !force)) {
+      return;
+    }
+
+    setLookupLoading(true);
+    setEmailLookupStatus(null);
+
+    try {
+      const email = recipient.value;
+      // Store that we're checking this email
+      setLastCheckedEmail(email);
+      
+      const result = await lookupEmailAddress(email, emailRegistryService, pxe);
+      
+      if (result.success && result.address) {
+        // Update the recipient with the found address
+        setRecipient({
+          label: `${email} (${shortenAddress(result.address)})`,
+          value: result.address
+        });
+      }
+      
+      setEmailLookupStatus(result);
+    } finally {
+      setLookupLoading(false);
+    }
+  }
+  
+  // Create a debounced version of the lookup function with a longer delay (1500ms)
+  const debouncedLookupEmail = debounce(handleLookupEmail, DEBOUNCE_TIME)
+  
+  // Add useEffect to automatically check email when recipient changes
+  useEffect(() => {
+    if (recipient.value !== lastCheckedEmail && isEmailRecipient) {
+      setEmailLookupStatus(null)
+    }
+  }, [recipient.value, lastCheckedEmail])
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -266,6 +394,15 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       return
     }
 
+    // Create a transaction queue item for better UX
+    const queueItemId = transactionQueueService.addToQueue(
+      `Sending ${amount} ${selectedAsset.symbol}`,
+      110000 // 2 min 10 minute estimated duration
+    )
+
+    // Close the AssetDetails component immediately after queue item is created
+    handleCloseAndReset()
+
     let result: FieldsOf<TxReceipt> | undefined
     let transactionType = "send"
 
@@ -276,69 +413,122 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       transactionType = "unshield"
     }
 
-    const recipientAddress = AztecAddress.isAddress(recipient.value)
-      ? recipient.value
-      : await compAddrToAztecAddrStr(recipient.value)
+    try {
+      // Update queue status to pending
+      transactionQueueService.updateStatus(queueItemId, "pending", 10)
+      
+      const recipientAddress = AztecAddress.isAddress(recipient.value)
+        ? recipient.value
+        : await compAddrToAztecAddrStr(recipient.value)
 
-    const selectedToken = {
-      address: selectedAsset.address,
-      name: selectedAsset.name,
-      symbol: selectedAsset.symbol,
-      decimals: selectedAsset.decimals,
-    }
-
-    switch (transactionType) {
-      case "send":
-        result = await sendToken(selectedToken, recipientAddress, amount, sendType === "public")
-        break
-      case "shield":
-        setError("shield not supported due to bugs in redeem")
-        result = await shieldToken(selectedAsset, recipientAddress, amount)
-        break
-      case "unshield":
-        result = await unshieldToken(selectedAsset, recipientAddress, amount)
-        break
-    }
-
-    if (!result) {
-      return
-    }
-
-    // add token transaction to account storage
-    // TODO: this should be done in token service
-    TransactionService.addTokenTransaction(
-      selectedAction as TokenAction,
-      {
+      const selectedToken = {
         address: selectedAsset.address,
         name: selectedAsset.name,
         symbol: selectedAsset.symbol,
         decimals: selectedAsset.decimals,
-        logo: selectedAsset.logo,
-        amount: Number(amount),
-        price: selectedAsset.price,
-      } as TokenInTxService,
-      result.status === TxStatus.SUCCESS ? "success" : "failed",
-      result.txHash.toString(),
-      recipient.value,
-    )
+      }
 
-    const recipientAccountState = (
-      await Promise.all(
-        AccountStorage.getAccounts().map(async (account) => {
-          const address = await compAddrToAztecAddrStr(account.completeAddress)
-          return { account, address }
-        }),
+      // Update queue to signing status
+      transactionQueueService.updateStatus(queueItemId, "signing", 30)
+      transactionQueueService.updateStatus(queueItemId, "simulating", 40)
+      transactionQueueService.updateStatus(queueItemId, "proving", 40)
+
+      switch (transactionType) {
+        case "send":
+          result = await sendToken(selectedToken, recipientAddress, amount, sendType === "public")
+          break
+        case "shield":
+          // transactionQueueService.updateStatus(queueItemId, "failed", 100, "Sending yourself assets is not supported")
+          // // Mark completion for failed shield transaction with the correct timestamp
+          // TransactionService.updateTransactionCompletion(queueItemId, "failed", Date.now())
+          return
+        case "unshield":
+          result = await unshieldToken(selectedAsset, recipientAddress, amount)
+          break
+      }
+
+      if (!result) {
+        transactionQueueService.updateStatus(queueItemId, "failed", 100, "Transaction failed")
+        return
+      }
+
+      // Get completion timestamp
+      const completionTime = Date.now()
+      
+      // Update queue to success or failed based on transaction status
+      if (result.status === TxStatus.SUCCESS) {
+        transactionQueueService.updateStatus(
+          queueItemId, 
+          "success", 
+          100, 
+          undefined, 
+          result.txHash.toString()
+        )
+      } else {
+        transactionQueueService.updateStatus(
+          queueItemId, 
+          "failed", 
+          100, 
+          "Transaction failed"
+        )
+      }
+      
+      // Add token transaction to account storage
+      TransactionService.addTokenTransaction(
+        transactionType as TokenAction,
+        {
+          address: selectedAsset.address,
+          name: selectedAsset.name,
+          symbol: selectedAsset.symbol,
+          decimals: selectedAsset.decimals,
+          logo: selectedAsset.logo,
+          amount: Number(amount),
+          price: selectedAsset.price,
+        } as TokenInTxService,
+        result.status === TxStatus.SUCCESS ? "success" : "failed",
+        result.txHash.toString(),
+        recipient.value,
+        queueItemId // Add queue ID here
       )
-    ).find(({ address }) => address === recipientAddress)?.account
+      
+      // Update transaction with completion information with the correct timestamp
+      TransactionService.updateTransactionCompletion(
+        queueItemId, 
+        result.status === TxStatus.SUCCESS ? "success" : "failed", 
+        completionTime
+      )
 
-    if (recipientAccountState) {
-      recipientAccountState.tokens.push(selectedAsset.address)
-      AccountStorage.updateAccount(recipientAccountState.completeAddress, recipientAccountState)
+      const recipientAccountState = (
+        await Promise.all(
+          AccountStorage.getAccounts().map(async (account) => {
+            const address = await compAddrToAztecAddrStr(account.completeAddress)
+            return { account, address }
+          }),
+        )
+      ).find(({ address }) => address === recipientAddress)?.account
+
+      if (recipientAccountState) {
+        recipientAccountState.tokens.push(selectedAsset.address)
+        AccountStorage.updateAccount(recipientAccountState.completeAddress, recipientAccountState)
+      }
+
+      loadAssets(true)
+    } catch (error: any) {
+      console.error("Transaction error:", error)
+      const completionTime = Date.now()
+      
+      transactionQueueService.updateStatus(
+        queueItemId, 
+        "failed", 
+        100, 
+        typeof error === 'object' && error !== null && 'message' in error 
+          ? error.message as string
+          : "Unknown error occurred"
+      )
+      
+      // Mark completion for failed transaction with the correct timestamp
+      TransactionService.updateTransactionCompletion(queueItemId, "failed", completionTime)
     }
-
-    loadAssets(true)
-    setRecipient({ label: "", value: "" })
-    setAmount("")
   }
 
   const handleReset = () => {
@@ -353,10 +543,10 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   }
 
   const handleCloseAndReset = () => {
+    onClose()
     updateSelectedAction(undefined)
     saveSelectedAsset(undefined)
     handleReset()
-    onClose()
   }
 
   if (!selectedAsset) {
@@ -511,27 +701,32 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                 isShieldOrUnshield={isShieldOrUnshield}
                 selectedAsset={selectedAsset}
                 amountError={amountError}
+                emailLookupStatus={emailLookupStatus}
+                handleLookupEmail={handleLookupEmail}
+                lookupLoading={lookupLoading}
+                lastCheckedEmail={lastCheckedEmail}
+                isEmailRecipient={isEmailRecipient}
               />
             </div>
           )}
 
-          {isLoading && (
+          {/* {isLoading && (
             <div className="flex-col items-center justify-center gap-10 my-auto w-full">
               <Loader className="w-[150px] h-[150px] mx-auto" />
               <p className="text-md text-gray-500 dark:text-gray-400 text-center">
                 Sending Transaction...
               </p>
             </div>
-          )}
+          )} */}
 
-          {!isLoading && error && (
+          {/* {!isLoading && error && (
             <div className="flex-col items-center justify-center gap-10 my-auto w-full">
               <Error className="w-[150px] h-[150px] mx-auto" />
               <p className="text-md text-gray-500 dark:text-gray-400 text-center">{error}</p>
             </div>
-          )}
+          )} */}
 
-          {!isLoading && !error && sendTxHash && (
+          {/* {!isLoading && !error && sendTxHash && (
             <div className="flex-col items-center justify-center gap-4 my-auto w-full">
               <Valid className="w-[150px] h-[150px] mx-auto" />
               <p className="text-md text-gray-500 dark:text-gray-400 mt-10 text-center">
@@ -550,9 +745,22 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                 >
                   <SquareArrowOutUpRight className="w-4 h-4" />
                 </a>
+              <div className="flex items-center justify-center gap-2 my-2 text-center">
+                <span className="text-sm text-gray-500 dark:text-gray-400">
+                  {shortenAddress("0x" + sendTxHash)}
+                </span>
+                <CopyIconButton text={"0x" + sendTxHash} size={4} />
+                <a
+                  href={`${EXPLORER_URL}${"0x" + sendTxHash}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
+                >
+                  <SquareArrowOutUpRight className="w-4 h-4" />
+                </a>
               </div>
             </div>
-          )}
+          )} */}
 
           <div className="mt-auto">
             {selectedAction && (
@@ -574,11 +782,11 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                     </button>
                     <button
                       onClick={handleConfirm}
-                      disabled={!amount || !!amountError || !recipient.value}
+                      disabled={!amount || !!amountError || !recipient.value || lookupLoading || (isEmailRecipient && !emailLookupStatus?.success)}
                       className={`
                     flex-1 py-2 px-4 rounded-xl font-medium text-white transition-colors
                     ${
-                      isLoading || !amount || !!amountError || !recipient.value
+                      isLoading || !amount || !!amountError || !recipient.value || lookupLoading || (isEmailRecipient && !emailLookupStatus?.success)
                         ? "bg-purple-300 dark:bg-blue-500 dark:opacity-50 cursor-not-allowed"
                         : "bg-purple-500 hover:bg-purple-600 dark:bg-blue-500 dark:hover:bg-blue-600"
                     }
@@ -588,7 +796,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                     </button>
                   </div>
                 )}
-                {!isLoading && !!sendTxHash && !error && (
+                {/* {!isLoading && !!sendTxHash && !error && (
                   <div className="flex justify-end gap-2">
                     <button
                       onClick={handleReset}
@@ -617,7 +825,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                       Close
                     </button>
                   </div>
-                )}
+                )} */}
                 {!isLoading && !sendTxHash && !!error && (
                   <div className="flex justify-end gap-2">
                     <button

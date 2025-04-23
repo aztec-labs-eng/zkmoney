@@ -7,6 +7,8 @@ import {
   createAztecNodeClient,
   AccountWallet,
   FeeJuicePaymentMethod,
+  deriveKeys,
+  Wallet,
 } from "@aztec/aztec.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { parseUnits } from "viem"
@@ -23,6 +25,7 @@ import {
   ObsidionDeployerFPCContractClass,
   ObsidionDeployerFPCContractArtifact,
   TESTNET_TIMEOUT,
+  AccountEscrowContract,
 } from "@obsidion/kernel"
 import dotenv from "dotenv"
 import { computePartialAddress } from "@aztec/stdlib/contract"
@@ -68,6 +71,91 @@ const faucetAssets = [
   //   amount: "100000",
   // },
 ]
+
+export async function deployEmailRegistryandAccountEscrow(
+  pxe: PXE,
+  nodeUrl: string,
+  l1RpcUrl: string,
+  networkName: string,
+  deployer?: AccountWallet,
+) {
+  const pxeInfo = await pxe.getPXEInfo()
+  console.log("PXE info:", pxeInfo)
+
+  const nodeInfo = await pxe.getNodeInfo()
+  console.log("Node info:", nodeInfo)
+
+  // const privateKey = process.env.L1_PRIVATE_KEY
+  // if (!privateKey) {
+  //   throw new Error("L1_PRIVATE_KEY is not set")
+  // }
+
+  // const l1Clients = createL1Clients(
+  //   [l1RpcUrl],
+  //   privateKey,
+  //   createEthereumChain([l1RpcUrl], sepolia.id).chainInfo,
+  // )
+
+  const obsidionDeployerFPC = await getObsidionDeployerFPC(pxe, nodeUrl, networkName)
+
+  const timeout = networkName == "testnet" ? TESTNET_TIMEOUT : undefined
+  const fee = {
+    paymentMethod: new FeeJuicePaymentMethod(obsidionDeployerFPC.getAddress()),
+    gasSettings: {
+      maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(2),
+    },
+  }
+
+  if (!process.env.GOOGLE_CLIENT_ID || !process.env.BACKEND_URL) {
+    throw new Error("GOOGLE_CLIENT_ID or BACKEND_URL is not set")
+  }
+
+  const networkId = (await (await pxe.getBlock(1))?.hash())?.toString() || ""
+    console.log("Network ID:", networkId)
+  
+  const emailRegistryService = new EmailRegistryService(
+    obsidionDeployerFPC,
+    process.env.BACKEND_URL || "https://registry.obsidion.xyz/email",
+    process.env.GOOGLE_CLIENT_ID,
+    networkId,
+  )
+
+  const emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
+  console.log("EmailRegistryContract deployed at:", emailRegistryContract.address.toString())
+
+
+  const secret = Fr.random() 
+  const pubKeys = (await deriveKeys(secret)).publicKeys
+  const emailHash = Fr.random()
+  let amount = 0; 
+
+  if (!deployer) {
+    throw new Error("Deployer is not set")
+  }
+
+  const escrow = AccountEscrowContract.deployWithPublicKeys(
+    pubKeys,
+    deployer as Wallet,
+    amount,
+    emailHash,
+    deployer.getAddress()
+  )
+
+  console.log("checking escrow registration")
+  await escrow.register({skipClassRegistration: false})
+  const instance = await escrow.getInstance()
+  const partialAddress = await escrow.partialAddress
+  if (!partialAddress) {
+    throw new Error("Partial address is undefined")
+  }
+  await pxe.registerContract({ instance: instance, artifact: AccountEscrowContract.artifact })
+  await pxe.registerAccount(secret, partialAddress)
+  console.log("checking escrow send")
+  await escrow.send({ fee: { paymentMethod: fee.paymentMethod}  }).wait()
+  
+
+
+}
 
 export async function deployContracts(
   pxe: PXE,

@@ -5,6 +5,7 @@ import { type AccountWallet, getWallet } from "@aztec/aztec.js/wallet"
 import { ObsidionDeployerFPCContractArtifact } from "../artifacts/ObsidionDeployerFPC.js"
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
 import { AuthWitness, AztecAddress, CompleteAddress, PXE, Schnorr } from "@aztec/aztec.js"
+import { Fr as RealFr } from "@aztec/aztec.js"
 
 /**
  * Account contract that authenticates transactions using Schnorr signatures
@@ -51,5 +52,6 @@ export function getObsidionDeployerFPCWallet(
   address: AztecAddress,
   signingPrivateKey: GrumpkinScalar,
 ): Promise<AccountWallet> {
+  
   return getWallet(pxe, address, new ObsidionDeployerFPCContractClass(signingPrivateKey))
 }

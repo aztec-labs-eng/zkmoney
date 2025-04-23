@@ -11,6 +11,10 @@ global AUTHENTICATOR_DATA_LEN: u32 = 37;
 global MAX_CLIENT_DATA_JSON_LEN: u32 = 256;
 global CHALLENGE_LEN: u32 = 43;
 
+
+// TODO: not sure if this makes sense but
+// admin should be able to change the global shared mutable delay value?
+
 #[aztec]
 contract WebauthnModule {
     use dep::aztec::{

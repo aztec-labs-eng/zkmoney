@@ -43,4 +43,3 @@ pub fn emailHashFromBytes(email_bytes: [u8; EMAIL_LEN]) -> Field {
 
     email_hash
 }
-

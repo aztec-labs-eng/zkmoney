@@ -26,7 +26,6 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { getDeployedSponsoredFPCAddress } from "../../src/fee/sponsored_fpc.js"
 import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepament_method.js"
-import { sendEmptyTx } from "../../src/kernel/index.js"
 import { ObsidionFeeJuicePaymentMethod } from "../../src/fee/obsidion_feepayment_method.js"
 
 //test for aztecs fee paying contract
@@ -163,6 +162,8 @@ let paymentMethod: SponsoredFeePaymentMethod
       aliceAddress,
     )
     const feePayInstance = await feePayContractDeployment.getInstance()
+    paymentMethod = await getSponsoredFeePaymentMethod(pxe1)
+    feePayContract = await feePayContractDeployment.send({ fee: { paymentMethod } }).deployed()
     paymentMethod = await getSponsoredFeePaymentMethod(pxe1)
     feePayContract = await feePayContractDeployment.send({ fee: { paymentMethod } }).deployed()
     console.log("deployed fee pay contract x")

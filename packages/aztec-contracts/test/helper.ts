@@ -16,10 +16,11 @@ import {
   createAztecNodeClient,
   deriveKeys,
   FeeJuicePaymentMethod,
+  AccountManager,
 } from "@aztec/aztec.js"
 import { beforeAll, it, describe, expect } from "vitest"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
-import { AccountManager, AccountWalletWithSecretKey } from "@aztec/aztec.js"
+import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 import {
@@ -32,8 +33,7 @@ import { getSchnorrAccount } from "@aztec/accounts/schnorr"
 import { computePartialAddress } from "@aztec/stdlib/contract"
 import { ViemPublicClient, ViemWalletClient } from "@aztec/ethereum"
 import { SponsoredFPCContract } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { ObsidionFeeJuicePaymentMethod } from "../src/fee/obsidion_feepayment_method"
-import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../src/fee/sponsored_feepament_method.js"
+import { getSponsoredFeePaymentMethod } from "../src/fee/sponsored_feepayment_method.js"
 const SPONSORED_FPC_SALT = new Fr(0)
 
 const MNEMONIC = "test test test test test test test test test test test junk"
@@ -73,16 +73,16 @@ export const createAccountWithoutSecretKey = async (pxe: PXE) => {
   // Generate a new secret key for each wallet
   const secretKey = Fr.random()
   const encryptionPrivateKey = deriveMasterIncomingViewingSecretKey(secretKey)
-  const accountContract = new SingleKeyAccountContract(encryptionPrivateKey)
+  const accountContract = new SchnorrAccountContract(encryptionPrivateKey)
 
-  // Create a new AccountManager instance
+  // Use the AccountManager.create static factory method with optional salt
   const account = await AccountManager.create(pxe, secretKey, accountContract)
 
   // Register the account and get the wallet
   const wallet = await account.register() // Returns AccountWalletWithSecretKey
 
   console.log("registered account")
-  return  wallet 
+  return wallet
 }
 
 export const createAccount = async (pxe: PXE) => {
@@ -183,6 +183,20 @@ export async function mintTokensToPrivate(
     .mint_to_private(from, recipient, amount)
     .send({ fee: { paymentMethod } })
     .wait()
+}
+
+export function calculateTotalGates(profileResult: any): number {
+  let totalGates = 0;
+  
+  if (profileResult && profileResult.executionSteps) {
+    for (const step of profileResult.executionSteps) {
+      if (step.gateCount) {
+        totalGates += step.gateCount;
+      }
+    }
+  }
+  
+  return totalGates;
 }
 
 export async function expectTokenBalance(

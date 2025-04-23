@@ -10,7 +10,7 @@ import {
   SentTx,
   AztecAddress,
 } from "@aztec/aztec.js"
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { getDeployedTestAccountsWallets, getInitialTestAccountsWallets } from "@aztec/accounts/testing"
 import { CounterContract } from "@aztec/noir-contracts.js/Counter"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { SANDBOX_URL, TIMEOUT } from "./constants.js"
@@ -33,10 +33,12 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import {
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
-} from "../src/fee/sponsored_feepament_method.js"
+} from "../src/fee/sponsored_feepayment_method.js"
 import { getSponsoredFPCAddress } from "../src/fee/sponsored_fpc.js"
 
 // pnpm test test/kernel.test.ts
+
+//start the sandbox normally with "aztec start --sandbox"
 
 //start the sandbox normally with "aztec start --sandbox"
 
@@ -55,12 +57,18 @@ const SALT = Fr.random()
 
 beforeAll(async () => {
   pxe = createPXEClient(SANDBOX_URL)
-  deployer = (await getDeployedTestAccountsWallets(pxe))[0]
-  console.log("deployer address: ", deployer.getAddress())
+  
+  deployer = (await getInitialTestAccountsWallets(pxe))[0]
+  console.log("deployer address: ", deployer.getAddress().toString())
 
   feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
   // deploy Validators
+  ecdsaAuthenticatorContract = (
+    await EcdsaK256ModuleContract.deploy(deployer)
+      .send({ fee: { paymentMethod: feePaymentMethod } })
+      .wait()
+  ).contract
   ecdsaAuthenticatorContract = (
     await EcdsaK256ModuleContract.deploy(deployer)
       .send({ fee: { paymentMethod: feePaymentMethod } })
@@ -171,6 +179,7 @@ describe("E2E Batcher setup", () => {
 
   it("transact with ecdsa authenticator", async () => {
     // 1. deployment tx
+    // 1. deployment tx
     const counter = (
       await CounterContract.deploy(kernelAccount, 0, kernelAccount.getAddress())
         .send({ fee: { paymentMethod: feePaymentMethod } })
@@ -182,6 +191,7 @@ describe("E2E Batcher setup", () => {
     const countBefore = await counter.methods.get_counter(kernelAccount.getAddress()).simulate()
     console.log("countBefore: ", countBefore)
 
+    // 2. normal tx
     // 2. normal tx
     const tx = await counter
       .withWallet(kernelAccount)
@@ -243,6 +253,8 @@ describe("E2E Batcher setup", () => {
       chainId: kernelAccount.getChainId(),
       version: kernelAccount.getVersion(),
     })
+
+    console.log("requestHash: ", requestHash.toString())
 
     console.log("requestHash: ", requestHash.toString())
 

@@ -14,9 +14,11 @@ import {
 import numeral from "numeral"
 import { Asset } from "src/types"
 import { useAssetContext, useUIConfigContext, useNetworkContext } from "src/contexts"
+import { useAssetContext, useUIConfigContext, useNetworkContext } from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { useCopyText } from "src/hooks"
-import { FaucetService } from "src/backend"
+import { FaucetService, TransactionService, AccountStorage } from "src/backend"
+import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { AddTokenModal, RemoveTokenModal } from "./modals"
 
 const ITEMS_PER_PAGE = 10
@@ -39,6 +41,7 @@ export function Balance() {
 
   useEffect(() => {
     if (!tokenService) return
+    if (!tokenService) return
     const handleGetAssets = async () => {
       await loadAssets(false)
     }
@@ -56,10 +59,80 @@ export function Balance() {
   const handleFaucet = async () => {
     console.log("handleFaucet...")
     if (!faucetService) return
+    console.log("faucetService in Balances.tsx", faucetService)
+    
+    // Create transaction queue item - estimated 20s for full process
+    const queueService = TransactionQueueService.getInstance()
+    const queueId = queueService.addToQueue("Receiving Faucet Tokens", 150000)
+    queueService.updateStatus(queueId, "signing", 10)
+    
     setIsFaucetLoading(true)
-    await faucetService.deployAndFaucet()
-    setIsFaucetLoading(false)
-    await loadAssets(true)
+    try {
+      // Update queue status to indicate processing
+      queueService.updateStatus(queueId, "simulating", 30)
+      
+      // Request tokens from the faucet
+      const result = await faucetService.deployAndFaucet()
+
+      queueService.updateStatus(queueId, "proving", 50)
+      
+      if (result.success) {
+        // Update queue status to success
+        queueService.updateStatus(queueId, "success", 100)
+        
+        // Get current time for successful completion
+        const completionTime = Date.now();
+        
+        if (result.tokens.length > 0) {
+          // Create a transaction record for each token received
+          result.tokens.forEach(token => {
+            
+            if (result.txHash) {
+            TransactionService.addFaucetTransaction(
+              token,
+              "success",
+              result.txHash,
+              queueId
+              )
+            }
+          })
+        } else {
+          // If no tokens were received but operation was successful, create a generic transaction
+          TransactionService.createQueueLinkedTransaction(
+            queueId,
+            result.txHash, // Pass the real tx hash if available
+            "mint",
+            null,
+            undefined
+          )
+        }
+        
+        // Update transaction timestamp and endTime in account storage
+        TransactionService.updateTransactionCompletion(queueId, "success", completionTime)
+        
+        // Refresh asset list to show new tokens
+        await loadAssets(true)
+      } else {
+        // Handle error case
+        queueService.updateStatus(
+          queueId, 
+          "failed", 
+          100, 
+          result.error || "Failed to get faucet tokens"
+        )
+      }
+    } catch (error) {
+      console.error("Faucet error:", error)
+      // Update queue status to failed with error message
+      queueService.updateStatus(
+        queueId, 
+        "failed", 
+        100, 
+        error instanceof Error ? error.message : "Failed to get faucet tokens"
+      )
+    } finally {
+      setIsFaucetLoading(false)
+    }
   }
 
   const handleAddToken = async (

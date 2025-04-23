@@ -1,10 +1,11 @@
 import { useEffect } from "react"
 import { Asset } from "src/types"
-import { Settings, LayoutGrid, Book, Home, History, Info, NotebookPen } from "lucide-react"
+import { Settings, LayoutGrid, Book, Home, History, Info, NotebookPen, Mail } from "lucide-react"
 import { ArrowLeft } from "lucide-react"
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
 import { useUIConfigContext } from "src/contexts"
 import cn from "classnames"
+import { useNavigate, useLocation } from "react-router-dom"
 
 export function NavBar({
   isSidebarOpen,
@@ -17,13 +18,26 @@ export function NavBar({
 }) {
   const { isMobile, isDarkMode, selectedPage, updateSelectedPage, showGetInfo, showNotes } =
     useUIConfigContext()
+  const navigate = useNavigate()
+  const location = useLocation()
+
+  // Set sidebar state based on mobile view
   useEffect(() => {
     setIsSidebarOpen(!isMobile)
-  }, [isMobile])
+  }, [isMobile, setIsSidebarOpen])
+
+  // Sync selectedPage with URL when the component mounts or URL changes
+  useEffect(() => {
+    const path = location.pathname.substring(1)
+    updateSelectedPage(path || "")
+  }, [location.pathname, updateSelectedPage])
 
   const handleSidebarItemClick = (item: string) => {
     saveSelectedAsset(undefined)
     updateSelectedPage(item)
+    
+    // Navigate to the corresponding URL
+    navigate(item ? `/${item}` : "/")
 
     if (isMobile) {
       setIsSidebarOpen(false)
@@ -93,6 +107,13 @@ export function NavBar({
             >
               <Book className="w-5 h-5 mr-3" />
               Contacts
+            </button>
+            <button
+              onClick={() => handleSidebarItemClick("email_payments")}
+              className={getButtonClass("email_payments")}
+            >
+              <Mail className="w-5 h-5 mr-3" />
+              Email Payments
             </button>
             {showNotes && (
               <button

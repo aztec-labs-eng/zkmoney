@@ -34,6 +34,7 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
+// @ts-ignore
 import EcdsaK256ModuleContractArtifactJson from '../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json' assert { type: 'json' };
 export const EcdsaK256ModuleContractArtifact = loadContractArtifact(EcdsaK256ModuleContractArtifactJson as NoirCompiledContract);
 

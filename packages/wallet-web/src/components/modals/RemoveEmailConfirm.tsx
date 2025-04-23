@@ -1,8 +1,10 @@
 import { useState } from "react"
 import { Loader2, AlertTriangle } from "lucide-react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
-import { EmailStorage } from "src/backend"
+import { EmailStorage, TransactionService, AccountStorage } from "src/backend"
+import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useEmail } from "src/hooks"
+import { getPaymentOptions } from "src/utils"
 
 interface RemoveEmailConfirmProps {
   opened: boolean
@@ -28,8 +30,44 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
     setLoading(true)
     setError(null)
 
+    // Create transaction queue item - estimated 20s for full process
+    const queueService = TransactionQueueService.getInstance()
+    const queueId = queueService.addToQueue(`Remove Email from Registry`, 20000)
+    queueService.updateStatus(queueId, "signing", 10)
+
     try {
-      await emailRegistryService.removeEmail(kernelAccount, email)
+      // Update status to simulating
+      queueService.updateStatus(queueId, "simulating", 30)
+
+      const paymentOptions = await getPaymentOptions(pxe)
+
+      
+      // Perform the email removal
+      // Note: emailRegistryService.removeEmail only takes account and email parameters
+      const txHash = await emailRegistryService.removeEmail(kernelAccount, email, paymentOptions)
+      console.log("txHash", txHash)
+      if (!txHash) {
+        throw new Error("Failed to remove email")
+      }
+      // Get current time for successful completion
+      const completionTime = Date.now();
+
+    
+      // Update status to completed
+      queueService.updateStatus(queueId, "success", 100, undefined, txHash.toString())
+      
+
+      // Create transaction record
+      TransactionService.createEmailRegistryTransaction(
+        queueId,
+        txHash.toString(),
+        "Remove Email",
+        email
+      )
+      
+      // Update transaction with completion information
+      TransactionService.updateTransactionCompletion(queueId, "success", completionTime)
+      
       // Remove from local storage
       EmailStorage.removeEmailFromRegistry(kernelAccount.getAddress().toString())
       console.log("Email removed successfully from local storage")
@@ -37,6 +75,13 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
       onClose()
     } catch (err) {
       console.error("Failed to remove email:", err)
+      // Update queue status to failed with error message
+      queueService.updateStatus(
+        queueId, 
+        "failed", 
+        100, 
+        err instanceof Error ? err.message : "Failed to remove email"
+      )
       setError("Failed to remove email. Please try again.")
     } finally {
       setLoading(false)

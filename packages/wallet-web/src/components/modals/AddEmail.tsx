@@ -3,9 +3,11 @@ import { Loader2, Mail, Info } from "lucide-react"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/kernel"
 import { useAccountContext, useNetworkContext } from "src/contexts"
-import { EmailStorage } from "src/backend"
+import { EmailStorage, TransactionService, AccountStorage } from "src/backend"
+import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useEmail } from "src/hooks"
 import { getPaymentOptions } from "src/utils"
+
 interface AddEmailProps {
   opened: boolean
   onClose: () => void
@@ -74,41 +76,76 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
       } = await prepareJwtFromGoogle(credentialResponse.credential, publicKeyRegistry)
       console.log("input", input)
 
+      // Create transaction queue item - estimated 30s for full process
+      const queueService = TransactionQueueService.getInstance()
+      const actionType = isChangingEmail ? "Change Email" : "Register Email"
+      const queueId = queueService.addToQueue(`${actionType} in Registry`, 30000)
+      queueService.updateStatus(queueId, "signing", 10)
+
       let result
       const paymentOptions = await getPaymentOptions(pxe)
-      if (isChangingEmail && currentEmail) {
-        result = await emailRegistryService.changeEmail(
-          kernelAccount,
-          currentEmail,
-          input,
-          preEmailHash,
-          subHash,
-          paymentOptions,
+      
+      // Update status to simulating
+      queueService.updateStatus(queueId, "simulating", 30)
+      
+      try {
+        if (isChangingEmail && currentEmail) {
+          result = await emailRegistryService.changeEmail(
+            kernelAccount,
+            currentEmail,
+            input,
+            preEmailHash,
+            subHash,
+            paymentOptions,
+          )
+        } else {
+          result = await emailRegistryService.registerEmail(
+            kernelAccount,
+            input,
+            preEmailHash,
+            subHash,
+            paymentOptions,
+          )
+        }
+        
+        // Update status to completed
+        queueService.updateStatus(queueId, "success", 100, undefined, result.txHash.toString())
+        
+        // Create transaction record
+        const emailAction = isChangingEmail ? "Change Email" : "Register Email"
+        TransactionService.createEmailRegistryTransaction(
+          queueId,
+          result.txHash.toString(),
+          emailAction,
+          result.email
         )
-      } else {
-        result = await emailRegistryService.registerEmail(
-          kernelAccount,
-          input,
-          preEmailHash,
-          subHash,
-          paymentOptions,
+        
+        // Update transaction with completion information
+        TransactionService.updateTransactionCompletion(queueId, "success", Date.now());
+        
+        EmailStorage.saveEmailToCache(kernelAccount.getAddress().toString(), result.email)
+
+        if (!result) {
+          throw new Error(isChangingEmail ? "Email change failed" : "Email registration failed")
+        }
+
+        console.log(
+          isChangingEmail
+            ? "Email change transaction completed"
+            : "Email registration transaction completed",
         )
+        setEmailAdded(true)
+      } catch (err) {
+        // Update status to failed
+        queueService.updateStatus(
+          queueId, 
+          "failed", 
+          100, 
+          err instanceof Error ? err.message : "Unknown error"
+        )
+        
+        throw err;  // Re-throw to be caught by outer catch
       }
-
-      EmailStorage.saveEmailToCache(kernelAccount.getAddress().toString(), result.email)
-
-      if (!result) {
-        throw new Error(isChangingEmail ? "Email change failed" : "Email registration failed")
-      }
-
-      const { txHash } = result
-      console.log("txHash", txHash)
-      console.log(
-        isChangingEmail
-          ? "Email change transaction completed"
-          : "Email registration transaction completed",
-      )
-      setEmailAdded(true)
     } catch (err) {
       console.error(isChangingEmail ? "Failed to change email:" : "Failed to add email:", err)
       setError(
@@ -238,7 +275,7 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
                   <GoogleLogin
                     onSuccess={handleGoogleSuccess}
                     onError={handleGoogleError}
-                    useOneTap
+                    useOneTap={true}
                     nonce={nonce}
                   />
                   {/* <AppleSignin

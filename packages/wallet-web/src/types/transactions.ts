@@ -1,13 +1,80 @@
-import { TokenAction, TokenInTxService } from "./tokens"
+import { TokenAction, TokenInTxService, EmailPaymentAction, EmailRegistryAction, IdentityRegistryAction } from "./tokens"
+
+// Add a new action type for faucet transactions
+export type FaucetAction = "faucet"
 
 export type TransactionStatus = "pending" | "success" | "failed"
 
-export type Transaction = {
-  action: TokenAction
-  token: TokenInTxService | null
-  from?: string
-  to?: string
+// More detailed status that mirrors the queue status
+export type DetailedTransactionStatus = 
+  | "pending" 
+  | "signing" 
+  | "proving" 
+  | "simulating" 
+  | "sending" 
+  | "success" 
+  | "failed"
+
+// Base transaction type with common fields
+export type BaseTransaction = {
   timestamp: number
   status: TransactionStatus
   txHash: string
+  // Real-time tracking fields
+  queueId?: string
+  detailedStatus?: DetailedTransactionStatus
+  progress?: number
+  error?: string
+  startTime?: number
+  endTime?: number
+  estimatedDuration?: number
+  description?: string
 }
+
+// Token-related transaction
+export type TokenTransaction = BaseTransaction & {
+  action: TokenAction
+  token: TokenInTxService
+  from?: string
+  to?: string
+}
+
+// Add new Faucet transaction type
+export type FaucetTransaction = BaseTransaction & {
+  action: FaucetAction
+  token: TokenInTxService
+  // We could add additional faucet-specific fields here if needed
+}
+
+// Email payment transaction
+export type EmailPaymentTransaction = BaseTransaction & {
+  action: EmailPaymentAction
+  token?: TokenInTxService
+  emailPaymentAction: EmailPaymentAction
+  from?: string
+  to?: string
+  escrowSecret?: string
+  kernelAccountAddress?: string
+  partialAddress?: string
+  paylink?: string
+  isRefunded?: boolean
+  isClaimed?: boolean
+}
+
+// Email registry transaction
+export type EmailRegistryTransaction = BaseTransaction & {
+  emailRegistryAction: EmailRegistryAction
+}
+
+// Identity registry transaction
+export type IdentityRegistryTransaction = BaseTransaction & {
+  identityRegistryAction: IdentityRegistryAction
+}
+
+// Union type for all transaction types
+export type Transaction = 
+  | TokenTransaction 
+  | FaucetTransaction
+  | EmailPaymentTransaction 
+  | EmailRegistryTransaction
+  | IdentityRegistryTransaction

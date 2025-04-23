@@ -1,4 +1,5 @@
-import { useState } from "react"
+import { useState, useEffect } from "react"
+import { useLocation, Outlet } from "react-router-dom"
 import {
   NavBar,
   Header,
@@ -12,16 +13,29 @@ import {
   UnlockWithPasskey,
   NoteDiscovery,
   InitializeApp,
+  EmailPayments,
   GetInfo,
 } from "src/components"
+import { TransactionToastContainer } from "src/components/Transactions/TransactionToastContainer"
+import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import cn from "classnames"
 
 export function Main() {
   const { showUnlockModal } = useAccountContext()
   const { selectedAsset, saveSelectedAsset } = useAssetContext()
-  const { isHeaderOpen, isDarkMode, selectedPage, updateSelectedAction } = useUIConfigContext()
+  const { isHeaderOpen, isDarkMode, selectedPage, updateSelectedPage, updateSelectedAction } = useUIConfigContext()
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
+  const location = useLocation()
+  
+  // Get the global transaction queue service
+  const transactionQueueService = TransactionQueueService.getInstance()
+
+  // Update selectedPage based on URL path
+  useEffect(() => {
+    const path = location.pathname.substring(1)
+    updateSelectedPage(path || "")
+  }, [location.pathname, updateSelectedPage])
 
   return (
     // InitializeApp only deploys fee juice in local development
@@ -46,15 +60,18 @@ export function Main() {
             <Header isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} />
           )}
           <div className="flex flex-col h-full">
-            {/* Content */}
-
+            {/* Content - Conditionally render based on selectedPage */}
             {!selectedPage && <Home />}
             {selectedPage === "transactions" && <Transactions />}
             {selectedPage === "apps" && <DappExplorer />}
             {selectedPage === "addressbook" && <AddressBook />}
             {selectedPage === "settings" && <Settings />}
+            {selectedPage === "email_payments" && <EmailPayments />}
             {selectedPage === "note_discovery" && <NoteDiscovery />}
             {selectedPage === "getinfo" && <GetInfo />}
+            
+            {/* React Router outlet (not used, but needed for routing to work) */}
+            <div style={{ display: 'none' }}><Outlet /></div>
           </div>
           <Footer isDarkMode={isDarkMode} />
 
@@ -66,6 +83,13 @@ export function Main() {
               }}
             />
           )}
+        </div>
+        
+        {/* Global Toast Container with portal styling to keep it above everything */}
+        <div className="fixed bottom-8 right-8 z-[9999] pointer-events-none">
+          <div className="pointer-events-auto">
+            <TransactionToastContainer transactionQueueService={transactionQueueService} />
+          </div>
         </div>
       </div>
     </InitializeApp>

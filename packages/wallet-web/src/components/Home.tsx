@@ -1,8 +1,37 @@
-import { useState } from "react";
+import { useEffect, useRef } from 'react';
 import { AccountDisplay } from "./Account";
 import { Balance } from "./Balances";
+import { useAccountContext } from '../contexts/useAccountContext';
+import { useAccountModal } from '../contexts/useAccountModalContext';
 
 export function Home() {
+  const { accountExists } = useAccountContext();
+  const { showAccountCreateModal } = useAccountModal();
+  const hasCheckedAccount = useRef(false);
+  
+  // Show account creation modal when Home is mounted if user has no account
+  useEffect(() => {
+    // Skip if still initializing
+    if (accountExists === undefined) {
+      return;
+    }
+    
+    // Only check once after initialization
+    if (!hasCheckedAccount.current) {
+      hasCheckedAccount.current = true;
+      
+      // If no account exists, show the modal with a small delay
+      // to ensure the Home component is fully rendered
+      if (accountExists === false) {
+        const timer = setTimeout(() => {
+          showAccountCreateModal();
+        }, 300);
+        
+        return () => clearTimeout(timer);
+      }
+    }
+  }, [accountExists, showAccountCreateModal]);
+  
   return (
     <>
       <AccountDisplay />

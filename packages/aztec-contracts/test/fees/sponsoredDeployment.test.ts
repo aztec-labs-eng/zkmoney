@@ -37,10 +37,11 @@ import { GasBridgingTestHarness } from "../aztec/gas_portal_test_harness.js"
 import { createKernelAccountWallet } from "../../src/kernel/index.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { computePartialAddress } from "@aztec/stdlib/contract"
-import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepament_method.js"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
 
 const LITTLEMONEY = 1000
 const MONEYMONEY = 1000000000000000000
+
 
 describe("SponsorBatch", () => {
   let pxe1: PXE

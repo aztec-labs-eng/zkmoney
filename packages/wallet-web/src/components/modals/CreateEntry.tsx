@@ -120,6 +120,8 @@ export function CreateEntry(
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    if (!pxe) return
+    pxe.registerSender(AztecAddress.fromString(address))
     onSave(name, address, email || undefined, isVerified || undefined)
     setName("")
     setAddress("")

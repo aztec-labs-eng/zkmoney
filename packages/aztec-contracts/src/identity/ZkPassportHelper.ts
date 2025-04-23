@@ -27,6 +27,8 @@ import {
   ultraVkToFields,
   // @ts-ignore
   proofToFields,
+  // @ts-ignore
+  getNumberOfPublicInputs,
 } from "@zkpassport/utils"
 
 /**
@@ -47,14 +49,18 @@ export class ZKPassportHelper {
       if (!proofResult.name || !proofResult.vkeyHash || !proofResult.version) {
         throw new Error("Missing required proof information (name, vkeyHash, or version)")
       }
+      console.log("proofResult:", proofResult)
 
       // Fetch the packaged circuit data using vkeyHash
       console.log("Fetching packaged circuit with vkeyHash:", proofResult.vkeyHash)
       try {
+        console.log("version:", proofResult.version)
+        console.log("name:", proofResult.name)
         const fallbackCircuit = await getHostedPackagedCircuitByName(
           proofResult.version,
           proofResult.name,
         )
+        console.log("Fallback circuit:", fallbackCircuit)
         console.log("Packaged circuit:", fallbackCircuit ? "Found" : "Not found")
 
         if (fallbackCircuit && fallbackCircuit.vkey) {
@@ -95,7 +101,9 @@ export class ZKPassportHelper {
    * @returns An array of bigints representing the formatted proof data
    */
   public static formatProofData(proofData: any): bigint[] {
-    const fields = proofToFields(proofData.proof)
+    const startIndex = 4
+    const fields = proofToFields(proofData.proof, startIndex)
+    console.log("Fields:", fields)
 
     const bigIntFields = fields.map((f: string) => BigInt(f.startsWith("0x") ? f : "0x" + f))
     const bigIntFieldsBigInt = this.ensureSize(bigIntFields, this.PROOF_SIZE)
@@ -123,7 +131,7 @@ export class ZKPassportHelper {
       let proofData: any
       try {
         console.log("Getting proof data from:", typeof proofResult.proof)
-        proofData = getProofData(proofResult.proof as string, true)
+        proofData = getProofData(proofResult.proof as string, getNumberOfPublicInputs(proofResult.name!))
         console.log("Proof data:", proofData)
       } catch (proofError) {
         console.error("Error getting proof data:", proofError)
@@ -135,7 +143,6 @@ export class ZKPassportHelper {
         // Get the verification key directly as BigInt array
         vkey = await this.getCircuitVerificationKey(proofResult)
         console.log("Got vkey array:", vkey.length, "elements")
-        console.log("Successfully prepared verification key with 128 elements")
       } catch (vkeyError) {
         console.error(`Error getting verification key for SubCircuit${circuitType}:`, vkeyError)
         vkey = Array(128).fill(BigInt(0))

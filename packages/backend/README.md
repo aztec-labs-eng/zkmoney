@@ -24,6 +24,7 @@ VERSION=0.85.0-alpha-testnet.2 aztec start --pxe --pxe.nodeUrl=https://registry.
 # PXE_PROVER_ENABLED=none
 ```
 
+
 ## Address Registry
 
 upload address registry to our server

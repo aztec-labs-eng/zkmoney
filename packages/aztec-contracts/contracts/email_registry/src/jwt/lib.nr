@@ -235,4 +235,3 @@ unconstrained fn find_dot<let N: u32>(input: [u8; N]) -> u32 {
     assert(found, "dot not found");
     result
 }
-

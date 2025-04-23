@@ -74,6 +74,7 @@ contract EmailRegistry {
         storage.jwks_allowlist.at(jwk_id).read()
     }
 
+
     //--------------------------AUD--------------------------
 
     #[public]
@@ -96,6 +97,16 @@ contract EmailRegistry {
     #[public]
     fn is_aud_allowed(aud: Field) -> bool {
         storage.aud_allowlist.at(aud).read()
+    }
+
+    #[view]
+    #[public]
+    fn is_aud_and_jwk_id_allowed(jwk_id: Field, aud: Field) -> bool {
+        let is_valid_jwk_id = storage.jwks_allowlist.at(jwk_id).read();
+        let is_valid_aud = storage.aud_allowlist.at(aud).read();
+        assert(is_valid_jwk_id, "invalid jwk_id");
+        assert(is_valid_aud, "invalid aud");
+        true
     }
 
     //--------------------------ADD_EMAIL--------------------------

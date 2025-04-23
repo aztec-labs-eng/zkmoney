@@ -17,19 +17,19 @@ importers:
     dependencies:
       '@aztec/accounts':
         specifier: 0.85.0-alpha-testnet.2
-        version: 0.85.0-alpha-testnet.2(typescript@5.7.3)(zod@3.24.3)
+        version: 0.85.0-alpha-testnet.2(typescript@5.8.3)(zod@3.24.3)
       '@aztec/aztec.js':
         specifier: 0.85.0-alpha-testnet.2
-        version: 0.85.0-alpha-testnet.2(patch_hash=t7fcxxcjjydbdjblt4wdstjgwi)(typescript@5.7.3)(zod@3.24.3)
+        version: 0.85.0-alpha-testnet.2(patch_hash=t7fcxxcjjydbdjblt4wdstjgwi)(typescript@5.8.3)(zod@3.24.3)
       '@aztec/constants':
         specifier: 0.85.0-alpha-testnet.2
         version: 0.85.0-alpha-testnet.2
       '@aztec/entrypoints':
         specifier: 0.85.0-alpha-testnet.2
-        version: 0.85.0-alpha-testnet.2(typescript@5.7.3)
+        version: 0.85.0-alpha-testnet.2(typescript@5.8.3)
       '@aztec/ethereum':
         specifier: 0.85.0-alpha-testnet.2
-        version: 0.85.0-alpha-testnet.2(typescript@5.7.3)
+        version: 0.85.0-alpha-testnet.2(typescript@5.8.3)
       '@aztec/foundation':
         specifier: 0.85.0-alpha-testnet.2
         version: 0.85.0-alpha-testnet.2
@@ -38,25 +38,25 @@ importers:
         version: 0.85.0-alpha-testnet.2
       '@aztec/noir-contracts.js':
         specifier: 0.85.0-alpha-testnet.2
-        version: 0.85.0-alpha-testnet.2(typescript@5.7.3)(zod@3.24.3)
+        version: 0.85.0-alpha-testnet.2(typescript@5.8.3)(zod@3.24.3)
       '@aztec/protocol-contracts':
         specifier: 0.85.0-alpha-testnet.2
-        version: 0.85.0-alpha-testnet.2(typescript@5.7.3)
+        version: 0.85.0-alpha-testnet.2(typescript@5.8.3)
       '@aztec/stdlib':
         specifier: 0.85.0-alpha-testnet.2
-        version: 0.85.0-alpha-testnet.2(typescript@5.7.3)
+        version: 0.85.0-alpha-testnet.2(typescript@5.8.3)
       '@mach-34/noir-bignum-paramgen':
         specifier: ^1.1.2
         version: 1.1.2
       '@shield-labs/utils':
         specifier: 0.1.0
-        version: 0.1.0(typescript@5.7.3)
+        version: 0.1.0(typescript@5.8.3)
       '@zkpassport/poseidon2':
-        specifier: ^0.6.0
+        specifier: ^0.6.1
         version: 0.6.1
       '@zkpassport/utils':
-        specifier: 0.2.30
-        version: 0.2.30
+        specifier: 0.4.7
+        version: 0.4.7
       dotenv:
         specifier: ^16.4.7
         version: 16.5.0
@@ -68,22 +68,22 @@ importers:
         version: 1.8.1
       ox:
         specifier: ^0.6.9
-        version: 0.6.12(typescript@5.7.3)(zod@3.24.3)
+        version: 0.6.12(typescript@5.8.3)(zod@3.24.3)
       ts-essentials:
         specifier: ^10.0.4
-        version: 10.0.4(typescript@5.7.3)
+        version: 10.0.4(typescript@5.8.3)
       ts-node:
         specifier: 10.9.1
-        version: 10.9.1(@swc/core@1.11.21)(@types/node@18.19.86)(typescript@5.7.3)
+        version: 10.9.1(@swc/core@1.11.21)(@types/node@18.19.86)(typescript@5.8.3)
       tslib:
         specifier: ^2.8.1
         version: 2.8.1
       typescript:
         specifier: ^5.7.3
-        version: 5.7.3
+        version: 5.8.3
       viem:
         specifier: 2.23.7
-        version: 2.23.7(typescript@5.7.3)(zod@3.24.3)
+        version: 2.23.7(typescript@5.8.3)(zod@3.24.3)
       vite-plugin-wasm:
         specifier: ^3.3.0
         version: 3.4.1(vite@5.4.18(@types/node@18.19.86)(sugarss@4.0.1(postcss@8.5.3)))
@@ -334,11 +334,11 @@ importers:
         specifier: ^0.6.1
         version: 0.6.1
       '@zkpassport/sdk':
-        specifier: ^0.2.13
-        version: 0.2.15
+        specifier: ^0.3.0
+        version: 0.3.0(typescript@5.7.3)(zod@3.24.3)
       '@zkpassport/utils':
-        specifier: 0.2.30
-        version: 0.2.30
+        specifier: 0.4.7
+        version: 0.4.7
       autoprefixer:
         specifier: ^10.4.20
         version: 10.4.21(postcss@8.5.3)
@@ -382,7 +382,7 @@ importers:
         specifier: ^18.2.0
         version: 18.3.1(react@18.3.1)
       react-router-dom:
-        specifier: ^6.22.3
+        specifier: ^6.30.0
         version: 6.30.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       tailwindcss:
         specifier: ^3.4.14
@@ -393,6 +393,9 @@ importers:
       tslib:
         specifier: ^2.8.1
         version: 2.8.1
+      uuid:
+        specifier: ^11.1.0
+        version: 11.1.0
       viem:
         specifier: 2.23.7
         version: 2.23.7(typescript@5.7.3)(zod@3.24.3)
@@ -541,8 +544,8 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
-  '@aztec/bb.js@0.76.4':
-    resolution: {integrity: sha512-KCQ/y5RDxXvX6LIGTfAlqH0LhiVJK54tbehrjIBEs/KBLSHdaTm/mWsd/nu7YupD4t6doCoqODapmu7Dly1NxQ==}
+  '@aztec/bb.js@0.82.3':
+    resolution: {integrity: sha512-jtnCqf+/QLw5yJGOmy818RMQqzHzHqcROtTdQZJybSxp0z3h76xpLSwoDQUBmZZVbP9e46FJjOLqB6gM9gY5cw==}
     hasBin: true
 
   '@aztec/bb.js@0.85.0-alpha-testnet.2':
@@ -2787,11 +2790,11 @@ packages:
   '@zkpassport/poseidon2@0.6.1':
     resolution: {integrity: sha512-9jDOgCvZvrfZAoobPjDVKnBmcjE9HP2HwlCc/dpwAr87ERzGyV0WqY6y0AkomtlYEJIaAtAEjLeRgmKKNIqFCg==}
 
-  '@zkpassport/sdk@0.2.15':
-    resolution: {integrity: sha512-7Ec4LYjignJaOwU43K2rzERZ2xckhS32LidG/wU0WdUA5YUI+UWXDfKbI16gcpf/v2yFz1iDC3C3mIm1gi0noA==}
+  '@zkpassport/sdk@0.3.0':
+    resolution: {integrity: sha512-t7DUDMxhPBMSbj6SFWmw6b9VUH633YuN8rlKmOrb9cL8TYPjfSKmYy2Gg87YSMWztSf1GVa4FmwM6e2Owgszdg==}
 
-  '@zkpassport/utils@0.2.30':
-    resolution: {integrity: sha512-OHZm/pTfvcpmFRsx/7CldiQORENYnEzl+c7w2XQTVKYdVilHU/3etlVgeZYbuDp6dRY3208wb824TQw3235x5w==}
+  '@zkpassport/utils@0.4.7':
+    resolution: {integrity: sha512-ZxYANb9xZDIJRoIMDsOJquJGswiC/0Rk0T4VJ9ecCpK1890ha2FLx0rUGJDH4Hp+0t5NL4EtWcu5CNP+khiuyQ==}
 
   abitype@1.0.7:
     resolution: {integrity: sha512-ZfYYSktDQUwc2eduYu8C4wOs+RDPmnRYMh7zNfzeMtGGgb0U+6tLGjixUic6mXf5xKKCcgT5Qp6cv39tOARVFw==}
@@ -6248,6 +6251,14 @@ packages:
       typescript:
         optional: true
 
+  ox@0.6.9:
+    resolution: {integrity: sha512-wi5ShvzE4eOcTwQVsIPdFr+8ycyX+5le/96iAJutaZAvCes1J0+RvpEPg5QDPDiaR0XQQAvZVl7AwqQcINuUug==}
+    peerDependencies:
+      typescript: '>=5.4.0'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
   p-filter@2.1.0:
     resolution: {integrity: sha512-ZBxxZ5sL2HghephhpGAQdoskxplTwr7ICaehZwLIlfL6acuVgZPm8yBNuRAFBGEqtD/hmUeq9eqLg2ys9Xr/yw==}
     engines: {node: '>=8'}
@@ -7730,6 +7741,11 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
+  typescript@5.8.3:
+    resolution: {integrity: sha512-p1diW6TqL9L07nNxvRMM7hMMw4c5XOo/1ibL4aAIGmSAt9slTE1Xgw5KWuof2uTOvCg9BY7ZRi+GaF+7sfgPeQ==}
+    engines: {node: '>=14.17'}
+    hasBin: true
+
   typical@4.0.0:
     resolution: {integrity: sha512-VAH4IvQ7BDFYglMd7BPRDfLgxZZX4O4TFcRDA6EN5X7erNJJq+McIEp8np9aVtxrCJ6qx4GTYVfOWNjcqwZgRw==}
     engines: {node: '>=8'}
@@ -7963,6 +7979,10 @@ packages:
     resolution: {integrity: sha512-pMZTvIkT1d+TFGvDOqodOclx0QWkkgi6Tdoa8gC8ffGAAqz9pzPTZWAybbsHHoED/ztMtkv/VoYTYyShUn81hA==}
     engines: {node: '>= 0.4.0'}
 
+  uuid@11.1.0:
+    resolution: {integrity: sha512-0/A9rDy9P7cJ+8w1c9WD9V//9Wj15Ce2MPz8Ri6032usz+NfePxx5AcN3bN+r6ZL6jEo066/yNYB3tn4pQEx+A==}
+    hasBin: true
+
   uuid@8.3.2:
     resolution: {integrity: sha512-+NYs2QeMWy+GWFOEm9xnn6HCDp0l7QBD7ml8zLUmJ+93Q5NF0NocErnwkTkXVFNiX3/fpC6afS8Dhb/gz7R7eg==}
     hasBin: true
@@ -8012,6 +8032,14 @@ packages:
 
   viem@2.23.7:
     resolution: {integrity: sha512-Gbyz0uE3biWDPxECrEyzILWPsnIgDREgfRMuLSWHSSnM6ktefSC/lqQNImnxESdDEixa8/6EWXjmf2H6L9VV0A==}
+    peerDependencies:
+      typescript: '>=5.0.4'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
+  viem@2.27.2:
+    resolution: {integrity: sha512-VwsB+RswcflbwBNPMvzTHuafDA51iT8v4SuIFcudTP2skmxcdodbgoOLP4dYELVnCzcedxoSJDOeext4V3zdnA==}
     peerDependencies:
       typescript: '>=5.0.4'
     peerDependenciesMeta:
@@ -8396,6 +8424,23 @@ snapshots:
       - utf-8-validate
       - zod
 
+  '@aztec/accounts@0.85.0-alpha-testnet.2(typescript@5.8.3)(zod@3.24.3)':
+    dependencies:
+      '@aztec/aztec.js': 0.85.0-alpha-testnet.2(patch_hash=t7fcxxcjjydbdjblt4wdstjgwi)(typescript@5.8.3)(zod@3.24.3)
+      '@aztec/entrypoints': 0.85.0-alpha-testnet.2(typescript@5.8.3)
+      '@aztec/ethereum': 0.85.0-alpha-testnet.2(typescript@5.8.3)
+      '@aztec/foundation': 0.85.0-alpha-testnet.2
+      '@aztec/stdlib': 0.85.0-alpha-testnet.2(typescript@5.8.3)
+      tslib: 2.8.1
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+      - zod
+
   '@aztec/aztec.js@0.85.0-alpha-testnet.2(patch_hash=t7fcxxcjjydbdjblt4wdstjgwi)(typescript@5.7.3)(zod@3.24.3)':
     dependencies:
       '@aztec/constants': 0.85.0-alpha-testnet.2
@@ -8408,6 +8453,27 @@ snapshots:
       axios: 1.8.4
       tslib: 2.8.1
       viem: 2.23.7(typescript@5.7.3)(zod@3.24.3)
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+      - zod
+
+  '@aztec/aztec.js@0.85.0-alpha-testnet.2(patch_hash=t7fcxxcjjydbdjblt4wdstjgwi)(typescript@5.8.3)(zod@3.24.3)':
+    dependencies:
+      '@aztec/constants': 0.85.0-alpha-testnet.2
+      '@aztec/entrypoints': 0.85.0-alpha-testnet.2(typescript@5.8.3)
+      '@aztec/ethereum': 0.85.0-alpha-testnet.2(typescript@5.8.3)
+      '@aztec/foundation': 0.85.0-alpha-testnet.2
+      '@aztec/l1-artifacts': 0.85.0-alpha-testnet.2
+      '@aztec/protocol-contracts': 0.85.0-alpha-testnet.2(typescript@5.8.3)
+      '@aztec/stdlib': 0.85.0-alpha-testnet.2(typescript@5.8.3)
+      axios: 1.8.4
+      tslib: 2.8.1
+      viem: 2.23.7(typescript@5.8.3)(zod@3.24.3)
     transitivePeerDependencies:
       - bufferutil
       - debug
@@ -8443,7 +8509,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/bb.js@0.76.4':
+  '@aztec/bb.js@0.82.3':
     dependencies:
       comlink: 4.4.2
       commander: 12.1.0
@@ -8506,6 +8572,21 @@ snapshots:
       - typescript
       - utf-8-validate
 
+  '@aztec/entrypoints@0.85.0-alpha-testnet.2(typescript@5.8.3)':
+    dependencies:
+      '@aztec/constants': 0.85.0-alpha-testnet.2
+      '@aztec/foundation': 0.85.0-alpha-testnet.2
+      '@aztec/protocol-contracts': 0.85.0-alpha-testnet.2(typescript@5.8.3)
+      '@aztec/stdlib': 0.85.0-alpha-testnet.2(typescript@5.8.3)
+      tslib: 2.8.1
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+
   '@aztec/ethereum@0.85.0-alpha-testnet.2(typescript@5.7.3)':
     dependencies:
       '@aztec/blob-lib': 0.85.0-alpha-testnet.2
@@ -8515,6 +8596,23 @@ snapshots:
       dotenv: 16.5.0
       tslib: 2.8.1
       viem: 2.23.7(typescript@5.7.3)(zod@3.24.3)
+      zod: 3.24.3
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - supports-color
+      - typescript
+      - utf-8-validate
+
+  '@aztec/ethereum@0.85.0-alpha-testnet.2(typescript@5.8.3)':
+    dependencies:
+      '@aztec/blob-lib': 0.85.0-alpha-testnet.2
+      '@aztec/foundation': 0.85.0-alpha-testnet.2
+      '@aztec/l1-artifacts': 0.85.0-alpha-testnet.2
+      '@viem/anvil': 0.0.10
+      dotenv: 16.5.0
+      tslib: 2.8.1
+      viem: 2.23.7(typescript@5.8.3)(zod@3.24.3)
       zod: 3.24.3
     transitivePeerDependencies:
       - bufferutil
@@ -8626,6 +8724,19 @@ snapshots:
       - utf-8-validate
       - zod
 
+  '@aztec/noir-contracts.js@0.85.0-alpha-testnet.2(typescript@5.8.3)(zod@3.24.3)':
+    dependencies:
+      '@aztec/aztec.js': 0.85.0-alpha-testnet.2(patch_hash=t7fcxxcjjydbdjblt4wdstjgwi)(typescript@5.8.3)(zod@3.24.3)
+      tslib: 2.8.1
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+      - zod
+
   '@aztec/noir-noir_codegen@0.85.0-alpha-testnet.2':
     dependencies:
       '@aztec/noir-types': 0.85.0-alpha-testnet.2
@@ -8663,6 +8774,22 @@ snapshots:
       '@aztec/constants': 0.85.0-alpha-testnet.2
       '@aztec/foundation': 0.85.0-alpha-testnet.2
       '@aztec/stdlib': 0.85.0-alpha-testnet.2(typescript@5.7.3)
+      lodash.chunk: 4.2.0
+      lodash.omit: 4.5.0
+      tslib: 2.8.1
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+
+  '@aztec/protocol-contracts@0.85.0-alpha-testnet.2(typescript@5.8.3)':
+    dependencies:
+      '@aztec/constants': 0.85.0-alpha-testnet.2
+      '@aztec/foundation': 0.85.0-alpha-testnet.2
+      '@aztec/stdlib': 0.85.0-alpha-testnet.2(typescript@5.8.3)
       lodash.chunk: 4.2.0
       lodash.omit: 4.5.0
       tslib: 2.8.1
@@ -8745,6 +8872,31 @@ snapshots:
       pako: 2.1.0
       tslib: 2.8.1
       viem: 2.23.7(typescript@5.7.3)(zod@3.24.3)
+      zod: 3.24.3
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+
+  '@aztec/stdlib@0.85.0-alpha-testnet.2(typescript@5.8.3)':
+    dependencies:
+      '@aztec/bb.js': 0.85.0-alpha-testnet.2
+      '@aztec/blob-lib': 0.85.0-alpha-testnet.2
+      '@aztec/constants': 0.85.0-alpha-testnet.2
+      '@aztec/ethereum': 0.85.0-alpha-testnet.2(typescript@5.8.3)
+      '@aztec/foundation': 0.85.0-alpha-testnet.2
+      '@google-cloud/storage': 7.16.0
+      lodash.chunk: 4.2.0
+      lodash.isequal: 4.5.0
+      lodash.omit: 4.5.0
+      lodash.times: 4.3.2
+      msgpackr: 1.11.2
+      pako: 2.1.0
+      tslib: 2.8.1
+      viem: 2.23.7(typescript@5.8.3)(zod@3.24.3)
       zod: 3.24.3
     transitivePeerDependencies:
       - bufferutil
@@ -10341,13 +10493,21 @@ snapshots:
 
   '@scure/bip39@1.5.4':
     dependencies:
-      '@noble/hashes': 1.7.1
+      '@noble/hashes': 1.7.2
       '@scure/base': 1.2.4
 
   '@shield-labs/utils@0.1.0(typescript@5.7.3)':
     dependencies:
       ms: 2.1.3
       ts-essentials: 9.4.2(typescript@5.7.3)
+      ufo: 1.6.1
+    transitivePeerDependencies:
+      - typescript
+
+  '@shield-labs/utils@0.1.0(typescript@5.8.3)':
+    dependencies:
+      ms: 2.1.3
+      ts-essentials: 9.4.2(typescript@5.8.3)
       ufo: 1.6.1
     transitivePeerDependencies:
       - typescript
@@ -11576,22 +11736,26 @@ snapshots:
 
   '@zkpassport/poseidon2@0.6.1': {}
 
-  '@zkpassport/sdk@0.2.15':
+  '@zkpassport/sdk@0.3.0(typescript@5.7.3)(zod@3.24.3)':
     dependencies:
-      '@aztec/bb.js': 0.76.4
+      '@aztec/bb.js': 0.82.3
       '@noble/ciphers': 1.2.1
+      '@noble/hashes': 1.7.2
       '@noble/secp256k1': 2.2.3
-      '@zkpassport/utils': 0.2.30
+      '@zkpassport/utils': 0.4.7
       buffer: 6.0.3
       i18n-iso-countries: 7.14.0
       pako: 2.1.0
+      viem: 2.27.2(typescript@5.7.3)(zod@3.24.3)
       ws: 8.18.1
     transitivePeerDependencies:
       - bufferutil
       - supports-color
+      - typescript
       - utf-8-validate
+      - zod
 
-  '@zkpassport/utils@0.2.30':
+  '@zkpassport/utils@0.4.7':
     dependencies:
       '@lapo/asn1js': 2.0.5
       '@noble/ciphers': 1.2.1
@@ -11620,6 +11784,11 @@ snapshots:
   abitype@1.0.8(typescript@5.7.3)(zod@3.24.3):
     optionalDependencies:
       typescript: 5.7.3
+      zod: 3.24.3
+
+  abitype@1.0.8(typescript@5.8.3)(zod@3.24.3):
+    optionalDependencies:
+      typescript: 5.8.3
       zod: 3.24.3
 
   abort-controller@3.0.0:
@@ -14896,6 +15065,10 @@ snapshots:
     dependencies:
       ws: 8.18.0
 
+  isows@1.0.6(ws@8.18.1):
+    dependencies:
+      ws: 8.18.1
+
   jackspeak@3.4.3:
     dependencies:
       '@isaacs/cliui': 8.0.2
@@ -15923,11 +16096,53 @@ snapshots:
     transitivePeerDependencies:
       - zod
 
+  ox@0.6.12(typescript@5.8.3)(zod@3.24.3):
+    dependencies:
+      '@adraffy/ens-normalize': 1.11.0
+      '@noble/curves': 1.8.2
+      '@noble/hashes': 1.7.2
+      '@scure/bip32': 1.6.2
+      '@scure/bip39': 1.5.4
+      abitype: 1.0.8(typescript@5.8.3)(zod@3.24.3)
+      eventemitter3: 5.0.1
+    optionalDependencies:
+      typescript: 5.8.3
+    transitivePeerDependencies:
+      - zod
+
   ox@0.6.7(typescript@5.7.3)(zod@3.24.3):
     dependencies:
       '@adraffy/ens-normalize': 1.11.0
       '@noble/curves': 1.8.1
       '@noble/hashes': 1.7.1
+      '@scure/bip32': 1.6.2
+      '@scure/bip39': 1.5.4
+      abitype: 1.0.8(typescript@5.7.3)(zod@3.24.3)
+      eventemitter3: 5.0.1
+    optionalDependencies:
+      typescript: 5.7.3
+    transitivePeerDependencies:
+      - zod
+
+  ox@0.6.7(typescript@5.8.3)(zod@3.24.3):
+    dependencies:
+      '@adraffy/ens-normalize': 1.11.0
+      '@noble/curves': 1.8.1
+      '@noble/hashes': 1.7.1
+      '@scure/bip32': 1.6.2
+      '@scure/bip39': 1.5.4
+      abitype: 1.0.8(typescript@5.8.3)(zod@3.24.3)
+      eventemitter3: 5.0.1
+    optionalDependencies:
+      typescript: 5.8.3
+    transitivePeerDependencies:
+      - zod
+
+  ox@0.6.9(typescript@5.7.3)(zod@3.24.3):
+    dependencies:
+      '@adraffy/ens-normalize': 1.11.0
+      '@noble/curves': 1.8.2
+      '@noble/hashes': 1.7.2
       '@scure/bip32': 1.6.2
       '@scure/bip39': 1.5.4
       abitype: 1.0.8(typescript@5.7.3)(zod@3.24.3)
@@ -17558,9 +17773,17 @@ snapshots:
     optionalDependencies:
       typescript: 5.7.3
 
+  ts-essentials@10.0.4(typescript@5.8.3):
+    optionalDependencies:
+      typescript: 5.8.3
+
   ts-essentials@9.4.2(typescript@5.7.3):
     optionalDependencies:
       typescript: 5.7.3
+
+  ts-essentials@9.4.2(typescript@5.8.3):
+    optionalDependencies:
+      typescript: 5.8.3
 
   ts-interface-checker@0.1.13: {}
 
@@ -17579,6 +17802,26 @@ snapshots:
       diff: 4.0.2
       make-error: 1.3.6
       typescript: 5.7.3
+      v8-compile-cache-lib: 3.0.1
+      yn: 3.1.1
+    optionalDependencies:
+      '@swc/core': 1.11.21
+
+  ts-node@10.9.1(@swc/core@1.11.21)(@types/node@18.19.86)(typescript@5.8.3):
+    dependencies:
+      '@cspotcode/source-map-support': 0.8.1
+      '@tsconfig/node10': 1.0.11
+      '@tsconfig/node12': 1.0.11
+      '@tsconfig/node14': 1.0.3
+      '@tsconfig/node16': 1.0.4
+      '@types/node': 18.19.86
+      acorn: 8.14.1
+      acorn-walk: 8.3.4
+      arg: 4.1.3
+      create-require: 1.1.1
+      diff: 4.0.2
+      make-error: 1.3.6
+      typescript: 5.8.3
       v8-compile-cache-lib: 3.0.1
       yn: 3.1.1
     optionalDependencies:
@@ -17717,6 +17960,8 @@ snapshots:
       - supports-color
 
   typescript@5.7.3: {}
+
+  typescript@5.8.3: {}
 
   typical@4.0.0: {}
 
@@ -17939,6 +18184,8 @@ snapshots:
 
   utils-merge@1.0.1: {}
 
+  uuid@11.1.0: {}
+
   uuid@8.3.2: {}
 
   uuid@9.0.1: {}
@@ -18002,6 +18249,40 @@ snapshots:
       isows: 1.0.6(ws@8.18.0)
       ox: 0.6.7(typescript@5.7.3)(zod@3.24.3)
       ws: 8.18.0
+    optionalDependencies:
+      typescript: 5.7.3
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+      - zod
+
+  viem@2.23.7(typescript@5.8.3)(zod@3.24.3):
+    dependencies:
+      '@noble/curves': 1.8.1
+      '@noble/hashes': 1.7.1
+      '@scure/bip32': 1.6.2
+      '@scure/bip39': 1.5.4
+      abitype: 1.0.8(typescript@5.8.3)(zod@3.24.3)
+      isows: 1.0.6(ws@8.18.0)
+      ox: 0.6.7(typescript@5.8.3)(zod@3.24.3)
+      ws: 8.18.0
+    optionalDependencies:
+      typescript: 5.8.3
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+      - zod
+
+  viem@2.27.2(typescript@5.7.3)(zod@3.24.3):
+    dependencies:
+      '@noble/curves': 1.8.1
+      '@noble/hashes': 1.7.1
+      '@scure/bip32': 1.6.2
+      '@scure/bip39': 1.5.4
+      abitype: 1.0.8(typescript@5.7.3)(zod@3.24.3)
+      isows: 1.0.6(ws@8.18.1)
+      ox: 0.6.9(typescript@5.7.3)(zod@3.24.3)
+      ws: 8.18.1
     optionalDependencies:
       typescript: 5.7.3
     transitivePeerDependencies:

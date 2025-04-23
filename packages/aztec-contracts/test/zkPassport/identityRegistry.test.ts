@@ -3,18 +3,18 @@
 //can have a test later that includes the helper functions
 //that process the data.
 
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { getDeployedTestAccountsWallets, deployFundedSchnorrAccount } from "@aztec/accounts/testing"
 import { AccountWalletWithSecretKey, AztecAddress, createPXEClient, deriveKeys, Fr, PXE } from "@aztec/aztec.js"
 import { beforeAll, describe, expect, it } from "vitest"
 import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry"
 import * as fs from 'fs'
 import * as path from 'path'
 import { getProofsFromFixture, getVkeysFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
-import { sendEmptyTxs } from "../../src/kernel/utils"
 import { ultraVkToFields, proofToFields } from "@zkpassport/utils"
 import { ZKPassportHelper } from "../../src/identity/ZkPassportHelper"
-import {  createAccountWithoutSecretKey } from "../helper"
-import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepament_method"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method"
+import { sendEmptyTxs } from "../../src/utils"
+
 
 //or maybe can grab from the packaged circuit on the server
 
@@ -46,7 +46,7 @@ describe("ZkPassport Proof Verification", () => {
 
   beforeAll(async () => {
     pxe = await createPXEClient(SANDBOX_URL)
-    user = await createAccountWithoutSecretKey(pxe)
+    user = (await getDeployedTestAccountsWallets(pxe))[1]
   })
 
   it("should deploy the contract", async () => {

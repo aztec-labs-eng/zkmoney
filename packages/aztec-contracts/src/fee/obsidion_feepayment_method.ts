@@ -11,7 +11,6 @@ import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { GasSettings } from "@aztec/stdlib/gas"
 
 export class ObsidionFeeJuicePaymentMethod implements FeePaymentMethod {
-  // docs:end:fee_juice_method
   constructor(protected sender: AztecAddress, protected pxe: PXE) {}
 
   getAsset() {

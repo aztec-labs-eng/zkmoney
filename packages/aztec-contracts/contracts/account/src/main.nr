@@ -14,7 +14,7 @@ mod bool_note;
 // we set this to 1 block, the minimum possible value.
 
 #[aztec]
-contract KernelAccount {
+contract KernelAccount {   
     use dep::aztec::{
         macros::{
             functions::{initializer, internal, noinitcheck, private, public, utility, view},

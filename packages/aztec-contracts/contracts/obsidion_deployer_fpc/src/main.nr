@@ -4,6 +4,9 @@ use dep::aztec::macros::aztec;
 // This is obsidion deployer contract that has a capability to sponsor any transaction
 // Basically FPC + Account contract
 
+// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../src/artifacts
+
 #[aztec]
 contract ObsidionDeployerFPC {
     use dep::authwit::{
