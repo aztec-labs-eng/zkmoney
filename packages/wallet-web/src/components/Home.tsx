@@ -35,7 +35,6 @@ export function Home() {
   return (
     <>
       <AccountDisplay />
-      <AccountDisplay />
       <Balance />
     </>
   );

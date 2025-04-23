@@ -1,5 +1,5 @@
 import { describe, it } from "vitest"
-import { deployContracts } from "./index.js"
+import { deployContracts, deployEmailRegistryandAccountEscrow } from "./index.js"
 import {
   AccountManager,
   AccountWalletWithSecretKey,
@@ -47,7 +47,8 @@ describe("Backend", async () => {
       Fr.fromString(cliWallet.SecretKey),
       Fr.fromString(cliWallet.PartialAddress),
     )
-    await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME, await deployerWallet.getWallet())
+    await deployEmailRegistryandAccountEscrow(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME, await deployerWallet.getWallet())
+    // await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME, await deployerWallet.getWallet())
   })
 
   // it("should be able to deploy contracts", async () => {
