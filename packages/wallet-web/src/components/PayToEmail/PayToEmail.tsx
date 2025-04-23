@@ -4,8 +4,8 @@ import { useAccountContext, useAssetContext, useNetworkContext } from "src/conte
 import cn from "classnames"
 import { AssetDropdown } from "../AssetDropdown"
 import { Asset } from "src/types"
-import { AccountEscrowContract, bytesToFields, EMAIL_LEN, stringToFixedByteArray, getSponsoredFeePaymentMethod } from "@obsidion/kernel"
-import { AztecAddress, BatchCall, deriveKeys, Fr, SponsoredFeePaymentMethod, TxStatus, Wallet } from "@aztec/aztec.js"
+import { AccountEscrowContract, bytesToFields, EMAIL_LEN, stringToFixedByteArray, getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "@obsidion/kernel"
+import { AztecAddress, BatchCall, deriveKeys, Fr, TxStatus, Wallet } from "@aztec/aztec.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
@@ -14,6 +14,8 @@ import { AccountStorage } from "src/backend"
 import {  EmailPaymentTransaction } from "src/types"
 import { useEmail } from "src/hooks/useEmail"
 import { lookupEmailAddress, EmailLookupResult, EMAIL_REGEX } from "src/utils/emailUtils"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { getPaymentOptions } from "src/utils"
 
 export function PayToEmail() {
   const [email, setEmail] = useState("")
@@ -129,7 +131,7 @@ export function PayToEmail() {
       }
       
       // Get fee payment method
-      const paymentMethod: any = await getSponsoredFeePaymentMethod(pxe);
+      const paymentMethod = await getPaymentOptions(pxe)
       
       // Update status
       queueService.updateStatus(txQueueId, "signing", 20);
@@ -149,7 +151,7 @@ export function PayToEmail() {
       queueService.updateStatus(txQueueId, "simulating", 40);
       
       // Send transaction
-      const tx = await transferMethod.send({ fee: { paymentMethod: paymentMethod } });
+      const tx = await transferMethod.send(paymentMethod);
       
       queueService.updateStatus(txQueueId, "sending", 70);
       
@@ -213,7 +215,7 @@ export function PayToEmail() {
       }
       
       // Using any type to avoid type mismatch between different versions
-      const paymentMethod: any = await getSponsoredFeePaymentMethod(pxe)
+      const paymentMethod: SponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
       // Store the kernel account address
       const kernelAddressStr = kernelAccount.getAddress().toString()

@@ -1,10 +1,9 @@
 import { useState, useEffect } from "react"
-import { Mail, ArrowDownToLine, Loader2, Copy, CheckCheck, Info, AlertCircle, CheckCircle } from "lucide-react"
-import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
+import { Mail, ArrowDownToLine, Loader2, Copy, CheckCircle } from "lucide-react"
+import { useAccountContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
-import { AccountEscrowContract, getSponsoredFeePaymentMethod, stringToFixedByteArray, bytesToFields, EMAIL_LEN, prepareJwtFromGoogle, PublicKeyRegistry, JwtInput, SponsoredFeePaymentMethod } from "@obsidion/kernel"
-import { AztecAddress, Fr, Wallet, BatchCall, deriveKeys, UniqueNote } from "@aztec/aztec.js"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
+import { AccountEscrowContract, prepareJwtFromGoogle, PublicKeyRegistry, JwtInput } from "@obsidion/kernel"
+import { AztecAddress, Fr, Wallet, deriveKeys } from "@aztec/aztec.js"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { PartialAddress } from "@aztec/stdlib/contract"
 import { computeAddress } from "@aztec/stdlib/keys"
@@ -12,9 +11,7 @@ import { useEmail } from "src/hooks"
 import { useLocation, useNavigate } from "react-router-dom"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { TransactionService } from "src/backend/services"
-import { AccountStorage } from "src/backend"
-import { Transaction } from "src/types"
-import { NotesFilter } from "@aztec/stdlib/note"
+import { getPaymentOptions } from "src/utils"
 
 
 export function ClaimFromEmail() {
@@ -161,7 +158,7 @@ export function ClaimFromEmail() {
       // Create claim transaction queue item - estimated 30s
       queueService.updateStatus(claimQueueId, "signing", 10)
       
-      const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
+      const paymentMethod = await getPaymentOptions(pxe)
 
       const emailRegistry = await emailRegistryService.getEmailRegistry()
       const registryAddress = emailRegistry.address
@@ -206,7 +203,7 @@ export function ClaimFromEmail() {
 
           
           // Now execute the transaction
-          const claimResult = await claimTx.send({ fee: { paymentMethod: paymentMethod } }).wait()
+          const claimResult = await claimTx.send(paymentMethod).wait()
           
           // Get current time for successful completion
           const completionTime = Date.now()

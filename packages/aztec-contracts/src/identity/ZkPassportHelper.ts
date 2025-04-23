@@ -26,10 +26,15 @@ import {
   // @ts-ignore
   ultraVkToFields,
   // @ts-ignore
-  proofToFields,
-  // @ts-ignore
   getNumberOfPublicInputs,
 } from "@zkpassport/utils"
+
+type SubCircuitProof = {
+  vkey: bigint[]
+  proof: bigint[]
+  public_inputs: bigint[]
+}
+
 
 /**
  * ZKPassportHelper class provides methods for working with zkPassport proofs
@@ -37,14 +42,16 @@ import {
  */
 export class ZKPassportHelper {
   // Add a constant for the proof size
-  private static readonly PROOF_SIZE = 459 // Match the contract's PROOF_SIZE constant
+  private static readonly PROOF_SIZE = 456 // Match the contract's PROOF_SIZE constant
+  private static readonly VKEY_SIZE = 128
+  private static readonly PUBLIC_INPUTS_SIZE = 2
 
   /**
    * Get verification key for a circuit using name and hash
    * @param proofResult - The proof result containing circuit information
-   * @returns Promise resolving to an array of bigints representing the verification key
+   * @returns Promise resolving to an array of bigints representing the verification key or undefined
    */
-  public static async getCircuitVerificationKey(proofResult: ProofResult): Promise<bigint[]> {
+  public static async getCircuitVerificationKey(proofResult: ProofResult): Promise<bigint[] | undefined> {
     try {
       if (!proofResult.name || !proofResult.vkeyHash || !proofResult.version) {
         throw new Error("Missing required proof information (name, vkeyHash, or version)")
@@ -67,47 +74,24 @@ export class ZKPassportHelper {
           const vkeyUint8Array = this.base64ToUint8Array(fallbackCircuit.vkey)
           const vkeyFieldsString = ultraVkToFields(vkeyUint8Array)
 
-          const vkeyFields = vkeyFieldsString.map((f: string) =>
+          const vkeyFields : bigint[] = vkeyFieldsString.map((f: string) =>
             BigInt(f.startsWith("0x") ? f : "0x" + f),
           )
-          const vkeyFieldsBigInt = this.ensureSize(vkeyFields, 128)
 
-          return vkeyFieldsBigInt
+          return vkeyFields
         }
       } catch (fallbackError) {
         console.error("Error fetching circuit by name:", fallbackError)
       }
-
-      // If we get here, both methods failed
-      console.error(`Unable to fetch verification key for circuit: ${proofResult.name}`)
-      // Return a placeholder array of 128 elements
-      console.warn("Using fallback empty array for verification key")
-      return Array(128).fill(BigInt(0))
+      return undefined
     } catch (error) {
       console.error("Error in getCircuitVerificationKey:", error)
       if (error instanceof Error) {
         console.error("Error message:", error.message)
         console.error("Error stack:", error.stack)
       }
-      // Return a placeholder array of 128 elements
-      console.warn("Using fallback empty array for verification key")
-      return Array(128).fill(BigInt(0))
+      return undefined
     }
-  }
-
-  /**
-   * Helper function to format proof data for Noir contract
-   * @param proofData - The proof data to format
-   * @returns An array of bigints representing the formatted proof data
-   */
-  public static formatProofData(proofData: any): bigint[] {
-    const startIndex = 4
-    const fields = proofToFields(proofData.proof, startIndex)
-    console.log("Fields:", fields)
-
-    const bigIntFields = fields.map((f: string) => BigInt(f.startsWith("0x") ? f : "0x" + f))
-    const bigIntFieldsBigInt = this.ensureSize(bigIntFields, this.PROOF_SIZE)
-    return bigIntFieldsBigInt
   }
 
   /**
@@ -119,11 +103,7 @@ export class ZKPassportHelper {
   public static async formatSubCircuit(
     proofResult: ProofResult,
     circuitType: "A" | "B" | "C" | "D",
-  ): Promise<{
-    vkey: bigint[]
-    proof: bigint[]
-    public_inputs: bigint[]
-  }> {
+  ): Promise<SubCircuitProof> {
     try {
       console.log(`Formatting SubCircuit${circuitType} for proof:`, proofResult.name)
 
@@ -138,23 +118,18 @@ export class ZKPassportHelper {
       }
 
       // Get verification key using name and hash
-      let vkey: bigint[]
+      let vkey: bigint[] = []
       try {
         // Get the verification key directly as BigInt array
-        vkey = await this.getCircuitVerificationKey(proofResult)
+        const fetchedVkey = await this.getCircuitVerificationKey(proofResult)
+        if (!fetchedVkey) {
+          throw new Error(`Failed to get verification key for circuit ${circuitType}`)
+        }
+        vkey = fetchedVkey
         console.log("Got vkey array:", vkey.length, "elements")
       } catch (vkeyError) {
-        console.error(`Error getting verification key for SubCircuit${circuitType}:`, vkeyError)
-        vkey = Array(128).fill(BigInt(0))
-      }
-
-      // Format the proof data
-      let formattedProofData: bigint[]
-      try {
-        formattedProofData = this.formatProofData(proofData)
-      } catch (formatError) {
-        console.error("Error formatting proof data:", formatError)
-        formattedProofData = Array(this.PROOF_SIZE).fill(BigInt(0))
+        console.error(`Error getting verification key for circuit ${circuitType}:`, vkeyError)
+        throw vkeyError
       }
 
       // Extract public inputs based on circuit type
@@ -218,13 +193,18 @@ export class ZKPassportHelper {
           `Error extracting public inputs for SubCircuit${circuitType}:`,
           extractionError,
         )
-        publicInputs = [BigInt(0), BigInt(0)] // Always return 2 elements to match contract
       }
 
       // Return only the required data: vkey, proof, and public_inputs
+      console.log("vkey length:", vkey.length)
+      console.log("proof length:", proofData.proof.length)
+      console.log("public_inputs length:", publicInputs.length)
+      if (vkey.length !== this.VKEY_SIZE || proofData.proof.length !== this.PROOF_SIZE || publicInputs.length !== 2) {
+        throw new Error(`Missing required data for SubCircuit${circuitType}`)
+      }
       return {
         vkey: vkey,
-        proof: formattedProofData,
+        proof: proofData.proof,
         public_inputs: publicInputs,
       }
     } catch (error) {
@@ -233,50 +213,8 @@ export class ZKPassportHelper {
         console.error("Error message:", error.message)
         console.error("Error stack:", error.stack)
       }
-
-      // Return a fallback structure with only the required fields
-      return {
-        vkey: Array(128).fill(BigInt(0)),
-        proof: Array(this.PROOF_SIZE).fill(BigInt(0)),
-        public_inputs: [BigInt(0), BigInt(0)], // Always return 2 elements to match contract
-      }
+      throw new Error(`Failed to format SubCircuit${circuitType}: Invalid or missing data`)
     }
-  }
-
-  /**
-   * Format SubCircuit A (DSC proof)
-   * @param proofResult - The proof result to format
-   * @returns Promise resolving to formatted circuit data
-   */
-  public static async formatSubCircuitA(proofResult: ProofResult): Promise<any> {
-    return this.formatSubCircuit(proofResult, "A")
-  }
-
-  /**
-   * Format SubCircuit B (ID Data proof)
-   * @param proofResult - The proof result to format
-   * @returns Promise resolving to formatted circuit data
-   */
-  public static async formatSubCircuitB(proofResult: ProofResult): Promise<any> {
-    return this.formatSubCircuit(proofResult, "B")
-  }
-
-  /**
-   * Format SubCircuit C (Integrity proof)
-   * @param proofResult - The proof result to format
-   * @returns Promise resolving to formatted circuit data
-   */
-  public static async formatSubCircuitC(proofResult: ProofResult): Promise<any> {
-    return this.formatSubCircuit(proofResult, "C")
-  }
-
-  /**
-   * Format SubCircuit D (Disclosure proof)
-   * @param proofResult - The proof result to format
-   * @returns Promise resolving to formatted circuit data
-   */
-  public static async formatSubCircuitD(proofResult: ProofResult): Promise<any> {
-    return this.formatSubCircuit(proofResult, "D")
   }
 
   /**
@@ -375,19 +313,22 @@ export class ZKPassportHelper {
       // Format the proofs
       console.log("Formatting proofs in correct order...")
       console.log("Formatting proof A (DSC):", proofA.name)
-      const formattedProofA = await this.formatSubCircuitA(proofA)
+      const formattedProofA = await this.formatSubCircuit(proofA, "A")
 
       console.log("Formatting proof B (ID Data):", proofB.name)
-      const formattedProofB = await this.formatSubCircuitB(proofB)
+      const formattedProofB = await this.formatSubCircuit(proofB, "B")
 
       console.log("Formatting proof C (Integrity):", proofC.name)
-      const formattedProofC = await this.formatSubCircuitC(proofC)
+      const formattedProofC = await this.formatSubCircuit(proofC, "C")
 
       console.log("Formatting proof D (Disclosure):", proofD.name)
-      const formattedProofD = await this.formatSubCircuitD(proofD)
+      const formattedProofD = await this.formatSubCircuit(proofD, "D")
 
       // Extract the scoped nullifier from the last element of proof D's public inputs
       const scopedNullifier = formattedProofD.public_inputs[1]
+      if (scopedNullifier === undefined) {
+        throw new Error("Failed to extract scoped nullifier from proof data")
+      }
       console.log("Scoped nullifier (zkID):", scopedNullifier.toString())
 
       // Use the original public inputs without reordering
@@ -398,17 +339,6 @@ export class ZKPassportHelper {
         input_d: formattedProofD.public_inputs,
       }
 
-      // Log the original public inputs
-      console.log("Original public inputs:", {
-        input_a: originalPublicInputs.input_a.map((n: bigint) => "0x" + n.toString(16)),
-        input_b: originalPublicInputs.input_b.map((n: bigint) => "0x" + n.toString(16)),
-        input_c: originalPublicInputs.input_c.map((n: bigint) => "0x" + n.toString(16)),
-        input_d: originalPublicInputs.input_d.map((n: bigint) => "0x" + n.toString(16)),
-      })
-
-      // Verify proof chain connections
-      console.log("Verifying proof chain integrity...")
-
       // Check all connections in the proof chain
       const chainConnections = [
         // A output -> B input
@@ -418,45 +348,8 @@ export class ZKPassportHelper {
         // C output -> D input
         originalPublicInputs.input_c[1] === originalPublicInputs.input_d[0],
         // D output = nullifier
-        originalPublicInputs.input_d[1] === scopedNullifier,
+        originalPublicInputs.input_d[1] === scopedNullifier, "D→ZkID match failed"
       ]
-
-      // Log chain integrity checks
-      console.log(
-        "1. A→B connection:",
-        chainConnections[0] ? "✓" : "✗",
-        "A output:",
-        originalPublicInputs.input_a[1].toString(),
-        "B input:",
-        originalPublicInputs.input_b[0].toString(),
-      )
-
-      console.log(
-        "2. B→C connection:",
-        chainConnections[1] ? "✓" : "✗",
-        "B output:",
-        originalPublicInputs.input_b[1].toString(),
-        "C input:",
-        originalPublicInputs.input_c[0].toString(),
-      )
-
-      console.log(
-        "3. C→D connection:",
-        chainConnections[2] ? "✓" : "✗",
-        "C output:",
-        originalPublicInputs.input_c[1].toString(),
-        "D input:",
-        originalPublicInputs.input_d[0].toString(),
-      )
-
-      console.log(
-        "4. D→ZkID match:",
-        chainConnections[3] ? "✓" : "✗",
-        "D output:",
-        originalPublicInputs.input_d[1].toString(),
-        "ZkID:",
-        scopedNullifier.toString(),
-      )
 
       const isChainValid = chainConnections.every((check) => check)
 
@@ -497,34 +390,9 @@ export class ZKPassportHelper {
     }
   }
 
-  /**
-   * Convert base64 string to Uint8Array
-   * @param base64 - The base64 string to convert
-   * @returns Uint8Array representation of the base64 string
-   */
   public static base64ToUint8Array(base64: string): Uint8Array {
     const buffer = Buffer.from(base64, "base64")
     return new Uint8Array(buffer)
-  }
-
-  /**
-   * Ensure an array has the expected size by padding or truncating
-   * @param arr - The array to resize
-   * @param expectedSize - The expected size of the array
-   * @returns Resized array with the expected size
-   */
-  public static ensureSize(arr: bigint[], expectedSize: number): bigint[] {
-    if (arr.length === expectedSize) {
-      return arr
-    }
-
-    if (arr.length < expectedSize) {
-      console.log(`Padding vkey from ${arr.length} to ${expectedSize} elements`)
-      return [...arr, ...Array(expectedSize - arr.length).fill(BigInt(0))]
-    } else {
-      console.log(`Truncating vkey from ${arr.length} to ${expectedSize} elements`)
-      return arr.slice(0, expectedSize)
-    }
   }
 
   /**
@@ -546,48 +414,4 @@ export class ZKPassportHelper {
   }
 }
 
-// Export the class and individual functions for backward compatibility
-export {
-  getCircuitVerificationKey,
-  formatProofData,
-  formatSubCircuitA,
-  formatSubCircuitB,
-  formatSubCircuitC,
-  formatSubCircuitD,
-  formatProofsForContract,
-  base64ToUint8Array,
-}
 
-async function getCircuitVerificationKey(proofResult: ProofResult): Promise<bigint[]> {
-  return ZKPassportHelper.getCircuitVerificationKey(proofResult)
-}
-
-function formatProofData(proofData: any): bigint[] {
-  return ZKPassportHelper.formatProofData(proofData)
-}
-
-async function formatSubCircuitA(proofResult: ProofResult): Promise<any> {
-  return ZKPassportHelper.formatSubCircuitA(proofResult)
-}
-
-async function formatSubCircuitB(proofResult: ProofResult): Promise<any> {
-  return ZKPassportHelper.formatSubCircuitB(proofResult)
-}
-
-async function formatSubCircuitC(proofResult: ProofResult): Promise<any> {
-  return ZKPassportHelper.formatSubCircuitC(proofResult)
-}
-
-async function formatSubCircuitD(proofResult: ProofResult): Promise<any> {
-  return ZKPassportHelper.formatSubCircuitD(proofResult)
-}
-
-async function formatProofsForContract(
-  proofs: ProofResult[],
-): Promise<ContractProofData | undefined> {
-  return ZKPassportHelper.formatProofsForContract(proofs)
-}
-
-function base64ToUint8Array(base64: string): Uint8Array {
-  return ZKPassportHelper.base64ToUint8Array(base64)
-}
