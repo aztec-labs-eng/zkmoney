@@ -23,36 +23,36 @@ const L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
 const NETWORK_NAME = "testnet"
 
 describe("Backend", async () => {
-  it("should be able to deploy contracts with cli wallet", async () => {
-    const deployerWallet = await AccountManager.create(
-      pxe,
-      Fr.fromString(cliWallet.SecretKey),
-      new SchnorrAccountContract(deriveSigningKey(Fr.fromString(cliWallet.SecretKey))),
-      Fr.fromString(cliWallet.Salt),
-    )
-    console.log("deployerWallet Address: ", deployerWallet.getAddress().toString())
-    await pxe.registerAccount(
-      Fr.fromString(cliWallet.SecretKey),
-      Fr.fromString(cliWallet.PartialAddress),
-    )
-    const node = createAztecNodeClient(NODE_URL)
-    const contract = await node.getContract((await deployerWallet.getWallet()).getAddress())
-    if (!contract) {
-      throw new Error("Contract not found")
-    }
+  // it("should be able to deploy contracts with cli wallet", async () => {
+  //   const deployerWallet = await AccountManager.create(
+  //     pxe,
+  //     Fr.fromString(cliWallet.SecretKey),
+  //     new SchnorrAccountContract(deriveSigningKey(Fr.fromString(cliWallet.SecretKey))),
+  //     Fr.fromString(cliWallet.Salt),
+  //   )
+  //   console.log("deployerWallet Address: ", deployerWallet.getAddress().toString())
+  //   await pxe.registerAccount(
+  //     Fr.fromString(cliWallet.SecretKey),
+  //     Fr.fromString(cliWallet.PartialAddress),
+  //   )
+  //   const node = createAztecNodeClient(NODE_URL)
+  //   const contract = await node.getContract((await deployerWallet.getWallet()).getAddress())
+  //   if (!contract) {
+  //     throw new Error("Contract not found")
+  //   }
 
-    await pxe.registerContract({ instance: contract, artifact: SchnorrAccountContractArtifact })
+  //   await pxe.registerContract({ instance: contract, artifact: SchnorrAccountContractArtifact })
 
-    await pxe.registerAccount(
-      Fr.fromString(cliWallet.SecretKey),
-      Fr.fromString(cliWallet.PartialAddress),
-    )
-    await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME, await deployerWallet.getWallet())
-  })
-
-  // it("should be able to deploy contracts", async () => {
-  //   await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME)
+  //   await pxe.registerAccount(
+  //     Fr.fromString(cliWallet.SecretKey),
+  //     Fr.fromString(cliWallet.PartialAddress),
+  //   )
+  //   await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME, await deployerWallet.getWallet())
   // })
+
+  it("should be able to deploy contracts", async () => {
+    await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME)
+  })
 })
 
 const cliWallet = {
