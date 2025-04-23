@@ -189,8 +189,8 @@ importers:
         specifier: ^7.17.2
         version: 7.17.4(@mantine/core@7.17.4(@mantine/hooks@7.17.4(react@18.3.1))(@types/react@18.3.20)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mantine/hooks@7.17.4(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@nemi-fi/wallet-sdk':
-        specifier: 0.85.0-next.0
-        version: 0.85.0-next.0(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
+        specifier: 0.85.0-next.1
+        version: 0.85.0-next.1(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
       '@tabler/icons-react':
         specifier: ^3.31.0
         version: 3.31.0(react@18.3.1)
@@ -310,8 +310,8 @@ importers:
         specifier: ^1.1.2
         version: 1.1.2
       '@nemi-fi/wallet-sdk':
-        specifier: 0.85.0-next.0
-        version: 0.85.0-next.0(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
+        specifier: 0.85.0-next.1
+        version: 0.85.0-next.1(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.8.2
@@ -1534,8 +1534,8 @@ packages:
   '@napi-rs/wasm-runtime@0.2.9':
     resolution: {integrity: sha512-OKRBiajrrxB9ATokgEQoG87Z25c67pCpYcCwmXYX8PBftC9pBfN18gnm/fh1wurSLEKIAt+QRFLFCQISrb66Jg==}
 
-  '@nemi-fi/wallet-sdk@0.85.0-next.0':
-    resolution: {integrity: sha512-gdub6uCBd+Ym+Aw9F4DoqQHRO/JsHqClwISD0iR77v1DPsu1fSyqtfYO3Nt/YfP0d91jIYQNckZGz08KZSXb1Q==}
+  '@nemi-fi/wallet-sdk@0.85.0-next.1':
+    resolution: {integrity: sha512-LE/3GsgHEdVskoyrZBJY92yBJPXKWb7QDAgjcf8foCTsH49g2PcfyPjvM8PcdqQP74DHNUUlnxKuVJxVGBPc9Q==}
     peerDependencies:
       react: '>=18.0.0'
     peerDependenciesMeta:
@@ -10003,7 +10003,7 @@ snapshots:
       '@tybys/wasm-util': 0.9.0
     optional: true
 
-  '@nemi-fi/wallet-sdk@0.85.0-next.0(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)':
+  '@nemi-fi/wallet-sdk@0.85.0-next.1(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)':
     dependencies:
       '@aztec/aztec.js': 0.85.0-alpha-testnet.2(patch_hash=t7fcxxcjjydbdjblt4wdstjgwi)(typescript@5.7.3)(zod@3.24.3)
       '@aztec/constants': 0.85.0-alpha-testnet.2

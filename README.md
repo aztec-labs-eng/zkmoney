@@ -4,22 +4,23 @@
 
 - aztec-contracts: noir contracts for Obsidion Accounts.
 - wallet-web: Obsidion Wallet web app.
+- backend: backend for Obsidion Wallet web app.
 - example-app: example app for Obsidion Wallet with wallet-sdk.
 
 ## Develop
 
-sandbox version: 0.82.0
+sandbox version: 0.85.0-alphat-testnet.2
 
 1. clone repo.
 
 2. run sandbox:
 
 ```shell
-aztec-up 0.82.0
+aztec-up 0.85.0-alpha-testnet.2
 ```
 
 ```shell
-VERSION=0.82.0 aztec start --sandbox
+VERSION=0.85.0-alpha-testnet.2 aztec start --sandbox
 ```
 
 ### Build packages
