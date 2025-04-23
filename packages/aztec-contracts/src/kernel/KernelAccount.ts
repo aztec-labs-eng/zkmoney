@@ -1,16 +1,20 @@
-import { type ExecutionRequestInit } from "@aztec/aztec.js/entrypoint"
-import { AuthWitness, type TxExecutionRequest } from "@aztec/circuit-types"
-import { type AztecAddress, type CompleteAddress, Fr, NodeInfo } from "@aztec/circuits.js"
 import { KernelAuthWitnessProviderInterface } from "./KernelAccountContractClass.js"
 import { KernelAuthWitnessProvider } from "./KernelAuthWitnessProvider.js"
 import { AccountInterface } from "@aztec/aztec.js/account"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { KernelAccountEntrypoint } from "./KernelAccountEntrypoint.js"
+import { Fr } from "@aztec/foundation/fields"
 import {
-  KernelAccountEntrypoint,
-  KernelAccountEntrypointInterface,
-} from "./KernelAccountEntrypoint.js"
+  AuthWitness,
+  NodeInfo,
+  CompleteAddress,
+  TxExecutionRequest,
+  AztecAddress,
+} from "@aztec/aztec.js"
+import { EntrypointInterface, FeeOptions, TxExecutionOptions } from "@aztec/entrypoints/interfaces"
+import { ExecutionPayload } from "@aztec/entrypoints/payload"
 
-export interface KernelAccountInterface extends AccountInterface, KernelAccountEntrypointInterface {
+export interface KernelAccountInterface extends AccountInterface, EntrypointInterface {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
   getAuthWitnessProvider(): KernelAuthWitnessProviderInterface
 }
@@ -29,10 +33,10 @@ export class KernelAccount implements KernelAccountInterface {
   constructor(
     authenticator: KernelAuthenticatorInterface,
     private address: CompleteAddress,
-    nodeInfo: Pick<NodeInfo, "l1ChainId" | "protocolVersion">,
+    nodeInfo: Pick<NodeInfo, 'l1ChainId' | 'rollupVersion'>,
   ) {
     this.chainId = new Fr(nodeInfo.l1ChainId)
-    this.version = new Fr(nodeInfo.protocolVersion)
+    this.version = new Fr(nodeInfo.rollupVersion)
 
     // wrapper for the authenticator
     this.authWitnessProvider = new KernelAuthWitnessProvider(authenticator)
@@ -41,18 +45,16 @@ export class KernelAccount implements KernelAccountInterface {
       address.address,
       this.authWitnessProvider,
       nodeInfo.l1ChainId,
-      nodeInfo.protocolVersion,
+      nodeInfo.rollupVersion,
     )
   }
 
-  createTxExecutionRequest(execution: ExecutionRequestInit): Promise<TxExecutionRequest> {
-    return this.entrypoint.createTxExecutionRequest(execution)
-  }
-
-  createTxExecutionRequestWithAuthwit(
-    execution: ExecutionRequestInit,
-  ): Promise<{ txRequest: TxExecutionRequest; appPayloadHash: Fr; feePayloadHash: Fr }> {
-    return this.entrypoint.createTxExecutionRequestWithAuthwit(execution)
+  createTxExecutionRequest(
+    execution: ExecutionPayload,
+    fee: FeeOptions,
+    options: TxExecutionOptions,
+  ): Promise<TxExecutionRequest> {
+    return this.entrypoint.createTxExecutionRequest(execution, fee, options)
   }
 
   createAuthWit(messageHash: Fr): Promise<AuthWitness> {

@@ -1,4 +1,4 @@
-import { CompleteAddress } from "@aztec/circuits.js"
+import { CompleteAddress } from "@aztec/aztec.js"
 import type { Meta, StoryObj } from "@storybook/react"
 import { AccountStorage, UIManager } from "src/backend"
 import { ConnectWallet } from "src/components"

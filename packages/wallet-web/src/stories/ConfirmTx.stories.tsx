@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react"
 import { ConfirmTx } from "../components/popups/ConfirmTx"
 import { UIManager } from "src/backend"
-import { SerializedFunctionCall } from "@shieldswap/wallet-sdk/internal"
+import { SerializedFunctionCall } from "@nemi-fi/wallet-sdk/internal"
 
 const meta = {
   title: "Popups/ConfirmTx",
@@ -57,5 +57,6 @@ export const Default: Story = {
     requestParam: mockSendTxParams,
     account: mockAccount as any,
     uiManager: new UIManager(),
+    component: "ConfirmTx",
   },
 }

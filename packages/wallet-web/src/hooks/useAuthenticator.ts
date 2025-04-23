@@ -8,6 +8,7 @@ import {
 } from "src/backend"
 import { SIGN_KEY_TYPE } from "src/types"
 import { PXE } from "@aztec/aztec.js"
+import { useRef } from "react"
 
 export const useAuthenticator = () => {
   const { pxe } = useNetworkContext()
@@ -20,15 +21,14 @@ export const useAuthenticator = () => {
   const [authenticatorService, setAuthenticatorService] = useState<
     KernelAuthenticatorService | undefined
   >(undefined)
+  const authenticatorServiceRef = useRef<KernelAuthenticatorService | undefined>(undefined)
 
   useEffect(() => {
     const initiWebAuthnService = () => {
       if (!pxe) return
-      console.log("initializeWebAuthnService...")
 
       const service = new WebAuthnServiceService(pxe)
       setWebAuthnService(service)
-      console.log("WebAuthnService initialized.")
     }
 
     const initDevModeAuthenticatorService = () => {
@@ -50,8 +50,6 @@ export const useAuthenticator = () => {
   }, [webAuthnAuthenticatorService, devModeAuthenticatorService, pxe])
 
   async function getAuthenticatorService(signKeyType: SIGN_KEY_TYPE, pxe: PXE) {
-    console.log("getAuthenticator...")
-
     let service
     if (signKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
       service = webAuthnAuthenticatorService ?? new WebAuthnServiceService(pxe)
@@ -78,6 +76,7 @@ export const useAuthenticator = () => {
   return {
     showUnlockModal,
     authenticatorService,
+    authenticatorServiceRef,
     getAuthenticatorService,
   }
 }

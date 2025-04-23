@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react"
 import {
-  DEFAULT_DEVNET_L1_RPC_URL,
-  DEFAULT_DEVNET_NODE_URL,
-  DEFAULT_DEVNET_PXE_URL,
+  DEFAULT_TESTNET_L1_RPC_URL,
+  DEFAULT_TESTNET_PXE_URL,
+  NETWORK,
   NetworkConfig,
   NetworkStorage,
 } from "src/backend"
@@ -19,7 +19,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     name: network?.name || "",
     displayName: network?.displayName || "",
     id: network?.id || "",
-    type: network?.type || "devnet",
+    type: network?.type || "testnet",
     pxeUrl: network?.pxeUrl || "",
     nodeUrl: network?.nodeUrl || "",
     l1RpcUrl: network?.l1RpcUrl || "",
@@ -51,7 +51,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     if (formData.type === "sandbox") {
       return ["http://localhost:8080"]
     } else {
-      return ["http://localhost:8080", DEFAULT_DEVNET_PXE_URL]
+      return ["http://localhost:8080", DEFAULT_TESTNET_PXE_URL]
     }
   }
 
@@ -59,7 +59,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     if (formData.type === "sandbox") {
       return ["http://localhost:8080"]
     } else {
-      return ["http://localhost:8080", DEFAULT_DEVNET_NODE_URL]
+      return ["http://localhost:8080", DEFAULT_TESTNET_PXE_URL]
     }
   }
 
@@ -67,13 +67,13 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     if (formData.type === "sandbox") {
       return ["http://localhost:8545"]
     } else {
-      return ["http://localhost:8545", DEFAULT_DEVNET_L1_RPC_URL]
+      return ["http://localhost:8545", DEFAULT_TESTNET_L1_RPC_URL]
     }
   }
 
   const handleSubmit = async () => {
     // Check for empty required fields
-    if (!formData.displayName || !formData.pxeUrl || !formData.nodeUrl || !formData.l1RpcUrl) {
+    if (!formData.displayName || !formData.nodeUrl || !formData.l1RpcUrl) {
       setError("All fields are required")
       return
     }
@@ -106,7 +106,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     try {
       if (!formData.id) {
         try {
-          const id = await NetworkStorage.getNetworkId(formData.pxeUrl)
+          const id = await NetworkStorage.getNetworkId(formData.nodeUrl)
           formData.id = id
         } catch (err) {
           setError("Failed to connect to PXE URL. Please check the URL and try again.")
@@ -127,7 +127,17 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
   if (!isOpen) return null
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+    <div
+      className="fixed inset-0 bg-black/50 flex items-center justify-center"
+      style={{
+        zIndex: 9999, // Very high z-index to overcome any other elements
+        position: "fixed",
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+      }}
+    >
       <div className="bg-white dark:bg-gray-800 rounded-lg max-w-md w-full p-6 shadow-lg">
         <div className="mb-4">
           <h2 className="text-xl font-semibold">

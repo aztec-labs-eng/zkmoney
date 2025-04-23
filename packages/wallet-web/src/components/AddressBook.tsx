@@ -8,6 +8,7 @@ import {
   Trash2,
   X,
   Check,
+  Shield,
 } from "lucide-react"
 import { AddressBookService, EmailStorage } from "src/backend"
 import { AddressEntry } from "src/types"
@@ -33,6 +34,7 @@ export function AddressBook() {
   const [editedAddress, setEditedAddress] = useState("")
   const [showEmailModal, setShowEmailModal] = useState(false)
   const [editedEmail, setEditedEmail] = useState("")
+  const [editedVerified, setEditedVerified] = useState<boolean | undefined>(undefined)
   const { emailRegistryService } = useEmail()
 
   useEffect(() => {
@@ -46,8 +48,13 @@ export function AddressBook() {
 
   const handleExportCSV = () => {
     const csvContent = [
-      ["Name", "Address", "Email"],
-      ...addresses.map((entry) => [entry.name, entry.address, entry.email || ""]),
+      ["Name", "Address", "Email", "Verified"],
+      ...addresses.map((entry) => [
+        entry.name, 
+        entry.address, 
+        entry.email || "",
+        entry.verified ? "Yes" : "No"
+      ]),
     ]
       .map((row) => row.join(","))
       .join("\n")
@@ -73,11 +80,12 @@ export function AddressBook() {
       const newAddresses = rows
         .filter((row) => row.trim())
         .map((row) => {
-          const [name, address, email] = row.split(",")
+          const [name, address, email, verified] = row.split(",")
           return {
             name: name.trim(),
             address: address.trim(),
             email: email?.trim(), // Optional email field
+            verified: verified?.trim().toLowerCase() === "yes" // Optional verified field
           }
         })
       setAddresses([...addresses, ...newAddresses])
@@ -85,7 +93,7 @@ export function AddressBook() {
     reader.readAsText(file)
   }
 
-  const handleCreateEntry = async (name: string, address: string, email?: string) => {
+  const handleCreateEntry = async (name: string, address: string, email?: string, verified?: boolean) => {
     console.log("handleCreateEntry...")
     if (!walletAddress) return
 
@@ -98,11 +106,12 @@ export function AddressBook() {
     const contactEmail = email || EmailStorage.getRegisteredEmail(address)
     console.log("Using email for address:", contactEmail)
 
-    // Create the new entry with the email if found
+    // Create the new entry with the email and verification status
     const newEntry: AddressEntry = {
       name,
       address,
       email: contactEmail || undefined,
+      verified: verified
     }
 
     try {
@@ -128,6 +137,7 @@ export function AddressBook() {
       name: editedName.trim(),
       address: editedAddress.trim(),
       email: editedEmail.trim() || undefined,
+      verified: editedVerified
     }
 
     if (!updatedEntry.name || !updatedEntry.address) {
@@ -140,7 +150,8 @@ export function AddressBook() {
     const hasChanges =
       updatedEntry.name !== currentEntry.name ||
       updatedEntry.address !== currentEntry.address ||
-      updatedEntry.email !== currentEntry.email
+      updatedEntry.email !== currentEntry.email ||
+      updatedEntry.verified !== currentEntry.verified
 
     // If no changes, just close the edit mode
     if (!hasChanges) {
@@ -148,6 +159,7 @@ export function AddressBook() {
       setEditedName("")
       setEditedAddress("")
       setEditedEmail("")
+      setEditedVerified(undefined)
       return
     }
 
@@ -179,6 +191,7 @@ export function AddressBook() {
         setEditedName("")
         setEditedAddress("")
         setEditedEmail("")
+        setEditedVerified(undefined)
       } catch (error) {
         if (error instanceof Error && error.message.includes("name already exists")) {
           throw new Error("A contact with this name already exists")
@@ -211,6 +224,7 @@ export function AddressBook() {
     setEditedName(addresses[index].name)
     setEditedAddress(addresses[index].address)
     setEditedEmail(addresses[index].email || "")
+    setEditedVerified(addresses[index].verified)
   }
 
   const cancelEditing = () => {
@@ -218,6 +232,7 @@ export function AddressBook() {
     setEditedName("")
     setEditedAddress("")
     setEditedEmail("")
+    setEditedVerified(undefined)
   }
 
   const handleEmailModalClose = () => {
@@ -291,6 +306,9 @@ export function AddressBook() {
               <th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400">
                 Email
               </th>
+              <th className="text-center py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400">
+                Verified
+              </th>
               <th className="py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400">
                 Actions
               </th>
@@ -356,6 +374,34 @@ export function AddressBook() {
                         entry.email || "-"
                       )}
                     </td>
+                    <td className="py-3 px-4 text-gray-800 dark:text-gray-200 text-center">
+                      {editingIndex === index ? (
+                        <div className="flex justify-center">
+                          <select
+                            value={editedVerified ? "yes" : "no"}
+                            onChange={(e) => setEditedVerified(e.target.value === "yes")}
+                            className="py-0 bg-transparent border-0 border-b border-dotted border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-gray-500"
+                          >
+                            <option value="yes">Yes</option>
+                            <option value="no">No</option>
+                          </select>
+                        </div>
+                      ) : (
+                        <div className="flex justify-center">
+                          {entry.verified ? (
+                            <div className="tooltip-container">
+                              <Shield className="w-5 h-5 text-green-600 dark:text-green-400" />
+                              <span className="tooltip-text">Identity verified with zkPassport</span>
+                            </div>
+                          ) : (
+                            <div className="tooltip-container">
+                              <Shield className="w-5 h-5 text-gray-300 dark:text-gray-600" />
+                              <span className="tooltip-text">Not verified with zkPassport</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-3 px-4">
                       <div className="flex items-center justify-end gap-2">
                         {editingIndex === index ? (
@@ -395,7 +441,7 @@ export function AddressBook() {
                 ))
             ) : (
               <tr>
-                <td colSpan={4} className="py-3 px-4 text-gray-800 dark:text-gray-200">
+                <td colSpan={5} className="py-3 px-4 text-gray-800 dark:text-gray-200">
                   No entries found
                 </td>
               </tr>
@@ -404,6 +450,35 @@ export function AddressBook() {
         </table>
       </div>
       <CreateEntry opened={isModalOpen} onClose={closeModal} onSave={handleCreateEntry} />
+      
+      <style>
+        {`
+          .tooltip-container {
+            position: relative;
+            cursor: pointer;
+          }
+          .tooltip-container:hover .tooltip-text {
+            visibility: visible;
+            opacity: 1;
+          }
+          .tooltip-text {
+            visibility: hidden;
+            opacity: 0;
+            position: absolute;
+            top: -30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: #333;
+            color: white;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            white-space: nowrap;
+            transition: opacity 0.2s;
+            z-index: 10;
+          }
+        `}
+      </style>
     </div>
   )
 }

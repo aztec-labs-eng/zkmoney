@@ -1,24 +1,11 @@
-import {
-  AccountWallet,
-  Fr,
-  AztecAddress,
-  FeeJuicePaymentMethod,
-  SendMethodOptions,
-  Contract,
-  PXE,
-} from "@aztec/aztec.js"
-import { CompleteAddress, GasSettings } from "@aztec/circuits.js"
+import { AccountWallet, Fr, AztecAddress, Contract, PXE, type AztecNode } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
-import { getTestAccount, getPaymentOptions } from "src/utils"
+import { compAddrToAztecAddr, getObsidionDeployer, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
-import {
-  AccountStorage,
-  AddressStorage,
-  BalanceStorage,
-  NetworkStorage,
-  NetworkConfig,
-} from "./storages"
+import { AccountStorage, BalanceStorage, NetworkStorage } from "./storages"
+import { TokenContract } from "@aztec/noir-contracts.js/Token"
+import { TESTNET_TIMEOUT } from "@obsidion/kernel"
 
 export const TOKENS_LOCAL_STORAGE_KEY = "obsidion_tokens"
 
@@ -27,9 +14,16 @@ interface NetworkTokenData {
 }
 
 export class TokenService {
-  constructor(public pxe: PXE, private currentWallet: AccountWallet) {
+  constructor(
+    public pxe: PXE,
+    private node: AztecNode,
+    private currentWallet: AccountWallet,
+    private timeout?: number,
+  ) {
     this.pxe = pxe
+    this.node = node
     this.currentWallet = currentWallet
+    this.timeout = timeout
   }
 
   private loadTokensFromLocalStorage(): Map<string, Token> {
@@ -101,11 +95,9 @@ export class TokenService {
   }
 
   public getCurrentAccountTokens(): Token[] {
-    console.log("[tokenService.getCurrentAccountTokens]...")
     const accountTokens = AccountStorage.getTokens()
     const tokens = this.getTokens()
     const currentAccountTokens = tokens.filter((token) => accountTokens.includes(token.address))
-    console.log("currentAccountTokens in getCurrentAccountTokens: ", currentAccountTokens)
 
     return currentAccountTokens
   }
@@ -115,7 +107,7 @@ export class TokenService {
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
 
-    const address = (await CompleteAddress.fromString(currentAccount.completeAddress)).address
+    const address = await compAddrToAztecAddr(currentAccount.completeAddress)
 
     const balances = await this.getBalances(
       address,
@@ -189,7 +181,7 @@ export class TokenService {
       token.name,
     )
     const TokenContract = (await import("@aztec/noir-contracts.js/Token")).TokenContract
-    const options = await getPaymentOptions(wallet)
+    const options = await getPaymentOptions(this.pxe, true)
 
     try {
       const deploy = await TokenContract.deploy(
@@ -204,7 +196,9 @@ export class TokenService {
           universalDeploy: true,
           ...options,
         })
-        .wait()
+        .wait({
+          timeout: this.timeout,
+        })
 
       token.address = deploy.contract.address.toString()
       this.addToken(token)
@@ -228,6 +222,8 @@ export class TokenService {
       userAddress.toString(),
       "tokenAddresses: ",
       tokenAddresses,
+      "wallet: ",
+      wallet?.getAddress().toString(),
     )
     assert(this.pxe, "No pxe set. Please call setupTokens first.")
 
@@ -265,6 +261,7 @@ export class TokenService {
                 .withWallet(wallet)
                 .methods.balance_of_private(userAddress)
                 .simulate()
+              console.log("[tokenService.getBalances] rawPrivateBalance: ", rawPrivateBalance)
               return Number(formatUnits(rawPrivateBalance, token.decimals))
             } catch (error) {
               console.error(`Error fetching private balance for token ${token.address}:`, error)
@@ -280,20 +277,16 @@ export class TokenService {
             }
 
             // temp measure to skip public token balance fetching on devnet
-            if (!NetworkStorage.isProd()) {
-              try {
-                const testAccount = await getTestAccount(this.pxe)
-                const rawPublicBalance = await tokenContract
-                  .withWallet(testAccount)
-                  .methods.balance_of_public(userAddress)
-                  .simulate()
-                console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
-                return Number(formatUnits(rawPublicBalance, token.decimals))
-              } catch (error) {
-                console.error(`Error fetching public balance for token ${token.address}:`, error)
-                return 0
-              }
-            } else {
+            try {
+              const testAccount = await getObsidionDeployer(this.pxe)
+              const rawPublicBalance = await tokenContract
+                .withWallet(testAccount)
+                .methods.balance_of_public(userAddress)
+                .simulate()
+              console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
+              return Number(formatUnits(rawPublicBalance, token.decimals))
+            } catch (error) {
+              console.error(`Error fetching public balance for token ${token.address}:`, error)
               return 0
             }
           })(),
@@ -310,7 +303,6 @@ export class TokenService {
 
       // Wait for all balance fetches to complete
       const results = await Promise.all(balancePromises)
-      console.log("[tokenService.getBalances] balance results: ", results)
 
       // Populate the balances object
       results.forEach((result) => {
@@ -354,18 +346,7 @@ export class TokenService {
       const contract = await this.getTokenContract(AztecAddress.fromString(token.address), wallet)
       const mintAmount = this.parseAmount(amount, token.address, token.decimals)
 
-      const fpcAddress = await AddressStorage.getFpcAddress()
-      assert(fpcAddress, "FPC address not found")
-
-      const paymentMethod = new FeeJuicePaymentMethod(fpcAddress)
-
-      const gasSettings = GasSettings.default({
-        maxFeesPerGas: await wallet.getCurrentBaseFees(),
-      })
-
-      const options: SendMethodOptions = {
-        fee: { paymentMethod, gasSettings },
-      }
+      const options = await getPaymentOptions(this.pxe, true)
 
       let mintTx
       if (isPublic) {
@@ -376,7 +357,9 @@ export class TokenService {
           .send(options)
       }
 
-      await mintTx.wait()
+      await mintTx.wait({
+        timeout: this.timeout,
+      })
       console.log(`Minted ${amount} tokens for contract at ${token.address}`)
     } catch (error) {
       console.error("Error minting tokens:", error)
@@ -385,7 +368,6 @@ export class TokenService {
   }
 
   public async sendToken(
-    // tokenAddress: AztecAddress,
     token: Token,
     recipient: AztecAddress,
     amount: string,
@@ -395,13 +377,15 @@ export class TokenService {
     const wallet = sender ?? this.currentWallet
     assert(wallet, "No sender wallet available. Please create an account first.")
 
+    await this.pxe.registerSender(wallet.getAddress())
+
     try {
       const tokenContract = await this.getTokenContract(
         AztecAddress.fromString(token.address),
         wallet,
       )
       const sendAmount = this.parseAmount(amount, token.address, token.decimals)
-      const options = await getPaymentOptions(wallet)
+      const options = await getPaymentOptions(this.pxe, sender !== undefined)
 
       // TODO: save pending tx with tx service
       let sendTx
@@ -432,10 +416,15 @@ export class TokenService {
           sendAmount,
         )
 
-        sendTx = tokenContract.methods.transfer(recipient, sendAmount).send(options)
+        // sendTx = tokenContract.methods.transfer(recipient, sendAmount).send(options)
+        sendTx = tokenContract.methods
+          .transfer_in_private(wallet.getAddress(), recipient, sendAmount, 0)
+          .send(options)
       }
 
-      return await sendTx.wait()
+      return await sendTx.wait({
+        timeout: this.timeout,
+      })
 
       // TODO: update the tx with tx service
     } catch (error) {
@@ -469,7 +458,7 @@ export class TokenService {
       AztecAddress.fromString(token.address),
       wallet,
     )
-    const options = await getPaymentOptions(wallet)
+    const options = await getPaymentOptions(this.pxe, sender !== undefined)
 
     // Convert the amount to a number, multiply by 1e9, then convert to BigInt
     const shieldAmount = this.parseAmount(amount, token.address, token.decimals)
@@ -480,7 +469,9 @@ export class TokenService {
         .send(options)
 
       // TODO: save pending tx with tx service
-      return await shieldTx.wait()
+      return await shieldTx.wait({
+        timeout: this.timeout,
+      })
     } catch (error) {
       console.error("Error shielding tokens:", error)
       throw error
@@ -514,7 +505,7 @@ export class TokenService {
         wallet,
       )
       const unshieldAmount = this.parseAmount(amount, token.address, token.decimals)
-      const options = await getPaymentOptions(wallet)
+      const options = await getPaymentOptions(this.pxe, sender !== undefined)
 
       // Perform the unshield transaction
       const unshieldTx = tokenContract.methods
@@ -522,7 +513,9 @@ export class TokenService {
         .send(options)
 
       // TODO: save pending tx with tx service
-      return await unshieldTx.wait()
+      return await unshieldTx.wait({
+        timeout: this.timeout,
+      })
       // TODO: update tx with tx service
     } catch (error) {
       console.error("Error unshielding tokens:", error)
@@ -538,24 +531,36 @@ export class TokenService {
 
   public parseAmount(amount: string, address: string, decimals: number): bigint {
     if (decimals === 0) {
-      console.log("decimals 0 for address: ", address)
       return BigInt(amount)
     }
     return parseUnits(amount.toString(), decimals)
   }
 
   private async importTokenContract(address: AztecAddress) {
-    const tokenContractMetadata = await this.pxe.getContractMetadata(address)
+    let tokenContractMetadata = await this.pxe.getContractMetadata(address)
+    const instanceNotFound = !tokenContractMetadata.contractInstance
+    if (instanceNotFound) {
+      tokenContractMetadata.contractInstance = await this.node.getContract(address)
+    }
+
     if (!tokenContractMetadata.contractInstance) {
       throw new Error("Token contract not found")
     }
 
     const tokenContractClass = await this.pxe.getContractClassMetadata(
-      tokenContractMetadata.contractInstance.contractClassId,
+      tokenContractMetadata.contractInstance.originalContractClassId,
       true,
     )
     if (!tokenContractClass.artifact) {
-      throw new Error("Token contract artifact not found")
+      // TODO: How to support multiple types of token contracts?
+      tokenContractClass.artifact = TokenContract.artifact
+    }
+
+    if (instanceNotFound) {
+      await this.pxe.registerContract({
+        instance: tokenContractMetadata.contractInstance,
+        artifact: tokenContractClass.artifact,
+      })
     }
 
     return {

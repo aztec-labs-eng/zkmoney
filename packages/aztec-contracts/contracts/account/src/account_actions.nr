@@ -1,7 +1,10 @@
 use dep::aztec::{
     context::PrivateContext,
-    hash::poseidon2_hash_with_separator,
-    protocol_types::constants::{GENERATOR_INDEX__COMBINED_PAYLOAD, GENERATOR_INDEX__TX_NULLIFIER},
+    protocol_types::{
+        constants::{GENERATOR_INDEX__COMBINED_PAYLOAD, GENERATOR_INDEX__TX_NULLIFIER},
+        hash::poseidon2_hash_with_separator,
+        traits::Hash,
+    },
     oracle::debug_log::{debug_log, debug_log_format},
 };
 
@@ -10,7 +13,9 @@ use dep::authwit::{
     entrypoint::{app::AppPayload, fee::FeePayload},
 };
 
-use crate::capsule::pop_capsule;
+use dep::aztec::oracle::capsules;
+
+global CAPSULE_SLOT: Field = 1234;
 
 pub struct AccountActions<Context> {
     context: Context,
@@ -98,7 +103,7 @@ impl AccountActions<&mut PrivateContext> {
         debug_log_format("message_hash {}", [message_hash]);
 
         // fetch the hashes through capsule
-        let mut hashes: [Field; 6] = unsafe { pop_capsule() };
+        let mut hashes: [Field; 6] = unsafe { capsules::load(self.context.this_address(), CAPSULE_SLOT).unwrap() };
         debug_log_format("hashes {}", hashes);
         let mut message_hash_exists = false;
         for i in 0..6 {
@@ -129,4 +134,3 @@ impl AccountActions<&mut PrivateContext> {
     }
     // docs:end:verify_private_authwit
 }
-

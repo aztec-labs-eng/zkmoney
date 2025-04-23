@@ -1,7 +1,7 @@
 use dep::aztec::macros::aztec;
 
-// VERSION=0.72.1 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.72.1 aztec codegen ./ -o ../../../src/artifacts
+// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../../src/artifacts
 
 global INSTALL_KEYS_LEN: u32 = 500;
 
@@ -13,6 +13,9 @@ contract Authenticator {
     #[private]
     fn install(keys: [Field; INSTALL_KEYS_LEN]) {}
 
+    #[private]
+    fn reinstall(keys: [Field; INSTALL_KEYS_LEN]) {}
+    
     #[private]
     fn uninstall() {}
 

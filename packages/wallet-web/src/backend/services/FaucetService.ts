@@ -1,9 +1,8 @@
-import { AccountWallet } from "@aztec/aztec.js"
-import { AztecAddress, CompleteAddress } from "@aztec/circuits.js"
+import { AccountWallet, AztecAddress } from "@aztec/aztec.js"
 import { assert } from "ts-essentials"
 import { daiLogo, ethLogo, unknownLogo, usdcLogo } from "src/assets"
-import { getTestAccount } from "src/utils"
-import { TokenService, AccountStorage, NetworkStorage, AddressStorage } from "./index"
+import { compAddrToAztecAddr, getObsidionDeployer } from "src/utils"
+import { TokenService, AccountStorage, NetworkStorage, AddressStorage, NETWORK } from "./index"
 import { AccountState, Token } from "src/types"
 
 export class FaucetService {
@@ -26,7 +25,7 @@ export class FaucetService {
     const tokens = this.tokenService.getTokens()
     console.log("tokens in deployAndFaucet: ", tokens)
 
-    const testAcc = await getTestAccount(this.tokenService.pxe)
+    const testAcc = await getObsidionDeployer(this.tokenService.pxe)
 
     if (tokens.length === 0) {
       if (NetworkStorage.isProd()) {
@@ -94,7 +93,7 @@ export class FaucetService {
     skipMint: boolean,
     wallet: AccountWallet,
   ) {
-    const accAddress = (await CompleteAddress.fromString(account.completeAddress)).address
+    const accAddress = await compAddrToAztecAddr(account.completeAddress)
 
     if (!skipMint) {
       await Promise.all([
@@ -121,10 +120,10 @@ export class FaucetService {
 
 const getFaucetAssets = () => {
   const networkType = NetworkStorage.getNetworkSync().type
-  if (networkType === "devnet") {
+  if (networkType === NETWORK.TESTNET) {
     return [faucetAssets[0]]
   } else {
-    return faucetAssets
+    return [faucetAssets[0]]
   }
 }
 

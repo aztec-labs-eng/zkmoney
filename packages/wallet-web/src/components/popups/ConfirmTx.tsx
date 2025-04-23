@@ -1,5 +1,5 @@
 import { KernelAccountWalletWithKey, UIManager } from "src/backend"
-import { type RpcRequestMap } from "@shieldswap/wallet-sdk/internal"
+import { type RpcRequestMap } from "@nemi-fi/wallet-sdk/internal"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
 import { ChevronUp, Loader2, ChevronDown, AlertCircle, FileText, ArrowDown } from "lucide-react"
@@ -14,6 +14,15 @@ type ConfirmTxProps = {
   component: "ConfirmTx" | "SignTx"
 }
 
+type LoadingStatus =
+  | "proving"
+  | "signing"
+  | "simulating"
+  | "proving"
+  | "sending"
+  | "rejecting"
+  | null
+
 export function ConfirmTx(params: ConfirmTxProps) {
   const { requestParam, account, uiManager, component } = params
   const sendTxParams = requestParam
@@ -23,9 +32,7 @@ export function ConfirmTx(params: ConfirmTxProps) {
   const [error, setError] = useState<string | null>(null)
   const [fees, setFees] = useState<string | null>(null)
 
-  const [loadingStatus, setLoadingStatus] = useState<
-    "proving" | "signing" | "simulating" | "proving" | "sending" | null
-  >(null)
+  const [loadingStatus, setLoadingStatus] = useState<LoadingStatus>(null)
 
   useEffect(() => {
     setIsLoading(false)
@@ -37,7 +44,8 @@ export function ConfirmTx(params: ConfirmTxProps) {
       setError(null)
       await uiManager.confirm()
       setIsLoading(true)
-      await uiManager.on("feesEstimated", ({ daFees, l2Fees }) => {
+
+      uiManager.on("feesEstimated", ({ daFees, l2Fees }) => {
         setFees(formatUnits(BigInt(daFees) + BigInt(l2Fees), 18))
       })
     } catch (error) {
@@ -61,19 +69,16 @@ export function ConfirmTx(params: ConfirmTxProps) {
   const handleReject = async () => {
     try {
       console.log("handleReject...")
+      await uiManager.updateLoadingStatus("rejecting")
       setIsLoading(true)
-      await uiManager.reject()
+      uiManager.reject()
     } catch (error) {
       console.error("Transaction rejection failed:", error)
-    } finally {
-      setIsLoading(false)
     }
   }
 
   useEffect(() => {
-    const handleLoadingStatus = (
-      status: "proving" | "signing" | "simulating" | "proving" | "sending" | null,
-    ) => {
+    const handleLoadingStatus = (status: LoadingStatus) => {
       setLoadingStatus(status)
     }
 
@@ -93,6 +98,8 @@ export function ConfirmTx(params: ConfirmTxProps) {
       ? "Simulating Transaction..."
       : loadingStatus === "signing"
       ? "Signing Transaction..."
+      : loadingStatus === "rejecting"
+      ? "Rejecting Transaction..."
       : "Processing Transaction..."
 
   // Determine if we're in the signing phase (signing, simulating, proving) or the sending phase
@@ -227,8 +234,8 @@ export function ConfirmTx(params: ConfirmTxProps) {
               <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
                 <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Network Fee</p>
                 <p className="text-sm font-medium text-gray-800 dark:text-white">
-                  {numeral(fees).format("0,0.000000")}{" "}
-                  <span className="text-xs text-gray-500 dark:text-gray-400">Fee Juice</span>
+                  {fees ?? numeral(fees).format("0,0.000000")}{" "}
+                  <span className="text-xs text-gray-500 dark:text-gray-400">FEE</span>
                 </p>
               </div>
             )}
@@ -238,11 +245,18 @@ export function ConfirmTx(params: ConfirmTxProps) {
 
       <div className="border-t border-gray-200 dark:border-gray-700 p-6 fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900">
         {isLoading ? (
-          <div className="flex items-center justify-center gap-3 py-3">
-            <Loader2 className="w-5 h-5 animate-spin text-purple-500 dark:text-blue-500" />
-            <p className="text-base font-medium text-gray-700 dark:text-gray-300">
-              {loadingMessage}
-            </p>
+          <div className="flex flex-col gap-2 text-center items-center justify-center h-[52px]">
+            <div className="flex items-center justify-center gap-3">
+              <Loader2 className="w-5 h-5 animate-spin text-purple-500 dark:text-blue-500" />
+              <p className="text-base font-medium text-gray-700 dark:text-gray-300">
+                {loadingMessage}
+              </p>
+            </div>
+            {loadingStatus === "proving" && (
+              <span className="text-xs text-gray-500 dark:text-gray-400">
+                Doing some privacy magic things (This may take a few minutes)
+              </span>
+            )}
           </div>
         ) : (
           <div className="flex justify-between gap-4">

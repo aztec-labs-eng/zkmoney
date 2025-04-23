@@ -1,12 +1,11 @@
-import { AuthWitness, TxStatus } from "@aztec/circuit-types"
-import { Ecdsa } from "@aztec/circuits.js/barretenberg"
+import { assert } from "ts-essentials"
+import { AuthWitness, AztecAddress, SendMethodOptions, TxStatus } from "@aztec/aztec.js"
 import { Fr } from "@aztec/foundation/fields"
-import { AztecAddress } from "@aztec/circuits.js"
-import { padDeploymentArgs, padWitness, Witness, AUTH_TYPE } from "../utils/index.js"
+import { padDeploymentArgs, padWitness, Witness, AUTH_TYPE } from "../../utils/index.js"
 import { KernelAuthenticatorInterface } from "./interfaces.js"
 import { EcdsaK256ModuleContract } from "../../artifacts/EcdsaK256Module.js"
 import { KernelAccountWalletWithKey } from "../KernelAccountWalletWithKey.js"
-import { assert } from "ts-essentials"
+import { Ecdsa } from "@aztec/foundation/crypto"
 
 export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
   constructor(private address: AztecAddress, private authKey: Buffer) {}
@@ -24,9 +23,12 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
     return AUTH_TYPE.ECDSA_K256
   }
 
-  async getDeploymentArgs() {
-    const signingPublicKey = await new Ecdsa().computePublicKey(this.authKey)
-    return [this.address, padDeploymentArgs(signingPublicKey)]
+  async getDeploymentFunctionAndArgs() {
+    const signingPublicKey = await new Ecdsa().computePublicKey(this.getAuthKey())
+    return {
+      constructorName: "constructor",
+      constructorArgs: [this.address.toField(), padDeploymentArgs(signingPublicKey)],
+    }
   }
 
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
@@ -39,7 +41,11 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
     return Promise.resolve(new AuthWitness(messageHash, witness))
   }
 
-  async rotate(wallet: KernelAccountWalletWithKey, newAuthKey: Buffer) {
+  async rotate(
+    wallet: KernelAccountWalletWithKey,
+    newAuthKey: Buffer,
+    options?: SendMethodOptions,
+  ) {
     const signingPubKeys = await new Ecdsa().computePublicKey(newAuthKey)
     const signingPubKeysX = Array.from(signingPubKeys.subarray(0, 32), (byte) => BigInt(byte))
     const signingPubKeysY = Array.from(signingPubKeys.subarray(32, 64), (byte) => BigInt(byte))
@@ -48,7 +54,7 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
     try {
       const tx = await ecdsaK256Module.methods
         .rotate(signingPubKeysX, signingPubKeysY)
-        .send()
+        .send(options)
         .wait()
       console.log("Rotation tx: ", tx.txHash.toString())
       if (tx.status === TxStatus.SUCCESS) {

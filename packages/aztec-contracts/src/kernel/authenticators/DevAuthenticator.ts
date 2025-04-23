@@ -1,10 +1,9 @@
-import { AuthWitness } from "@aztec/circuit-types"
-import { Fr } from "@aztec/foundation/fields"
-import { AztecAddress } from "@aztec/circuits.js"
-import { AUTH_TYPE, padDeploymentArgs, padWitness } from "../utils/index.js"
+import { AUTH_TYPE, padDeploymentArgs, padWitness } from "../../utils/index.js"
 import { KernelAuthenticatorInterface } from "./interfaces.js"
 import { KernelAccountWalletWithKey } from "../KernelAccountWalletWithKey.js"
 import { assert } from "ts-essentials"
+import { AuthWitness, AztecAddress } from "@aztec/aztec.js"
+import { Fr } from "@aztec/foundation/fields"
 
 export class DevAuthenticator implements KernelAuthenticatorInterface {
   constructor(private address: AztecAddress, private authKey: Buffer) {}
@@ -22,8 +21,11 @@ export class DevAuthenticator implements KernelAuthenticatorInterface {
     return AUTH_TYPE.DEV
   }
 
-  async getDeploymentArgs() {
-    return [this.address, padDeploymentArgs([])]
+  async getDeploymentFunctionAndArgs() {
+    return {
+      constructorName: "constructor_no_email",
+      constructorArgs: [this.address.toField(), padDeploymentArgs([])],
+    }
   }
 
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {

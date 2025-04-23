@@ -11,12 +11,12 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@aztec/circuits.js": "0.76.1",
-    "@aztec/foundation": "0.76.1",
+    "@aztec/stdlib": "0.85.0-alpha-testnet.2",
     "@types/node": "^18.7.23",
+    "cors": "^2.8.5",
     "express": "^4.21.2",
     "ts-node": "10.9.1",
-    "typescript": "^5.0.4"
+    "typescript": "5.7.3"
   },
   "devDependencies": {
     "@types/express": "^5.0.0"

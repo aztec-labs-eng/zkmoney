@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react"
-import { AztecAddress } from "@aztec/circuits.js"
-import { IncomingNotesFilter } from "@aztec/circuit-types"
 import { NoteStore, Account } from "src/types"
+import { NotesFilter } from "@aztec/stdlib/note"
+import { compAddrToAztecAddr } from "src/utils"
 
 export function useNotePolling(
   pxe: any,
@@ -22,11 +22,12 @@ export function useNotePolling(
 
     const checkForNewNotes = async () => {
       try {
-        const filter: IncomingNotesFilter = {
-          owner: AztecAddress.fromString(account.address),
+        const address = await compAddrToAztecAddr(account.completeAddress)
+        const filter: NotesFilter = {
+          recipient: address,
         }
 
-        const newNotes = await pxe.getIncomingNotes(filter)
+        const newNotes = await pxe.getNotes(filter)
         if (!newNotes) return
 
         for (const note of newNotes) {
@@ -35,11 +36,11 @@ export function useNotePolling(
 
           const blockNumber = await pxe.getBlockNumber()
           const noteRecord: NoteStore = {
-            owner: account.address,
+            owner: address.toString(),
             note: {
               contractAddress: note.contractAddress.toString(),
               storageSlot: note.storageSlot.toString(),
-              noteTypeId: note.noteTypeId.toString(),
+              recipient: note.recipient.toString(),
               txHash,
               nonce: note.nonce.toString(),
               items: note.note?.items.map((item: any) => item.toString()) || [],
@@ -71,5 +72,5 @@ export function useNotePolling(
     if (account) {
       processedNoteHashes.current.clear()
     }
-  }, [account?.address])
+  }, [account?.completeAddress])
 }

@@ -1,0 +1,208 @@
+import { EventEmitter } from "events" // Import EventEmitter
+import { RpcRequestMap, RpcEventsMap } from "@nemi-fi/wallet-sdk/internal"
+import {
+  UIManager,
+  ExtraAddTokenParams,
+  ExtraParams,
+  ExtraRequestAccountsParams,
+  ExtraSendTransactionParams,
+  ExtraSimulateTxParams,
+  requestAccounts,
+  sendTransaction,
+  simulateTransaction,
+  addToken,
+} from "src/backend"
+
+type MethodKey = keyof typeof ObsidionRpcService.prototype.methodsMap
+
+export class ObsidionRpcService extends EventEmitter {
+  // Extend EventEmitter
+  queue: RpcQueueRequest[] = []
+
+  constructor(private uiManager?: UIManager) {
+    super() // Call the parent class constructor
+  }
+
+  public async handleRpcRequest(request: RpcRequest, topic: string) {
+    console.log(`Handling RPC request on topic ${topic}:`, request)
+
+    try {
+      // Create a queue item for this request
+      const requestId = `${topic}-${request.id}`
+      console.log("requestId: ", requestId)
+
+      // Check if this is a duplicate request
+      if (this.isDuplicateRequest(requestId)) {
+        console.log(`Ignoring duplicate request ${requestId}`)
+        return
+      }
+      //   const id = request.id as string
+      const { promise, resolve, reject } = promiseWithResolvers<RpcResponse>()
+
+      const queueItem: RpcQueueRequest = {
+        requestId,
+        rpcRequest: request,
+        promise: { promise, resolve, reject },
+      }
+
+      // Add to the queue for processing by the UI
+      this.queue.push(queueItem)
+
+      // Notify listeners that the queue has been updated
+      this.emit("queueUpdated", this.queue)
+
+      console.log(`Added request to queue: ${requestId}, queue length: ${this.queue.length}`)
+
+      // The WalletPopup component will handle the request from the queue
+    } catch (error) {
+      console.error("Error handling RPC request:", error)
+    }
+  }
+  // Add a method to check for duplicate requests in the queue
+  private isDuplicateRequest(requestId: string): boolean {
+    // First check if we already have this exact requestId
+    const hasSameRequestId = this.queue.some((item) => item.requestId === requestId)
+
+    if (hasSameRequestId) {
+      console.log(`Request with ID ${requestId} is already in queue`)
+      return true
+    }
+
+    return false
+  }
+
+  async executeMethod(
+    method: string,
+    requestParam: unknown,
+    extraParams: ExtraParams,
+  ): Promise<any> {
+    console.log("executeMethod...", method, requestParam, extraParams)
+
+    if (method !== "aztec_call" && this.uiManager) {
+      extraParams = {
+        ...extraParams,
+        uiManager: this.uiManager,
+      }
+    }
+
+    const methodFunction = this.methodsMap[method as MethodKey]
+    if (methodFunction) {
+      return await methodFunction(requestParam, extraParams)
+    } else {
+      throw new Error(`Unsupported method: ${method}`)
+    }
+  }
+
+  methodsMap = {
+    aztec_requestAccounts: (requestParam: unknown, extraParams: ExtraParams) =>
+      requestAccounts(extraParams as ExtraRequestAccountsParams),
+    aztec_sendTransaction: (requestParam: unknown, extraParams: ExtraParams) =>
+      sendTransaction(requestParam as any, extraParams as ExtraSendTransactionParams),
+    aztec_call: (requestParam: unknown, extraParams: ExtraParams) =>
+      simulateTransaction(requestParam as any, extraParams as ExtraSimulateTxParams),
+    wallet_watchAssets: (requestParam: unknown, extraParams: ExtraParams) =>
+      addToken(
+        requestParam as Parameters<RpcRequestMap["wallet_watchAssets"]>,
+        extraParams as ExtraAddTokenParams,
+      ),
+  }
+
+  get supportedMethods() {
+    return Object.keys(this.methodsMap)
+  }
+
+  get supportedEvents() {
+    return Object.keys(this.eventsMap)
+  }
+
+  public removeFromQueue(requestId: string) {
+    this.queue = this.queue.filter((x) => x.requestId !== requestId)
+    this.emit("queueUpdated", this.queue)
+  }
+
+  // Clean up event listeners when the wallet is destroyed
+  public destroy() {
+    this.queue = []
+    this.removeAllListeners() // Remove all event listeners
+  }
+
+  eventSubscribers = new Set<OnEventCallback>()
+
+  onEvent(cb: OnEventCallback) {
+    this.eventSubscribers.add(cb)
+    return () => {
+      this.eventSubscribers.delete(cb)
+    }
+  }
+
+  eventsMap = {
+    accountsChanged: (address: string) => {
+      return {
+        name: "accountsChanged",
+        data: [address],
+      }
+    },
+  } satisfies {
+    [K in keyof RpcEventsMap]: (...args: RpcEventsMap[K]) => {
+      name: K
+      data: RpcEventsMap[K]
+    }
+  }
+}
+export interface RpcQueueRequest {
+  readonly requestId: string
+  readonly rpcRequest: RpcRequest
+  readonly promise: ReturnType<typeof promiseWithResolvers<RpcResponse>>
+}
+
+export function promiseWithResolvers<T>(): {
+  promise: Promise<T>
+  resolve: (value: T) => void
+  reject: (reason: unknown) => void
+} {
+  const ret: any = {}
+  ret.promise = new Promise((resolve, reject) => {
+    ret.resolve = resolve
+    ret.reject = reject
+  })
+  return ret
+}
+
+type OnEventCallback = <K extends keyof RpcEventsMap = keyof RpcEventsMap>(event: {
+  name: K
+  data: RpcEventsMap[K]
+}) => void
+
+export type RpcRequest = Readonly<{
+  id: unknown
+  method: string
+  params: unknown[]
+}>
+
+export type RpcResponse = ReturnType<typeof rpcResult> | ReturnType<typeof rpcError>
+
+export function rpcError(
+  request: {
+    id: unknown
+  },
+  error: { code: number; message: string },
+) {
+  return {
+    id: request.id,
+    jsonrpc: "2.0",
+    error,
+  }
+}
+
+export function rpcResult<T>(
+  request: {
+    id: unknown
+  },
+  result: T,
+) {
+  return {
+    id: request.id,
+    jsonrpc: "2.0",
+    result,
+  }
+}

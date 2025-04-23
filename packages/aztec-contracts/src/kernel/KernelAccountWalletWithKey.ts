@@ -4,13 +4,14 @@ import {
   TxReceipt,
   type PXE,
   TxStatus,
-  TxExecutionRequest,
+  Salt,
+  SendMethodOptions,
+  deriveMasterIncomingViewingSecretKey,
 } from "@aztec/aztec.js"
-import { Salt } from "@aztec/aztec.js/account"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { KernelAccountInterface } from "./KernelAccount.js"
 import { KernelAccountContract } from "../artifacts/KernelAccount.js"
-import { ExecutionRequestInit } from "@aztec/aztec.js/entrypoint"
+import { computeAddressSecret } from "@aztec/stdlib/keys"
 
 /**
  * Extends {@link AccountWallet} with the encryption private key. Not required for
@@ -33,6 +34,17 @@ export class KernelAccountWalletWithKey extends AccountWallet {
     return this.secretKey
   }
 
+  /** Returns the encryption secret, the secret of the encryption point—the point that others use to encrypt messages to this account
+   * note - this ensures that the address secret always corresponds to an address point with y being positive
+   * dev - this is also referred to as the address secret, which decrypts payloads encrypted to an address point
+   */
+  public async getEncryptionSecret() {
+    return computeAddressSecret(
+      await this.getCompleteAddress().getPreaddress(),
+      deriveMasterIncomingViewingSecretKey(this.getSecretKey()),
+    )
+  }
+
   public getAuthType() {
     return (this.account as KernelAccountInterface).getAuthWitnessProvider().getAuthType()
   }
@@ -48,13 +60,16 @@ export class KernelAccountWalletWithKey extends AccountWallet {
   public async installAuthenticator(
     authenticator: KernelAuthenticatorInterface,
     switchToAuthenticator: boolean = false,
+    options?: SendMethodOptions,
   ): Promise<TxReceipt | undefined> {
     try {
       const kernelAccountContract = await KernelAccountContract.at(this.getAddress(), this)
       const tx = await kernelAccountContract.methods
         .install_authenticator(
           authenticator.getAddress(),
-          (await authenticator.getDeploymentArgs()) ?? [],
+          (
+            await authenticator.getDeploymentFunctionAndArgs()
+          ).constructorArgs,
         )
         .send()
         .wait()
@@ -73,23 +88,26 @@ export class KernelAccountWalletWithKey extends AccountWallet {
     }
   }
 
-  public async rotateAuthKey(newAuthKey: any): Promise<TxReceipt | undefined> {
+  public async rotateAuthKey(
+    newAuthKey: any,
+    options?: SendMethodOptions,
+  ): Promise<TxReceipt | undefined> {
     try {
       const authenticator = this.getAuthWitnessProvider().getAuthenticator()
-      await authenticator.rotate(this, newAuthKey)
+      await authenticator.rotate(this, newAuthKey, options)
     } catch (error) {
       console.error("Error rotating key in kernel account: ", error)
       return undefined
     }
   }
 
-  public async uninstallAuthenticator(): Promise<TxReceipt | undefined> {
+  public async uninstallAuthenticator(options?: SendMethodOptions): Promise<TxReceipt | undefined> {
     try {
       const authenticator = this.getAuthWitnessProvider().getAuthenticator()
       const kernelAccountContract = await KernelAccountContract.at(this.getAddress(), this)
       const tx = await kernelAccountContract.methods
         .uninstall_authenticator(authenticator.getAddress())
-        .send()
+        .send(options)
         .wait()
       console.log("Uninstall tx: ", tx.txHash.toString())
       if (tx.status === TxStatus.SUCCESS) {
@@ -104,9 +122,16 @@ export class KernelAccountWalletWithKey extends AccountWallet {
     }
   }
 
-  public async createTxExecutionRequestWithAuthwit(
-    exec: ExecutionRequestInit,
-  ): Promise<{ txRequest: TxExecutionRequest; appPayloadHash: Fr; feePayloadHash: Fr }> {
-    return (this.account as KernelAccountInterface).createTxExecutionRequestWithAuthwit(exec)
+  public async isAuthenticatorEnabled(wallet: AccountWallet) {
+    try {
+      const kernelAccountContract = await KernelAccountContract.at(this.getAddress(), wallet)
+      const isEnabled = await kernelAccountContract.methods
+        .is_authenticator_enabled(this.getAuthenticator().getAddress())
+        .simulate()
+      return isEnabled
+    } catch (error) {
+      console.error("Error checking if authenticator is enabled in kernel account: ", error)
+      return false
+    }
   }
 }

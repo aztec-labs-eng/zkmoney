@@ -1,8 +1,15 @@
 import cn from "classnames"
 import { useEffect, useState } from "react"
-import { ArrowDownIcon, ArrowUpIcon, XIcon, Shield, GlobeIcon } from "lucide-react"
-import { AztecAddress, CompleteAddress, FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
-import { shortenAddress } from "src/utils"
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  XIcon,
+  Shield,
+  GlobeIcon,
+  SquareArrowOutUpRight,
+} from "lucide-react"
+import { AztecAddress, FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
+import { compAddrToAztecAddrStr, EXPLORER_URL, shortenAddress } from "src/utils"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import { Asset, TokenAction, TokenInTxService } from "src/types"
 import { AccountStorage, TransactionService } from "src/backend"
@@ -165,8 +172,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     value: "",
   })
 
-  console.log("recipient in AssetDetails.tsx", recipient)
-
   useEffect(() => {
     if (typeof window !== "undefined") {
       const storedConfig = localStorage.getItem("obsidion_send_token_input")
@@ -223,8 +228,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     } else {
       setIsShieldOrUnshield(false)
     }
-
-    console.log("address in AssetDetails.tsx", address)
   }, [kernelAccount, recipient])
 
   useEffect(() => {
@@ -275,7 +278,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
     const recipientAddress = AztecAddress.isAddress(recipient.value)
       ? recipient.value
-      : (await CompleteAddress.fromString(recipient.value)).address.toString()
+      : await compAddrToAztecAddrStr(recipient.value)
 
     const selectedToken = {
       address: selectedAsset.address,
@@ -322,9 +325,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     const recipientAccountState = (
       await Promise.all(
         AccountStorage.getAccounts().map(async (account) => {
-          const address = (
-            await CompleteAddress.fromString(account.completeAddress)
-          ).address.toString()
+          const address = await compAddrToAztecAddrStr(account.completeAddress)
           return { account, address }
         }),
       )
@@ -536,8 +537,19 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
               <p className="text-md text-gray-500 dark:text-gray-400 mt-10 text-center">
                 Transaction Sent!
               </p>
-              <div className="my-2 text-sm text-center text-gray-500 dark:text-gray-400 underline">
-                {shortenAddress("0x" + sendTxHash)}
+              <div className="flex items-center justify-center gap-2 my-2 text-center">
+                <span className="text-sm text-gray-500 dark:text-gray-400">
+                  {shortenAddress("0x" + sendTxHash)}
+                </span>
+                <CopyIconButton text={"0x" + sendTxHash} size={4} />
+                <a
+                  href={`${EXPLORER_URL}${"0x" + sendTxHash}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
+                >
+                  <SquareArrowOutUpRight className="w-4 h-4" />
+                </a>
               </div>
             </div>
           )}

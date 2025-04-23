@@ -20,10 +20,8 @@ import {
 } from "webauthn-p256"
 import { AccountStorage, AddressStorage, NetworkStorage } from "../index"
 import { assert } from "ts-essentials"
-import { AztecAddress, Fr } from "@aztec/circuits.js"
-import { PXE } from "@aztec/aztec.js"
-import { getTestAccount } from "src/utils/testAccounts"
-import { getPaymentOptions } from "src/utils/paymentOptions"
+import { AztecAddress, Fr, PXE } from "@aztec/aztec.js"
+import { getObsidionDeployer, getPaymentOptions } from "src/utils"
 import { KernelAuthenticatorService } from "./interface"
 
 let webAuthnInProgress = false
@@ -51,7 +49,6 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
 
     // If deployment is already in progress, wait for it instead of starting a new one
     if (deploymentInProgress) {
-      console.log("WebAuthn module deployment already in progress, waiting...")
       return deploymentInProgress
     }
 
@@ -73,9 +70,8 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
   private async deployModule(): Promise<AztecAddress | undefined> {
     console.debug("deployWebAuthnModule...")
 
-    const deployer = await getTestAccount(this.pxe)
-    const options = await getPaymentOptions(this.pxe)
-    console.log("deployer: ", deployer.getAddress().toString())
+    const deployer = await getObsidionDeployer(this.pxe)
+    const options = await getPaymentOptions(this.pxe, true)
 
     try {
       const webauthnModuleAddress = (
@@ -92,8 +88,6 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
   }
 
   public async getAuthenticator(): Promise<WebAuthnAuthenticator | undefined> {
-    console.log("getWebAuthnAuthenticator...: ")
-
     if (this.authenticator) {
       return this.authenticator
     }
@@ -111,6 +105,10 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
     )
   }
 
+  public clearAuthenticator() {
+    this.authenticator = undefined
+  }
+
   public async getSecretKey(): Promise<Fr | undefined> {
     const webauthnCredential = AccountStorage.getCurrentAccount()?.signKeyConfig.webauthnData
     assert(webauthnCredential, "No webauthn data found for current account")
@@ -121,13 +119,10 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
 
     let secretKeyString
     if (isStoreSecretKeyToLocalStorage()) {
-      console.log("ebauthnCredential.credentialId: ", webauthnCredential.credentialId)
       secretKeyString = getSecretKeyFromLocalStorage(webauthnCredential.credentialId)
-      console.log("secretKeyString: ", secretKeyString)
     } else {
       // Check if WebAuthn is already in progress
       if (webAuthnInProgress) {
-        console.log("WebAuthn operation already in progress, waiting...")
         return undefined
       }
 
@@ -187,7 +182,6 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
     { authenticator: KernelAuthenticatorInterface; secretkey?: string } | undefined
   > {
     const credential = await recoverWebauthnCredential()
-    console.log("recovered credential: ", credential)
 
     const webauthnModuleAddress = await this.getModuleAddress()
     assert(webauthnModuleAddress, "No webauthn module address found")
@@ -270,11 +264,6 @@ export async function createNewWebauthnCredential(
     // },
   } as CreateCredentialParameters)
 
-  console.log("webauthn credential: ", credential)
-  console.log("webauthn pubkey: ", credential.publicKey)
-  console.log("webauthn id: ", credential.id)
-  console.log("webauthn raw: ", credential.raw)
-
   return {
     userId: username,
     credentialId: credential.id,
@@ -338,8 +327,6 @@ export async function sign(
     const credential = (await getFn(options)) as PublicKeyCredential
     assert(credential, "credential request failed.")
     const response = credential.response as AuthenticatorAssertionResponse
-    console.log("response.userHandle: ", response.userHandle)
-    console.log("response.userHandle hex: ", arrayBufferToHex(response.userHandle!))
 
     const clientDataJSON = String.fromCharCode(...new Uint8Array(response.clientDataJSON))
     const challengeIndex = clientDataJSON.indexOf('"challenge"')

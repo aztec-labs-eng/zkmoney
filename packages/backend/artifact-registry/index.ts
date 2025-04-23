@@ -1,6 +1,6 @@
-import { computeArtifactHash } from "@aztec/circuits.js"
-import { ContractArtifactSchema } from "@aztec/foundation/abi"
 import express, { Request, Response, RequestHandler } from "express"
+import { ContractArtifactSchema } from "@aztec/stdlib/abi"
+import { computeArtifactHash } from "@aztec/stdlib/contract"
 import { promises as fs } from "fs"
 import path from "path"
 import { fileURLToPath } from "url"
@@ -52,7 +52,7 @@ app.post("/artifacts", async (req: Request, res: Response) => {
   console.log("")
   console.log("POST endpoint to store contract artifact: ", req.body.name)
   try {
-    const artifact = ContractArtifactSchema.parse(req.body)
+    const artifact = ContractArtifactSchema.parse(JSON.parse(JSON.stringify(req.body)))
 
     const artifactHash = (await computeArtifactHash(artifact)).toString()
     console.log("artifactHash: ", artifactHash)

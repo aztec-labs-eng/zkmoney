@@ -1,4 +1,4 @@
-import { TxSimulationResult } from "@aztec/circuit-types"
+import { TxSimulationResult } from "@aztec/stdlib/tx"
 import { EventEmitter } from "events"
 import { KernelAccountWalletWithKey } from "src/backend"
 export type UIState = {
@@ -7,7 +7,7 @@ export type UIState = {
     | "ConfirmTx"
     | "SignTx"
     | "AddToken"
-    | "Login"
+    | "AccountNotFound"
     | "ConfirmAuthWit"
     | null
   params?: any // TODO: type this
@@ -104,6 +104,10 @@ export class UIManager extends EventEmitter {
     })
   }
 
+  async updateInitializationStatus(status: "registering" | "initializing" | null) {
+    this.emit("initializationStatusChanged", status)
+  }
+
   async confirm(value?: any) {
     this.emit("confirm", value)
   }
@@ -112,7 +116,9 @@ export class UIManager extends EventEmitter {
     this.emit("reject")
   }
 
-  async updateLoadingStatus(status: "proving" | "sending" | "simulating" | "signing" | null) {
+  async updateLoadingStatus(
+    status: "proving" | "sending" | "simulating" | "signing" | "rejecting" | null,
+  ) {
     this.emit("loadingStatusChanged", status)
   }
 

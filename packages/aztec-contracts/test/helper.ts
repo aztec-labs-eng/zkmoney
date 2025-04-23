@@ -14,6 +14,8 @@ import {
   L1FeeJuicePortalManager,
   AccountWallet,
   createAztecNodeClient,
+  deriveKeys,
+  FeeJuicePaymentMethod,
 } from "@aztec/aztec.js"
 import { beforeAll, it, describe, expect } from "vitest"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
@@ -25,16 +27,14 @@ import {
   GasBridgingTestHarness,
 } from "./aztec/gas_portal_test_harness"
 import { waitForPXE } from "@aztec/aztec.js"
-import { computePartialAddress, deriveKeys } from "@aztec/circuits.js"
-import { createL1Clients } from "@aztec/ethereum"
+import { createL1Clients, L1Clients } from "@aztec/ethereum"
 import { getSchnorrAccount } from "@aztec/accounts/schnorr"
-import {
-  type Account,
-  type Chain,
-  type HttpTransport,
-  type PublicClient,
-  type WalletClient,
-} from "viem"
+import { computePartialAddress } from "@aztec/stdlib/contract"
+import { ViemPublicClient, ViemWalletClient } from "@aztec/ethereum"
+import { SponsoredFPCContract } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { ObsidionFeeJuicePaymentMethod } from "../src/fee/obsidion_feepayment_method"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../src/fee/sponsored_feepament_method.js"
+const SPONSORED_FPC_SALT = new Fr(0)
 
 const MNEMONIC = "test test test test test test test test test test test junk"
 
@@ -67,6 +67,22 @@ export const setupSandbox = async (pxeUrl: string): Promise<PXE> => {
 export const createAztecNode = async (pxeUrl: string): Promise<AztecNode> => {
   const aztecNode = await createAztecNodeClient(pxeUrl)
   return aztecNode
+}
+
+export const createAccountWithoutSecretKey = async (pxe: PXE) => {
+  // Generate a new secret key for each wallet
+  const secretKey = Fr.random()
+  const encryptionPrivateKey = deriveMasterIncomingViewingSecretKey(secretKey)
+  const accountContract = new SingleKeyAccountContract(encryptionPrivateKey)
+
+  // Create a new AccountManager instance
+  const account = await AccountManager.create(pxe, secretKey, accountContract)
+
+  // Register the account and get the wallet
+  const wallet = await account.register() // Returns AccountWalletWithSecretKey
+
+  console.log("registered account")
+  return  wallet 
 }
 
 export const createAccount = async (pxe: PXE) => {
@@ -131,11 +147,21 @@ export async function deployToken(
   const artifact = TokenContractArtifact
   const tokenInstance = await deployment.getInstance()
   await pxe.registerAccount(secretKey, await computePartialAddress(tokenInstance))
-  const contract = await deployment.send().deployed()
+
+  // Create payment method using feeMan parameter
+  const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
+
+  const contract = await deployment.send({ fee: { paymentMethod } }).deployed()
 
   if (initialAdminBalance > 0n) {
     // Minter is minting to herself so contract as minter is the same as contract as recipient
-    await mintTokensToPrivate(contract, adminWallet, adminWallet.getAddress(), initialAdminBalance)
+    await mintTokensToPrivate(
+      contract,
+      adminWallet,
+      adminWallet.getAddress(),
+      initialAdminBalance,
+      pxe,
+    )
   }
 
   logger.info("L2 contract deployed")
@@ -148,10 +174,15 @@ export async function mintTokensToPrivate(
   minterWallet: Wallet,
   recipient: AztecAddress,
   amount: bigint,
+  pxe: PXE,
 ) {
   const tokenAsMinter = await TokenContract.at(token.address, minterWallet)
   const from = minterWallet.getAddress() // we are setting from to minter here because of TODO(#9887)
-  await tokenAsMinter.methods.mint_to_private(from, recipient, amount).send().wait()
+  const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
+  await tokenAsMinter.methods
+    .mint_to_private(from, recipient, amount)
+    .send({ fee: { paymentMethod } })
+    .wait()
 }
 
 export async function expectTokenBalance(
@@ -176,8 +207,8 @@ export class FeesTest {
   public logger: Logger
   public coinbase!: EthAddress
   public pxe!: PXE
-  public publicClient!: PublicClient<HttpTransport, Chain>
-  public walletClient!: WalletClient<HttpTransport, Chain, Account>
+  public publicClient!: ViemPublicClient
+  public walletClient!: ViemWalletClient
   public feeJuiceAddress!: AztecAddress
   public aliceWallet!: AccountWallet
   public aztecNode!: AztecNode
@@ -198,7 +229,7 @@ export class FeesTest {
     this.pxe = pxe
     this.aliceWallet = aliceWallet
     // Create L1 clients
-    const { publicClient, walletClient } = createL1Clients(l1RpcUrl, MNEMONIC)
+    const { publicClient, walletClient } = createL1Clients([l1RpcUrl], MNEMONIC)
     this.publicClient = publicClient
     this.walletClient = walletClient
 

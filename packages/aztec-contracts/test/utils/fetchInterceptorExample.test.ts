@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest"
-import { setupFetchInterceptor, restoreFetch } from "./fetchInterceptor"
+import { setupFetchInterceptor, restoreFetch } from "./customizableFetchInterceptor"
 
 describe("Fetch Interceptor Example", () => {
   // Set up the fetch interceptor before all tests

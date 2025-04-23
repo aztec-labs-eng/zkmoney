@@ -1,37 +1,30 @@
-import { type AuthWitnessProvider } from "@aztec/aztec.js/account"
 import {
-  EntrypointPayload,
-  FeeOptions,
-  type ExecutionRequestInit,
-} from "@aztec/aztec.js/entrypoint"
-import { AuthWitness, HashedValues, TxExecutionRequest } from "@aztec/circuit-types"
-import { type AztecAddress, Fr, GeneratorIndex, TxContext } from "@aztec/circuits.js"
-import { type FunctionAbi, FunctionSelector, encodeArguments } from "@aztec/foundation/abi"
+  AztecAddress,
+  encodeArguments,
+  FunctionAbi,
+  FunctionSelector,
+  HashedValues,
+  Fr,
+  TxExecutionRequest,
+} from "@aztec/aztec.js"
+import { type AuthWitnessProvider } from "@aztec/aztec.js/account"
+import { EncodedCallsForEntrypoint } from "@aztec/entrypoints/encoding"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
+import { Capsule, TxContext } from "@aztec/stdlib/tx"
+import { GeneratorIndex } from "@aztec/constants"
+import { EntrypointInterface, FeeOptions, TxExecutionOptions } from "@aztec/entrypoints/interfaces"
+import { ExecutionPayload } from "@aztec/entrypoints/payload"
+import { CAPSULE_SLOT } from "../utils/constants.js"
 
 /** Default L1 chain ID to use when constructing txs (matches hardhat and anvil's default). */
 export const DEFAULT_CHAIN_ID = 31337
 /** Default protocol version to use. */
 export const DEFAULT_VERSION = 1
-
-export interface KernelAccountEntrypointInterface {
-  /**
-   * Generates an execution request out of set of function calls.
-   * @param execution - The execution intents to be run.
-   * @returns The authenticated transaction execution request.
-   */
-  createTxExecutionRequest(execution: ExecutionRequestInit): Promise<TxExecutionRequest>
-
-  createTxExecutionRequestWithAuthwit(
-    exec: ExecutionRequestInit,
-  ): Promise<{ txRequest: TxExecutionRequest; appPayloadHash: Fr; feePayloadHash: Fr }>
-}
-
 /**
  * Implementation for an entrypoint interface that follows the default entrypoint signature
  * for an account, which accepts an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
  */
-export class KernelAccountEntrypoint implements KernelAccountEntrypointInterface {
+export class KernelAccountEntrypoint implements EntrypointInterface {
   constructor(
     private address: AztecAddress,
     private auth: AuthWitnessProvider,
@@ -39,79 +32,72 @@ export class KernelAccountEntrypoint implements KernelAccountEntrypointInterface
     private version: number = DEFAULT_VERSION,
   ) {}
 
-  async createTxExecutionRequest(exec: ExecutionRequestInit): Promise<TxExecutionRequest> {
-    const { calls, fee, nonce, cancellable } = exec
-    const appPayload = await EntrypointPayload.fromAppExecution(calls, nonce)
-    const feePayload = await EntrypointPayload.fromFeeOptions(this.address, fee)
-
-    return await this.createTxRequest(
-      appPayload,
-      // @ts-ignore
-      feePayload,
-      [],
-      cancellable,
-      fee,
-    )
-  }
-
-  async createTxExecutionRequestWithAuthwit(
-    exec: ExecutionRequestInit,
-  ): Promise<{ txRequest: TxExecutionRequest; appPayloadHash: Fr; feePayloadHash: Fr }> {
-    const { calls, fee, nonce, cancellable, authWitnesses } = exec
-    const appPayload = await EntrypointPayload.fromAppExecution(calls, nonce)
-    const feePayload = await EntrypointPayload.fromFeeOptions(this.address, fee)
-
-    const txRequest = await this.createTxRequest(
-      appPayload,
-      // @ts-ignore
-      feePayload,
-      authWitnesses,
-      cancellable,
-      fee,
-    )
-
-    return {
-      txRequest,
-      appPayloadHash: await appPayload.hash(),
-      feePayloadHash: await feePayload.hash(),
-    }
-  }
-
-  private async createTxRequest(
-    appPayload: AppEntrypointPayload,
-    feePayload: FeeEntrypointPayload,
-    authWitnesses: AuthWitness[],
-    cancellable: boolean,
+  async createTxExecutionRequest(
+    exec: ExecutionPayload,
     fee: FeeOptions,
+    options: TxExecutionOptions,
   ): Promise<TxExecutionRequest> {
+    // Initial request with calls, authWitnesses and capsules
+    const { calls, authWitnesses, capsules, extraHashedArgs } = exec
+    // Global tx options
+    const { cancellable, nonce } = options
+    // Encode the calls for the app
+    const appEncodedCalls = await EncodedCallsForEntrypoint.fromAppExecution(calls, nonce)
+    // Get the execution payload for the fee, it includes the calls and potentially authWitnesses
+    const { calls: feeCalls, authWitnesses: feeAuthwitnesses } =
+      await fee.paymentMethod.getExecutionPayload(fee.gasSettings)
+    // Encode the calls for the fee
+    const feePayer = await fee.paymentMethod.getFeePayer(fee.gasSettings)
+    const isFeePayer = feePayer.equals(this.address)
+    const feeEncodedCalls = await EncodedCallsForEntrypoint.fromFeeCalls(feeCalls, isFeePayer)
+
+    // Obtain the entrypoint hashed args, built from the app and fee encoded calls
     const abi = this.getEntrypointAbi()
     const rawIntentHashes = authWitnesses?.map((aw) => aw.requestHash) ?? []
     const intentHashes = [...rawIntentHashes, ...Array(4 - rawIntentHashes.length).fill(Fr.ZERO)]
 
-    const entrypointHashedArgs = await HashedValues.fromValues(
-      encodeArguments(abi, [appPayload, feePayload, intentHashes, !!cancellable]),
+    const entrypointHashedArgs = await HashedValues.fromArgs(
+      encodeArguments(abi, [appEncodedCalls, feeEncodedCalls, intentHashes, !!cancellable]),
     )
 
-    const combinedPayloadAuthWitness = await this.auth.createAuthWit(
-      // @ts-ignore
-      await computeCombinedPayloadHashWithAuthwit(appPayload, feePayload, intentHashes),
+    const appEncodedCallsHash = await appEncodedCalls.hash()
+    const feeEncodedCallsHash = await feeEncodedCalls.hash()
+
+    capsules.push(
+      new Capsule(this.address, new Fr(CAPSULE_SLOT), [
+        appEncodedCallsHash,
+        feeEncodedCallsHash,
+        ...intentHashes,
+        ...Array(4 - intentHashes.length).fill(Fr.ONE),
+      ]),
     )
+
+    const combinedPayloadHash = await poseidon2HashWithSeparator(
+      [appEncodedCallsHash, feeEncodedCallsHash, ...intentHashes],
+      GeneratorIndex.COMBINED_PAYLOAD,
+    )
+
+    const combinedPayloadAuthWitness = await this.auth.createAuthWit(combinedPayloadHash)
+
     console.log(
       "combinedPayloadAuthWitness requestHash: ",
       combinedPayloadAuthWitness.requestHash.toString(),
     )
 
+    // Assemble the tx request
     const txRequest = TxExecutionRequest.from({
       firstCallArgsHash: entrypointHashedArgs.hash,
       origin: this.address,
       functionSelector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
       txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
       argsOfCalls: [
-        ...appPayload.hashedArguments,
-        ...feePayload.hashedArguments,
+        ...appEncodedCalls.hashedArguments,
+        ...feeEncodedCalls.hashedArguments,
         entrypointHashedArgs,
+        ...extraHashedArgs,
       ],
-      authWitnesses: [combinedPayloadAuthWitness],
+      authWitnesses: [...authWitnesses, ...feeAuthwitnesses, combinedPayloadAuthWitness],
+      capsules,
     })
 
     return txRequest
@@ -229,62 +215,4 @@ export class KernelAccountEntrypoint implements KernelAccountEntrypointInterface
       errorTypes: {},
     } as FunctionAbi
   }
-}
-
-export async function computeCombinedPayloadHashWithAuthwit(
-  appPayload: AppEntrypointPayload,
-  feePayload: FeeEntrypointPayload,
-  requestHashes: Fr[],
-): Promise<Fr> {
-  return poseidon2HashWithSeparator(
-    [await appPayload.hash(), await feePayload.hash(), ...requestHashes],
-    GeneratorIndex.COMBINED_PAYLOAD,
-  )
-}
-
-/** Entrypoint payload for app phase execution. */
-class AppEntrypointPayload extends EntrypointPayload {
-  override toFields(): Fr[] {
-    return [...this.functionCallsToFields(), this.nonce]
-  }
-}
-
-/** Entrypoint payload for fee payment to be run during setup phase. */
-class FeeEntrypointPayload extends EntrypointPayload {
-  #isFeePayer: boolean
-
-  constructor(
-    functionCalls: EncodedFunctionCall[],
-    hashedArguments: HashedValues[],
-    generatorIndex: number,
-    nonce: Fr,
-    isFeePayer: boolean,
-  ) {
-    super(functionCalls, hashedArguments, generatorIndex, nonce)
-    this.#isFeePayer = isFeePayer
-  }
-
-  override toFields(): Fr[] {
-    return [...this.functionCallsToFields(), this.nonce, new Fr(this.#isFeePayer)]
-  }
-
-  /* eslint-disable camelcase */
-  /** Whether the sender should be appointed as fee payer. */
-  get is_fee_payer() {
-    return this.#isFeePayer
-  }
-  /* eslint-enable camelcase */
-}
-
-type EncodedFunctionCall = {
-  /** Arguments hash for the call */
-  args_hash: Fr
-  /** Selector of the function to call */
-  function_selector: Fr
-  /** Address of the contract to call */
-  target_address: Fr
-  /** Whether the function is public or private */
-  is_public: boolean
-  /** Whether the function can alter state */
-  is_static: boolean
 }

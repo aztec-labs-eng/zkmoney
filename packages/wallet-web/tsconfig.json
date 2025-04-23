@@ -21,7 +21,9 @@
     "jsx": "react-jsx",
     "baseUrl": ".",
     "paths": {
-      "src/*": ["src/*"]
+      "src/*": ["src/*"],
+      "@zkpassport/*": ["./node_modules/@zkpassport/*"],
+      "@obsidion/kernel": ["../aztec-contracts/dist/src"]
     }
   },
 

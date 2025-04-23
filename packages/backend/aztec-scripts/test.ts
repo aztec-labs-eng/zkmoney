@@ -1,70 +1,91 @@
 import {
   AztecAddress,
+  createAztecNodeClient,
   createPXEClient,
   FeeJuicePaymentMethod,
   Fq,
+  PXE,
   type SendMethodOptions,
   SentTx,
   waitForPXE,
 } from "@aztec/aztec.js"
-import { computeArtifactHash, Fr, GasSettings } from "@aztec/circuits.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 import { TokenBlacklistContractArtifact } from "@aztec/noir-contracts.js/TokenBlacklist"
-import { getObsidionDeployerFPCWallet, KernelAccountContract } from "@obsidion/kernel"
-import { ContractArtifactSchema, FunctionSelector } from "@aztec/foundation/abi"
-// node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./test.ts
+import { getObsidionDeployerFPCWallet } from "@obsidion/kernel"
+// node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./aztec-scripts/test.ts
 
-// const PXE_URL = "http://localhost:8080"
+//const PXE_URL = "http://localhost:8080"
 const PXE_URL = "https://pxe.obsidion.xyz"
 const client = createPXEClient(PXE_URL)
 
-// async function getFirstBlock() {
-//   console.log("Waiting for PXE...")
-//   await waitForPXE(client)
+const node = createAztecNodeClient("https://registry.obsidion.xyz/node")
 
-//   console.log("Getting first block...")
-//   const firstBlock = await client.getBlock(1)
-//   if (!firstBlock) {
-//     throw new Error("First block not found")
-//   }
+async function getFirstBlock() {
+  console.log("Waiting for PXE...")
+  await waitForPXE(client)
 
-//   console.log("hash: ", (await firstBlock.hash()).toString())
-// }
+  console.log("Getting first block...")
+  const firstBlock = await client.getBlock(1)
+  if (!firstBlock) {
+    throw new Error("First block not found")
+  }
+
+  console.log("hash: ", (await firstBlock.hash()).toString())
+}
 
 // getFirstBlock()
 
 // 0x1bf729d6820c7353a18c2da120b9f2155fd319aa6e563ed03ba0bf17297e539c
 
-async function fetchETHBalance() {
+export async function fetchETHBalance() {
   const account = await getObsidionDeployerFPCWallet(
     client,
-    AztecAddress.fromString("0x17ed960b40991e00124e6ae4103ccab2f6252020bc5989acdefa3d932f3a98a0"),
-    Fq.fromString("0x178ed2a92a28e9e27df5f3cae20e9c224ab6a3fc3ceaf33668872ac5d1cef21f"),
+    AztecAddress.fromString("0x070a5ba43a5798ce9db97b7d8a6405139521fdcc6dedbe96ef55b22c55da0fbd"),
+    Fq.fromString("0x0ed7685e943c17d1621a54d06711abd8ad4239ba42c0864cd081a2a878ccc04f"),
   )
 
   const tokenContract = await TokenContract.at(
-    AztecAddress.fromString("0x131b4d02b60b399f6bf7fd751759d8165bdd77ecaee925e6bc97f68e3caa3225"),
+    AztecAddress.fromString("0x0aa9d3c542203df2a1975b1924ab94b96b55c6389112150ca8f9406253ec84c3"),
     account,
   )
 
-  const balance = await tokenContract.methods.balance_of_private(account.getAddress()).simulate()
+  const balance = await tokenContract.methods
+    .balance_of_private(
+      AztecAddress.fromString("0x0aa9d3c542203df2a1975b1924ab94b96b55c6389112150ca8f9406253ec84c3"),
+    )
+    .simulate()
   console.log("balance: ", balance)
-
-  // await tokenContract.methods
-  //   .mint_to_private(account.getAddress(), account.getAddress(), BigInt(30e18))
-  //   .send()
-  //   .wait()
-
-  // const balanceAfterMint = await tokenContract.methods
-  //   .balance_of_private(account.getAddress())
-  //   .simulate()
-  // console.log("balanceAfterMint: ", balanceAfterMint)
 }
 
-fetchETHBalance()
+// fetchETHBalance()
 
-async function getBlock() {
+export async function send_in_private() {
+  const account = await getObsidionDeployerFPCWallet(
+    client,
+    AztecAddress.fromString("0x070a5ba43a5798ce9db97b7d8a6405139521fdcc6dedbe96ef55b22c55da0fbd"),
+    Fq.fromString("0x0ed7685e943c17d1621a54d06711abd8ad4239ba42c0864cd081a2a878ccc04f"),
+  )
+
+  const tokenContract = await TokenContract.at(
+    AztecAddress.fromString("0x0aa9d3c542203df2a1975b1924ab94b96b55c6389112150ca8f9406253ec84c3"),
+    account,
+  )
+
+  const tx = await tokenContract.methods
+    .transfer_in_private(
+      account.getAddress(),
+      AztecAddress.fromString("0x0aa9d3c542203df2a1975b1924ab94b96b55c6389112150ca8f9406253ec84c3"),
+      BigInt(1e18),
+      0,
+    )
+    .send()
+    .wait()
+
+  console.log("tx: ", tx)
+}
+
+export async function getBlock() {
   console.log("Waiting for PXE...")
   await waitForPXE(client)
 
@@ -77,7 +98,135 @@ async function getBlock() {
   console.log("blockNumber: ", blockNumber)
 }
 
-getBlock()
+// getBlock()
+
+export async function getObsidionDeployerInfo() {
+  const account = await getObsidionDeployerFPCWallet(
+    client,
+    AztecAddress.fromString("0x13caed4a521e8f8b7903c34cd844375f8467cf6ff760abfc752bab37d657d4ae"),
+    Fq.fromString("0x2cd3996a3397d03cdb371071891c2bcd686997ccac1530f8ceb3be61158c15e9"),
+  )
+
+  const contractMetadata = await client.getContractMetadata(account.getAddress())
+  console.log("contractMetadata: ", contractMetadata)
+
+  if (!contractMetadata || !contractMetadata.contractInstance?.currentContractClassId) {
+    throw new Error("Contract metadata not found")
+  }
+
+  const pubkeyStr = contractMetadata.contractInstance.publicKeys.toString()
+  console.log("pubkeyStr: ", pubkeyStr)
+
+  const contractClass = await client.getContractClassMetadata(
+    contractMetadata.contractInstance.currentContractClassId,
+  )
+  console.log("contractClass: ", contractClass)
+}
+
+export async function getTokenInfo() {
+  const contractMetadata = await client.getContractMetadata(
+    AztecAddress.fromString("0x106815fd6d951c3a3e15c588ca01f33336ac04dc37cb8d3d67e41a57a275f3d6"),
+  )
+  console.log("contractMetadata: ", contractMetadata)
+
+  if (!contractMetadata || !contractMetadata.contractInstance?.currentContractClassId) {
+    throw new Error("Contract metadata not found")
+  }
+
+  const contractClass = await client.getContractClassMetadata(
+    contractMetadata.contractInstance.currentContractClassId,
+  )
+  console.log("contractClass: ", contractClass)
+}
+
+export async function getAccountInfo() {
+  const contractMetadata = await client.getContractMetadata(
+    AztecAddress.fromString("0x0664bce8aeca0ad786a93f8a12f225be0add4d6c121dc78cc139302eb8f371bb"),
+  )
+  console.log("contractMetadata: ", contractMetadata)
+
+  if (
+    !contractMetadata ||
+    !contractMetadata.contractInstance ||
+    !contractMetadata.contractInstance?.currentContractClassId
+  ) {
+    const contract = await node.getContract(
+      AztecAddress.fromString("0x0664bce8aeca0ad786a93f8a12f225be0add4d6c121dc78cc139302eb8f371bb"),
+    )
+    console.log("contract: ", contract)
+    const pubkeyStr = contract?.publicKeys.toString()
+    console.log("pubkeyStr: ", pubkeyStr)
+
+    if (!contract) {
+      throw new Error("Contract not found")
+    }
+    const contractClass = await node.getContractClass(contract.currentContractClassId)
+    console.log("contractClass: ", contractClass)
+  } else {
+    const pubkeyStr = contractMetadata.contractInstance.publicKeys.toString()
+    console.log("pubkeyStr: ", pubkeyStr)
+    const contractClass = await client.getContractClassMetadata(
+      contractMetadata.contractInstance.currentContractClassId,
+    )
+    console.log("contractClass: ", contractClass)
+  }
+}
+
+// getObsidionDeployerInfo()
+
+// async function getPXEAndNodeInfo() {
+//   console.log("Waiting for PXE...")
+//   await waitForPXE(client)
+
+//   console.log("Getting first block...")
+//   const nodeInfo = await client.getNodeInfo()
+//   if (!nodeInfo) {
+//     throw new Error("First block not found")
+//   }
+
+//   console.log("nodeInfo: ", nodeInfo)
+
+//   const pxeInfo = await client.getPXEInfo()
+//   if (!pxeInfo) {
+//     throw new Error("PXE not found")
+//   }
+
+//   console.log("pxeInfo: ", pxeInfo)
+// }
+
+// getPXEAndNodeInfo()
+
+// async function getNetworkId() {
+//   console.log("Waiting for PXE...")
+//   await waitForPXE(client)
+
+//   console.log("Getting first block...")
+//   const block = await client.getBlock(1)
+//   if (!block) {
+//     throw new Error("First block not found")
+//   }
+
+//   console.log("first hash: ", (await block.hash()).toString())
+// }
+
+// getNetworkId()
+
+// async function getContractMetadata() {
+//   console.log("Waiting for PXE...")
+//   await waitForPXE(client)
+
+//   console.log("Getting first block...")
+//   const contractMetadata = await client.getContractMetadata(
+//     AztecAddress.fromString("0x09c30e14977c68af5cc74eae7074b2a26fa3b77308517451b5ded82fd6b8ca61"),
+//   )
+//   if (!contractMetadata) {
+//     throw new Error("First block not found")
+//   }
+
+//   console.log("contractMetadata: ", contractMetadata)
+// }
+
+// getContractMetadata()
 
 // async function calculateTokenArtifact() {
 //   const artifact = TokenContractArtifact

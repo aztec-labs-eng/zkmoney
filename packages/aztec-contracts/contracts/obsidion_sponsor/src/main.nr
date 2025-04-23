@@ -11,6 +11,7 @@ contract ObsidionSponsor {
         macros::{functions::{initializer, private, public}, storage::storage},
         state_vars::{PublicImmutable},
         protocol_types::{address::AztecAddress},
+        protocol_types::traits::{ToField, FromField},
     };
 
     #[storage]
@@ -25,12 +26,12 @@ contract ObsidionSponsor {
     }
 
     #[private]
-    fn fee_entrypoint_private(max_fee: U128, nonce: Field) {
+    fn fee_entrypoint_private(max_fee: u128, nonce: Field) {
         context.set_as_fee_payer();
     }
 
     #[private]
-    fn fee_entrypoint_public(max_fee: U128, nonce: Field) {
+    fn fee_entrypoint_public(max_fee: u128, nonce: Field) {
         context.set_as_fee_payer();
     }
 

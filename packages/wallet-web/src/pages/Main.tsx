@@ -12,16 +12,15 @@ import {
   UnlockWithPasskey,
   NoteDiscovery,
   InitializeApp,
+  GetInfo,
 } from "src/components"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import cn from "classnames"
-import GetInfo from "src/components/GetInfo"
 
 export function Main() {
   const { showUnlockModal } = useAccountContext()
   const { selectedAsset, saveSelectedAsset } = useAssetContext()
-  const { isHeaderOpen, isDarkMode, selectedAction, selectedPage, updateSelectedAction } =
-    useUIConfigContext()
+  const { isHeaderOpen, isDarkMode, selectedPage, updateSelectedAction } = useUIConfigContext()
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
 
   return (

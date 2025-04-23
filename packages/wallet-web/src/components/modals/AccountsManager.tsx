@@ -1,10 +1,8 @@
 import { useState, useEffect } from "react"
-import { CompleteAddress } from "@aztec/aztec.js"
-import { shortenAddress, getSignKeyTypeIdToName } from "src/utils"
+import { shortenAddress, getSignKeyTypeIdToName, compAddrToAztecAddrStr } from "src/utils"
 import { X, Trash2, Loader2, UserCircle, PlusCircle, SwitchCamera } from "lucide-react"
 import { useAccountContext, useAssetContext } from "src/contexts"
 import { AccountStorage } from "src/backend"
-import { SIGN_KEY_TYPE } from "src/types"
 
 type AccountsManagerProps = {
   opened: boolean
@@ -15,7 +13,7 @@ type AccountsManagerProps = {
 }
 
 // TODO: add secret/signing key type to account
-type Account = {
+type AccountItem = {
   address: string
   name: string
   type: string
@@ -31,7 +29,7 @@ export function AccountsManager({
   const { kernelAccount, switchAccount } = useAccountContext()
   const { loadAssets, abortBalanceLoading } = useAssetContext()
 
-  const [accounts, setAccounts] = useState<Account[]>([])
+  const [accounts, setAccounts] = useState<AccountItem[]>([])
   const [currentIndex, setCurrentIndex] = useState<number | undefined>(undefined)
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
   const [deleteConfirmation, setDeleteConfirmation] = useState<number | null>(null)
@@ -45,7 +43,7 @@ export function AccountsManager({
       const loadedAccounts = AccountStorage.getAccounts()
       const accounts = await Promise.all(
         loadedAccounts.map(async (acc) => ({
-          address: (await CompleteAddress.fromString(acc.completeAddress)).address.toString(),
+          address: await compAddrToAztecAddrStr(acc.completeAddress),
           name: acc.name,
           type: getSignKeyTypeIdToName(acc.signKeyConfig.type),
         })),

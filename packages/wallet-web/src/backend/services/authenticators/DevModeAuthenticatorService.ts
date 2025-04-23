@@ -1,9 +1,8 @@
-import { AztecAddress, Fr } from "@aztec/circuits.js"
-import { PXE } from "@aztec/aztec.js"
+import { AztecAddress, PXE, Fr } from "@aztec/aztec.js"
 import { DevAuthenticator, DevModuleContract, KernelAuthenticatorInterface } from "@obsidion/kernel"
 import { AccountStorage, AddressStorage } from "../index"
 import { assert } from "ts-essentials"
-import { getTestAccount, getPaymentOptions } from "src/utils"
+import { getObsidionDeployer, getPaymentOptions } from "src/utils"
 import { KernelAuthenticatorService } from "./interface"
 
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
@@ -51,8 +50,8 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
   private async deployModule(): Promise<AztecAddress | undefined> {
     console.debug("deployDevModule...")
 
-    const deployer = await getTestAccount(this.pxe)
-    const options = await getPaymentOptions(this.pxe)
+    const deployer = await getObsidionDeployer(this.pxe)
+    const options = await getPaymentOptions(this.pxe, true)
     console.log("deployer: ", deployer.getAddress().toString())
 
     try {
@@ -79,6 +78,10 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
     assert(devModuleAddress, "No dev module address found")
 
     return new DevAuthenticator(devModuleAddress, Buffer.from([]))
+  }
+
+  public clearAuthenticator() {
+    this.authenticator = undefined
   }
 
   public async getSecretKey(): Promise<Fr | undefined> {

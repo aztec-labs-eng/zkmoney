@@ -1,12 +1,10 @@
 import { useEffect, useState } from "react"
 import { RefreshCcw, Loader2, SquareArrowOutUpRight, ChevronLeft, ChevronRight } from "lucide-react"
 import { EXPLORER_URL, shortenAddressSm, shortenTxHash } from "src/utils"
-import { useAccountContext } from "src/contexts"
 import cn from "classnames"
 import { CopyIconButton } from "./CopyIconButton"
 import { Transaction } from "src/types"
 import { AccountStorage, TransactionService } from "src/backend"
-// import { dummyTransactions } from "src/utils/dummyTransaction"
 
 const ITEMS_PER_PAGE = 10
 
@@ -34,11 +32,6 @@ export function Transactions() {
   useEffect(() => {
     loadTxs()
   }, [])
-
-  // // Only for testing
-  // useEffect(() => {
-  //   setTransactions([...transactions, ...dummyTransactions])
-  // }, [])
 
   const formatDate = (timestamp: number) => {
     const date = new Date(timestamp)

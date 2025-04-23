@@ -5,10 +5,10 @@ import {
   useNetworkContext,
   useUIConfigContext,
 } from "src/contexts"
-import { NotesFilter } from "@aztec/circuit-types"
 import { UniqueNote } from "@aztec/aztec.js"
 import { NoteStore } from "../types"
 import { AccountStorage } from "src/backend"
+import { NotesFilter } from "@aztec/stdlib/note"
 
 export const useNoteDiscovery = () => {
   const { assets, loadAssets, tokenService, globalTokens } = useAssetContext()
@@ -90,7 +90,7 @@ export const useNoteDiscovery = () => {
 
     try {
       const filter: NotesFilter = {
-        owner: kernelAccount.getAddress(),
+        recipient: kernelAccount.getAddress(),
       }
       const newNotes = await pxe.getNotes(filter)
 
@@ -108,7 +108,7 @@ export const useNoteDiscovery = () => {
               note: {
                 contractAddress: note.contractAddress.toString(),
                 storageSlot: note.storageSlot.toString(),
-                noteTypeId: note.noteTypeId.toString(),
+                recipient: note.recipient.toString(),
                 txHash: note.txHash.toString(),
                 nonce: note.nonce.toString(),
                 items: note.note?.items.map((item) => item.toString()) || [],
