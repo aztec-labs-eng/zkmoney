@@ -18,7 +18,7 @@ import {
 } from "@obsidion/kernel"
 import { useEmail, useIdentityRegistry } from "src/hooks"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { AccountWallet, deriveKeys, Fr, Wallet } from "@aztec/aztec.js"
+import { deriveKeys, Fr, Wallet } from "@aztec/aztec.js"
 import { getObsidionDeployer } from "src/utils"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
@@ -317,10 +317,13 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   }
 
   if (
-    !isFeeJuiceInitialized ||
-    !isEmailRegistryInitialized ||
-    !isIdentityRegistryInitialized ||
-    !isBurnerContractInitialized
+    currentNetwork &&
+    currentNetwork?.type == NETWORK.SANDBOX &&
+    !currentNetwork.isInitialized &&
+    (!isFeeJuiceInitialized ||
+      !isEmailRegistryInitialized ||
+      !isIdentityRegistryInitialized ||
+      !isBurnerContractInitialized)
   ) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-white dark:bg-black">
@@ -349,13 +352,8 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
                   Initializing Obsidion...
                 </h2>
                 <p className="text-black dark:text-white text-center">
-                  {currentNetwork && currentNetwork.type === NETWORK.TESTNET
-                    ? "Syncing PXE service..."
-                    : currentNetwork &&
-                      currentNetwork.type === NETWORK.SANDBOX &&
-                      currentNetwork.isInitialized
-                    ? "Syncing PXE service..."
-                    : "Setting up fee payment infra and bridging Fee Juice. This may take a few minutes..."}
+                  Setting up fee payment infra and bridging Fee Juice. This may take a few
+                  minutes...
                 </p>
               </div>
               <div className="animate-spin rounded-full h-20 w-20 border-b-2 border-black dark:border-purple-500" />

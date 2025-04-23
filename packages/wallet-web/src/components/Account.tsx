@@ -8,18 +8,20 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
 } from "lucide-react"
-import { AccountsManager, AccountCreate, AccountRename, ReceiveFunds } from "./modals"
+import { AccountsManager, AccountRename, ReceiveFunds } from "./modals"
 import {
   useAccountContext,
   useAssetContext,
   useUIConfigContext,
   useAccountModal,
+  useNetworkContext,
 } from "src/contexts"
 import numeral from "numeral"
 import { TotalBalanceValues, Account } from "src/types"
 import { AccountStorage } from "src/backend"
 
 export function AccountDisplay() {
+  const { pxe } = useNetworkContext()
   const { showUnlockModal, kernelAccount } = useAccountContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset } = useAssetContext()
   const { showAccountCreateModal } = useAccountModal()
@@ -37,8 +39,6 @@ export function AccountDisplay() {
 
   useEffect(() => {
     const loadAccount = async () => {
-      if (!kernelAccount) return
-
       const currentAccount = AccountStorage.getCurrentAccount()
       if (!currentAccount) return
 
@@ -52,7 +52,7 @@ export function AccountDisplay() {
     loadAccount()
 
     // kernelAccount just to reflect account changes
-  }, [kernelAccount, showUnlockModal])
+  }, [showUnlockModal])
 
   useEffect(() => {
     if (!assets) return
@@ -150,15 +150,20 @@ export function AccountDisplay() {
                           )}
                         </button>
                         <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                          {assetsLoading ? "Loading..." : "Refresh"}
+                          {assetsLoading ? "Loading Assets..." : "Refresh"}
                         </span>
                       </div>
                     </div>
                   </div>
                   <div className="flex gap-4 sm:gap-6 items-center">
-                    <p className="text-[3rem] leading-[3rem] sm:text-[4rem] sm:leading-[4rem] font-light text-white">
+                    <p
+                      className={`text-[3rem] leading-[3rem] sm:text-[4rem] sm:leading-[4rem] font-light ${
+                        !pxe ? "text-white/50" : "text-white"
+                      }`}
+                    >
                       {numeral(totalBalanceValue?.totalCryptoUSD).format("$0,0.00")}
                     </p>
+
                     <div className="flex gap-2 sm:gap-4">
                       <div className="flex gap-2">
                         <div className="group relative">

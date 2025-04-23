@@ -95,8 +95,8 @@ export const useNetworks = () => {
 
     if (window.confirm(`Are you sure you want to remove ${networkToRemove.displayName}?`)) {
       setNetworks(networks.filter((n) => n.name !== networkToRemove.name))
-      NetworkStorage.removeNetworkConfig(networkToRemove.name)
       await resetStorageForNetwork(networkToRemove.name)
+      await NetworkStorage.removeNetworkConfig(networkToRemove.name)
     }
   }
 

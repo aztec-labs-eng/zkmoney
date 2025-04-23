@@ -10,7 +10,7 @@ export const DEFAULT_TESTNET_L1_RPC_URL = "https://eth-sepolia.public.blastapi.i
 // TODO: add chain id...?
 export const NETWORK = {
   SANDBOX: "sandbox", // whatever localhost
-  DEVNET: "devnet",
+  // DEVNET: "devnet",
   TESTNET: "testnet",
   MAINNET: "mainnet",
 }

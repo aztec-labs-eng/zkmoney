@@ -32,6 +32,11 @@ import { computePartialAddress } from "@aztec/stdlib/contract"
 import { compAddrToAztecAddrStr } from "src/utils"
 
 export const resetStorageForNetwork = async (networkName: string) => {
+  const network = NetworkStorage.getNetworkSync()
+  // set isInitialized to false
+  network.isInitialized = false
+  await NetworkStorage.updateNetwork(network.name, network)
+
   // Get accounts before clearing to handle balance and WebAuthn data
   const accounts = AccountStorage.getAccounts()
 
