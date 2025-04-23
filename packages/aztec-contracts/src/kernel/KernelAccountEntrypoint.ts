@@ -20,7 +20,6 @@ import { CAPSULE_SLOT } from "../utils/constants.js"
 export const DEFAULT_CHAIN_ID = 31337
 /** Default protocol version to use. */
 export const DEFAULT_VERSION = 1
-
 /**
  * Implementation for an entrypoint interface that follows the default entrypoint signature
  * for an account, which accepts an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module

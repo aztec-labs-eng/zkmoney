@@ -10,10 +10,10 @@ import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry"
 import * as fs from 'fs'
 import * as path from 'path'
 import { getProofsFromFixture, getVkeysFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
-import { sendEmptyTxs } from "../../src/kernel/utils"
 import { ultraVkToFields, proofToFields } from "@zkpassport/utils"
 import { ZKPassportHelper } from "../../src/identity/ZkPassportHelper"
 import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method"
+import { sendEmptyTxs } from "../../src/utils"
 
 
 //or maybe can grab from the packaged circuit on the server

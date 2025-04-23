@@ -22,7 +22,7 @@ import { createL1Clients, createEthereumChain, L1Clients } from "@aztec/ethereum
 import { ObsidionDeployerFPCContractClass } from "./ObsidionDeployerFPCContract.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { L1_CHAIN_ID, sendEmptyTxs, TESTNET_TIMEOUT } from "../utils/index.js"
-import { getSponsoredFeePaymentMethod } from "./sponsored_feepayment_method.js"
+import { getSponsoredFeePaymentMethod } from "./sponsored_feepament_method.js"
 //everything is done on one pxe for now.
 
 const MONEYMONEY = 1000000000000000000000n

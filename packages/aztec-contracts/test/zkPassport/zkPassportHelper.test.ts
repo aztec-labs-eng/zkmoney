@@ -3,7 +3,7 @@ import { AccountWalletWithSecretKey, AztecAddress, createPXEClient, deriveKeys, 
 import { beforeAll, describe, expect, it } from "vitest"
 import { getContractProofDataFromFixture, getProofsFromFixture, getVkeysFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
 import { IdentityRegistryService } from "../../src/identity/identityRegistryService"
-import { sendEmptyTxs } from "../../src/kernel/utils"
+import { sendEmptyTxs } from "../../src/utils"
 import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method"
 
 describe("ZkPassportHelper with IdentityRegistryService", () => {

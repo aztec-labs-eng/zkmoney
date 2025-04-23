@@ -6,9 +6,6 @@ use dep::aztec::macros::aztec;
 //has a 1:1 mapping between a zkpassportID and a user address.
 //should be able to be linked, unlinked, needs to verfiy the proof in the function
 
-// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../src/artifacts
-
 #[aztec]
 contract IdentityRegistry {
     use dep::aztec::{
@@ -93,13 +90,6 @@ contract IdentityRegistry {
         //     KEY_HASH,
         //     HONK_IDENTIFIER,
         // );
-        // verify_proof_with_type(
-        //     circuitInputs.vkeys.vkey_a,
-        //     circuitInputs.proofs.proof_a,
-        //     circuitInputs.public_inputs.input_a,
-        //     KEY_HASH,
-        //     HONK_IDENTIFIER,
-        // );
 
         // verify_proof_with_type(
         //     circuitInputs.vkeys.vkey_b,
@@ -109,27 +99,6 @@ contract IdentityRegistry {
         //     HONK_IDENTIFIER,
         // );
         // std::verify_proof_with_type(
-        //     circuitInputs.vkeys.vkey_c,
-        //     circuitInputs.proofs.proof_c,
-        //     circuitInputs.public_inputs.input_c,
-        //     KEY_HASH,
-        //     HONK_IDENTIFIER,
-        // );
-        // verify_proof_with_type(
-        //     circuitInputs.vkeys.vkey_d,
-        //     circuitInputs.proofs.proof_d,
-        //     circuitInputs.public_inputs.input_d,
-        //     KEY_HASH,
-        //     HONK_IDENTIFIER,
-        // );
-        // verify_proof_with_type(
-        //     circuitInputs.vkeys.vkey_b,
-        //     circuitInputs.proofs.proof_b,
-        //     circuitInputs.public_inputs.input_b,
-        //     KEY_HASH,
-        //     HONK_IDENTIFIER,
-        // );
-        // verify_proof_with_type(
         //     circuitInputs.vkeys.vkey_c,
         //     circuitInputs.proofs.proof_c,
         //     circuitInputs.public_inputs.input_c,

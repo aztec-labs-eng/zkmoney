@@ -745,6 +745,19 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                 >
                   <SquareArrowOutUpRight className="w-4 h-4" />
                 </a>
+              <div className="flex items-center justify-center gap-2 my-2 text-center">
+                <span className="text-sm text-gray-500 dark:text-gray-400">
+                  {shortenAddress("0x" + sendTxHash)}
+                </span>
+                <CopyIconButton text={"0x" + sendTxHash} size={4} />
+                <a
+                  href={`${EXPLORER_URL}${"0x" + sendTxHash}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
+                >
+                  <SquareArrowOutUpRight className="w-4 h-4" />
+                </a>
               </div>
             </div>
           )} */}

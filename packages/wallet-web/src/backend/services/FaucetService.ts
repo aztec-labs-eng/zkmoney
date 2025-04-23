@@ -1,4 +1,5 @@
 import { AccountWallet, AztecAddress } from "@aztec/aztec.js"
+import { AccountWallet, AztecAddress } from "@aztec/aztec.js"
 import { assert } from "ts-essentials"
 import { daiLogo, ethLogo, unknownLogo, usdcLogo } from "src/assets"
 import { compAddrToAztecAddr, getObsidionDeployer } from "src/utils"
@@ -199,8 +200,10 @@ export class FaucetService {
 const getFaucetAssets = () => {
   const networkType = NetworkStorage.getNetworkSync().type
   if (networkType === NETWORK.TESTNET) {
+  if (networkType === NETWORK.TESTNET) {
     return [faucetAssets[0]]
   } else {
+    return [faucetAssets[0]]
     return [faucetAssets[0]]
   }
 }

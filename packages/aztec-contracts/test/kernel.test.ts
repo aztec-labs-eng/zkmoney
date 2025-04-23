@@ -40,6 +40,8 @@ import { getSponsoredFPCAddress } from "../src/fee/sponsored_fpc.js"
 
 //start the sandbox normally with "aztec start --sandbox"
 
+//start the sandbox normally with "aztec start --sandbox"
+
 let pxe: PXE
 let feePaymentMethod: SponsoredFeePaymentMethod
 let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
@@ -62,6 +64,11 @@ beforeAll(async () => {
   feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
   // deploy Validators
+  ecdsaAuthenticatorContract = (
+    await EcdsaK256ModuleContract.deploy(deployer)
+      .send({ fee: { paymentMethod: feePaymentMethod } })
+      .wait()
+  ).contract
   ecdsaAuthenticatorContract = (
     await EcdsaK256ModuleContract.deploy(deployer)
       .send({ fee: { paymentMethod: feePaymentMethod } })
@@ -172,6 +179,7 @@ describe("E2E Batcher setup", () => {
 
   it("transact with ecdsa authenticator", async () => {
     // 1. deployment tx
+    // 1. deployment tx
     const counter = (
       await CounterContract.deploy(kernelAccount, 0, kernelAccount.getAddress())
         .send({ fee: { paymentMethod: feePaymentMethod } })
@@ -183,6 +191,7 @@ describe("E2E Batcher setup", () => {
     const countBefore = await counter.methods.get_counter(kernelAccount.getAddress()).simulate()
     console.log("countBefore: ", countBefore)
 
+    // 2. normal tx
     // 2. normal tx
     const tx = await counter
       .withWallet(kernelAccount)
@@ -244,6 +253,8 @@ describe("E2E Batcher setup", () => {
       chainId: kernelAccount.getChainId(),
       version: kernelAccount.getVersion(),
     })
+
+    console.log("requestHash: ", requestHash.toString())
 
     console.log("requestHash: ", requestHash.toString())
 

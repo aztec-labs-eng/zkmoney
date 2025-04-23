@@ -42,6 +42,7 @@ import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../s
 const LITTLEMONEY = 1000
 const MONEYMONEY = 1000000000000000000
 
+
 describe("SponsorBatch", () => {
   let pxe1: PXE
   let pxe2: PXE

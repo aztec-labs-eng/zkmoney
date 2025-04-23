@@ -6,7 +6,7 @@ export default defineConfig({
     hookTimeout: 9999999,
     testTimeout: 9999999,
     deps: {
-      inline: [/@aztec/],
+      inline: [/@zkpassport\/utils/],
     },
   },
 })

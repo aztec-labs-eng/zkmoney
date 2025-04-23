@@ -28,12 +28,8 @@ export async function setupSponsoredFPC(deployer: Wallet, log: LogFn) {
   log(`SponsoredFPC: ${deployed.address}`)
 }
 
-export async function getDeployedSponsoredFPCAddress(pxe: PXE, ) {
+export async function getDeployedSponsoredFPCAddress(pxe: PXE) {
   const fpc = await getSponsoredFPCAddress()
-  const instance = await getSponsoredFPCInstance()
-  const artifact = SponsoredFPCContract.artifact
-  await pxe.registerContract({ instance, artifact })
-  
   const contracts = await pxe.getContracts()
   if (!contracts.find((c) => c.equals(fpc))) {
     throw new Error("SponsoredFPC not deployed.")

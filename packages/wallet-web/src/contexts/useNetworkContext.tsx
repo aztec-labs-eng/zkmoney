@@ -1,7 +1,6 @@
 import {
   type AztecNode,
   createAztecNodeClient,
-  createLogger,
   createPXEClient,
   type PXE,
   waitForPXE,

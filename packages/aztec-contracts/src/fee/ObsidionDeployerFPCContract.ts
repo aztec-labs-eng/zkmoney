@@ -52,12 +52,6 @@ export function getObsidionDeployerFPCWallet(
   address: AztecAddress,
   signingPrivateKey: GrumpkinScalar,
 ): Promise<AccountWallet> {
-  //register the account with PXE
-  // const wallet = await getWallet(pxe, address, new ObsidionDeployerFPCContractClass(signingPrivateKey))
-  // const partialAddress = await wallet.getCompleteAddress().partialAddress
-  // const secretKey = RealFr.fromBuffer(signingPrivateKey.toBuffer())
-  // await pxe.registerAccount( secretKey, partialAddress )
-
   
   return getWallet(pxe, address, new ObsidionDeployerFPCContractClass(signingPrivateKey))
 }
