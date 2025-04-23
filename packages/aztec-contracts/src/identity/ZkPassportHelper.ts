@@ -112,10 +112,14 @@ export class ZKPassportHelper {
       try {
         console.log("Getting proof data from:", typeof proofResult.proof)
         proofData = getProofData(proofResult.proof as string, getNumberOfPublicInputs(proofResult.name!))
-        console.log("Proof data:", proofData)
+        
       } catch (proofError) {
         console.error("Error getting proof data:", proofError)
       }
+      const formattedProofData = proofData.proof.map((hexStr: string) => {
+        // Convert hex string to BigInt
+        return BigInt(hexStr.startsWith("0x") ? hexStr : `0x${hexStr}`)
+      })
 
       // Get verification key using name and hash
       let vkey: bigint[] = []
@@ -195,16 +199,12 @@ export class ZKPassportHelper {
         )
       }
 
-      // Return only the required data: vkey, proof, and public_inputs
-      console.log("vkey length:", vkey.length)
-      console.log("proof length:", proofData.proof.length)
-      console.log("public_inputs length:", publicInputs.length)
-      if (vkey.length !== this.VKEY_SIZE || proofData.proof.length !== this.PROOF_SIZE || publicInputs.length !== 2) {
+      if (vkey.length !== this.VKEY_SIZE || formattedProofData.length !== this.PROOF_SIZE || publicInputs.length !== 2) {
         throw new Error(`Missing required data for SubCircuit${circuitType}`)
       }
       return {
         vkey: vkey,
-        proof: proofData.proof,
+        proof: formattedProofData,
         public_inputs: publicInputs,
       }
     } catch (error) {
