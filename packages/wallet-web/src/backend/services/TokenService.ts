@@ -14,6 +14,8 @@ interface NetworkTokenData {
 }
 
 export class TokenService {
+  private isLoadingBalances = false
+
   constructor(
     public pxe: PXE,
     private node: AztecNode,
@@ -104,30 +106,43 @@ export class TokenService {
 
   public async getAccountBalances(signal: AbortSignal) {
     console.log("[tokenService.getAccountBalances]...")
-    const currentAccount = AccountStorage.getCurrentAccount()
-    assert(currentAccount, "No account selected")
 
-    const address = await compAddrToAztecAddr(currentAccount.completeAddress)
-
-    const balances = await this.getBalances(
-      address,
-      currentAccount.tokens,
-      signal,
-      this.currentWallet,
-    )
-
-    if (!balances) {
-      console.log("No balances found in getAccountBalances")
+    if (this.isLoadingBalances) {
+      console.log("[tokenService.getAccountBalances] Skipping, already fetching balances")
       return
     }
 
-    for (const [token, balance] of Object.entries(balances)) {
-      BalanceStorage.updateBalance(currentAccount.completeAddress, token, balance)
+    try {
+      this.isLoadingBalances = true
+      console.log("[tokenService.getAccountBalances]...")
+      const currentAccount = AccountStorage.getCurrentAccount()
+      assert(currentAccount, "No account selected")
+
+      const address = await compAddrToAztecAddr(currentAccount.completeAddress)
+
+      const balances = await this.getBalances(
+        address,
+        currentAccount.tokens,
+        signal,
+        this.currentWallet,
+      )
+
+      if (!balances) {
+        console.log("No balances found in getAccountBalances")
+        return
+      }
+
+      for (const [token, balance] of Object.entries(balances)) {
+        BalanceStorage.updateBalance(currentAccount.completeAddress, token, balance)
+      }
+
+      console.log("[tokenService.getAccountBalances] balances: ", balances)
+
+      return balances
+    } finally {
+      // Reset flag when done, whether successful or not
+      this.isLoadingBalances = false
     }
-
-    console.log("[tokenService.getAccountBalances] balances: ", balances)
-
-    return balances
   }
 
   public async getAccountBalancesFromLocalStorage() {
