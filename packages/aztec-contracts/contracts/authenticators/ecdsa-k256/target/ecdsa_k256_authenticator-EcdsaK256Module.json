@@ -8194,37 +8194,9 @@
               }
             ]
           },
-          "2896122431943215824": {
-            "error_kind": "fmtstring",
-            "length": 144,
-            "item_types": [
-              {
-                "kind": "integer",
-                "sign": "unsigned",
-                "width": 32
-              }
-            ]
-          },
           "2920182694213909827": {
             "error_kind": "string",
             "string": "attempt to subtract with overflow"
-          },
-          "3305101268118424981": {
-            "error_kind": "string",
-            "string": "Attempted to delete past the length of a CapsuleArray"
-          },
-          "3367683922240523006": {
-            "error_kind": "fmtstring",
-            "length": 58,
-            "item_types": [
-              {
-                "kind": "field"
-              }
-            ]
-          },
-          "4648245235104262460": {
-            "error_kind": "string",
-            "string": "invalid module address"
           },
           "5019202896831570965": {
             "error_kind": "string",
@@ -8747,48 +8719,12 @@
             },
             "visibility": "private"
           },
-          "11091894166229312484": {
-            "error_kind": "fmtstring",
-            "length": 20,
-            "item_types": []
-          },
-          "12099279057757775880": {
-            "error_kind": "string",
-            "string": "DST_LEN too large for offset"
-          },
-          "12822839658937144934": {
-            "error_kind": "fmtstring",
-            "length": 75,
-            "item_types": []
-          },
-          "13649294680379557736": {
-            "error_kind": "string",
-            "string": "extend_from_bounded_vec out of bounds"
-          },
-          "14225679739041873922": {
-            "error_kind": "string",
-            "string": "Index out of bounds"
-          },
-          "14226416790070011836": {
-            "error_kind": "string",
-            "string": "module is not installed"
-          },
-          "14514982005979867414": {
-            "error_kind": "string",
-            "string": "attempt to bit-shift with overflow"
-          },
-          "14657895983200220173": {
-            "error_kind": "string",
-            "string": "Attempted to read past the length of a CapsuleArray"
-          },
-          "15366650908120444287": {
-            "error_kind": "fmtstring",
-            "length": 48,
-            "item_types": [
-              {
-                "kind": "field"
-              },
-              {
+          {
+            "name": "keys",
+            "type": {
+              "kind": "array",
+              "length": 500,
+              "type": {
                 "kind": "field"
               }
             },
@@ -10083,8 +10019,6 @@
         "field_less_than",
         "decompose_hint",
         "lte_hint",
-        "get_auth_witness",
-        "get_note_internal",
         "debug_log_oracle_wrapper",
         "notify_created_nullifier_oracle_wrapper",
         "notify_created_note_oracle_wrapper",

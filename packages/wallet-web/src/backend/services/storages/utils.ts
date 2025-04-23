@@ -2,14 +2,11 @@ import {
   AccountManager,
   AztecAddress,
   AztecNode,
-  AztecNode,
   createPXEClient,
   Fq,
   Fr,
   PXE,
-  PXE,
 } from "@aztec/aztec.js"
-import { NETWORK, NetworkConfig, NetworkStorage } from "./NetworkStorage"
 import { NETWORK, NetworkConfig, NetworkStorage } from "./NetworkStorage"
 import {
   ADDRESS_STORAGE_KEY,
@@ -30,13 +27,7 @@ import {
   OBSIDION_DEPLOYER_SECRET_KEY,
   IdentityRegistryContractArtifact,
   EmailRegistryContractArtifact,
-  DevModuleContractArtifact,
-  OBSIDION_DEPLOYER_SECRET_KEY,
-  IdentityRegistryContractArtifact,
-  EmailRegistryContractArtifact,
 } from "@obsidion/kernel"
-import { computePartialAddress } from "@aztec/stdlib/contract"
-import { compAddrToAztecAddrStr } from "src/utils"
 import { computePartialAddress } from "@aztec/stdlib/contract"
 import { compAddrToAztecAddrStr } from "src/utils"
 
@@ -63,7 +54,6 @@ export const resetStorageForNetwork = async (networkName: string) => {
 
       // Clear EmailStorage data for accounts
       await EmailStorage.removeEmailFromRegistry(
-        await compAddrToAztecAddrStr(account.completeAddress),
         await compAddrToAztecAddrStr(account.completeAddress),
       )
     }),
@@ -105,7 +95,6 @@ export const resetStorageForNetwork = async (networkName: string) => {
     if (network.id) {
       delete parsedData[network.id]
     } else {
-      const networkId = await NetworkStorage.getNetworkId(network.nodeUrl)
       const networkId = await NetworkStorage.getNetworkId(network.nodeUrl)
       if (networkId) {
         delete parsedData[networkId]
@@ -155,7 +144,6 @@ export const synchNetwork = async (networkFrom: NetworkConfig, networkTo: Networ
     // Obsidion deployer fpc
     (async () => {
       if (networkTo.type === NETWORK.TESTNET && addressesFrom.obsidionDeployerFPC) {
-      if (networkTo.type === NETWORK.TESTNET && addressesFrom.obsidionDeployerFPC) {
         // obsidion deployer fpc
         const obsidionDeployerFPCContractMetadata = await pxeFrom.getContractMetadata(
           AztecAddress.fromString(addressesFrom.obsidionDeployerFPC),
@@ -171,7 +159,6 @@ export const synchNetwork = async (networkFrom: NetworkConfig, networkTo: Networ
         )
         const accountTo = await AccountManager.create(
           pxeTo,
-          Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
           Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
           accountContract,
           obsidionDeployerFPCContractMetadata.contractInstance.salt,
