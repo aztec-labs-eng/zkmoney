@@ -397,7 +397,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     // Create a transaction queue item for better UX
     const queueItemId = transactionQueueService.addToQueue(
       `Sending ${amount} ${selectedAsset.symbol}`,
-      60000 // 1 minute estimated duration
+      110000 // 2 min 10 minute estimated duration
     )
 
     // Close the AssetDetails component immediately after queue item is created
@@ -430,15 +430,17 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
       // Update queue to signing status
       transactionQueueService.updateStatus(queueItemId, "signing", 30)
+      transactionQueueService.updateStatus(queueItemId, "simulating", 40)
+      transactionQueueService.updateStatus(queueItemId, "proving", 40)
 
       switch (transactionType) {
         case "send":
           result = await sendToken(selectedToken, recipientAddress, amount, sendType === "public")
           break
         case "shield":
-          transactionQueueService.updateStatus(queueItemId, "failed", 100, "Sending yourself assets is not supported")
-          // Mark completion for failed shield transaction with the correct timestamp
-          TransactionService.updateTransactionCompletion(queueItemId, "failed", Date.now())
+          // transactionQueueService.updateStatus(queueItemId, "failed", 100, "Sending yourself assets is not supported")
+          // // Mark completion for failed shield transaction with the correct timestamp
+          // TransactionService.updateTransactionCompletion(queueItemId, "failed", Date.now())
           return
         case "unshield":
           result = await unshieldToken(selectedAsset, recipientAddress, amount)

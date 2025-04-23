@@ -61,7 +61,7 @@ export function Balance() {
     
     // Create transaction queue item - estimated 20s for full process
     const queueService = TransactionQueueService.getInstance()
-    const queueId = queueService.addToQueue("Receiving Faucet Tokens", 20000)
+    const queueId = queueService.addToQueue("Receiving Faucet Tokens", 150000)
     queueService.updateStatus(queueId, "signing", 10)
     
     setIsFaucetLoading(true)
@@ -71,6 +71,8 @@ export function Balance() {
       
       // Request tokens from the faucet
       const result = await faucetService.deployAndFaucet()
+
+      queueService.updateStatus(queueId, "proving", 50)
       
       if (result.success) {
         // Update queue status to success
