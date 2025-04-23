@@ -241,7 +241,7 @@ export class IdentityRegistryService {
     const sendOptions: SendMethodOptions = options ?? {
       fee: {
         gasSettings: GasSettings.default({
-          maxFeesPerGas: await this.admin.getCurrentBaseFees(),
+          maxFeesPerGas: (await this.admin.getCurrentBaseFees()).mul(1.5),
         }),
       },
       nonce: Fr.random(),

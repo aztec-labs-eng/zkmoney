@@ -104,6 +104,10 @@ export class UIManager extends EventEmitter {
     })
   }
 
+  async updateInitializationStatus(status: "registering" | "initializing" | null) {
+    this.emit("initializationStatusChanged", status)
+  }
+
   async confirm(value?: any) {
     this.emit("confirm", value)
   }

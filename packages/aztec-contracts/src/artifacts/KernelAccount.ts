@@ -149,11 +149,17 @@ initialized: {
     /** entrypoint(app_payload: struct, fee_payload: struct, intent_hashes: array, cancellable: boolean) */
     entrypoint: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike }, fee_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike, is_fee_payer: boolean }, intent_hashes: FieldLike[], cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
+    /** get_current_authenticator_enabled_delay(authenticator: struct) */
+    get_current_authenticator_enabled_delay: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** install_authenticator(authenticator_address: struct, signing_pubkeys: array) */
     install_authenticator: ((authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** is_authenticator_enabled(authenticator: struct) */
     is_authenticator_enabled: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** is_initialized() */
+    is_initialized: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

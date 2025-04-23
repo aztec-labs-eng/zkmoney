@@ -100,6 +100,8 @@ export const sendTransaction = z
       const contractsRegistered = requestParam.registerContracts.length > 0
 
       if (contractsRegistered) {
+        await uiManager.updateInitializationStatus("registering")
+
         const nodeUrl = NetworkStorage.getNetworkSync().nodeUrl
         const aztecNode = createAztecNodeClient(nodeUrl)
         await registerContracts(aztecNode, pxe, requestParam.registerContracts)
@@ -133,7 +135,7 @@ export const sendTransaction = z
 
       const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(pxe, x)))
 
-      const options = await getPaymentOptions(account)
+      const options = await getPaymentOptions(pxe)
       console.log("options: ", options)
 
       const signed = await uiManager.changeUIToSignTx({ requestParam }, account)
@@ -171,9 +173,6 @@ export const sendTransaction = z
       const l2Fees =
         simulatedTx.gasUsed.totalGas.l2Gas *
         (options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas?.toNumber() ?? 0)
-
-      console.log("daFees: ", daFees)
-      console.log("l2Fees: ", l2Fees)
 
       await uiManager.feesEstimated({ daFees, l2Fees })
 

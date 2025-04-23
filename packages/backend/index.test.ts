@@ -50,9 +50,9 @@ describe("Backend", async () => {
     await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME, await deployerWallet.getWallet())
   })
 
-  it.skip("should be able to deploy contracts", async () => {
-    await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME)
-  })
+  // it("should be able to deploy contracts", async () => {
+  //   await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME)
+  // })
 })
 
 const cliWallet = {

@@ -9,7 +9,7 @@ import { getKernelAccountWallet, KernelAccountWalletWithKey, AccountStorage } fr
 import { ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { useNetworkContext } from "src/contexts"
 import { assert } from "ts-essentials"
-import { Fr } from "@aztec/aztec.js"
+import { CompleteAddress, Fr } from "@aztec/aztec.js"
 import { useState } from "react"
 
 // TODO: when VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE = true and user tiggers popup
@@ -44,7 +44,9 @@ export const popupAccountManager = () => {
         Fr.fromString(secretKey),
         kernelAuthenticator,
         ACCOUNT_ADDRESS_SALT,
-        {},
+        {
+          completeAddress: await CompleteAddress.fromString(accountState.completeAddress),
+        },
       )
 
       console.log("kernel account recovered: ", account.getAddress().toString())

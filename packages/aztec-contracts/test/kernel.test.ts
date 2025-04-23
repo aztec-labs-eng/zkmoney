@@ -8,6 +8,7 @@ import {
   computeAuthWitMessageHash,
   AuthWitness,
   SentTx,
+  AztecAddress,
 } from "@aztec/aztec.js"
 import { getDeployedTestAccountsWallets, getInitialTestAccountsWallets } from "@aztec/accounts/testing"
 import { CounterContract } from "@aztec/noir-contracts.js/Counter"
@@ -21,7 +22,12 @@ import {
 } from "../src/kernel/index.js"
 import { KernelAccountContract, EcdsaK256ModuleContract } from "../src/artifacts/index.js"
 import { DepositContract } from "../src/artifacts/Deposit.js"
-import { padDeploymentArgs, sendEmptyTxs, SHARED_MUTABLE_DELAY } from "../src/kernel/utils/index.js"
+import {
+  INITIAL_DELAY_BLOCKS,
+  padDeploymentArgs,
+  sendEmptyTxs,
+  SHARED_MUTABLE_DELAY,
+} from "../src/utils/index.js"
 import { Ecdsa } from "@aztec/foundation/crypto"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
@@ -100,10 +106,23 @@ describe("E2E Batcher setup", () => {
       .simulate()
     expect(isInstalled_Acc).toBe(true)
 
+    const isInitialized_Acc = await kernelAccountContract.methods.is_initialized().simulate()
+    expect(isInitialized_Acc).toBe(true)
+
+    const currentDelay = await kernelAccountContract.methods
+      .get_current_authenticator_enabled_delay(ecdsaAuthenticatorContract.address)
+      .simulate()
+    expect(currentDelay).toBe(BigInt(SHARED_MUTABLE_DELAY))
+
     const isInstalled_Mod = await ecdsaAuthenticatorContract.methods
       .is_installed(kernelAccount.getAddress())
       .simulate()
     expect(isInstalled_Mod).toBe(true)
+
+    const currentDelay_Mod = await ecdsaAuthenticatorContract.methods
+      .get_current_pubkey_index_delay(kernelAccount.getAddress())
+      .simulate()
+    expect(currentDelay_Mod).toBe(BigInt(SHARED_MUTABLE_DELAY))
 
     const signingPublicKey = new Ecdsa().computePublicKey(ecdsaAuthWitnessProvider.getAuthKey())
 
@@ -152,8 +171,9 @@ describe("E2E Batcher setup", () => {
   })
 
   it("transact with ecdsa authenticator", async () => {
+    // 1. deployment tx
     const counter = (
-      await CounterContract.deploy(deployer, 0, kernelAccount.getAddress())
+      await CounterContract.deploy(kernelAccount, 0, kernelAccount.getAddress())
         .send({ fee: { paymentMethod: feePaymentMethod } })
         .wait()
     ).contract
@@ -163,6 +183,7 @@ describe("E2E Batcher setup", () => {
     const countBefore = await counter.methods.get_counter(kernelAccount.getAddress()).simulate()
     console.log("countBefore: ", countBefore)
 
+    // 2. normal tx
     const tx = await counter
       .withWallet(kernelAccount)
       .methods.increment(kernelAccount.getAddress(), kernelAccount.getAddress())

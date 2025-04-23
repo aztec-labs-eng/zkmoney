@@ -8,6 +8,8 @@ import {
   NETWORK,
   DEFAULT_SANDBOX_PXE_NAME,
   DEFAULT_TESTNET_PXE_NAME,
+  DEFAULT_SANDBOX_PXE_NAME,
+  DEFAULT_TESTNET_PXE_NAME,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import { AccountEscrowContract, createFeeJuiceDeployer, getSponsoredFeePaymentMethod, getSponsoredFPCAddress } from "@obsidion/kernel"
@@ -64,6 +66,31 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     }
     initializeAppIfTestnet()
   }, [pxe, aztecNode])
+
+  useEffect(() => {
+    const updateSandbox = async () => {
+      if (
+        isNetworkChecked &&
+        isEmailRegistryInitialized &&
+        isIdentityRegistryInitialized &&
+        isFeeJuiceInitialized &&
+        currentNetwork
+      ) {
+        let network = currentNetwork
+        if (network.type === NETWORK.SANDBOX && !network.isInitialized) {
+          network.isInitialized = true
+          await NetworkStorage.updateNetwork(currentNetwork.name, network)
+        }
+      }
+    }
+    updateSandbox()
+  }, [
+    isNetworkChecked,
+    isEmailRegistryInitialized,
+    isIdentityRegistryInitialized,
+    isFeeJuiceInitialized,
+    currentNetwork,
+  ])
   
     // useEffect(() => {
     //   const initializeContracts = async () => {
@@ -91,7 +118,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   
     useEffect(() => {
       const initializeFPC = async () => {
-        if (!pxe || !aztecNode || !isNetworkChecked) return
+        if (!pxe || !aztecNode || !isNetworkChecked || !isNetworkChecked) return
   
         try {
           // fetch address regardless of whether we're in prod or not
@@ -157,7 +184,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   
     useEffect(() => {
       const initializeEmail = async () => {
-        if (!isFeeJuiceInitialized) return
+        if (!isFeeJuiceInitialized || !isNetworkChecked) return
   
         try {
           const storedEmailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
@@ -186,10 +213,10 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         }
       }
   
-      if (!isEmailRegistryInitialized) {
+      if (!isEmailRegistryInitialized && isNetworkChecked) {
         initializeEmail()
       }
-    }, [isEmailRegistryInitialized, emailRegistryService, isFeeJuiceInitialized, pxe])
+    }, [isEmailRegistryInitialized, emailRegistryService, isFeeJuiceInitialized, isNetworkChecked, pxe])
   
     useEffect(() => {
       const initializeIdentityRegistry = async () => {
@@ -297,9 +324,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     const handleSwitchNetwork = async () => {
       const network = await NetworkStorage.getNetwork()
       if (network.type === NETWORK.TESTNET) {
-        await NetworkStorage.switchNetwork("sandbox_(browser_pxe)")
+        await NetworkStorage.switchNetwork(DEFAULT_SANDBOX_PXE_NAME)
       } else {
-        await NetworkStorage.switchNetwork("testnet_(browser_pxe)")
+        await NetworkStorage.switchNetwork(DEFAULT_TESTNET_PXE_NAME)
       }
       window.location.reload()
     }
@@ -326,33 +353,35 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
                   {currentNetwork && currentNetwork.type === NETWORK.TESTNET
                   ? NETWORK.SANDBOX
                   : NETWORK.TESTNET}
-                </button>
-              </>
-            ) : (
-              <>
-                <div className="flex flex-col items-center justify-center space-y-4">
-                  <h2 className="text-2xl font-bold text-black dark:text-white">
-                    Initializing Obsidion...
-                  </h2>
-                  <p className="text-black dark:text-white text-center">
-                    Setting up fee payment infra and bridging Fee Juice. This may take a few
-                    minutes...
-                  </p>
-                </div>
-                <div className="animate-spin rounded-full h-20 w-20 border-b-2 border-black dark:border-purple-500" />
-              </>
-            )}
-          </div>
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="flex flex-col items-center justify-center space-y-4">
+                <h2 className="text-2xl font-bold text-black dark:text-white">
+                  Initializing Obsidion...
+                </h2>
+                <p className="text-black dark:text-white text-center">
+                  {currentNetwork && currentNetwork.type === NETWORK.TESTNET
+                    ? "Syncing PXE service..."
+                    : currentNetwork &&
+                      currentNetwork.type === NETWORK.SANDBOX &&
+                      currentNetwork.isInitialized
+                    ? "Syncing PXE service..."
+                    : "Setting up fee payment infra and bridging Fee Juice. This may take a few minutes..."}
+                </p>
+              </div>
+              <div className="animate-spin rounded-full h-20 w-20 border-b-2 border-black dark:border-purple-500" />
+            </>
+          )}
         </div>
-      )
-    }
-  
-    return children
+      </div>
+    )
   }
-  
-  export function InitializeApp({ children }: { children: React.ReactNode }) {
-    return <InitializeAppContent>{children}</InitializeAppContent>
-  }
- 
 
-  
+  return children
+}
+
+export function InitializeApp({ children }: { children: React.ReactNode }) {
+  return <InitializeAppContent>{children}</InitializeAppContent>
+}

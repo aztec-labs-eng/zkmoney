@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import { obsidionLogoDark2, obsidionLogoLight2 } from "src/assets"
 import { GlobeIcon } from "lucide-react"
 import { PXEService } from "@aztec/pxe/client/lazy"
@@ -35,6 +35,9 @@ export function WalletPopup() {
     handleSendResponseToHost,
     destroyAll,
   } = useObsidionBridge(true)
+  const [initializationStatus, setInitializationStatus] = useState<
+    "registering" | "initializing" | null
+  >("initializing")
 
   console.log("uiState in WalletPopup: ", uiState)
 
@@ -216,6 +219,20 @@ export function WalletPopup() {
     }, 1500)
   }
 
+  // Add a new effect to listen for initialization status changes
+  useEffect(() => {
+    if (!uiManager) return
+
+    const handleInitializationStatus = (status: "registering" | "initializing" | null) => {
+      setInitializationStatus(status)
+    }
+
+    uiManager.on("initializationStatusChanged", handleInitializationStatus)
+    return () => {
+      uiManager.off("initializationStatusChanged", handleInitializationStatus)
+    }
+  }, [uiManager])
+
   return (
     <div className="w-full min-h-[100svh] h-full flex flex-col overflow-hidden bg-gradient-to-br from-white to-gray-50 dark:from-gray-900 dark:to-gray-800 shadow-2xl">
       {/* Header - always visible */}
@@ -246,7 +263,9 @@ export function WalletPopup() {
                 </div>
 
                 <p className="text-gray-600 dark:text-gray-400 text-lg">
-                  Initializing wallet on popup...
+                  {initializationStatus === "registering"
+                    ? "Registering contracts..."
+                    : "Initializing wallet on popup..."}
                 </p>
               </>
             ) : (

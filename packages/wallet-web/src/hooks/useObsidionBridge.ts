@@ -60,7 +60,6 @@ export function useObsidionBridge(isPopup: boolean) {
 
     // Get URI from query parameters on page load
     const uriParam = searchParams.get("uri")
-    console.log("uriParam", uriParam)
 
     if (isPopup && uriParam) {
       handleJoinBridge(obsidionRpcService, uriParam, true)
@@ -76,7 +75,6 @@ export function useObsidionBridge(isPopup: boolean) {
     }
 
     const storedConnectionState = ConnectionStorage.getCurrentConnectionId()
-    console.log("storedConnectionState", storedConnectionState)
 
     if (storedConnectionState) {
       handleJoinBridge(obsidionRpcService, storedConnectionState, false)
@@ -94,16 +92,13 @@ export function useObsidionBridge(isPopup: boolean) {
       hasAttemptedJoin = true
 
       const connectionState = ConnectionStorage.getConnectionState(connectionString)
-      console.log("connectionState", connectionState)
 
       let keyPair: KeyPair | null = null
       if (connectionState && connectionState.keyPair) {
-        console.log("using existing keyPair")
         keyPair = connectionState.keyPair
       }
 
       const resume = connectionState?.remotePublicKey !== null && !newConnection
-      console.log("resume", resume)
 
       if (!resume) {
         ConnectionStorage.setCurrentConnectionId(connectionString)
@@ -114,7 +109,6 @@ export function useObsidionBridge(isPopup: boolean) {
         resume,
       })
       setBridge(bridgeJoinner)
-      console.log("Bridge joined successfully", bridgeJoinner)
 
       // Save remote public key. if not found, fetch it from local storage
       const remotePublicKey = bridgeJoinner.getRemotePublicKey()
@@ -154,8 +148,6 @@ export function useObsidionBridge(isPopup: boolean) {
           console.log(`Handling RPC request on topic ${topic}:`, remotePublicKey)
 
           await obsidionRpcService.handleRpcRequest(rpcRequest, topic)
-        } else {
-          console.log("Non-RPC message:", message)
         }
       })
 
@@ -163,7 +155,6 @@ export function useObsidionBridge(isPopup: boolean) {
       bridgeJoinner.onConnect(async () => {
         console.log("Connected to bridge")
         if (isPopup && resume) {
-          console.log("sending popup_ready")
           await bridgeJoinner.sendMessage("popup_ready", undefined)
         }
       })
@@ -193,13 +184,7 @@ export function useObsidionBridge(isPopup: boolean) {
     requestId: string,
     result: any,
   ) => {
-    console.log("handleSendResponseToHost", requestId, result)
-    if (!bridge) {
-      console.log("bridge not found")
-      return
-    }
-
-    console.log(`Sending response to app for request ${requestId}:`, result)
+    if (!bridge) return
 
     const params = {
       id: requestId,
@@ -212,7 +197,7 @@ export function useObsidionBridge(isPopup: boolean) {
       params,
     }
 
-    console.log("message", message)
+    console.log(`Sending response to app for request ${requestId}:`, result, message)
 
     try {
       return await bridge.sendMessage(message.method, message.params)
@@ -226,7 +211,6 @@ export function useObsidionBridge(isPopup: boolean) {
     setBridge(null)
     obsidionRpcService?.destroy()
 
-    console.log("destroying connection", connectionString)
     ConnectionStorage.removeCurrentConnectionId()
     ConnectionStorage.removeConnectionState(connectionString)
   }

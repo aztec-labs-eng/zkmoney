@@ -20,7 +20,6 @@ export interface HashParams {
   subHash: bigint
 }
 
-
 export type WebAuthnData = {
   credentialId: string
   pubkey: string

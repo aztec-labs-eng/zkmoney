@@ -1,6 +1,6 @@
-## backend
+# backend
 
-pxe.obsidion.xyz backend doc.
+obsidion.xyz backend doc.
 
 ## Log-in to the server
 
@@ -95,7 +95,36 @@ bun run app.ts
 tmux a -t email # or address or artifact
 ```
 
-## Check tmux sessions
+## Nginx command
+
+### Add a new site
+
 ```shell
-tmux ls
+cd /etc/nginx/sites-available
+sudo nano default
+```
+
+### Save and reload nginx
+
+```shell
+sudo nginx -t
+sudo nginx -s reload
+sudo systemctl restart nginx
+```
+
+## Clean up server
+
+### Get storage usage
+
+```shell
+ubuntu@aws-pixie:~$ df -h
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root        29G  9.0G   20G  33% /
+...
+```
+
+### Delete a specific docker image
+
+```shell
+docker rmi <IMAGE_ID_or_NAME>
 ```

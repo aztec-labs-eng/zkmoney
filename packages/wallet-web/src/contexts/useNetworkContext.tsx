@@ -75,8 +75,8 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
         if (network.pxeUrl !== "") {
           pxe = createPXEClient(network.pxeUrl)
         } else {
+          console.time("createPXEService")
           const config = getPXEServiceConfig()
-          config.rollupVersion = (await node.getNodeInfo()).rollupVersion
           config.dataDirectory = network.name
           config.l1ChainId = isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL
 
@@ -108,6 +108,7 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
 
         // Race between the waitForPXE and the timeout
         await Promise.race([waitForPXE(pxe), timeoutPromise])
+        console.timeEnd("createPXEService")
 
         setPXE(pxe)
         setAztecNode(node)

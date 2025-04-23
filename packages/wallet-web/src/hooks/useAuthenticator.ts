@@ -26,11 +26,9 @@ export const useAuthenticator = () => {
   useEffect(() => {
     const initiWebAuthnService = () => {
       if (!pxe) return
-      console.log("initializeWebAuthnService...")
 
       const service = new WebAuthnServiceService(pxe)
       setWebAuthnService(service)
-      console.log("WebAuthnService initialized.")
     }
 
     const initDevModeAuthenticatorService = () => {
@@ -52,8 +50,6 @@ export const useAuthenticator = () => {
   }, [webAuthnAuthenticatorService, devModeAuthenticatorService, pxe])
 
   async function getAuthenticatorService(signKeyType: SIGN_KEY_TYPE, pxe: PXE) {
-    console.log("getAuthenticator...")
-
     let service
     if (signKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
       service = webAuthnAuthenticatorService ?? new WebAuthnServiceService(pxe)

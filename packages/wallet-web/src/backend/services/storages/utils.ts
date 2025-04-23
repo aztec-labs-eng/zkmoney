@@ -144,21 +144,6 @@ export const synchNetwork = async (networkFrom: NetworkConfig, networkTo: Networ
     // Obsidion deployer fpc
     (async () => {
       if (networkTo.type === NETWORK.TESTNET && addressesFrom.obsidionDeployerFPC) {
-        console.log("registering obsidion deployer fpc")
-
-        const obsidionDeployerFPCContractInstanceExists = (
-          await pxeTo.getContractMetadata(
-            AztecAddress.fromString(addressesFrom.obsidionDeployerFPC),
-          )
-        ).contractInstance
-
-        if (obsidionDeployerFPCContractInstanceExists) {
-          console.log(
-            "Obsidion deployer fpc contract already registered for network:" + networkFrom.name,
-          )
-          return
-        }
-
         // obsidion deployer fpc
         const obsidionDeployerFPCContractMetadata = await pxeFrom.getContractMetadata(
           AztecAddress.fromString(addressesFrom.obsidionDeployerFPC),
@@ -335,18 +320,17 @@ export const registerContractFromObsidionPXE = async (
     // Obsidion deployer fpc
     (async () => {
       if (network.type === NETWORK.TESTNET && addresses.obsidionDeployerFPC) {
-        console.log("registering obsidion deployer fpc")
-
-          const obsidionDeployerFPCContractInstanceExists = (
-            await pxe.getContractMetadata(AztecAddress.fromString(addresses.obsidionDeployerFPC))
-          ).contractInstance
-          console.log(
-            "obsidionDeployerFPCContractInstanceExists: ",
-            obsidionDeployerFPCContractInstanceExists,
-          )
+        const obsidionDeployerFPCContractInstanceExists = (
+          await pxe.getContractMetadata(AztecAddress.fromString(addresses.obsidionDeployerFPC))
+        ).contractInstance
 
         let instance = null
-        if (!obsidionDeployerFPCContractInstanceExists) {
+        if (obsidionDeployerFPCContractInstanceExists) {
+          console.log(
+            "Obsidion Deployer FPC contract already registered for network:" + network.name,
+          )
+          return
+        } else {
           instance = await node.getContract(AztecAddress.fromString(addresses.obsidionDeployerFPC))
           if (!instance) {
             console.log("No obsidion deployer fpc contract found for network:" + network.name)
@@ -356,8 +340,6 @@ export const registerContractFromObsidionPXE = async (
             instance,
             artifact: ObsidionDeployerFPCContractArtifact,
           })
-        } else {
-          instance = obsidionDeployerFPCContractInstanceExists
         }
 
         console.log("fetchedContract Obsidion Deployer FPC", instance)
