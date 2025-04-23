@@ -2,7 +2,13 @@ import { BrowserRouter, Route, Routes } from "react-router-dom"
 import { Main } from "./pages/Main"
 import "./index.css"
 import { WalletPopup } from "./pages/WalletPopup"
-import { AccountProvider, AssetProvider, NetworkProvider, UIConfigProvider, AccountModalProvider } from "src/contexts"
+import {
+  AccountProvider,
+  AssetProvider,
+  NetworkProvider,
+  UIConfigProvider,
+  AccountModalProvider,
+} from "src/contexts"
 import { GoogleOAuthProvider } from "@react-oauth/google"
 import { NotFound } from "./components/NotFound"
 
@@ -11,36 +17,37 @@ const App = () => {
     <>
       <UIConfigProvider>
         <NetworkProvider>
-          <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID}>
-            <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-              <AccountProvider>
-                <AssetProvider>
-                  <AccountModalProvider>
-                    <Routes>
-                      <Route
-                        path="/"
-                        element={<Main />}
-                      >
-                        <Route index element={null} />
-                        <Route path="transactions" element={null} />
-                        <Route path="apps" element={null} />
-                        <Route path="addressbook" element={null} />
-                        <Route path="email_payments" element={null} />
-                        <Route path="note_discovery" element={null} />
-                        <Route path="getinfo" element={null} />
-                        <Route path="settings" element={null} />
-                      </Route>
-                      <Route
-                        path="/sign"
-                        element={<WalletPopup />}
-                      />
-                      <Route path="*" element={<NotFound />} />
-                    </Routes>
-                  </AccountModalProvider>
-                </AssetProvider>
-              </AccountProvider>
-            </BrowserRouter>
-          </GoogleOAuthProvider>
+          <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+            <Routes>
+              <Route path="/sign" element={<WalletPopup />} />
+              <Route
+                path="*"
+                element={
+                  <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID}>
+                    <AccountProvider>
+                      <AssetProvider>
+                        <AccountModalProvider>
+                          <Routes>
+                            <Route path="/" element={<Main />}>
+                              <Route index element={null} />
+                              <Route path="transactions" element={null} />
+                              <Route path="apps" element={null} />
+                              <Route path="addressbook" element={null} />
+                              <Route path="email_payments" element={null} />
+                              <Route path="note_discovery" element={null} />
+                              <Route path="getinfo" element={null} />
+                              <Route path="settings" element={null} />
+                            </Route>
+                            <Route path="*" element={<NotFound />} />
+                          </Routes>
+                        </AccountModalProvider>
+                      </AssetProvider>
+                    </AccountProvider>
+                  </GoogleOAuthProvider>
+                }
+              />
+            </Routes>
+          </BrowserRouter>
         </NetworkProvider>
       </UIConfigProvider>
     </>
