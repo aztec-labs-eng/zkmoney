@@ -9973,15 +9973,15 @@
             "error_kind": "string",
             "string": "Failed to deliver note"
           },
-          "14852030972531140727": {
+          "7170838487182195833": {
             "error_kind": "string",
-            "string": "Function _update_pubkey_index can only be called internally"
+            "string": "this module has been uninstalled"
           },
-          "17595253152434889169": {
+          "7233212735005103307": {
             "error_kind": "string",
-            "string": "offset too large"
+            "string": "attempt to multiply with overflow"
           },
-          "17843811134343075018": {
+          "7764445047318889914": {
             "error_kind": "string",
             "string": "Public data tree index doesn't match witness"
           },
@@ -10476,135 +10476,6 @@
           ],
           "kind": "struct",
           "path": "WebauthnModule::_update_pubkey_index_abi"
-        },
-        {
-          "fields": [
-            {
-              "name": "parameters",
-              "type": {
-                "fields": [
-                  {
-                    "name": "account",
-                    "type": {
-                      "fields": [
-                        {
-                          "name": "inner",
-                          "type": {
-                            "kind": "field"
-                          }
-                        }
-                      ],
-                      "kind": "struct",
-                      "path": "authenticator_interface::aztec::protocol_types::address::aztec_address::AztecAddress"
-                    }
-                  }
-                ],
-                "kind": "struct",
-                "path": "WebauthnModule::get_current_pubkey_index_delay_parameters"
-              }
-            },
-            {
-              "name": "return_type",
-              "type": {
-                "kind": "integer",
-                "sign": "unsigned",
-                "width": 32
-              }
-            }
-          ],
-          "kind": "struct",
-          "path": "WebauthnModule::get_current_pubkey_index_delay_abi"
-        },
-        {
-          "fields": [
-            {
-              "name": "parameters",
-              "type": {
-                "fields": [
-                  {
-                    "name": "keys",
-                    "type": {
-                      "kind": "array",
-                      "length": 500,
-                      "type": {
-                        "kind": "field"
-                      }
-                    }
-                  }
-                ],
-                "kind": "struct",
-                "path": "WebauthnModule::install_parameters"
-              }
-            }
-          ],
-          "kind": "struct",
-          "path": "WebauthnModule::install_abi"
-        },
-        {
-          "fields": [
-            {
-              "name": "parameters",
-              "type": {
-                "fields": [],
-                "kind": "struct",
-                "path": "WebauthnModule::uninstall_parameters"
-              }
-            }
-          ],
-          "kind": "struct",
-          "path": "WebauthnModule::uninstall_abi"
-        },
-        {
-          "fields": [
-            {
-              "name": "parameters",
-              "type": {
-                "fields": [
-                  {
-                    "name": "keys",
-                    "type": {
-                      "kind": "array",
-                      "length": 500,
-                      "type": {
-                        "kind": "field"
-                      }
-                    }
-                  }
-                ],
-                "kind": "struct",
-                "path": "WebauthnModule::reinstall_parameters"
-              }
-            }
-          ],
-          "kind": "struct",
-          "path": "WebauthnModule::reinstall_abi"
-        },
-        {
-          "fields": [
-            {
-              "name": "parameters",
-              "type": {
-                "fields": [
-                  {
-                    "name": "outer_hash",
-                    "type": {
-                      "kind": "field"
-                    }
-                  }
-                ],
-                "kind": "struct",
-                "path": "WebauthnModule::validate_parameters"
-              }
-            },
-            {
-              "name": "return_type",
-              "type": {
-                "kind": "boolean"
-              }
-            }
-          ],
-          "kind": "struct",
-          "path": "WebauthnModule::validate_abi"
         }
       ]
     }

@@ -4,7 +4,7 @@
   "name": "Deposit",
   "functions": [
     {
-      "name": "get_private_mutable",
+      "name": "deposit_private",
       "is_unconstrained": false,
       "custom_attributes": [
         "private"
@@ -3598,19 +3598,6 @@
           "2920182694213909827": {
             "error_kind": "string",
             "string": "attempt to subtract with overflow"
-          },
-          "3305101268118424981": {
-            "error_kind": "string",
-            "string": "Attempted to delete past the length of a CapsuleArray"
-          },
-          "3367683922240523006": {
-            "error_kind": "fmtstring",
-            "length": 58,
-            "item_types": [
-              {
-                "kind": "field"
-              }
-            ]
           },
           "3305101268118424981": {
             "error_kind": "string",
@@ -11370,7 +11357,7 @@
               "type": {
                 "fields": [],
                 "kind": "struct",
-                "path": "Deposit::get_private_immutable_parameters"
+                "path": "Deposit::get_private_mutable_no_emit_parameters"
               }
             },
             {
@@ -11381,7 +11368,7 @@
             }
           ],
           "kind": "struct",
-          "path": "Deposit::get_private_immutable_abi"
+          "path": "Deposit::get_private_mutable_no_emit_abi"
         },
         {
           "fields": [
