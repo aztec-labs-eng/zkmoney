@@ -86,7 +86,7 @@ importers:
         version: 2.23.7(typescript@5.8.3)(zod@3.24.3)
       vite-plugin-wasm:
         specifier: ^3.3.0
-        version: 3.4.1(vite@6.3.1(@types/node@18.19.86)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1))
+        version: 3.4.1(vite@5.4.18(@types/node@18.19.86)(sugarss@4.0.1(postcss@8.5.3)))
       vitest:
         specifier: ^2.1.5
         version: 2.1.9(@types/node@18.19.86)(sugarss@4.0.1(postcss@8.5.3))
@@ -18399,9 +18399,9 @@ snapshots:
     dependencies:
       lib-esm: 0.4.2
 
-  vite-plugin-wasm@3.4.1(vite@6.3.1(@types/node@18.19.86)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1)):
+  vite-plugin-wasm@3.4.1(vite@5.4.18(@types/node@18.19.86)(sugarss@4.0.1(postcss@8.5.3))):
     dependencies:
-      vite: 6.3.1(@types/node@18.19.86)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1)
+      vite: 5.4.18(@types/node@18.19.86)(sugarss@4.0.1(postcss@8.5.3))
 
   vite@5.4.18(@types/node@18.19.86)(sugarss@4.0.1(postcss@8.5.3)):
     dependencies:

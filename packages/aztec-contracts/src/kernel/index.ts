@@ -101,9 +101,6 @@ export async function createKernelAccountWallet(
   // TODO: now that deployer is always obsidion deployer regardless of the network, we don't pass feeOps
   // once we get rid of obsidion deployer, we can uncomment this again
 
-  const feePayer = await feeOptions?.paymentMethod.getFeePayer(feeOptions.gasSettings)
-  console.log("feePayer: ", feePayer?.toString())
-
   try {
     const deployMethod = new DeployMethod(
       accountManager.getInstance().publicKeys,
