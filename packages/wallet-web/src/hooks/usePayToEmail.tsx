@@ -1,0 +1,27 @@
+import { useState, useEffect } from "react"
+import { useAccountContext, useNetworkContext } from "src/contexts"
+import { PayToEmailService } from "@obsidion/kernel"
+
+export const usePayToEmail = (wait?: boolean) => {
+  const { kernelAccount } = useAccountContext()
+  const { pxe } = useNetworkContext()
+  const [payToEmailService, setPayToEmailService] = useState<PayToEmailService | null>(null)
+
+  useEffect(() => {
+    const initPayToEmailService = async () => {
+      if (!pxe || !kernelAccount || wait) return
+
+      try {
+        // Initialize the PayToEmailService with the user's wallet
+        const service = new PayToEmailService(kernelAccount, pxe)
+        setPayToEmailService(service)
+      } catch (error) {
+        console.error("Error initializing pay-to-email service", error)
+      }
+    }
+
+    initPayToEmailService()
+  }, [pxe, kernelAccount, wait])
+
+  return { payToEmailService }
+} 

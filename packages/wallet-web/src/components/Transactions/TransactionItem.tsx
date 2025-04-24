@@ -4,6 +4,7 @@ import { EXPLORER_URL, shortenAddressSm, shortenTxHash } from "src/utils"
 import cn from "classnames"
 import { Transaction, EmailPaymentTransaction, EmailRegistryTransaction, IdentityRegistryTransaction, TokenTransaction } from "src/types"
 import { CopyIconButton } from "../CopyIconButton"
+import { usePayToEmail } from "src/hooks"
 
 // Helper functions for type checking
 const isEmailPaymentTx = (tx: Transaction): tx is EmailPaymentTransaction => 
@@ -37,6 +38,9 @@ export function TransactionItem({
   handleCopyPaylink,
   canRegeneratePaylink
 }: TransactionItemProps) {
+  // Get payToEmailService for generating links
+  const { payToEmailService } = usePayToEmail();
+  
   // Refs for dropdown menu and button
   const dropdownRef = useRef<HTMLDivElement>(null);
   const dropdownButtonRef = useRef<HTMLButtonElement>(null);
@@ -212,6 +216,25 @@ export function TransactionItem({
       document.removeEventListener('mousedown', handleClickOutside);
     };
   }, [isDropdownOpen, setSelectedTransaction]);
+  
+  // Generate payment link using PayToEmailService
+  const generatePaylink = (escrowSecret: string, kernelAccountAddress: string, partialAddress: string): string | null => {
+    if (!payToEmailService) {
+      console.error("Cannot generate payment link: PayToEmailService not initialized");
+      return null;
+    }
+    
+    try {
+      return payToEmailService.generatePaymentLink(
+        escrowSecret,
+        kernelAccountAddress,
+        partialAddress
+      );
+    } catch (error) {
+      console.error("Failed to generate payment link:", error);
+      return null;
+    }
+  };
 
   const renderDropdownContent = (tx: Transaction) => {
     // Handle the dropdown content based on transaction type
@@ -225,34 +248,45 @@ export function TransactionItem({
               
               // Generate and copy the payment link directly
               if (tx.escrowSecret && tx.kernelAccountAddress && tx.partialAddress) {
-                // Create base URL with origin only
-                const baseUrl = window.location.origin
+                // Generate the payment link using the service
+                let paylink: string | null;
                 
-                // Create URL parameters
-                const params = new URLSearchParams()
-                params.append('secret', tx.escrowSecret)
-                params.append('sender', tx.kernelAccountAddress)
-                params.append('partial', tx.partialAddress)
-                const queryString = params.toString()
+                if (payToEmailService) {
+                  paylink = generatePaylink(
+                    tx.escrowSecret,
+                    tx.kernelAccountAddress,
+                    tx.partialAddress
+                  );
+                } else {
+                  // Fallback to direct URL construction if service not available
+                  const baseUrl = window.location.origin;
+                  const params = new URLSearchParams();
+                  params.append('secret', tx.escrowSecret);
+                  params.append('sender', tx.kernelAccountAddress);
+                  params.append('partial', tx.partialAddress);
+                  const queryString = params.toString();
+                  paylink = `${baseUrl}/email_payments?${queryString}`;
+                }
                 
-                // Generate the payment link URL
-                const paylink = `${baseUrl}/email_payments?${queryString}`
-                
-                // Copy to clipboard
-                navigator.clipboard.writeText(paylink)
-                  .then(() => {
-                    // Show feedback message without closing dropdown
-                    handleCopyPaylink(paylink);
-                    
-                    // Save the paylink to the transaction if it doesn't exist
-                    if (!tx.paylink) {
-                      handleRegeneratePaylinkClick(tx);
-                    }
-                  })
-                  .catch(err => {
-                    console.error("Failed to copy payment link:", err);
-                    alert("Failed to copy payment link");
-                  });
+                if (paylink) {
+                  // Copy to clipboard
+                  navigator.clipboard.writeText(paylink)
+                    .then(() => {
+                      // Show feedback message without closing dropdown
+                      handleCopyPaylink(paylink as string);
+                      
+                      // Save the paylink to the transaction if it doesn't exist
+                      if (!tx.paylink) {
+                        handleRegeneratePaylinkClick(tx);
+                      }
+                    })
+                    .catch(err => {
+                      console.error("Failed to copy payment link:", err);
+                      alert("Failed to copy payment link");
+                    });
+                } else {
+                  alert("Failed to generate payment link");
+                }
               } else {
                 alert("Cannot generate payment link: missing required information");
               }

@@ -1,16 +1,12 @@
-import { useState, useEffect } from "react"
-import { AztecAddress, Fr } from "@aztec/aztec.js"
-import { PartialAddress } from "@aztec/stdlib/contract"
-import { AccountEscrowContract, getObsidionDeployerFPCWallet, getSponsoredFeePaymentMethod } from "@obsidion/kernel"
+import { useState } from "react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { Loader2, AlertCircle } from "lucide-react"
 import cn from "classnames"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { TransactionService, AccountStorage } from "src/backend/services"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { bytesToFields, EMAIL_LEN, stringToFixedByteArray } from "@obsidion/kernel"
-import { Transaction, EmailPaymentTransaction } from "src/types"
-import { getObsidionDeployer } from "src/utils"
+import { EmailPaymentTransaction } from "src/types"
+import { usePayToEmail, useServiceStatus } from "src/hooks"
+import { getPaymentOptions } from "src/utils"
 
 interface RefundDepositProps {
   emailHash: string
@@ -43,54 +39,13 @@ export function RefundDeposit({
   const [error, setError] = useState<string | null>(null)
   const { kernelAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
+  const { payToEmailService } = usePayToEmail()
+  const [queueId, setQueueId] = useState<string | null>(null)
   
-  // Helper to format the waiting time in a user-friendly way
-  const formatWaitingPeriod = (waitingPeriodSeconds: number): string => {
-    // The contract uses timestamp units, which are in seconds
-    if (waitingPeriodSeconds <= 0) return "0 seconds";
-    
-    const hours = Math.floor(waitingPeriodSeconds / 3600);
-    const minutes = Math.floor((waitingPeriodSeconds % 3600) / 60);
-    const seconds = waitingPeriodSeconds % 60;
-    
-    const parts = [];
-    if (hours > 0) parts.push(`${hours} hour${hours > 1 ? 's' : ''}`);
-    if (minutes > 0) parts.push(`${minutes} minute${minutes > 1 ? 's' : ''}`);
-    if (seconds > 0 && hours === 0) parts.push(`${seconds} second${seconds > 1 ? 's' : ''}`);
-    
-    return parts.join(', ');
-  };
-
-  // Helper to check if the email is already a hash or needs to be hashed
-  const processEmailHash = (email: string): Fr => {
-    // If the email looks like a hash (starts with 0x and is the right length), use it directly
-    if (email.startsWith('0x') && email.length === 66) {
-      console.log("[RefundDeposit] Email already appears to be a hash, using directly");
-      return Fr.fromString(email);
-    }
-    
-    // If it looks like an email address, we'll need to hash it
-    if (email.includes('@')) {
-      console.log("[RefundDeposit] Email appears to be an email address, hashing it");
-      // Hash the email using the same process as in the Pay To Email component
-      try {
-        const emailBytes = stringToFixedByteArray(email, EMAIL_LEN);
-        const emailFields = bytesToFields(emailBytes);
-        const hash = poseidon2Hash(emailFields);
-        console.log("[RefundDeposit] Email hashed successfully");
-        return Fr.fromString(hash.toString());
-      } catch (error) {
-        console.error("[RefundDeposit] Error hashing email:", error);
-        // Fall back to using the email as a string if hashing fails
-        return Fr.fromString(email);
-      }
-    }
-    
-    // Default case
-    return Fr.fromString(email);
-  };
-
-  // Helper function to mark a transaction as claimed
+  // Connect to service status if queueId exists
+  useServiceStatus(payToEmailService, queueId);
+  
+  // Helper to mark a transaction as claimed
   const markTransactionAsClaimed = (escrowSecret: string, kernelAccountAddress: string) => {
     try {
       console.log("[RefundDeposit] Marking transaction as claimed");
@@ -154,72 +109,40 @@ export function RefundDeposit({
       return;
     }
 
+    if (!payToEmailService) {
+      const errorMsg = "Payment service not initialized. Cannot perform refund.";
+      console.error(`[RefundDeposit] ${errorMsg}`);
+      setError(errorMsg);
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
     try {
-
-      const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
-
       // Get transaction queue service
       const queueService = TransactionQueueService.getInstance();
       
-      // Create refund transaction queue item - estimated 20s for full process
+      // Create refund transaction queue item
       const refundQueueId = queueService.addToQueue("Refund Email Payment", 20000);
+      setQueueId(refundQueueId);
       
-      // Create the secret Fr from stored string
-      const secret = Fr.fromString(escrowSecret);
-      const paddy: PartialAddress = Fr.fromString(partialAddress);
+      // Get payment options
+      const paymentOptions = await getPaymentOptions(pxe);
       
-      // Register the escrow account with PXE
-      const escrowAccount = await pxe.registerAccount(secret, paddy);
-      
-      // Update queue status
-      queueService.updateStatus(refundQueueId, "signing", 20);
-      
-      // Initialize the escrow contract
-      const escrowContract = await AccountEscrowContract.at(
-        escrowAccount.address,
-        kernelAccount
-      );
-      
-      // Convert emailHash to field value
-      const emailHashField = processEmailHash(emailHash);
-
-      //first check the timestamp
-      const obsidionAccount = await getObsidionDeployer(pxe)
-      
-      // Try to check if the waiting period has passed
       try {
-        //todo make this check with the admin account
-        const timestampCheck = await escrowContract.withWallet(obsidionAccount).methods.check_timestamp().simulate();
-        console.log("[RefundDeposit] Timestamp check passed, refund is allowed");
-
-        if (timestampCheck.error) {
-          throw new Error(timestampCheck.error);
-        }
-        
-        // If we reach here, timestamp check passed, proceed with refund
-        // Call the refund_deposit method
-        queueService.updateStatus(refundQueueId, "simulating", 40);
-        const refundTx = await escrowContract.methods.refund_deposit(emailHashField).send({
-          fee: {
-            paymentMethod: paymentMethod
-          }
-        });
-        
-        queueService.updateStatus(refundQueueId, "sending", 70);
-        const refundTxResult = await refundTx.wait();
-        console.log("[RefundDeposit] Transaction completed with hash:", refundTxResult.txHash.toString());
-        
-        // Update queue status to success
-        queueService.updateStatus(refundQueueId, "success", 100, undefined, refundTxResult.txHash.toString());
+        // Call refund method via the PayToEmailService
+        const result = await payToEmailService.refundPayment(
+          escrowSecret,
+          partialAddress,
+          emailHash,
+          paymentOptions
+        );
         
         // Create transaction record
-        console.log("[RefundDeposit] Creating transaction record");
         TransactionService.createEmailPaymentTransaction(
           refundQueueId,
-          refundTxResult.txHash.toString(),
+          result.txHash,
           "Claim Back",
           tokenInfo, // Include token info if available
           undefined, // No recipient for refund (sent back to sender)
@@ -229,11 +152,10 @@ export function RefundDeposit({
           undefined
         );
         
-        // Update transaction timestamp and status in account storage
+        // Update transaction timestamp and status
         TransactionService.updateTransactionCompletion(refundQueueId, "success", Date.now());
-
         
-        // Clear the stored payment data in localStorage to invalidate the PayToEmail details
+        // Clear stored payment data to invalidate the PayToEmail details
         localStorage.removeItem('obsidion_email_payment_data');
         console.log("[RefundDeposit] Cleared stored payment data from localStorage");
         
@@ -270,146 +192,48 @@ export function RefundDeposit({
           console.log("[RefundDeposit] Calling onSuccess callback");
           onSuccess();
         }
-      } catch (timestampError) {
-        // If timestamp check fails, get the error message
-        const errorMsg = timestampError instanceof Error ? timestampError.message : "Unknown error";
-        console.error("[RefundDeposit] Timestamp check failed:", errorMsg);
+      } catch (err: any) {
+        console.error("[RefundDeposit] Failed to refund deposit:", err);
         
-        // Check different error formats
-        // 1. Standard "Refund is not allowed yet" message
-        if (errorMsg.includes("Refund is not allowed yet")) {
-          // Handle waiting period error (existing code)
-          const DEFAULT_WAITING_PERIOD = 100; // seconds, matching the contract
-          const waitingTimeStr = formatWaitingPeriod(DEFAULT_WAITING_PERIOD);
+        // Update queue status to reflect failure
+        queueService.updateStatus(
+          refundQueueId,
+          "failed",
+          100,
+          err instanceof Error ? err.message : "Unknown error"
+        );
+        
+        // Set transaction as failed
+        TransactionService.updateTransactionCompletion(refundQueueId, "failed", Date.now());
+        
+        // Handle specific error cases
+        const errorMessage = err instanceof Error ? err.message : "Unknown error occurred";
+        
+        // Check if the error indicates that the payment has already been claimed
+        if (errorMessage.includes("No notes to claim for this email hash") && kernelAccountAddress && escrowSecret) {
+          console.log("[RefundDeposit] Error indicates payment has already been claimed");
           
-          setError(`This payment cannot be refunded yet. Refunds are only available after a waiting period (approximately ${waitingTimeStr}) to give the recipient time to claim their payment.`);
-        } 
-        // 2. Handle validation error format
-        else if (errorMsg.includes("invalid_type") && errorMsg.includes("functionSelector")) {
-          console.log("[RefundDeposit] Detected timestamp validation error format");
+          // Mark the transaction as claimed in the account storage
+          const wasMarkedAsClaimed = markTransactionAsClaimed(escrowSecret, kernelAccountAddress);
           
-          // This is the specific error thrown when the timestamp check fails in a particular way
-          const DEFAULT_WAITING_PERIOD = 100; // seconds, matching the contract
-          const waitingTimeStr = formatWaitingPeriod(DEFAULT_WAITING_PERIOD);
-          
-          setError(`This payment cannot be refunded yet. Refunds are only available after a waiting period (approximately ${waitingTimeStr}) to give the recipient time to claim their payment.`);
-        }
-        // 3. Try to parse the error if it looks like a JSON string
-        else if (errorMsg.startsWith("[") || errorMsg.startsWith("{")) {
-          try {
-            const parsedError = JSON.parse(errorMsg);
-            console.log("[RefundDeposit] Parsed error object:", parsedError);
+          if (wasMarkedAsClaimed) {
+            setError("This payment has already been claimed by the recipient. It cannot be refunded.");
             
-            // Check if it's the validation error with invalid_type code
-            const hasInvalidTypeError = Array.isArray(parsedError) && 
-              parsedError.some(err => 
-                err.code === "invalid_type" && 
-                (err.path?.includes("functionSelector") || err.path?.some((p: string | number) => p === "functionSelector"))
-              );
-            
-            if (hasInvalidTypeError) {
-              console.log("[RefundDeposit] Detected parsed validation error for timestamp check");
-              const DEFAULT_WAITING_PERIOD = 100; // seconds, matching the contract
-              const waitingTimeStr = formatWaitingPeriod(DEFAULT_WAITING_PERIOD);
-              
-              setError(`This payment cannot be refunded yet. Refunds are only available after a waiting period (approximately ${waitingTimeStr}) to give the recipient time to claim their payment.`);
-            } else {
-              // Unknown parsed error format, throw it to the outer catch
-              throw timestampError;
-            }
-          } catch (parseError) {
-            // If we can't parse the JSON, treat it as an unknown error
-            console.error("[RefundDeposit] Failed to parse error JSON:", parseError);
-            throw timestampError;
+            // Update UI after a short delay
+            setTimeout(() => {
+              if (onCancel) {
+                onCancel();
+              }
+            }, 3000);
           }
-        }
-        else {
-          // For other timestamp-related errors, pass to the catch block
-          throw timestampError;
-        }
-        
-        // Update queue status to reflect specific error (for any waiting period error)
-        try {
-          queueService.updateStatus(
-            refundQueueId,
-            "failed",
-            100,
-            "Refund waiting period not over yet"
-          );
-        } catch (queueError) {
-          console.error("[RefundDeposit] Error updating queue:", queueError);
+        } else {
+          // Default error handling for other cases
+          setError(`Failed to refund deposit: ${errorMessage}`);
         }
       }
     } catch (err) {
-      console.error("[RefundDeposit] Failed to refund deposit:", err);
-      
-      const errorMessage = err instanceof Error ? err.message : "Unknown error occurred";
-      
-      // Handle specific error messages with user-friendly text
-      // Note: "Refund is not allowed yet" is now handled in the inner try-catch
-      // Check if the error indicates that the payment has already been claimed
-      if (errorMessage.includes("No notes to claim for this email hash") && kernelAccountAddress && escrowSecret) {
-        console.log("[RefundDeposit] Error indicates payment has already been claimed");
-        
-        // Mark the transaction as claimed in the account storage
-        const wasMarkedAsClaimed = markTransactionAsClaimed(escrowSecret, kernelAccountAddress);
-        
-        // Get queue service and find the refund transaction
-        const queueService = TransactionQueueService.getInstance();
-        const queue = queueService.getQueue();
-        const refundQueueItem = queue.find(item => item.description === "Refund Email Payment");
-        
-        if (refundQueueItem) {
-          console.log("[RefundDeposit] Updating queue item to failed state");
-          // Update the queue status to reflect the payment was already claimed
-          queueService.updateStatus(
-            refundQueueItem.id,
-            "failed",
-            100,
-            "Payment already claimed by recipient"
-          );
-          
-          // Mark the transaction as failed in the account storage
-          TransactionService.updateTransactionCompletion(refundQueueItem.id, "failed", Date.now());
-        }
-        
-        if (wasMarkedAsClaimed) {
-          setError("This payment has already been claimed by the recipient. It cannot be refunded.");
-          
-          // Update UI after a short delay
-          setTimeout(() => {
-            if (onCancel) {
-              onCancel();
-            }
-          }, 3000);
-        }
-      }
-      else {
-        // Default error handling for other cases
-        setError(`Failed to refund deposit: ${errorMessage}`);
-        
-        // Update queue item if it exists
-        try {
-          const queueService = TransactionQueueService.getInstance();
-          const queue = queueService.getQueue();
-          const refundQueueItem = queue.find(item => item.description === "Refund Email Payment");
-          
-          if (refundQueueItem) {
-            console.log("[RefundDeposit] Updating queue item to failed state");
-            queueService.updateStatus(
-              refundQueueItem.id,
-              "failed",
-              100,
-              errorMessage
-            );
-            
-            // Set the transaction as failed in account storage
-            TransactionService.updateTransactionCompletion(refundQueueItem.id, "failed", Date.now());
-          }
-        } catch (queueError) {
-          console.error("[RefundDeposit] Error updating queue:", queueError);
-        }
-      }
+      console.error("[RefundDeposit] Unexpected error:", err);
+      setError("An unexpected error occurred. Please try again later.");
     } finally {
       setLoading(false);
       console.log("[RefundDeposit] Process finished, loading state set to false");
@@ -467,26 +291,6 @@ export function RefundDeposit({
             This will refund the tokens back to your wallet. Only use this if the recipient has not claimed the payment.
           </p>
           
-          {/* {loading && (
-            <div className="my-4 py-2 px-4 bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-200 rounded">
-              <p className="text-sm font-medium">Current step: {step}</p>
-              <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2 mt-2">
-                <div 
-                  className="bg-blue-600 h-2 rounded-full"
-                  style={{ width: step === "initial" ? "5%" :
-                          step === "initializing" ? "10%" :
-                          step === "creating_account_keys" ? "20%" :
-                          step === "registering_account" ? "30%" :
-                          step === "initializing_contract" ? "40%" :
-                          step === "preparing_transaction" ? "60%" :
-                          step === "sending_transaction" ? "80%" :
-                          step === "creating_record" ? "90%" :
-                          step === "completed" ? "100%" : "50%" }}
-                ></div>
-              </div>
-            </div>
-          )} */}
-          
           <div className="flex gap-2 mt-4">
             <button
               onClick={onCancel}
@@ -497,10 +301,10 @@ export function RefundDeposit({
             
             <button
               onClick={handleRefundDeposit}
-              disabled={loading}
+              disabled={loading || !payToEmailService}
               className={cn(
                 "flex-1 px-4 py-2 flex items-center justify-center rounded-md transition-colors",
-                loading
+                loading || !payToEmailService
                   ? "bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-not-allowed"
                   : "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900"
               )}
