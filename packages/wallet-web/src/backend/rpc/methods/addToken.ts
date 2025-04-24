@@ -1,7 +1,8 @@
 import { z } from "zod"
-import { AccountStorage, TokenService } from "src/backend"
+import { AccountStorage } from "src/backend"
 import { assert } from "ts-essentials"
 import { UIManager } from "../popupUIManager"
+import { TokenStorage } from "src/backend/services/storages/TokenStorage"
 
 export const addToken = z
   .function()
@@ -23,14 +24,11 @@ export const addToken = z
       }),
     ]),
     z.object({
-      tokenService: z.custom<TokenService>((val) => val instanceof TokenService, {
-        message: "Expected TokenService instance",
-      }),
       uiManager: z.instanceof(UIManager),
     }),
   )
   .implement(async ([requestParam], extraParams) => {
-    const { tokenService, uiManager } = extraParams
+    const { uiManager } = extraParams
 
     console.log("requestParam: ", requestParam)
     console.log("extraParams: ", extraParams)
@@ -42,7 +40,6 @@ export const addToken = z
 
     const confirmed = await uiManager.changeUIToAddToken({
       requestParam,
-      tokenService,
     })
 
     if (!confirmed) {
@@ -50,7 +47,7 @@ export const addToken = z
     }
 
     // Get current token addresses to check for existing tokens
-    const currentAccountTokens = tokenService.getCurrentAccountTokens()
+    const currentAccountTokens = TokenStorage.getCurrentAccountTokens()
     const existingAddresses = currentAccountTokens.map((token) => token.address.toLowerCase())
 
     const assets = requestParam.assets
@@ -64,7 +61,7 @@ export const addToken = z
           continue
         }
 
-        await tokenService.addTokenToAccount({
+        await TokenStorage.addTokenToAccount({
           address: asset.options.address,
           name: asset.options.name,
           symbol: asset.options.symbol,

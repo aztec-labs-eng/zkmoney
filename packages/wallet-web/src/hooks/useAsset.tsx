@@ -6,6 +6,7 @@ import {
   NetworkStorage,
   TESTNET_TIMEOUT,
   TokenService,
+  TokenStorage,
 } from "src/backend"
 import { Asset, Balances, Token } from "src/types"
 import { useAccountContext, useNetworkContext } from "src/contexts"
@@ -74,10 +75,11 @@ export const useAsset = () => {
     // First collect all tokens from all accounts
     allAccounts.forEach((account) => {
       account.tokens.forEach((tokenAddress) => {
-        const token = tokenService.getTokens().find((t) => t.address === tokenAddress)
+        const token = TokenStorage.getTokens().find((t) => t.address === tokenAddress)
         if (token) {
           // Add token info to global token service if not already present
-          tokenService.addToken({
+
+          TokenStorage.addToken({
             address: token.address,
             name: token.name,
             symbol: token.symbol,
@@ -199,8 +201,7 @@ export const useAsset = () => {
     if (!tokenService) return
     setAssetsLoading(true)
     const accountCompleteAddress = AccountStorage.getCurrentAccount()?.completeAddress
-
-    const currentTokens = tokenService.getCurrentAccountTokens()
+    const currentTokens = TokenStorage.getCurrentAccountTokens()
 
     if (!checkIsSameAccount(accountCompleteAddress)) {
       setAssetsLoading(false)

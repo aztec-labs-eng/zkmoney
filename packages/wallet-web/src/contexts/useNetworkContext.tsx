@@ -51,74 +51,7 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
     loadNetworks()
   }, [])
 
-  // useEffect(() => {
-  //   const current = networks.find((n) => n.current)
-  //   if (current) {
-  //     setCurrentNetwork(current)
-  //   }
-  // }, [])
-
   useEffect(() => {
-    // const initPXE = async () => {
-    //   const network = currentNetwork
-    //   console.log("network: ", network)
-    //   if (!network) return
-    //   const isProd = network.type === NETWORK.TESTNET
-    //   // Instantiate pxe with the new pxeURL
-
-    //   let pxe: PXE | null = null
-    //   try {
-    //     console.log("network.nodeUrl: ", network.nodeUrl)
-    //     const node = createAztecNodeClient(network.nodeUrl)
-    //     console.log("node: ", node)
-
-    //     if (network.pxeUrl !== "") {
-    //       pxe = createPXEClient(network.pxeUrl)
-    //     } else {
-    //       console.time("createPXEService")
-    //       const config = getPXEServiceConfig()
-    //       config.dataDirectory = network.name
-    //       config.l1ChainId = isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL
-
-    //       // TODO: set this false only in initialization.
-    //       // after that, set it to true to enable prover
-    //       const storedProverSetting = localStorage.getItem("prover_enabled")
-    //       if (!isProd && storedProverSetting !== null) {
-    //         // User has explicitly set a preference
-    //         config.proverEnabled =
-    //           storedProverSetting === "true"
-    //             ? true
-    //             : storedProverSetting === "false"
-    //             ? false
-    //             : isProd
-    //       } else {
-    //         // No user preference, default to isProd
-    //         config.proverEnabled = isProd
-    //       }
-
-    //       console.log("creating pxe with config: ", config)
-
-    //       pxe = await createPXEService(node, config)
-    //     }
-
-    //     // Create a promise that rejects after 10 seconds
-    //     const timeoutPromise = new Promise((_, reject) => {
-    //       setTimeout(() => reject(new Error("PXE connection timeout after 10 seconds")), 10000)
-    //     })
-
-    //     // Race between the waitForPXE and the timeout
-    //     await Promise.race([waitForPXE(pxe), timeoutPromise])
-    //     console.timeEnd("createPXEService")
-
-    //     setPXE(pxe)
-    //     setAztecNode(node)
-    //     setNetworkStatus("stable")
-    //   } catch (error) {
-    //     console.error("Error initializing PXE", error)
-    //     setNetworkStatus("unstable")
-    //   }
-    // }
-    // initPXE()
     const initPXE = async () => {
       const isPopup = window.location.pathname.includes("sign")
       console.log("isPopup in useNetworkContext: ", isPopup)
@@ -186,13 +119,6 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
       throw error // Propagate the error so callers know initialization failed
     }
   }
-
-  // Update the useEffect to use our new function
-  // useEffect(() => {
-  //   if (currentNetwork && !pxe) {
-  //     initializePXE().catch(console.error)
-  //   }
-  // }, [currentNetwork, pxe])
 
   return (
     <NetworkContext.Provider

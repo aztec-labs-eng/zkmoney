@@ -1,31 +1,25 @@
-import { useEffect, useState } from "react"
+import { useEffect } from "react"
 import { obsidionLogoDark2, obsidionLogoLight2 } from "src/assets"
 import { GlobeIcon } from "lucide-react"
-import { PXEService } from "@aztec/pxe/client/lazy"
 import { PXE } from "@aztec/aztec.js"
 import {
   ExtraParams,
   AccountStorage,
   KernelAccountWalletWithKey,
-  TokenService,
   popupAccountManager,
   RpcQueueRequest,
   ConnectionStorage,
 } from "src/backend"
 import { ConnectWallet, ConfirmTx, AddToken, ConfirmAuthWit } from "src/components"
-import { useNetworkContext } from "src/contexts"
 import {
   useObsidionBridge,
   POPUP_MESSAGE_TYPES,
   useBroadCastChannel,
   PopupMessage,
 } from "src/hooks"
-import { getWalletURL } from "src/utils"
-import { assert } from "ts-essentials"
+import { getWalletURL, isDefined } from "src/utils"
 
 export function WalletPopup() {
-  // const { pxe, aztecNode } = useNetworkContext()
-  const { pxe, aztecNode } = useNetworkContext()
   const { handleGetAccount, fetchSecretKeyTimeout, pxeInitPromise } = popupAccountManager()
   const { sendMessage } = useBroadCastChannel()
   const {
@@ -38,9 +32,6 @@ export function WalletPopup() {
     handleSendResponseToHost,
     destroyAll,
   } = useObsidionBridge(true)
-  const [initializationStatus, setInitializationStatus] = useState<
-    "registering" | "initializing" | null
-  >("initializing")
 
   console.log("uiState in WalletPopup: ", uiState)
 
@@ -54,24 +45,14 @@ export function WalletPopup() {
       return
     }
 
-    if (!bridge) {
-      console.log("bridge not found")
-      return
-    }
-
-    if (!obsidionRpcService) {
-      console.log("obsidionRpcService not found")
-      return
-    }
+    if (!isDefined(bridge, "bridge")) return
+    if (!isDefined(obsidionRpcService, "obsidionRpcService")) return
 
     // Handler for queue updates
     const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
       console.log("Queue updated:", queue)
 
-      if (!uiManager) {
-        console.log("uiManager not found")
-        return
-      }
+      if (!isDefined(uiManager, "uiManager")) return
 
       if (queue.length === 0) {
         console.log("queue is empty")
@@ -80,8 +61,6 @@ export function WalletPopup() {
 
       const latestRequest = queue[queue.length - 1]
 
-      let account: KernelAccountWalletWithKey
-      let pxe: PXEService
       let extraParams = { uiManager } as ExtraParams // Initialize extraParams with uiManager
 
       let connectCall = false
@@ -97,66 +76,27 @@ export function WalletPopup() {
 
           break
         case "aztec_sendTransaction":
-          // handleGetAccount needs pxe. otherwise it throws
-          // if (!pxe) {
-          //   console.log("pxe not found")
-          //   return
-          // }
-
-          // if (pxeInitPromise) {
-          //   try {
-          //     await pxeInitPromise
-          //   } catch (error) {
-          //     console.error("Failed to initialize PXE:", error)
-          //     return
-          //   }
-          // }
-
+          console.log("aztec_sendTransaction")
           if (!pxeInitPromise) {
             console.log("pxeInitPromise not found")
             return
           }
 
-          console.log("pxeInitPromise in handleQueueUpdate: ", pxeInitPromise)
-
-          const ret = handleGetAccount(pxeInitPromise)
-          console.log("ret in handleQueueUpdate: ", ret)
-          if (ret === undefined) {
-            console.log("ret not found")
+          const accountPromise = handleGetAccount(pxeInitPromise)
+          if (!accountPromise) {
+            console.log("accountPromise not found")
             return
           }
-          // account = ret.account
-          // pxe = ret.pxe as PXEService
-          // const currentPXE = useNetworkContext().pxe
-          // assert(currentPXE, "PXE not found")
 
           extraParams = {
             ...extraParams,
-            // pxe: pxe as PXEService,
-            // pxe,
-            // account,
-            accountPromise: ret as Promise<{ pxe: PXE; account: KernelAccountWalletWithKey }>,
+            pxeInitPromise: pxeInitPromise as Promise<PXE>,
+            accountPromise: accountPromise as Promise<KernelAccountWalletWithKey>,
           }
 
           break
         case "wallet_watchAssets":
-          // if (!pxe || !aztecNode) {
-          //   console.log("pxe or aztecNode not found")
-          //   return
-          // }
-
-          // if (!pxeInitPromise) {
-          //   console.log("pxeInitPromise not found")
-          //   return
-          // }
-
-          // // account = await handleGetAccount(pxeInitPromise)
-
-          // extraParams = {
-          //   ...extraParams,
-          //   tokenService: new TokenService(pxe, aztecNode, account),
-          // }
-
+          console.log("wallet_watchAssets")
           watchAssetsCall = true
           break
         default:
@@ -164,7 +104,6 @@ export function WalletPopup() {
       }
 
       try {
-        console.log("extraParams in handleQueueUpdate: ", extraParams)
         const methodResult = await obsidionRpcService.executeMethod(
           latestRequest.rpcRequest.method,
           latestRequest.rpcRequest.params,
@@ -242,7 +181,7 @@ export function WalletPopup() {
     return () => {
       obsidionRpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [obsidionRpcService, bridge, uiManager, pxe, aztecNode, pxeInitPromise])
+  }, [obsidionRpcService, bridge, uiManager, pxeInitPromise])
 
   const handleVisitObsidionApp = (destroyConnection: boolean = false) => {
     if (destroyConnection) {
@@ -255,20 +194,6 @@ export function WalletPopup() {
       window.close()
     }, 1500)
   }
-
-  // Add a new effect to listen for initialization status changes
-  useEffect(() => {
-    if (!uiManager) return
-
-    const handleInitializationStatus = (status: "registering" | "initializing" | null) => {
-      setInitializationStatus(status)
-    }
-
-    uiManager.on("initializationStatusChanged", handleInitializationStatus)
-    return () => {
-      uiManager.off("initializationStatusChanged", handleInitializationStatus)
-    }
-  }, [uiManager])
 
   return (
     <div className="w-full min-h-[100svh] h-full flex flex-col overflow-hidden bg-gradient-to-br from-white to-gray-50 dark:from-gray-900 dark:to-gray-800 shadow-2xl">
@@ -305,7 +230,7 @@ export function WalletPopup() {
               </>
             ) : (
               <p className="text-center text-gray-600 dark:text-gray-400 text-lg">
-                Failed to restore account. <br /> Please open{" "}
+                Failed to restore account. <br /> You may need to open{" "}
                 <a
                   href="#"
                   onClick={() => handleVisitObsidionApp()}
@@ -333,7 +258,6 @@ export function WalletPopup() {
             <ConfirmTx
               requestParam={uiState.params.requestParam}
               uiManager={uiState.params.uiManager}
-              // account={uiState.account}
               component={uiState.component}
             />
           )}
@@ -341,7 +265,6 @@ export function WalletPopup() {
           {uiState.component === "ConfirmAuthWit" && (
             <ConfirmAuthWit
               authWitnesses={uiState.params.authWitnesses}
-              // account={uiState.account!}
               uiManager={uiState.params.uiManager}
             />
           )}
@@ -349,7 +272,6 @@ export function WalletPopup() {
           {uiState.component === "AddToken" && (
             <AddToken
               requestParam={uiState.params.requestParam}
-              tokenService={uiState.params.tokenService}
               uiManager={uiState.params.uiManager}
             />
           )}

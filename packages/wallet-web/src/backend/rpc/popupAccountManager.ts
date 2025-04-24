@@ -4,14 +4,19 @@ import {
   PopupMessageSecretKey,
   useAuthenticator,
   useBroadCastChannel,
-  useObsidionBridge,
 } from "src/hooks"
-import { getKernelAccountWallet, KernelAccountWalletWithKey, AccountStorage } from "src/backend"
+import {
+  getKernelAccountWallet,
+  KernelAccountWalletWithKey,
+  AccountStorage,
+  getSecretKeyFromLocalStorage,
+} from "src/backend"
 import { ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { useNetworkContext } from "src/contexts"
 import { assert } from "ts-essentials"
 import { CompleteAddress, Fr, type PXE } from "@aztec/aztec.js"
 import { useEffect, useState } from "react"
+import { SIGN_KEY_TYPE } from "src/types"
 
 // TODO: when VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE = true and user tiggers popup
 // even though the main site is not opened, the secret key should be restored calling webauthn.
@@ -46,7 +51,6 @@ export const popupAccountManager = () => {
     pxeInitPromise: Promise<PXE | undefined>,
   ) => {
     try {
-      // assert(pxe, "PXE not found")
       console.log("pxeInitPromise in recoverKernelAccount: ", pxeInitPromise)
       let currentPXE
       if (pxeInitPromise) {
@@ -81,13 +85,25 @@ export const popupAccountManager = () => {
       )
 
       console.log("kernel account recovered: ", account.getAddress().toString())
-      return {
-        account,
-        pxe: currentPXE,
-      }
+      return account
     } catch (e) {
       console.error("Error in recoverKernelAccount: ", e)
       throw e
+    }
+  }
+
+  const fetchSecretKeyFromLocalStorage = () => {
+    const account = AccountStorage.getCurrentAccount()
+    if (!account) {
+      return null
+    }
+    if (account.signKeyConfig.type === SIGN_KEY_TYPE.DEV) {
+      return account.signKeyConfig.devKey
+    } else if (account.signKeyConfig.type === SIGN_KEY_TYPE.WEB_AUTHN) {
+      const credentialId = account.signKeyConfig.webauthnData.credentialId
+      return getSecretKeyFromLocalStorage(credentialId)
+    } else {
+      return undefined
     }
   }
 
@@ -124,64 +140,83 @@ export const popupAccountManager = () => {
     // Create a timeout that will trigger after 10 seconds
     let timeoutId: NodeJS.Timeout
 
-    return new Promise<{ account: KernelAccountWalletWithKey; pxe: PXE }>((resolve, reject) => {
-      // Set 10 second timeout
-      timeoutId = setTimeout(() => {
-        // If this executes, the secret key fetch is taking too long
-        setFetchSecretKeyTimeout(true)
-        // Note: We don't reject the promise here as we still want to wait for the response
-        console.log("Secret key fetch timeout reached (10s)")
-      }, 10000)
+    return new Promise<KernelAccountWalletWithKey>(async (resolve, reject) => {
+      try {
+        // First try to get the secret key from localStorage
+        const secretKeyFromLocalStorage = fetchSecretKeyFromLocalStorage()
 
-      // In test where VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE = true,
-      // just fetch it from local storage
-      // Set up message handler for the response
-      const messageHandler = async (event: MessageEvent) => {
-        const isValid = await validateEvent(event)
-        if (!isValid) return
+        if (secretKeyFromLocalStorage) {
+          console.log("Secret key found in localStorage, recovering account...")
+          const account = await recoverKernelAccount(secretKeyFromLocalStorage, pxeInitPromise)
+          if (account) {
+            resolve(account)
+            return
+          }
+          console.log(
+            "Failed to recover account with localStorage key, falling back to broadcast channel",
+          )
+        }
 
-        const message: PopupMessageSecretKey = event.data
-        if (message.type === POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP) {
-          channelRef.current?.removeEventListener("message", messageHandler)
+        // If we don't have a valid secret key from localStorage, use the broadcast channel
+        // Set 10 second timeout
+        timeoutId = setTimeout(() => {
+          // If this executes, the secret key fetch is taking too long
+          setFetchSecretKeyTimeout(true)
+          // Note: We don't reject the promise here as we still want to wait for the response
+          console.log("Secret key fetch timeout reached (10s)")
+        }, 10000)
 
-          // Clear the timeout since we got a response
-          clearTimeout(timeoutId)
+        // Set up message handler for the response
+        const messageHandler = async (event: MessageEvent) => {
+          const isValid = await validateEvent(event)
+          if (!isValid) return
 
-          const payload = message.payload
-          if (payload && payload.secretKey !== "") {
-            try {
-              const { account, pxe } = await recoverKernelAccount(payload.secretKey, pxeInitPromise)
-              if (!account) {
-                console.log("account not found")
-                return
+          const message: PopupMessageSecretKey = event.data
+          if (message.type === POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP) {
+            channelRef.current?.removeEventListener("message", messageHandler)
+
+            // Clear the timeout since we got a response
+            clearTimeout(timeoutId)
+
+            const payload = message.payload
+            if (payload && payload.secretKey !== "") {
+              try {
+                const account = await recoverKernelAccount(payload.secretKey, pxeInitPromise)
+                if (!account) {
+                  console.log("account not found")
+                  return
+                }
+                resolve(account)
+              } catch (error) {
+                reject(error)
               }
-              resolve({ account, pxe })
-            } catch (error) {
-              reject(error)
-            } finally {
-              handleGetAccountInProgress = false
+            } else {
+              reject(new Error("Invalid secret key received"))
             }
-          } else {
-            reject(new Error("Invalid secret key received"))
           }
         }
+
+        // Add temporary message handler
+        channelRef.current?.addEventListener("message", messageHandler)
+
+        // Send the FETCH_KEY_REQ_POPUP message
+        const message = {
+          from: "popup",
+          type: POPUP_MESSAGE_TYPES.FETCH_KEY_REQ_POPUP,
+          payload: "",
+        } as PopupMessage
+
+        sendMessage(message)
+        console.log("Sent FETCH_KEY_REQ_POPUP request")
+      } catch (error) {
+        reject(error)
+      } finally {
+        // Note: handleGetAccountInProgress is now set to false in the finally block below
       }
-
-      // Add temporary message handler
-      channelRef.current?.addEventListener("message", messageHandler)
-
-      // Send the FETCH_KEY_REQ_POPUP message
-      const message = {
-        from: "popup",
-        type: POPUP_MESSAGE_TYPES.FETCH_KEY_REQ_POPUP,
-        payload: "",
-      } as PopupMessage
-
-      sendMessage(message)
-      console.log("Sent FETCH_KEY_REQ_POPUP request")
     }).finally(() => {
       // Ensure timeout is cleared if promise resolves or rejects quickly
       clearTimeout(timeoutId)
+      handleGetAccountInProgress = false
     })
   }
 

@@ -16,9 +16,15 @@ import { Asset } from "src/types"
 import { useAssetContext, useUIConfigContext, useNetworkContext } from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { useCopyText } from "src/hooks"
-import { FaucetService, TransactionService } from "src/backend"
-import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
+import {
+  FaucetService,
+  TransactionService,
+  TransactionQueueService,
+  TokenStorage,
+} from "src/backend"
+import {} from "src/backend/services/TransactionQueueService"
 import { AddTokenModal, RemoveTokenModal } from "./modals"
+import {} from "src/backend/services/storages/TokenStorage"
 
 const ITEMS_PER_PAGE = 10
 
@@ -134,8 +140,7 @@ export function Balance() {
     symbol: string,
     decimals: number,
   ) => {
-    if (!tokenService) return
-    await tokenService.addTokenToAccount({ address, name, symbol, decimals })
+    await TokenStorage.addTokenToAccount({ address, name, symbol, decimals })
     loadAssets(true)
     setIsAddTokenModalOpen(false)
   }
@@ -149,8 +154,7 @@ export function Balance() {
 
   const handleRemoveToken = async (address: string) => {
     console.log("handleRemoveToken...", address)
-    if (!tokenService) return
-    await tokenService.removeTokenFromAccount(address)
+    await TokenStorage.removeTokenFromAccount(address)
     await loadAssets(true)
   }
 

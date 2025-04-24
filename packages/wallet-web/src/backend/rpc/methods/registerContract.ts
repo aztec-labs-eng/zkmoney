@@ -6,10 +6,13 @@ import { assert } from "ts-essentials"
 
 export async function registerContracts(
   aztecNode: AztecNode,
-  pxe: PXE,
+  // pxe: PXE,
+  pxePromise: Promise<PXE>,
   serialized: SerializedRegisterContract[],
 ) {
   console.log("registering contracts...")
+
+  const pxe = await pxePromise
 
   // if the contract instance and artifact is already registered, rm it from the list
   for (const serializedContract of serialized) {

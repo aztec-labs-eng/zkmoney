@@ -53,47 +53,37 @@ export class UIManager extends EventEmitter {
     })
   }
 
-  // async changeUIToSignTx(params: any, account: KernelAccountWalletWithKey): Promise<boolean> {
   async changeUIToSignTx(params: any): Promise<boolean> {
     console.log("changeUIToSignTx...")
     console.log("params: ", params)
-    // console.log("account: ", account)
     return this.changeUI({
       component: "SignTx",
       params: {
         ...params,
         uiManager: this,
       },
-      // account,
     })
   }
 
-  // async changeUIToConfirmTx(params: any, account: KernelAccountWalletWithKey): Promise<boolean> {
   async changeUIToConfirmTx(params: any): Promise<boolean> {
     console.log("changeUIToConfirmTx...")
     console.log("params: ", params)
-    // console.log("account: ", account)
     return this.changeUI({
       component: "ConfirmTx",
       params: {
         ...params,
         uiManager: this,
       },
-      // account,
     })
   }
 
-  async changeUIToConfirmAuthWit(
-    params: any,
-    // account: KernelAccountWalletWithKey,
-  ): Promise<boolean> {
+  async changeUIToConfirmAuthWit(params: any): Promise<boolean> {
     return this.changeUI({
       component: "ConfirmAuthWit",
       params: {
         ...params,
         uiManager: this,
       },
-      // account,
     })
   }
 
