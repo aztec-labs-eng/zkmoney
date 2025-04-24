@@ -14,17 +14,21 @@ export const useIdentityRegistry = (wait?: boolean) => {
     const initIdentityRegistryService = async () => {
       if (!pxe || wait) return
 
-      const admin = await getObsidionDeployer(pxe)
+      try {
+        const admin = await getObsidionDeployer(pxe)
 
-      const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
-      let identityRegistryService
-      if (!identityRegistryAddress) {
-        identityRegistryService = new IdentityRegistryService(admin)
-      } else {
-        identityRegistryService = new IdentityRegistryService(admin, identityRegistryAddress)
+        const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
+        let identityRegistryService
+        if (!identityRegistryAddress) {
+          identityRegistryService = new IdentityRegistryService(admin)
+        } else {
+          identityRegistryService = new IdentityRegistryService(admin, identityRegistryAddress)
+        }
+
+        setIdentityRegistryService(identityRegistryService)
+      } catch (error) {
+        console.error("Failed to initialize identity registry service", error)
       }
-
-      setIdentityRegistryService(identityRegistryService)
     }
     initIdentityRegistryService()
   }, [pxe, wait])

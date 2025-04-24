@@ -82,6 +82,13 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       ) {
         let network = currentNetwork
         if (network.type === NETWORK.SANDBOX && !network.isInitialized) {
+          // double check
+          const obsidionDeployerFPC = await AddressStorage.getObsidionDeployerFPC()
+          if (!obsidionDeployerFPC) {
+            console.log("obsidionDeployerFPC not found, skipping...")
+            return
+          }
+
           network.isInitialized = true
           await NetworkStorage.updateNetwork(currentNetwork.name, network)
         }

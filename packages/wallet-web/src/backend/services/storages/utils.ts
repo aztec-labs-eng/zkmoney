@@ -131,6 +131,11 @@ export const synchNetwork = async (networkFrom: NetworkConfig, networkTo: Networ
     return
   }
 
+  if (!networkFrom.pxeUrl || !networkTo.pxeUrl) {
+    console.log("Not supported for browser pxe")
+    return
+  }
+
   console.log("instantiating pxes")
 
   const pxeFrom = createPXEClient(networkFrom.pxeUrl)
