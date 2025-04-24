@@ -24,10 +24,11 @@ import cn from "classnames"
 export function Main() {
   const { showUnlockModal } = useAccountContext()
   const { selectedAsset, saveSelectedAsset } = useAssetContext()
-  const { isHeaderOpen, isDarkMode, selectedPage, updateSelectedPage, updateSelectedAction } = useUIConfigContext()
+  const { isHeaderOpen, isDarkMode, selectedPage, updateSelectedPage, updateSelectedAction } =
+    useUIConfigContext()
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
   const location = useLocation()
-  
+
   // Get the global transaction queue service
   const transactionQueueService = TransactionQueueService.getInstance()
 
@@ -69,9 +70,11 @@ export function Main() {
             {selectedPage === "email_payments" && <EmailPayments />}
             {selectedPage === "note_discovery" && <NoteDiscovery />}
             {selectedPage === "getinfo" && <GetInfo />}
-            
+
             {/* React Router outlet (not used, but needed for routing to work) */}
-            <div style={{ display: 'none' }}><Outlet /></div>
+            <div style={{ display: "none" }}>
+              <Outlet />
+            </div>
           </div>
           <Footer isDarkMode={isDarkMode} />
 
@@ -84,7 +87,7 @@ export function Main() {
             />
           )}
         </div>
-        
+
         {/* Global Toast Container with portal styling to keep it above everything */}
         <div className="fixed bottom-8 right-8 z-[9999] pointer-events-none">
           <div className="pointer-events-auto">

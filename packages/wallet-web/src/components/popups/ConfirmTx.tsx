@@ -1,4 +1,4 @@
-import { KernelAccountWalletWithKey, UIManager } from "src/backend"
+import { KernelAccountWalletWithKey, LoadingStatus, UIManager } from "src/backend"
 import { type RpcRequestMap } from "@nemi-fi/wallet-sdk/internal"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
@@ -9,22 +9,12 @@ import numeral from "numeral"
 
 type ConfirmTxProps = {
   requestParam: Parameters<RpcRequestMap["aztec_sendTransaction"]>[0]
-  account: KernelAccountWalletWithKey | undefined
   uiManager: UIManager
   component: "ConfirmTx" | "SignTx"
 }
 
-type LoadingStatus =
-  | "proving"
-  | "signing"
-  | "simulating"
-  | "proving"
-  | "sending"
-  | "rejecting"
-  | null
-
 export function ConfirmTx(params: ConfirmTxProps) {
-  const { requestParam, account, uiManager, component } = params
+  const { requestParam, uiManager, component } = params
   const sendTxParams = requestParam
   const [showArguments, setShowArguments] = useState(false)
   const toggleArguments = () => setShowArguments(!showArguments)
@@ -100,6 +90,10 @@ export function ConfirmTx(params: ConfirmTxProps) {
       ? "Signing Transaction..."
       : loadingStatus === "rejecting"
       ? "Rejecting Transaction..."
+      : loadingStatus === "registering"
+      ? "Registering Contracts..."
+      : loadingStatus === "loading"
+      ? "Starting signing process..."
       : "Processing Transaction..."
 
   // Determine if we're in the signing phase (signing, simulating, proving) or the sending phase
@@ -270,9 +264,9 @@ export function ConfirmTx(params: ConfirmTxProps) {
             {isSigningPhase ? (
               <button
                 onClick={handleSign}
-                disabled={isLoading || !account}
+                disabled={isLoading}
                 className={`flex-1 py-3 text-base font-medium rounded-lg transition-all ${
-                  !isLoading && account
+                  !isLoading
                     ? "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700"
                     : "bg-purple-300 dark:bg-blue-800/50 text-white/80 cursor-not-allowed"
                 }`}
@@ -282,9 +276,9 @@ export function ConfirmTx(params: ConfirmTxProps) {
             ) : (
               <button
                 onClick={handleConfirm}
-                disabled={isLoading || !account}
+                disabled={isLoading}
                 className={`flex-1 py-3 text-base font-medium rounded-lg transition-all ${
-                  !isLoading && account
+                  !isLoading
                     ? "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700"
                     : "bg-purple-300 dark:bg-blue-800/50 text-white/80 cursor-not-allowed"
                 }`}

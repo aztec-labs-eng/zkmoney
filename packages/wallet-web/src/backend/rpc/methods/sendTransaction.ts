@@ -6,6 +6,7 @@ import {
   SentTx,
   computeAuthWitMessageHash,
   createAztecNodeClient,
+  PXE,
 } from "@aztec/aztec.js"
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
@@ -83,38 +84,60 @@ export const sendTransaction = z
       }),
     ]),
     z.object({
-      pxe: z.any(),
-      account: z.instanceof(KernelAccountWalletWithKey),
+      pxeInitPromise: z.instanceof(Promise<PXE>),
+      accountPromise: z.instanceof(Promise<KernelAccountWalletWithKey>),
       uiManager: z.instanceof(UIManager),
     }),
   )
   .implement(async ([requestParam], extraParams) => {
-    // 1555.61 ms
     console.log("sendTransaction...")
     console.log("requestParam: ", requestParam)
 
-    const { pxe, account, uiManager } = extraParams
-    assert(account.getAddress().toString() === requestParam.from, "Invalid account")
+    const { pxeInitPromise, accountPromise, uiManager } = extraParams
+    assert(accountPromise, "Account promise not provided")
 
     try {
-      const contractsRegistered = requestParam.registerContracts.length > 0
-
-      if (contractsRegistered) {
-        await uiManager.updateInitializationStatus("registering")
-
-        const nodeUrl = NetworkStorage.getNetworkSync().nodeUrl
-        const aztecNode = createAztecNodeClient(nodeUrl)
-        await registerContracts(aztecNode, pxe, requestParam.registerContracts)
-      }
-
       if (requestParam.authWitnesses.length > 0) {
-        const authwitConfirmed = await uiManager.changeUIToConfirmAuthWit(
-          { authWitnesses: requestParam.authWitnesses },
-          account,
-        )
+        const authwitConfirmed = await uiManager.changeUIToConfirmAuthWit({
+          authWitnesses: requestParam.authWitnesses,
+        })
 
         assert(authwitConfirmed, "User rejected auth witness")
       }
+
+      const contractsRegistered = requestParam.registerContracts.length > 0
+      let registerContractPromise
+
+      if (contractsRegistered) {
+        console.log("registering contracts...")
+        const nodeUrl = NetworkStorage.getNetworkSync().nodeUrl
+        const aztecNode = createAztecNodeClient(nodeUrl)
+        registerContractPromise = registerContracts(
+          aztecNode,
+          pxeInitPromise,
+          requestParam.registerContracts,
+        )
+      }
+
+      const signed = await uiManager.changeUIToSignTx({ requestParam })
+      assert(signed, "User rejected signature")
+      await uiManager.updateLoadingStatus("loading")
+
+      console.log("resolving pxeInitPromise...")
+      const pxe = await pxeInitPromise
+      console.log("pxe resolved")
+
+      console.log("resolving account...")
+      const account = await accountPromise
+      console.log("account resolved")
+      assert(account.getAddress().toString() === requestParam.from, "Invalid account")
+
+      console.log("resolving registerContractPromise...")
+      await uiManager.updateLoadingStatus("registering")
+      await registerContractPromise
+      console.log("registerContractPromise resolved")
+
+      await uiManager.updateLoadingStatus("signing")
 
       const authWitRequests = await Promise.all(
         requestParam.authWitnesses.map(async (authWitness) => ({
@@ -122,6 +145,7 @@ export const sendTransaction = z
           action: await decodeFunctionCall(pxe, authWitness.action),
         })),
       )
+
       // approve auth witnesses
       const requestHashes: Fr[] = []
       for (const authWitRequest of authWitRequests) {
@@ -137,11 +161,6 @@ export const sendTransaction = z
 
       const options = await getPaymentOptions(pxe)
       console.log("options: ", options)
-
-      const signed = await uiManager.changeUIToSignTx({ requestParam }, account)
-      assert(signed, "User rejected signature")
-
-      await uiManager.updateLoadingStatus("signing")
 
       const payload = new ExecutionPayload(
         calls,
@@ -180,7 +199,7 @@ export const sendTransaction = z
 
       const tx = await account.proveTx(txRequest, simulatedTx.privateExecutionResult)
 
-      const confirmed = await uiManager.changeUIToConfirmTx({ requestParam }, account)
+      const confirmed = await uiManager.changeUIToConfirmTx({ requestParam })
       assert(confirmed, "User rejected transaction")
 
       await uiManager.updateLoadingStatus("sending")

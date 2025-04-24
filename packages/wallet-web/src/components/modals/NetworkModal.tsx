@@ -23,6 +23,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     pxeUrl: network?.pxeUrl || "",
     nodeUrl: network?.nodeUrl || "",
     l1RpcUrl: network?.l1RpcUrl || "",
+    isContractPreDeployed: network?.isContractPreDeployed || false,
   })
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -37,6 +38,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
         pxeUrl: network.pxeUrl,
         nodeUrl: network.nodeUrl,
         l1RpcUrl: network.l1RpcUrl,
+        isContractPreDeployed: network.isContractPreDeployed,
       })
     }
     setError(null)
@@ -83,17 +85,17 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     }
 
     // Validate network type
-    if (formData.type === "testnet" || formData.type === "mainnet") {
+    if (formData.type === NETWORK.MAINNET) {
       setError(`Network type "${formData.type}" is not supported yet.`)
       return
     }
 
     // Check if pxe.obsidion.xyz is being used with sandbox network type
     if (
-      formData.type === "sandbox" &&
-      (formData.pxeUrl.includes("pxe.obsidion.xyz") ||
-        formData.nodeUrl.includes("pxe.obsidion.xyz") ||
-        formData.l1RpcUrl.includes("pxe.obsidion.xyz"))
+      formData.type === NETWORK.TESTNET &&
+      (formData.pxeUrl.includes("pxe.obsidion.xyz/sandbox") ||
+        formData.nodeUrl.includes("pxe.obsidion.xyz/sandbox") ||
+        formData.l1RpcUrl.includes("pxe.obsidion.xyz/sandbox-l1"))
     ) {
       setError("pxe.obsidion.xyz is not supported for sandbox")
       return
@@ -194,7 +196,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
 
               {typeDropdownOpen && (
                 <div className="absolute z-10 mt-1 w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg">
-                  {["sandbox", "devnet", "testnet", "mainnet"].map((type) => (
+                  {["sandbox", "testnet", "mainnet"].map((type) => (
                     <button
                       key={type}
                       className="block w-full text-left px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-700"

@@ -2,7 +2,14 @@ import { AccountWallet, AztecAddress } from "@aztec/aztec.js"
 import { assert } from "ts-essentials"
 import { daiLogo, ethLogo, unknownLogo, usdcLogo } from "src/assets"
 import { compAddrToAztecAddr, getObsidionDeployer } from "src/utils"
-import { TokenService, AccountStorage, NetworkStorage, AddressStorage, NETWORK } from "./index"
+import {
+  TokenService,
+  AccountStorage,
+  NetworkStorage,
+  AddressStorage,
+  NETWORK,
+  TokenStorage,
+} from "./index"
 import { AccountState, Token, TokenInTxService } from "src/types"
 
 // Define a type for the result of faucet operations
@@ -31,14 +38,14 @@ export class FaucetService {
       const id = currentAccount.tokens.length
       assert(id <= faucetAssets.length, "No more tokens to deploy")
 
-      const tokens = this.tokenService.getTokens()
+      const tokens = TokenStorage.getTokens()
       console.log("tokens in deployAndFaucet: ", tokens)
 
       const testAcc = await getObsidionDeployer(this.tokenService.pxe)
       const receivedTokens: TokenInTxService[] = []
 
       // Store the last transaction hash for the faucet operations
-      let lastTxHash: string | undefined;
+      let lastTxHash: string | undefined
 
       if (tokens.length === 0) {
         if (NetworkStorage.isProd()) {
@@ -63,11 +70,17 @@ export class FaucetService {
                     symbol: asset.symbol,
                     decimals: asset.decimals,
                   }
-                  const txResult = await this.getFaucet(currentAccount, token, asset.amount, true, testAcc)
+                  const txResult = await this.getFaucet(
+                    currentAccount,
+                    token,
+                    asset.amount,
+                    true,
+                    testAcc,
+                  )
                   if (txResult && txResult.txHash) {
                     lastTxHash = txResult.txHash
                   }
-                  
+
                   // Add to list of received tokens
                   receivedTokens.push({
                     address: token.address,
@@ -76,7 +89,7 @@ export class FaucetService {
                     decimals: token.decimals,
                     logo: getLogoForSymbol(token.symbol),
                     amount: parseFloat(asset.amount),
-                    price: getPriceForSymbol(token.symbol)
+                    price: getPriceForSymbol(token.symbol),
                   })
                 }
               },
@@ -97,11 +110,17 @@ export class FaucetService {
             const address = await this.tokenService.deployToken(testAcc, token)
             token.address = address.toString()
 
-            const txResult = await this.getFaucet(currentAccount, token, asset.amount, false, testAcc)
+            const txResult = await this.getFaucet(
+              currentAccount,
+              token,
+              asset.amount,
+              false,
+              testAcc,
+            )
             if (txResult && txResult.txHash) {
               lastTxHash = txResult.txHash
             }
-            
+
             // Add to list of received tokens
             receivedTokens.push({
               address: token.address,
@@ -110,7 +129,7 @@ export class FaucetService {
               decimals: token.decimals,
               logo: getLogoForSymbol(token.symbol),
               amount: parseFloat(asset.amount),
-              price: getPriceForSymbol(token.symbol)
+              price: getPriceForSymbol(token.symbol),
             })
           })
 
@@ -125,7 +144,7 @@ export class FaucetService {
           if (txResult && txResult.txHash) {
             lastTxHash = txResult.txHash
           }
-          
+
           // Add to list of received tokens
           receivedTokens.push({
             address: token.address,
@@ -134,24 +153,24 @@ export class FaucetService {
             decimals: token.decimals,
             logo: getLogoForSymbol(token.symbol),
             amount: parseFloat(amount),
-            price: getPriceForSymbol(token.symbol)
+            price: getPriceForSymbol(token.symbol),
           })
         })
 
         await Promise.all(faucetPromises)
       }
-      
+
       return {
         success: true,
         tokens: receivedTokens,
-        txHash: lastTxHash
+        txHash: lastTxHash,
       }
     } catch (error) {
       console.error("Error in deployAndFaucet:", error)
       return {
         success: false,
         tokens: [],
-        error: error instanceof Error ? error.message : "Unknown error getting faucet tokens"
+        error: error instanceof Error ? error.message : "Unknown error getting faucet tokens",
       }
     }
   }
@@ -181,17 +200,23 @@ export class FaucetService {
     }
 
     // This will be the transaction we capture for history
-    const privateTransferPromise = this.tokenService.sendToken(token, accAddress, amount, false, wallet)
+    const privateTransferPromise = this.tokenService.sendToken(
+      token,
+      accAddress,
+      amount,
+      false,
+      wallet,
+    )
     getTokenPromises.push(privateTransferPromise)
 
     const results = await Promise.all(getTokenPromises)
-    
+
     // Get the last transaction result (should be the private transfer)
     const lastTxResult = results[results.length - 1]
     const txHash = lastTxResult?.txHash?.toString()
 
-    await this.tokenService.addTokenToAccount(token)
-    
+    await TokenStorage.addTokenToAccount(token)
+
     return { txHash }
   }
 }
@@ -255,16 +280,16 @@ export const ASSET_CONSTANTS = {
 
 // Helper function to get logo for a token symbol
 function getLogoForSymbol(symbol: string): string {
-  if (symbol === "ETH") return ethLogo;
-  if (symbol === "DAI") return daiLogo;
-  if (symbol === "USDC") return usdcLogo;
-  return unknownLogo;
+  if (symbol === "ETH") return ethLogo
+  if (symbol === "DAI") return daiLogo
+  if (symbol === "USDC") return usdcLogo
+  return unknownLogo
 }
 
 // Helper function to get price for a token symbol
 function getPriceForSymbol(symbol: string): number {
-  if (symbol === "ETH") return ASSET_CONSTANTS.ETH.price;
-  if (symbol === "DAI") return ASSET_CONSTANTS.DAI.price;
-  if (symbol === "USDC") return ASSET_CONSTANTS.USDC.price;
-  return ASSET_CONSTANTS.ANY.price;
+  if (symbol === "ETH") return ASSET_CONSTANTS.ETH.price
+  if (symbol === "DAI") return ASSET_CONSTANTS.DAI.price
+  if (symbol === "USDC") return ASSET_CONSTANTS.USDC.price
+  return ASSET_CONSTANTS.ANY.price
 }

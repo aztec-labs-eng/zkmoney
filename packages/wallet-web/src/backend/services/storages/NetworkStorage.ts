@@ -10,7 +10,6 @@ export const DEFAULT_TESTNET_L1_RPC_URL = "https://eth-sepolia.public.blastapi.i
 // TODO: add chain id...?
 export const NETWORK = {
   SANDBOX: "sandbox", // whatever localhost
-  DEVNET: "devnet",
   TESTNET: "testnet",
   MAINNET: "mainnet",
 }
@@ -23,6 +22,7 @@ export interface NetworkConfig {
   pxeUrl: string
   nodeUrl: string
   l1RpcUrl: string
+  isContractPreDeployed: boolean
   current?: boolean
   isInitialized?: boolean
 }
@@ -36,6 +36,7 @@ export const defaultNetworks: NetworkConfig[] = [
     pxeUrl: "",
     nodeUrl: DEFAULT_TESTNET_PXE_URL,
     l1RpcUrl: DEFAULT_TESTNET_L1_RPC_URL,
+    isContractPreDeployed: true,
     current: import.meta.env.VITE_ENV === "production",
     isInitialized: false,
   },
@@ -47,6 +48,7 @@ export const defaultNetworks: NetworkConfig[] = [
     pxeUrl: "",
     nodeUrl: "http://localhost:8080",
     l1RpcUrl: "http://localhost:8545",
+    isContractPreDeployed: false,
     current: import.meta.env.VITE_ENV === "development",
     isInitialized: false,
   },
@@ -58,6 +60,7 @@ export const defaultNetworks: NetworkConfig[] = [
     pxeUrl: "https://pxe.obsidion.xyz/sandbox",
     nodeUrl: "https://pxe.obsidion.xyz/sandbox",
     l1RpcUrl: "https://pxe.obsidion.xyz/sandbox-l1",
+    isContractPreDeployed: true,
     current: false,
     isInitialized: false,
   },

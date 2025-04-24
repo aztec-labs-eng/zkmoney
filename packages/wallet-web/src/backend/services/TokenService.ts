@@ -3,17 +3,13 @@ import { formatUnits, parseUnits } from "viem"
 import { compAddrToAztecAddr, getObsidionDeployer, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
-import { AccountStorage, BalanceStorage, NetworkStorage } from "./storages"
+import { AccountStorage, BalanceStorage } from "./storages"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
-import { TESTNET_TIMEOUT } from "@obsidion/kernel"
-
-export const TOKENS_LOCAL_STORAGE_KEY = "obsidion_tokens"
-
-interface NetworkTokenData {
-  [network: string]: [string, Token][] // Array of [address, Token] pairs
-}
+import { TokenStorage } from "./storages/TokenStorage"
 
 export class TokenService {
+  private isLoadingBalances = false
+
   constructor(
     public pxe: PXE,
     private node: AztecNode,
@@ -26,108 +22,49 @@ export class TokenService {
     this.timeout = timeout
   }
 
-  private loadTokensFromLocalStorage(): Map<string, Token> {
-    try {
-      const network = NetworkStorage.getNetworkSync().name
-      const allTokens = this.getAllNetworkTokens()
-      const networkTokens = allTokens[network] || []
-      return new Map(networkTokens)
-    } catch (error) {
-      console.error("Error loading tokens from localStorage:", error)
-      return new Map<string, Token>()
-    }
-  }
-
-  private saveTokensToLocalStorage(tokens: Map<string, Token>) {
-    const network = NetworkStorage.getNetworkSync().name
-    const allTokens = this.getAllNetworkTokens()
-
-    if (tokens) {
-      // Ensure no duplicate tokens
-      const uniqueTokens = Array.from(tokens.values())
-
-      if (uniqueTokens.length !== tokens.size) {
-        tokens = new Map(uniqueTokens.map((token) => [token.address, token]))
-      }
-
-      const tokensArray = Array.from(tokens.entries())
-      allTokens[network] = tokensArray
-      localStorage.setItem(TOKENS_LOCAL_STORAGE_KEY, JSON.stringify(allTokens))
-    } else {
-      delete allTokens[network]
-      if (Object.keys(allTokens).length === 0) {
-        localStorage.removeItem(TOKENS_LOCAL_STORAGE_KEY)
-      } else {
-        localStorage.setItem(TOKENS_LOCAL_STORAGE_KEY, JSON.stringify(allTokens))
-      }
-    }
-  }
-
-  private getAllNetworkTokens(): NetworkTokenData {
-    try {
-      const stored = localStorage.getItem(TOKENS_LOCAL_STORAGE_KEY)
-      return stored ? JSON.parse(stored) : {}
-    } catch (error) {
-      console.error("Error loading tokens from localStorage:", error)
-      return {}
-    }
-  }
-
-  public async addTokenToAccount(token: Token) {
-    console.log("[tokenService.addTokenToAccount]...")
-
-    // Contract validity check
-    try {
-      await this.getTokenContract(AztecAddress.fromString(token.address), this.currentWallet)
-    } catch (error) {
-      console.error("Error adding token to account:", error)
-      throw error
-    }
-
-    await AccountStorage.addToken(token.address)
-    this.addToken(token)
-  }
-
-  public async removeTokenFromAccount(tokenAddress: string): Promise<void> {
-    console.log("[tokenService.removeTokenFromAccount]...")
-    await AccountStorage.removeToken(tokenAddress.toLowerCase())
-    this.removeToken(tokenAddress)
-  }
-
-  public getCurrentAccountTokens(): Token[] {
-    const accountTokens = AccountStorage.getTokens()
-    const tokens = this.getTokens()
-    const currentAccountTokens = tokens.filter((token) => accountTokens.includes(token.address))
-
-    return currentAccountTokens
-  }
-
   public async getAccountBalances(signal: AbortSignal) {
     console.log("[tokenService.getAccountBalances]...")
-    const currentAccount = AccountStorage.getCurrentAccount()
-    assert(currentAccount, "No account selected")
 
-    const address = await compAddrToAztecAddr(currentAccount.completeAddress)
-
-    const balances = await this.getBalances(
-      address,
-      currentAccount.tokens,
-      signal,
-      this.currentWallet,
-    )
-
-    if (!balances) {
-      console.log("No balances found in getAccountBalances")
+    if (this.isLoadingBalances) {
+      console.log("[tokenService.getAccountBalances] Skipping, already fetching balances")
       return
     }
 
-    for (const [token, balance] of Object.entries(balances)) {
-      BalanceStorage.updateBalance(currentAccount.completeAddress, token, balance)
+    try {
+      this.isLoadingBalances = true
+      console.log("[tokenService.getAccountBalances]...")
+      const currentAccount = AccountStorage.getCurrentAccount()
+      assert(currentAccount, "No account selected")
+
+      const address = await compAddrToAztecAddr(currentAccount.completeAddress)
+      assert(
+        address.equals(this.currentWallet.getAddress()),
+        "Current account address does not match",
+      )
+
+      const balances = await this.getBalances(
+        address,
+        currentAccount.tokens,
+        signal,
+        this.currentWallet,
+      )
+
+      if (!balances) {
+        console.log("No balances found in getAccountBalances")
+        return
+      }
+
+      for (const [token, balance] of Object.entries(balances)) {
+        BalanceStorage.updateBalance(currentAccount.completeAddress, token, balance)
+      }
+
+      console.log("[tokenService.getAccountBalances] balances: ", balances)
+
+      return balances
+    } finally {
+      // Reset flag when done, whether successful or not
+      this.isLoadingBalances = false
     }
-
-    console.log("[tokenService.getAccountBalances] balances: ", balances)
-
-    return balances
   }
 
   public async getAccountBalancesFromLocalStorage() {
@@ -146,30 +83,6 @@ export class TokenService {
     console.log("[tokenService.getBalancesFromLocalStorage] balances: ", balances)
 
     return balances
-  }
-
-  public addToken(token: Token) {
-    const tokens = this.loadTokensFromLocalStorage() ?? new Map<string, Token>()
-    assert(token.name, "Token name is required")
-    assert(token.symbol, "Token symbol is required")
-    assert(token.decimals, "Token decimals are required")
-    assert(token.address, "Token address is required")
-
-    const existingTokenIndex = tokens.has(token.address)
-    if (!existingTokenIndex) {
-      tokens.set(token.address, token)
-    } else {
-      // Update the existing token if needed
-      tokens.set(token.address, token)
-    }
-    this.saveTokensToLocalStorage(tokens)
-  }
-
-  public removeToken(tokenAddress: string) {
-    const tokens = this.loadTokensFromLocalStorage()
-    assert(tokens, "No tokens found")
-    tokens.delete(tokenAddress)
-    this.saveTokensToLocalStorage(tokens)
   }
 
   public async deployToken(wallet: AccountWallet, token: Token): Promise<AztecAddress> {
@@ -201,7 +114,7 @@ export class TokenService {
         })
 
       token.address = deploy.contract.address.toString()
-      this.addToken(token)
+      TokenStorage.addToken(token)
 
       return deploy.contract.address
     } catch (error) {
@@ -228,7 +141,7 @@ export class TokenService {
     assert(this.pxe, "No pxe set. Please call setupTokens first.")
 
     const balances: Balances = {}
-    const tokens = this.loadTokensFromLocalStorage()
+    const tokens = TokenStorage.loadTokensFromLocalStorage()
     assert(tokens, "No tokens found")
 
     // Filter valid token addresses
@@ -416,10 +329,10 @@ export class TokenService {
           sendAmount,
         )
 
-        // sendTx = tokenContract.methods.transfer(recipient, sendAmount).send(options)
-        sendTx = tokenContract.methods
-          .transfer_in_private(wallet.getAddress(), recipient, sendAmount, 0)
-          .send(options)
+        sendTx = tokenContract.methods.transfer(recipient, sendAmount).send(options)
+        // sendTx = tokenContract.methods
+        //   .transfer_in_private(wallet.getAddress(), recipient, sendAmount, 0)
+        //   .send(options)
       }
 
       return await sendTx.wait({
@@ -521,12 +434,6 @@ export class TokenService {
       console.error("Error unshielding tokens:", error)
       throw error
     }
-  }
-
-  public getTokens(): Token[] {
-    const tokens = this.loadTokensFromLocalStorage()
-    assert(tokens, "No tokens found")
-    return Array.from(tokens.values())
   }
 
   public parseAmount(amount: string, address: string, decimals: number): bigint {

@@ -17,6 +17,7 @@ type DeployedContractAddresses = {
   fpcAddress: string
   emailRegistry: string
   identityRegistry: string
+  burnerContract: boolean
 }
 
 function serve() {

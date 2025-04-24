@@ -3,16 +3,15 @@ import { type RpcRequestMap } from "@nemi-fi/wallet-sdk/internal"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
 import { Loader2, Check, AlertCircle, Coins } from "lucide-react"
-import { TokenService, UIManager } from "src/backend"
+import { TokenStorage, UIManager } from "src/backend"
 
 type AddTokenProps = {
   requestParam: Parameters<RpcRequestMap["wallet_watchAssets"]>[0]
-  tokenService: TokenService
   uiManager: UIManager
 }
 
 export function AddToken(params: AddTokenProps) {
-  const { requestParam, tokenService, uiManager } = params
+  const { requestParam, uiManager } = params
   const addTokenParams = requestParam
   const [isLoading, setIsLoading] = useState(false)
   const [loadingMessage, setLoadingMessage] = useState<string | null>(null)
@@ -21,12 +20,10 @@ export function AddToken(params: AddTokenProps) {
 
   // Check for already existing tokens
   useEffect(() => {
-    if (tokenService) {
-      const currentAccountTokens = tokenService.getCurrentAccountTokens()
-      const existingAddresses = currentAccountTokens.map((token) => token.address.toLowerCase())
-      setExistingTokens(existingAddresses)
-    }
-  }, [tokenService])
+    const currentAccountTokens = TokenStorage.getCurrentAccountTokens()
+    const existingAddresses = currentAccountTokens.map((token) => token.address.toLowerCase())
+    setExistingTokens(existingAddresses)
+  }, [])
 
   // Check if any of the tokens being added already exist
   const alreadyExistingTokens = addTokenParams.assets.filter((asset) =>
@@ -183,9 +180,9 @@ export function AddToken(params: AddTokenProps) {
             </button>
             <button
               onClick={handleConfirm}
-              disabled={isLoading || !tokenService || allTokensExist}
+              disabled={isLoading || allTokensExist}
               className={`flex-1 py-3 text-base font-medium rounded-lg transition-all ${
-                !isLoading && tokenService && !allTokensExist
+                !isLoading && !allTokensExist
                   ? "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700"
                   : "bg-purple-300 dark:bg-blue-800/50 text-white/80 cursor-not-allowed"
               }`}

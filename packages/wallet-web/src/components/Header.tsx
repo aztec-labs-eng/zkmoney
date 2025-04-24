@@ -85,9 +85,9 @@ export function Header({
             <div className="max-h-60 overflow-y-auto">
               {sortedNetworks.map((network) => (
                 <div
-                  key={network.id}
+                  key={network.name}
                   className={`flex items-center justify-between p-2 rounded-md cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 mb-1 ${
-                    _selectedNetwork?.id === network.id ? "bg-gray-100 dark:bg-gray-700" : ""
+                    _selectedNetwork?.name === network.name ? "bg-gray-100 dark:bg-gray-700" : ""
                   }`}
                   onClick={() => _setSelectedNetwork(network)}
                 >

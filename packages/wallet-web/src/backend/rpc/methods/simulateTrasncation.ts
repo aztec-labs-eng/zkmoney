@@ -13,11 +13,11 @@ import {
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { TxSimulationResult } from "@aztec/stdlib/tx"
+import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { decodeFunctionCall, getContractFunctionAbiFromPxe } from "@nemi-fi/wallet-sdk/internal"
 import { KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
 import { getObsidionDeployer } from "src/utils"
 import { registerContracts } from "./registerContract"
-import { ExecutionPayload } from "@aztec/entrypoints/payload"
 
 export const simulateTransaction = z
   .function()
@@ -72,7 +72,6 @@ export const simulateTransaction = z
   )
   .implement(async ([requestParam], extraParams) => {
     console.log("aztec_call...")
-    console.log("requestParam.from: ", requestParam.from)
 
     const { pxe, account } = extraParams
     console.log("account: ", account.getAddress().toString())
