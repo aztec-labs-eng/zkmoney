@@ -2,6 +2,8 @@ import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions } from "
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
+import { EventEmitter } from "eventemitter3"
+
 export interface ContractProofData {
   vkeys: {
     vkey_a: bigint[]
@@ -23,11 +25,12 @@ export interface ContractProofData {
   }
 }
 
-export class IdentityRegistryService {
+export class IdentityRegistryService extends EventEmitter {
   private admin: AccountWallet
   private identityRegistryAddress: AztecAddress | undefined
 
   constructor(admin: AccountWallet, identityRegistryAddress?: AztecAddress) {
+    super()
     this.admin = admin
     this.identityRegistryAddress = identityRegistryAddress
   }
@@ -97,6 +100,7 @@ export class IdentityRegistryService {
     zk_id: bigint,
     options?: SendMethodOptions,
   ) {
+    this.emit("status", "initializing", 10)
     //this is going to have to call the helper functions in the helpers
     const identityRegistry = await this.getIdentityRegistry()
 
@@ -108,16 +112,23 @@ export class IdentityRegistryService {
       //will have to check, but i think that the fee payment is sorted.
       //TODO: check this
       try {
+        this.emit("status", "simulating", 40)
+        this.emit("status", "sending", 60)
         const tx = await identityRegistry
           .withWallet(account)
           .methods.verify_zkID(contractProofData, zk_id, true, false)
           .send(sendOptions)
 
-        await tx.wait({
+        this.emit("status", "mining", 80)
+        const minedTx = await tx.wait({
           timeout: TESTNET_TIMEOUT,
         })
 
-        return { txHash: await tx.getTxHash() }
+        const txHash = minedTx.txHash.toString()
+
+        this.emit("status", "success", 100, txHash)
+
+        return { txHash }
       } catch (error: unknown) {
         if (error instanceof Error && error.message?.includes("authenticator not installed")) {
           throw new Error(
@@ -138,6 +149,7 @@ export class IdentityRegistryService {
     zk_id: bigint,
     options?: SendMethodOptions,
   ) {
+    this.emit("status", "initializing", 10)
     const identityRegistry = await this.getIdentityRegistry()
 
     try {
@@ -145,16 +157,23 @@ export class IdentityRegistryService {
 
       const sendOptions: SendMethodOptions = options ?? (await this.sendOptionsAdmin())
 
+      this.emit("status", "simulating", 40)
+      this.emit("status", "sending", 60)
       const tx = await identityRegistry
         .withWallet(account)
         .methods.verify_zkID(contractProofData, zk_id, false, true)
         .send(sendOptions)
 
-      await tx.wait({
+      this.emit("status", "mining", 80)
+      const minedTx = await tx.wait({
         timeout: TESTNET_TIMEOUT,
       })
 
-      return { txHash: await tx.getTxHash() }
+      const txHash = minedTx.txHash.toString()
+
+      this.emit("status", "success", 100, txHash)
+
+      return { txHash }
     } catch (error) {
       console.error("Error removing zkID from registry:", error)
       throw error
@@ -165,20 +184,28 @@ export class IdentityRegistryService {
     const identityRegistry = await this.getIdentityRegistry()
 
     try {
+      this.emit("status", "initializing", 10)
       console.log("Removing user from identity registry...")
 
       const sendOptions: SendMethodOptions = options ?? (await this.sendOptionsAdmin())
 
+      this.emit("status", "simulating", 40)
+      this.emit("status", "sending", 60)
       const tx = await identityRegistry
         .withWallet(account)
         .methods.remove_zkID_with_address()
         .send(sendOptions)
 
-      await tx.wait({
+      this.emit("status", "mining", 80)
+      const minedTx = await tx.wait({
         timeout: TESTNET_TIMEOUT,
       })
 
-      return { txHash: await tx.getTxHash() }
+      const txHash = minedTx.txHash.toString()
+
+      this.emit("status", "success", 100, txHash)
+
+      return { txHash }
     } catch (error) {
       console.error("Error removing zkID from registry:", error)
       throw error
