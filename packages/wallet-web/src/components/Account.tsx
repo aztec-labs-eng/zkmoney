@@ -52,7 +52,7 @@ export function AccountDisplay() {
     loadAccount()
 
     // kernelAccount just to reflect account changes
-  }, [showUnlockModal])
+  }, [kernelAccount, showUnlockModal])
 
   useEffect(() => {
     if (!assets) return
