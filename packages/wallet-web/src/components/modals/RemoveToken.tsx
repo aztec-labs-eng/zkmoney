@@ -1,6 +1,6 @@
 import { X } from "lucide-react"
 import { useEffect, useState } from "react"
-import { TokenService } from "src/backend"
+import { TokenService, TokenStorage } from "src/backend"
 import { Token } from "src/types"
 import { shortenAddress } from "src/utils"
 
@@ -29,7 +29,7 @@ export function RemoveTokenModal({ opened, tokenService, onClose, onSave }: Remo
 
   useEffect(() => {
     if (opened && tokenService) {
-      const tokens = tokenService.getCurrentAccountTokens()
+      const tokens = TokenStorage.getCurrentAccountTokens()
       console.log("tokens in RemoveTokenModal: ", tokens)
       setTokens(tokens)
       setSelectedIndex(0)
