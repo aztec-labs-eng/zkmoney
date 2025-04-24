@@ -107,25 +107,25 @@ export const popupAccountManager = () => {
     }
   }
 
-  const handleSendSecretKey = async (secretKey: string) => {
-    console.log("handleLogin...")
-    if (secretKey === "") {
-      console.error("secret key is empty")
-      return
-    }
+  // const handleSendSecretKey = async (secretKey: string) => {
+  //   console.log("handleLogin...")
+  //   if (secretKey === "") {
+  //     console.error("secret key is empty")
+  //     return
+  //   }
 
-    // Prepare the message
-    const message = {
-      from: "popup",
-      type: POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
-      payload: { secretKey },
-    } as PopupMessageSecretKey
+  //   // Prepare the message
+  //   const message = {
+  //     from: "popup",
+  //     type: POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
+  //     payload: { secretKey },
+  //   } as PopupMessageSecretKey
 
-    console.log("message in handleLogin: ", message)
-    sendMessage(message)
+  //   console.log("message in handleLogin: ", message)
+  //   sendMessage(message)
 
-    AccountStorage.refreshAccounts()
-  }
+  //   AccountStorage.refreshAccounts()
+  // }
 
   const handleGetAccount = async (pxeInitPromise: Promise<PXE | undefined>) => {
     console.log("handleFetchSecretKey...")
@@ -140,14 +140,14 @@ export const popupAccountManager = () => {
     // Create a timeout that will trigger after 10 seconds
     let timeoutId: NodeJS.Timeout
 
-    return new Promise<KernelAccountWalletWithKey>(async (resolve, reject) => {
+    return new Promise<KernelAccountWalletWithKey>((resolve, reject) => {
       try {
         // First try to get the secret key from localStorage
         const secretKeyFromLocalStorage = fetchSecretKeyFromLocalStorage()
 
         if (secretKeyFromLocalStorage) {
           console.log("Secret key found in localStorage, recovering account...")
-          const account = await recoverKernelAccount(secretKeyFromLocalStorage, pxeInitPromise)
+          const account = recoverKernelAccount(secretKeyFromLocalStorage, pxeInitPromise)
           if (account) {
             resolve(account)
             return
@@ -223,7 +223,7 @@ export const popupAccountManager = () => {
   return {
     pxeInitPromise,
     fetchSecretKeyTimeout,
-    handleSendSecretKey,
+    // handleSendSecretKey,
     handleGetAccount,
   }
 }
