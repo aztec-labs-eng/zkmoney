@@ -59,11 +59,6 @@ export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
     const sig = await webauthnAccount.sign({ hash: messageHash.toString() })
     const challengeIndex = sig.webauthn.challengeIndex + `"challenge":"`.length
     console.log("sig", sig)
-    console.log("sig.signature", sig.signature)
-    console.log("sig.webauthn.clientDataJSON", sig.webauthn.clientDataJSON)
-    console.log("sig.webauthn.clientDataJSON.length", sig.webauthn.clientDataJSON.length)
-    console.log("sig.webauthn.authenticatorData", sig.webauthn.authenticatorData)
-    console.log("challengeIndex", challengeIndex)
 
     const signature = {
       signature: Array.from(viem.toBytes(sig.signature)),
@@ -78,14 +73,12 @@ export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
       webauthnInput.push(new Fr(value))
       lenEach++
     }
-    console.log("sig len: ", lenEach)
     lenEach = 0
 
     for (const value of signature.authenticatorData) {
       webauthnInput.push(new Fr(value))
       lenEach++
     }
-    console.log("authdata len: ", lenEach)
     lenEach = 0
 
     webauthnInput.push(new Fr(signature.clientDataJSON.length))
@@ -94,8 +87,6 @@ export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
       webauthnInput.push(new Fr(value))
       lenEach++
     }
-    console.log("clientdata len: ", lenEach)
-    console.log("webauthnInput in createAuthWit: ", webauthnInput)
 
     const witness: Witness = padWitness([this.address.toField(), ...webauthnInput])
 

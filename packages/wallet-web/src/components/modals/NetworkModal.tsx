@@ -23,6 +23,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     pxeUrl: network?.pxeUrl || "",
     nodeUrl: network?.nodeUrl || "",
     l1RpcUrl: network?.l1RpcUrl || "",
+    isContractPreDeployed: network?.isContractPreDeployed || false,
   })
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -37,6 +38,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
         pxeUrl: network.pxeUrl,
         nodeUrl: network.nodeUrl,
         l1RpcUrl: network.l1RpcUrl,
+        isContractPreDeployed: network.isContractPreDeployed,
       })
     }
     setError(null)

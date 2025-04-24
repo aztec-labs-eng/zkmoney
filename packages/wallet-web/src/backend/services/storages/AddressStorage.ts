@@ -40,7 +40,7 @@ export class AddressStorage {
   private static async fetchDeployedAddresses(
     network: NetworkConfig,
   ): Promise<DeployedContractAddresses> {
-    if (network.type !== NETWORK.TESTNET) {
+    if (!network.isContractPreDeployed) {
       // throw new Error(`Unsupported network: ${network}`)
       return emptyDeployedAddresses
     }
@@ -76,11 +76,13 @@ export class AddressStorage {
 
   private static async getStoredAddresses(): Promise<Record<string, DeployedContractAddresses>> {
     const stored = localStorage.getItem(ADDRESS_STORAGE_KEY)
-    if (stored) {
+
+    const network = NetworkStorage.getNetworkSync()
+
+    if (stored && JSON.parse(stored)[network.name] !== undefined) {
       return JSON.parse(stored)
     }
 
-    const network = NetworkStorage.getNetworkSync()
     const addresses = await this.fetchDeployedAddresses(network)
     return { [network.name]: addresses }
   }
@@ -170,9 +172,9 @@ export class AddressStorage {
     }
   }
 
-  static async isBurnerInitialized(): Promise<boolean>  {
+  static async isBurnerInitialized(): Promise<boolean> {
     const networkAddresses = await this.getCurrentNetworkAddresses()
-    if (networkAddresses.burnerContract == false){
+    if (networkAddresses.burnerContract == false) {
       return false
     }
     return true
@@ -183,7 +185,7 @@ export class AddressStorage {
   }
 
   static async setBurnerInitialized() {
-    await this.setNetworkAddresses({ burnerContract: true})
+    await this.setNetworkAddresses({ burnerContract: true })
   }
 
   static async setDevModuleAddress(address: string) {
