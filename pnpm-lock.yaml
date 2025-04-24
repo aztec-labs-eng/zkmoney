@@ -189,8 +189,8 @@ importers:
         specifier: ^7.17.2
         version: 7.17.4(@mantine/core@7.17.4(@mantine/hooks@7.17.4(react@18.3.1))(@types/react@18.3.20)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mantine/hooks@7.17.4(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@nemi-fi/wallet-sdk':
-        specifier: 0.85.0-next.1
-        version: 0.85.0-next.1(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
+        specifier: 0.85.0-next.3
+        version: 0.85.0-next.3(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
       '@tabler/icons-react':
         specifier: ^3.31.0
         version: 3.31.0(react@18.3.1)
@@ -310,14 +310,14 @@ importers:
         specifier: ^1.1.2
         version: 1.1.2
       '@nemi-fi/wallet-sdk':
-        specifier: 0.85.0-next.2
-        version: 0.85.0-next.2(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
+        specifier: 0.85.0-next.3
+        version: 0.85.0-next.3(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.8.2
       '@obsidion/bridge':
-        specifier: 0.4.2
-        version: 0.4.2
+        specifier: 0.5.0
+        version: 0.5.0
       '@obsidion/kernel':
         specifier: workspace:*
         version: link:../aztec-contracts
@@ -1534,16 +1534,8 @@ packages:
   '@napi-rs/wasm-runtime@0.2.9':
     resolution: {integrity: sha512-OKRBiajrrxB9ATokgEQoG87Z25c67pCpYcCwmXYX8PBftC9pBfN18gnm/fh1wurSLEKIAt+QRFLFCQISrb66Jg==}
 
-  '@nemi-fi/wallet-sdk@0.85.0-next.1':
-    resolution: {integrity: sha512-LE/3GsgHEdVskoyrZBJY92yBJPXKWb7QDAgjcf8foCTsH49g2PcfyPjvM8PcdqQP74DHNUUlnxKuVJxVGBPc9Q==}
-    peerDependencies:
-      react: '>=18.0.0'
-    peerDependenciesMeta:
-      react:
-        optional: true
-
-  '@nemi-fi/wallet-sdk@0.85.0-next.2':
-    resolution: {integrity: sha512-KlHsu+J+lQrqP7LM/Gpg1F49EJ7Ie3a4Rfg4DNgRsfW9Y1Fn5jsKxYUH+9qfPdWXo0H3g+OGTqCNWEF3QSsJdQ==}
+  '@nemi-fi/wallet-sdk@0.85.0-next.3':
+    resolution: {integrity: sha512-F/WdOsrT23A9BE3eNzl7ot22D1kf0+QHTtToXXhyM5T0xEM/uen7ZFR6NiDCvn0gpkYgIhbFW3S/MVpYHvqnDQ==}
     peerDependencies:
       react: '>=18.0.0'
     peerDependenciesMeta:
@@ -1615,9 +1607,6 @@ packages:
   '@nolyfill/is-core-module@1.0.39':
     resolution: {integrity: sha512-nn5ozdjYQpUCZlWGuxcJY/KpxkWQs4DcbMCmKojjyrYDEAGy4Ce19NN4v5MduafTwJlbKc99UA8YhSVqq9yPZA==}
     engines: {node: '>=12.4.0'}
-
-  '@obsidion/bridge@0.4.2':
-    resolution: {integrity: sha512-1ABoakjbNtFvowH6UaxeZCJd2IzaOivvSbnzlEZALOkPDBOJuTL02vPq7NfaOY/Z90e/Nr386RtAth5196xZrA==}
 
   '@obsidion/bridge@0.5.0':
     resolution: {integrity: sha512-27EJKgyRFOhE1HOzvRVksAa0tQXZe9kd0nBTEkRwogcbvDVE8wdCtMK5s3kicNpzf+9u0g+suyJZQJOn9iQZtg==}
@@ -10011,54 +10000,7 @@ snapshots:
       '@tybys/wasm-util': 0.9.0
     optional: true
 
-  '@nemi-fi/wallet-sdk@0.85.0-next.1(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)':
-    dependencies:
-      '@aztec/aztec.js': 0.85.0-alpha-testnet.2(patch_hash=t7fcxxcjjydbdjblt4wdstjgwi)(typescript@5.7.3)(zod@3.24.3)
-      '@aztec/constants': 0.85.0-alpha-testnet.2
-      '@aztec/entrypoints': 0.85.0-alpha-testnet.2(typescript@5.7.3)
-      '@aztec/protocol-contracts': 0.85.0-alpha-testnet.2(typescript@5.7.3)
-      '@aztec/stdlib': 0.85.0-alpha-testnet.2(typescript@5.7.3)
-      '@obsidion/bridge': 0.5.0
-      '@walletconnect/modal-sign-html': 2.7.0(@types/react@18.3.20)(react@18.3.1)
-      '@walletconnect/utils': 2.20.0(typescript@5.7.3)(zod@3.24.3)
-      lodash-es: 4.17.21
-      ox: 0.6.12(typescript@5.7.3)(zod@3.24.3)
-      svelte: 5.27.1
-      svelte-persisted-store: 0.11.0(svelte@5.27.1)
-      svelte-reactive: 0.0.10(svelte@5.27.1)
-      ts-essentials: 9.4.2(typescript@5.7.3)
-      ufo: 1.6.1
-    optionalDependencies:
-      react: 18.3.1
-    transitivePeerDependencies:
-      - '@azure/app-configuration'
-      - '@azure/cosmos'
-      - '@azure/data-tables'
-      - '@azure/identity'
-      - '@azure/keyvault-secrets'
-      - '@azure/storage-blob'
-      - '@capacitor/preferences'
-      - '@deno/kv'
-      - '@netlify/blobs'
-      - '@planetscale/database'
-      - '@react-native-async-storage/async-storage'
-      - '@types/react'
-      - '@upstash/redis'
-      - '@vercel/blob'
-      - '@vercel/kv'
-      - aws4fetch
-      - bufferutil
-      - db0
-      - debug
-      - encoding
-      - ioredis
-      - supports-color
-      - typescript
-      - uploadthing
-      - utf-8-validate
-      - zod
-
-  '@nemi-fi/wallet-sdk@0.85.0-next.2(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)':
+  '@nemi-fi/wallet-sdk@0.85.0-next.3(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)':
     dependencies:
       '@aztec/aztec.js': 0.85.0-alpha-testnet.2(patch_hash=t7fcxxcjjydbdjblt4wdstjgwi)(typescript@5.7.3)(zod@3.24.3)
       '@aztec/constants': 0.85.0-alpha-testnet.2
@@ -10154,11 +10096,6 @@ snapshots:
       fastq: 1.19.1
 
   '@nolyfill/is-core-module@1.0.39': {}
-
-  '@obsidion/bridge@0.4.2':
-    dependencies:
-      '@noble/ciphers': 1.2.1
-      '@noble/secp256k1': 2.2.3
 
   '@obsidion/bridge@0.5.0':
     dependencies:
