@@ -18,11 +18,12 @@ type ConfirmAuthWitProps = {
     caller: string
     action: SerializedFunctionCall
   }[]
-  account: KernelAccountWalletWithKey
+  // account: KernelAccountWalletWithKey
   uiManager: UIManager
 }
 
-export function ConfirmAuthWit({ authWitnesses, account, uiManager }: ConfirmAuthWitProps) {
+// export function ConfirmAuthWit({ authWitnesses, account, uiManager }: ConfirmAuthWitProps) {
+export function ConfirmAuthWit({ authWitnesses, uiManager }: ConfirmAuthWitProps) {
   const [expandedWitnesses, setExpandedWitnesses] = useState<Set<number>>(new Set())
   const [collapsedSections, setCollapsedSections] = useState<Set<number>>(new Set())
 
@@ -257,9 +258,9 @@ export function ConfirmAuthWit({ authWitnesses, account, uiManager }: ConfirmAut
             </button>
             <button
               onClick={handleConfirm}
-              disabled={isLoading || !account}
+              disabled={isLoading}
               className={`flex-1 py-3 text-base font-medium rounded-lg transition-all ${
-                !isLoading && account
+                !isLoading
                   ? "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700"
                   : "bg-purple-300 dark:bg-blue-800/50 text-white/80 cursor-not-allowed"
               }`}

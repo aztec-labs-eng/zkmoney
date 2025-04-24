@@ -4,27 +4,58 @@ import {
   PopupMessageSecretKey,
   useAuthenticator,
   useBroadCastChannel,
+  useObsidionBridge,
 } from "src/hooks"
 import { getKernelAccountWallet, KernelAccountWalletWithKey, AccountStorage } from "src/backend"
 import { ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { useNetworkContext } from "src/contexts"
 import { assert } from "ts-essentials"
-import { CompleteAddress, Fr } from "@aztec/aztec.js"
-import { useState } from "react"
+import { CompleteAddress, Fr, type PXE } from "@aztec/aztec.js"
+import { useEffect, useState } from "react"
 
 // TODO: when VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE = true and user tiggers popup
 // even though the main site is not opened, the secret key should be restored calling webauthn.
 // but lets postpone this for now, as priority is not that high.
 
+let handleGetAccountInProgress = false
+
 export const popupAccountManager = () => {
-  const { pxe } = useNetworkContext()
+  // const { pxe } = useNetworkContext()
+  const { pxe, initializePXE, currentNetwork } = useNetworkContext()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
   const { getAuthenticatorService } = useAuthenticator()
   const [fetchSecretKeyTimeout, setFetchSecretKeyTimeout] = useState<boolean>(false)
+  const [pxeInitPromise, setPxeInitPromise] = useState<Promise<PXE | undefined> | null>(null)
 
-  const recoverKernelAccount = async (secretKey: string) => {
+  // Start PXE initialization as soon as component mounts
+  useEffect(() => {
+    if (!pxe && !pxeInitPromise && currentNetwork) {
+      console.time("initPopup")
+      const uri = window.location.search
+        ? new URLSearchParams(window.location.search).get("uri")
+        : null
+      console.log("uri: ", uri)
+      if (uri) return
+      const promise = initializePXE()
+      setPxeInitPromise(promise)
+    }
+  }, [pxe, pxeInitPromise, initializePXE, currentNetwork])
+
+  const recoverKernelAccount = async (
+    secretKey: string,
+    pxeInitPromise: Promise<PXE | undefined>,
+  ) => {
     try {
-      assert(pxe, "PXE not found")
+      // assert(pxe, "PXE not found")
+      console.log("pxeInitPromise in recoverKernelAccount: ", pxeInitPromise)
+      let currentPXE
+      if (pxeInitPromise) {
+        currentPXE = await pxeInitPromise
+      }
+
+      console.log("currentPXE in recoverKernelAccount: ", currentPXE)
+      assert(currentPXE, "PXE not found")
+
       assert(secretKey, "Secret key not found")
 
       const accountState = AccountStorage.getCurrentAccount()
@@ -32,7 +63,7 @@ export const popupAccountManager = () => {
 
       const authenticatorService = await getAuthenticatorService(
         accountState.signKeyConfig.type,
-        pxe,
+        currentPXE,
       )
       assert(authenticatorService, "Authenticator service not found")
 
@@ -40,7 +71,7 @@ export const popupAccountManager = () => {
       assert(kernelAuthenticator, "kernelAuthenticator not found")
 
       const account = await getKernelAccountWallet(
-        pxe,
+        currentPXE,
         Fr.fromString(secretKey),
         kernelAuthenticator,
         ACCOUNT_ADDRESS_SALT,
@@ -50,7 +81,10 @@ export const popupAccountManager = () => {
       )
 
       console.log("kernel account recovered: ", account.getAddress().toString())
-      return account
+      return {
+        account,
+        pxe: currentPXE,
+      }
     } catch (e) {
       console.error("Error in recoverKernelAccount: ", e)
       throw e
@@ -77,13 +111,20 @@ export const popupAccountManager = () => {
     AccountStorage.refreshAccounts()
   }
 
-  const handleGetAccount = async () => {
+  const handleGetAccount = async (pxeInitPromise: Promise<PXE | undefined>) => {
     console.log("handleFetchSecretKey...")
+    if (handleGetAccountInProgress) {
+      console.log("handleGetAccount already in progress")
+      return
+    }
+    handleGetAccountInProgress = true
+
+    console.log("pxeInitPromise in handleGetAccount: ", pxeInitPromise)
 
     // Create a timeout that will trigger after 10 seconds
     let timeoutId: NodeJS.Timeout
 
-    return new Promise<KernelAccountWalletWithKey>((resolve, reject) => {
+    return new Promise<{ account: KernelAccountWalletWithKey; pxe: PXE }>((resolve, reject) => {
       // Set 10 second timeout
       timeoutId = setTimeout(() => {
         // If this executes, the secret key fetch is taking too long
@@ -109,14 +150,16 @@ export const popupAccountManager = () => {
           const payload = message.payload
           if (payload && payload.secretKey !== "") {
             try {
-              const account = await recoverKernelAccount(payload.secretKey)
+              const { account, pxe } = await recoverKernelAccount(payload.secretKey, pxeInitPromise)
               if (!account) {
                 console.log("account not found")
                 return
               }
-              resolve(account)
+              resolve({ account, pxe })
             } catch (error) {
               reject(error)
+            } finally {
+              handleGetAccountInProgress = false
             }
           } else {
             reject(new Error("Invalid secret key received"))
@@ -143,6 +186,7 @@ export const popupAccountManager = () => {
   }
 
   return {
+    pxeInitPromise,
     fetchSecretKeyTimeout,
     handleSendSecretKey,
     handleGetAccount,

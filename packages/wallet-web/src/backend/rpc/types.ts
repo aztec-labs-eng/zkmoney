@@ -1,6 +1,7 @@
 import { TokenService, KernelAccountWalletWithKey } from "../index"
 import { UIManager } from "./popupUIManager"
 import { PXEService } from "@aztec/pxe/client/lazy"
+import { PXE } from "@aztec/aztec.js"
 
 export type ExtraParams =
   | ExtraSendTransactionParams
@@ -18,9 +19,10 @@ export type ExtraAddTokenParams = {
 }
 
 export type ExtraSendTransactionParams = {
-  account: KernelAccountWalletWithKey
+  // account: KernelAccountWalletWithKey
   uiManager: UIManager
-  pxe: PXEService
+  // pxe: PXEService
+  accountPromise: Promise<{ pxe: PXE; account: KernelAccountWalletWithKey }>
 }
 
 export type ExtraSimulateTxParams = {

@@ -11,12 +11,10 @@ import {
   ConnectionStorage,
   AccountStorage,
 } from "src/backend"
-import { useNetworkContext } from "src/contexts"
 
 let hasAttemptedJoin = false
 
 export function useObsidionBridge(isPopup: boolean) {
-  const { pxe } = useNetworkContext()
   const [obsidionRpcService, setObsidionRpcService] = useState<ObsidionRpcService | null>(null)
   const [searchParams] = useSearchParams()
   const [bridge, setBridge] = useState<BridgeInterface | null>(null)
@@ -37,7 +35,7 @@ export function useObsidionBridge(isPopup: boolean) {
   }, [isPopup])
 
   useEffect(() => {
-    if (obsidionRpcService || !pxe) return
+    if (obsidionRpcService) return
 
     if (!isPopup) {
       const accLen = AccountStorage.getTotalAccountLen()
@@ -45,7 +43,7 @@ export function useObsidionBridge(isPopup: boolean) {
     }
 
     setObsidionRpcService(new ObsidionRpcService(uiManager))
-  }, [obsidionRpcService, uiManager, pxe])
+  }, [obsidionRpcService, uiManager])
 
   useEffect(() => {
     if (!uiManager) return
@@ -56,7 +54,7 @@ export function useObsidionBridge(isPopup: boolean) {
   }, [uiManager])
 
   useEffect(() => {
-    if (!obsidionRpcService || !pxe || uiState.component === "AccountNotFound" || bridge) return
+    if (!obsidionRpcService || uiState.component === "AccountNotFound" || bridge) return
 
     // Get URI from query parameters on page load
     const uriParam = searchParams.get("uri")
@@ -66,7 +64,7 @@ export function useObsidionBridge(isPopup: boolean) {
     } else {
       loadBridge(obsidionRpcService)
     }
-  }, [searchParams, obsidionRpcService, bridge, pxe, uiState, isPopup])
+  }, [searchParams, obsidionRpcService, bridge, uiState, isPopup])
 
   const loadBridge = async (obsidionRpcService?: ObsidionRpcService) => {
     if (!obsidionRpcService) {

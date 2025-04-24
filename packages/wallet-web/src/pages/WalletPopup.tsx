@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { obsidionLogoDark2, obsidionLogoLight2 } from "src/assets"
 import { GlobeIcon } from "lucide-react"
 import { PXEService } from "@aztec/pxe/client/lazy"
+import { PXE } from "@aztec/aztec.js"
 import {
   ExtraParams,
   AccountStorage,
@@ -20,10 +21,12 @@ import {
   PopupMessage,
 } from "src/hooks"
 import { getWalletURL } from "src/utils"
+import { assert } from "ts-essentials"
 
 export function WalletPopup() {
+  // const { pxe, aztecNode } = useNetworkContext()
   const { pxe, aztecNode } = useNetworkContext()
-  const { handleGetAccount, fetchSecretKeyTimeout } = popupAccountManager()
+  const { handleGetAccount, fetchSecretKeyTimeout, pxeInitPromise } = popupAccountManager()
   const { sendMessage } = useBroadCastChannel()
   const {
     bridge,
@@ -78,6 +81,7 @@ export function WalletPopup() {
       const latestRequest = queue[queue.length - 1]
 
       let account: KernelAccountWalletWithKey
+      let pxe: PXEService
       let extraParams = { uiManager } as ExtraParams // Initialize extraParams with uiManager
 
       let connectCall = false
@@ -94,32 +98,64 @@ export function WalletPopup() {
           break
         case "aztec_sendTransaction":
           // handleGetAccount needs pxe. otherwise it throws
-          if (!pxe) {
-            console.log("pxe not found")
+          // if (!pxe) {
+          //   console.log("pxe not found")
+          //   return
+          // }
+
+          // if (pxeInitPromise) {
+          //   try {
+          //     await pxeInitPromise
+          //   } catch (error) {
+          //     console.error("Failed to initialize PXE:", error)
+          //     return
+          //   }
+          // }
+
+          if (!pxeInitPromise) {
+            console.log("pxeInitPromise not found")
             return
           }
 
-          account = await handleGetAccount()
+          console.log("pxeInitPromise in handleQueueUpdate: ", pxeInitPromise)
+
+          const ret = handleGetAccount(pxeInitPromise)
+          console.log("ret in handleQueueUpdate: ", ret)
+          if (ret === undefined) {
+            console.log("ret not found")
+            return
+          }
+          // account = ret.account
+          // pxe = ret.pxe as PXEService
+          // const currentPXE = useNetworkContext().pxe
+          // assert(currentPXE, "PXE not found")
 
           extraParams = {
             ...extraParams,
-            pxe: pxe as PXEService,
-            account: account,
+            // pxe: pxe as PXEService,
+            // pxe,
+            // account,
+            accountPromise: ret as Promise<{ pxe: PXE; account: KernelAccountWalletWithKey }>,
           }
 
           break
         case "wallet_watchAssets":
-          if (!pxe || !aztecNode) {
-            console.log("pxe or aztecNode not found")
-            return
-          }
+          // if (!pxe || !aztecNode) {
+          //   console.log("pxe or aztecNode not found")
+          //   return
+          // }
 
-          account = await handleGetAccount()
+          // if (!pxeInitPromise) {
+          //   console.log("pxeInitPromise not found")
+          //   return
+          // }
 
-          extraParams = {
-            ...extraParams,
-            tokenService: new TokenService(pxe, aztecNode, account),
-          }
+          // // account = await handleGetAccount(pxeInitPromise)
+
+          // extraParams = {
+          //   ...extraParams,
+          //   tokenService: new TokenService(pxe, aztecNode, account),
+          // }
 
           watchAssetsCall = true
           break
@@ -128,6 +164,7 @@ export function WalletPopup() {
       }
 
       try {
+        console.log("extraParams in handleQueueUpdate: ", extraParams)
         const methodResult = await obsidionRpcService.executeMethod(
           latestRequest.rpcRequest.method,
           latestRequest.rpcRequest.params,
@@ -205,7 +242,7 @@ export function WalletPopup() {
     return () => {
       obsidionRpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [obsidionRpcService, bridge, uiManager, pxe, aztecNode])
+  }, [obsidionRpcService, bridge, uiManager, pxe, aztecNode, pxeInitPromise])
 
   const handleVisitObsidionApp = (destroyConnection: boolean = false) => {
     if (destroyConnection) {
@@ -263,9 +300,7 @@ export function WalletPopup() {
                 </div>
 
                 <p className="text-gray-600 dark:text-gray-400 text-lg">
-                  {initializationStatus === "registering"
-                    ? "Registering contracts..."
-                    : "Initializing wallet on popup..."}
+                  Loading wallet on popup...
                 </p>
               </>
             ) : (
@@ -298,7 +333,7 @@ export function WalletPopup() {
             <ConfirmTx
               requestParam={uiState.params.requestParam}
               uiManager={uiState.params.uiManager}
-              account={uiState.account}
+              // account={uiState.account}
               component={uiState.component}
             />
           )}
@@ -306,7 +341,7 @@ export function WalletPopup() {
           {uiState.component === "ConfirmAuthWit" && (
             <ConfirmAuthWit
               authWitnesses={uiState.params.authWitnesses}
-              account={uiState.account!}
+              // account={uiState.account!}
               uiManager={uiState.params.uiManager}
             />
           )}

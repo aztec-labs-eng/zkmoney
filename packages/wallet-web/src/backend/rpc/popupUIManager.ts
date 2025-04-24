@@ -14,6 +14,17 @@ export type UIState = {
   account?: KernelAccountWalletWithKey
 }
 
+export type LoadingStatus =
+  | "proving"
+  | "signing"
+  | "simulating"
+  | "proving"
+  | "sending"
+  | "rejecting"
+  | "registering"
+  | "loading"
+  | null
+
 export class UIManager extends EventEmitter {
   private currentState: UIState = { component: null }
   constructor() {
@@ -42,37 +53,39 @@ export class UIManager extends EventEmitter {
     })
   }
 
-  async changeUIToSignTx(params: any, account: KernelAccountWalletWithKey): Promise<boolean> {
+  // async changeUIToSignTx(params: any, account: KernelAccountWalletWithKey): Promise<boolean> {
+  async changeUIToSignTx(params: any): Promise<boolean> {
     console.log("changeUIToSignTx...")
     console.log("params: ", params)
-    console.log("account: ", account)
+    // console.log("account: ", account)
     return this.changeUI({
       component: "SignTx",
       params: {
         ...params,
         uiManager: this,
       },
-      account,
+      // account,
     })
   }
 
-  async changeUIToConfirmTx(params: any, account: KernelAccountWalletWithKey): Promise<boolean> {
+  // async changeUIToConfirmTx(params: any, account: KernelAccountWalletWithKey): Promise<boolean> {
+  async changeUIToConfirmTx(params: any): Promise<boolean> {
     console.log("changeUIToConfirmTx...")
     console.log("params: ", params)
-    console.log("account: ", account)
+    // console.log("account: ", account)
     return this.changeUI({
       component: "ConfirmTx",
       params: {
         ...params,
         uiManager: this,
       },
-      account,
+      // account,
     })
   }
 
   async changeUIToConfirmAuthWit(
     params: any,
-    account: KernelAccountWalletWithKey,
+    // account: KernelAccountWalletWithKey,
   ): Promise<boolean> {
     return this.changeUI({
       component: "ConfirmAuthWit",
@@ -80,7 +93,7 @@ export class UIManager extends EventEmitter {
         ...params,
         uiManager: this,
       },
-      account,
+      // account,
     })
   }
 
@@ -116,9 +129,7 @@ export class UIManager extends EventEmitter {
     this.emit("reject")
   }
 
-  async updateLoadingStatus(
-    status: "proving" | "sending" | "simulating" | "signing" | "rejecting" | null,
-  ) {
+  async updateLoadingStatus(status: LoadingStatus) {
     this.emit("loadingStatusChanged", status)
   }
 
