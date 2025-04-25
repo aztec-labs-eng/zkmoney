@@ -268,12 +268,14 @@ export function ZKPassportVerification() {
         verificationStatus.zkID,
         paymentOptions,
       )
+
       console.log("ZKID added to registry:", addZKID)
+      const txResult = await addZKID.txPromise
 
       // Create transaction record
       TransactionService.createIdentityRegistryTransaction(
         newQueueId,
-        addZKID.txHash.toString(),
+        txResult.txHash,
         actionType,
         verificationStatus.zkID.toString()
       )
@@ -359,11 +361,12 @@ export function ZKPassportVerification() {
         paymentOptions,
       )
       console.log("ZKID removed from registry:", removeZKID)
+      const txResult = await removeZKID.txPromise
 
       // Create transaction record
       TransactionService.createIdentityRegistryTransaction(
         newQueueId,
-        removeZKID.txHash.toString(),
+        txResult.txHash,
         actionType,
         "0" // We don't have a specific zkID when removing by address, using "0" as placeholder
       )
@@ -456,11 +459,12 @@ export function ZKPassportVerification() {
         paymentOptions,
       )
       console.log("ZKID removed from registry with proof:", removeZKID)
+      const txResult = await removeZKID.txPromise
 
       // Create transaction record
       TransactionService.createIdentityRegistryTransaction(
         newQueueId,
-        removeZKID.txHash.toString(),
+        txResult.txHash,
         actionType,
         verificationStatus.zkID.toString()
       )

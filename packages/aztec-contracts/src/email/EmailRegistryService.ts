@@ -7,6 +7,7 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { EmailRegistryStoreClient } from "./RegistryStoreClient.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
+import { createAsyncTransaction } from "../utils/helper.js"
 
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 
@@ -42,7 +43,10 @@ export class EmailRegistryService extends EventEmitter {
     preEmailHash: bigint,
     subHash: bigint,
     options?: SendMethodOptions,
-  ) {
+  ): Promise<{ 
+    txPromise: Promise<{ txHash: string, email: string }>,
+    txHash: Promise<string> 
+  }> {
     const emailRegistry = await this.getEmailRegistry()
     
     this.emit("status", "initializing", 10)
@@ -96,47 +100,57 @@ export class EmailRegistryService extends EventEmitter {
       }
       console.log("sendOptions", sendOptions)
       
-
-      try {
-        this.emit("status", "witness", 40)
-        const call = 
-           emailRegistry
-          .withWallet(account)
-          .methods.add_email(input as any)
-
-        
-        // Emit proving status
-        this.emit("status", "proving", 60)
-        // const proveTx = await call.prove({ ...sendOptions })
-
-        
-        // Emit sending status
-        this.emit("status", "sending", 80)
-        const txResponse = call.send({ ...sendOptions })
-        
-        
-        // Mining step
-        this.emit("status", "mining", 95)
-
-        const minedTx = await txResponse.wait({
-          timeout: TESTNET_TIMEOUT,
-        })
-
-        const txHash = minedTx.txHash.toString()
-
-        this.emit("status", "success", 100, txHash)
-
-        await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
-
-        return { txHash, email }
-      } catch (error: unknown) {
-        if (error instanceof Error && error.message?.includes("authenticator not installed")) {
-          throw new Error(
-            "This account needs to be set up with authentication before registering an email. Please create a new account first.",
-          )
+      return createAsyncTransaction(
+        // Initialize and send transaction
+        async () => {
+          try {
+            this.emit("status", "constructing", 40)
+            const call = emailRegistry
+              .withWallet(account)
+              .methods.add_email(input as any)
+            
+            // Emit proving status
+            this.emit("status", "proving and sending", 60)
+            
+            const txResponse = call.send({ ...sendOptions })
+            
+            // Get transaction hash immediately
+            const txHash = await txResponse.getTxHash()
+            
+            return { tx: txResponse, txHash: txHash.toString(), email }
+          } catch (error: unknown) {
+            if (error instanceof Error && error.message?.includes("authenticator not installed")) {
+              throw new Error(
+                "This account needs to be set up with authentication before registering an email. Please create a new account first."
+              )
+            }
+            console.error("Email registration initialization failed:", error)
+            this.emit("status", "failed", 100, undefined)
+            throw error
+          }
+        },
+        // Wait for transaction completion
+        async ({ tx, txHash, email }) => {
+          try {
+            // Mining step
+            this.emit("status", "mining", 80)
+            
+            const minedTx = await tx.wait({
+              timeout: TESTNET_TIMEOUT,
+            })
+            
+            this.emit("status", "success", 100, txHash)
+            
+            await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
+            
+            return { txHash, email }
+          } catch (error) {
+            console.error("Email registration failed during wait:", error)
+            this.emit("status", "failed", 100, txHash)
+            throw new Error(error instanceof Error ? error.message : "Email registration failed")
+          }
         }
-        throw error
-      }
+      )
     } catch (error) {
       console.error("Email registration failed:", error)
       this.emit("status", "failed", 100, undefined)
@@ -151,7 +165,10 @@ export class EmailRegistryService extends EventEmitter {
     preEmailHash: bigint,
     subHash: bigint,
     options?: SendMethodOptions,
-  ) {
+  ): Promise<{ 
+    txPromise: Promise<{ txHash: string, email: string }>,
+    txHash: Promise<string> 
+  }> {
     const emailRegistry = await this.getEmailRegistry()
     
     this.emit("status", "initializing", 10)
@@ -184,45 +201,60 @@ export class EmailRegistryService extends EventEmitter {
         cancellable: true,
       }
 
-      try {
-      this.emit("status", "witness", 40)
-
-        const call = emailRegistry
-          .withWallet(account)
-          .methods.change_email(oldEmailHash, input as any)
-
-      this.emit("status", "proving", 60)
-
-      this.emit("status", "sending", 80)
-      const txResponse = call.send({ ...sendOptions })
-
-      // Wait for transaction to be included in a block
-      this.emit("status", "mining", 95)
-
-      const minedTx = await txResponse.wait({
-        timeout: TESTNET_TIMEOUT,
-      })
-
-      const txHash = minedTx.txHash.toString()
-
-      this.emit("status", "success", 100, txHash.toString())
-
-      // Update email in local registry after successful transaction
+      // Decode the new email being registered
       const decoder = new TextDecoder()
       const nullIndex = input.email_bytes.indexOf(0)
       const cleanBytes =
         nullIndex === -1 ? input.email_bytes : input.email_bytes.slice(0, nullIndex)
       const email = decoder.decode(cleanBytes)
-      console.log("Updating email in registry...")
 
-      await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
-
-      return { txHash, email }
-      } catch (error) {
-        console.error("Email change failed:", error)
-        this.emit("status", "failed", 100, undefined)
-        throw new Error(error instanceof Error ? error.message : "Email change failed")
-      }
+      return createAsyncTransaction(
+        // Initialize and send transaction
+        async () => {
+          try {
+            this.emit("status", "constructing", 40)
+            
+            const call = emailRegistry
+              .withWallet(account)
+              .methods.change_email(oldEmailHash, input as any)
+            
+            this.emit("status", "proving and sending", 60)
+            
+            const txResponse = call.send({ ...sendOptions })
+            
+            // Get transaction hash immediately
+            const txHash = await txResponse.getTxHash()
+            
+            return { tx: txResponse, txHash: txHash.toString(), email }
+          } catch (error) {
+            console.error("Email change initialization failed:", error)
+            this.emit("status", "failed", 100, undefined)
+            throw new Error(error instanceof Error ? error.message : "Email change failed")
+          }
+        },
+        // Wait for transaction completion
+        async ({ tx, txHash, email }) => {
+          try {
+            // Wait for transaction to be included in a block
+            this.emit("status", "mining", 80)
+            
+            const minedTx = await tx.wait({
+              timeout: TESTNET_TIMEOUT,
+            })
+            
+            this.emit("status", "success", 100, txHash)
+            
+            console.log("Updating email in registry...")
+            await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
+            
+            return { txHash, email }
+          } catch (error) {
+            console.error("Email change failed during wait:", error)
+            this.emit("status", "failed", 100, txHash)
+            throw new Error(error instanceof Error ? error.message : "Email change failed")
+          }
+        }
+      )
     } catch (error) {
       console.error("Email change failed:", error)
       this.emit("status", "failed", 100, undefined)
@@ -230,10 +262,17 @@ export class EmailRegistryService extends EventEmitter {
     }
   }
 
-  public async removeEmail(account: AccountWallet, email: string, options?: SendMethodOptions) {
-    try {
-      this.emit("status", "initializing", 10)
+  public async removeEmail(
+    account: AccountWallet, 
+    email: string, 
+    options?: SendMethodOptions
+  ): Promise<{ 
+    txPromise: Promise<{ txHash: string }>,
+    txHash: Promise<string> 
+  }> {
+    this.emit("status", "initializing", 10)
       
+    try {
       const emailRegistry = await this.getEmailRegistry()
       if (!emailRegistry) {
         throw new Error("Email registry not found")
@@ -247,34 +286,49 @@ export class EmailRegistryService extends EventEmitter {
 
       this.emit("status", "simulating", 20)
       
-      // Generate witness and prove the operation
-      try {
-      this.emit("status", "witness", 40)
-      const removeEmailCall = emailRegistry
-        .withWallet(account)
-        .methods.remove_email(emailHash)
-      
-      this.emit("status", "proving", 60)
-      
-      // Call the remove_email function
-      this.emit("status", "sending", 80)
-      const txResponse = removeEmailCall.send({ ...options })
-      
-      this.emit("status", "mining", 95)
-
-      const minedTx = await txResponse.wait({
-        timeout: TESTNET_TIMEOUT,
-      })
-      
-      const txHash = minedTx.txHash.toString()
-      this.emit("status", "success", 100, txHash.toString())
-      
-      return { txHash }
-      } catch (error) {
-        console.error("Failed to remove email:", error)
-        this.emit("status", "failed", 100, undefined)
-        throw new Error(error instanceof Error ? error.message : "Failed to remove email")
-      }
+      return createAsyncTransaction(
+        // Initialize and send transaction
+        async () => {
+          try {
+            this.emit("status", "constructing", 40)
+            
+            const removeEmailCall = emailRegistry
+              .withWallet(account)
+              .methods.remove_email(emailHash)
+            
+            this.emit("status", "proving and sending", 60)
+            
+            const txResponse = removeEmailCall.send({ ...options })
+            
+            // Get transaction hash immediately
+            const txHash = await txResponse.getTxHash()
+            
+            return { tx: txResponse, txHash: txHash.toString() }
+          } catch (error) {
+            console.error("Failed to remove email initialization:", error)
+            this.emit("status", "failed", 100, undefined)
+            throw new Error(error instanceof Error ? error.message : "Failed to remove email")
+          }
+        },
+        // Wait for transaction completion
+        async ({ tx, txHash }) => {
+          try {
+            this.emit("status", "mining", 80)
+            
+            const minedTx = await tx.wait({
+              timeout: TESTNET_TIMEOUT,
+            })
+            
+            this.emit("status", "success", 100, txHash)
+            
+            return { txHash }
+          } catch (error) {
+            console.error("Failed to remove email during wait:", error)
+            this.emit("status", "failed", 100, txHash)
+            throw new Error(error instanceof Error ? error.message : "Failed to remove email")
+          }
+        }
+      )
     } catch (err) {
       console.error("Failed to remove email:", err)
       this.emit("status", "failed", 100, undefined)

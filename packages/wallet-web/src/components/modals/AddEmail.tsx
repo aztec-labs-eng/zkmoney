@@ -111,6 +111,8 @@ export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
             paymentOptions,
           )
         }
+
+        const txResult = await result.txPromise
         
         // Update status to completed - this is still required to finalize the transaction
         queueService.updateStatus(newQueueId, "success", 100, undefined, result.txHash.toString())
@@ -119,15 +121,15 @@ export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
         const emailAction = isChangingEmail ? "Change Email" : "Register Email"
         TransactionService.createEmailRegistryTransaction(
           newQueueId,
-          result.txHash.toString(),
+          txResult.txHash.toString(),
           emailAction,
-          result.email
+          txResult.email
         )
         
         // Update transaction with completion information
         TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now());
         
-        EmailStorage.saveEmailToCache(kernelAccount.getAddress().toString(), result.email)
+        EmailStorage.saveEmailToCache(kernelAccount.getAddress().toString(), txResult.email)
 
         if (!result) {
           throw new Error(isChangingEmail ? "Email change failed" : "Email registration failed")

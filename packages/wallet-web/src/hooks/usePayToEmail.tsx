@@ -14,6 +14,11 @@ export const usePayToEmail = (wait?: boolean) => {
       try {
         // Initialize the PayToEmailService with the user's wallet
         const service = new PayToEmailService(kernelAccount, pxe)
+        
+        // Set a small delay to ensure any internal setup is complete
+        // This helps prevent issues with PXE contract registration
+        await new Promise(resolve => setTimeout(resolve, 100))
+        
         setPayToEmailService(service)
       } catch (error) {
         console.error("Error initializing pay-to-email service", error)

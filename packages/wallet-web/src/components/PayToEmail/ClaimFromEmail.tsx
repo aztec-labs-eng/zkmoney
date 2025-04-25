@@ -189,11 +189,13 @@ export function ClaimFromEmail() {
         emailRegistry.address,
         paymentOptions
       )
+
+      const txResult = await result.txPromise
       
       // Record transaction in history with minimal token information
       TransactionService.createEmailPaymentTransaction(
         claimQueueId,
-        result.txHash || "",
+        txResult.txHash,
         "Claim With Email",
         null,
         ""
@@ -203,7 +205,7 @@ export function ClaimFromEmail() {
       TransactionService.updateTransactionCompletion(claimQueueId, "success", Date.now())
       
       // Set success data for display
-      setTxId(result.txHash)
+      setTxId(txResult.txHash)
       setStep("success")
       setSuccess(true)
       

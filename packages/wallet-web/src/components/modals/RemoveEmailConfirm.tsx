@@ -44,9 +44,10 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
       
       // Perform the email removal
       // Note: emailRegistryService.removeEmail only takes account and email parameters
-      const txHash = await emailRegistryService.removeEmail(kernelAccount, email, paymentOptions)
-      console.log("txHash", txHash)
-      if (!txHash) {
+      const result = await emailRegistryService.removeEmail(kernelAccount, email, paymentOptions)
+      const txResult = await result.txPromise
+      console.log("txHash", txResult.txHash)
+      if (!txResult.txHash) {
         throw new Error("Failed to remove email")
       }
       // Get current time for successful completion
@@ -54,13 +55,13 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
 
     
       // Update status to completed
-      queueService.updateStatus(queueId, "success", 100, undefined, txHash.toString())
+      queueService.updateStatus(queueId, "success", 100, undefined, txResult.txHash)
       
 
       // Create transaction record
       TransactionService.createEmailRegistryTransaction(
         queueId,
-        txHash.toString(),
+        txResult.txHash,
         "Remove Email",
         email
       )

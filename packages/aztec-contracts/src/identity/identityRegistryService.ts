@@ -3,6 +3,7 @@ import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { EventEmitter } from "eventemitter3"
+import { createAsyncTransaction } from "../utils/helper.js"
 
 export interface ContractProofData {
   vkeys: {
@@ -99,48 +100,60 @@ export class IdentityRegistryService extends EventEmitter {
     contractProofData: ContractProofData,
     zk_id: bigint,
     options?: SendMethodOptions,
-  ) {
+  ): Promise<{
+    txPromise: Promise<{ txHash: string }>,
+    txHash: Promise<string>
+  }> {
     this.emit("status", "initializing", 10)
-    //this is going to have to call the helper functions in the helpers
     const identityRegistry = await this.getIdentityRegistry()
 
-    try {
-      console.log("Adding user to identity registry...")
+    return createAsyncTransaction(
+      // Initialize and send transaction
+      async () => {
+        try {
+          console.log("Adding user to identity registry...")
+          const sendOptions: SendMethodOptions = options ?? (await this.sendOptionsAdmin())
 
-      const sendOptions: SendMethodOptions = options ?? (await this.sendOptionsAdmin())
-
-      //will have to check, but i think that the fee payment is sorted.
-      //TODO: check this
-      try {
-        this.emit("status", "simulating", 40)
-        this.emit("status", "sending", 60)
-        const tx = await identityRegistry
-          .withWallet(account)
-          .methods.verify_zkID(contractProofData, zk_id, true, false)
-          .send(sendOptions)
-
-        this.emit("status", "mining", 80)
-        const minedTx = await tx.wait({
-          timeout: TESTNET_TIMEOUT,
-        })
-
-        const txHash = minedTx.txHash.toString()
-
-        this.emit("status", "success", 100, txHash)
-
-        return { txHash }
-      } catch (error: unknown) {
-        if (error instanceof Error && error.message?.includes("authenticator not installed")) {
-          throw new Error(
-            "This account needs to be set up with authentication before registering an email. Please create a new account first.",
-          )
+          this.emit("status", "proving and sending", 40)
+          
+          const tx = identityRegistry
+            .withWallet(account)
+            .methods.verify_zkID(contractProofData, zk_id, true, false)
+            .send(sendOptions)
+          
+          const txHash = await tx.getTxHash()
+          
+          return { tx, txHash: txHash.toString() }
+        } catch (error: unknown) {
+          if (error instanceof Error && error.message?.includes("authenticator not installed")) {
+            throw new Error(
+              "This account needs to be set up with authentication before registering an email. Please create a new account first.",
+            )
+          }
+          console.error("Error adding zkID to registry initialization:", error)
+          this.emit("status", "failed", 100, undefined)
+          throw error
         }
-        throw error
+      },
+      // Wait for transaction completion
+      async ({ tx, txHash }) => {
+        try {
+          this.emit("status", "mining", 80)
+          
+          const minedTx = await tx.wait({
+            timeout: TESTNET_TIMEOUT,
+          })
+          
+          this.emit("status", "success", 100, txHash)
+          
+          return { txHash }
+        } catch (error) {
+          console.error("Error adding zkID to registry during wait:", error)
+          this.emit("status", "failed", 100, txHash)
+          throw error
+        }
       }
-    } catch (error) {
-      console.error("Error adding zkID to registry:", error)
-      throw error
-    }
+    );
   }
 
   public async remove_zkID_with_proof(
@@ -148,68 +161,109 @@ export class IdentityRegistryService extends EventEmitter {
     contractProofData: ContractProofData,
     zk_id: bigint,
     options?: SendMethodOptions,
-  ) {
+  ): Promise<{
+    txPromise: Promise<{ txHash: string }>,
+    txHash: Promise<string>
+  }> {
     this.emit("status", "initializing", 10)
     const identityRegistry = await this.getIdentityRegistry()
 
-    try {
-      console.log("Removing user from identity registry...")
+    return createAsyncTransaction(
+      // Initialize and send transaction
+      async () => {
+        try {
+          console.log("Removing user from identity registry...")
+          const sendOptions: SendMethodOptions = options ?? (await this.sendOptionsAdmin())
 
-      const sendOptions: SendMethodOptions = options ?? (await this.sendOptionsAdmin())
-
-      this.emit("status", "simulating", 40)
-      this.emit("status", "sending", 60)
-      const tx = await identityRegistry
-        .withWallet(account)
-        .methods.verify_zkID(contractProofData, zk_id, false, true)
-        .send(sendOptions)
-
-      this.emit("status", "mining", 80)
-      const minedTx = await tx.wait({
-        timeout: TESTNET_TIMEOUT,
-      })
-
-      const txHash = minedTx.txHash.toString()
-
-      this.emit("status", "success", 100, txHash)
-
-      return { txHash }
-    } catch (error) {
-      console.error("Error removing zkID from registry:", error)
-      throw error
-    }
+          this.emit("status", "proving and sending", 40)
+          
+          const tx = identityRegistry
+            .withWallet(account)
+            .methods.verify_zkID(contractProofData, zk_id, false, true)
+            .send(sendOptions)
+          
+          const txHash = await tx.getTxHash()
+          
+          return { tx, txHash: txHash.toString() }
+        } catch (error) {
+          console.error("Error removing zkID from registry initialization:", error)
+          this.emit("status", "failed", 100, undefined)
+          throw error
+        }
+      },
+      // Wait for transaction completion
+      async ({ tx, txHash }) => {
+        try {
+          this.emit("status", "mining", 80)
+          
+          const minedTx = await tx.wait({
+            timeout: TESTNET_TIMEOUT,
+          })
+          
+          this.emit("status", "success", 100, txHash)
+          
+          return { txHash }
+        } catch (error) {
+          console.error("Error removing zkID from registry during wait:", error)
+          this.emit("status", "failed", 100, txHash)
+          throw error
+        }
+      }
+    );
   }
 
-  public async remove_zkID_with_address(account: AccountWallet, options?: SendMethodOptions) {
+  public async remove_zkID_with_address(
+    account: AccountWallet, 
+    options?: SendMethodOptions
+  ): Promise<{
+    txPromise: Promise<{ txHash: string }>,
+    txHash: Promise<string>
+  }> {
+    this.emit("status", "initializing", 10)
     const identityRegistry = await this.getIdentityRegistry()
 
-    try {
-      this.emit("status", "initializing", 10)
-      console.log("Removing user from identity registry...")
+    return createAsyncTransaction(
+      // Initialize and send transaction
+      async () => {
+        try {
+          console.log("Removing user from identity registry...")
+          const sendOptions: SendMethodOptions = options ?? (await this.sendOptionsAdmin())
 
-      const sendOptions: SendMethodOptions = options ?? (await this.sendOptionsAdmin())
-
-      this.emit("status", "simulating", 40)
-      this.emit("status", "sending", 60)
-      const tx = await identityRegistry
-        .withWallet(account)
-        .methods.remove_zkID_with_address()
-        .send(sendOptions)
-
-      this.emit("status", "mining", 80)
-      const minedTx = await tx.wait({
-        timeout: TESTNET_TIMEOUT,
-      })
-
-      const txHash = minedTx.txHash.toString()
-
-      this.emit("status", "success", 100, txHash)
-
-      return { txHash }
-    } catch (error) {
-      console.error("Error removing zkID from registry:", error)
-      throw error
-    }
+          this.emit("status", "proving and sending", 40)
+          
+          const tx = identityRegistry
+            .withWallet(account)
+            .methods.remove_zkID_with_address()
+            .send(sendOptions)
+          
+          const txHash = await tx.getTxHash()
+          
+          return { tx, txHash: txHash.toString() }
+        } catch (error) {
+          console.error("Error removing zkID from registry initialization:", error)
+          this.emit("status", "failed", 100, undefined)
+          throw error
+        }
+      },
+      // Wait for transaction completion
+      async ({ tx, txHash }) => {
+        try {
+          this.emit("status", "mining", 80)
+          
+          const minedTx = await tx.wait({
+            timeout: TESTNET_TIMEOUT,
+          })
+          
+          this.emit("status", "success", 100, txHash)
+          
+          return { txHash }
+        } catch (error) {
+          console.error("Error removing zkID from registry during wait:", error)
+          this.emit("status", "failed", 100, txHash)
+          throw error
+        }
+      }
+    );
   }
 
   public async is_valid_zkID(account: AccountWallet, zk_id: bigint): Promise<boolean> {

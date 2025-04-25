@@ -39,12 +39,10 @@ export class TransactionService {
     
     // Always set up the listener when initializing
     if (!this.txQueueListenerAdded) {
-      console.log("[TransactionService] Setting up queue listeners")
       const txQueueService = TransactionQueueService.getInstance();
       
       // Listen for transaction completions
       txQueueService.onTransactionComplete((queueItem) => {
-        console.log("[TransactionService] Transaction complete event received:", queueItem.id)
         // Process all transaction complete events
         this.updateTransactionFromQueue(queueItem);
       });

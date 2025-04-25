@@ -9,9 +9,9 @@ export type TransactionStatus = "pending" | "success" | "failed"
 export type DetailedTransactionStatus = 
   | "pending" 
   | "signing" 
-  | "proving" 
-  | "simulating" 
+  | "simulating and proving" 
   | "sending" 
+  | "mining"
   | "success" 
   | "failed"
 

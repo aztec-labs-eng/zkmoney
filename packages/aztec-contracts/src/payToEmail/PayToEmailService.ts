@@ -7,6 +7,7 @@ import { TokenContract } from "@aztec/noir-contracts.js/Token";
 import { bytesToFields, EMAIL_LEN, stringToFixedByteArray, JwtInput } from "../email/utils.js";
 import { poseidon2Hash } from "@zkpassport/poseidon2";
 import { TESTNET_TIMEOUT } from "../utils/constants.js";
+import { createAsyncTransaction } from "../utils/helper.js";
 
 export type Asset = {
   name: string
@@ -36,8 +37,9 @@ export class PayToEmailService extends EventEmitter {
     this.escrowContract = escrowContract
   }
 
+ 
   /**
-   * Send tokens directly to a wallet address
+   * Send tokens directly to a wallet address in a non-blocking way
    */
   public async sendDirectToAddress(
     recipientAddress: string, 
@@ -45,7 +47,14 @@ export class PayToEmailService extends EventEmitter {
     asset: Asset, 
     email?: string,
     options?: SendMethodOptions
-  ) {
+  ): Promise<{ 
+    txPromise: Promise<{
+      txHash: string,
+      email: string | null
+    }>, 
+    txHash: Promise<string> 
+  }> {
+    // Emit initial status
     this.emit("status", "initializing", 10)
 
     // Validate and convert amount
@@ -61,160 +70,212 @@ export class PayToEmailService extends EventEmitter {
       throw new Error("Invalid amount format")
     }
 
-    try {
-      // Initialize token contract
-      const tokenInstance = await TokenContract.at(
-        AztecAddress.fromString(asset.address),
-        this.sender as Wallet,
-      )
+    return createAsyncTransaction(
+      // Initialization function
+      async () => {
+        try {
+          // Initialize token contract
+          const tokenInstance = await TokenContract.at(
+            AztecAddress.fromString(asset.address),
+            this.sender as Wallet,
+          )
 
-      this.emit("status", "simulating", 20)
+          this.emit("status", "simulating", 20)
 
-      // Create transfer method
-      const transferMethod = tokenInstance.methods.transfer(
-        AztecAddress.fromString(recipientAddress),
-        sendAmount,
-      )
+          // Create transfer method
+          const transferMethod = tokenInstance.methods.transfer(
+            AztecAddress.fromString(recipientAddress),
+            sendAmount,
+          )
 
-      this.emit("status", "sending", 50)
+          this.emit("status", "proving and sending", 50)
 
-      // Send transaction
-      const tx = await transferMethod.send({ ...options })
+          // Send transaction but don't await yet
+          const tx = await transferMethod.send({ ...options })
+          
+          // Get tx hash immediately
+          const txHash = await tx.getTxHash()
+          
+          return { tx, txHash: txHash.toString() }
+        } catch (error) {
+          console.error("Direct transfer initialization failed:", error)
+          this.emit("status", "failed", 100, undefined)
+          throw error
+        }
+      },
+      // Wait function
+      async ({ tx, txHash }) => {
+        try {
+          this.emit("status", "mining", 80)
+          
+          // This is the part that will happen in the background
+          const receipt = await tx.wait({
+            timeout: TESTNET_TIMEOUT,
+          })
+          
+          // Check transaction status
+          if (receipt.status !== TxStatus.SUCCESS) {
+            this.emit("status", "failed", 100, txHash)
+            throw new Error("Transaction failed")
+          }
 
-      this.emit("status", "mining", 70)
+          this.emit("status", "success", 100, txHash)
 
-      // Wait for transaction to be mined
-      const receipt = await tx.wait({
-        timeout: TESTNET_TIMEOUT,
-      })
-      const txHash = receipt.txHash.toString()
-
-      // Check transaction status
-      if (receipt.status !== TxStatus.SUCCESS) {
-        throw new Error("Transaction failed")
+          return { 
+            txHash, 
+            email: email || null 
+          }
+        } catch (error) {
+          console.error("Direct transfer failed during wait:", error)
+          this.emit("status", "failed", 100, txHash)
+          throw error
+        }
       }
-
-      this.emit("status", "success", 100, txHash)
-
-      return { 
-        txHash, 
-        email: email || null 
-      }
-    } catch (error) {
-      console.error("Direct transfer failed:", error)
-      this.emit("status", "failed", 100, undefined)
-      throw error
-    }
+    );
   }
 
   /**
-   * Create a Pay-to-Email escrow
+   * Create a Pay-to-Email escrow in a non-blocking way
    */
   public async createPayToEmail(
     email: string, 
     amount: string, 
     asset: Asset, 
     options?: SendMethodOptions
-  ) {
+  ): Promise<{ 
+    txPromise: Promise<{
+      txHash: string,
+      escrowSecret: string,
+      senderAddress: string,
+      partialAddress: string,
+      email: string
+    }>, 
+    txHash: Promise<string> 
+  }> {
     if (email.length > this.MAX_EMAIL_LENGTH) {
       throw new Error("Email is too long")
     }
 
     this.emit("status", "initializing", 10)
 
-    try {
-      // Generate random secret for escrow account
-      const secret = Fr.random()
-      const secretStr = secret.toString()
-      
-      // Hash the email
-      const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
-      const emailFields = bytesToFields(emailBytes)
-      const emailHash = poseidon2Hash(emailFields)
+    return createAsyncTransaction(
+      // Initialization function
+      async () => {
+        try {
+          // Generate random secret for escrow account
+          const secret = Fr.random()
+          const secretStr = secret.toString()
+          
+          // Hash the email
+          const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
+          const emailFields = bytesToFields(emailBytes)
+          const emailHash = poseidon2Hash(emailFields)
 
-      // Convert amount
-      let sendAmount: bigint
-      try {
-        const floatAmount = parseFloat(amount)
-        if (isNaN(floatAmount) || floatAmount <= 0) {
-          throw new Error("Invalid amount")
+          // Convert amount
+          let sendAmount: bigint
+          try {
+            const floatAmount = parseFloat(amount)
+            if (isNaN(floatAmount) || floatAmount <= 0) {
+              throw new Error("Invalid amount")
+            }
+            const amountWithDecimals = floatAmount * 10 ** asset.decimals
+            sendAmount = BigInt(Math.floor(amountWithDecimals))
+          } catch (amountError) {
+            throw new Error("Invalid amount format")
+          }
+
+          // Derive public keys for escrow account
+          const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
+
+          // Initialize the deployment method
+          const deployMethod = AccountEscrowContract.deployWithPublicKeys(
+            escrowPublicKeys,
+            this.sender as Wallet,
+            sendAmount,
+            emailHash,
+            AztecAddress.fromString(asset.address),
+          )
+
+          // Register the not-yet-deployed contract
+          const escrowContract = await deployMethod.register({ skipClassRegistration: true })
+
+          // Get the address that the contract will have once deployed
+          const escrowAddress = escrowContract.address
+          const escrowPartialAddress = await escrowContract.partialAddress
+          const partialAddressStr = escrowPartialAddress.toString()
+
+          // Register the contract account with PXE
+          await this.pxe.registerAccount(secret, escrowPartialAddress)
+
+          // Initialize token contract
+          const tokenInstance = await TokenContract.at(
+            AztecAddress.fromString(asset.address),
+            this.sender as Wallet,
+          )
+
+          this.emit("status", "constructing", 40)
+
+          // Create the transfer call
+          const transferMethod = tokenInstance
+            .withWallet(this.sender)
+            .methods.transfer(escrowAddress, sendAmount)
+
+          // Batch the deployment and transfer together
+          try {
+            const deployTx = new BatchCall(this.sender, [deployMethod, transferMethod])
+            
+            this.emit("status", "proving and sending", 60)
+            
+            const deployTxSend = deployTx.send({ ...options })
+            
+            // Get the transaction hash immediately
+            const txHash = await deployTxSend.getTxHash()
+            
+            return { 
+              tx: deployTxSend, 
+              txHash: txHash.toString(),
+              escrowSecret: secretStr,
+              senderAddress: this.sender.getAddress().toString(),
+              partialAddress: partialAddressStr
+            }
+          } catch (batchError) {
+            console.error("Batch execution failed:", batchError)
+            this.emit("status", "failed", 100, undefined)
+            throw batchError
+          }
+        } catch (error) {
+          console.error("Pay-to-email creation failed:", error)
+          this.emit("status", "failed", 100, undefined)
+          throw error
         }
-        const amountWithDecimals = floatAmount * 10 ** asset.decimals
-        sendAmount = BigInt(Math.floor(amountWithDecimals))
-      } catch (amountError) {
-        throw new Error("Invalid amount format")
-      }
+      },
+      // Wait function
+      async ({ tx, txHash, escrowSecret, senderAddress, partialAddress }) => {
+        try {
+          this.emit("status", "mining", 80)
 
-      // Derive public keys for escrow account
-      const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
+          // This is the part that will happen in the background
+          const deployTxResult = await tx.wait({
+            timeout: TESTNET_TIMEOUT,
+          })
 
-      // Initialize the deployment method
-      const deployMethod = AccountEscrowContract.deployWithPublicKeys(
-        escrowPublicKeys,
-        this.sender as Wallet,
-        sendAmount,
-        emailHash,
-        AztecAddress.fromString(asset.address),
-      )
+          this.emit("status", "success", 100, txHash)
 
-      // Register the not-yet-deployed contract
-      const escrowContract = await deployMethod.register({ skipClassRegistration: true })
-
-      // Get the address that the contract will have once deployed
-      const escrowAddress = escrowContract.address
-      const escrowPartialAddress = await escrowContract.partialAddress
-      const partialAddressStr = escrowPartialAddress.toString()
-
-      // Register the contract account with PXE
-      await this.pxe.registerAccount(secret, escrowPartialAddress)
-
-      // Initialize token contract
-      const tokenInstance = await TokenContract.at(
-        AztecAddress.fromString(asset.address),
-        this.sender as Wallet,
-      )
-
-      this.emit("status", "simulating", 40)
-
-      // Create the transfer call
-      const transferMethod = tokenInstance
-        .withWallet(this.sender)
-        .methods.transfer(escrowAddress, sendAmount)
-
-      // Batch the deployment and transfer together
-      try {
-        const deployTx = await new BatchCall(this.sender, [deployMethod, transferMethod])
-        
-        this.emit("status", "sending", 60)
-        
-        const deployTxSend = await deployTx.send({ ...options })
-        
-        this.emit("status", "mining", 80)
-
-        const deployTxResult = await deployTxSend.wait({
-          timeout: TESTNET_TIMEOUT,
-        })
-
-        this.emit("status", "success", 100, deployTxResult.txHash.toString())
-
-        // Return all the important details
-        return {
-          txHash: deployTxResult.txHash.toString(),
-          escrowSecret: secretStr,
-          senderAddress: this.sender.getAddress().toString(),
-          partialAddress: partialAddressStr,
-          email
+          // Return all the important details
+          return {
+            txHash,
+            escrowSecret,
+            senderAddress,
+            partialAddress,
+            email
+          }
+        } catch (error) {
+          console.error("Pay-to-email creation failed during wait:", error)
+          this.emit("status", "failed", 100, txHash)
+          throw error
         }
-      } catch (batchError) {
-        console.error("Batch execution failed:", batchError)
-        this.emit("status", "failed", 100, undefined)
-        throw batchError
       }
-    } catch (error) {
-      console.error("Pay-to-email creation failed:", error)
-      this.emit("status", "failed", 100, undefined)
-      throw error
-    }
+    );
   }
 
   /**
@@ -227,65 +288,76 @@ export class PayToEmailService extends EventEmitter {
     jwt: JwtInput,
     emailRegistryAddress: AztecAddress,
     options?: SendMethodOptions
-  ) {
+  ): Promise<{ 
+    txPromise: Promise<{ txHash: string }>,
+    txHash: Promise<string> 
+  }> {
     this.emit("status", "initializing", 10)
 
-    try {
-      const secret = Fr.fromString(escrowSecretStr)
-      const paddy: PartialAddress = Fr.fromString(partialAddressStr)
-      const sender = AztecAddress.fromString(senderAddressStr)
+    return createAsyncTransaction(
+      // Initialization function
+      async () => {
+        try {
+          const secret = Fr.fromString(escrowSecretStr)
+          const paddy: PartialAddress = Fr.fromString(partialAddressStr)
+          const sender = AztecAddress.fromString(senderAddressStr)
 
-      this.emit("status", "signing", 20)
+          this.emit("status", "signing", 20)
 
-      try {
-        // Register account and sender with PXE
-        await this.pxe.registerAccount(secret, paddy)
-        await this.pxe.registerSender(sender)
+          // Register account and sender with PXE
+          await this.pxe.registerAccount(secret, paddy)
+          await this.pxe.registerSender(sender)
 
-        const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
-        const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
-        
-        // Initialize the escrow contract
-        const escrowInstance = await AccountEscrowContract.at(escrowAddress, this.sender as Wallet)
+          const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
+          const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
+          
+          // Initialize the escrow contract
+          const escrowInstance = await AccountEscrowContract.at(escrowAddress, this.sender as Wallet)
 
-        this.emit("status", "simulating", 40)
-        
-        // Prepare the claim transaction
-        const claimTx = escrowInstance.methods.claim(jwt as any, emailRegistryAddress)
-        
-        this.emit("status", "sending", 60)
+          this.emit("status", "simulating and proving", 40)
+          
+          // Prepare the claim transaction
+          const claimTx = escrowInstance.methods.claim(jwt as any, emailRegistryAddress)
 
-        // Execute the transaction
-        const claimTxSend = await claimTx.send({ ...options })
-        
-        this.emit("status", "mining", 80)
-        
-        const claimResult = await claimTxSend.wait({
-          timeout: TESTNET_TIMEOUT,
-        })
-
-        this.emit("status", "success", 100, claimResult.txHash.toString())
-        
-        return {
-          txHash: claimResult.txHash.toString()
+          // Execute the transaction
+          const claimTxSend = claimTx.send({ ...options })
+          
+          // Get the transaction hash immediately
+          const txHash = await claimTxSend.getTxHash()
+          
+          return { tx: claimTxSend, txHash: txHash.toString() }
+        } catch (executionError: any) {
+          // Check for specific error messages
+          if (executionError.message?.includes("No notes to claim for this email hash")) {
+            throw new Error("No funds available to claim. This payment may have already been claimed, refunded, or for another email.")
+          } else if (executionError.message?.includes("unable to be added to state")) {
+            throw new Error("Transaction simulation failed. This could be because the funds have already been claimed.")
+          }
+          
+          console.error("Claim execution failed:", executionError)
+          this.emit("status", "failed", 100, undefined)
+          throw executionError
         }
-      } catch (executionError: any) {
-        // Check for specific error messages
-        if (executionError.message?.includes("No notes to claim for this email hash")) {
-          throw new Error("No funds available to claim. This payment may have already been claimed, refunded, or for another email.")
-        } else if (executionError.message?.includes("unable to be added to state")) {
-          throw new Error("Transaction simulation failed. This could be because the funds have already been claimed.")
+      },
+      // Wait function
+      async ({ tx, txHash }) => {
+        try {
+          this.emit("status", "mining", 80)
+          
+          const claimResult = await tx.wait({
+            timeout: TESTNET_TIMEOUT,
+          })
+
+          this.emit("status", "success", 100, txHash)
+          
+          return { txHash }
+        } catch (error) {
+          console.error("Payment claim failed during wait:", error)
+          this.emit("status", "failed", 100, txHash)
+          throw error
         }
-        
-        console.error("Claim execution failed:", executionError)
-        this.emit("status", "failed", 100, undefined)
-        throw executionError
       }
-    } catch (error) {
-      console.error("Payment claim failed:", error)
-      this.emit("status", "failed", 100, undefined)
-      throw error
-    }
+    );
   }
 
   /**
@@ -296,74 +368,94 @@ export class PayToEmailService extends EventEmitter {
     partialAddressStr: string,
     emailHash: string,
     options?: SendMethodOptions
-  ) {
+  ): Promise<{ 
+    txPromise: Promise<{ txHash: string }>,
+    txHash: Promise<string> 
+  }> {
     this.emit("status", "initializing", 10)
 
-    try {
-      // Process email hash
-      const emailHashField = this.processEmailHash(emailHash)
-      
-      // Create the secret Fr from stored string
-      const secret = Fr.fromString(escrowSecretStr)
-      const paddy: PartialAddress = Fr.fromString(partialAddressStr)
-      
-      this.emit("status", "signing", 20)
-      
-      // Register the escrow account with PXE
-      await this.pxe.registerAccount(secret, paddy)
-      
-      // Initialize the escrow contract instance
-      const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
-      const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
-      const escrowContract = await AccountEscrowContract.at(
-        escrowAddress,
-        this.sender
-      )
-      
-      try {
-        // Check if the waiting period has passed
-        this.emit("status", "checking", 30)
-        const timestampCheck = await escrowContract.methods.check_timestamp().simulate()
-        
-        // If we get here, timestamp check passed, proceed with refund
-        this.emit("status", "simulating", 40)
-        
-        // Call the refund_deposit method
-        const refundTx = await escrowContract.methods.refund_deposit(emailHashField).send({
-          ...options
-        })
-        
-        this.emit("status", "sending", 60)
-        
-        const refundTxResult = await refundTx.wait({
-          timeout: TESTNET_TIMEOUT,
-        })
-        
-        this.emit("status", "success", 100, refundTxResult.txHash.toString())
-        
-        return {
-          txHash: refundTxResult.txHash.toString()
-        }
-      } catch (timeStampError: any) {
-        // Handle timestamp error (waiting period not passed)
-        if (timeStampError.message?.includes("Refund is not allowed yet") || 
-            (typeof timeStampError.message === 'string' && 
-             (timeStampError.message.includes("invalid_type") && 
-              timeStampError.message.includes("functionSelector")))) {
+    return createAsyncTransaction(
+      // Initialization function
+      async () => {
+        try {
+          // Process email hash
+          const emailHashField = this.processEmailHash(emailHash)
           
-          // Provide a friendly message about waiting period
-          const DEFAULT_WAITING_PERIOD = 100; // seconds, matching the contract
-          throw new Error(`This payment cannot be refunded yet. Refunds are only available after a waiting period.`);
+          // Create the secret Fr from stored string
+          const secret = Fr.fromString(escrowSecretStr)
+          const paddy: PartialAddress = Fr.fromString(partialAddressStr)
+          
+          this.emit("status", "signing", 20)
+          
+          // Register the escrow account with PXE
+          await this.pxe.registerAccount(secret, paddy)
+          
+          // Initialize the escrow contract instance
+          const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
+          const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
+          const escrowContract = await AccountEscrowContract.at(
+            escrowAddress,
+            this.sender
+          )
+          
+          try {
+            // Check if the waiting period has passed
+            this.emit("status", "checking", 30)
+            const timestampCheck = await escrowContract.methods.check_timestamp().simulate()
+            
+            // If we get here, timestamp check passed, proceed with refund
+            this.emit("status", "constructing", 40)
+            
+            // Call the refund_deposit method
+            const refundTx = escrowContract.methods.refund_deposit(emailHashField)
+            
+            this.emit("status", "proving and sending", 60)
+            
+            const refundTxSend = refundTx.send({ ...options })
+            
+            // Get the transaction hash immediately
+            const txHash = await refundTxSend.getTxHash()
+            
+            return { tx: refundTxSend, txHash: txHash.toString() }
+          } catch (timeStampError: any) {
+            // Handle timestamp error (waiting period not passed)
+            if (timeStampError.message?.includes("Refund is not allowed yet") || 
+                (typeof timeStampError.message === 'string' && 
+                (timeStampError.message.includes("invalid_type") && 
+                  timeStampError.message.includes("functionSelector")))) {
+              
+              // Provide a friendly message about waiting period
+              throw new Error(`This payment cannot be refunded yet. Refunds are only available after a waiting period.`);
+            }
+            
+            // Forward other errors
+            throw timeStampError;
+          }
+        } catch (error) {
+          console.error("Payment refund failed:", error)
+          this.emit("status", "failed", 100, undefined)
+          throw error
         }
-        
-        // Forward other errors
-        throw timeStampError;
+      },
+      // Wait function
+      async ({ tx, txHash }) => {
+        try {
+          this.emit("status", "mining", 80)
+          
+          const refundTxResult = await tx.wait({
+            timeout: TESTNET_TIMEOUT,
+          })
+          
+          this.emit("status", "success", 100, txHash)
+          
+          return { txHash }
+        } catch (error) {
+          console.error("Payment refund failed during wait:", error)
+          this.emit("status", "failed", 100, txHash)
+          throw error
+        }
       }
-    } catch (error) {
-      console.error("Payment refund failed:", error)
-      this.emit("status", "failed", 100, undefined)
-      throw error
-    }
+    );
   }
 
   public async initializeBurnerAccount(

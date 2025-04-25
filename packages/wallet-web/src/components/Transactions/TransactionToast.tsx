@@ -44,12 +44,19 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
   const getStatusText = () => {
     switch (transaction.status) {
       case "pending": return "Pending"
+      case "initializing": return "Initializing"
       case "signing": return "Signing"
       case "proving": return "Proving"
       case "simulating": return "Simulating"
+      case "proving and sending": return "Proving & Sending"
+      case "simulating and proving": return "Simulating & Proving"
+      case "constructing": return "Constructing"
+      case "checking": return "Checking"
+      case "mining": return "Mining"
       case "sending": return "Sending"
       case "success": return "Success"
       case "failed": return "Failed"
+      default: return transaction.status ? transaction.status.charAt(0).toUpperCase() + transaction.status.slice(1) : "Processing"
     }
   }
 

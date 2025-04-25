@@ -5,7 +5,7 @@ export type TransactionQueueItem = {
   id: string
   txHash?: string
   description: string
-  status: "pending" | "signing" | "proving" | "simulating" | "sending" | "success" | "failed"
+  status: "pending" | "initializing" | "signing" | "proving" | "simulating" | "proving and sending" | "simulating and proving" | "constructing" | "checking" | "mining" | "sending" | "success" | "failed"
   progress: number
   error?: string
   startTime: number

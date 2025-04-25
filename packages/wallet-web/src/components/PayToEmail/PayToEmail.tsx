@@ -177,7 +177,7 @@ export function PayToEmail() {
             price: selectedAsset.price || 0,
           },
           "success",
-          result.txHash,
+          await result.txHash,
           emailLookupStatus.address,
           email,
         )
@@ -195,23 +195,26 @@ export function PayToEmail() {
           paymentOptions
         )
 
+        // Wait for the transaction to complete to get all properties
+        const txResult = await result.txPromise
+        
         // Generate and store the payment link
         const paylink = payToEmailService.generatePaymentLink(
-          result.escrowSecret,
-          result.senderAddress,
-          result.partialAddress
+          txResult.escrowSecret,
+          txResult.senderAddress,
+          txResult.partialAddress
         )
         setGeneratedPaylink(paylink)
 
         // Store escrow details for UI display
-        setEscrowSecret(result.escrowSecret)
-        setKernelAccountAddress(result.senderAddress)
-        setPartialAddress(result.partialAddress)
+        setEscrowSecret(txResult.escrowSecret)
+        setKernelAccountAddress(txResult.senderAddress)
+        setPartialAddress(txResult.partialAddress)
 
         // Create transaction record
         TransactionService.createEmailPaymentTransaction(
           newQueueId,
-          result.txHash,
+          txResult.txHash,
           "Pay To Email",
           {
             symbol: selectedAsset.symbol,
@@ -223,9 +226,9 @@ export function PayToEmail() {
             price: selectedAsset.price || 0,
           },
           email,
-          result.escrowSecret,
-          result.senderAddress,
-          result.partialAddress,
+          txResult.escrowSecret,
+          txResult.senderAddress,
+          txResult.partialAddress,
           paylink
         )
 
@@ -237,9 +240,9 @@ export function PayToEmail() {
 
         // Store the payment data when successful
         const paymentData = {
-          escrowSecret: result.escrowSecret,
-          kernelAccountAddress: result.senderAddress,
-          partialAddress: result.partialAddress,
+          escrowSecret: txResult.escrowSecret,
+          kernelAccountAddress: txResult.senderAddress,
+          partialAddress: txResult.partialAddress,
           generatedPaylink: paylink,
           timestamp: Date.now(),
         }

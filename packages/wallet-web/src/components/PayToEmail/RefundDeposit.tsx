@@ -138,11 +138,13 @@ export function RefundDeposit({
           emailHash,
           paymentOptions
         );
+
+        const txResult = await result.txPromise
         
         // Create transaction record
         TransactionService.createEmailPaymentTransaction(
           refundQueueId,
-          result.txHash,
+          txResult.txHash,
           "Claim Back",
           tokenInfo, // Include token info if available
           undefined, // No recipient for refund (sent back to sender)
