@@ -34,7 +34,7 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-// @ts-ignore
+//@ts-ignore
 import IdentityRegistryContractArtifactJson from '../../contracts/identityRegistry/target/identity_registry-IdentityRegistry.json' assert { type: 'json' };
 export const IdentityRegistryContractArtifact = loadContractArtifact(IdentityRegistryContractArtifactJson as NoirCompiledContract);
 

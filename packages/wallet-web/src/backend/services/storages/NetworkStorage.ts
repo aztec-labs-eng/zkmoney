@@ -1,9 +1,8 @@
 import { createAztecNodeClient } from "@aztec/aztec.js"
 
-export const DEFAULT_TESTNET_PXE_NAME = "testnet_(browser_pxe)"
-export const DEFAULT_SANDBOX_PXE_NAME = "sandbox_(browser_pxe)"
-export const DEFAULT_TESTNET_ID =
-  "0x1af44ebac4ba6e311b8f88b4a6e386a75fa89814788684b70ecca96af4681beb" // first block hash of devnet
+export const DEFAULT_TESTNET_NAME = "testnet"
+export const DEFAULT_OBSIDION_DEVNET_NAME = "obsidion_devnet"
+export const DEFAULT_SANDBOX_NAME = "sandbox"
 export const DEFAULT_TESTNET_PXE_URL = "https://registry.obsidion.xyz/node"
 export const DEFAULT_TESTNET_L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
 
@@ -17,50 +16,54 @@ export const NETWORK = {
 export interface NetworkConfig {
   name: string
   displayName: string
+  description: string
   id: string // first block hash
-  type: "sandbox" | "devnet" | "testnet" | "mainnet"
+  type: string
   pxeUrl: string
   nodeUrl: string
   l1RpcUrl: string
-  isContractPreDeployed: boolean
+  fetchContracts: boolean
   current?: boolean
   isInitialized?: boolean
 }
 
 export const defaultNetworks: NetworkConfig[] = [
   {
-    name: DEFAULT_TESTNET_PXE_NAME,
-    displayName: "Testnet (Browser PXE)",
-    id: DEFAULT_TESTNET_ID,
-    type: "testnet",
+    name: DEFAULT_TESTNET_NAME,
+    displayName: "Testnet",
+    description: "Official Aztec Testnet",
+    id: "",
+    type: NETWORK.TESTNET,
     pxeUrl: "",
     nodeUrl: DEFAULT_TESTNET_PXE_URL,
     l1RpcUrl: DEFAULT_TESTNET_L1_RPC_URL,
-    isContractPreDeployed: true,
+    fetchContracts: true,
     current: import.meta.env.VITE_ENV === "production",
     isInitialized: false,
   },
   {
-    name: DEFAULT_SANDBOX_PXE_NAME,
-    displayName: "Sandbox (Browser PXE)",
+    name: DEFAULT_SANDBOX_NAME,
+    displayName: "Sandbox",
+    description: "Localhost Sandbox. PXE is in browser by default.",
     id: "",
-    type: "sandbox",
+    type: NETWORK.SANDBOX,
     pxeUrl: "",
     nodeUrl: "http://localhost:8080",
     l1RpcUrl: "http://localhost:8545",
-    isContractPreDeployed: false,
+    fetchContracts: false,
     current: import.meta.env.VITE_ENV === "development",
     isInitialized: false,
   },
   {
-    name: "sandbox_(remote_pxe)",
-    displayName: "Sandbox (Remote PXE)",
+    name: DEFAULT_OBSIDION_DEVNET_NAME,
+    displayName: "Obsidion Devnet",
+    description: "Remote Sandbox with Docker PXE run by Obsidion team.",
     id: "",
-    type: "sandbox",
+    type: NETWORK.SANDBOX,
     pxeUrl: "https://pxe.obsidion.xyz/sandbox",
     nodeUrl: "https://pxe.obsidion.xyz/sandbox",
     l1RpcUrl: "https://pxe.obsidion.xyz/sandbox-l1",
-    isContractPreDeployed: true,
+    fetchContracts: true,
     current: false,
     isInitialized: false,
   },
@@ -152,26 +155,11 @@ export class NetworkStorage {
     console.log("updatedNetwork.nodeUrl", updatedNetwork.nodeUrl)
     console.log("updatedNetwork.l1RpcUrl", updatedNetwork.l1RpcUrl)
     if (
-      updatedNetwork.type === NETWORK.TESTNET &&
+      updatedNetwork.name === DEFAULT_TESTNET_NAME &&
       (updatedNetwork.nodeUrl !== DEFAULT_TESTNET_PXE_URL ||
         updatedNetwork.l1RpcUrl !== DEFAULT_TESTNET_L1_RPC_URL)
     ) {
-      throw new Error("Testnet network must use default URLs")
-    }
-
-    // Check if PXE URL has changed and verify network ID consistency
-    const oldConfig = networkConfigs[oldName]
-    if (oldConfig.pxeUrl !== updatedNetwork.pxeUrl) {
-      // Get network ID from the new PXE URL
-      const newNetworkId = await this.getNetworkId(updatedNetwork.nodeUrl)
-
-      // If old network had an ID and it's different from the new one, throw error
-      if (oldConfig.id && oldConfig.id !== newNetworkId) {
-        throw new Error("Failed to update network: new PXE URL points to a different network")
-      }
-
-      // Update the network ID with the new one
-      updatedNetwork.id = newNetworkId
+      throw new Error("Default Testnet network must use default URLs")
     }
 
     // Update the network parameters
@@ -260,7 +248,7 @@ export class NetworkStorage {
       const firstBlockHash = await firstBlock.hash()
       return firstBlockHash.toString()
     } catch (error) {
-      console.error("Failed to get network id", error)
+      console.log("Failed to get network id", error)
       return ""
     }
   }

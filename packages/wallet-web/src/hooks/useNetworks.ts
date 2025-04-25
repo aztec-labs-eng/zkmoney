@@ -42,6 +42,20 @@ export const useNetworks = () => {
   //   initNetworkId()
   // }, [pxe, selectedNetwork])
 
+  useEffect(() => {
+    const initNetworkId = async () => {
+      // If no id, get it from the node
+      if (selectedNetwork && selectedNetwork.id === "") {
+        const newNetworkId = await NetworkStorage.getNetworkId(selectedNetwork.nodeUrl)
+        await NetworkStorage.updateNetwork(selectedNetwork.name, {
+          ...selectedNetwork,
+          id: newNetworkId,
+        })
+      }
+    }
+    initNetworkId()
+  }, [selectedNetwork])
+
   // Sort networks to show current network at the top
   const sortedNetworks = [...networks].sort((a, b) => {
     if (a.current) return -1
@@ -59,18 +73,6 @@ export const useNetworks = () => {
     }))
 
     setNetworks(updatedNetworks)
-
-    // check if
-    // 1. network's address storage is empty
-    // 2. there is an existing network with the same id
-    const existingNetworkWithSameId = networks.find(
-      (network) => network.id === selectedNetwork.id && network.name !== selectedNetwork.name,
-    )
-    console.log("existingNetworkWithSameId", existingNetworkWithSameId)
-
-    if (existingNetworkWithSameId) {
-      await synchNetwork(existingNetworkWithSameId, selectedNetwork)
-    }
 
     // Save the updated networks to storage
     await NetworkStorage.switchNetwork(selectedNetwork.name)

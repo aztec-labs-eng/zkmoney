@@ -78,17 +78,15 @@ export const LAST_JWK_ID_UPDATE_CHECK_KEY = "obsidion_last_jwk_id_update_check"
 export class LastJwkIdUpdateStorage {
   public static async getLastJwkIdUpdateCheck(): Promise<number | null> {
     const network = await NetworkStorage.getNetwork()
-    const networkId = network.id
     const stored = localStorage.getItem(LAST_JWK_ID_UPDATE_CHECK_KEY)
     if (!stored) return null
 
     const updateMap = JSON.parse(stored)
-    return updateMap[networkId] || null
+    return updateMap[network.id] || null
   }
 
   public static async setLastJwkIdUpdateCheck(timestamp: number) {
     const network = await NetworkStorage.getNetwork()
-    const networkId = network.id
     const stored = localStorage.getItem(LAST_JWK_ID_UPDATE_CHECK_KEY)
 
     let updateMap: Record<string, number> = {}
@@ -96,7 +94,7 @@ export class LastJwkIdUpdateStorage {
       updateMap = JSON.parse(stored)
     }
 
-    updateMap[networkId] = timestamp
+    updateMap[network.id] = timestamp
     localStorage.setItem(LAST_JWK_ID_UPDATE_CHECK_KEY, JSON.stringify(updateMap))
   }
 }

@@ -20,10 +20,11 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     displayName: network?.displayName || "",
     id: network?.id || "",
     type: network?.type || "testnet",
+    description: network?.description || "",
     pxeUrl: network?.pxeUrl || "",
     nodeUrl: network?.nodeUrl || "",
     l1RpcUrl: network?.l1RpcUrl || "",
-    isContractPreDeployed: network?.isContractPreDeployed || false,
+    fetchContracts: network?.fetchContracts || false,
   })
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -34,11 +35,12 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
         name: network.name,
         displayName: network.displayName,
         id: network.id,
+        description: network.description,
         type: network.type,
         pxeUrl: network.pxeUrl,
         nodeUrl: network.nodeUrl,
         l1RpcUrl: network.l1RpcUrl,
-        isContractPreDeployed: network.isContractPreDeployed,
+        fetchContracts: network.fetchContracts,
       })
     }
     setError(null)
