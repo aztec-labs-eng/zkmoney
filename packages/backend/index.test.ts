@@ -18,7 +18,7 @@ describe("Backend", async () => {
     // const NODE_URL = "https://registry.obsidion.xyz/node"
     const NODE_URL = "http://34.107.66.170"
     const L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
-    const NETWORK_NAME = "testnet_(browser_pxe)"
+    const NETWORK_NAME = "testnet"
 
     const deployerWallet = await AccountManager.create(
       pxe,
@@ -71,7 +71,7 @@ it.skip("should be able to deploy contracts on testnet", async () => {
   // const NODE_URL = "https://registry.obsidion.xyz/node"
   const NODE_URL = "http://34.107.66.170"
   const L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
-  const NETWORK_NAME = "testnet_(browser_pxe)"
+  const NETWORK_NAME = "testnet"
 
   const privateKey = process.env.L1_PRIVATE_KEY
   if (!privateKey) {
@@ -93,7 +93,7 @@ it("should be able to deploy contracts on remote sandbox", async () => {
 
   const NODE_URL = "https://pxe.obsidion.xyz/sandbox"
   const L1_RPC_URL = "https://pxe.obsidion.xyz/sandbox-l1"
-  const NETWORK_NAME = "sandbox_(remote_pxe)"
+  const NETWORK_NAME = "obsidion_devnet"
   await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME)
 })
 
