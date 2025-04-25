@@ -1,6 +1,6 @@
 import { AccountWallet, AztecAddress, FieldsOf, TxReceipt } from "@aztec/aztec.js"
 import { useState } from "react"
-import { TokenService } from "src/backend"
+import { TokenService, TokenTransactionResult } from "src/backend"
 import { Token } from "src/types"
 
 export const useTokenAction = (tokenService: TokenService | null) => {
@@ -26,7 +26,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
     to: string,
     amount: string,
     pub: boolean,
-  ): Promise<FieldsOf<TxReceipt> | undefined> => {
+  ): Promise<TokenTransactionResult | undefined> => {
     if (!tokenService) return
 
     if (!validateAddress(to)) {
@@ -62,7 +62,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
     token: Token,
     to: string,
     amount: string,
-  ): Promise<FieldsOf<TxReceipt> | undefined> => {
+  ): Promise<TokenTransactionResult | undefined> => {
     if (!tokenService) return
 
     if (!validateAmount(amount)) {
@@ -93,7 +93,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
     to: string,
     amount: string,
     sender?: AccountWallet,
-  ): Promise<FieldsOf<TxReceipt> | undefined> => {
+  ): Promise<TokenTransactionResult | undefined> => {
     if (!tokenService) return
 
     if (!validateAddress(to)) {

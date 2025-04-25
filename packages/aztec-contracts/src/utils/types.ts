@@ -93,3 +93,8 @@ export type PayToEmailRefundTransactionResult = {
   txPromise: Promise<PayToEmailRefundResult>;
   txHash: Promise<string>;
 }; 
+
+export type TokenTransactionResult = {
+  txPromise: Promise<BaseTransactionResult>;
+  txHash: Promise<string>;
+};
