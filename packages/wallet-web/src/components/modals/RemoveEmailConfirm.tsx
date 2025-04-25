@@ -5,6 +5,7 @@ import { EmailStorage, TransactionService, AccountStorage } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useEmail, useServiceStatus } from "src/hooks"
 import { getPaymentOptions } from "src/utils"
+import { EmailRemoveTransactionResult } from "@obsidion/kernel"
 
 interface RemoveEmailConfirmProps {
   opened: boolean
@@ -46,7 +47,7 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
       
       // Perform the email removal
       // Note: emailRegistryService.removeEmail only takes account and email parameters
-      const result = await emailRegistryService.removeEmail(kernelAccount, email, paymentOptions)
+      const result : EmailRemoveTransactionResult = await emailRegistryService.removeEmail(kernelAccount, email, paymentOptions)
       const txResult = await result.txPromise
       console.log("txHash", txResult.txHash)
       if (!txResult.txHash) {

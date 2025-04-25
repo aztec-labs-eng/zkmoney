@@ -7,6 +7,7 @@ import { TransactionService, AccountStorage } from "src/backend/services"
 import { EmailPaymentTransaction } from "src/types"
 import { usePayToEmail, useServiceStatus } from "src/hooks"
 import { getPaymentOptions } from "src/utils"
+import { PayToEmailRefundTransactionResult } from "@obsidion/kernel"
 
 interface RefundDepositProps {
   emailHash: string
@@ -132,7 +133,7 @@ export function RefundDeposit({
       
       try {
         // Call refund method via the PayToEmailService
-        const result = await payToEmailService.refundPayment(
+        const result : PayToEmailRefundTransactionResult = await payToEmailService.refundPayment(
           escrowSecret,
           partialAddress,
           emailHash,

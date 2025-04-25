@@ -4,6 +4,7 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { EventEmitter } from "eventemitter3"
 import { createAsyncTransaction } from "../utils/helper.js"
+import { IdentityTransactionResult } from "../utils/types.js"
 
 export interface ContractProofData {
   vkeys: {
@@ -100,10 +101,7 @@ export class IdentityRegistryService extends EventEmitter {
     contractProofData: ContractProofData,
     zk_id: bigint,
     options?: SendMethodOptions,
-  ): Promise<{
-    txPromise: Promise<{ txHash: string }>,
-    txHash: Promise<string>
-  }> {
+  ): Promise<IdentityTransactionResult> {
     this.emit("status", "initializing", 10)
     const identityRegistry = await this.getIdentityRegistry()
 
@@ -161,10 +159,7 @@ export class IdentityRegistryService extends EventEmitter {
     contractProofData: ContractProofData,
     zk_id: bigint,
     options?: SendMethodOptions,
-  ): Promise<{
-    txPromise: Promise<{ txHash: string }>,
-    txHash: Promise<string>
-  }> {
+  ): Promise<IdentityTransactionResult> {
     this.emit("status", "initializing", 10)
     const identityRegistry = await this.getIdentityRegistry()
 
@@ -215,10 +210,7 @@ export class IdentityRegistryService extends EventEmitter {
   public async remove_zkID_with_address(
     account: AccountWallet, 
     options?: SendMethodOptions
-  ): Promise<{
-    txPromise: Promise<{ txHash: string }>,
-    txHash: Promise<string>
-  }> {
+  ): Promise<IdentityTransactionResult> {
     this.emit("status", "initializing", 10)
     const identityRegistry = await this.getIdentityRegistry()
 

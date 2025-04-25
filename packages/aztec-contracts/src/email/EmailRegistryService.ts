@@ -8,7 +8,7 @@ import { EmailRegistryStoreClient } from "./RegistryStoreClient.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { createAsyncTransaction } from "../utils/helper.js"
-
+import { EmailTransactionResult, EmailRemoveTransactionResult } from "../utils/types.js"
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 
 export class EmailRegistryService extends EventEmitter {
@@ -43,10 +43,7 @@ export class EmailRegistryService extends EventEmitter {
     preEmailHash: bigint,
     subHash: bigint,
     options?: SendMethodOptions,
-  ): Promise<{ 
-    txPromise: Promise<{ txHash: string, email: string }>,
-    txHash: Promise<string> 
-  }> {
+  ): Promise<EmailTransactionResult> {
     const emailRegistry = await this.getEmailRegistry()
     
     this.emit("status", "initializing", 10)
@@ -115,9 +112,9 @@ export class EmailRegistryService extends EventEmitter {
             const txResponse = call.send({ ...sendOptions })
             
             // Get transaction hash immediately
-            const txHash = await txResponse.getTxHash()
+            const txHash = (await txResponse.getTxHash()).toString()
             
-            return { tx: txResponse, txHash: txHash.toString(), email }
+            return { tx: txResponse, txHash, email }
           } catch (error: unknown) {
             if (error instanceof Error && error.message?.includes("authenticator not installed")) {
               throw new Error(
@@ -165,10 +162,7 @@ export class EmailRegistryService extends EventEmitter {
     preEmailHash: bigint,
     subHash: bigint,
     options?: SendMethodOptions,
-  ): Promise<{ 
-    txPromise: Promise<{ txHash: string, email: string }>,
-    txHash: Promise<string> 
-  }> {
+  ): Promise<EmailTransactionResult> {
     const emailRegistry = await this.getEmailRegistry()
     
     this.emit("status", "initializing", 10)
@@ -223,9 +217,9 @@ export class EmailRegistryService extends EventEmitter {
             const txResponse = call.send({ ...sendOptions })
             
             // Get transaction hash immediately
-            const txHash = await txResponse.getTxHash()
+            const txHash = (await txResponse.getTxHash()).toString()
             
-            return { tx: txResponse, txHash: txHash.toString(), email }
+            return { tx: txResponse, txHash, email }
           } catch (error) {
             console.error("Email change initialization failed:", error)
             this.emit("status", "failed", 100, undefined)
@@ -266,10 +260,7 @@ export class EmailRegistryService extends EventEmitter {
     account: AccountWallet, 
     email: string, 
     options?: SendMethodOptions
-  ): Promise<{ 
-    txPromise: Promise<{ txHash: string }>,
-    txHash: Promise<string> 
-  }> {
+  ): Promise<EmailRemoveTransactionResult> {
     this.emit("status", "initializing", 10)
       
     try {

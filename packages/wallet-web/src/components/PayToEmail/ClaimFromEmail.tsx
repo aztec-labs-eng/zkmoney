@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react"
-import { Mail, ArrowDownToLine, Loader2, Copy, CheckCircle } from "lucide-react"
+import { Mail, ArrowDownToLine, Loader2, Copy, CheckCircle, AlertCircle } from "lucide-react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
 import { JwtInput, PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/kernel"
@@ -9,6 +9,7 @@ import { useLocation, useNavigate } from "react-router-dom"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { TransactionService } from "src/backend/services"
 import { getPaymentOptions } from "src/utils"
+import { PayToEmailClaimTransactionResult } from "@obsidion/kernel"
 
 export function ClaimFromEmail() {
   const location = useLocation()
@@ -181,7 +182,7 @@ export function ClaimFromEmail() {
       const emailRegistry = await emailRegistryService.getEmailRegistry()
       
       // Call the claim method via service
-      const result = await payToEmailService.claimPayment(
+      const result : PayToEmailClaimTransactionResult = await payToEmailService.claimPayment(
         escrowSecret,
         senderAddress,
         partialAddress,

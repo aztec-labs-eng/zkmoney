@@ -13,6 +13,7 @@ import { getObsidionDeployer } from "src/utils"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useServiceStatus } from "src/hooks"
 import { EventEmitter } from "eventemitter3"
+import { IdentityTransactionResult } from "@obsidion/kernel"
 
 
 export function ZKPassportVerification() {
@@ -262,7 +263,7 @@ export function ZKPassportVerification() {
       }
       const paymentOptions = await getPaymentOptions(pxe)
 
-      const addZKID = await identityRegistryService.add_zkID(
+      const addZKID : IdentityTransactionResult = await identityRegistryService.add_zkID(
         kernelAccount,
         contractProofData,
         verificationStatus.zkID,
@@ -356,7 +357,7 @@ export function ZKPassportVerification() {
       console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
       const paymentOptions = await getPaymentOptions(pxe)
 
-      const removeZKID = await identityRegistryService.remove_zkID_with_address(
+      const removeZKID : IdentityTransactionResult = await identityRegistryService.remove_zkID_with_address(
         kernelAccount,
         paymentOptions,
       )
@@ -452,7 +453,7 @@ export function ZKPassportVerification() {
       const paymentOptions = await getPaymentOptions(pxe)
 
       // Call the actual removal function with proof
-      const removeZKID = await identityRegistryService.remove_zkID_with_proof(
+      const removeZKID : IdentityTransactionResult = await identityRegistryService.remove_zkID_with_proof(
         kernelAccount,
         contractProofData,
         verificationStatus.zkID,

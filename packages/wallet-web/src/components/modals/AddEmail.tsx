@@ -8,6 +8,7 @@ import { TransactionQueueService } from "src/backend/services/TransactionQueueSe
 import { useEmail } from "src/hooks"
 import { useServiceStatus } from "src/hooks"
 import { getPaymentOptions } from "src/utils"
+import { EmailTransactionResult } from "@obsidion/kernel"
 
 interface AddEmailProps {
   opened: boolean
@@ -88,7 +89,7 @@ export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
       
       // Queue is now updated via the useServiceStatus hook events
       
-      let result
+      let result : EmailTransactionResult
       const paymentOptions = await getPaymentOptions(pxe)
             
       try {

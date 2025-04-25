@@ -8,6 +8,12 @@ import { bytesToFields, EMAIL_LEN, stringToFixedByteArray, JwtInput } from "../e
 import { poseidon2Hash } from "@zkpassport/poseidon2";
 import { TESTNET_TIMEOUT } from "../utils/constants.js";
 import { createAsyncTransaction } from "../utils/helper.js";
+import { 
+  PayToEmailSendTransactionResult, 
+  PayToEmailCreateTransactionResult, 
+  PayToEmailClaimTransactionResult, 
+  PayToEmailRefundTransactionResult 
+} from "../utils/types.js";
 
 export type Asset = {
   name: string
@@ -47,13 +53,7 @@ export class PayToEmailService extends EventEmitter {
     asset: Asset, 
     email?: string,
     options?: SendMethodOptions
-  ): Promise<{ 
-    txPromise: Promise<{
-      txHash: string,
-      email: string | null
-    }>, 
-    txHash: Promise<string> 
-  }> {
+  ): Promise<PayToEmailSendTransactionResult> {
     // Emit initial status
     this.emit("status", "initializing", 10)
 
@@ -142,16 +142,7 @@ export class PayToEmailService extends EventEmitter {
     amount: string, 
     asset: Asset, 
     options?: SendMethodOptions
-  ): Promise<{ 
-    txPromise: Promise<{
-      txHash: string,
-      escrowSecret: string,
-      senderAddress: string,
-      partialAddress: string,
-      email: string
-    }>, 
-    txHash: Promise<string> 
-  }> {
+  ): Promise<PayToEmailCreateTransactionResult> {
     if (email.length > this.MAX_EMAIL_LENGTH) {
       throw new Error("Email is too long")
     }
@@ -288,10 +279,8 @@ export class PayToEmailService extends EventEmitter {
     jwt: JwtInput,
     emailRegistryAddress: AztecAddress,
     options?: SendMethodOptions
-  ): Promise<{ 
-    txPromise: Promise<{ txHash: string }>,
-    txHash: Promise<string> 
-  }> {
+  ): Promise<PayToEmailClaimTransactionResult>
+  {
     this.emit("status", "initializing", 10)
 
     return createAsyncTransaction(
@@ -368,10 +357,7 @@ export class PayToEmailService extends EventEmitter {
     partialAddressStr: string,
     emailHash: string,
     options?: SendMethodOptions
-  ): Promise<{ 
-    txPromise: Promise<{ txHash: string }>,
-    txHash: Promise<string> 
-  }> {
+  ): Promise<PayToEmailRefundTransactionResult> {
     this.emit("status", "initializing", 10)
 
     return createAsyncTransaction(

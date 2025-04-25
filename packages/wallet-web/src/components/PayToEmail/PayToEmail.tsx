@@ -15,6 +15,7 @@ import { TransactionService } from "src/backend/services"
 import { useEmail, usePayToEmail, useServiceStatus } from "src/hooks"
 import { lookupEmailAddress, EMAIL_REGEX } from "src/utils/emailUtils"
 import { getPaymentOptions } from "src/utils"
+import { PayToEmailCreateTransactionResult } from "@obsidion/kernel"
 
 export function PayToEmail() {
   const [email, setEmail] = useState("")
@@ -188,7 +189,7 @@ export function PayToEmail() {
         setSuccess(true)
       } else {
         // Use the escrow process for unregistered emails via the service
-        const result = await payToEmailService.createPayToEmail(
+        const result : PayToEmailCreateTransactionResult = await payToEmailService.createPayToEmail(
           email, 
           amount, 
           selectedAsset,
