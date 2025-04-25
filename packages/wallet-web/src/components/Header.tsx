@@ -58,17 +58,13 @@ export function Header({
             <GlobeIcon className="w-4 h-4" color={isDarkMode ? "white" : "black"} />
 
             <span className="text-sm text-gray-600 dark:text-gray-200">
-              {networks.length > 0 &&
-                (() => {
-                  const network = networks.find((n) => n.current)
-                  return network ? network.type.charAt(0).toUpperCase() + network.type.slice(1) : ""
-                })()}
+              {selectedNetwork && selectedNetwork.displayName}
             </span>
             {networkStatus === "stable" && <span className="w-2 h-2 bg-green-400 rounded-full" />}
             {networkStatus === "unstable" && <span className="w-2 h-2 bg-red-400 rounded-full" />}
           </div>
 
-          <div className="absolute text-left right-0 top-full mt-2 w-60 p-4 bg-white dark:bg-gray-800 shadow-lg rounded-md border border-gray-200 dark:border-gray-700 z-10 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200">
+          <div className="absolute text-left right-0 top-full mt-2 w-48 p-4 bg-white dark:bg-gray-800 shadow-lg rounded-md border border-gray-200 dark:border-gray-700 z-10 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200">
             <div className="flex items-center justify-between mb-3 border-b border-gray-200 dark:border-gray-700 pb-2">
               <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200">
                 Switch Network
@@ -91,8 +87,8 @@ export function Header({
                   }`}
                   onClick={() => _setSelectedNetwork(network)}
                 >
-                  <span className="text-sm text-gray-700 dark:text-gray-300">
-                    {network.displayName}
+                  <span className="text-sm text-center text-gray-700 dark:text-gray-300">
+                    {"・ " + network.displayName}
                   </span>
                 </div>
               ))}

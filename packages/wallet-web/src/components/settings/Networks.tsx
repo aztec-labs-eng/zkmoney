@@ -119,7 +119,7 @@ export function Networks() {
                       </div>
                     </div>
                     <p className="text-sm text-gray-500">Type: {network.type}</p>
-
+                    <p className="text-sm text-gray-500">Description: {network.description}</p>
                     {_selectedNetwork?.name === network.name && (
                       <>
                         {network.pxeUrl && (

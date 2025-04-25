@@ -2,12 +2,11 @@ import { useEffect, useState } from "react"
 import {
   AddressStorage,
   NetworkStorage,
-  DEFAULT_TESTNET_ID,
   LastJwkIdUpdateStorage,
   registerContractFromObsidionPXE,
   NETWORK,
-  DEFAULT_SANDBOX_PXE_NAME,
-  DEFAULT_TESTNET_PXE_NAME,
+  DEFAULT_SANDBOX_NAME,
+  DEFAULT_TESTNET_NAME,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import {
@@ -41,27 +40,16 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
       try {
         let network = await NetworkStorage.getNetwork()
-        if (network.type === NETWORK.TESTNET) {
-          console.log("network: ", network)
-          if (network.id === DEFAULT_TESTNET_ID && !network.isInitialized) {
-            await registerContractFromObsidionPXE(pxe, aztecNode, network)
-            network.isInitialized = true
-            await NetworkStorage.updateNetwork(network.name, network)
-          }
 
+        if (network.fetchContracts && !network.isInitialized) {
+          await registerContractFromObsidionPXE(pxe, aztecNode, network)
+          network.isInitialized = true
+          await NetworkStorage.updateNetwork(network.name, network)
           setIsFeeJuiceInitialized(true)
           setIsEmailRegistryInitialized(true)
           setIsIdentityRegistryInitialized(true)
-          setIsNetworkChecked(true)
-        } else if (network.type === NETWORK.SANDBOX) {
-          if (network.isInitialized) {
-            setIsFeeJuiceInitialized(true)
-            setIsEmailRegistryInitialized(true)
-            setIsIdentityRegistryInitialized(true)
-          }
-
-          setIsNetworkChecked(true)
         }
+        setIsNetworkChecked(true)
       } catch (err) {
         console.error("Initialization failed:", err)
         setError(err instanceof Error ? err.message : "Failed to initialize app")
@@ -218,7 +206,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       try {
         const storedEmailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
         console.log("storedEmailRegistryAddress: ", storedEmailRegistryAddress?.toString())
-        console.log("emailRegistryService: ", emailRegistryService)
 
         if (!storedEmailRegistryAddress) {
           console.log("Deploying new Email Registry contract...")
@@ -313,9 +300,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const handleSwitchNetwork = async () => {
     const network = await NetworkStorage.getNetwork()
     if (network.type === NETWORK.TESTNET) {
-      await NetworkStorage.switchNetwork(DEFAULT_SANDBOX_PXE_NAME)
+      await NetworkStorage.switchNetwork(DEFAULT_SANDBOX_NAME)
     } else {
-      await NetworkStorage.switchNetwork(DEFAULT_TESTNET_PXE_NAME)
+      await NetworkStorage.switchNetwork(DEFAULT_TESTNET_NAME)
     }
     window.location.reload()
   }
