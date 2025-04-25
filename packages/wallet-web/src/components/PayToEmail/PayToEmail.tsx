@@ -198,6 +198,9 @@ export function PayToEmail() {
 
         // Wait for the transaction to complete to get all properties
         const txResult = await result.txPromise
+
+        // Update status to completed
+        queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
         
         // Generate and store the payment link
         const paylink = payToEmailService.generatePaymentLink(

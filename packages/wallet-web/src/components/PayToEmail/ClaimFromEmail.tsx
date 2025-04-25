@@ -192,6 +192,9 @@ export function ClaimFromEmail() {
       )
 
       const txResult = await result.txPromise
+
+      // Update status to completed
+      queueService.updateStatus(claimQueueId, "success", 100, undefined, txResult.txHash)
       
       // Record transaction in history with minimal token information
       TransactionService.createEmailPaymentTransaction(

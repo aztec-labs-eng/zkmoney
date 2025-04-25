@@ -272,6 +272,9 @@ export function ZKPassportVerification() {
       console.log("ZKID added to registry:", addZKID)
       const txResult = await addZKID.txPromise
 
+      // Update status to completed
+      queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
+
       // Create transaction record
       TransactionService.createIdentityRegistryTransaction(
         newQueueId,
@@ -362,6 +365,9 @@ export function ZKPassportVerification() {
       )
       console.log("ZKID removed from registry:", removeZKID)
       const txResult = await removeZKID.txPromise
+
+      // Update status to completed
+      queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
 
       // Create transaction record
       TransactionService.createIdentityRegistryTransaction(
@@ -460,6 +466,9 @@ export function ZKPassportVerification() {
       )
       console.log("ZKID removed from registry with proof:", removeZKID)
       const txResult = await removeZKID.txPromise
+
+      // Update status to completed
+      queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
 
       // Create transaction record
       TransactionService.createIdentityRegistryTransaction(

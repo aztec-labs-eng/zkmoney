@@ -115,7 +115,7 @@ export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
         const txResult = await result.txPromise
         
         // Update status to completed - this is still required to finalize the transaction
-        queueService.updateStatus(newQueueId, "success", 100, undefined, result.txHash.toString())
+        queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
         
         // Create transaction record
         const emailAction = isChangingEmail ? "Change Email" : "Register Email"
