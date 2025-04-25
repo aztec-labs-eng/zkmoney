@@ -1,7 +1,7 @@
-import { useState, useEffect } from "react"
-import { AztecAddress, Fr } from "@aztec/aztec.js"
+import { useState } from "react"
+import { Fr } from "@aztec/aztec.js"
 import { PartialAddress } from "@aztec/stdlib/contract"
-import { AccountEscrowContract, getObsidionDeployerFPCWallet, getSponsoredFeePaymentMethod } from "@obsidion/kernel"
+import { AccountEscrowContract } from "@obsidion/kernel"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { Loader2, AlertCircle } from "lucide-react"
 import cn from "classnames"
@@ -9,8 +9,8 @@ import { TransactionQueueService } from "src/backend/services/TransactionQueueSe
 import { TransactionService, AccountStorage } from "src/backend/services"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { bytesToFields, EMAIL_LEN, stringToFixedByteArray } from "@obsidion/kernel"
-import { Transaction, EmailPaymentTransaction } from "src/types"
-import { getObsidionDeployer } from "src/utils"
+import { EmailPaymentTransaction } from "src/types"
+import { getObsidionDeployer, getPaymentOptions } from "src/utils"
 
 interface RefundDepositProps {
   emailHash: string
@@ -159,7 +159,7 @@ export function RefundDeposit({
 
     try {
 
-      const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
+      const paymentMethod = await getPaymentOptions(pxe)
 
       // Get transaction queue service
       const queueService = TransactionQueueService.getInstance();
@@ -202,11 +202,7 @@ export function RefundDeposit({
         // If we reach here, timestamp check passed, proceed with refund
         // Call the refund_deposit method
         queueService.updateStatus(refundQueueId, "simulating", 40);
-        const refundTx = await escrowContract.methods.refund_deposit(emailHashField).send({
-          fee: {
-            paymentMethod: paymentMethod
-          }
-        });
+        const refundTx = await escrowContract.methods.refund_deposit(emailHashField).send(paymentMethod);
         
         queueService.updateStatus(refundQueueId, "sending", 70);
         const refundTxResult = await refundTx.wait();

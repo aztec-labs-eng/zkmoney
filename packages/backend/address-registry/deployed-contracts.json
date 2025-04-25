@@ -11,7 +11,7 @@
     },
     "fpcAddress": "0x19f8873315cad78e160bdcb686bcdc8bd3760ca215966b677b79ba2cfb68c1b5",
     "emailRegistry": "0x16fd882c721c8219c17f6b4158801858e60627df488e808830e5697ad09b29bd",
-    "identityRegistry": "0x163b9a75c003e24a56894b8127cedf78baa849d97b727e52f2494ab8e4442c17",
+    "identityRegistry": "0x231bdeed811d5ac9dec82bf3fa1e6a8b813e2df26a9c5a8af61f277e4554d28f",
     "burnerContract": true
   },
   "obsidion_devnet": {
@@ -26,7 +26,7 @@
     },
     "fpcAddress": "0x0e2b3271a8df638b3d84ba2166fc334a44fb507311b83361e6d7f66cd7034525",
     "emailRegistry": "0x0862aacb91738f01fb2ac25183ef01ef4a2edd81f4ca595324a3ea72586b324c",
-    "identityRegistry": "0x193c07f4e23a8031377fe94d0676ba304bb31e9ba1b33d6c9f63808b648cbbf6",
+    "identityRegistry": "0x06ec81529dee5cc8a55d2bf60c1791eb2cd82a6fba73807c4f9cd2af51755b50",
     "burnerContract": true
   }
 }
