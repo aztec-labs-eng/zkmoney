@@ -8,10 +8,15 @@ export type TransactionStatus = "pending" | "success" | "failed"
 // More detailed status that mirrors the queue status
 export type DetailedTransactionStatus = 
   | "pending" 
+  | "initializing"
   | "signing" 
-  | "simulating and proving" 
-  | "sending" 
+  | "proving"
+  | "simulating" 
+  | "proving and sending"
+  | "constructing"
+  | "checking" 
   | "mining"
+  | "sending" 
   | "success" 
   | "failed"
 

@@ -3,7 +3,7 @@ import { Loader2, AlertTriangle } from "lucide-react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { EmailStorage, TransactionService, AccountStorage } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { useEmail } from "src/hooks"
+import { useEmail, useServiceStatus } from "src/hooks"
 import { getPaymentOptions } from "src/utils"
 
 interface RemoveEmailConfirmProps {
@@ -20,6 +20,11 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
   const { pxe } = useNetworkContext()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [queueId, setQueueId] = useState<string | null>(null)
+
+
+  useServiceStatus(emailRegistryService, queueId)
+
 
   const handleRemoveEmail = async () => {
     if (!emailRegistryService || !kernelAccount || !pxe) {
@@ -32,15 +37,12 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
 
     // Create transaction queue item - estimated 20s for full process
     const queueService = TransactionQueueService.getInstance()
-    const queueId = queueService.addToQueue(`Remove Email from Registry`, 20000)
-    queueService.updateStatus(queueId, "signing", 10)
+    const actionType = "Removing Email from Registry"
+    const queueId = queueService.addToQueue(actionType, 20000)
+    setQueueId(queueId)
 
     try {
-      // Update status to simulating
-      queueService.updateStatus(queueId, "simulating", 30)
-
       const paymentOptions = await getPaymentOptions(pxe)
-
       
       // Perform the email removal
       // Note: emailRegistryService.removeEmail only takes account and email parameters

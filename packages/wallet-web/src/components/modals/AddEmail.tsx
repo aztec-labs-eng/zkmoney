@@ -28,7 +28,6 @@ export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
   const [nonce, setNonce] = useState("")
   const [queueId, setQueueId] = useState<string | null>(null)
 
-  // Use our new hook to subscribe to service status events
   useServiceStatus(emailRegistryService, queueId)
 
   const isChangingEmail = !!currentEmail

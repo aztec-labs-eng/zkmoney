@@ -314,7 +314,7 @@ export class PayToEmailService extends EventEmitter {
           // Initialize the escrow contract
           const escrowInstance = await AccountEscrowContract.at(escrowAddress, this.sender as Wallet)
 
-          this.emit("status", "simulating and proving", 40)
+          this.emit("status", "proving and sending", 40)
           
           // Prepare the claim transaction
           const claimTx = escrowInstance.methods.claim(jwt as any, emailRegistryAddress)
