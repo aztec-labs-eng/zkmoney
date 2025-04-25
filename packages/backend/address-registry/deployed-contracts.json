@@ -1,5 +1,5 @@
 {
-  "testnet_(browser_pxe)": {
+  "testnet": {
     "obsidionDeployerFPC": "0x19f8873315cad78e160bdcb686bcdc8bd3760ca215966b677b79ba2cfb68c1b5",
     "obsidionDeployerFPCSigningKey": "0x2dbb89989632f9b6a06ab9569022947568dc9618056aab996b2c53f0295aaa83",
     "webauthnModule": "0x2e993924cdc5b9d1566f2669969fd07d7b8035eb2ab8ee6fe737df72d8b567ae",
@@ -14,7 +14,7 @@
     "identityRegistry": "0x163b9a75c003e24a56894b8127cedf78baa849d97b727e52f2494ab8e4442c17",
     "burnerContract": true
   },
-  "sandbox_(remote_pxe)": {
+  "obsidion_devnet": {
     "obsidionDeployerFPC": "0x0e2b3271a8df638b3d84ba2166fc334a44fb507311b83361e6d7f66cd7034525",
     "obsidionDeployerFPCSigningKey": "0x26fbb41703573e4097e458571f526a0308941b2849ef63b613152c4c5e9c9a1e",
     "webauthnModule": "0x15f7015d4a16f3011ed6249357bca9d97d3934e7b9fda9dee4468768180d2b44",

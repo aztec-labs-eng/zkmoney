@@ -40,7 +40,7 @@ export class AddressStorage {
   private static async fetchDeployedAddresses(
     network: NetworkConfig,
   ): Promise<DeployedContractAddresses> {
-    if (!network.isContractPreDeployed) {
+    if (!network.fetchContracts) {
       // throw new Error(`Unsupported network: ${network}`)
       return emptyDeployedAddresses
     }
@@ -92,7 +92,7 @@ export class AddressStorage {
     const networkKey = network.name
     const addresses = await this.getStoredAddresses()
     // Check if the current network key exists in addresses
-    if (!addresses[networkKey] && network.id === defaultNetworks[0].id) {
+    if (!addresses[networkKey] && network.fetchContracts) {
       // If not, fetch and store addresses for this network
       // a condiiton: it should be the same devnet
       const newAddresses = await this.fetchDeployedAddresses(network)

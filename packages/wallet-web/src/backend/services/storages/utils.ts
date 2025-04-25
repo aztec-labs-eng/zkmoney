@@ -357,7 +357,7 @@ export const registerContractFromObsidionPXE = async (
     await Promise.all([
       // Obsidion deployer fpc
       (async () => {
-        if (network.type === NETWORK.TESTNET && addresses.obsidionDeployerFPC) {
+        if (addresses.obsidionDeployerFPC) {
           const obsidionDeployerFPCContractInstanceExists = (
             await pxe.getContractMetadata(AztecAddress.fromString(addresses.obsidionDeployerFPC))
           ).contractInstance
