@@ -16,13 +16,37 @@ type ConfirmTxProps = {
 export function ConfirmTx(params: ConfirmTxProps) {
   const { requestParam, uiManager, component } = params
   const sendTxParams = requestParam
-  const [showArguments, setShowArguments] = useState(false)
-  const toggleArguments = () => setShowArguments(!showArguments)
+  const [expandedCalls, setExpandedCalls] = useState<Set<number>>(new Set())
+  const [collapsedSections, setCollapsedSections] = useState<Set<number>>(new Set())
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [fees, setFees] = useState<string | null>(null)
 
   const [loadingStatus, setLoadingStatus] = useState<LoadingStatus>(null)
+
+  const toggleCall = (callIndex: number) => {
+    setExpandedCalls((prev) => {
+      const newSet = new Set(prev)
+      if (newSet.has(callIndex)) {
+        newSet.delete(callIndex)
+      } else {
+        newSet.add(callIndex)
+      }
+      return newSet
+    })
+  }
+
+  const toggleSection = (callIndex: number) => {
+    setCollapsedSections((prev) => {
+      const newSet = new Set(prev)
+      if (newSet.has(callIndex)) {
+        newSet.delete(callIndex)
+      } else {
+        newSet.add(callIndex)
+      }
+      return newSet
+    })
+  }
 
   useEffect(() => {
     setIsLoading(false)
@@ -149,79 +173,123 @@ export function ConfirmTx(params: ConfirmTxProps) {
           </div>
 
           <div className="space-y-4">
-            <div className="flex flex-col space-y-4">
-              <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">From</p>
-                  <CopyIconButton text={sendTxParams.from} size={4} position="left" />
-                </div>
-                <p className="text-sm font-medium text-gray-800 dark:text-white">
-                  {shortenAddress(sendTxParams.from)}
-                </p>
-              </div>
-
-              <div className="flex justify-center my-1">
-                <ArrowDown className="w-5 h-5 text-gray-400" />
-              </div>
-
-              <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">To (Contract)</p>
-                  <CopyIconButton text={sendTxParams.calls[0].to} size={4} position="left" />
-                </div>
-                <p className="text-sm font-medium text-gray-800 dark:text-white">
-                  {shortenAddress(sendTxParams.calls[0].to)}
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Selector</p>
-              <div className="flex items-center gap-2">
-                <p className="text-sm font-medium text-gray-800 dark:text-white">
-                  {sendTxParams.calls[0].selector}
-                </p>
-              </div>
-            </div>
-
             <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
               <div className="flex items-center justify-between">
-                <p className="text-xs text-gray-500 dark:text-gray-400">Arguments</p>
-                <button
-                  onClick={toggleArguments}
-                  className="flex items-center gap-1 text-xs text-purple-600 dark:text-blue-400 hover:underline"
-                >
-                  {showArguments ? "Hide" : "Show"} details
-                  {showArguments ? (
-                    <ChevronUp size={14} className="text-purple-600 dark:text-blue-400" />
-                  ) : (
-                    <ChevronDown size={14} className="text-purple-600 dark:text-blue-400" />
-                  )}
-                </button>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">From</p>
+                <CopyIconButton text={sendTxParams.from} size={4} position="left" />
               </div>
+              <p className="text-sm font-medium text-gray-800 dark:text-white">
+                {shortenAddress(sendTxParams.from)}
+              </p>
+            </div>
 
-              {showArguments && (
-                <div className="mt-3 space-y-2 border-t border-gray-200 dark:border-gray-700 pt-3">
-                  {sendTxParams.calls[0].args.map((arg, index) => {
-                    const isShorten =
-                      (typeof arg === "string" && arg.startsWith("0x")) ||
-                      (typeof arg === "number" && arg > 100000000)
-                    return (
-                      <div key={index} className="flex items-center justify-between">
-                        <p className="text-xs text-gray-600 dark:text-gray-300">Arg {index + 1}:</p>
-                        <div className="flex items-center gap-2">
-                          <p className="text-xs text-gray-800 dark:text-gray-200 font-mono">
-                            {isShorten ? shortenAddress(arg) : String(arg)}
+            <div className="space-y-6">
+              {sendTxParams.calls.map((call, callIndex) => (
+                <div key={callIndex} className="space-y-4">
+                  {sendTxParams.calls.length > 1 ? (
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center">
+                        <div className="bg-purple-100 dark:bg-blue-900/30 w-6 h-6 rounded-full flex items-center justify-center text-xs font-medium text-purple-800 dark:text-blue-300 mr-2">
+                          {callIndex + 1}
+                        </div>
+                        <h4 className="text-md font-medium text-gray-700 dark:text-gray-300">
+                          Call {callIndex + 1} of {sendTxParams.calls.length}
+                        </h4>
+                      </div>
+                      <button
+                        onClick={() => toggleSection(callIndex)}
+                        className="flex items-center gap-1 text-xs text-purple-600 dark:text-blue-400 hover:underline"
+                      >
+                        {collapsedSections.has(callIndex) ? "Expand" : "Collapse"}
+                        {collapsedSections.has(callIndex) ? (
+                          <ChevronDown size={14} className="text-purple-600 dark:text-blue-400" />
+                        ) : (
+                          <ChevronUp size={14} className="text-purple-600 dark:text-blue-400" />
+                        )}
+                      </button>
+                    </div>
+                  ) : null}
+
+                  {!collapsedSections.has(callIndex) && (
+                    <div className="space-y-4">
+                      <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">
+                            To (Contract)
                           </p>
-                          {isShorten && (
-                            <CopyIconButton text={String(arg)} size={3} position="left" />
-                          )}
+                          <CopyIconButton text={call.to} size={4} position="left" />
+                        </div>
+                        <p className="text-sm font-medium text-gray-800 dark:text-white">
+                          {shortenAddress(call.to)}
+                        </p>
+                      </div>
+
+                      <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Selector</p>
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-medium text-gray-800 dark:text-white">
+                            {call.selector}
+                          </p>
                         </div>
                       </div>
-                    )
-                  })}
+
+                      <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs text-gray-500 dark:text-gray-400">Arguments</p>
+                          <button
+                            onClick={() => toggleCall(callIndex)}
+                            className="flex items-center gap-1 text-xs text-purple-600 dark:text-blue-400 hover:underline"
+                          >
+                            {expandedCalls.has(callIndex) ? "Hide" : "Show"} details
+                            {expandedCalls.has(callIndex) ? (
+                              <ChevronUp size={14} className="text-purple-600 dark:text-blue-400" />
+                            ) : (
+                              <ChevronDown
+                                size={14}
+                                className="text-purple-600 dark:text-blue-400"
+                              />
+                            )}
+                          </button>
+                        </div>
+
+                        {expandedCalls.has(callIndex) && call.args.length > 0 && (
+                          <div className="mt-3 space-y-2 border-t border-gray-200 dark:border-gray-700 pt-3">
+                            {call.args.map((arg, index) => {
+                              const isShorten =
+                                (typeof arg === "string" && arg.startsWith("0x")) ||
+                                (typeof arg === "number" && arg > 100000000)
+                              return (
+                                <div key={index} className="flex items-center justify-between">
+                                  <p className="text-xs text-gray-600 dark:text-gray-300">
+                                    Arg {index + 1}:
+                                  </p>
+                                  <div className="flex items-center gap-2">
+                                    <p className="text-xs text-gray-800 dark:text-gray-200 font-mono">
+                                      {isShorten ? shortenAddress(arg) : String(arg)}
+                                    </p>
+                                    {isShorten && (
+                                      <CopyIconButton text={String(arg)} size={3} position="left" />
+                                    )}
+                                  </div>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        )}
+
+                        {expandedCalls.has(callIndex) && call.args.length === 0 && (
+                          <div className="mt-3 border-t border-gray-200 dark:border-gray-700 pt-3">
+                            <p className="text-xs text-gray-500 dark:text-gray-400">No arguments</p>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {sendTxParams.calls.length > 1 && (
+                    <div className="border-t border-gray-200 dark:border-gray-700 my-4"></div>
+                  )}
                 </div>
-              )}
+              ))}
             </div>
 
             {fees && (

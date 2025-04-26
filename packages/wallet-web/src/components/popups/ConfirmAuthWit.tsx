@@ -1,4 +1,4 @@
-import { KernelAccountWalletWithKey, UIManager } from "src/backend"
+import { UIManager } from "src/backend"
 import { SerializedFunctionCall } from "@nemi-fi/wallet-sdk/internal"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
@@ -18,11 +18,9 @@ type ConfirmAuthWitProps = {
     caller: string
     action: SerializedFunctionCall
   }[]
-  // account: KernelAccountWalletWithKey
   uiManager: UIManager
 }
 
-// export function ConfirmAuthWit({ authWitnesses, account, uiManager }: ConfirmAuthWitProps) {
 export function ConfirmAuthWit({ authWitnesses, uiManager }: ConfirmAuthWitProps) {
   const [expandedWitnesses, setExpandedWitnesses] = useState<Set<number>>(new Set())
   const [collapsedSections, setCollapsedSections] = useState<Set<number>>(new Set())
