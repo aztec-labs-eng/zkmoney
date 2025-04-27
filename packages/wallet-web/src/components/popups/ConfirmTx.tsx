@@ -225,10 +225,18 @@ export function ConfirmTx(params: ConfirmTxProps) {
                       </div>
 
                       <div className="bg-gray-50 dark:bg-gray-900/50 p-4 rounded-md">
-                        <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Selector</p>
+                        {/* <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Selector</p>
                         <div className="flex items-center gap-2">
                           <p className="text-sm font-medium text-gray-800 dark:text-white">
                             {call.selector}
+                          </p>
+                        </div> */}
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">
+                          Function Name
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-medium text-gray-800 dark:text-white">
+                            {call.name}
                           </p>
                         </div>
                       </div>

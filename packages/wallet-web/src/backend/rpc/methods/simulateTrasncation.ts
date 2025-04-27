@@ -28,6 +28,7 @@ export const simulateTransaction = z
         calls: z.array(
           z.object({
             to: z.string(),
+            name: z.string(),
             selector: z.string(),
             args: z.array(z.string()),
           }),
