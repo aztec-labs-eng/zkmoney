@@ -241,7 +241,7 @@ export function TransactionToastContainer({ transactionQueueService }: Transacti
           isTrayExpanded ? 'max-h-[50vh]' : 'max-h-0'
         }`}
       >
-        <div className={`flex flex-col-reverse gap-2 p-2 transition-opacity duration-300 ease-in-out ${
+        <div className={`overflow-y-auto max-h-[40vh] flex flex-col-reverse gap-2 p-2 transition-opacity duration-300 ease-in-out ${
           isAnimating ? 'opacity-0' : 'opacity-100'
         }`}>
           {visibleToasts.map(id => {
