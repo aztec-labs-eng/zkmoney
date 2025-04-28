@@ -189,8 +189,8 @@ importers:
         specifier: ^7.17.2
         version: 7.17.4(@mantine/core@7.17.4(@mantine/hooks@7.17.4(react@18.3.1))(@types/react@18.3.20)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mantine/hooks@7.17.4(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@nemi-fi/wallet-sdk':
-        specifier: 0.85.0-next.3
-        version: 0.85.0-next.3(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
+        specifier: file:../../../aztec-wallet-sdk
+        version: file:../aztec-wallet-sdk(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
       '@tabler/icons-react':
         specifier: ^3.31.0
         version: 3.31.0(react@18.3.1)
@@ -1542,6 +1542,14 @@ packages:
       react:
         optional: true
 
+  '@nemi-fi/wallet-sdk@file:../aztec-wallet-sdk':
+    resolution: {directory: ../aztec-wallet-sdk, type: directory}
+    peerDependencies:
+      react: '>=18.0.0'
+    peerDependenciesMeta:
+      react:
+        optional: true
+
   '@noble/ciphers@1.2.1':
     resolution: {integrity: sha512-rONPWMC7PeExE077uLE4oqWrZ1IvAfz3oH9LibVAcVCopJiA9R62uavnbEzdkVmJYI6M6Zgkbeb07+tWjlq2XA==}
     engines: {node: ^14.21.3 || >=16}
@@ -1610,6 +1618,11 @@ packages:
 
   '@obsidion/bridge@0.5.0':
     resolution: {integrity: sha512-27EJKgyRFOhE1HOzvRVksAa0tQXZe9kd0nBTEkRwogcbvDVE8wdCtMK5s3kicNpzf+9u0g+suyJZQJOn9iQZtg==}
+
+  '@obsidion/bridge@0.6.0':
+    resolution: {integrity: sha512-eYIi4bOD5RAJNUgzIfsJZRhXhEzwqwWHfCI2lTo7wNOpAxRJYF7sGhNtbJeBB9P6bHjmPN7irW/VjkFEmMtvHg==}
+    peerDependencies:
+      typescript: ^5.0.0
 
   '@opentelemetry/api-logs@0.55.0':
     resolution: {integrity: sha512-3cpa+qI45VHYcA5c0bHM6VHo9gicv3p5mlLHNG3rLyjQU8b7e0st1rWtrUn3JbZ3DwwCfhKop4eQ9UuYlC6Pkg==}
@@ -10047,6 +10060,53 @@ snapshots:
       - utf-8-validate
       - zod
 
+  '@nemi-fi/wallet-sdk@file:../aztec-wallet-sdk(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)':
+    dependencies:
+      '@aztec/aztec.js': 0.85.0-alpha-testnet.2(patch_hash=t7fcxxcjjydbdjblt4wdstjgwi)(typescript@5.7.3)(zod@3.24.3)
+      '@aztec/constants': 0.85.0-alpha-testnet.2
+      '@aztec/entrypoints': 0.85.0-alpha-testnet.2(typescript@5.7.3)
+      '@aztec/protocol-contracts': 0.85.0-alpha-testnet.2(typescript@5.7.3)
+      '@aztec/stdlib': 0.85.0-alpha-testnet.2(typescript@5.7.3)
+      '@obsidion/bridge': 0.6.0(typescript@5.7.3)
+      '@walletconnect/modal-sign-html': 2.7.0(@types/react@18.3.20)(react@18.3.1)
+      '@walletconnect/utils': 2.20.0(typescript@5.7.3)(zod@3.24.3)
+      lodash-es: 4.17.21
+      ox: 0.6.12(typescript@5.7.3)(zod@3.24.3)
+      svelte: 5.27.1
+      svelte-persisted-store: 0.11.0(svelte@5.27.1)
+      svelte-reactive: 0.0.10(svelte@5.27.1)
+      ts-essentials: 9.4.2(typescript@5.7.3)
+      ufo: 1.6.1
+    optionalDependencies:
+      react: 18.3.1
+    transitivePeerDependencies:
+      - '@azure/app-configuration'
+      - '@azure/cosmos'
+      - '@azure/data-tables'
+      - '@azure/identity'
+      - '@azure/keyvault-secrets'
+      - '@azure/storage-blob'
+      - '@capacitor/preferences'
+      - '@deno/kv'
+      - '@netlify/blobs'
+      - '@planetscale/database'
+      - '@react-native-async-storage/async-storage'
+      - '@types/react'
+      - '@upstash/redis'
+      - '@vercel/blob'
+      - '@vercel/kv'
+      - aws4fetch
+      - bufferutil
+      - db0
+      - debug
+      - encoding
+      - ioredis
+      - supports-color
+      - typescript
+      - uploadthing
+      - utf-8-validate
+      - zod
+
   '@noble/ciphers@1.2.1': {}
 
   '@noble/curves@1.2.0':
@@ -10102,6 +10162,18 @@ snapshots:
       '@noble/ciphers': 1.2.1
       '@noble/secp256k1': 2.2.3
       debug: 4.4.0
+      ws: 8.18.1
+    transitivePeerDependencies:
+      - bufferutil
+      - supports-color
+      - utf-8-validate
+
+  '@obsidion/bridge@0.6.0(typescript@5.7.3)':
+    dependencies:
+      '@noble/ciphers': 1.2.1
+      '@noble/secp256k1': 2.2.3
+      debug: 4.4.0
+      typescript: 5.7.3
       ws: 8.18.1
     transitivePeerDependencies:
       - bufferutil

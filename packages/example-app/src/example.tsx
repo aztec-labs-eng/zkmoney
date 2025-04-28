@@ -11,7 +11,6 @@ import {
   TextInput,
   Tooltip,
 } from "@mantine/core"
-import { IconCopy } from "@tabler/icons-react"
 import {
   AztecAddress,
   type ContractArtifact,
@@ -19,7 +18,8 @@ import {
   readFieldCompressedString,
 } from "@aztec/aztec.js"
 import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
-import { BatchCall, Contract, type IntentAction } from "@nemi-fi/wallet-sdk/eip1193"
+// import { BatchCall, Contract, type IntentAction } from "@nemi-fi/wallet-sdk/eip1193"
+import { BatchCall, Contract } from "@nemi-fi/wallet-sdk/eip1193"
 import { useAccount } from "@nemi-fi/wallet-sdk/react"
 import { AztecWalletSdk, obsidion } from "@nemi-fi/wallet-sdk"
 import { formatUnits, parseUnits } from "viem"
@@ -27,7 +27,8 @@ import { formatUnits, parseUnits } from "viem"
 class Token extends Contract.fromAztec(TokenContract) {}
 
 //const NODE_URL = "http://localhost:8080"
-const NODE_URL = "https://registry.obsidion.xyz/node"
+// const NODE_URL = "https://registry.obsidion.xyz/node"
+const NODE_URL = "https://pxe.obsidion.xyz/sandbox"
 // const WALLET_URL = "http://localhost:5173"
 const WALLET_URL = "https://app.obsidion.xyz"
 
@@ -74,6 +75,29 @@ export function Example() {
   const [loadingFetchBalances, setLoadingFetchBalances] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
   const [txHash, setTxHash] = useState<string | null>(null)
+
+  const setPubAuthWitness = async () => {
+    if (!account || !tokenContract || !token || !recipient || !amount) {
+      setError("Account or token contract not found")
+      return
+    }
+
+    const intent = {
+      caller: account.getAddress(),
+      action: await tokenContract.methods
+        .transfer_in_private(
+          account.getAddress(),
+          AztecAddress.fromString(recipient),
+          parseUnits(amount.toString(), token.decimals),
+          0,
+        )
+        .request(),
+    }
+
+    const action = await account.setPublicAuthWit(intent, true)
+    console.log("action: ", action)
+    await action.send().wait()
+  }
 
   useEffect(() => {
     const loadToken = async () => {
@@ -241,7 +265,8 @@ export function Example() {
     console.log("sending token")
 
     try {
-      let authwitRequests: IntentAction[] | undefined = undefined
+      // let authwitRequests: IntentAction[] | undefined = undefined
+      let authwitRequests: any[] | undefined = undefined
       if (withAuthWitness) {
         authwitRequests = [
           {
@@ -425,7 +450,7 @@ export function Example() {
               {({ copied, copy }) => (
                 <Tooltip label={copied ? "Copied" : "Copy"} withArrow position="right">
                   <ActionIcon color={copied ? "blue" : "gray"} onClick={copy} ml={4}>
-                    {copied ? <CheckIcon size={12} /> : <IconCopy size={12} />}
+                    <CheckIcon size={12} />
                   </ActionIcon>
                 </Tooltip>
               )}
@@ -635,7 +660,7 @@ export function Example() {
                   />
 
                   <Checkbox
-                    label="Include Auth Witness (for demo purposes)"
+                    label="Include Private Auth Witness (for demo purposes)"
                     checked={withAuthWitness}
                     onChange={(e) => setWithAuthWitness(e.target.checked)}
                     styles={{ label: { fontSize: "14px" } }}
@@ -658,6 +683,9 @@ export function Example() {
                       onClick={() => handleSendTx(false, withAuthWitness)}
                     >
                       Send Public
+                    </Button>
+                    <Button variant="light" disabled={loading} onClick={() => setPubAuthWitness()}>
+                      Set Public Auth Witness
                     </Button>
                   </div>
 
