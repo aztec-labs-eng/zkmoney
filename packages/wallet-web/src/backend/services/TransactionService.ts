@@ -1,4 +1,4 @@
-import { Transaction, TokenInTxService, TransactionStatus, TokenAction, DetailedTransactionStatus, EmailPaymentAction, EmailRegistryAction, IdentityRegistryAction, TokenTransaction, FaucetTransaction, EmailPaymentTransaction, EmailRegistryTransaction, IdentityRegistryTransaction } from "src/types"
+import { Transaction, TokenInTxService, TransactionStatus, TokenAction, DetailedTransactionStatus, EmailPaymentAction, EmailRegistryAction, IdentityRegistryAction, TokenTransaction, FaucetTransaction, EmailPaymentTransaction, EmailRegistryTransaction, IdentityRegistryTransaction, AccountCreationTransaction, AccountCreationAction } from "src/types"
 import { AccountStorage } from "./storages"
 import { assert } from "ts-essentials"
 import { TransactionQueueService, TransactionQueueItem } from "./TransactionQueueService"
@@ -72,12 +72,20 @@ export class TransactionService {
   }
 
   // Use a helper function to determine the transaction type
-  private static _createTransactionObject(params: Partial<TokenTransaction | FaucetTransaction | EmailPaymentTransaction | EmailRegistryTransaction | IdentityRegistryTransaction>): Transaction | undefined {
+  private static _createTransactionObject(params: Partial<TokenTransaction | FaucetTransaction | EmailPaymentTransaction | EmailRegistryTransaction | IdentityRegistryTransaction | AccountCreationTransaction>): Transaction | undefined {
+    // For AccountCreationTransaction
+    if ('action' in params && (params.action === 'create_account' || params.action === 'import_account')) {
+      return {
+        ...params,
+        action: params.action as AccountCreationAction,
+      } as AccountCreationTransaction;
+    }
+
     // For TokenTransaction
     if ('action' in params && params.action && typeof params.action === 'string' && 
         ['send', 'shield', 'unshield', 'redeem', 'mint', 'burn'].includes(params.action)) {
       
-      if (!params.token) {
+      if ('token' in params && !params.token) {
         console.error("[TransactionService] Token transaction missing token object");
         throw new Error('Token transaction requires a token object');
       }
@@ -85,7 +93,7 @@ export class TransactionService {
       return {
         ...params,
         action: params.action as TokenAction,
-        token: params.token as TokenInTxService,
+        token: ('token' in params ? params.token : undefined) as TokenInTxService,
       } as TokenTransaction;
     }
     
@@ -133,7 +141,7 @@ export class TransactionService {
   }
 
   // Then update _addTransaction to use this helper
-  private static _addTransaction(params: Partial<TokenTransaction | FaucetTransaction | EmailPaymentTransaction | EmailRegistryTransaction | IdentityRegistryTransaction>) {
+  private static _addTransaction(params: Partial<TokenTransaction | FaucetTransaction | EmailPaymentTransaction | EmailRegistryTransaction | IdentityRegistryTransaction | AccountCreationTransaction>) {
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
 
@@ -357,6 +365,49 @@ export class TransactionService {
       endTime: transaction.endTime,
       estimatedDuration: transaction.estimatedDuration
     })
+  }
+
+  public static addAccountCreationTransaction(
+    action: AccountCreationAction,
+    txHash: string,
+    status: TransactionStatus = "pending",
+    queueId?: string,
+    accountAddress?: string,
+    isDevMode?: boolean,
+    hasEmail?: boolean,
+    detailedStatus?: DetailedTransactionStatus,
+    progress?: number
+  ) {
+    console.log("[TransactionService] Adding account creation transaction:", {
+      action,
+      txHash,
+      status,
+      queueId,
+      accountAddress
+    });
+
+    // If a queueId is provided, get the queue item to include its detailed information
+    let queueItem: TransactionQueueItem | undefined;
+    if (queueId) {
+      queueItem = TransactionQueueService.getInstance().getQueue().find(item => item.id === queueId);
+    }
+
+    // Create account creation transaction object
+    this._addTransaction({
+      action, 
+      timestamp: Date.now(),
+      status,
+      txHash,
+      queueId,
+      accountAddress,
+      isDevMode,
+      hasEmail,
+      detailedStatus: detailedStatus || queueItem?.status as DetailedTransactionStatus | undefined,
+      progress: progress || queueItem?.progress,
+      startTime: queueItem?.startTime || Date.now(),
+      estimatedDuration: queueItem?.estimatedDuration,
+      description: action === "create_account" ? "Account Created" : "Account Imported"
+    });
   }
 
   public static addTokenTransaction(
@@ -882,6 +933,33 @@ export class TransactionService {
       currentAccount.transactions[txIndex].status = status;
       currentAccount.transactions[txIndex].queueId = undefined; // Remove queueId to mark as no longer active
       AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
+    }
+  }
+  
+  static updateTransactionCompletionForAccount(
+    accountIndex: number,
+    queueId: string, 
+    status: 'success' | 'failed' = 'success', 
+    completionTime: number = Date.now()
+  ) {
+    // Get the account by its index
+    const account = AccountStorage.getAccount(accountIndex);
+    if (!account) {
+      console.error(`[TransactionService] Could not find account with index ${accountIndex} to update transaction completion`);
+      return;
+    }
+    
+    // Find the transaction by queue ID
+    const txIndex = account.transactions.findIndex(tx => tx.queueId === queueId);
+    if (txIndex >= 0) {
+      account.transactions[txIndex].timestamp = completionTime;
+      account.transactions[txIndex].endTime = completionTime;
+      account.transactions[txIndex].status = status;
+      account.transactions[txIndex].queueId = undefined; // Remove queueId to mark as no longer active
+      AccountStorage.updateAccount(account.completeAddress, account);
+      console.log(`[TransactionService] Transaction ${queueId} marked as ${status} in account ${accountIndex}`);
+    } else {
+      console.error(`[TransactionService] Transaction ${queueId} not found in account ${accountIndex}`);
     }
   }
 }

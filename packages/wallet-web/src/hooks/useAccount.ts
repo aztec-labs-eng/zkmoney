@@ -13,7 +13,9 @@ import {
   ExtraParams,
   RpcQueueRequest,
   TESTNET_TIMEOUT,
+  TransactionService,
 } from "src/backend"
+import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useNetworkContext } from "src/contexts"
 import {
   useAuthenticator,
@@ -31,6 +33,7 @@ export const useAccount = () => {
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
   const [masterSecretKey, setMasterSecretKey] = useState<Fr | undefined>(undefined)
   const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
+  const [queueId, setQueueId] = useState<string | undefined>()
 
   // hooks
   const { pxe } = useNetworkContext()
@@ -329,57 +332,119 @@ export const useAccount = () => {
         kernelAccount = result.kernelAccount
         console.log("Account created at:", kernelAccount.getAddress().toString())
 
-        await result.txHash
-
-        // Keep a reference to the promise to see logging
+        // Get the transaction hash right away
+        const txHash = await result.txHash
         const txPromiseRef = result.txPromise;
-        txPromiseRef.then(() => {
-          console.log("Transaction completed");
-        }).catch(error => {
-          console.error("Transaction failed:", error);
-        });
+
+        // At this point we start monitoring the transaction
+        // Initialize transaction monitoring
+        const transactionQueueService = TransactionQueueService.getInstance()
+        const description = isImport ? "Importing account" : "Creating account"
+        const txQueueId = transactionQueueService.addToQueue(
+          description,
+          120000 // 2 minutes estimated time
+        )
+        setQueueId(txQueueId)
+
+        // Update to mining state with the transaction hash
+        transactionQueueService.updateStatus(txQueueId, "mining", 80, undefined, txHash)
+
+        // Now, create and set up the account
+        if (kernelAccount) {
+          const authKey = kernelAuthenticator.getAuthKey()
+          console.log("authKey in createAccount: ", authKey)
+          const signKeyType = pendingSignKeyTypeRef.current
+          console.log("signingkeytype in createAccount: ", signKeyType)
+    
+          if (signKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
+            console.log("addWebauthnAccount...")
+            AccountStorage.addWebauthnAccount(
+              accountName,
+              kernelAccount.getCompleteAddress().toString(),
+              {
+                credentialId: authKey.credentialId,
+                pubkey: authKey.publicKey.toString("hex"),
+              },
+            )
+          } else if (signKeyType === SIGN_KEY_TYPE.DEV) {
+            console.log("addDevAccount...")
+            // NOT SUPPORTED YET
+            AccountStorage.addDevAccount(
+              accountName,
+              kernelAccount.getCompleteAddress().toString(),
+              secretKey,
+            )
+          }
+    
+          // Set the current index to the new account
+          AccountStorage.setCurrentIndex(latestIndex)
+          
+          // Now the transaction will be added to the new account
+          // Create an entry in transaction history with the new specialized method
+          TransactionService.addAccountCreationTransaction(
+            isImport ? "import_account" : "create_account",
+            txHash,
+            "pending",
+            txQueueId,
+            kernelAccount.getAddress().toString(),
+            pendingSignKeyTypeRef.current === SIGN_KEY_TYPE.DEV,
+            !!emailParams,
+            "mining",
+            80
+          );
+          
+          // Store the account index for use in the transaction completion handlers
+          const newAccountIndex = latestIndex;
+          
+          // Monitor the transaction completion
+          txPromiseRef.then(() => {
+            console.log("Transaction completed");
+            // Update queue status to success
+            transactionQueueService.updateStatus(txQueueId, "success", 100);
+            // Mark transaction as complete in the correct account
+            TransactionService.updateTransactionCompletionForAccount(newAccountIndex, txQueueId, 'success', Date.now());
+          }).catch(error => {
+            console.error("Transaction failed:", error);
+            // Update queue status to failed
+            const errorMsg = error instanceof Error ? error.message : "Unknown error";
+            transactionQueueService.updateStatus(txQueueId, "failed", 100, errorMsg);
+            // Mark transaction as failed in the correct account
+            TransactionService.updateTransactionCompletionForAccount(newAccountIndex, txQueueId, 'failed');
+          });
+
+          setMasterSecretKey(Fr.fromString(secretKey))
+          setKernelAccount(kernelAccount)
+
+          return kernelAccount.getAddress().toString()
+        }
         
       } catch (error) {
         console.error("Failed to create kernel account:", error)
+        
+        // If we've started monitoring a transaction, update its status
+        if (queueId) {
+          const transactionQueueService = TransactionQueueService.getInstance();
+          const errorMsg = error instanceof Error ? error.message : "Unknown error";
+          transactionQueueService.updateStatus(queueId, "failed", 100, errorMsg);
+          
+          // Get the index of the account being created
+          const newAccountIndex = AccountStorage.getTotalAccountLen() - 1;
+          if (newAccountIndex >= 0) {
+            // If the account exists, update the transaction in that account
+            TransactionService.updateTransactionCompletionForAccount(newAccountIndex, queueId, 'failed');
+          } else {
+            // If the account doesn't exist yet, fall back to the current account
+            TransactionService.updateTransactionCompletion(queueId, 'failed');
+          }
+        }
+        
         throw error
       }
     }
 
     console.log("kernelAccount in createAccount: ", kernelAccount?.getAddress().toString())
 
-    if (kernelAccount) {
-      const authKey = kernelAuthenticator.getAuthKey()
-      console.log("authKey in createAccount: ", authKey)
-      const signKeyType = pendingSignKeyTypeRef.current
-      console.log("signingkeytype in createAccount: ", signKeyType)
-
-      if (signKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
-        console.log("addWebauthnAccount...")
-        AccountStorage.addWebauthnAccount(
-          accountName,
-          kernelAccount.getCompleteAddress().toString(),
-          {
-            credentialId: authKey.credentialId,
-            pubkey: authKey.publicKey.toString("hex"),
-          },
-        )
-      } else if (signKeyType === SIGN_KEY_TYPE.DEV) {
-        console.log("addDevAccount...")
-        // NOT SUPPORTED YET
-        AccountStorage.addDevAccount(
-          accountName,
-          kernelAccount.getCompleteAddress().toString(),
-          secretKey,
-        )
-      }
-
-      AccountStorage.setCurrentIndex(latestIndex)
-
-      setMasterSecretKey(Fr.fromString(secretKey))
-      setKernelAccount(kernelAccount)
-
-      return kernelAccount.getAddress().toString()
-    }
+    
   }
 
   const removeAccount = async () => {
@@ -504,5 +569,6 @@ export const useAccount = () => {
     removeAccount,
     switchAccount,
     createSecretKey,
+    queueId, 
   }
 }

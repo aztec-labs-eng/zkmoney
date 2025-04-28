@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from "react"
 import { Loader2, SquareArrowOutUpRight, Clock, CheckCircle, XCircle, Share2, Copy, ArrowDown } from "lucide-react"
 import { EXPLORER_URL, shortenAddressSm, shortenTxHash } from "src/utils"
 import cn from "classnames"
-import { Transaction, EmailPaymentTransaction, EmailRegistryTransaction, IdentityRegistryTransaction, TokenTransaction } from "src/types"
+import { Transaction, EmailPaymentTransaction, EmailRegistryTransaction, IdentityRegistryTransaction, TokenTransaction, AccountCreationTransaction } from "src/types"
 import { CopyIconButton } from "../CopyIconButton"
 import { usePayToEmail } from "src/hooks"
 
@@ -15,9 +15,17 @@ const isEmailRegistryTx = (tx: Transaction): tx is EmailRegistryTransaction =>
   
 const isIdentityRegistryTx = (tx: Transaction): tx is IdentityRegistryTransaction => 
   'identityRegistryAction' in tx;
+
+const isAccountCreationTx = (tx: Transaction): tx is AccountCreationTransaction => 
+  'action' in tx && 
+  !('token' in tx) && 
+  !('emailPaymentAction' in tx) &&
+  (tx.action === "create_account" || tx.action === "import_account");
   
 const isTokenTx = (tx: Transaction): tx is TokenTransaction => 
-  'token' in tx && !isEmailPaymentTx(tx) && !isEmailRegistryTx(tx) && !isIdentityRegistryTx(tx);
+  'token' in tx && 
+  'action' in tx &&
+  !isEmailPaymentTx(tx);
 
 type TransactionItemProps = {
   tx: Transaction
@@ -78,7 +86,9 @@ export function TransactionItem({
       redeem: "Redeemed",
       "Pay To Email": "Email Payment to",
       "Claim With Email": "Claimed Email Payment from",
-      "Claim Back": "Reclaimed Email Payment from"
+      "Claim Back": "Reclaimed Email Payment from",
+      "create_account": "Create Account",
+      "import_account": "Import Account"
     }
     return actions[action as keyof typeof actions] || ""
   }
@@ -333,6 +343,8 @@ export function TransactionItem({
                 ? tx.emailRegistryAction  // Display email registry action
                 : isIdentityRegistryTx(tx)
                 ? tx.identityRegistryAction  // Display identity registry action
+                : isAccountCreationTx(tx)
+                ? ((tx as AccountCreationTransaction).action === "create_account" ? "Create Account" : "Import Account")
                 : isTokenTx(tx) 
                   ? `Token ${capitalize(tx.action || "transfer")}` 
                   : (tx.description || (tx.queueId ? "Transaction Processing" : "Contract Interaction"))
@@ -366,6 +378,11 @@ export function TransactionItem({
             {isIdentityRegistryTx(tx) && (
               <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-indigo-100 dark:bg-indigo-900/30 text-indigo-800 dark:text-indigo-300">
                 ZKID Registry
+              </span>
+            )}
+            {isAccountCreationTx(tx) && (
+              <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300">
+                {(tx as AccountCreationTransaction).action === "create_account" ? "Create Account" : "Import Account"}
               </span>
             )}
           </div>
@@ -410,8 +427,10 @@ export function TransactionItem({
                         ? "removed by address" 
                         : shortenAddressSm(tx.to as string)
                     }`
-                  : isTokenTx(tx) && 'action' in tx ?
-                    `${actionAttribution(tx.action)} to ${shortenAddressSm(tx.to as string)}`
+                  : isAccountCreationTx(tx) ?
+                    ((tx as AccountCreationTransaction).action === "create_account" ? "Created Account" : "Imported Account")
+                  : isTokenTx(tx) ?
+                    `${actionAttribution((tx as TokenTransaction).action)} to ${shortenAddressSm(tx.to as string)}`
                   : null
                 ) : null}
               </div>
@@ -448,6 +467,13 @@ export function TransactionItem({
                      }`
                   : `${tx.identityRegistryAction}`
                 }
+              </div>
+            </div>
+          ) : isAccountCreationTx(tx) ? (
+            <div className="flex items-center justify-center h-full">
+              <div className="text-sm font-medium text-center text-gray-500 dark:text-gray-400">
+                {(tx as AccountCreationTransaction).action === "create_account" ? "Create Account" : "Import Account"}
+                {tx.accountAddress && ` (${shortenAddressSm(tx.accountAddress)})`}
               </div>
             </div>
           ) : (
