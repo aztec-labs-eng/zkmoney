@@ -269,19 +269,18 @@ export function ZKPassportVerification() {
         paymentOptions,
       )
 
-      console.log("ZKID added to registry:", addZKID)
-      const txResult = await addZKID.txPromise
-
-      // Update status to completed
-      queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
-
-      // Create transaction record
+      const txHash1 = (await addZKID.txHash).toString()
       TransactionService.createIdentityRegistryTransaction(
         newQueueId,
-        txResult.txHash,
+        txHash1,
         actionType,
         verificationStatus.zkID.toString()
       )
+      queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash1)
+
+      const txResult = await addZKID.txPromise
+      // Update status to completed
+      queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
 
       const completionTime = Date.now();
 
@@ -364,18 +363,19 @@ export function ZKPassportVerification() {
         paymentOptions,
       )
       console.log("ZKID removed from registry:", removeZKID)
+      const txHash2 = (await removeZKID.txHash).toString()
+      // Create transaction record      
+      TransactionService.createIdentityRegistryTransaction(
+        newQueueId,
+        txHash2,
+        actionType,
+        "0" // We don't have a specific zkID when removing by address, using "0" as placeholder
+      )
+      queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash2)
       const txResult = await removeZKID.txPromise
 
       // Update status to completed
       queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
-
-      // Create transaction record
-      TransactionService.createIdentityRegistryTransaction(
-        newQueueId,
-        txResult.txHash,
-        actionType,
-        "0" // We don't have a specific zkID when removing by address, using "0" as placeholder
-      )
 
       const completionTime = Date.now();
 
@@ -465,18 +465,19 @@ export function ZKPassportVerification() {
         paymentOptions,
       )
       console.log("ZKID removed from registry with proof:", removeZKID)
+      const txHash3 = (await removeZKID.txHash).toString()
+      // Create transaction record
+      TransactionService.createIdentityRegistryTransaction(
+        newQueueId,
+        txHash3,
+        actionType,
+        verificationStatus.zkID.toString()
+      )
+      queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash3)
       const txResult = await removeZKID.txPromise
 
       // Update status to completed
       queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
-
-      // Create transaction record
-      TransactionService.createIdentityRegistryTransaction(
-        newQueueId,
-        txResult.txHash,
-        actionType,
-        verificationStatus.zkID.toString()
-      )
 
       const completionTime = Date.now();
 

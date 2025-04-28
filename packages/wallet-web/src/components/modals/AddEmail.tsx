@@ -78,6 +78,7 @@ export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
         input,
         subHash,
         emailHash: preEmailHash,
+        email,
       } = await prepareJwtFromGoogle(credentialResponse.credential, publicKeyRegistry)
       console.log("input", input)
 
@@ -112,19 +113,21 @@ export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
           )
         }
 
+         // Create transaction record
+         const txHash = (await result.txHash).toString()
+         const emailAction = isChangingEmail ? "Change Email" : "Register Email"
+         console.log("email", email)
+         TransactionService.createEmailRegistryTransaction(
+           newQueueId,
+           txHash,
+           emailAction,
+           email
+         )
+        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
         const txResult = await result.txPromise
         
         // Update status to completed - this is still required to finalize the transaction
         queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
-        
-        // Create transaction record
-        const emailAction = isChangingEmail ? "Change Email" : "Register Email"
-        TransactionService.createEmailRegistryTransaction(
-          newQueueId,
-          txResult.txHash.toString(),
-          emailAction,
-          txResult.email
-        )
         
         // Update transaction with completion information
         TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now());

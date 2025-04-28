@@ -1,4 +1,4 @@
-import { AccountWallet, AztecAddress, deriveKeys, Fr, FunctionCall, ProvenTx, PXE, SendMethodOptions, SentTx, TxHash } from "@aztec/aztec.js"
+import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { EventEmitter } from "eventemitter3"
 import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
@@ -39,7 +39,7 @@ export class EmailRegistryService extends EventEmitter {
 
   public async registerEmail(
     account: AccountWallet,
-    input: JwtInput, //TODO: add the type
+    input: JwtInput,
     preEmailHash: bigint,
     subHash: bigint,
     options?: SendMethodOptions,
@@ -132,7 +132,7 @@ export class EmailRegistryService extends EventEmitter {
             // Mining step
             this.emit("status", "mining", 80)
             
-            const minedTx = await tx.wait({
+            await tx.wait({
               timeout: TESTNET_TIMEOUT,
             })
             
@@ -168,15 +168,11 @@ export class EmailRegistryService extends EventEmitter {
     this.emit("status", "initializing", 10)
 
     const emailBytes = stringToFixedByteArray(currentEmail, EMAIL_LEN)
-    console.log("old emailBytes: ", emailBytes)
     const emailFields = bytesToFields(emailBytes)
-    console.log("old emailFields: ", emailFields)
     const oldEmailHashFr = poseidon2Hash(emailFields)
-    console.log("oldEmailHashFr: ", oldEmailHashFr)
 
     //get the subHash from the backend
     const oldSubHash = await this.emailRegistryStoreClient.getSubHashFromBackend(oldEmailHashFr)
-    console.log("oldSubHash: ", oldSubHash)
     const oldEmailHash = poseidon2Hash([BigInt(oldSubHash), oldEmailHashFr])
 
     try {
@@ -216,7 +212,6 @@ export class EmailRegistryService extends EventEmitter {
             
             const txResponse = call.send({ ...sendOptions })
             
-            // Get transaction hash immediately
             const txHash = (await txResponse.getTxHash()).toString()
             
             return { tx: txResponse, txHash, email }
@@ -232,7 +227,7 @@ export class EmailRegistryService extends EventEmitter {
             // Wait for transaction to be included in a block
             this.emit("status", "mining", 80)
             
-            const minedTx = await tx.wait({
+            await tx.wait({
               timeout: TESTNET_TIMEOUT,
             })
             
@@ -292,9 +287,9 @@ export class EmailRegistryService extends EventEmitter {
             const txResponse = removeEmailCall.send({ ...options })
             
             // Get transaction hash immediately
-            const txHash = await txResponse.getTxHash()
+            const txHash = (await txResponse.getTxHash()).toString()
             
-            return { tx: txResponse, txHash: txHash.toString() }
+            return { tx: txResponse, txHash }
           } catch (error) {
             console.error("Failed to remove email initialization:", error)
             this.emit("status", "failed", 100, undefined)
@@ -306,7 +301,7 @@ export class EmailRegistryService extends EventEmitter {
           try {
             this.emit("status", "mining", 80)
             
-            const minedTx = await tx.wait({
+            await tx.wait({
               timeout: TESTNET_TIMEOUT,
             })
             

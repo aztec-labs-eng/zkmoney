@@ -139,13 +139,12 @@ export function RefundDeposit({
           emailHash,
           paymentOptions
         );
+        const txHash = (await result.txHash).toString()
 
-        const txResult = await result.txPromise
-        
         // Create transaction record
         TransactionService.createEmailPaymentTransaction(
           refundQueueId,
-          txResult.txHash,
+          txHash,
           "Claim Back",
           tokenInfo, // Include token info if available
           undefined, // No recipient for refund (sent back to sender)
@@ -154,10 +153,13 @@ export function RefundDeposit({
           partialAddress,
           undefined
         );
-        
-        // Update transaction timestamp and status
+        //mark as being mined
+        queueService.updateStatus(refundQueueId, "mining", 80, undefined, txHash)
+
+        await result.txPromise
+        // Update status to completed
+        queueService.updateStatus(refundQueueId, "success", 100, undefined, txHash)
         TransactionService.updateTransactionCompletion(refundQueueId, "success", Date.now());
-        
         // Clear stored payment data to invalidate the PayToEmail details
         localStorage.removeItem('obsidion_email_payment_data');
         console.log("[RefundDeposit] Cleared stored payment data from localStorage");

@@ -189,36 +189,34 @@ export function PayToEmail() {
         setSuccess(true)
       } else {
         // Use the escrow process for unregistered emails via the service
-        const result : PayToEmailCreateTransactionResult = await payToEmailService.createPayToEmail(
+        const result = await payToEmailService.createPayToEmail(
           email, 
           amount, 
           selectedAsset,
           paymentOptions
         )
-
-        // Wait for the transaction to complete to get all properties
-        const txResult = await result.txPromise
-
-        // Update status to completed
-        queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
+        
+        // Get the initial result data
+        const { escrowSecret, senderAddress, partialAddress, email: resultEmail } = result
+        const txHash = (await result.txHash).toString()
         
         // Generate and store the payment link
         const paylink = payToEmailService.generatePaymentLink(
-          txResult.escrowSecret,
-          txResult.senderAddress,
-          txResult.partialAddress
+          escrowSecret,
+          senderAddress,
+          partialAddress
         )
         setGeneratedPaylink(paylink)
 
         // Store escrow details for UI display
-        setEscrowSecret(txResult.escrowSecret)
-        setKernelAccountAddress(txResult.senderAddress)
-        setPartialAddress(txResult.partialAddress)
+        setEscrowSecret(escrowSecret)
+        setKernelAccountAddress(senderAddress)
+        setPartialAddress(partialAddress)
 
         // Create transaction record
         TransactionService.createEmailPaymentTransaction(
           newQueueId,
-          txResult.txHash,
+          txHash,
           "Pay To Email",
           {
             symbol: selectedAsset.symbol,
@@ -229,12 +227,21 @@ export function PayToEmail() {
             decimals: selectedAsset.decimals,
             price: selectedAsset.price || 0,
           },
-          email,
-          txResult.escrowSecret,
-          txResult.senderAddress,
-          txResult.partialAddress,
+          resultEmail,
+          escrowSecret,
+          senderAddress,
+          partialAddress,
           paylink
         )
+
+        // mark as being mined
+        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+
+        // Wait for the transaction to complete
+        await result.txPromise
+
+        // Update status to completed
+        queueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
 
         // Update transaction with completion information
         TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
@@ -244,9 +251,9 @@ export function PayToEmail() {
 
         // Store the payment data when successful
         const paymentData = {
-          escrowSecret: txResult.escrowSecret,
-          kernelAccountAddress: txResult.senderAddress,
-          partialAddress: txResult.partialAddress,
+          escrowSecret,
+          kernelAccountAddress: senderAddress,
+          partialAddress,
           generatedPaylink: paylink,
           timestamp: Date.now(),
         }

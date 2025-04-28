@@ -134,6 +134,27 @@ export class PayToEmailService extends EventEmitter {
     );
   }
 
+  private async createPayToEmailTransaction<T extends { tx: any }>(
+    initFn: () => Promise<T & { txHash: string; escrowSecret: string; senderAddress: string; partialAddress: string; email: string }>,
+    waitFn: (result: T & { txHash: string }) => Promise<{ txHash: string; escrowSecret: string; senderAddress: string; partialAddress: string; email: string }>
+  ): Promise<PayToEmailCreateTransactionResult> {
+    // Execute initialization once and store result
+    const initResult = await initFn();
+
+    // Chain the promises for the full result
+    const txPromise = waitFn(initResult);
+
+    // Return both promises and the additional fields
+    return { 
+      txPromise,
+      txHash: Promise.resolve(initResult.txHash),
+      escrowSecret: initResult.escrowSecret,
+      senderAddress: initResult.senderAddress,
+      partialAddress: initResult.partialAddress,
+      email: initResult.email
+    }
+  }
+
   /**
    * Create a Pay-to-Email escrow in a non-blocking way
    */
@@ -149,7 +170,7 @@ export class PayToEmailService extends EventEmitter {
 
     this.emit("status", "initializing", 10)
 
-    return createAsyncTransaction(
+    return this.createPayToEmailTransaction(
       // Initialization function
       async () => {
         try {
@@ -220,14 +241,15 @@ export class PayToEmailService extends EventEmitter {
             const deployTxSend = deployTx.send({ ...options })
             
             // Get the transaction hash immediately
-            const txHash = await deployTxSend.getTxHash()
+            const txHash = (await deployTxSend.getTxHash()).toString()
             
             return { 
               tx: deployTxSend, 
-              txHash: txHash.toString(),
+              txHash,
               escrowSecret: secretStr,
               senderAddress: this.sender.getAddress().toString(),
-              partialAddress: partialAddressStr
+              partialAddress: partialAddressStr,
+              email: email
             }
           } catch (batchError) {
             console.error("Batch execution failed:", batchError)
@@ -241,12 +263,12 @@ export class PayToEmailService extends EventEmitter {
         }
       },
       // Wait function
-      async ({ tx, txHash, escrowSecret, senderAddress, partialAddress }) => {
+      async ({ tx, txHash, escrowSecret, senderAddress, partialAddress, email }) => {
         try {
           this.emit("status", "mining", 80)
 
           // This is the part that will happen in the background
-          const deployTxResult = await tx.wait({
+          await tx.wait({
             timeout: TESTNET_TIMEOUT,
           })
 
@@ -312,9 +334,9 @@ export class PayToEmailService extends EventEmitter {
           const claimTxSend = claimTx.send({ ...options })
           
           // Get the transaction hash immediately
-          const txHash = await claimTxSend.getTxHash()
+          const txHash = (await claimTxSend.getTxHash()).toString()
           
-          return { tx: claimTxSend, txHash: txHash.toString() }
+          return { tx: claimTxSend, txHash }
         } catch (executionError: any) {
           // Check for specific error messages
           if (executionError.message?.includes("No notes to claim for this email hash")) {
@@ -333,7 +355,7 @@ export class PayToEmailService extends EventEmitter {
         try {
           this.emit("status", "mining", 80)
           
-          const claimResult = await tx.wait({
+          await tx.wait({
             timeout: TESTNET_TIMEOUT,
           })
 
@@ -400,9 +422,9 @@ export class PayToEmailService extends EventEmitter {
             const refundTxSend = refundTx.send({ ...options })
             
             // Get the transaction hash immediately
-            const txHash = await refundTxSend.getTxHash()
+            const txHash = (await refundTxSend.getTxHash()).toString()
             
-            return { tx: refundTxSend, txHash: txHash.toString() }
+            return { tx: refundTxSend, txHash }
           } catch (timeStampError: any) {
             // Handle timestamp error (waiting period not passed)
             if (timeStampError.message?.includes("Refund is not allowed yet") || 
@@ -428,7 +450,7 @@ export class PayToEmailService extends EventEmitter {
         try {
           this.emit("status", "mining", 80)
           
-          const refundTxResult = await tx.wait({
+          await tx.wait({
             timeout: TESTNET_TIMEOUT,
           })
           

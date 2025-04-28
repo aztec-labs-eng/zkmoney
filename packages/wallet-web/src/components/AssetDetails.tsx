@@ -477,15 +477,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         return
       }
 
-      transactionQueueService.updateStatus(
-        newQueueId,
-        "mining",
-        80
-      )
-
-      // Wait for full transaction result first
-      const completedTx = await txResult.txPromise
-      const txHash = completedTx.txHash
+      const txHash = (await txResult.txHash).toString()
       setSendTxHash(txHash)
       
       // Add token transaction to account storage
@@ -505,6 +497,15 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         recipient.value,
         newQueueId // Add queue ID here
       )
+
+      transactionQueueService.updateStatus(
+        newQueueId,
+        "mining",
+        80
+      )
+
+      // Wait for full transaction result first
+      await txResult.txPromise
       
       // Update transaction with completion information with the correct timestamp
       TransactionService.updateTransactionCompletion(

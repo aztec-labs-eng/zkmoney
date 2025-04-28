@@ -82,6 +82,10 @@ export type PayToEmailSendTransactionResult = {
 export type PayToEmailCreateTransactionResult = {
   txPromise: Promise<PayToEmailCreateResult>;
   txHash: Promise<string>;
+  escrowSecret: string;
+  senderAddress: string;
+  partialAddress: string;
+  email: string;
 };
 
 export type PayToEmailClaimTransactionResult = {

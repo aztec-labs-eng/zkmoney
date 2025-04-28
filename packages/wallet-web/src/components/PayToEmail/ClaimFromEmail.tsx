@@ -190,20 +190,24 @@ export function ClaimFromEmail() {
         emailRegistry.address,
         paymentOptions
       )
+      const txHash = (await result.txHash).toString()
+      
+      // Record transaction in history with minimal token information
+      TransactionService.createEmailPaymentTransaction(
+        claimQueueId,
+        txHash,
+        "Claim With Email",
+        null,
+        ""
+      )
+
+      // mark as being mined
+      queueService.updateStatus(claimQueueId, "mining", 80, undefined, txHash)
 
       const txResult = await result.txPromise
 
       // Update status to completed
       queueService.updateStatus(claimQueueId, "success", 100, undefined, txResult.txHash)
-      
-      // Record transaction in history with minimal token information
-      TransactionService.createEmailPaymentTransaction(
-        claimQueueId,
-        txResult.txHash,
-        "Claim With Email",
-        null,
-        ""
-      )
       
       // Update transaction with completion information
       TransactionService.updateTransactionCompletion(claimQueueId, "success", Date.now())

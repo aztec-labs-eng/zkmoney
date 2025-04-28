@@ -119,9 +119,9 @@ export class IdentityRegistryService extends EventEmitter {
             .methods.verify_zkID(contractProofData, zk_id, true, false)
             .send(sendOptions)
           
-          const txHash = await tx.getTxHash()
+          const txHash = (await tx.getTxHash()).toString()
           
-          return { tx, txHash: txHash.toString() }
+          return { tx, txHash }
         } catch (error: unknown) {
           if (error instanceof Error && error.message?.includes("authenticator not installed")) {
             throw new Error(
@@ -138,7 +138,7 @@ export class IdentityRegistryService extends EventEmitter {
         try {
           this.emit("status", "mining", 80)
           
-          const minedTx = await tx.wait({
+          await tx.wait({
             timeout: TESTNET_TIMEOUT,
           })
           
@@ -177,9 +177,9 @@ export class IdentityRegistryService extends EventEmitter {
             .methods.verify_zkID(contractProofData, zk_id, false, true)
             .send(sendOptions)
           
-          const txHash = await tx.getTxHash()
+          const txHash = (await tx.getTxHash()).toString()
           
-          return { tx, txHash: txHash.toString() }
+          return { tx, txHash }
         } catch (error) {
           console.error("Error removing zkID from registry initialization:", error)
           this.emit("status", "failed", 100, undefined)
@@ -191,7 +191,7 @@ export class IdentityRegistryService extends EventEmitter {
         try {
           this.emit("status", "mining", 80)
           
-          const minedTx = await tx.wait({
+          await tx.wait({
             timeout: TESTNET_TIMEOUT,
           })
           
@@ -228,9 +228,9 @@ export class IdentityRegistryService extends EventEmitter {
             .methods.remove_zkID_with_address()
             .send(sendOptions)
           
-          const txHash = await tx.getTxHash()
+          const txHash = (await tx.getTxHash()).toString()
           
-          return { tx, txHash: txHash.toString() }
+          return { tx, txHash }
         } catch (error) {
           console.error("Error removing zkID from registry initialization:", error)
           this.emit("status", "failed", 100, undefined)
@@ -242,7 +242,7 @@ export class IdentityRegistryService extends EventEmitter {
         try {
           this.emit("status", "mining", 80)
           
-          const minedTx = await tx.wait({
+          await tx.wait({
             timeout: TESTNET_TIMEOUT,
           })
           
