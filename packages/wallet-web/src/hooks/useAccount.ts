@@ -304,6 +304,7 @@ export const useAccount = () => {
         ACCOUNT_ADDRESS_SALT, // TODO: use secret key as salt?
         {
           emailParams,
+          register: latestIndex === 0, // register only if first account
         },
       )
 

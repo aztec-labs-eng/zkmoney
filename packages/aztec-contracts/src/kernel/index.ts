@@ -179,6 +179,7 @@ export async function createKernelAccountWallet(
 
 type GetKernelAccountWalletOptions = {
   completeAddress?: CompleteAddress
+  register?: boolean
   emailParams?: EmailParams // TODO: not sure if this is needed anymore
 }
 
@@ -189,16 +190,17 @@ export async function getKernelAccountWallet(
   salt: Salt,
   options: GetKernelAccountWalletOptions,
 ): Promise<KernelAccountWalletWithKey> {
-  const compAddress =
-    options.completeAddress ??
-    (await (
-      await AccountManager.create(
-        pxe,
-        secretKey,
-        new KernelAccountContractClass(authWitnessProvider, options.emailParams),
-        salt,
-      )
-    ).getCompleteAddress())
+  const accountManager = await AccountManager.create(
+    pxe,
+    secretKey,
+    new KernelAccountContractClass(authWitnessProvider, options.emailParams),
+    salt,
+  )
+  const compAddress = options.completeAddress ?? (await accountManager.getCompleteAddress())
+
+  if (options.register) {
+    await accountManager.register()
+  }
 
   return new KernelAccountWalletWithKey(
     pxe,
@@ -249,7 +251,7 @@ export const constructFeeOptions = async (
   }
 
   const gasSettings = GasSettings.default({
-    maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(3.1),
+    maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(5.1),
   })
 
   // if fpc address is the same as the deployer, use the fee juice payment method
