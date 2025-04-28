@@ -31,6 +31,7 @@ export const useAccount = () => {
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
   const [masterSecretKey, setMasterSecretKey] = useState<Fr | undefined>(undefined)
   const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
+  const [deploymentStatus, setDeploymentStatus] = useState<string>("")
 
   // hooks
   const { pxe } = useNetworkContext()
@@ -323,22 +324,34 @@ export const useAccount = () => {
             feeOps: fpcAddress ? { fpcAddress } : undefined,
             salt: ACCOUNT_ADDRESS_SALT,
             timeout: isProd ? TESTNET_TIMEOUT : undefined,
+            updateStatus: (status: string) => {
+              console.log(`Deployment status: ${status}`)
+              if (
+                isProd &&
+                (status === "Simulating transaction..." || status === "Proving transaction...")
+              ) {
+                setDeploymentStatus(status + " ( This may take more than a minute )")
+                return
+              }
+              setDeploymentStatus(status)
+            },
           },
         )
-        
+
         kernelAccount = result.kernelAccount
         console.log("Account created at:", kernelAccount.getAddress().toString())
 
         await result.txHash
 
         // Keep a reference to the promise to see logging
-        const txPromiseRef = result.txPromise;
-        txPromiseRef.then(() => {
-          console.log("Transaction completed");
-        }).catch(error => {
-          console.error("Transaction failed:", error);
-        });
-        
+        const txPromiseRef = result.txPromise
+        txPromiseRef
+          .then(() => {
+            console.log("Transaction completed")
+          })
+          .catch((error) => {
+            console.error("Transaction failed:", error)
+          })
       } catch (error) {
         console.error("Failed to create kernel account:", error)
         throw error
@@ -499,6 +512,7 @@ export const useAccount = () => {
     showUnlockModal,
     masterSecretKey,
     accountExists,
+    deploymentStatus,
     kernelAccount,
     createAccount,
     removeAccount,

@@ -14,7 +14,7 @@ import { EmailParams, HashParams } from "src/types/account"
 // then ppl can use their yubikey or face id or something for a new obsidion account.
 
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
-  const { accountExists, createAccount, createSecretKey } = useAccountContext()
+  const { accountExists, createAccount, createSecretKey, deploymentStatus } = useAccountContext()
   const { loadAssets } = useAssetContext()
   const { pxe } = useNetworkContext()
   const { emailRegistryService } = useEmail()
@@ -443,7 +443,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
               {isLoading ? (
                 <>
                   <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-                  {status || "Creating account..."}
+                  {deploymentStatus || status || "Creating account..."}
                 </>
               ) : (
                 <>

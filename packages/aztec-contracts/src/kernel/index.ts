@@ -9,6 +9,7 @@ import {
   FeeJuicePaymentMethod,
   DeployMethod,
   CompleteAddress,
+  SentTx,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
@@ -39,6 +40,7 @@ type CreateKernelAccountWalletOptions = {
   salt?: Salt
   feeOps?: FeeOps
   timeout?: number
+  updateStatus?: (status: string) => void
 }
 /**
  * Creates an Account that relies on an ECDSA signing key for authentication.
@@ -54,11 +56,12 @@ export async function createKernelAccountWallet(
   authWitnessProvider: KernelAuthenticatorInterface,
   deployer: AccountWallet,
   options: CreateKernelAccountWalletOptions,
-): Promise<{ 
-  kernelAccount: KernelAccountWalletWithKey, 
-  txHash: Promise<string>, 
-  txPromise: Promise<any> 
+): Promise<{
+  kernelAccount: KernelAccountWalletWithKey
+  txHash: Promise<string>
+  txPromise: Promise<any>
 }> {
+  options.updateStatus?.(`Crafting deployment transaction...`)
   const SALT = options.salt ? new Fr(options.salt) : Fr.random()
 
   console.log("Creating kernel account with params:", {
@@ -119,12 +122,13 @@ export async function createKernelAccountWallet(
       deployer,
     )
 
+    options.updateStatus?.(`Applying fee sponsorship...`)
     let feeOptions = await constructFeeOptions(pxe, deployer, options.feeOps)
     console.log("feeOptions: ", feeOptions)
 
     const asyncTx = createAsyncTransaction(
       async () => {
-        const sentTx = deployMethod.send({
+        const txRequest = await deployMethod.create({
           fee: feeOptions,
           contractAddressSalt: SALT,
           universalDeploy: true,
@@ -133,7 +137,16 @@ export async function createKernelAccountWallet(
           skipPublicSimulation: true,
           extraPayloads: [deployArgsResult],
         })
-        
+
+        options.updateStatus?.(`Simulating transaction...`)
+        const simulatedTx = await deployer.simulateTx(txRequest, false)
+
+        options.updateStatus?.(`Proving transaction...`)
+        const provenTx = await deployer.proveTx(txRequest, simulatedTx.privateExecutionResult)
+
+        options.updateStatus?.(`Sending transaction...`)
+        const sentTx = new SentTx(pxe, deployer.sendTx(provenTx.toTx()))
+
         const txHash = await sentTx.getTxHash()
         return { sentTx, txHash: txHash.toString() }
       },
@@ -145,16 +158,15 @@ export async function createKernelAccountWallet(
         console.timeEnd("waiting for tx to be mined")
 
         console.log("deployTx: ", deployTx.txHash.toString())
-        console.log("deployed contract: ", deployTx.contract.address.toString())
-        
+
         return deployTx
-      }
+      },
     )
 
-    return { 
-      kernelAccount, 
-      txHash: asyncTx.txHash, 
-      txPromise: asyncTx.txPromise 
+    return {
+      kernelAccount,
+      txHash: asyncTx.txHash,
+      txPromise: asyncTx.txPromise,
     }
   } catch (error: any) {
     console.error("Deploy failed with error:", error)
