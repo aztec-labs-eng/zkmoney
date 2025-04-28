@@ -179,7 +179,7 @@ export async function createKernelAccountWallet(
 
 type GetKernelAccountWalletOptions = {
   completeAddress?: CompleteAddress
-  emailParams?: EmailParams
+  emailParams?: EmailParams // TODO: not sure if this is needed anymore
 }
 
 export async function getKernelAccountWallet(
