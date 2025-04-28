@@ -72,7 +72,7 @@ export class TransactionService {
   }
 
   // Use a helper function to determine the transaction type
-  private static _createTransactionObject(params: Partial<TokenTransaction | FaucetTransaction | EmailPaymentTransaction | EmailRegistryTransaction | IdentityRegistryTransaction>): Transaction {
+  private static _createTransactionObject(params: Partial<TokenTransaction | FaucetTransaction | EmailPaymentTransaction | EmailRegistryTransaction | IdentityRegistryTransaction>): Transaction | undefined {
     // For TokenTransaction
     if ('action' in params && params.action && typeof params.action === 'string' && 
         ['send', 'shield', 'unshield', 'redeem', 'mint', 'burn'].includes(params.action)) {
@@ -129,8 +129,7 @@ export class TransactionService {
     }
     
     // Provide a more detailed error message to help diagnose issues
-    console.error("[TransactionService] Invalid transaction parameters:", JSON.stringify(params));
-    throw new Error('Invalid transaction parameters: Transaction must include a valid action and required properties');
+    return undefined;
   }
 
   // Then update _addTransaction to use this helper
@@ -140,8 +139,10 @@ export class TransactionService {
 
     try {
       const transaction = this._createTransactionObject(params);
-      currentAccount.transactions.push(transaction)
-      AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+      if (transaction) {
+        currentAccount.transactions.push(transaction)
+        AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+      }
     } catch (error) {
       console.error("[TransactionService] Failed to create transaction:", error);
       // Re-throw to allow caller to handle the error

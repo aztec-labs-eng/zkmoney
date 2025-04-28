@@ -403,7 +403,7 @@ export function TransactionItem({
                       (tx as EmailPaymentTransaction).emailPaymentAction === "Claim Back" ? "Reclaimed Payment from Email" :
                       "Reclaimed Email Payment from"} ${shortenAddressSm((tx as EmailPaymentTransaction).to as string)}`
                   : isEmailRegistryTx(tx) ?
-                    `${tx.emailRegistryAction} for ${tx.to}`
+                    `${tx.emailRegistryAction} : ${tx.to}`
                   : isIdentityRegistryTx(tx) ?
                     `${tx.identityRegistryAction} with ID ${
                       tx.identityRegistryAction === "Remove ZKID" && tx.to === "0" 
@@ -421,7 +421,7 @@ export function TransactionItem({
               <div className="text-sm font-medium text-center text-gray-500 dark:text-gray-400">
                 {'to' in tx 
                   ? `${(tx as EmailPaymentTransaction).emailPaymentAction === "Pay To Email" ? "Email Payment to" : 
-                       (tx as EmailPaymentTransaction).emailPaymentAction === "Claim With Email" ? "Claimed Email Payment from" : 
+                       (tx as EmailPaymentTransaction).emailPaymentAction === "Claim With Email" ? "Claimed Email Payment" : 
                        (tx as EmailPaymentTransaction).emailPaymentAction === "Claim Back" ? "Reclaimed Payment from Email" :
                        "Reclaimed Email Payment from"} ${shortenAddressSm((tx as EmailPaymentTransaction).to!)}`
                   : `${(tx as EmailPaymentTransaction).emailPaymentAction}`

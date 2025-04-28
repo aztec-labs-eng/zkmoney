@@ -11,6 +11,7 @@ export type TransactionQueueItem = {
   startTime: number
   endTime?: number 
   estimatedDuration?: number
+  type?: "emailPayment" | "emailRegistry" | "identityRegistry" | "token"
 }
 
 export class TransactionQueueService extends EventEmitter {
