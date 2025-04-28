@@ -76,6 +76,12 @@ export class TransactionService {
     // For TokenTransaction
     if ('action' in params && params.action && typeof params.action === 'string' && 
         ['send', 'shield', 'unshield', 'redeem', 'mint', 'burn'].includes(params.action)) {
+      
+      if (!params.token) {
+        console.error("[TransactionService] Token transaction missing token object");
+        throw new Error('Token transaction requires a token object');
+      }
+      
       return {
         ...params,
         action: params.action as TokenAction,
@@ -85,6 +91,11 @@ export class TransactionService {
     
     // For FaucetTransaction
     if ('action' in params && params.action === 'faucet') {
+      if (!params.token) {
+        console.error("[TransactionService] Faucet transaction missing token object");
+        throw new Error('Faucet transaction requires a token object');
+      }
+      
       return {
         ...params,
         action: 'faucet' as FaucetAction,
@@ -117,9 +128,9 @@ export class TransactionService {
       } as IdentityRegistryTransaction;
     }
     
-    // If we need a generic unknown transaction type as fallback
-    // (create a special "unknown" type in the transactions.ts file)
-    throw new Error('Invalid transaction parameters');
+    // Provide a more detailed error message to help diagnose issues
+    console.error("[TransactionService] Invalid transaction parameters:", JSON.stringify(params));
+    throw new Error('Invalid transaction parameters: Transaction must include a valid action and required properties');
   }
 
   // Then update _addTransaction to use this helper
@@ -127,14 +138,20 @@ export class TransactionService {
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
 
-    const transaction = this._createTransactionObject(params);
-    currentAccount.transactions.push(transaction)
-    AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+    try {
+      const transaction = this._createTransactionObject(params);
+      currentAccount.transactions.push(transaction)
+      AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+    } catch (error) {
+      console.error("[TransactionService] Failed to create transaction:", error);
+      // Re-throw to allow caller to handle the error
+      throw error;
+    }
   }
 
   // Create or update transaction based on queue item
   private static updateTransactionFromQueue(queueItem: TransactionQueueItem) {
-    console.log("[TransactionService] Updating transaction from queue item:", queueItem.id)
+    console.log("[TransactionService] Updating transaction from queue item:", queueItem.id, "with txHash:", queueItem.txHash)
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
 
@@ -179,7 +196,7 @@ export class TransactionService {
       
       try {
         this._addTransaction({
-          action: "",
+          action: queueItem.description as TokenAction,
           token: undefined,
           timestamp: queueItem.startTime,
           status: queueItem.status === "success" ? "success" : 
@@ -345,7 +362,7 @@ export class TransactionService {
     action: TokenAction,
     token: TokenInTxService | null,
     status: TransactionStatus,
-    txHash: string,
+    txHash?: string,
     recipient?: string,
     queueId?: string,
     hasUnknownAmount?: boolean
@@ -385,7 +402,7 @@ export class TransactionService {
       token,
       timestamp: Date.now(),
       status,
-      txHash: "0x" + txHash,
+      txHash: txHash ? "0x" + txHash : undefined,
       to: recipient,
       queueId,
       detailedStatus: queueItem?.status as DetailedTransactionStatus | undefined,

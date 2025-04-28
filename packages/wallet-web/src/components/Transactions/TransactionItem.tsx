@@ -508,9 +508,14 @@ export function TransactionItem({
           </div>
           <div className="flex justify-between items-center mt-0.5">
             <div className="text-xs text-gray-600 dark:text-gray-400">
+              {tx.detailedStatus === "initializing" && "Initializing transaction..."}
               {tx.detailedStatus === "signing" && "Signing transaction with your keys..."}
               {tx.detailedStatus === "proving" && "Generating zero-knowledge proof..."}
+              {tx.detailedStatus === "proving and sending" && "Generating proof and preparing to send..."}
               {tx.detailedStatus === "simulating" && "Simulating transaction execution..."}
+              {tx.detailedStatus === "constructing" && "Constructing transaction..."}
+              {tx.detailedStatus === "checking" && "Checking transaction requirements..."}
+              {tx.detailedStatus === "mining" && "Transaction being processed by the network..."}
               {tx.detailedStatus === "sending" && "Sending transaction to the network..."}
               {(!tx.detailedStatus || tx.detailedStatus === "pending") && "Preparing transaction..."}
             </div>
@@ -519,6 +524,8 @@ export function TransactionItem({
             </div>
           </div>
         </div>
+
+      
       )}
       
       {/* Show error message if transaction failed */}

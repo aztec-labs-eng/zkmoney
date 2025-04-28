@@ -83,7 +83,7 @@ export function Balance() {
 
       if (result.success) {
         // Update queue status to success
-        queueService.updateStatus(queueId, "success", 100)
+        queueService.updateStatus(queueId, "success", 100, undefined, result.txHash)
 
         // Get current time for successful completion
         const completionTime = Date.now()
