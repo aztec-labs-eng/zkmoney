@@ -4,70 +4,67 @@ import { AccountCreate } from "../components/modals/AccountCreate"
 import { useAccountContext } from "./useAccountContext"
 
 interface AccountModalContextProps {
-  showAccountCreateModal: () => void;
+  showAccountCreateModal: () => void
 }
 
-const AccountModalContext = createContext<AccountModalContextProps | undefined>(undefined);
+const AccountModalContext = createContext<AccountModalContextProps | undefined>(undefined)
 
 export const useAccountModal = () => {
-  const context = useContext(AccountModalContext);
+  const context = useContext(AccountModalContext)
   if (!context) {
-    throw new Error("useAccountModal must be used within AccountModalProvider");
+    throw new Error("useAccountModal must be used within AccountModalProvider")
   }
-  return context;
-};
+  return context
+}
 
 export const AccountModalProvider = ({ children }: { children: ReactNode }) => {
   const { accountExists } = useAccountContext()
   const [accountCreateModalOpen, setAccountCreateModalOpen] = useState<boolean>(false)
   const location = useLocation()
-  
+
   // Keep track of routes where the user has dismissed the modal
-  const dismissedRoutes = useRef<Set<string>>(new Set());
-  
+  const dismissedRoutes = useRef<Set<string>>(new Set())
+
   // Track the previous route to detect navigation
-  const prevRouteRef = useRef<string | null>(null);
+  const prevRouteRef = useRef<string | null>(null)
 
   // Only handle route changes, not initialization
   useEffect(() => {
     // Skip if we're still initializing or on the home page
     if (accountExists === undefined) {
-      return;
+      return
     }
-    
-    const currentPath = location.pathname;
-    const isNewRoute = currentPath !== prevRouteRef.current && prevRouteRef.current !== null;
-    const hasBeenDismissedOnThisRoute = dismissedRoutes.current.has(currentPath);
-    
+
+    const currentPath = location.pathname
+    const isNewRoute = currentPath !== prevRouteRef.current && prevRouteRef.current !== null
+    const hasBeenDismissedOnThisRoute = dismissedRoutes.current.has(currentPath)
+
     // Only show modal on navigation to new routes (not including initial load)
     if (accountExists === false && isNewRoute && !hasBeenDismissedOnThisRoute) {
-      setAccountCreateModalOpen(true);
+      setAccountCreateModalOpen(true)
     }
-    
+
     // Update previous route ref
-    prevRouteRef.current = currentPath;
-  }, [accountExists, location.pathname]);
+    prevRouteRef.current = currentPath
+  }, [accountExists, location.pathname])
 
   const handleCloseModal = () => {
     // Track that the modal was dismissed on this route
-    dismissedRoutes.current.add(location.pathname);
-    setAccountCreateModalOpen(false);
-  };
-  
+    dismissedRoutes.current.add(location.pathname)
+    setAccountCreateModalOpen(false)
+  }
+
   // Function to show the modal and reset the dismissed state
   const showAccountCreateModal = () => {
     // Clear all dismissed routes
-    dismissedRoutes.current.clear();
-    setAccountCreateModalOpen(true);
-  };
+    dismissedRoutes.current.clear()
+    setAccountCreateModalOpen(true)
+  }
 
   return (
     <AccountModalContext.Provider value={{ showAccountCreateModal }}>
-      <AccountCreate
-        opened={accountCreateModalOpen}
-        onClose={handleCloseModal}
-      />
+      <AccountCreate opened={accountCreateModalOpen} onClose={handleCloseModal} />
       {children}
     </AccountModalContext.Provider>
   )
-} 
+}

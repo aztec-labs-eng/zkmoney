@@ -22,14 +22,12 @@ import {
   TransactionQueueService,
   TokenStorage,
 } from "src/backend"
-import {} from "src/backend/services/TransactionQueueService"
 import { AddTokenModal, RemoveTokenModal } from "./modals"
-import {} from "src/backend/services/storages/TokenStorage"
 
 const ITEMS_PER_PAGE = 10
 
 export function Balance() {
-  const { pxe } = useNetworkContext()
+  const { pxe, isPXESynched } = useNetworkContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset, tokenService } = useAssetContext()
   const { updateSelectedAction } = useUIConfigContext()
 
@@ -160,10 +158,12 @@ export function Balance() {
 
   return (
     <>
-      {!pxe ? (
+      {!pxe || !isPXESynched ? (
         <div className="px-6 py-4 flex justify-center items-center h-80">
           <div className="flex flex-col items-center animate-fadeIn">
-            <p className="text-lg text-gray-600 dark:text-gray-400 my-15">Loading your assets...</p>
+            <p className="text-lg text-gray-600 dark:text-gray-400 my-15">
+              Loading Obsidion Wallet...
+            </p>
             <div className="mt-10 animate-spin rounded-full h-24 w-24 border-b-2 border-primary dark:border-blue-500"></div>
           </div>
         </div>

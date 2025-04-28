@@ -21,6 +21,8 @@ interface NetworkContextProps {
   networks: NetworkConfig[]
   setNetworks: (networks: NetworkConfig[]) => void
   initializePXE: () => Promise<PXE | undefined>
+  isPXESynched: boolean
+  setIsPXESynched: (isPXESynched: boolean) => void
 }
 
 type NetworkStatus = "stable" | "unstable"
@@ -28,6 +30,7 @@ type NetworkStatus = "stable" | "unstable"
 const NetworkContext = createContext<NetworkContextProps | undefined>(undefined)
 
 export const NetworkProvider = ({ children }: { children: ReactNode }) => {
+  const [isPXESynched, setIsPXESynched] = useState(false)
   const [pxe, setPXE] = useState<PXE | null>(null)
   const [aztecNode, setAztecNode] = useState<AztecNode | null>(null)
   const [l1Client, setL1Client] = useState<L1Clients | null>(null)
@@ -133,6 +136,8 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
         networks,
         setNetworks,
         initializePXE,
+        isPXESynched,
+        setIsPXESynched,
       }}
     >
       {children}

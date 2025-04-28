@@ -9,17 +9,13 @@ import {
   DEFAULT_TESTNET_NAME,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import {
-  createFeeJuiceDeployer,
-  getSponsoredFPCAddress,
-  PayToEmailService,
-} from "@obsidion/kernel"
-import { useEmail, useIdentityRegistry, usePayToEmail } from "src/hooks"
+import { createFeeJuiceDeployer, getSponsoredFPCAddress, PayToEmailService } from "@obsidion/kernel"
+import { useEmail, useIdentityRegistry } from "src/hooks"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { getObsidionDeployer, getPaymentOptions } from "src/utils"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
-  const { pxe, aztecNode, networkStatus, currentNetwork } = useNetworkContext()
+  const { pxe, aztecNode, networkStatus, currentNetwork, setIsPXESynched } = useNetworkContext()
   const [isFeeJuiceInitialized, setIsFeeJuiceInitialized] = useState(false)
   const [isEmailRegistryInitialized, setIsEmailRegistryInitialized] = useState(false)
   const [isBurnerContractInitialized, setIsBurnerContractInitialized] = useState(false)
@@ -41,11 +37,16 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
         if (network.fetchContracts && !network.isInitialized) {
           await registerContractFromObsidionPXE(pxe, aztecNode, network)
+          setIsPXESynched(true)
+
           network.isInitialized = true
-          await NetworkStorage.updateNetwork(network.name, network)
+          NetworkStorage.updateNetwork(network.name, network)
+
           setIsFeeJuiceInitialized(true)
           setIsEmailRegistryInitialized(true)
           setIsIdentityRegistryInitialized(true)
+        } else {
+          setIsPXESynched(true)
         }
         setIsNetworkChecked(true)
       } catch (err) {
@@ -234,31 +235,26 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initializeBurnerAccount = async () => {
-      if (!pxe || !isFeeJuiceInitialized || !isNetworkChecked ) return
+      if (!pxe || !isFeeJuiceInitialized || !isNetworkChecked) return
 
       try {
         const storedBurnerInitialization = await AddressStorage.isBurnerInitialized()
 
         if (storedBurnerInitialization === false) {
           console.log("deploying burner contract")
-          
+
           // Use PayToEmailService to create a dummy/burner email payment
           // This is just to have the contract class initialized
           const admin = await getObsidionDeployer(pxe)
           const paymentMethod = await getPaymentOptions(pxe)
           console.log("paymentMethod: ", paymentMethod)
-          
+
           // Use PayToEmailService to deploy the escrow contract
           const payToEmailService = new PayToEmailService(admin, pxe)
-          await payToEmailService.initializeBurnerAccount(
-            admin,
-            pxe,
-            paymentMethod,
-          )
-          
+          await payToEmailService.initializeBurnerAccount(admin, pxe, paymentMethod)
+
           await AddressStorage.setBurnerInitialized()
           setIsBurnerContractInitialized(true)
-          
         } else {
           setIsBurnerContractInitialized(true)
         }
