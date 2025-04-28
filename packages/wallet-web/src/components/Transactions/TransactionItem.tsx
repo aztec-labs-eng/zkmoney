@@ -2,8 +2,9 @@ import { useState, useRef, useEffect } from "react"
 import { Loader2, SquareArrowOutUpRight, Clock, CheckCircle, XCircle, Share2, Copy, ArrowDown } from "lucide-react"
 import { EXPLORER_URL, shortenAddressSm, shortenTxHash } from "src/utils"
 import cn from "classnames"
-import { Transaction, EmailPaymentTransaction, EmailRegistryTransaction, IdentityRegistryTransaction, TokenTransaction } from "src/types"
+import { Transaction, EmailPaymentTransaction, EmailRegistryTransaction, IdentityRegistryTransaction, TokenTransaction, AccountCreationTransaction } from "src/types"
 import { CopyIconButton } from "../CopyIconButton"
+import { usePayToEmail } from "src/hooks"
 
 // Helper functions for type checking
 const isEmailPaymentTx = (tx: Transaction): tx is EmailPaymentTransaction => 
@@ -14,9 +15,17 @@ const isEmailRegistryTx = (tx: Transaction): tx is EmailRegistryTransaction =>
   
 const isIdentityRegistryTx = (tx: Transaction): tx is IdentityRegistryTransaction => 
   'identityRegistryAction' in tx;
+
+const isAccountCreationTx = (tx: Transaction): tx is AccountCreationTransaction => 
+  'action' in tx && 
+  !('token' in tx) && 
+  !('emailPaymentAction' in tx) &&
+  (tx.action === "create_account" || tx.action === "import_account");
   
 const isTokenTx = (tx: Transaction): tx is TokenTransaction => 
-  'token' in tx && !isEmailPaymentTx(tx) && !isEmailRegistryTx(tx) && !isIdentityRegistryTx(tx);
+  'token' in tx && 
+  'action' in tx &&
+  !isEmailPaymentTx(tx);
 
 type TransactionItemProps = {
   tx: Transaction
@@ -37,6 +46,9 @@ export function TransactionItem({
   handleCopyPaylink,
   canRegeneratePaylink
 }: TransactionItemProps) {
+  // Get payToEmailService for generating links
+  const { payToEmailService } = usePayToEmail();
+  
   // Refs for dropdown menu and button
   const dropdownRef = useRef<HTMLDivElement>(null);
   const dropdownButtonRef = useRef<HTMLButtonElement>(null);
@@ -74,7 +86,9 @@ export function TransactionItem({
       redeem: "Redeemed",
       "Pay To Email": "Email Payment to",
       "Claim With Email": "Claimed Email Payment from",
-      "Claim Back": "Reclaimed Email Payment from"
+      "Claim Back": "Reclaimed Email Payment from",
+      "create_account": "Create Account",
+      "import_account": "Import Account"
     }
     return actions[action as keyof typeof actions] || ""
   }
@@ -212,6 +226,25 @@ export function TransactionItem({
       document.removeEventListener('mousedown', handleClickOutside);
     };
   }, [isDropdownOpen, setSelectedTransaction]);
+  
+  // Generate payment link using PayToEmailService
+  const generatePaylink = (escrowSecret: string, kernelAccountAddress: string, partialAddress: string): string | null => {
+    if (!payToEmailService) {
+      console.error("Cannot generate payment link: PayToEmailService not initialized");
+      return null;
+    }
+    
+    try {
+      return payToEmailService.generatePaymentLink(
+        escrowSecret,
+        kernelAccountAddress,
+        partialAddress
+      );
+    } catch (error) {
+      console.error("Failed to generate payment link:", error);
+      return null;
+    }
+  };
 
   const renderDropdownContent = (tx: Transaction) => {
     // Handle the dropdown content based on transaction type
@@ -225,34 +258,45 @@ export function TransactionItem({
               
               // Generate and copy the payment link directly
               if (tx.escrowSecret && tx.kernelAccountAddress && tx.partialAddress) {
-                // Create base URL with origin only
-                const baseUrl = window.location.origin
+                // Generate the payment link using the service
+                let paylink: string | null;
                 
-                // Create URL parameters
-                const params = new URLSearchParams()
-                params.append('secret', tx.escrowSecret)
-                params.append('sender', tx.kernelAccountAddress)
-                params.append('partial', tx.partialAddress)
-                const queryString = params.toString()
+                if (payToEmailService) {
+                  paylink = generatePaylink(
+                    tx.escrowSecret,
+                    tx.kernelAccountAddress,
+                    tx.partialAddress
+                  );
+                } else {
+                  // Fallback to direct URL construction if service not available
+                  const baseUrl = window.location.origin;
+                  const params = new URLSearchParams();
+                  params.append('secret', tx.escrowSecret);
+                  params.append('sender', tx.kernelAccountAddress);
+                  params.append('partial', tx.partialAddress);
+                  const queryString = params.toString();
+                  paylink = `${baseUrl}/email_payments?${queryString}`;
+                }
                 
-                // Generate the payment link URL
-                const paylink = `${baseUrl}/email_payments?${queryString}`
-                
-                // Copy to clipboard
-                navigator.clipboard.writeText(paylink)
-                  .then(() => {
-                    // Show feedback message without closing dropdown
-                    handleCopyPaylink(paylink);
-                    
-                    // Save the paylink to the transaction if it doesn't exist
-                    if (!tx.paylink) {
-                      handleRegeneratePaylinkClick(tx);
-                    }
-                  })
-                  .catch(err => {
-                    console.error("Failed to copy payment link:", err);
-                    alert("Failed to copy payment link");
-                  });
+                if (paylink) {
+                  // Copy to clipboard
+                  navigator.clipboard.writeText(paylink)
+                    .then(() => {
+                      // Show feedback message without closing dropdown
+                      handleCopyPaylink(paylink as string);
+                      
+                      // Save the paylink to the transaction if it doesn't exist
+                      if (!tx.paylink) {
+                        handleRegeneratePaylinkClick(tx);
+                      }
+                    })
+                    .catch(err => {
+                      console.error("Failed to copy payment link:", err);
+                      alert("Failed to copy payment link");
+                    });
+                } else {
+                  alert("Failed to generate payment link");
+                }
               } else {
                 alert("Cannot generate payment link: missing required information");
               }
@@ -299,6 +343,8 @@ export function TransactionItem({
                 ? tx.emailRegistryAction  // Display email registry action
                 : isIdentityRegistryTx(tx)
                 ? tx.identityRegistryAction  // Display identity registry action
+                : isAccountCreationTx(tx)
+                ? ((tx as AccountCreationTransaction).action === "create_account" ? "Create Account" : "Import Account")
                 : isTokenTx(tx) 
                   ? `Token ${capitalize(tx.action || "transfer")}` 
                   : (tx.description || (tx.queueId ? "Transaction Processing" : "Contract Interaction"))
@@ -332,6 +378,11 @@ export function TransactionItem({
             {isIdentityRegistryTx(tx) && (
               <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-indigo-100 dark:bg-indigo-900/30 text-indigo-800 dark:text-indigo-300">
                 ZKID Registry
+              </span>
+            )}
+            {isAccountCreationTx(tx) && (
+              <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300">
+                {(tx as AccountCreationTransaction).action === "create_account" ? "Create Account" : "Import Account"}
               </span>
             )}
           </div>
@@ -369,15 +420,17 @@ export function TransactionItem({
                       (tx as EmailPaymentTransaction).emailPaymentAction === "Claim Back" ? "Reclaimed Payment from Email" :
                       "Reclaimed Email Payment from"} ${shortenAddressSm((tx as EmailPaymentTransaction).to as string)}`
                   : isEmailRegistryTx(tx) ?
-                    `${tx.emailRegistryAction} for ${tx.to}`
+                    `${tx.emailRegistryAction} : ${tx.to}`
                   : isIdentityRegistryTx(tx) ?
                     `${tx.identityRegistryAction} with ID ${
                       tx.identityRegistryAction === "Remove ZKID" && tx.to === "0" 
                         ? "removed by address" 
                         : shortenAddressSm(tx.to as string)
                     }`
-                  : isTokenTx(tx) && 'action' in tx ?
-                    `${actionAttribution(tx.action)} to ${shortenAddressSm(tx.to as string)}`
+                  : isAccountCreationTx(tx) ?
+                    ((tx as AccountCreationTransaction).action === "create_account" ? "Created Account" : "Imported Account")
+                  : isTokenTx(tx) ?
+                    `${actionAttribution((tx as TokenTransaction).action)} to ${shortenAddressSm(tx.to as string)}`
                   : null
                 ) : null}
               </div>
@@ -387,7 +440,7 @@ export function TransactionItem({
               <div className="text-sm font-medium text-center text-gray-500 dark:text-gray-400">
                 {'to' in tx 
                   ? `${(tx as EmailPaymentTransaction).emailPaymentAction === "Pay To Email" ? "Email Payment to" : 
-                       (tx as EmailPaymentTransaction).emailPaymentAction === "Claim With Email" ? "Claimed Email Payment from" : 
+                       (tx as EmailPaymentTransaction).emailPaymentAction === "Claim With Email" ? "Claimed Email Payment" : 
                        (tx as EmailPaymentTransaction).emailPaymentAction === "Claim Back" ? "Reclaimed Payment from Email" :
                        "Reclaimed Email Payment from"} ${shortenAddressSm((tx as EmailPaymentTransaction).to!)}`
                   : `${(tx as EmailPaymentTransaction).emailPaymentAction}`
@@ -414,6 +467,13 @@ export function TransactionItem({
                      }`
                   : `${tx.identityRegistryAction}`
                 }
+              </div>
+            </div>
+          ) : isAccountCreationTx(tx) ? (
+            <div className="flex items-center justify-center h-full">
+              <div className="text-sm font-medium text-center text-gray-500 dark:text-gray-400">
+                {(tx as AccountCreationTransaction).action === "create_account" ? "Create Account" : "Import Account"}
+                {tx.accountAddress && ` (${shortenAddressSm(tx.accountAddress)})`}
               </div>
             </div>
           ) : (
@@ -474,9 +534,14 @@ export function TransactionItem({
           </div>
           <div className="flex justify-between items-center mt-0.5">
             <div className="text-xs text-gray-600 dark:text-gray-400">
+              {tx.detailedStatus === "initializing" && "Initializing transaction..."}
               {tx.detailedStatus === "signing" && "Signing transaction with your keys..."}
               {tx.detailedStatus === "proving" && "Generating zero-knowledge proof..."}
+              {tx.detailedStatus === "proving and sending" && "Generating proof and preparing to send..."}
               {tx.detailedStatus === "simulating" && "Simulating transaction execution..."}
+              {tx.detailedStatus === "constructing" && "Constructing transaction..."}
+              {tx.detailedStatus === "checking" && "Checking transaction requirements..."}
+              {tx.detailedStatus === "mining" && "Transaction being processed by the network..."}
               {tx.detailedStatus === "sending" && "Sending transaction to the network..."}
               {(!tx.detailedStatus || tx.detailedStatus === "pending") && "Preparing transaction..."}
             </div>
@@ -485,6 +550,8 @@ export function TransactionItem({
             </div>
           </div>
         </div>
+
+      
       )}
       
       {/* Show error message if transaction failed */}

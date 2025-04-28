@@ -3,10 +3,12 @@ import { Loader2, Mail, Info } from "lucide-react"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/kernel"
 import { useAccountContext, useNetworkContext } from "src/contexts"
-import { EmailStorage, TransactionService, AccountStorage } from "src/backend"
+import { EmailStorage, TransactionService } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useEmail } from "src/hooks"
+import { useServiceStatus } from "src/hooks"
 import { getPaymentOptions } from "src/utils"
+import { EmailTransactionResult } from "@obsidion/kernel"
 
 interface AddEmailProps {
   opened: boolean
@@ -17,7 +19,7 @@ interface AddEmailProps {
 
 const EMAIL_LENGTH = 64
 
-export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: AddEmailProps) {
+export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
   const { kernelAccount } = useAccountContext()
   const { emailRegistryService } = useEmail()
   const { pxe } = useNetworkContext()
@@ -25,6 +27,9 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
   const [error, setError] = useState<string | null>(null)
   const [emailAdded, setEmailAdded] = useState(false)
   const [nonce, setNonce] = useState("")
+  const [queueId, setQueueId] = useState<string | null>(null)
+
+  useServiceStatus(emailRegistryService, queueId)
 
   const isChangingEmail = !!currentEmail
 
@@ -73,21 +78,21 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
         input,
         subHash,
         emailHash: preEmailHash,
+        email,
       } = await prepareJwtFromGoogle(credentialResponse.credential, publicKeyRegistry)
       console.log("input", input)
 
       // Create transaction queue item - estimated 30s for full process
       const queueService = TransactionQueueService.getInstance()
       const actionType = isChangingEmail ? "Change Email" : "Register Email"
-      const queueId = queueService.addToQueue(`${actionType} in Registry`, 30000)
-      queueService.updateStatus(queueId, "signing", 10)
-
-      let result
+      const newQueueId = queueService.addToQueue(`${actionType} in Registry`, 30000)
+      setQueueId(newQueueId)
+      
+      // Queue is now updated via the useServiceStatus hook events
+      
+      let result : EmailTransactionResult
       const paymentOptions = await getPaymentOptions(pxe)
-      
-      // Update status to simulating
-      queueService.updateStatus(queueId, "simulating", 30)
-      
+            
       try {
         if (isChangingEmail && currentEmail) {
           result = await emailRegistryService.changeEmail(
@@ -107,23 +112,27 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
             paymentOptions,
           )
         }
+
+         // Create transaction record
+         const txHash = (await result.txHash).toString()
+         const emailAction = isChangingEmail ? "Change Email" : "Register Email"
+         console.log("email", email)
+         TransactionService.createEmailRegistryTransaction(
+           newQueueId,
+           txHash,
+           emailAction,
+           email
+         )
+        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+        const txResult = await result.txPromise
         
-        // Update status to completed
-        queueService.updateStatus(queueId, "success", 100, undefined, result.txHash.toString())
-        
-        // Create transaction record
-        const emailAction = isChangingEmail ? "Change Email" : "Register Email"
-        TransactionService.createEmailRegistryTransaction(
-          queueId,
-          result.txHash.toString(),
-          emailAction,
-          result.email
-        )
+        // Update status to completed - this is still required to finalize the transaction
+        queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
         
         // Update transaction with completion information
-        TransactionService.updateTransactionCompletion(queueId, "success", Date.now());
+        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now());
         
-        EmailStorage.saveEmailToCache(kernelAccount.getAddress().toString(), result.email)
+        EmailStorage.saveEmailToCache(kernelAccount.getAddress().toString(), txResult.email)
 
         if (!result) {
           throw new Error(isChangingEmail ? "Email change failed" : "Email registration failed")
@@ -138,7 +147,7 @@ export function AddEmail({ opened, onClose, currentEmail, selectedAddress }: Add
       } catch (err) {
         // Update status to failed
         queueService.updateStatus(
-          queueId, 
+          newQueueId, 
           "failed", 
           100, 
           err instanceof Error ? err.message : "Unknown error"

@@ -32,7 +32,7 @@ export interface JwtInput {
 export async function prepareJwtFromGoogle(
   jwt: string,
   publicKeyRegistry: PublicKeyRegistry,
-): Promise<{ input: JwtInput; subHash: bigint; emailHash: bigint }> {
+): Promise<{ input: JwtInput; subHash: bigint; emailHash: bigint; email: string }> {
   console.log("jwt", jwt)
   const [headerBase64Url, payloadBase64Url, signatureBase64Url] = splitJwt(jwt)
 
@@ -88,7 +88,7 @@ export async function prepareJwtFromGoogle(
 
   console.log("input", input)
 
-  return { input, subHash, emailHash }
+  return { input, subHash, emailHash, email }
 }
 
 export function decodeJwt(jwt: string) {

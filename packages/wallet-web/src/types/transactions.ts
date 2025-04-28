@@ -5,12 +5,18 @@ export type FaucetAction = "faucet"
 
 export type TransactionStatus = "pending" | "success" | "failed"
 
+export type AccountCreationAction = "create_account" | "import_account"
 // More detailed status that mirrors the queue status
 export type DetailedTransactionStatus = 
   | "pending" 
+  | "initializing"
   | "signing" 
-  | "proving" 
+  | "proving"
   | "simulating" 
+  | "proving and sending"
+  | "constructing"
+  | "checking" 
+  | "mining"
   | "sending" 
   | "success" 
   | "failed"
@@ -70,6 +76,12 @@ export type EmailRegistryTransaction = BaseTransaction & {
 export type IdentityRegistryTransaction = BaseTransaction & {
   identityRegistryAction: IdentityRegistryAction
 }
+export type AccountCreationTransaction = BaseTransaction & {
+  action: AccountCreationAction
+  accountAddress?: string
+  isDevMode?: boolean
+  hasEmail?: boolean
+}
 
 // Union type for all transaction types
 export type Transaction = 
@@ -78,3 +90,4 @@ export type Transaction =
   | EmailPaymentTransaction 
   | EmailRegistryTransaction
   | IdentityRegistryTransaction
+  | AccountCreationTransaction

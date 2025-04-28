@@ -7,14 +7,15 @@ import { obsidionLogoDark3 } from "src/assets"
 import { PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/kernel"
 import { useEmail } from "src/hooks"
 import { CopyIconButton } from ".."
-import { AddressStorage, EmailStorage } from "src/backend"
+import { AddressStorage, EmailStorage, TransactionService } from "src/backend"
 import { EmailParams, HashParams } from "src/types/account"
 
 // TODO: add option "use existing passkey" in account create flow...?
 // then ppl can use their yubikey or face id or something for a new obsidion account.
 
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
-  const { accountExists, createAccount, createSecretKey } = useAccountContext()
+  const { accountExists, createAccount, createSecretKey, queueId, deploymentStatus } =
+    useAccountContext()
   const { loadAssets } = useAssetContext()
   const { pxe } = useNetworkContext()
   const { emailRegistryService } = useEmail()
@@ -92,6 +93,9 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     }
 
     try {
+      // Enable transaction monitoring to ensure we capture account creation transactions
+      TransactionService.enableMonitoring()
+
       // 1. Create passkey
       setStatus(`Creating ${devMode ? "signer" : "passkey"}...`)
 
@@ -278,6 +282,11 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
             <p className="text-gray-500 dark:text-gray-400 text-sm">
               This window will close automatically in a few seconds.
             </p>
+            {queueId && (
+              <p className="text-sm text-blue-500 dark:text-blue-400 mt-2">
+                You can track the status of your transaction in the transactions page.
+              </p>
+            )}
           </div>
         ) : (
           <div className="space-y-6">
@@ -443,7 +452,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
               {isLoading ? (
                 <>
                   <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-                  {status || "Creating account..."}
+                  {deploymentStatus || status || "Creating account..."}
                 </>
               ) : (
                 <>

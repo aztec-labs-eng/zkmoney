@@ -17,12 +17,14 @@ import { useAccountContext, useAssetContext, useUIConfigContext, useNetworkConte
 import { Asset, TokenAction, TokenInTxService } from "src/types"
 import { AccountStorage, TransactionService } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { useTokenAction } from "src/hooks"
 import { useEmail } from "src/hooks/useEmail"
 import { Loader, Error, Valid } from "./animated"
 import { AddressInput, CopyIconButton } from "."
 import { AssetDropdown } from "./AssetDropdown"
 import { lookupEmailAddress, EmailLookupResult, EMAIL_REGEX } from "src/utils/emailUtils"
+import { useServiceStatus } from "src/hooks"
+import { TokenTransactionResult } from "@obsidion/kernel"
+import { useTokenAction } from "src/hooks/useTokenAction"
 
 const DEBOUNCE_TIME = 2500
 
@@ -223,7 +225,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     abortBalanceLoading,
   } = useAssetContext()
 
-  const {
+  const { 
     sendTxHash,
     isLoading,
     error,
@@ -238,6 +240,10 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   const [lookupLoading, setLookupLoading] = useState(false)
   const [emailLookupStatus, setEmailLookupStatus] = useState<EmailLookupStatus | null>(null)
   const [lastCheckedEmail, setLastCheckedEmail] = useState<string>("")
+  const [queueId, setQueueId] = useState<string | null>(null)
+  
+  // Use the service status hook to track transaction progress
+  useServiceStatus(tokenService, queueId)
 
   const [isShieldOrUnshield, setIsShieldOrUnshield] = useState<boolean>(false)
   const [sendType, setSendType] = useState<"public" | "private">("private")
@@ -374,6 +380,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       setAmount(value)
     }
   }
+  
   const handleBack = () => {
     if (isLoading) return
     updateSelectedAction(undefined)
@@ -385,6 +392,11 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
     await abortBalanceLoading()
 
+    if (!tokenService) {
+      setError("Token service not available")
+      return
+    }
+
     if (!selectedAsset) {
       setError("No asset selected")
       return
@@ -395,15 +407,22 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     }
 
     // Create a transaction queue item for better UX
-    const queueItemId = transactionQueueService.addToQueue(
+    const newQueueId = transactionQueueService.addToQueue(
       `Sending ${amount} ${selectedAsset.symbol}`,
       110000 // 2 min 10 minute estimated duration
     )
 
-    // Close the AssetDetails component immediately after queue item is created
+    // Set the queue ID for status tracking with useServiceStatus
+    setQueueId(newQueueId)
     handleCloseAndReset()
 
-    let result: FieldsOf<TxReceipt> | undefined
+    transactionQueueService.updateStatus(
+      newQueueId,
+      "initializing",
+      10
+    )
+
+    let txResult: TokenTransactionResult | undefined
     let transactionType = "send"
 
     const currentAccount = kernelAccount?.getAddress().toString()
@@ -414,8 +433,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     }
 
     try {
-      // Update queue status to pending
-      transactionQueueService.updateStatus(queueItemId, "pending", 10)
+      setError(undefined)
+      setSendTxHash(undefined)
       
       const recipientAddress = AztecAddress.isAddress(recipient.value)
         ? recipient.value
@@ -428,50 +447,38 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         decimals: selectedAsset.decimals,
       }
 
-      // Update queue to signing status
-      transactionQueueService.updateStatus(queueItemId, "signing", 30)
-      transactionQueueService.updateStatus(queueItemId, "simulating", 40)
-      transactionQueueService.updateStatus(queueItemId, "proving", 40)
+      transactionQueueService.updateStatus(
+        newQueueId,
+        "proving and sending",
+        40
+      )
 
       switch (transactionType) {
         case "send":
-          result = await sendToken(selectedToken, recipientAddress, amount, sendType === "public")
+          txResult = await sendToken(
+            selectedToken, 
+            recipientAddress, 
+            amount, 
+            sendType === "public"
+          )
           break
         case "shield":
-          // transactionQueueService.updateStatus(queueItemId, "failed", 100, "Sending yourself assets is not supported")
-          // // Mark completion for failed shield transaction with the correct timestamp
-          // TransactionService.updateTransactionCompletion(queueItemId, "failed", Date.now())
           return
         case "unshield":
-          result = await unshieldToken(selectedAsset, recipientAddress, amount)
+          txResult = await unshieldToken(
+            selectedAsset, 
+            recipientAddress, 
+            amount
+          )
           break
       }
 
-      if (!result) {
-        transactionQueueService.updateStatus(queueItemId, "failed", 100, "Transaction failed")
+      if (!txResult) {
         return
       }
 
-      // Get completion timestamp
-      const completionTime = Date.now()
-      
-      // Update queue to success or failed based on transaction status
-      if (result.status === TxStatus.SUCCESS) {
-        transactionQueueService.updateStatus(
-          queueItemId, 
-          "success", 
-          100, 
-          undefined, 
-          result.txHash.toString()
-        )
-      } else {
-        transactionQueueService.updateStatus(
-          queueItemId, 
-          "failed", 
-          100, 
-          "Transaction failed"
-        )
-      }
+      const txHash = (await txResult.txHash).toString()
+      setSendTxHash(txHash)
       
       // Add token transaction to account storage
       TransactionService.addTokenTransaction(
@@ -485,17 +492,34 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           amount: Number(amount),
           price: selectedAsset.price,
         } as TokenInTxService,
-        result.status === TxStatus.SUCCESS ? "success" : "failed",
-        result.txHash.toString(),
+        "success",
+        txHash,
         recipient.value,
-        queueItemId // Add queue ID here
+        newQueueId // Add queue ID here
       )
+
+      transactionQueueService.updateStatus(
+        newQueueId,
+        "mining",
+        80
+      )
+
+      // Wait for full transaction result first
+      await txResult.txPromise
       
       // Update transaction with completion information with the correct timestamp
       TransactionService.updateTransactionCompletion(
-        queueItemId, 
-        result.status === TxStatus.SUCCESS ? "success" : "failed", 
-        completionTime
+        newQueueId, 
+        "success", 
+        Date.now()
+      )
+
+      transactionQueueService.updateStatus(
+        newQueueId,
+        "success",
+        100,
+        undefined,
+        txHash
       )
 
       const recipientAccountState = (
@@ -513,21 +537,23 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       }
 
       loadAssets(true)
+
+      // After transaction is complete, now you can close
+      handleCloseAndReset();
     } catch (error: any) {
       console.error("Transaction error:", error)
       const completionTime = Date.now()
-      
-      transactionQueueService.updateStatus(
-        queueItemId, 
-        "failed", 
-        100, 
-        typeof error === 'object' && error !== null && 'message' in error 
-          ? error.message as string
-          : "Unknown error occurred"
-      )
+      setError("Transaction failed: " + (error.message || "Unknown error"))
       
       // Mark completion for failed transaction with the correct timestamp
-      TransactionService.updateTransactionCompletion(queueItemId, "failed", completionTime)
+      TransactionService.updateTransactionCompletion(newQueueId, "failed", completionTime)
+
+      transactionQueueService.updateStatus(
+        newQueueId,
+        "failed",
+        100,
+        error.message || "Transaction failed"
+      )
     }
   }
 
@@ -548,6 +574,22 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     saveSelectedAsset(undefined)
     handleReset()
   }
+  const handleClose = () => {
+    onClose()
+  }
+
+  useEffect(() => {
+    // Enable monitoring when component mounts
+    TransactionService.enableMonitoring();
+    
+    // Cleanup: disable monitoring when component unmounts if no active transactions
+    return () => {
+      const queue = TransactionQueueService.getInstance().getQueue();
+      if (queue.length === 0) {
+        TransactionService.disableMonitoring();
+      }
+    };
+  }, []);
 
   if (!selectedAsset) {
     return null

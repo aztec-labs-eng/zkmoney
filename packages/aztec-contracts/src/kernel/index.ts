@@ -9,6 +9,7 @@ import {
   FeeJuicePaymentMethod,
   DeployMethod,
   CompleteAddress,
+  SentTx,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
@@ -20,6 +21,7 @@ import { KernelAccountContract, KernelAccountContractArtifact } from "../artifac
 import { KernelAuthenticatorInterface } from "./authenticators/index.js"
 import { EmailParams } from "../utils/index.js"
 import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "../fee/index.js"
+import { createAsyncTransaction } from "../utils/helper.js"
 export * from "./authenticators/index.js"
 export {
   KernelAccountContractArtifact,
@@ -38,6 +40,7 @@ type CreateKernelAccountWalletOptions = {
   salt?: Salt
   feeOps?: FeeOps
   timeout?: number
+  updateStatus?: (status: string) => void
 }
 /**
  * Creates an Account that relies on an ECDSA signing key for authentication.
@@ -53,7 +56,12 @@ export async function createKernelAccountWallet(
   authWitnessProvider: KernelAuthenticatorInterface,
   deployer: AccountWallet,
   options: CreateKernelAccountWalletOptions,
-): Promise<KernelAccountWalletWithKey> {
+): Promise<{
+  kernelAccount: KernelAccountWalletWithKey
+  txHash: Promise<string>
+  txPromise: Promise<any>
+}> {
+  options.updateStatus?.(`Crafting deployment transaction...`)
   const SALT = options.salt ? new Fr(options.salt) : Fr.random()
 
   console.log("Creating kernel account with params:", {
@@ -114,29 +122,52 @@ export async function createKernelAccountWallet(
       deployer,
     )
 
+    options.updateStatus?.(`Applying fee sponsorship...`)
     let feeOptions = await constructFeeOptions(pxe, deployer, options.feeOps)
     console.log("feeOptions: ", feeOptions)
 
-    const tx = deployMethod.send({
-      fee: feeOptions,
-      contractAddressSalt: SALT,
-      universalDeploy: true,
-      skipPublicDeployment: false,
-      skipClassRegistration: false,
-      skipPublicSimulation: true,
-      extraPayloads: [deployArgsResult],
-    })
+    const asyncTx = createAsyncTransaction(
+      async () => {
+        const txRequest = await deployMethod.create({
+          fee: feeOptions,
+          contractAddressSalt: SALT,
+          universalDeploy: true,
+          skipPublicDeployment: false,
+          skipClassRegistration: false,
+          skipPublicSimulation: true,
+          extraPayloads: [deployArgsResult],
+        })
 
-    console.time("waiting for tx to be mined")
-    const deployTx = await tx.wait({
-      timeout: options.timeout,
-    })
-    console.timeEnd("waiting for tx to be mined")
+        options.updateStatus?.(`Simulating transaction...`)
+        const simulatedTx = await deployer.simulateTx(txRequest, false)
 
-    console.log("deployTx: ", deployTx.txHash.toString())
-    console.log("deployed contract: ", deployTx.contract.address.toString())
+        options.updateStatus?.(`Proving transaction...`)
+        const provenTx = await deployer.proveTx(txRequest, simulatedTx.privateExecutionResult)
 
-    return kernelAccount
+        options.updateStatus?.(`Sending transaction...`)
+        const sentTx = new SentTx(pxe, deployer.sendTx(provenTx.toTx()))
+
+        const txHash = await sentTx.getTxHash()
+        return { sentTx, txHash: txHash.toString() }
+      },
+      async ({ sentTx }) => {
+        console.time("waiting for tx to be mined")
+        const deployTx = await sentTx.wait({
+          timeout: options.timeout,
+        })
+        console.timeEnd("waiting for tx to be mined")
+
+        console.log("deployTx: ", deployTx.txHash.toString())
+
+        return deployTx
+      },
+    )
+
+    return {
+      kernelAccount,
+      txHash: asyncTx.txHash,
+      txPromise: asyncTx.txPromise,
+    }
   } catch (error: any) {
     console.error("Deploy failed with error:", error)
     if (error.response) {
@@ -148,7 +179,8 @@ export async function createKernelAccountWallet(
 
 type GetKernelAccountWalletOptions = {
   completeAddress?: CompleteAddress
-  emailParams?: EmailParams
+  register?: boolean
+  emailParams?: EmailParams // TODO: not sure if this is needed anymore
 }
 
 export async function getKernelAccountWallet(
@@ -158,16 +190,17 @@ export async function getKernelAccountWallet(
   salt: Salt,
   options: GetKernelAccountWalletOptions,
 ): Promise<KernelAccountWalletWithKey> {
-  const compAddress =
-    options.completeAddress ??
-    (await (
-      await AccountManager.create(
-        pxe,
-        secretKey,
-        new KernelAccountContractClass(authWitnessProvider, options.emailParams),
-        salt,
-      )
-    ).getCompleteAddress())
+  const accountManager = await AccountManager.create(
+    pxe,
+    secretKey,
+    new KernelAccountContractClass(authWitnessProvider, options.emailParams),
+    salt,
+  )
+  const compAddress = options.completeAddress ?? (await accountManager.getCompleteAddress())
+
+  if (options.register) {
+    await accountManager.register()
+  }
 
   return new KernelAccountWalletWithKey(
     pxe,
@@ -218,7 +251,7 @@ export const constructFeeOptions = async (
   }
 
   const gasSettings = GasSettings.default({
-    maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(3.1),
+    maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(5.1),
   })
 
   // if fpc address is the same as the deployer, use the fee juice payment method

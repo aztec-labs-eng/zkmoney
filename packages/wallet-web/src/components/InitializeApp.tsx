@@ -9,27 +9,21 @@ import {
   DEFAULT_TESTNET_NAME,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import {
-  AccountEscrowContract,
-  createFeeJuiceDeployer,
-  getSponsoredFeePaymentMethod,
-  getSponsoredFPCAddress,
-} from "@obsidion/kernel"
+import { createFeeJuiceDeployer, getSponsoredFPCAddress, PayToEmailService } from "@obsidion/kernel"
 import { useEmail, useIdentityRegistry } from "src/hooks"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { deriveKeys, Fr, Wallet } from "@aztec/aztec.js"
-import { getObsidionDeployer } from "src/utils"
+import { getObsidionDeployer, getPaymentOptions } from "src/utils"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
-  const { pxe, aztecNode, networkStatus, currentNetwork } = useNetworkContext()
+  const { pxe, aztecNode, networkStatus, currentNetwork, setIsPXESynched } = useNetworkContext()
   const [isFeeJuiceInitialized, setIsFeeJuiceInitialized] = useState(false)
   const [isEmailRegistryInitialized, setIsEmailRegistryInitialized] = useState(false)
   const [isBurnerContractInitialized, setIsBurnerContractInitialized] = useState(false)
   const [isIdentityRegistryInitialized, setIsIdentityRegistryInitialized] = useState(false)
   const [isNetworkChecked, setIsNetworkChecked] = useState(false)
   const [error, setError] = useState<string>()
-  const { emailRegistryService } = useEmail(!isFeeJuiceInitialized)
-  const { identityRegistryService } = useIdentityRegistry(!isFeeJuiceInitialized)
+  const { emailRegistryService } = useEmail(isFeeJuiceInitialized === false)
+  const { identityRegistryService } = useIdentityRegistry(isFeeJuiceInitialized === false)
 
   // Purpose of this is to initialise the app for local development to deploy the fee juice and and associated accounts to the sandbox/ environment.
   // Check if we're in local development
@@ -43,11 +37,16 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
         if (network.fetchContracts && !network.isInitialized) {
           await registerContractFromObsidionPXE(pxe, aztecNode, network)
+          setIsPXESynched(true)
+
           network.isInitialized = true
-          await NetworkStorage.updateNetwork(network.name, network)
+          NetworkStorage.updateNetwork(network.name, network)
+
           setIsFeeJuiceInitialized(true)
           setIsEmailRegistryInitialized(true)
           setIsIdentityRegistryInitialized(true)
+        } else {
+          setIsPXESynched(true)
         }
         setIsNetworkChecked(true)
       } catch (err) {
@@ -244,43 +243,16 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         if (storedBurnerInitialization === false) {
           console.log("deploying burner contract")
 
-          const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
-          //make this its own service
-          console.log("payment method", paymentMethod)
+          // Use PayToEmailService to create a dummy/burner email payment
+          // This is just to have the contract class initialized
           const admin = await getObsidionDeployer(pxe)
+          const paymentMethod = await getPaymentOptions(pxe)
+          console.log("paymentMethod: ", paymentMethod)
 
-          const secret = Fr.random()
-          const pubKeys = (await deriveKeys(secret)).publicKeys
-          const emailHash = Fr.random()
-          let amount = 0
+          // Use PayToEmailService to deploy the escrow contract
+          const payToEmailService = new PayToEmailService(admin, pxe)
+          await payToEmailService.initializeBurnerAccount(admin, pxe, paymentMethod)
 
-          const escrow = AccountEscrowContract.deployWithPublicKeys(
-            pubKeys,
-            admin as Wallet,
-            amount,
-            emailHash,
-            admin.getAddress(),
-          )
-
-          console.log("checking escrow registration")
-          await escrow.register({ skipClassRegistration: false })
-          const instance = await escrow.getInstance()
-          const partialAddress = await escrow.partialAddress
-          if (!partialAddress) {
-            throw new Error("Partial address is undefined")
-          }
-          await pxe.registerContract({
-            instance: instance,
-            artifact: AccountEscrowContract.artifact,
-          })
-          await pxe.registerAccount(secret, partialAddress)
-          console.log("checking escrow send")
-          await escrow.send({ fee: { paymentMethod: paymentMethod } }).wait()
-
-          console.log("registering escrow contract")
-          //register the contract
-
-          console.log("setting burner initialized")
           await AddressStorage.setBurnerInitialized()
           setIsBurnerContractInitialized(true)
         } else {
@@ -295,7 +267,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     if (!isBurnerContractInitialized) {
       initializeBurnerAccount()
     }
-  }, [pxe, isFeeJuiceInitialized, isBurnerContractInitialized])
+  }, [pxe, isFeeJuiceInitialized, isBurnerContractInitialized, isNetworkChecked])
 
   const handleSwitchNetwork = async () => {
     const network = await NetworkStorage.getNetwork()

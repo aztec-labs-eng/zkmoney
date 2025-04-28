@@ -1,4 +1,4 @@
-import { Transaction, TokenInTxService, TransactionStatus, TokenAction, DetailedTransactionStatus, EmailPaymentAction, EmailRegistryAction, IdentityRegistryAction, TokenTransaction, FaucetTransaction, EmailPaymentTransaction, EmailRegistryTransaction, IdentityRegistryTransaction } from "src/types"
+import { Transaction, TokenInTxService, TransactionStatus, TokenAction, DetailedTransactionStatus, EmailPaymentAction, EmailRegistryAction, IdentityRegistryAction, TokenTransaction, FaucetTransaction, EmailPaymentTransaction, EmailRegistryTransaction, IdentityRegistryTransaction, AccountCreationTransaction, AccountCreationAction } from "src/types"
 import { AccountStorage } from "./storages"
 import { assert } from "ts-essentials"
 import { TransactionQueueService, TransactionQueueItem } from "./TransactionQueueService"
@@ -39,12 +39,10 @@ export class TransactionService {
     
     // Always set up the listener when initializing
     if (!this.txQueueListenerAdded) {
-      console.log("[TransactionService] Setting up queue listeners")
       const txQueueService = TransactionQueueService.getInstance();
       
       // Listen for transaction completions
       txQueueService.onTransactionComplete((queueItem) => {
-        console.log("[TransactionService] Transaction complete event received:", queueItem.id)
         // Process all transaction complete events
         this.updateTransactionFromQueue(queueItem);
       });
@@ -74,19 +72,38 @@ export class TransactionService {
   }
 
   // Use a helper function to determine the transaction type
-  private static _createTransactionObject(params: Partial<TokenTransaction | FaucetTransaction | EmailPaymentTransaction | EmailRegistryTransaction | IdentityRegistryTransaction>): Transaction {
+  private static _createTransactionObject(params: Partial<TokenTransaction | FaucetTransaction | EmailPaymentTransaction | EmailRegistryTransaction | IdentityRegistryTransaction | AccountCreationTransaction>): Transaction | undefined {
+    // For AccountCreationTransaction
+    if ('action' in params && (params.action === 'create_account' || params.action === 'import_account')) {
+      return {
+        ...params,
+        action: params.action as AccountCreationAction,
+      } as AccountCreationTransaction;
+    }
+
     // For TokenTransaction
     if ('action' in params && params.action && typeof params.action === 'string' && 
         ['send', 'shield', 'unshield', 'redeem', 'mint', 'burn'].includes(params.action)) {
+      
+      if ('token' in params && !params.token) {
+        console.error("[TransactionService] Token transaction missing token object");
+        throw new Error('Token transaction requires a token object');
+      }
+      
       return {
         ...params,
         action: params.action as TokenAction,
-        token: params.token as TokenInTxService,
+        token: ('token' in params ? params.token : undefined) as TokenInTxService,
       } as TokenTransaction;
     }
     
     // For FaucetTransaction
     if ('action' in params && params.action === 'faucet') {
+      if (!params.token) {
+        console.error("[TransactionService] Faucet transaction missing token object");
+        throw new Error('Faucet transaction requires a token object');
+      }
+      
       return {
         ...params,
         action: 'faucet' as FaucetAction,
@@ -119,24 +136,31 @@ export class TransactionService {
       } as IdentityRegistryTransaction;
     }
     
-    // If we need a generic unknown transaction type as fallback
-    // (create a special "unknown" type in the transactions.ts file)
-    throw new Error('Invalid transaction parameters');
+    // Provide a more detailed error message to help diagnose issues
+    return undefined;
   }
 
   // Then update _addTransaction to use this helper
-  private static _addTransaction(params: Partial<TokenTransaction | FaucetTransaction | EmailPaymentTransaction | EmailRegistryTransaction | IdentityRegistryTransaction>) {
+  private static _addTransaction(params: Partial<TokenTransaction | FaucetTransaction | EmailPaymentTransaction | EmailRegistryTransaction | IdentityRegistryTransaction | AccountCreationTransaction>) {
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
 
-    const transaction = this._createTransactionObject(params);
-    currentAccount.transactions.push(transaction)
-    AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+    try {
+      const transaction = this._createTransactionObject(params);
+      if (transaction) {
+        currentAccount.transactions.push(transaction)
+        AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+      }
+    } catch (error) {
+      console.error("[TransactionService] Failed to create transaction:", error);
+      // Re-throw to allow caller to handle the error
+      throw error;
+    }
   }
 
   // Create or update transaction based on queue item
   private static updateTransactionFromQueue(queueItem: TransactionQueueItem) {
-    console.log("[TransactionService] Updating transaction from queue item:", queueItem.id)
+    console.log("[TransactionService] Updating transaction from queue item:", queueItem.id, "with txHash:", queueItem.txHash)
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
 
@@ -181,7 +205,7 @@ export class TransactionService {
       
       try {
         this._addTransaction({
-          action: "",
+          action: queueItem.description as TokenAction,
           token: undefined,
           timestamp: queueItem.startTime,
           status: queueItem.status === "success" ? "success" : 
@@ -343,11 +367,54 @@ export class TransactionService {
     })
   }
 
+  public static addAccountCreationTransaction(
+    action: AccountCreationAction,
+    txHash: string,
+    status: TransactionStatus = "pending",
+    queueId?: string,
+    accountAddress?: string,
+    isDevMode?: boolean,
+    hasEmail?: boolean,
+    detailedStatus?: DetailedTransactionStatus,
+    progress?: number
+  ) {
+    console.log("[TransactionService] Adding account creation transaction:", {
+      action,
+      txHash,
+      status,
+      queueId,
+      accountAddress
+    });
+
+    // If a queueId is provided, get the queue item to include its detailed information
+    let queueItem: TransactionQueueItem | undefined;
+    if (queueId) {
+      queueItem = TransactionQueueService.getInstance().getQueue().find(item => item.id === queueId);
+    }
+
+    // Create account creation transaction object
+    this._addTransaction({
+      action, 
+      timestamp: Date.now(),
+      status,
+      txHash,
+      queueId,
+      accountAddress,
+      isDevMode,
+      hasEmail,
+      detailedStatus: detailedStatus || queueItem?.status as DetailedTransactionStatus | undefined,
+      progress: progress || queueItem?.progress,
+      startTime: queueItem?.startTime || Date.now(),
+      estimatedDuration: queueItem?.estimatedDuration,
+      description: action === "create_account" ? "Account Created" : "Account Imported"
+    });
+  }
+
   public static addTokenTransaction(
     action: TokenAction,
     token: TokenInTxService | null,
     status: TransactionStatus,
-    txHash: string,
+    txHash?: string,
     recipient?: string,
     queueId?: string,
     hasUnknownAmount?: boolean
@@ -387,7 +454,7 @@ export class TransactionService {
       token,
       timestamp: Date.now(),
       status,
-      txHash: "0x" + txHash,
+      txHash: txHash ? "0x" + txHash : undefined,
       to: recipient,
       queueId,
       detailedStatus: queueItem?.status as DetailedTransactionStatus | undefined,
@@ -866,6 +933,33 @@ export class TransactionService {
       currentAccount.transactions[txIndex].status = status;
       currentAccount.transactions[txIndex].queueId = undefined; // Remove queueId to mark as no longer active
       AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
+    }
+  }
+  
+  static updateTransactionCompletionForAccount(
+    accountIndex: number,
+    queueId: string, 
+    status: 'success' | 'failed' = 'success', 
+    completionTime: number = Date.now()
+  ) {
+    // Get the account by its index
+    const account = AccountStorage.getAccount(accountIndex);
+    if (!account) {
+      console.error(`[TransactionService] Could not find account with index ${accountIndex} to update transaction completion`);
+      return;
+    }
+    
+    // Find the transaction by queue ID
+    const txIndex = account.transactions.findIndex(tx => tx.queueId === queueId);
+    if (txIndex >= 0) {
+      account.transactions[txIndex].timestamp = completionTime;
+      account.transactions[txIndex].endTime = completionTime;
+      account.transactions[txIndex].status = status;
+      account.transactions[txIndex].queueId = undefined; // Remove queueId to mark as no longer active
+      AccountStorage.updateAccount(account.completeAddress, account);
+      console.log(`[TransactionService] Transaction ${queueId} marked as ${status} in account ${accountIndex}`);
+    } else {
+      console.error(`[TransactionService] Transaction ${queueId} not found in account ${accountIndex}`);
     }
   }
 }

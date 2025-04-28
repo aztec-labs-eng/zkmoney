@@ -192,6 +192,10 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
       Buffer.from(hexToBytes(credential.publicKey)),
     )
 
+    if (isStoreSecretKeyToLocalStorage()) {
+      storeSecretKeyToLocalStorage(credential.id, credential.userHandle)
+    }
+
     return {
       authenticator: this.authenticator,
       secretkey: credential.userHandle,

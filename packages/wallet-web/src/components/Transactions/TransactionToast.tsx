@@ -44,17 +44,33 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
   const getStatusText = () => {
     switch (transaction.status) {
       case "pending": return "Pending"
+      case "initializing": return "Initializing"
       case "signing": return "Signing"
       case "proving": return "Proving"
       case "simulating": return "Simulating"
+      case "proving and sending": return "Proving & Sending"
+      case "constructing": return "Constructing"
+      case "checking": return "Checking"
+      case "mining": return "Mining"
       case "sending": return "Sending"
       case "success": return "Success"
       case "failed": return "Failed"
+      default: return transaction.status ? (transaction.status as string).charAt(0).toUpperCase() + (transaction.status as string).slice(1) : "Processing"
     }
   }
 
   const getExpandedStatusContent = () => {
     switch (transaction.status) {
+      case "initializing":
+        return (
+          <div className="text-sm text-gray-600 dark:text-gray-300 space-y-3 p-1">
+            <div className="flex items-center space-x-2">
+              <Loader2 className="w-4 h-4 text-purple-500 dark:text-blue-400 animate-spin" />
+              <p className="font-medium">Initializing transaction</p>
+            </div>
+            <p className="pl-6">Setting up transaction parameters.</p>
+          </div>
+        )
       case "signing":
         return (
           <div className="text-sm text-gray-600 dark:text-gray-300 space-y-3 p-1">
@@ -77,6 +93,16 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
             <p className="pl-6 text-xs text-gray-500 dark:text-gray-400">This typically takes 20-40 seconds to complete.</p>
           </div>
         )
+      case "proving and sending":
+        return (
+          <div className="text-sm text-gray-600 dark:text-gray-300 space-y-3 p-1">
+            <div className="flex items-center space-x-2">
+              <Shield className="w-4 h-4 text-purple-500 dark:text-blue-400" />
+              <p className="font-medium">Generating proof and preparing to send</p>
+            </div>
+            <p className="pl-6">Creating a privacy-preserving proof and preparing to submit.</p>
+          </div>
+        )
       case "simulating":
         return (
           <div className="text-sm text-gray-600 dark:text-gray-300 space-y-3 p-1">
@@ -88,6 +114,26 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
             <p className="pl-6 text-xs text-gray-500 dark:text-gray-400">This helps avoid unnecessary gas fees from failed transactions.</p>
           </div>
         )
+      case "constructing":
+        return (
+          <div className="text-sm text-gray-600 dark:text-gray-300 space-y-3 p-1">
+            <div className="flex items-center space-x-2">
+              <Loader2 className="w-4 h-4 text-purple-500 dark:text-blue-400 animate-spin" />
+              <p className="font-medium">Constructing transaction</p>
+            </div>
+            <p className="pl-6">Building the transaction data structure with your parameters.</p>
+          </div>
+        )
+      case "checking":
+        return (
+          <div className="text-sm text-gray-600 dark:text-gray-300 space-y-3 p-1">
+            <div className="flex items-center space-x-2">
+              <Loader2 className="w-4 h-4 text-purple-500 dark:text-blue-400 animate-spin" />
+              <p className="font-medium">Checking transaction requirements</p>
+            </div>
+            <p className="pl-6">Verifying that all requirements are met before proceeding.</p>
+          </div>
+        )
       case "sending":
         return (
           <div className="text-sm text-gray-600 dark:text-gray-300 space-y-3 p-1">
@@ -97,6 +143,17 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
             </div>
             <p className="pl-6">Your transaction is being sent and will be confirmed shortly.</p>
             <p className="pl-6 text-xs text-gray-500 dark:text-gray-400">The transaction will be viewable on-chain once confirmed.</p>
+          </div>
+        )
+      case "mining":
+        return (
+          <div className="text-sm text-gray-600 dark:text-gray-300 space-y-3 p-1">
+            <div className="flex items-center space-x-2">
+              <Loader2 className="w-4 h-4 text-purple-500 dark:text-blue-400 animate-spin" />
+              <p className="font-medium">Mining transaction</p>
+            </div>
+            <p className="pl-6">Your transaction is being processed by the network.</p>
+            <p className="pl-6 text-xs text-gray-500 dark:text-gray-400">Please wait for the transaction to be confirmed!</p>
           </div>
         )
       case "success":

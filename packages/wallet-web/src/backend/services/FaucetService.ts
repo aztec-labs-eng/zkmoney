@@ -213,7 +213,7 @@ export class FaucetService {
 
     // Get the last transaction result (should be the private transfer)
     const lastTxResult = results[results.length - 1]
-    const txHash = lastTxResult?.txHash?.toString()
+    const txHash = lastTxResult ? await lastTxResult.txHash : undefined
 
     await TokenStorage.addTokenToAccount(token)
 

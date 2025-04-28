@@ -1,10 +1,8 @@
 import { useState, useEffect, useRef } from "react"
 import {
-  Mail,
   SendIcon,
   Loader2,
   Copy,
-  CheckCheck,
   Share2,
   CheckCircle,
   AlertCircle,
@@ -12,33 +10,12 @@ import {
 import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
 import { AssetDropdown } from "../AssetDropdown"
-import { Asset } from "src/types"
-import {
-  AccountEscrowContract,
-  bytesToFields,
-  EMAIL_LEN,
-  stringToFixedByteArray,
-  getSponsoredFeePaymentMethod,
-} from "@obsidion/kernel"
-import {
-  AztecAddress,
-  BatchCall,
-  deriveKeys,
-  Fr,
-  SponsoredFeePaymentMethod,
-  TxStatus,
-  Wallet,
-} from "@aztec/aztec.js"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { TransactionService } from "src/backend/services"
-import { AccountStorage } from "src/backend"
-import { EmailPaymentTransaction } from "src/types"
-import { useEmail } from "src/hooks/useEmail"
-import { lookupEmailAddress, EmailLookupResult, EMAIL_REGEX } from "src/utils/emailUtils"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { useEmail, usePayToEmail, useServiceStatus } from "src/hooks"
+import { lookupEmailAddress, EMAIL_REGEX } from "src/utils/emailUtils"
 import { getPaymentOptions } from "src/utils"
+import { PayToEmailCreateTransactionResult } from "@obsidion/kernel"
 
 export function PayToEmail() {
   const [email, setEmail] = useState("")
@@ -58,9 +35,11 @@ export function PayToEmail() {
   const [copiedPartialAddress, setCopiedPartialAddress] = useState(false)
   const [copiedPaylink, setCopiedPaylink] = useState(false)
   const [generatedPaylink, setGeneratedPaylink] = useState<string | null>(null)
+  const [queueId, setQueueId] = useState<string | null>(null)
 
   // Add emailRegistry service
   const { emailRegistryService } = useEmail()
+  const { payToEmailService } = usePayToEmail()
   const [emailLookupStatus, setEmailLookupStatus] = useState<{
     success: boolean
     message: string
@@ -70,6 +49,9 @@ export function PayToEmail() {
 
   // Add a ref to track if we've attempted to load assets
   const hasAttemptedLoad = useRef(false)
+
+  // Connect to service status if queueId exists
+  useServiceStatus(payToEmailService, queueId);
 
   // Add effect to update selectedAsset when assets are loaded
   useEffect(() => {
@@ -129,268 +111,6 @@ export function PayToEmail() {
     }
   }
 
-  // New function to send directly to an address
-  const sendDirectToAddress = async (address: string, amount: string, asset: Asset) => {
-    if (!kernelAccount || !pxe) {
-      console.error("[PayToEmail] Missing kernelAccount or pxe")
-      throw new Error("Missing account or connection")
-    }
-
-    try {
-      // Get transaction queue service
-      const queueService = TransactionQueueService.getInstance()
-
-      // Create transaction queue item
-      const txQueueId = queueService.addToQueue(`Send ${amount} ${asset.symbol} to ${email}`, 20000)
-
-      // Convert amount string to BigInt based on token decimals
-      let sendAmount: bigint
-      try {
-        const floatAmount = parseFloat(amount)
-        if (isNaN(floatAmount) || floatAmount <= 0) {
-          throw new Error("Invalid amount")
-        }
-        const amountWithDecimals = floatAmount * 10 ** asset.decimals
-        sendAmount = BigInt(Math.floor(amountWithDecimals))
-      } catch (amountError) {
-        queueService.updateStatus(txQueueId, "failed", 100, "Invalid amount format")
-        throw new Error("Invalid amount format")
-      }
-
-      // Get fee payment method
-      const paymentMethod = await getPaymentOptions(pxe)
-      
-      // Update status
-      queueService.updateStatus(txQueueId, "signing", 20)
-
-      // Make token instance
-      const tokenInstance = await TokenContract.at(
-        AztecAddress.fromString(asset.address),
-        kernelAccount as Wallet,
-      )
-
-      // Create transfer tx
-      const transferMethod = tokenInstance.methods.transfer(
-        AztecAddress.fromString(address),
-        sendAmount,
-      )
-
-      queueService.updateStatus(txQueueId, "simulating", 40)
-
-      // Send transaction
-      const tx = await transferMethod.send(paymentMethod);
-      
-      queueService.updateStatus(txQueueId, "sending", 70);
-      
-      // Wait for transaction receipt
-      const receipt = await tx.wait()
-      const txHash = receipt.txHash.toString()
-
-      // Update status based on result
-      if (receipt.status === TxStatus.SUCCESS) {
-        queueService.updateStatus(txQueueId, "success", 100, undefined, txHash)
-
-        // Create transaction record
-        TransactionService.addTokenTransaction(
-          "send",
-          {
-            symbol: asset.symbol,
-            name: asset.name,
-            address: asset.address,
-            logo: asset.logo,
-            amount: parseFloat(amount),
-            decimals: asset.decimals,
-            price: asset.price || 0,
-          },
-          "success",
-          txHash,
-          address,
-          email,
-        )
-
-        // Update transaction with completion information
-        TransactionService.updateTransactionCompletion(txQueueId, "success", Date.now())
-
-        return { txHash }
-      } else {
-        queueService.updateStatus(txQueueId, "failed", 100, "Transaction failed")
-        throw new Error("Transaction failed")
-      }
-    } catch (error: unknown) {
-      console.error("[PayToEmail] Error sending direct payment:", error)
-      throw error
-    }
-  }
-
-  const payToEmail = async (email: string, amount: string, asset: Asset) => {
-    if (!kernelAccount || !pxe) {
-      console.error("[PayToEmail] Missing kernelAccount or pxe")
-      return
-    }
-
-    try {
-      // Get transaction queue service
-      const queueService = TransactionQueueService.getInstance()
-
-      // Create deployment transaction queue item - estimated 30s for full process
-      const deployQueueId = queueService.addToQueue(`Creating paylink for ${email}`, 30000)
-
-      // Validate email length
-      if (email.length > 64) {
-        console.warn("[PayToEmail] Email is longer than 64 characters, it will be truncated")
-      }
-
-      // Using any type to avoid type mismatch between different versions
-      const paymentMethod: SponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
-
-      // Store the kernel account address
-      const kernelAddressStr = kernelAccount.getAddress().toString()
-      setKernelAccountAddress(kernelAddressStr)
-      const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
-      const emailFields = bytesToFields(emailBytes)
-      const emailHash = poseidon2Hash(emailFields)
-
-      const secret = Fr.random()
-      const secretStr = secret.toString()
-      setEscrowSecret(secretStr)
-
-      const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
-
-      // Update status to signing
-
-      // Convert amount string to BigInt based on token decimals
-      let send_amount: bigint
-      try {
-        // Parse the amount as a float
-        const floatAmount = parseFloat(amount)
-        if (isNaN(floatAmount) || floatAmount <= 0) {
-          console.warn("[PayToEmail] Invalid amount, using default amount")
-          send_amount = BigInt(10) ** BigInt(asset.decimals)
-        } else {
-          const amountWithDecimals = floatAmount * 10 ** asset.decimals
-          send_amount = BigInt(Math.floor(amountWithDecimals))
-        }
-      } catch (amountError) {
-        console.error("[PayToEmail] Error converting amount, using default:", amountError)
-        send_amount = BigInt(10) ** BigInt(asset.decimals)
-      }
-
-      // Initialize the deployment method
-      const deployMethod = AccountEscrowContract.deployWithPublicKeys(
-        escrowPublicKeys,
-        kernelAccount as Wallet,
-        send_amount,
-        emailHash,
-        AztecAddress.fromString(asset.address),
-      )
-
-      // Register the not-yet-deployed contract
-      const escrowContract = await deployMethod.register({ skipClassRegistration: true })
-
-      // Get the address that the contract will have once deployed
-      const escrowAddress = escrowContract.address
-
-      const escrowPartialAddress = await escrowContract.partialAddress
-      const partialAddressStr = escrowPartialAddress.toString()
-      setPartialAddress(partialAddressStr)
-
-      // Register the contract account with PXE
-      await pxe.registerAccount(secret, escrowPartialAddress)
-
-      //make an instance of the token for the user
-      const tokenInstance = await TokenContract.at(
-        AztecAddress.fromString(asset.address),
-        kernelAccount as Wallet,
-      )
-
-      // Update deployment status to simulating
-
-      // Create the transfer call
-      const transferMethod = tokenInstance
-        .withWallet(kernelAccount)
-        .methods.transfer(escrowAddress, send_amount)
-
-      // Batch the deployment and transfer together
-      try {
-        // First execute the deployment separately
-        const deployTx = await new BatchCall(kernelAccount, [deployMethod, transferMethod])
-        queueService.updateStatus(deployQueueId, "signing", 10)
-        queueService.updateStatus(deployQueueId, "simulating", 60)
-
-        const deployTxSend = await deployTx.send({ fee: { paymentMethod: paymentMethod } })
-        queueService.updateStatus(deployQueueId, "sending", 80)
-
-        const deployTxResult = await deployTxSend.wait()
-
-        // Get current time for successful completion
-        const completionTime = Date.now()
-
-        // Update deployment status to success and get tx hash
-        queueService.updateStatus(
-          deployQueueId,
-          "success",
-          100,
-          undefined,
-          deployTxResult.txHash.toString(),
-        )
-
-        // Create transaction record
-        TransactionService.createEmailPaymentTransaction(
-          deployQueueId,
-          deployTxResult.txHash.toString(),
-          "Pay To Email",
-          {
-            symbol: asset.symbol,
-            name: asset.name,
-            address: asset.address,
-            logo: asset.logo,
-            amount: parseFloat(amount), // Include the amount sent
-            decimals: asset.decimals,
-            price: asset.price || 0,
-          },
-          email, // Using email as recipient
-          secretStr, // escrowSecret
-          kernelAddressStr, // kernelAccountAddress
-          partialAddressStr, // partialAddress
-          generatedPaylink || undefined, // paylink (might be undefined at this point)
-        )
-
-        // Update transaction with completion information
-        TransactionService.updateTransactionCompletion(deployQueueId, "success", Date.now())
-      } catch (batchError: unknown) {
-        console.error("[PayToEmail] Batch execution failed:", batchError)
-
-        // Update queue item to failed state
-        queueService.updateStatus(
-          deployQueueId,
-          "failed",
-          100,
-          batchError instanceof Error ? batchError.message : "Unknown batch error",
-        )
-
-        // Additional error diagnostics for debugging
-        if (batchError instanceof Error) {
-          console.error("[PayToEmail] Error details:", {
-            name: batchError.name,
-            message: batchError.message,
-            stack: batchError.stack,
-          })
-
-          // Rethrow the error to be handled by the outer catch block
-          throw new Error(`Batch call failed: ${batchError.message}`)
-        } else {
-          // Rethrow the error with a generic message for non-Error objects
-          throw new Error(`Batch call failed: Unknown batch error`)
-        }
-      }
-
-      return { escrowSecret: secretStr, kernelAccountAddress: kernelAddressStr }
-    } catch (error) {
-      console.error("[PayToEmail] Error during payment process:", error)
-      throw error
-    }
-  }
-
   const handleSend = async () => {
     if (!email) {
       setError("Please enter an email address")
@@ -407,38 +127,137 @@ export function PayToEmail() {
       return
     }
 
+    if (!payToEmailService) {
+      setError("Payment service not initialized")
+      return
+    }
+
+    if (!pxe) {
+      setError("PXE not initialized")
+      return
+    }
+
     setLoading(true)
     setError(null)
 
     try {
+      // Get transaction queue service
+      const queueService = TransactionQueueService.getInstance()
+
+      // Create transaction queue item - estimated 30s for full process
+      const newQueueId = queueService.addToQueue(
+        `Send ${amount} ${selectedAsset.symbol} to ${email}`, 
+        30000
+      )
+      setQueueId(newQueueId)
+            
+      // Get payment options
+      const paymentOptions = await getPaymentOptions(pxe)
+
       // Check if email is registered and we should send directly
       if (emailLookupStatus?.success && emailLookupStatus.address) {
-        // Direct transfer to the registered address
-        await sendDirectToAddress(emailLookupStatus.address, amount, selectedAsset)
+        // Direct transfer to the registered address using the service
+        const result = await payToEmailService.sendDirectToAddress(
+          emailLookupStatus.address, 
+          amount, 
+          selectedAsset,
+          email,
+          paymentOptions
+        )
+
+        // Create transaction record
+        TransactionService.addTokenTransaction(
+          "send",
+          {
+            symbol: selectedAsset.symbol,
+            name: selectedAsset.name,
+            address: selectedAsset.address,
+            logo: selectedAsset.logo,
+            amount: parseFloat(amount),
+            decimals: selectedAsset.decimals,
+            price: selectedAsset.price || 0,
+          },
+          "success",
+          await result.txHash,
+          emailLookupStatus.address,
+          email,
+        )
+
+        // Update transaction with completion information
+        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+        
         setSuccess(true)
       } else {
-        // Use the escrow process for unregistered emails
-        // Call the actual payment function
-        const parsedAmount = parseFloat(amount).toString()
-        await payToEmail(email, parsedAmount, selectedAsset)
+        // Use the escrow process for unregistered emails via the service
+        const result = await payToEmailService.createPayToEmail(
+          email, 
+          amount, 
+          selectedAsset,
+          paymentOptions
+        )
+        
+        // Get the initial result data
+        const { escrowSecret, senderAddress, partialAddress, email: resultEmail } = result
+        const txHash = (await result.txHash).toString()
+        
+        // Generate and store the payment link
+        const paylink = payToEmailService.generatePaymentLink(
+          escrowSecret,
+          senderAddress,
+          partialAddress
+        )
+        setGeneratedPaylink(paylink)
 
-        // Automatically generate the payment link after successful payment
-        const paylink = generatePaylink()
+        // Store escrow details for UI display
+        setEscrowSecret(escrowSecret)
+        setKernelAccountAddress(senderAddress)
+        setPartialAddress(partialAddress)
+
+        // Create transaction record
+        TransactionService.createEmailPaymentTransaction(
+          newQueueId,
+          txHash,
+          "Pay To Email",
+          {
+            symbol: selectedAsset.symbol,
+            name: selectedAsset.name,
+            address: selectedAsset.address,
+            logo: selectedAsset.logo,
+            amount: parseFloat(amount),
+            decimals: selectedAsset.decimals,
+            price: selectedAsset.price || 0,
+          },
+          resultEmail,
+          escrowSecret,
+          senderAddress,
+          partialAddress,
+          paylink
+        )
+
+        // mark as being mined
+        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+
+        // Wait for the transaction to complete
+        await result.txPromise
+
+        // Update status to completed
+        queueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
+
+        // Update transaction with completion information
+        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
 
         // Set the success state
         setSuccess(true)
 
         // Store the payment data when successful
-        if (escrowSecret && kernelAccountAddress && partialAddress && paylink) {
-          const paymentData = {
-            escrowSecret,
-            kernelAccountAddress,
-            partialAddress,
-            generatedPaylink: paylink,
-            timestamp: Date.now(),
-          }
-          localStorage.setItem("obsidion_email_payment_data", JSON.stringify(paymentData))
+        const paymentData = {
+          escrowSecret,
+          kernelAccountAddress: senderAddress,
+          partialAddress,
+          generatedPaylink: paylink,
+          timestamp: Date.now(),
         }
+        localStorage.setItem("obsidion_email_payment_data", JSON.stringify(paymentData))
       }
     } catch (err) {
       console.error("Failed to send payment:", err)
@@ -471,72 +290,8 @@ export function PayToEmail() {
   const amountValue = parseFloat(amount) || 0
   const dollarValue = selectedAsset ? (amountValue * (selectedAsset.price || 0)).toFixed(2) : "0.00"
 
-  const generatePaylink = () => {
-    if (!escrowSecret || !kernelAccountAddress || !partialAddress) {
-      console.error("Cannot generate paylink: missing required information")
-      return null
-    }
-
-    // Create base URL with origin only
-    const baseUrl = window.location.origin
-
-    // Create URL parameters
-    const params = new URLSearchParams()
-    params.append("secret", escrowSecret)
-    params.append("sender", kernelAccountAddress)
-    params.append("partial", partialAddress)
-    const queryString = params.toString()
-
-    // Generate multiple possible URL formats to handle different router configurations
-    // The correct one will be used by the browser, rest will fail gracefully
-    let paylink = `${baseUrl}/email_payments?${queryString}` // Hash routing (most common)
-
-    // Log all options for debugging
-    console.log("[PayToEmail] Generated payment link:", paylink)
-
-    // Store the payment data in localStorage
-    const paymentData = {
-      escrowSecret,
-      kernelAccountAddress,
-      partialAddress,
-      generatedPaylink: paylink,
-      timestamp: Date.now(),
-    }
-    localStorage.setItem("obsidion_email_payment_data", JSON.stringify(paymentData))
-
-    // Also update the transaction record if it exists
-    try {
-      const currentAccount = AccountStorage.getCurrentAccount()
-      if (currentAccount) {
-        // Find the most recent Pay To Email transaction
-        const txIndex = currentAccount.transactions.findIndex((tx) => {
-          // Check if this is an EmailPaymentTransaction first
-          return (
-            "emailPaymentAction" in tx &&
-            tx.emailPaymentAction === "Pay To Email" &&
-            tx.escrowSecret === escrowSecret &&
-            tx.kernelAccountAddress === kernelAccountAddress
-          )
-        })
-
-        if (txIndex >= 0) {
-          // Safely cast to EmailPaymentTransaction
-          const emailTx = currentAccount.transactions[txIndex] as EmailPaymentTransaction
-          emailTx.paylink = paylink
-          AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
-          console.log("[PayToEmail] Updated transaction record with payment link")
-        }
-      }
-    } catch (error) {
-      console.error("[PayToEmail] Error updating transaction record:", error)
-    }
-
-    setGeneratedPaylink(paylink)
-    return paylink
-  }
-
   const handleSharePaylink = async () => {
-    const link = generatedPaylink || generatePaylink()
+    const link = generatedPaylink
     if (!link) return
 
     // Use Web Share API if available
@@ -644,15 +399,7 @@ export function PayToEmail() {
                         </button>
                       </div>
                     </>
-                  ) : (
-                    <button
-                      onClick={generatePaylink}
-                      className="w-full py-2 px-4 bg-purple-600 dark:bg-blue-600 text-white rounded-md hover:bg-purple-700 dark:hover:bg-blue-700 transition-colors flex items-center justify-center"
-                    >
-                      <Share2 className="h-4 w-4 mr-2" />
-                      Generate Payment Link
-                    </button>
-                  )}
+                  ) : null}
                 </div>
               )}
 
@@ -778,10 +525,10 @@ export function PayToEmail() {
 
               <button
                 onClick={handleSend}
-                disabled={loading || !email || !amount || !selectedAsset || isCheckingEmail}
+                disabled={loading || !email || !amount || !selectedAsset || isCheckingEmail || !payToEmailService}
                 className={cn(
                   "w-full mt-4 px-4 py-3 flex items-center justify-center rounded-md transition-colors",
-                  loading || !email || !amount || !selectedAsset || isCheckingEmail
+                  loading || !email || !amount || !selectedAsset || isCheckingEmail || !payToEmailService
                     ? "bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-not-allowed"
                     : "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900",
                 )}

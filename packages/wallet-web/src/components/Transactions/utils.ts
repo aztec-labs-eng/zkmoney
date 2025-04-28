@@ -1,4 +1,4 @@
-import { Transaction, TokenTransaction, EmailPaymentTransaction, EmailRegistryTransaction, IdentityRegistryTransaction, FaucetTransaction } from "src/types"
+import { Transaction, TokenTransaction, EmailPaymentTransaction, EmailRegistryTransaction, IdentityRegistryTransaction, FaucetTransaction, AccountCreationTransaction } from "src/types"
 
 // Constants
 export const ITEMS_PER_PAGE = 10
@@ -23,6 +23,10 @@ export function isEmailRegistryTransaction(tx: Transaction): tx is EmailRegistry
 
 export function isIdentityRegistryTransaction(tx: Transaction): tx is IdentityRegistryTransaction {
   return 'identityRegistryAction' in tx;
+}
+
+export function isAccountCreationTransaction(tx: Transaction): tx is AccountCreationTransaction {
+  return 'action' in tx && (tx.action === "create_account" || tx.action === "import_account");
 }
 
 // Helper Functions
@@ -59,7 +63,9 @@ export const actionAttribution = (action: string) => {
     "Pay To Email": "Email Payment to",
     "Claim With Email": "Claimed Email Payment from",
     "Claim Back": "Reclaimed Email Payment from",
-    "Refunded": "Refunded Email Payment to"
+    "Refunded": "Refunded Email Payment to",
+    "create_account": "Created Account",
+    "import_account": "Imported Account"
   }
   return actions[action as keyof typeof actions] || ""
 }
@@ -72,7 +78,8 @@ export const filterTransactions = (transactions: Transaction[], filter: string) 
                       tx.queueId || 
                       isEmailRegistryTransaction(tx) || 
                       isEmailPaymentTransaction(tx) || 
-                      isIdentityRegistryTransaction(tx);
+                      isIdentityRegistryTransaction(tx) ||
+                      isAccountCreationTransaction(tx);
     
     // Apply type filter
     if (filter === "all") return isValidTx;
@@ -80,12 +87,14 @@ export const filterTransactions = (transactions: Transaction[], filter: string) 
     if (filter === "email-payment") return isEmailPaymentTransaction(tx);
     if (filter === "email-registry") return isEmailRegistryTransaction(tx);
     if (filter === "zkid-registry") return isIdentityRegistryTransaction(tx);
+    if (filter === "account") return isAccountCreationTransaction(tx);
     if (filter === "contract") return isValidTx && 
                                      !isTokenTransaction(tx) && 
                                      !isFaucetTransaction(tx) &&
                                      !isEmailPaymentTransaction(tx) && 
                                      !isEmailRegistryTransaction(tx) && 
-                                     !isIdentityRegistryTransaction(tx);
+                                     !isIdentityRegistryTransaction(tx) &&
+                                     !isAccountCreationTransaction(tx);
     
     return isValidTx;
   })

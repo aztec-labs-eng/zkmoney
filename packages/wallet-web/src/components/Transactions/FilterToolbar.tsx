@@ -37,6 +37,7 @@ export function FilterToolbar({
               <option value="email-payment">Email Payments</option>
               <option value="email-registry">Email Registry</option>
               <option value="zkid-registry">ZKID Registry</option>
+              <option value="account">Account Operations</option>
               <option value="contract">Contract Interactions</option>
             </select>
             <ChevronRight className="w-3.5 h-3.5 absolute right-1 top-1/2 -translate-y-1/2 transform rotate-90 text-gray-500 dark:text-gray-400 pointer-events-none" />

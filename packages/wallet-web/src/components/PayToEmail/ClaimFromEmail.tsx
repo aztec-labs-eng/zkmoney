@@ -1,18 +1,15 @@
 import { useState, useEffect } from "react"
-import { Mail, ArrowDownToLine, Loader2, Copy, CheckCircle } from "lucide-react"
+import { Mail, ArrowDownToLine, Loader2, Copy, CheckCircle, AlertCircle } from "lucide-react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
-import { AccountEscrowContract, prepareJwtFromGoogle, PublicKeyRegistry, JwtInput } from "@obsidion/kernel"
-import { AztecAddress, Fr, Wallet, deriveKeys } from "@aztec/aztec.js"
+import { JwtInput, PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/kernel"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
-import { PartialAddress } from "@aztec/stdlib/contract"
-import { computeAddress } from "@aztec/stdlib/keys"
-import { useEmail } from "src/hooks"
+import { useEmail, usePayToEmail, useServiceStatus } from "src/hooks"
 import { useLocation, useNavigate } from "react-router-dom"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { TransactionService } from "src/backend/services"
 import { getPaymentOptions } from "src/utils"
-
+import { PayToEmailClaimTransactionResult } from "@obsidion/kernel"
 
 export function ClaimFromEmail() {
   const location = useLocation()
@@ -37,10 +34,15 @@ export function ClaimFromEmail() {
   const [jwt, setJwt] = useState<JwtInput | null>(null)
   const [partialAddress, setPartialAddress] = useState("")
   const { emailRegistryService } = useEmail()
+  const { payToEmailService } = usePayToEmail()
   const [nonceRetries, setNonceRetries] = useState(0)
   const [fromPaylink, setFromPaylink] = useState(false)
   const [copiedAddress, setCopiedAddress] = useState(false)
   const [copiedPartialAddress, setCopiedPartialAddress] = useState(false)
+  const [queueId, setQueueId] = useState<string | null>(null)
+
+  // Connect to service status if queueId exists
+  useServiceStatus(payToEmailService, queueId);
 
   // Parse URL parameters on component mount
   useEffect(() => {
@@ -141,139 +143,6 @@ export function ClaimFromEmail() {
     setError("Google login failed. Please try again.")
   }
 
-  const claimFromEmail = async (escrowSecretStr: string, senderAddressStr: string, partialAddressStr: string) => {
-    console.log("[ClaimFromEmail] Starting claim process with escrow secret:", escrowSecretStr)
-    
-    if(!kernelAccount || !pxe || !emailRegistryService || !jwt) {
-      console.error("[ClaimFromEmail] Missing kernelAccount, pxe, or email hash")
-      return
-    }
-    const queueService = TransactionQueueService.getInstance()
-    const claimQueueId = queueService.addToQueue(`Claim Payment using paylink`, 30000)
-
-
-    try {
-      // Get transaction queue service
-      
-      // Create claim transaction queue item - estimated 30s
-      queueService.updateStatus(claimQueueId, "signing", 10)
-      
-      const paymentMethod = await getPaymentOptions(pxe)
-
-      const emailRegistry = await emailRegistryService.getEmailRegistry()
-      const registryAddress = emailRegistry.address
-
-      const secret = Fr.fromString(escrowSecretStr)
-      const paddy : PartialAddress = Fr.fromString(partialAddressStr)
-      const sender = AztecAddress.fromString(senderAddressStr)
-
-      // Update status to processing
-      queueService.updateStatus(claimQueueId, "proving", 30)
-
-      
-      try {
-        // Register account with PXE
-        try {
-          await pxe.registerAccount(secret, paddy)
-          await pxe.registerSender(sender)
-        } catch (registrationError) {
-          console.error("[ClaimFromEmail] Error registering account or sender:", registrationError)
-          throw new Error("Failed to register account or sender. Please check your credentials and try again.")
-        }
-
-        const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
-        const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
-        
-        // Skip note retrieval - we'll proceed directly with the claim
-        // Just use default token info since we can't retrieve from notes
-        //TODO: need to get token info from the contract
-        
-        
-        const escrowInstance = await AccountEscrowContract.at(escrowAddress, kernelAccount as Wallet)
-
-        // Update status to simulating
-        queueService.updateStatus(claimQueueId, "simulating", 60)
-        
-        try {
-          // Prepare the claim transaction
-          const claimTx = escrowInstance.methods.claim(jwt as any, registryAddress)
-          
-          // Update status to sending
-          queueService.updateStatus(claimQueueId, "sending", 80)
-
-          
-          // Now execute the transaction
-          const claimResult = await claimTx.send(paymentMethod).wait()
-          
-          // Get current time for successful completion
-          const completionTime = Date.now()
-          
-          // Update status to success
-          queueService.updateStatus(claimQueueId, "success", 100, undefined, claimResult.txHash?.toString())
-          
-          // Record transaction in history with minimal token information
-          TransactionService.createEmailPaymentTransaction(
-            claimQueueId,
-            claimResult.txHash?.toString() || "",
-            "Claim With Email",
-            null,
-            ""
-          )
-          
-          // Update transaction with completion information
-          TransactionService.updateTransactionCompletion(claimQueueId, "success", completionTime)
-          
-          console.log(claimResult)
-          
-          // Set success data for display - with minimal information
-          setTxId(claimResult.txHash?.toString() || "Transaction completed")
-          // Clear these values so they don't show in the UI
-          setReceivedAmount(null)
-          setTokenSymbol(null)
-
-          // Show success notification
-          return {
-            success: true,
-            txId: claimResult.txHash?.toString() || "Transaction completed"
-          }
-        } catch (simulationError: any) {
-          console.error("[ClaimFromEmail] Simulation or execution error:", simulationError)
-          
-          // Handle simulation error specifically
-          let errorMessage = simulationError.message || "Transaction simulation failed"
-          
-          // Check for the "No notes to claim" error specifically
-          if (errorMessage.includes("No notes to claim for this email hash")) {
-            errorMessage = "No funds available to claim. This payment may have already been claimed, refunded, or for another email.";
-          } else if (errorMessage.includes("unable to be added to state")) {
-            errorMessage = "Transaction simulation failed. This could be because the funds have already been claimed or there's an issue with the claim with email contract.";
-          }
-          
-          queueService.updateStatus(claimQueueId, "failed", 100, errorMessage)
-          throw new Error(errorMessage)
-        }
-      } catch (setupError) {
-        console.error("[ClaimFromEmail] Setup error:", setupError)
-        queueService.updateStatus(
-          claimQueueId,
-          "failed",
-          100,
-          setupError instanceof Error ? setupError.message : "Failed to set up claim process"
-        )
-        throw setupError
-      }
-    } catch (error) {
-      console.error("[ClaimFromEmail] Claim process error:", error)
-      queueService.updateStatus(
-        claimQueueId,
-        "failed",
-        100,
-        error instanceof Error ? error.message : "Failed to set up claim process"
-      )
-      throw error
-    }
-  }
-
   const handleClaim = async () => {
     if (!escrowSecret) {
       setError("Please enter the email claim secret")
@@ -290,28 +159,80 @@ export function ClaimFromEmail() {
       return
     }
 
+    if (!emailRegistryService || !payToEmailService || !kernelAccount || !pxe || !jwt) {
+      setError("Service not initialized or missing email verification")
+      return
+    }
+
     setLoading(true)
     setError(null)
 
     try {
-      // Call the actual claim function
-      const result = await claimFromEmail(escrowSecret, senderAddress, partialAddress)
+      // Get transaction queue service
+      const queueService = TransactionQueueService.getInstance()
       
-      // Set the success state
-      setSuccess(true)
+      // Create claim transaction queue item
+      const claimQueueId = queueService.addToQueue(`Claim Payment using paylink`, 30000)
+      setQueueId(claimQueueId)
+      
+      // Get fee payment options
+      const paymentOptions = await getPaymentOptions(pxe)
+      
+      // Get email registry contract address
+      const emailRegistry = await emailRegistryService.getEmailRegistry()
+      
+      // Call the claim method via service
+      const result : PayToEmailClaimTransactionResult = await payToEmailService.claimPayment(
+        escrowSecret,
+        senderAddress,
+        partialAddress,
+        jwt,
+        emailRegistry.address,
+        paymentOptions
+      )
+      const txHash = (await result.txHash).toString()
+      
+      // Record transaction in history with minimal token information
+      TransactionService.createEmailPaymentTransaction(
+        claimQueueId,
+        txHash,
+        "Claim With Email",
+        null,
+        ""
+      )
+
+      // mark as being mined
+      queueService.updateStatus(claimQueueId, "mining", 80, undefined, txHash)
+
+      const txResult = await result.txPromise
+
+      // Update status to completed
+      queueService.updateStatus(claimQueueId, "success", 100, undefined, txResult.txHash)
+      
+      // Update transaction with completion information
+      TransactionService.updateTransactionCompletion(claimQueueId, "success", Date.now())
+      
+      // Set success data for display
+      setTxId(txResult.txHash)
       setStep("success")
+      setSuccess(true)
       
     } catch (err: any) {
       console.error("Failed to claim payment:", err)
       
-      // Format error message more user-friendly
-      let errorMessage = err instanceof Error ? err.message : 'Unknown error';
-      
-      // If this specific error occurs, display a more user-friendly message
-      if (errorMessage.includes("No notes to claim for this email hash")) {
-        errorMessage = "No funds available to claim. This payment may have already been claimed or refunded.";
+      // Get transaction queue service to update status
+      const queueService = TransactionQueueService.getInstance()
+      if (queueId) {
+        queueService.updateStatus(
+          queueId,
+          "failed",
+          100,
+          err instanceof Error ? err.message : "Unknown error"
+        )
       }
       
+      // Format error message more user-friendly
+      let errorMessage = err instanceof Error ? err.message : 'Unknown error';
       setError(`Failed to claim payment: ${errorMessage}`)
     } finally {
       setLoading(false)
@@ -587,10 +508,10 @@ export function ClaimFromEmail() {
               
               <button
                 onClick={handleClaim}
-                disabled={loading || !escrowSecret || !senderAddress || !partialAddress}
+                disabled={loading || !escrowSecret || !senderAddress || !partialAddress || !payToEmailService || !emailRegistryService || !jwt}
                 className={cn(
                   "w-full px-4 py-3 flex items-center justify-center rounded-md transition-colors",
-                  loading || !escrowSecret || !senderAddress || !partialAddress
+                  loading || !escrowSecret || !senderAddress || !partialAddress || !payToEmailService || !emailRegistryService || !jwt
                     ? "bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-not-allowed"
                     : "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900",
                 )}
