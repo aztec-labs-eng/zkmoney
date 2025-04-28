@@ -20,6 +20,7 @@ import { KernelAccountContract, KernelAccountContractArtifact } from "../artifac
 import { KernelAuthenticatorInterface } from "./authenticators/index.js"
 import { EmailParams } from "../utils/index.js"
 import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "../fee/index.js"
+import { createAsyncTransaction } from "../utils/helper.js"
 export * from "./authenticators/index.js"
 export {
   KernelAccountContractArtifact,
@@ -53,7 +54,11 @@ export async function createKernelAccountWallet(
   authWitnessProvider: KernelAuthenticatorInterface,
   deployer: AccountWallet,
   options: CreateKernelAccountWalletOptions,
-): Promise<KernelAccountWalletWithKey> {
+): Promise<{ 
+  kernelAccount: KernelAccountWalletWithKey, 
+  txHash: Promise<string>, 
+  txPromise: Promise<any> 
+}> {
   const SALT = options.salt ? new Fr(options.salt) : Fr.random()
 
   console.log("Creating kernel account with params:", {
@@ -117,26 +122,40 @@ export async function createKernelAccountWallet(
     let feeOptions = await constructFeeOptions(pxe, deployer, options.feeOps)
     console.log("feeOptions: ", feeOptions)
 
-    const tx = deployMethod.send({
-      fee: feeOptions,
-      contractAddressSalt: SALT,
-      universalDeploy: true,
-      skipPublicDeployment: false,
-      skipClassRegistration: false,
-      skipPublicSimulation: true,
-      extraPayloads: [deployArgsResult],
-    })
+    const asyncTx = createAsyncTransaction(
+      async () => {
+        const sentTx = deployMethod.send({
+          fee: feeOptions,
+          contractAddressSalt: SALT,
+          universalDeploy: true,
+          skipPublicDeployment: false,
+          skipClassRegistration: false,
+          skipPublicSimulation: true,
+          extraPayloads: [deployArgsResult],
+        })
+        
+        const txHash = await sentTx.getTxHash()
+        return { sentTx, txHash: txHash.toString() }
+      },
+      async ({ sentTx }) => {
+        console.time("waiting for tx to be mined")
+        const deployTx = await sentTx.wait({
+          timeout: options.timeout,
+        })
+        console.timeEnd("waiting for tx to be mined")
 
-    console.time("waiting for tx to be mined")
-    const deployTx = await tx.wait({
-      timeout: options.timeout,
-    })
-    console.timeEnd("waiting for tx to be mined")
+        console.log("deployTx: ", deployTx.txHash.toString())
+        console.log("deployed contract: ", deployTx.contract.address.toString())
+        
+        return deployTx
+      }
+    )
 
-    console.log("deployTx: ", deployTx.txHash.toString())
-    console.log("deployed contract: ", deployTx.contract.address.toString())
-
-    return kernelAccount
+    return { 
+      kernelAccount, 
+      txHash: asyncTx.txHash, 
+      txPromise: asyncTx.txPromise 
+    }
   } catch (error: any) {
     console.error("Deploy failed with error:", error)
     if (error.response) {

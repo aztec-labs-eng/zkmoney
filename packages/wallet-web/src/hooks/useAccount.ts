@@ -313,7 +313,7 @@ export const useAccount = () => {
           console.log("Email registry address:", emailParams.emailRegistryAddr.toString())
         }
 
-        kernelAccount = await createKernelAccountWallet(
+        const result = await createKernelAccountWallet(
           pxe,
           Fr.fromString(secretKey),
           kernelAuthenticator,
@@ -325,8 +325,20 @@ export const useAccount = () => {
             timeout: isProd ? TESTNET_TIMEOUT : undefined,
           },
         )
-
+        
+        kernelAccount = result.kernelAccount
         console.log("Account created at:", kernelAccount.getAddress().toString())
+
+        await result.txHash
+
+        // Keep a reference to the promise to see logging
+        const txPromiseRef = result.txPromise;
+        txPromiseRef.then(() => {
+          console.log("Transaction completed");
+        }).catch(error => {
+          console.error("Transaction failed:", error);
+        });
+        
       } catch (error) {
         console.error("Failed to create kernel account:", error)
         throw error
