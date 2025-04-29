@@ -40,6 +40,7 @@ export function ClaimFromEmail() {
   const [copiedAddress, setCopiedAddress] = useState(false)
   const [copiedPartialAddress, setCopiedPartialAddress] = useState(false)
   const [queueId, setQueueId] = useState<string | null>(null)
+  const [linkSuccess, setLinkSuccess] = useState(false)
 
   // Connect to service status if queueId exists
   useServiceStatus(payToEmailService, queueId);
@@ -48,13 +49,13 @@ export function ClaimFromEmail() {
   useEffect(() => {
     // Get query parameters from both standard URL and hash-based routing
     const searchParams = new URLSearchParams(location.search)
-    // Also check hash fragment for parameters in case of hash-based routing
-    const hashParams = location.hash ? new URLSearchParams(location.hash.split('?')[1] || '') : new URLSearchParams()
+    // // Also check hash fragment for parameters in case of hash-based routing
+    // const hashParams = location.hash ? new URLSearchParams(location.hash.split('?')[1] || '') : new URLSearchParams()
     
     // Try to get params from either source
-    const secretParam = searchParams.get('secret') || hashParams.get('secret')
-    const senderParam = searchParams.get('sender') || hashParams.get('sender')
-    const partialAddressParam = searchParams.get('partial') || hashParams.get('partial')
+    const secretParam = searchParams.get('secret') 
+    const senderParam = searchParams.get('sender') 
+    const partialAddressParam = searchParams.get('partial') 
 
     
     if (secretParam && senderParam && partialAddressParam) {
@@ -87,6 +88,54 @@ export function ClaimFromEmail() {
     }
     getNonce()
   }, [pxe, nonceRetries])
+
+  const handleClaimLinkInput = async (input: string) => {
+    if (!input || input.trim() === '') return;
+    
+    try {
+      let secret, sender, partial;
+      
+      // If the input is a full URL, extract parameters
+      if (input.includes('?')) {
+        const url = new URL(input);
+        secret = url.searchParams.get('secret');
+        sender = url.searchParams.get('sender');
+        partial = url.searchParams.get('partial');
+      } else {
+        // If it's just the parameters, try to parse them directly
+        const params = new URLSearchParams(input);
+        secret = params.get('secret');
+        sender = params.get('sender');
+        partial = params.get('partial');
+      }
+      
+      if (secret && sender && partial) {
+        setEscrowSecret(secret);
+        setSenderAddress(sender);
+        setPartialAddress(partial);
+        setFromPaylink(true);
+        setError(null); // Clear any existing errors
+        
+        // Show success message
+        setLinkSuccess(true);
+        
+        // Clear success message after 3 seconds
+        setTimeout(() => {
+          setLinkSuccess(false);
+        }, 3000);
+        
+        // If email is already verified, move to details step
+        if (emailVerified) {
+          setStep("details");
+        }
+        // Otherwise remain on verify step to allow Google sign-in
+      } else {
+        setError("Invalid claim link. Please check the link and try again.");
+      }
+    } catch (err) {
+      setError("Invalid claim link format. Please check the link and try again.");
+    }
+  }
 
   const handleGoogleSuccess = async (credentialResponse: CredentialResponse) => {
     if (!kernelAccount || !pxe) {
@@ -128,8 +177,12 @@ export function ClaimFromEmail() {
       }
       
       // Set email as verified and move to the details step
-      setEmailVerified(true)
-      setStep("details")
+      setEmailVerified(true);
+      
+      // Move to details if claim link parameters are already provided
+      if (fromPaylink) {
+        setStep("details");
+      }
       
     } catch (err) {
       console.error("[ClaimFromEmail] Failed to verify email:", err)
@@ -302,65 +355,112 @@ export function ClaimFromEmail() {
               
               <div className="text-center">
                 <p className="text-sm text-gray-600 dark:text-gray-400">
-                  Please verify your email address using the Google sign-in below.
+                  Please verify your email address using the Google sign-in pop-up.
                   This is required to claim your payment securely.
                 </p>
               </div>
+
+              {/* Consolidated status notifications */}
+              {(emailVerified || fromPaylink) && (
+                <div className="bg-green-50 dark:bg-green-900/20 rounded-md p-3">
+                  <div className="space-y-3">
+                    {emailVerified && (
+                      <div className="flex items-center space-x-3">
+                        <CheckCircle className="h-5 w-5 text-green-500 dark:text-green-400" />
+                        <div>
+                          <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Email verified</p>
+                          <p className="text-xs text-gray-500 dark:text-gray-400">{email}</p>
+                        </div>
+                      </div>
+                    )}
+                    
+                    {fromPaylink && (
+                      <div className="flex items-center space-x-3">
+                        <CheckCircle className="h-5 w-5 text-green-500 dark:text-green-400" />
+                        <div>
+                          <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Claim link Read!</p>
+                        </div>
+                      </div>
+                    )}
+                    
+                    {linkSuccess && !fromPaylink && !error && (
+                      <div className="flex items-center space-x-3">
+                        <CheckCircle className="h-5 w-5 text-green-500 dark:text-green-400" />
+                        <div>
+                          <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Processing claim link</p>
+                          <p className="text-xs text-gray-500 dark:text-gray-400">Please wait...</p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+              
+            {!escrowSecret && !partialAddress && !senderAddress && ( 
+              <div className="space-y-2">
+                <label className="text-sm font-bold text-gray-500 dark:text-gray-400">Or paste claim link here or in the url</label>
+                <input
+                  type="text"
+                  placeholder="Paste claim link"
+                  onChange={(e) => handleClaimLinkInput(e.target.value)}
+                  className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono text-sm"
+                />
+              </div>
+            )}
             </div>
           )}
 
           {step === "details" && (
             <div className="space-y-6">
-              {emailVerified && (
-                <div className="p-3 bg-green-50 dark:bg-green-900/20 rounded-md flex items-center space-x-3">
-                  <CheckCircle className="h-5 w-5 text-green-500 dark:text-green-400" />
-                  <div>
-                    <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Email verified</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">{email}</p>
-                  </div>
+              {/* Consolidated status notifications */}
+              <div className="bg-green-50 dark:bg-green-900/20 rounded-md p-3">
+                <div className="space-y-3">
+                  {emailVerified && (
+                    <div className="flex items-center space-x-3">
+                      <CheckCircle className="h-5 w-5 text-green-500 dark:text-green-400" />
+                      <div>
+                        <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Email verified</p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">{email}</p>
+                      </div>
+                    </div>
+                  )}
+                  
+                  {fromPaylink && (
+                    <div className="flex items-center space-x-3">
+                      <CheckCircle className="h-5 w-5 text-green-500 dark:text-green-400" />
+                      <div>
+                        <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Claim link success</p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">Ready to claim payment</p>
+                      </div>
+                    </div>
+                  )}
+                  
+                  {linkSuccess && !fromPaylink && !error && (
+                    <div className="flex items-center space-x-3">
+                      <CheckCircle className="h-5 w-5 text-green-500 dark:text-green-400" />
+                      <div>
+                        <p className="text-sm font-medium text-gray-800 dark:text-gray-200">Processing claim link</p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">Please wait...</p>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              )}
+              </div>
 
               <div className="h-px bg-gray-200 dark:bg-gray-700 my-4"></div>
 
-              {/* <div className="space-y-4">
-                <div className="space-y-2">
-                  <label className="text-sm font-bold text-gray-500 dark:text-gray-400">Email Claim Secret</label>
+              {/* Claim link input in details step */}
+              {!fromPaylink && (
+                <div className="space-y-2 mb-4">
+                  <label className="text-sm font-bold text-gray-500 dark:text-gray-400">Paste claim link</label>
                   <input
                     type="text"
-                    placeholder="Enter email claimsecret"
-                    value={escrowSecret}
-                    onChange={(e) => setEscrowSecret(e.target.value)}
-                    disabled={loading}
+                    placeholder="Paste your claim link here"
+                    onChange={(e) => handleClaimLinkInput(e.target.value)}
                     className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono text-sm"
                   />
                 </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-bold text-gray-500 dark:text-gray-400">Sender Address</label>
-                  <input
-                    type="text"
-                    placeholder="Enter sender address"
-                    value={senderAddress}
-                    onChange={(e) => setSenderAddress(e.target.value)}
-                    disabled={loading}
-                    className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono text-sm"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-bold text-gray-500 dark:text-gray-400">Partial Address</label>
-                  <input
-                    type="text"
-                    placeholder="Enter partial address"
-                    value={partialAddress}
-                    onChange={(e) => setPartialAddress(e.target.value)}
-                    disabled={loading}
-                    className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 font-mono text-sm"
-                  />
-                </div>
-              </div> */}
-              {/* </div> */}
+              )}
             </div>
           )}
 
@@ -377,7 +477,7 @@ export function ClaimFromEmail() {
               </h3>
               
               <p className="text-center text-sm text-gray-600 dark:text-gray-400">
-                Your payment has been successfully claimed to your wallet. The transaction has been recorded on the blockchain.
+                Your payment has been successfully claimed to your wallet.
               </p>
 
               <div className="bg-green-50 dark:bg-green-900/20 rounded-lg p-4 border border-green-200 dark:border-green-800">
@@ -427,18 +527,19 @@ export function ClaimFromEmail() {
                   <Loader2 className="h-5 w-5 animate-spin text-gray-500 dark:text-gray-400" />
                 </div>
               ) : nonce ? (
-                <div style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
-                  <GoogleLogin
-                        onSuccess={handleGoogleSuccess}
-                        onError={handleGoogleError}
-                        useOneTap={true}
-                        nonce={nonce}
-                        type="standard"
-                        shape="pill"
-                        theme="filled_black"
-                        size="large"
-                        width="50%"
-                      />
+                <div className="w-full">
+                  {/* Hidden container for OneTap flow */}
+                  <div id="google-one-tap-container" className="hidden">
+                    <GoogleLogin
+                      onSuccess={handleGoogleSuccess}
+                      onError={handleGoogleError}
+                      useOneTap={true}
+                      nonce={nonce}
+                      type="icon"
+                      context="signin"
+                      auto_select={true}
+                    />
+                  </div>
                 </div>
               ) : (
                 <div className="flex items-center justify-center py-3">
@@ -450,61 +551,6 @@ export function ClaimFromEmail() {
 
           {step === "details" && (
             <div className="space-y-4">
-              {fromPaylink && (
-                <div className="bg-purple-50 dark:bg-blue-900/30 rounded-lg p-4 border border-purple-200 dark:border-blue-800 mb-4">
-                  <h3 className="text-sm font-medium text-gray-800 dark:text-gray-200 mb-2 flex items-center">
-                    <Mail className="h-4 w-4 mr-2 text-purple-500 dark:text-blue-400" />
-                    Payment Link Details
-                  </h3>
-                  
-                  <div className="space-y-2 text-xs">
-                    <div className="flex justify-between items-center">
-                      <span className="text-gray-600 dark:text-gray-400">Escrow Secret:</span>
-                      <div className="flex items-center">
-                        <span className="font-mono text-gray-800 dark:text-gray-200 mr-2 truncate max-w-[150px]">
-                          {escrowSecret.substring(0, 12)}...
-                        </span>
-                        <button
-                          onClick={() => copyToClipboard(escrowSecret, setCopied)}
-                          className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-                        >
-                          {copied ? <CheckCircle className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
-                        </button>
-                      </div>
-                    </div>
-                    
-                    <div className="flex justify-between items-center">
-                      <span className="text-gray-600 dark:text-gray-400">Sender Address:</span>
-                      <div className="flex items-center">
-                        <span className="font-mono text-gray-800 dark:text-gray-200 mr-2 truncate max-w-[150px]">
-                          {senderAddress.substring(0, 10)}...
-                        </span>
-                        <button
-                          onClick={() => copyToClipboard(senderAddress, setCopiedAddress)}
-                          className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-                        >
-                          {copiedAddress ? <CheckCircle className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
-                        </button>
-                      </div>
-                    </div>
-                    
-                    <div className="flex justify-between items-center">
-                      <span className="text-gray-600 dark:text-gray-400">Partial Address:</span>
-                      <div className="flex items-center">
-                        <span className="font-mono text-gray-800 dark:text-gray-200 mr-2 truncate max-w-[150px]">
-                          {partialAddress.substring(0, 10)}...
-                        </span>
-                        <button
-                          onClick={() => copyToClipboard(partialAddress, setCopiedPartialAddress)}
-                          className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-                        >
-                          {copiedPartialAddress ? <CheckCircle className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
               
               <button
                 onClick={handleClaim}
