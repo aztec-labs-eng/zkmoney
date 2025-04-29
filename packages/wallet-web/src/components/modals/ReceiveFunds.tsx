@@ -83,6 +83,12 @@ export function ReceiveFunds(
             <Globe className="h-3 w-3 mr-1" />
             <span>Network: {NetworkStorage.getNetworkSync().displayName || "Unknown"}</span>
           </div>
+          <p className="text-gray-600 dark:text-gray-300 mt-2">
+            1. Before you can receive an asset, you will need to import the token into your wallet.
+          </p>
+          <p className="text-gray-600 dark:text-gray-300">
+            2. Add the sender into your contacts list.
+          </p>
         </div>
 
         {/* View Toggle */}
