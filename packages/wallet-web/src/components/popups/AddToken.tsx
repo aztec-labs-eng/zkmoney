@@ -18,6 +18,8 @@ export function AddToken(params: AddTokenProps) {
   const [error, setError] = useState<string | null>(null)
   const [existingTokens, setExistingTokens] = useState<string[]>([])
 
+  console.log("add token popup")
+
   // Check for already existing tokens
   useEffect(() => {
     const currentAccountTokens = TokenStorage.getCurrentAccountTokens()

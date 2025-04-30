@@ -1,6 +1,6 @@
 import { X } from "lucide-react"
 import { useState } from "react"
-
+import { DEFAULT_DECIMALS } from "@obsidion/kernel"
 interface AddTokenModalProps {
   opened: boolean
   onClose: () => void
@@ -17,7 +17,9 @@ export function AddTokenModal(
   const [address, setAddress] = useState("")
   const [name, setName] = useState("")
   const [symbol, setSymbol] = useState("")
-  const [decimals, setDecimals] = useState<number>(18)
+  const [decimals, setDecimals] = useState<number>(DEFAULT_DECIMALS)
+
+  console.log("add token modal")
 
   if (!opened) return null
 
@@ -27,7 +29,7 @@ export function AddTokenModal(
     setAddress("")
     setName("")
     setSymbol("")
-    setDecimals(18)
+    setDecimals(DEFAULT_DECIMALS)
     onClose()
   }
 
@@ -109,7 +111,7 @@ export function AddTokenModal(
               type="number"
               required
               min="0"
-              max="18"
+              max={DEFAULT_DECIMALS}
               value={decimals}
               onChange={(e) => setDecimals(parseInt(e.target.value))}
               className="w-full rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-purple-300 focus:ring focus:ring-purple-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200"

@@ -11,6 +11,7 @@ import {
   TokenStorage,
 } from "./index"
 import { AccountState, Token, TokenInTxService } from "src/types"
+import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/kernel"
 
 // Define a type for the result of faucet operations
 export type FaucetResult = {
@@ -234,19 +235,19 @@ const faucetAssets = [
   {
     name: "Ethereum",
     symbol: "ETH",
-    decimals: 18,
+    decimals: DEFAULT_DECIMALS,
     amount: "3",
   },
   {
     name: "Dai Stablecoin",
     symbol: "DAI",
-    decimals: 18,
+    decimals: DEFAULT_DECIMALS,
     amount: "1000",
   },
   {
     name: "USD Coin",
     symbol: "USDC",
-    decimals: 6,
+    decimals: USDC_DECIMALS,
     amount: "1000",
   },
 ]
