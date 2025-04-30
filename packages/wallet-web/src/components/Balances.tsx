@@ -23,11 +23,13 @@ import {
   TokenStorage,
 } from "src/backend"
 import { AddTokenModal, RemoveTokenModal } from "./modals"
+import { AztecAddress } from "@aztec/aztec.js"
+import { TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 
 const ITEMS_PER_PAGE = 10
 
 export function Balance() {
-  const { pxe, isPXESynched } = useNetworkContext()
+  const { pxe, aztecNode, isPXESynched } = useNetworkContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset, tokenService } = useAssetContext()
   const { updateSelectedAction } = useUIConfigContext()
 
@@ -138,6 +140,22 @@ export function Balance() {
     symbol: string,
     decimals: number,
   ) => {
+    if (!pxe || !aztecNode) {
+      console.error("PXE or Aztec Node not found")
+      return
+    }
+
+    const contract = await aztecNode.getContract(AztecAddress.fromString(address))
+    if (!contract) {
+      console.error("Contract not found in Aztec Node")
+      return
+    }
+
+    await pxe.registerContract({
+      instance: contract,
+      artifact: TokenContractArtifact,
+    })
+
     await TokenStorage.addTokenToAccount({ address, name, symbol, decimals })
     loadAssets(true)
     setIsAddTokenModalOpen(false)
