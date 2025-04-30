@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import { obsidionLogoDark2, obsidionLogoLight2 } from "src/assets"
 import { GlobeIcon } from "lucide-react"
 import { PXE } from "@aztec/aztec.js"
@@ -18,6 +18,7 @@ import {
   PopupMessage,
 } from "src/hooks"
 import { getWalletURL, isDefined } from "src/utils"
+import { type BridgeInterface } from "@obsidion/bridge"
 
 export function WalletPopup() {
   const { handleGetAccount, fetchSecretKeyTimeout, pxeInitPromise } = popupAccountManager()
@@ -32,18 +33,15 @@ export function WalletPopup() {
     handleSendResponseToHost,
     destroyAll,
   } = useObsidionBridge(true)
+  const [accountNotFoundInfo, setAccountNotFoundInfo] = useState<{
+    bridge: BridgeInterface
+    connectionReqId: string
+  } | null>(null)
 
   console.log("uiState in WalletPopup: ", uiState)
 
   useEffect(() => {
     console.log("useEffect in WalletPopup: ", bridge, obsidionRpcService)
-
-    // check if acc exists
-    const accLen = AccountStorage.getAccounts().length
-    if (accLen == 0) {
-      setUiState({ component: "AccountNotFound" })
-      return
-    }
 
     if (!isDefined(bridge, "bridge")) return
     if (!isDefined(obsidionRpcService, "obsidionRpcService")) return
@@ -60,6 +58,17 @@ export function WalletPopup() {
       }
 
       const latestRequest = queue[queue.length - 1]
+
+      // check if acc exists
+      const accLen = AccountStorage.getAccounts().length
+      if (accLen == 0) {
+        setAccountNotFoundInfo({
+          bridge: bridge,
+          connectionReqId: latestRequest.requestId,
+        })
+        setUiState({ component: "AccountNotFound" })
+        return
+      }
 
       let extraParams = { uiManager } as ExtraParams // Initialize extraParams with uiManager
 
@@ -183,13 +192,26 @@ export function WalletPopup() {
     }
   }, [obsidionRpcService, bridge, uiManager, pxeInitPromise])
 
-  const handleVisitObsidionApp = (destroyConnection: boolean = false) => {
+  const handleVisitObsidionApp = async (destroyConnection: boolean = false) => {
+    if (accountNotFoundInfo && accountNotFoundInfo.bridge && accountNotFoundInfo.connectionReqId) {
+      await handleSendResponseToHost(
+        accountNotFoundInfo.bridge,
+        accountNotFoundInfo.connectionReqId,
+        {
+          error: {
+            code: -32000,
+            message: "Connection failed. Please try again.",
+          },
+        },
+      )
+    }
     if (destroyConnection) {
       destroyAll()
     }
     const url = getWalletURL()
     // Open in a new tab, not in the popup
     window.open(url, "_blank", "noopener,noreferrer")
+
     setTimeout(() => {
       window.close()
     }, 1500)
