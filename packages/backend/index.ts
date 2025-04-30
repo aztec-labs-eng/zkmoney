@@ -24,6 +24,7 @@ import {
   ObsidionDeployerFPCContractArtifact,
   TESTNET_TIMEOUT,
   AccountEscrowContract,
+  FEE_MULTIPLIER,
 } from "@obsidion/kernel"
 import dotenv from "dotenv"
 import { computePartialAddress } from "@aztec/stdlib/contract"
@@ -107,7 +108,7 @@ export async function deployContracts(
     const fee = {
       paymentMethod: new FeeJuicePaymentMethod(obsidionDeployerFPC.getAddress()),
       gasSettings: {
-        maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(2),
+        maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
       },
     }
 

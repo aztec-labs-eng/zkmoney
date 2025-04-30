@@ -1,7 +1,7 @@
 import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { TESTNET_TIMEOUT } from "../utils/constants.js"
+import { FEE_MULTIPLIER, TESTNET_TIMEOUT } from "../utils/constants.js"
 import { EventEmitter } from "eventemitter3"
 import { createAsyncTransaction } from "../utils/helper.js"
 import { IdentityTransactionResult } from "../utils/types.js"
@@ -314,7 +314,7 @@ export class IdentityRegistryService extends EventEmitter {
     const sendOptions: SendMethodOptions = options ?? {
       fee: {
         gasSettings: GasSettings.default({
-          maxFeesPerGas: (await this.admin.getCurrentBaseFees()).mul(1.5),
+          maxFeesPerGas: (await this.admin.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
         }),
       },
       nonce: Fr.random(),

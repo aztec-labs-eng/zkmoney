@@ -21,7 +21,7 @@ import { mnemonicToAccount } from "viem/accounts"
 import { createL1Clients, createEthereumChain, L1Clients } from "@aztec/ethereum"
 import { ObsidionDeployerFPCContractClass } from "./ObsidionDeployerFPCContract.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { L1_CHAIN_ID, sendEmptyTxs, TESTNET_TIMEOUT } from "../utils/index.js"
+import { FEE_MULTIPLIER, L1_CHAIN_ID, sendEmptyTxs, TESTNET_TIMEOUT } from "../utils/index.js"
 import { getSponsoredFeePaymentMethod } from "./sponsored_feepayment_method.js"
 //everything is done on one pxe for now.
 
@@ -126,7 +126,7 @@ export class FeeJuiceDeployer {
               ? new FeeJuicePaymentMethod(this.deployer.getAddress())
               : await getSponsoredFeePaymentMethod(this.pxe),
             gasSettings: GasSettings.default({
-              maxFeesPerGas: (await this.pxe.getCurrentBaseFees()).mul(1.5),
+              maxFeesPerGas: (await this.pxe.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
             }),
           },
           skipClassRegistration: false,
@@ -252,7 +252,7 @@ export class FeeJuiceDeployer {
               messageLeafIndex,
             }),
             gasSettings: GasSettings.default({
-              maxFeesPerGas: (await this.obsidionDeployerFPC.getCurrentBaseFees()).mul(1.5),
+              maxFeesPerGas: (await this.obsidionDeployerFPC.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
             }),
           },
           skipClassRegistration: false,
@@ -279,7 +279,7 @@ export class FeeJuiceDeployer {
               ? new FeeJuicePaymentMethod(this.deployer.getAddress())
               : await getSponsoredFeePaymentMethod(this.pxe),
             gasSettings: GasSettings.default({
-              maxFeesPerGas: (await this.obsidionDeployerFPC.getCurrentBaseFees()).mul(1.5),
+              maxFeesPerGas: (await this.obsidionDeployerFPC.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
             }),
           },
         })
