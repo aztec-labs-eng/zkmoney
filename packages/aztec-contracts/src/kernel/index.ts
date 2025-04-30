@@ -251,7 +251,7 @@ export const constructFeeOptions = async (
   }
 
   const gasSettings = GasSettings.default({
-    maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(5.1),
+    maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(3),
   })
 
   // if fpc address is the same as the deployer, use the fee juice payment method
