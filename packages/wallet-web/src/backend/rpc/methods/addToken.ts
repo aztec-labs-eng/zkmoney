@@ -36,6 +36,8 @@ export const addToken = z
     const currentAccount = AccountStorage.getCurrentAccount()
     console.log("currentAccount in requestAccounts: ", currentAccount)
 
+    console.log("add token backend service")
+
     assert(currentAccount && currentAccount.completeAddress, "No accounts found")
 
     const confirmed = await uiManager.changeUIToAddToken({

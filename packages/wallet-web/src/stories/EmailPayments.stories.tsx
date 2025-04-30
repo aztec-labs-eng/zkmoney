@@ -4,6 +4,7 @@ import { GoogleOAuthProvider } from "@react-oauth/google";
 import { EmailPayments } from "../components/PayToEmail/EmailPayments"
 import { BrowserRouter } from "react-router-dom"
 import React from "react";
+import { DEFAULT_DECIMALS } from "@obsidion/kernel";
 
 // Mock data for the necessary contexts
 const mockAccountContext = {
@@ -23,7 +24,7 @@ const mockAssetContext = {
       symbol: "ETH",
       name: "Ethereum",
       address: "0x2345678901234567890123456789012345678901",
-      decimals: 18,
+      decimals: DEFAULT_DECIMALS,
       balance: "1000000000000000000",
       publicBalance: "500000000000000000",
       privateBalance: "500000000000000000",

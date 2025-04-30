@@ -1,4 +1,4 @@
-import { KernelAccountWalletWithKey, LoadingStatus, UIManager } from "src/backend"
+import { DEFAULT_DECIMALS, FEE_JUICE_DECIMALS, KernelAccountWalletWithKey, LoadingStatus, UIManager } from "src/backend"
 import { type RpcRequestMap } from "@nemi-fi/wallet-sdk/internal"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
@@ -60,7 +60,8 @@ export function ConfirmTx(params: ConfirmTxProps) {
       setIsLoading(true)
 
       uiManager.on("feesEstimated", ({ daFees, l2Fees }) => {
-        setFees(formatUnits(BigInt(daFees) + BigInt(l2Fees), 18))
+        const fees = BigInt(daFees) + BigInt(l2Fees)
+        setFees(formatUnits(fees, FEE_JUICE_DECIMALS))
       })
     } catch (error) {
       console.error("Transaction signing/proving failed:", error)

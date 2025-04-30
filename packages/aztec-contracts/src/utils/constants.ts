@@ -9,6 +9,10 @@ export const INITIAL_DELAY_BLOCKS = 0
 export const CAPSULE_SLOT = 1234
 export const TESTNET_TIMEOUT = 120000
 export const FEE_MULTIPLIER = 3
+export const DEFAULT_DECIMALS = 18
+export const USDC_DECIMALS = 6
+export const FEE_JUICE_DECIMALS = 0
+
 
 export const L1_CHAIN_ID = {
   LOCAL: 31337,
