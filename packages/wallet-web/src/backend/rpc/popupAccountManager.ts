@@ -171,14 +171,14 @@ export const popupAccountManager = () => {
           const isValid = await validateEvent(event)
           if (!isValid) return
 
-          const message: PopupMessageSecretKey = event.data
+          const message: PopupMessage = event.data
           if (message.type === POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP) {
             channelRef.current?.removeEventListener("message", messageHandler)
 
             // Clear the timeout since we got a response
             clearTimeout(timeoutId)
 
-            const payload = message.payload
+            const payload = message.payload as PopupMessageSecretKey
             if (payload && payload.secretKey !== "") {
               try {
                 const account = await recoverKernelAccount(payload.secretKey, pxeInitPromise)

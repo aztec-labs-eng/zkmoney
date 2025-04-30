@@ -1,8 +1,6 @@
 import { z } from "zod"
-import { AccountStorage } from "src/backend"
 import { assert } from "ts-essentials"
 import { UIManager } from "../popupUIManager"
-import { compAddrToAztecAddr } from "src/utils"
 
 export const requestAccounts = z
   .function()
@@ -14,18 +12,13 @@ export const requestAccounts = z
   .implement(async (extraParams) => {
     const { uiManager } = extraParams
 
-    // TODO: pass permissions etc...
-    const confirmed = await uiManager.changeUIToConnectWallet({})
-    if (!confirmed) {
-      throw new Error("User rejected connect wallet")
-    }
-    const currentAccount = AccountStorage.getCurrentAccount()
-    console.log("currentAccount in requestAccounts: ", currentAccount)
+    // Ask user to approve connection and select account
+    const result = await uiManager.changeUIToConnectWallet({})
+    assert(result.approved, "User rejected connect wallet")
 
-    assert(currentAccount && currentAccount.completeAddress, "No accounts found")
+    // Use the selected account address if provided
+    assert(result.address, "No account selected")
+    const aztecAddress = result.address
 
-    const aztecAddress = await compAddrToAztecAddr(currentAccount.completeAddress)
-
-    // TODO: only return selected accounts
     return [aztecAddress]
   })

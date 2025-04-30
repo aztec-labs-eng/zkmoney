@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { AccountStorage, UIManager } from "src/backend"
 import { compAddrToAztecAddrStr, shortenAddressSm } from "src/utils"
 import { CheckCircle2, Loader2, Shield } from "lucide-react"
+import { POPUP_MESSAGE_TYPES, PopupMessage, useBroadCastChannel } from "src/hooks"
 
 type ConnectWalletProps = {
   uiManager: UIManager
@@ -10,7 +11,9 @@ type ConnectWalletProps = {
 // TODO: load after clicking close button
 
 export function ConnectWallet({ uiManager }: ConnectWalletProps) {
+  const { sendMessage } = useBroadCastChannel()
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
+  console.log("selectedIndex in ConnectWallet: ", selectedIndex)
   const [accounts, setAccounts] = useState<
     | {
         id: number
@@ -50,11 +53,18 @@ export function ConnectWallet({ uiManager }: ConnectWalletProps) {
     if (selectedIndex === undefined) return
 
     try {
-      AccountStorage.setCurrentIndex(selectedIndex)
-      await uiManager.confirm()
+      const account = accounts?.[selectedIndex]
+      await uiManager.confirm({ approved: true, address: account?.address })
       setIsLoading(true)
       setLoadingMessage("Connecting...")
       await new Promise((resolve) => setTimeout(resolve, 500))
+      await sendMessage({
+        from: "popup",
+        type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ACCOUNT_REQ,
+        payload: {
+          index: selectedIndex,
+        },
+      } as PopupMessage)
     } catch (error) {
       console.error("Connection confirmation failed:", error)
       setIsLoading(false)
