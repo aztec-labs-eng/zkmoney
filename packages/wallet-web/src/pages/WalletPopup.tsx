@@ -193,13 +193,17 @@ export function WalletPopup() {
   }, [obsidionRpcService, bridge, uiManager, pxeInitPromise])
 
   const handleVisitObsidionApp = async (destroyConnection: boolean = false) => {
-    if (bridge && accountNotFoundInfo?.connectionReqId) {
-      await handleSendResponseToHost(bridge, accountNotFoundInfo.connectionReqId, {
-        error: {
-          code: -32000,
-          message: "Connection failed. Please try again.",
+    if (accountNotFoundInfo && accountNotFoundInfo.bridge && accountNotFoundInfo.connectionReqId) {
+      await handleSendResponseToHost(
+        accountNotFoundInfo.bridge,
+        accountNotFoundInfo.connectionReqId,
+        {
+          error: {
+            code: -32000,
+            message: "Connection failed. Please try again.",
+          },
         },
-      })
+      )
     }
     if (destroyConnection) {
       destroyAll()
