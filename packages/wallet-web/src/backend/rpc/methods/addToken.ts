@@ -47,8 +47,8 @@ export const addToken = z
     }
 
     // Get current token addresses to check for existing tokens
-    const currentAccountTokens = TokenStorage.getCurrentAccountTokens()
-    const existingAddresses = currentAccountTokens.map((token) => token.address.toLowerCase())
+    const allTokens = TokenStorage.getTokens()
+    const existingAddresses = allTokens.map((token) => token.address.toLowerCase())
 
     const assets = requestParam.assets
     for (const asset of assets) {
@@ -61,7 +61,8 @@ export const addToken = z
           continue
         }
 
-        await TokenStorage.addTokenToAccount({
+        // Add token globally without specifying an account
+        TokenStorage.addToken({
           address: asset.options.address,
           name: asset.options.name,
           symbol: asset.options.symbol,

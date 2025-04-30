@@ -62,40 +62,28 @@ export const useAsset = () => {
     setTokenService(tokenService)
   }, [pxe, aztecNode, kernelAccount])
 
-  // Keep track of all tokens across accounts
+  // Keep track of all tokens
   useEffect(() => {
     if (!tokenService) return
 
-    const allAccounts = AccountStorage.getAccounts() || []
+    // Get all registered tokens
     const allTokens = new Set<string>()
-
-    // Store original index
-    const originalIndex = AccountStorage.getCurrentIndex()
-
-    // First collect all tokens from all accounts
-    allAccounts.forEach((account) => {
-      account.tokens.forEach((tokenAddress) => {
-        const token = TokenStorage.getTokens().find((t) => t.address === tokenAddress)
-        if (token) {
-          // Add token info to global token service if not already present
-
-          TokenStorage.addToken({
-            address: token.address,
-            name: token.name,
-            symbol: token.symbol,
-            decimals: token.decimals,
-          })
-          allTokens.add(JSON.stringify(token))
-        }
+    
+    // Get all tokens from TokenStorage
+    const tokens = TokenStorage.getTokens()
+    
+    // Add all tokens to the set
+    tokens.forEach((token) => {
+      TokenStorage.addToken({
+        address: token.address,
+        name: token.name,
+        symbol: token.symbol,
+        decimals: token.decimals,
       })
+      allTokens.add(JSON.stringify(token))
     })
-
-    // Restore original index
-    if (originalIndex !== undefined) {
-      AccountStorage.setCurrentIndex(originalIndex)
-    }
-
-    const tokens = Array.from(allTokens).map((tokenStr) => {
+    
+    const processedTokens = Array.from(allTokens).map((tokenStr) => {
       const token = JSON.parse(tokenStr)
       const constAssetParams = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
       return {
@@ -103,7 +91,7 @@ export const useAsset = () => {
         ...constAssetParams,
       }
     })
-    setGlobalTokens(tokens)
+    setGlobalTokens(processedTokens)
   }, [tokenService])
 
   const getAssets = async (
@@ -142,26 +130,30 @@ export const useAsset = () => {
         return
       }
 
-      // Map through current account's tokens and get their balances
-      const updatedAssets = tokens.map((token) => {
-        let constAssetParams = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
+      // Map through tokens and get their balances
+      const updatedAssets = tokens
+        .map((token) => {
+          let constAssetParams = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
 
-        if (!constAssetParams) {
-          constAssetParams = ASSET_CONSTANTS.ANY
-        }
+          if (!constAssetParams) {
+            constAssetParams = ASSET_CONSTANTS.ANY
+          }
 
-        const tokenBalances = balances[token.address] ?? {
-          privateBalance: 0,
-          publicBalance: 0,
-        }
-        return {
-          ...constAssetParams,
-          ...token,
-          balance: tokenBalances.privateBalance + tokenBalances.publicBalance,
-          publicBalance: tokenBalances.publicBalance,
-          privateBalance: tokenBalances.privateBalance,
-        }
-      })
+          const tokenBalances = balances[token.address] ?? {
+            privateBalance: 0,
+            publicBalance: 0,
+          }
+          
+          return {
+            ...constAssetParams,
+            ...token,
+            balance: tokenBalances.privateBalance + tokenBalances.publicBalance,
+            publicBalance: tokenBalances.publicBalance,
+            privateBalance: tokenBalances.privateBalance,
+          }
+        })
+        // Filter out tokens with 0 balance
+        .filter(asset => asset.balance > 0)
 
       // Single account check at the start
       if (!checkIsSameAccount(accountCompleteAddress)) {
@@ -201,25 +193,27 @@ export const useAsset = () => {
     if (!tokenService) return
     setAssetsLoading(true)
     const accountCompleteAddress = AccountStorage.getCurrentAccount()?.completeAddress
-    const currentTokens = TokenStorage.getCurrentAccountTokens()
+    
+    // Get all tokens, not just current account tokens
+    const allTokens = TokenStorage.getTokens()
 
     if (!checkIsSameAccount(accountCompleteAddress)) {
       setAssetsLoading(false)
       return
     }
 
-    if (currentTokens.length === 0) {
-      console.log("No tokens found. len: ", currentTokens.length)
+    if (allTokens.length === 0) {
+      console.log("No tokens found. len: ", allTokens.length)
       setAssets([])
       setAssetsLoading(false)
       return
     }
 
     if (skipLocal) {
-      await getAssets(currentTokens, accountCompleteAddress) // from rollup
+      await getAssets(allTokens, accountCompleteAddress) // from rollup
     } else {
-      await getAssets(currentTokens, accountCompleteAddress, !skipLocal) // from local stroage
-      await getAssets(currentTokens, accountCompleteAddress)
+      await getAssets(allTokens, accountCompleteAddress, !skipLocal) // from local storage
+      await getAssets(allTokens, accountCompleteAddress)
     }
 
     setAssetsLoading(false)

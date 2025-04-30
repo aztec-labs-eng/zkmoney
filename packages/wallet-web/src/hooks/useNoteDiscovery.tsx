@@ -9,6 +9,7 @@ import { UniqueNote } from "@aztec/aztec.js"
 import { NoteStore } from "../types"
 import { AccountStorage } from "src/backend"
 import { NotesFilter } from "@aztec/stdlib/note"
+import { TokenStorage } from "src/backend"
 
 export const useNoteDiscovery = () => {
   const { assets, loadAssets, tokenService, globalTokens } = useAssetContext()
@@ -117,14 +118,21 @@ export const useNoteDiscovery = () => {
             } as NoteStore
 
             const contractAddress = noteRecord.note.contractAddress
-            const currentAccount = AccountStorage.getCurrentAccount()
-            if (currentAccount && !currentAccount.tokens.includes(contractAddress)) {
-              console.log("Adding token to current account:", contractAddress)
-              currentAccount.tokens.push(contractAddress)
-              AccountStorage.updateAccount(
-                currentAccount.completeAddress.toString(),
-                currentAccount,
-              )
+            
+            // Check if this token exists in the global token list
+            const existingToken = TokenStorage.getTokens().find(token => token.address === contractAddress);
+            
+            // If not found, register it globally (without adding to account.tokens)
+            if (!existingToken) {
+              console.log("Registering new token in global registry:", contractAddress)
+              
+              // Add a basic token definition that can be enhanced later
+              TokenStorage.addToken({
+                address: contractAddress,
+                name: "Unknown Token", // Placeholder name
+                symbol: "???",         // Placeholder symbol
+                decimals: 18,         // Default decimals
+              });
             }
 
             return noteRecord

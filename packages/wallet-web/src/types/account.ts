@@ -37,7 +37,6 @@ export type AccountState = {
   name: string
   completeAddress: string
   signKeyConfig: SignKeyConfig
-  tokens: string[]
   transactions: Transaction[]
 }
 

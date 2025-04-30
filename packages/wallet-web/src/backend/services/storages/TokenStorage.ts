@@ -61,11 +61,15 @@ export class TokenStorage {
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
     const balances: Balances = {}
-
-    currentAccount.tokens.forEach((token) => {
-      const balance = BalanceStorage.getBalance(currentAccount.completeAddress, token)
+    
+    // Get all tokens instead of account tokens
+    const allTokens = this.getTokens();
+    
+    // Loop through all tokens and get balances
+    allTokens.forEach(token => {
+      const balance = BalanceStorage.getBalance(currentAccount.completeAddress, token.address)
       if (balance) {
-        balances[token] = balance
+        balances[token.address] = balance
       }
     })
 
@@ -76,14 +80,13 @@ export class TokenStorage {
 
   public static async addTokenToAccount(token: Token) {
     console.log("[tokenService.addTokenToAccount]...")
-
-    await AccountStorage.addToken(token.address)
+    // Just add the token globally now
     this.addToken(token)
   }
 
   public static async removeTokenFromAccount(tokenAddress: string): Promise<void> {
     console.log("[tokenService.removeTokenFromAccount]...")
-    await AccountStorage.removeToken(tokenAddress.toLowerCase())
+    // Just remove the token globally now
     this.removeToken(tokenAddress)
   }
 
@@ -112,11 +115,20 @@ export class TokenStorage {
   }
 
   public static getCurrentAccountTokens(): Token[] {
-    const accountTokens = AccountStorage.getTokens()
-    const tokens = this.getTokens()
-    const currentAccountTokens = tokens.filter((token) => accountTokens.includes(token.address))
-
-    return currentAccountTokens
+    const currentAccount = AccountStorage.getCurrentAccount()
+    assert(currentAccount, "No account selected")
+    
+    // Get all tokens
+    const allTokens = this.getTokens()
+    
+    // Filter tokens that have non-zero balances for the current account
+    const tokensWithBalance = allTokens.filter(token => {
+      const balance = BalanceStorage.getBalance(currentAccount.completeAddress, token.address)
+      // Only include tokens with non-zero balances
+      return balance && (balance.privateBalance > 0 || balance.publicBalance > 0)
+    })
+    
+    return tokensWithBalance
   }
 
   public static getTokens(): Token[] {

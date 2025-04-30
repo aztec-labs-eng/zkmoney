@@ -35,7 +35,9 @@ export class FaucetService {
 
       const faucetAssets = getFaucetAssets()
 
-      const id = currentAccount.tokens.length
+      // Instead of using account.tokens.length, get the total number of tokens
+      const tokenCount = TokenStorage.getTokens().length
+      const id = tokenCount
       assert(id <= faucetAssets.length, "No more tokens to deploy")
 
       const tokens = TokenStorage.getTokens()
@@ -215,9 +217,12 @@ export class FaucetService {
     const lastTxResult = results[results.length - 1]
     const txHash = lastTxResult ? await lastTxResult.txHash : undefined
 
-    await TokenStorage.addTokenToAccount(token)
+    // Just add the token globally, no longer to the account specifically
+    TokenStorage.addToken(token)
 
-    return { txHash }
+    return {
+      txHash,
+    }
   }
 }
 

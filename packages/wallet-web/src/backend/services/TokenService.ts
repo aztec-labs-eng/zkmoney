@@ -44,9 +44,13 @@ export class TokenService extends EventEmitter {
         "Current account address does not match",
       )
 
+      // Get all tokens instead of account tokens
+      const allTokens = TokenStorage.getTokens()
+      const tokenAddresses = allTokens.map(token => token.address)
+
       const balances = await this.getBalances(
         address,
-        currentAccount.tokens,
+        tokenAddresses,
         signal,
         this.currentWallet,
       )
@@ -75,10 +79,14 @@ export class TokenService extends EventEmitter {
     assert(currentAccount, "No account selected")
     const balances: Balances = {}
 
-    currentAccount.tokens.forEach((token) => {
-      const balance = BalanceStorage.getBalance(currentAccount.completeAddress, token)
+    // Get all tokens instead of account tokens
+    const allTokens = TokenStorage.getTokens()
+
+    // Check balances for all tokens
+    allTokens.forEach((token) => {
+      const balance = BalanceStorage.getBalance(currentAccount.completeAddress, token.address)
       if (balance) {
-        balances[token] = balance
+        balances[token.address] = balance
       }
     })
 
