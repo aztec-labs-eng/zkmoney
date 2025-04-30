@@ -19,7 +19,7 @@ import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
 import { KernelAccountContract, KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
 import { KernelAuthenticatorInterface } from "./authenticators/index.js"
-import { EmailParams } from "../utils/index.js"
+import { EmailParams, FEE_MULTIPLIER } from "../utils/index.js"
 import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "../fee/index.js"
 import { createAsyncTransaction } from "../utils/helper.js"
 export * from "./authenticators/index.js"
@@ -251,7 +251,7 @@ export const constructFeeOptions = async (
   }
 
   const gasSettings = GasSettings.default({
-    maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(5.1),
+    maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
   })
 
   // if fpc address is the same as the deployer, use the fee juice payment method

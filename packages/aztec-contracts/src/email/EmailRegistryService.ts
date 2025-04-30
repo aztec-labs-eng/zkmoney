@@ -6,7 +6,7 @@ import { stringToFixedByteArray, bytesToFields, EMAIL_LEN, processAud, JwtInput 
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { EmailRegistryStoreClient } from "./RegistryStoreClient.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
-import { TESTNET_TIMEOUT } from "../utils/constants.js"
+import { FEE_MULTIPLIER, TESTNET_TIMEOUT } from "../utils/constants.js"
 import { createAsyncTransaction } from "../utils/helper.js"
 import { EmailTransactionResult, EmailRemoveTransactionResult } from "../utils/types.js"
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
@@ -89,7 +89,7 @@ export class EmailRegistryService extends EventEmitter {
       const sendOptions: SendMethodOptions = options ?? {
         fee: {
           gasSettings: GasSettings.default({
-            maxFeesPerGas: (await account.getCurrentBaseFees()).mul(1.5),
+            maxFeesPerGas: (await account.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
           }),
         },
         nonce: Fr.random(),
@@ -184,7 +184,7 @@ export class EmailRegistryService extends EventEmitter {
       const sendOptions: SendMethodOptions = options ?? {
         fee: {
           gasSettings: GasSettings.default({
-            maxFeesPerGas: (await account.getCurrentBaseFees()).mul(1.5),
+            maxFeesPerGas: (await account.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
           }),
         },
         nonce: Fr.random(),

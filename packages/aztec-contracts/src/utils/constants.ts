@@ -8,6 +8,7 @@ export const SHARED_MUTABLE_DELAY = 10
 export const INITIAL_DELAY_BLOCKS = 0
 export const CAPSULE_SLOT = 1234
 export const TESTNET_TIMEOUT = 120000
+export const FEE_MULTIPLIER = 3
 
 export const L1_CHAIN_ID = {
   LOCAL: 31337,
