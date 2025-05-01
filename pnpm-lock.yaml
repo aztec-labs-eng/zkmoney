@@ -2993,8 +2993,8 @@ packages:
   '@zkpassport/poseidon2@0.6.1':
     resolution: {integrity: sha512-9jDOgCvZvrfZAoobPjDVKnBmcjE9HP2HwlCc/dpwAr87ERzGyV0WqY6y0AkomtlYEJIaAtAEjLeRgmKKNIqFCg==}
 
-  '@zkpassport/registry@0.1.10':
-    resolution: {integrity: sha512-fmIBvhLB3e/qF/W0KpYW1IBT5kj9T/I67GYifgSqQ0CahEp1WFSVhxslkrqnwqRAj4pnWBQWhx+MgjdpqYVRoQ==}
+  '@zkpassport/registry@0.1.11':
+    resolution: {integrity: sha512-VYY0w46huKzvk1wIufG9JCC4nF/P93RIBUloMufrFh74qZATRP1Skrnx//uos3bqtz8mBf3bNceApmoNjbydcg==}
     peerDependencies:
       typescript: ^5.0.0
 
@@ -11968,7 +11968,7 @@ snapshots:
 
   '@zkpassport/poseidon2@0.6.1': {}
 
-  '@zkpassport/registry@0.1.10(eslint@8.57.1)(typescript@5.7.3)':
+  '@zkpassport/registry@0.1.11(eslint@8.57.1)(typescript@5.7.3)':
     dependencies:
       '@typescript-eslint/eslint-plugin': 8.31.1(@typescript-eslint/parser@8.31.1(eslint@8.57.1)(typescript@5.7.3))(eslint@8.57.1)(typescript@5.7.3)
       '@typescript-eslint/parser': 8.31.1(eslint@8.57.1)(typescript@5.7.3)
@@ -11987,7 +11987,7 @@ snapshots:
       '@noble/ciphers': 1.2.1
       '@noble/hashes': 1.7.2
       '@noble/secp256k1': 2.2.3
-      '@zkpassport/registry': 0.1.10(eslint@8.57.1)(typescript@5.7.3)
+      '@zkpassport/registry': 0.1.11(eslint@8.57.1)(typescript@5.7.3)
       '@zkpassport/utils': 0.7.4
       buffer: 6.0.3
       i18n-iso-countries: 7.14.0
