@@ -11,8 +11,25 @@ import {
 } from "src/contexts"
 import { GoogleOAuthProvider } from "@react-oauth/google"
 import { NotFound } from "./components/NotFound"
+import { useEffect } from "react"
+import Plausible from "plausible-tracker"
 
 const App = () => {
+  useEffect(() => {
+    const plausible = Plausible({
+      domain: "app.obsidion.xyz",
+      trackLocalhost: false,
+    })
+    // Track the current page view
+    plausible.trackPageview()
+    // Track page views on route changes
+    const handleRouteChange = () => plausible.trackPageview()
+    window.addEventListener("popstate", handleRouteChange)
+    return () => {
+      window.removeEventListener("popstate", handleRouteChange)
+    }
+  }, [])
+
   return (
     <>
       <UIConfigProvider>
