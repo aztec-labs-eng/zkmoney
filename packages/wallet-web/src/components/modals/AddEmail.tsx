@@ -250,7 +250,7 @@ export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
             <p className="text-gray-600 dark:text-gray-400">
               {isChangingEmail
                 ? "Update your email using Google login. Your old email will be replaced with the new one."
-                : "Add your email to your Aztec account using Google login. This will allow others to find and send assets to you using your email address."}
+                : "Add your email to your Aztec account using the Google login pop up in the top right. This will allow others to find and send assets to you using your email address."}
             </p>
             <div className="flex items-center space-x-2">
               <div className="relative group">
@@ -280,7 +280,7 @@ export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
                   {isChangingEmail ? "Changing Email..." : "Adding Email..."}
                 </div>
               ) : (
-                <div className="space-y-4">
+                <div className="space-y-4" style={{ display: 'none' }}>
                   <GoogleLogin
                     onSuccess={handleGoogleSuccess}
                     onError={handleGoogleError}
