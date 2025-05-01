@@ -23,14 +23,16 @@ import { useAccount } from "@nemi-fi/wallet-sdk/react"
 import { AztecWalletSdk, obsidion } from "@nemi-fi/wallet-sdk"
 import { formatUnits, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "./utils/constants"
+import { DepositContract, DepositContractArtifact } from "./contracts/Deposit"
 
 class Token extends Contract.fromAztec(TokenContract) {}
+class Deposit extends Contract.fromAztec(DepositContract) {}
 
 //const NODE_URL = "http://localhost:8080"
 const NODE_URL = "https://registry.obsidion.xyz/node"
 // const WALLET_URL = "http://localhost:5173"
-const WALLET_URL = "https://app.obsidion.xyz"
-// const WALLET_URL = "http://localhost:5173"
+// const WALLET_URL = "https://app.obsidion.xyz"
+const WALLET_URL = "http://localhost:5173"
 
 const sdk = new AztecWalletSdk({
   aztecNode: NODE_URL,
@@ -310,7 +312,13 @@ export function Example() {
     setLoading(true)
 
     try {
-      const deployTx = await Token.deploy(account, account.getAddress(), "Token", "TEST", DEFAULT_DECIMALS)
+      const deployTx = await Token.deploy(
+        account,
+        account.getAddress(),
+        "Token",
+        "TEST",
+        DEFAULT_DECIMALS,
+      )
         .send()
         .wait({
           timeout: 200000,
@@ -356,6 +364,29 @@ export function Example() {
     localStorage.removeItem("token")
   }
 
+  const handleDeployDepositContract = async () => {
+    if (!account) {
+      setError("Account not found")
+      setLoading(false)
+      return
+    }
+    setError(null)
+    setLoading(true)
+
+    try {
+      const deployTx = await Deposit.deploy(account).send().wait({
+        timeout: 200000,
+      })
+
+      const depositContract = deployTx.contract
+      console.log("depositContract: ", depositContract)
+    } catch (e) {
+      setError("Error deploying deposit contract")
+      console.error("Error deploying deposit contract: ", e)
+    } finally {
+      setLoading(false)
+    }
+  }
   return (
     <Stack
       align="center"
@@ -752,6 +783,12 @@ export function Example() {
                   <div style={{ textAlign: "center" }}>
                     <Button disabled={loading} onClick={() => handleMintToken()}>
                       🪙 Deploy & Mint TEST Token
+                    </Button>
+                  </div>
+
+                  <div style={{ textAlign: "center" }}>
+                    <Button disabled={loading} onClick={() => handleDeployDepositContract()}>
+                      🪙 Deploy Deposit Contract
                     </Button>
                   </div>
 
