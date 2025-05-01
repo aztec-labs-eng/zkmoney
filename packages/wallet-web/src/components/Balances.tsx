@@ -24,7 +24,6 @@ import {
 } from "src/backend"
 import { AddTokenModal, RemoveTokenModal } from "./modals"
 import { AztecAddress } from "@aztec/aztec.js"
-import { TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 
 const ITEMS_PER_PAGE = 10
 
@@ -152,6 +151,7 @@ export function Balance() {
       return
     }
 
+    const TokenContractArtifact = (await import("@obsidion/kernel")).TokenContractArtifact
     await pxe.registerContract({
       instance: contract,
       artifact: TokenContractArtifact,

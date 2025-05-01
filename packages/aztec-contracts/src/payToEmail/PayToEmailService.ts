@@ -1,19 +1,30 @@
-import { AccountWallet, AztecAddress, Fr, SendMethodOptions, Wallet, BatchCall, deriveKeys, SentTx, PXE, TxStatus } from "@aztec/aztec.js";
-import { PartialAddress } from "@aztec/stdlib/contract";
-import { computeAddress } from "@aztec/stdlib/keys";
-import { EventEmitter } from "eventemitter3";
-import { AccountEscrowContract } from "../artifacts/AccountEscrow.js";
-import { TokenContract } from "@aztec/noir-contracts.js/Token";
-import { bytesToFields, EMAIL_LEN, stringToFixedByteArray, JwtInput } from "../email/utils.js";
-import { poseidon2Hash } from "@zkpassport/poseidon2";
-import { TESTNET_TIMEOUT } from "../utils/constants.js";
-import { createAsyncTransaction } from "../utils/helper.js";
-import { 
-  PayToEmailSendTransactionResult, 
-  PayToEmailCreateTransactionResult, 
-  PayToEmailClaimTransactionResult, 
-  PayToEmailRefundTransactionResult 
-} from "../utils/types.js";
+import {
+  AccountWallet,
+  AztecAddress,
+  Fr,
+  SendMethodOptions,
+  Wallet,
+  BatchCall,
+  deriveKeys,
+  SentTx,
+  PXE,
+  TxStatus,
+} from "@aztec/aztec.js"
+import { PartialAddress } from "@aztec/stdlib/contract"
+import { computeAddress } from "@aztec/stdlib/keys"
+import { EventEmitter } from "eventemitter3"
+import { AccountEscrowContract } from "../artifacts/AccountEscrow.js"
+import { TokenContract } from "../artifacts/Token.js"
+import { bytesToFields, EMAIL_LEN, stringToFixedByteArray, JwtInput } from "../email/utils.js"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { TESTNET_TIMEOUT } from "../utils/constants.js"
+import { createAsyncTransaction } from "../utils/helper.js"
+import {
+  PayToEmailSendTransactionResult,
+  PayToEmailCreateTransactionResult,
+  PayToEmailClaimTransactionResult,
+  PayToEmailRefundTransactionResult,
+} from "../utils/types.js"
 
 export type Asset = {
   name: string
@@ -43,16 +54,15 @@ export class PayToEmailService extends EventEmitter {
     this.escrowContract = escrowContract
   }
 
- 
   /**
    * Send tokens directly to a wallet address in a non-blocking way
    */
   public async sendDirectToAddress(
-    recipientAddress: string, 
-    amount: string, 
-    asset: Asset, 
+    recipientAddress: string,
+    amount: string,
+    asset: Asset,
     email?: string,
-    options?: SendMethodOptions
+    options?: SendMethodOptions,
   ): Promise<PayToEmailSendTransactionResult> {
     // Emit initial status
     this.emit("status", "initializing", 10)
@@ -92,10 +102,10 @@ export class PayToEmailService extends EventEmitter {
 
           // Send transaction but don't await yet
           const tx = await transferMethod.send({ ...options })
-          
+
           // Get tx hash immediately
           const txHash = await tx.getTxHash()
-          
+
           return { tx, txHash: txHash.toString() }
         } catch (error) {
           console.error("Direct transfer initialization failed:", error)
@@ -107,12 +117,12 @@ export class PayToEmailService extends EventEmitter {
       async ({ tx, txHash }) => {
         try {
           this.emit("status", "mining", 80)
-          
+
           // This is the part that will happen in the background
           const receipt = await tx.wait({
             timeout: TESTNET_TIMEOUT,
           })
-          
+
           // Check transaction status
           if (receipt.status !== TxStatus.SUCCESS) {
             this.emit("status", "failed", 100, txHash)
@@ -121,37 +131,51 @@ export class PayToEmailService extends EventEmitter {
 
           this.emit("status", "success", 100, txHash)
 
-          return { 
-            txHash, 
-            email: email || null 
+          return {
+            txHash,
+            email: email || null,
           }
         } catch (error) {
           console.error("Direct transfer failed during wait:", error)
           this.emit("status", "failed", 100, txHash)
           throw error
         }
-      }
-    );
+      },
+    )
   }
 
   private async createPayToEmailTransaction<T extends { tx: any }>(
-    initFn: () => Promise<T & { txHash: string; escrowSecret: string; senderAddress: string; partialAddress: string; email: string }>,
-    waitFn: (result: T & { txHash: string }) => Promise<{ txHash: string; escrowSecret: string; senderAddress: string; partialAddress: string; email: string }>
+    initFn: () => Promise<
+      T & {
+        txHash: string
+        escrowSecret: string
+        senderAddress: string
+        partialAddress: string
+        email: string
+      }
+    >,
+    waitFn: (result: T & { txHash: string }) => Promise<{
+      txHash: string
+      escrowSecret: string
+      senderAddress: string
+      partialAddress: string
+      email: string
+    }>,
   ): Promise<PayToEmailCreateTransactionResult> {
     // Execute initialization once and store result
-    const initResult = await initFn();
+    const initResult = await initFn()
 
     // Chain the promises for the full result
-    const txPromise = waitFn(initResult);
+    const txPromise = waitFn(initResult)
 
     // Return both promises and the additional fields
-    return { 
+    return {
       txPromise,
       txHash: Promise.resolve(initResult.txHash),
       escrowSecret: initResult.escrowSecret,
       senderAddress: initResult.senderAddress,
       partialAddress: initResult.partialAddress,
-      email: initResult.email
+      email: initResult.email,
     }
   }
 
@@ -159,10 +183,10 @@ export class PayToEmailService extends EventEmitter {
    * Create a Pay-to-Email escrow in a non-blocking way
    */
   public async createPayToEmail(
-    email: string, 
-    amount: string, 
-    asset: Asset, 
-    options?: SendMethodOptions
+    email: string,
+    amount: string,
+    asset: Asset,
+    options?: SendMethodOptions,
   ): Promise<PayToEmailCreateTransactionResult> {
     if (email.length > this.MAX_EMAIL_LENGTH) {
       throw new Error("Email is too long")
@@ -177,7 +201,7 @@ export class PayToEmailService extends EventEmitter {
           // Generate random secret for escrow account
           const secret = Fr.random()
           const secretStr = secret.toString()
-          
+
           // Hash the email
           const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
           const emailFields = bytesToFields(emailBytes)
@@ -235,21 +259,21 @@ export class PayToEmailService extends EventEmitter {
           // Batch the deployment and transfer together
           try {
             const deployTx = new BatchCall(this.sender, [deployMethod, transferMethod])
-            
+
             this.emit("status", "proving and sending", 60)
-            
+
             const deployTxSend = deployTx.send({ ...options })
-            
+
             // Get the transaction hash immediately
             const txHash = (await deployTxSend.getTxHash()).toString()
-            
-            return { 
-              tx: deployTxSend, 
+
+            return {
+              tx: deployTxSend,
               txHash,
               escrowSecret: secretStr,
               senderAddress: this.sender.getAddress().toString(),
               partialAddress: partialAddressStr,
-              email: email
+              email: email,
             }
           } catch (batchError) {
             console.error("Batch execution failed:", batchError)
@@ -280,15 +304,15 @@ export class PayToEmailService extends EventEmitter {
             escrowSecret,
             senderAddress,
             partialAddress,
-            email
+            email,
           }
         } catch (error) {
           console.error("Pay-to-email creation failed during wait:", error)
           this.emit("status", "failed", 100, txHash)
           throw error
         }
-      }
-    );
+      },
+    )
   }
 
   /**
@@ -300,9 +324,8 @@ export class PayToEmailService extends EventEmitter {
     partialAddressStr: string,
     jwt: JwtInput,
     emailRegistryAddress: AztecAddress,
-    options?: SendMethodOptions
-  ): Promise<PayToEmailClaimTransactionResult>
-  {
+    options?: SendMethodOptions,
+  ): Promise<PayToEmailClaimTransactionResult> {
     this.emit("status", "initializing", 10)
 
     return createAsyncTransaction(
@@ -321,30 +344,37 @@ export class PayToEmailService extends EventEmitter {
 
           const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
           const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
-          
+
           // Initialize the escrow contract
-          const escrowInstance = await AccountEscrowContract.at(escrowAddress, this.sender as Wallet)
+          const escrowInstance = await AccountEscrowContract.at(
+            escrowAddress,
+            this.sender as Wallet,
+          )
 
           this.emit("status", "proving and sending", 40)
-          
+
           // Prepare the claim transaction
           const claimTx = escrowInstance.methods.claim(jwt as any, emailRegistryAddress)
 
           // Execute the transaction
           const claimTxSend = claimTx.send({ ...options })
-          
+
           // Get the transaction hash immediately
           const txHash = (await claimTxSend.getTxHash()).toString()
-          
+
           return { tx: claimTxSend, txHash }
         } catch (executionError: any) {
           // Check for specific error messages
           if (executionError.message?.includes("No notes to claim for this email hash")) {
-            throw new Error("No funds available to claim. This payment may have already been claimed, refunded, or for another email.")
+            throw new Error(
+              "No funds available to claim. This payment may have already been claimed, refunded, or for another email.",
+            )
           } else if (executionError.message?.includes("unable to be added to state")) {
-            throw new Error("Transaction simulation failed. This could be because the funds have already been claimed.")
+            throw new Error(
+              "Transaction simulation failed. This could be because the funds have already been claimed.",
+            )
           }
-          
+
           console.error("Claim execution failed:", executionError)
           this.emit("status", "failed", 100, undefined)
           throw executionError
@@ -354,21 +384,21 @@ export class PayToEmailService extends EventEmitter {
       async ({ tx, txHash }) => {
         try {
           this.emit("status", "mining", 80)
-          
+
           await tx.wait({
             timeout: TESTNET_TIMEOUT,
           })
 
           this.emit("status", "success", 100, txHash)
-          
+
           return { txHash }
         } catch (error) {
           console.error("Payment claim failed during wait:", error)
           this.emit("status", "failed", 100, txHash)
           throw error
         }
-      }
-    );
+      },
+    )
   }
 
   /**
@@ -378,7 +408,7 @@ export class PayToEmailService extends EventEmitter {
     escrowSecretStr: string,
     partialAddressStr: string,
     emailHash: string,
-    options?: SendMethodOptions
+    options?: SendMethodOptions,
   ): Promise<PayToEmailRefundTransactionResult> {
     this.emit("status", "initializing", 10)
 
@@ -388,56 +418,56 @@ export class PayToEmailService extends EventEmitter {
         try {
           // Process email hash
           const emailHashField = this.processEmailHash(emailHash)
-          
+
           // Create the secret Fr from stored string
           const secret = Fr.fromString(escrowSecretStr)
           const paddy: PartialAddress = Fr.fromString(partialAddressStr)
-          
+
           this.emit("status", "signing", 20)
-          
+
           // Register the escrow account with PXE
           await this.pxe.registerAccount(secret, paddy)
-          
+
           // Initialize the escrow contract instance
           const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
           const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
-          const escrowContract = await AccountEscrowContract.at(
-            escrowAddress,
-            this.sender
-          )
-          
+          const escrowContract = await AccountEscrowContract.at(escrowAddress, this.sender)
+
           try {
             // Check if the waiting period has passed
             this.emit("status", "checking", 30)
             const timestampCheck = await escrowContract.methods.check_timestamp().simulate()
-            
+
             // If we get here, timestamp check passed, proceed with refund
             this.emit("status", "constructing", 40)
-            
+
             // Call the refund_deposit method
             const refundTx = escrowContract.methods.refund_deposit(emailHashField)
-            
+
             this.emit("status", "proving and sending", 60)
-            
+
             const refundTxSend = refundTx.send({ ...options })
-            
+
             // Get the transaction hash immediately
             const txHash = (await refundTxSend.getTxHash()).toString()
-            
+
             return { tx: refundTxSend, txHash }
           } catch (timeStampError: any) {
             // Handle timestamp error (waiting period not passed)
-            if (timeStampError.message?.includes("Refund is not allowed yet") || 
-                (typeof timeStampError.message === 'string' && 
-                (timeStampError.message.includes("invalid_type") && 
-                  timeStampError.message.includes("functionSelector")))) {
-              
+            if (
+              timeStampError.message?.includes("Refund is not allowed yet") ||
+              (typeof timeStampError.message === "string" &&
+                timeStampError.message.includes("invalid_type") &&
+                timeStampError.message.includes("functionSelector"))
+            ) {
               // Provide a friendly message about waiting period
-              throw new Error(`This payment cannot be refunded yet. Refunds are only available after a waiting period.`);
+              throw new Error(
+                `This payment cannot be refunded yet. Refunds are only available after a waiting period.`,
+              )
             }
-            
+
             // Forward other errors
-            throw timeStampError;
+            throw timeStampError
           }
         } catch (error) {
           console.error("Payment refund failed:", error)
@@ -449,21 +479,21 @@ export class PayToEmailService extends EventEmitter {
       async ({ tx, txHash }) => {
         try {
           this.emit("status", "mining", 80)
-          
+
           await tx.wait({
             timeout: TESTNET_TIMEOUT,
           })
-          
+
           this.emit("status", "success", 100, txHash)
-          
+
           return { txHash }
         } catch (error) {
           console.error("Payment refund failed during wait:", error)
           this.emit("status", "failed", 100, txHash)
           throw error
         }
-      }
-    );
+      },
+    )
   }
 
   public async initializeBurnerAccount(
@@ -476,7 +506,7 @@ export class PayToEmailService extends EventEmitter {
       const pubKeys = (await deriveKeys(secret)).publicKeys
       const emailHash = Fr.random()
       let amount = 0
-      
+
       // Create the deployment method with clearly defined parameters
       const escrow = AccountEscrowContract.deployWithPublicKeys(
         pubKeys,
@@ -487,31 +517,33 @@ export class PayToEmailService extends EventEmitter {
       )
 
       console.log("Registering escrow contract...")
-      
+
       // Register the contract class first
       await escrow.register({ skipClassRegistration: false })
-      
+
       const instance = await escrow.getInstance()
       const partialAddress = await escrow.partialAddress
-      
+
       if (!partialAddress) {
         throw new Error("Partial address is undefined")
       }
-      
+
       console.log("Registering contract instance...")
       await pxe.registerContract({
         instance: instance,
         artifact: AccountEscrowContract.artifact,
       })
-      
+
       console.log("Registering account with secret...")
       await pxe.registerAccount(secret, partialAddress)
-      
+
       const deployOptions: SendMethodOptions = {
         nonce: options?.nonce,
-        fee: options?.fee ? { 
-          gasSettings: options.fee.gasSettings
-        } : undefined
+        fee: options?.fee
+          ? {
+              gasSettings: options.fee.gasSettings,
+            }
+          : undefined,
       }
       await escrow.send(deployOptions).wait()
       console.log("Burner account initialized successfully")
@@ -526,27 +558,27 @@ export class PayToEmailService extends EventEmitter {
    */
   private processEmailHash(email: string): Fr {
     // If the email looks like a hash (starts with 0x and is the right length), use it directly
-    if (email.startsWith('0x') && email.length === 66) {
-      return Fr.fromString(email);
+    if (email.startsWith("0x") && email.length === 66) {
+      return Fr.fromString(email)
     }
-    
+
     // If it looks like an email address, hash it
-    if (email.includes('@')) {
+    if (email.includes("@")) {
       // Hash the email using the same process as in the Pay To Email component
       try {
-        const emailBytes = stringToFixedByteArray(email, EMAIL_LEN);
-        const emailFields = bytesToFields(emailBytes);
-        const hash = poseidon2Hash(emailFields);
-        return Fr.fromString(hash.toString());
+        const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
+        const emailFields = bytesToFields(emailBytes)
+        const hash = poseidon2Hash(emailFields)
+        return Fr.fromString(hash.toString())
       } catch (error) {
-        console.error("Error hashing email:", error);
+        console.error("Error hashing email:", error)
         // Fall back to using the email as a string if hashing fails
-        return Fr.fromString(email);
+        return Fr.fromString(email)
       }
     }
-    
+
     // Default case
-    return Fr.fromString(email);
+    return Fr.fromString(email)
   }
 
   /**
@@ -555,22 +587,22 @@ export class PayToEmailService extends EventEmitter {
   public generatePaymentLink(
     escrowSecret: string,
     senderAddress: string,
-    partialAddress: string
+    partialAddress: string,
   ): string {
     // Create base URL with origin only
-    const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
+    const baseUrl = typeof window !== "undefined" ? window.location.origin : ""
     if (!baseUrl) {
-      throw new Error("Cannot generate payment link: window.location.origin is not available");
+      throw new Error("Cannot generate payment link: window.location.origin is not available")
     }
 
     // Create URL parameters
-    const params = new URLSearchParams();
-    params.append("secret", escrowSecret);
-    params.append("sender", senderAddress);
-    params.append("partial", partialAddress);
-    const queryString = params.toString();
+    const params = new URLSearchParams()
+    params.append("secret", escrowSecret)
+    params.append("sender", senderAddress)
+    params.append("partial", partialAddress)
+    const queryString = params.toString()
 
     // Generate URL
-    return `${baseUrl}/email_payments?${queryString}`;
+    return `${baseUrl}/email_payments?${queryString}`
   }
 }
