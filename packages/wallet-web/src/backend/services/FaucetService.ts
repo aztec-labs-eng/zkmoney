@@ -179,14 +179,16 @@ export class FaucetService {
   ): Promise<{ txHash?: string }> {
     const accAddress = await compAddrToAztecAddr(account.completeAddress)
 
-    const results = await Promise.all([
-      //  this.tokenService.mintToken(token, amount, true, wallet),
-      this.tokenService.mintToken(token, amount, accAddress, false, wallet),
-    ])
+    // const results = await Promise.all([
+    //   //  this.tokenService.mintToken(token, amount, true, wallet),
+    //   this.tokenService.mintToken(token, amount, accAddress, false, wallet),
+    // ])
 
+    const result = await this.tokenService.mintToken(token, amount, accAddress, false, wallet)
+    const txHash = (await result.txPromise).txHash
     // Get the last transaction result (should be the private transfer)
-    const lastTxResult = results[results.length - 1]
-    const txHash = lastTxResult ? await lastTxResult.txHash : undefined
+    // const lastTxResult = results[results.length - 1]
+    // const txHash = lastTxResult ? await lastTxResult.txHash : undefined
 
     // Just add the token globally, no longer to the account specifically
     TokenStorage.addToken(token)
