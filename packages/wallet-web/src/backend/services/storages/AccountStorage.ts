@@ -105,7 +105,6 @@ export class AccountStorage {
         schnorrKey: "",
         devKey: "",
       },
-      tokens: [],
       transactions: [],
     }
 
@@ -126,7 +125,6 @@ export class AccountStorage {
         schnorrKey: "",
         devKey,
       },
-      tokens: [],
       transactions: [],
     }
     this.addAccount(accountState)
@@ -234,40 +232,22 @@ export class AccountStorage {
     return currentAccount.signKeyConfig.type
   }
 
-  public static getTokens(): string[] {
-    const currentAccount = this.getCurrentAccount()
-    assert(currentAccount && currentAccount.tokens, "No tokens found")
-    return currentAccount.tokens
-  }
-
   public static getAccountName(): string {
     const currentAccount = this.getCurrentAccount()
     assert(currentAccount, "No account selected")
     return currentAccount.name
   }
 
-  public static async addToken(tokenToAdd: string) {
-    console.log("addToken...: ", tokenToAdd)
-    const currentAccount = this.getCurrentAccount()
-    assert(currentAccount, "No account selected")
+  //TODO: Need to reimplement this, once we have a better solution for tokens 
+  // public static async removeToken(tokenToRemove: string) {
+  //   console.log("removeToken...: ", tokenToRemove)
+  //   const currentAccount = this.getCurrentAccount()
+  //   assert(currentAccount, "No account selected")
+  //   const updatedTokens = currentAccount.tokens.filter((token) => token !== tokenToRemove)
+  //   currentAccount.tokens = updatedTokens
 
-    // Only add the token if it doesn't already exist
-    if (!currentAccount.tokens.includes(tokenToAdd)) {
-      const updatedTokens = [...currentAccount.tokens, tokenToAdd]
-      currentAccount.tokens = updatedTokens
-      this.updateAccount(currentAccount.completeAddress, currentAccount)
-    }
-  }
-
-  public static async removeToken(tokenToRemove: string) {
-    console.log("removeToken...: ", tokenToRemove)
-    const currentAccount = this.getCurrentAccount()
-    assert(currentAccount, "No account selected")
-    const updatedTokens = currentAccount.tokens.filter((token) => token !== tokenToRemove)
-    currentAccount.tokens = updatedTokens
-
-    this.updateAccount(currentAccount.completeAddress, currentAccount)
-  }
+  //   this.updateAccount(currentAccount.completeAddress, currentAccount)
+  // }
 
   public static getWebAuthnDataForCurrentAccount(): WebAuthnData | undefined {
     const currentAccount = this.getCurrentAccount()

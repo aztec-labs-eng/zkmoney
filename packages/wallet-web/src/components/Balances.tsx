@@ -141,6 +141,8 @@ export function Balance() {
     symbol: string,
     decimals: number,
   ) => {
+    console.log("Adding token...", address, name, symbol, decimals)
+
     if (!pxe || !aztecNode) {
       console.error("PXE or Aztec Node not found")
       return
@@ -157,7 +159,8 @@ export function Balance() {
       artifact: TokenContractArtifact,
     })
 
-    await TokenStorage.addTokenToAccount({ address, name, symbol, decimals })
+    // Just add the token globally now
+    TokenStorage.addToken({ address, name, symbol, decimals })
     loadAssets(true)
     setIsAddTokenModalOpen(false)
   }
@@ -171,7 +174,9 @@ export function Balance() {
 
   const handleRemoveToken = async (address: string) => {
     console.log("handleRemoveToken...", address)
-    await TokenStorage.removeTokenFromAccount(address)
+    // Just remove the token globally
+    TokenStorage.removeToken(address)
+    //TODO: This might be an issue, need to review this
     await loadAssets(true)
   }
 
