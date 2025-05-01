@@ -53,7 +53,7 @@ export function ZKPassportVerification() {
 
         const queryBuilder = await zkPassport.request({
           name: "Obsidion Wallet",
-          logo: window.location.href + "/wallet-logo.png",
+          logo: window.location.origin + "/wallet-logo.png",
           purpose: "Prove your personhood",
           scope: serviceScope,
         })
