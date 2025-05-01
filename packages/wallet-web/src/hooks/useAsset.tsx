@@ -203,6 +203,10 @@ export const useAsset = () => {
     const accountCompleteAddress = AccountStorage.getCurrentAccount()?.completeAddress
     const currentTokens = TokenStorage.getCurrentAccountTokens()
 
+     // Update asset prices
+     await tokenService.getTokenPrice()
+     await tokenService.updateAssetPrices()
+
     if (!checkIsSameAccount(accountCompleteAddress)) {
       setAssetsLoading(false)
       return

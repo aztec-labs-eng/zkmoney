@@ -1,6 +1,5 @@
 import { AccountWallet, AztecAddress } from "@aztec/aztec.js"
 import { assert } from "ts-essentials"
-import { daiLogo, ethLogo, unknownLogo, usdcLogo } from "src/assets"
 import { compAddrToAztecAddr, getObsidionDeployer } from "src/utils"
 import {
   TokenService,
@@ -9,6 +8,7 @@ import {
   AddressStorage,
   NETWORK,
   TokenStorage,
+  ASSET_CONSTANTS
 } from "./index"
 import { AccountState, Token, TokenInTxService } from "src/types"
 import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/kernel"
@@ -252,39 +252,13 @@ const faucetAssets = [
   },
 ]
 
-export const ASSET_CONSTANTS = {
-  ETH: {
-    price: 2851.77,
-    change: 1.34,
-    changeAmount: 164.64,
-    logo: ethLogo,
-  },
-  DAI: {
-    price: 1.0,
-    change: 0.02,
-    changeAmount: 0.12,
-    logo: daiLogo,
-  },
-  USDC: {
-    price: 1.0,
-    change: 0.02,
-    changeAmount: 0.12,
-    logo: usdcLogo,
-  },
-  ANY: {
-    price: 1.0,
-    change: 0.1,
-    changeAmount: 5,
-    logo: unknownLogo,
-  },
-}
 
 // Helper function to get logo for a token symbol
 function getLogoForSymbol(symbol: string): string {
-  if (symbol === "ETH") return ethLogo
-  if (symbol === "DAI") return daiLogo
-  if (symbol === "USDC") return usdcLogo
-  return unknownLogo
+  if (symbol === "ETH") return ASSET_CONSTANTS.ETH.logo
+  if (symbol === "DAI") return ASSET_CONSTANTS.DAI.logo
+  if (symbol === "USDC") return ASSET_CONSTANTS.USDC.logo
+  return ASSET_CONSTANTS.ANY.logo
 }
 
 // Helper function to get price for a token symbol

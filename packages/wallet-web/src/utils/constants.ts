@@ -1,4 +1,3 @@
-import { defaultNetworks } from "src/backend"
 import { SIGN_KEY_TYPE } from "src/types"
 
 export const L1_LOKAL_PRIVATE_kEY =
@@ -19,6 +18,8 @@ export const EXPLORER_URL = "https://testnet.aztecscan.xyz/tx-effects/"
 
 // TODO: figure out a way to make this index so that users can create multiple accs with the same secret key and auth module
 export const ACCOUNT_ADDRESS_SALT = 1 // shouldn't be zero
+
+export const COIN_GECKO_API_URL = "https://api.coingecko.com/api/v3"
 
 const DEV = "development"
 const PROD = "production"
@@ -47,5 +48,19 @@ export const getSignKeyTypeIdToName = (signKeyTypeId: SIGN_KEY_TYPE) => {
       return "Dev"
     default:
       return "Unknown"
+  }
+}
+
+export function getEmailRegistryURL() {
+  if (import.meta.env.VITE_EMAIL_REGISTRY_URL) {
+    return import.meta.env.VITE_EMAIL_REGISTRY_URL
+  } else {
+    if (import.meta.env.VITE_ENV === DEV) {
+      return "http://localhost:5010/email"
+    } else if (import.meta.env.VITE_ENV === PROD) {
+      return "https://registry.obsidion.xyz/email"
+    } else {
+      throw new Error("Invalid Email Registry URL environment variable")
+    }
   }
 }
