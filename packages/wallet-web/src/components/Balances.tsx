@@ -48,6 +48,7 @@ export function Balance() {
   useEffect(() => {
     if (!tokenService) return
     const handleGetAssets = async () => {
+      await tokenService.updateAssetPrices()
       await loadAssets(false)
     }
 

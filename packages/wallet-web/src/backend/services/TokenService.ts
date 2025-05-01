@@ -1,6 +1,6 @@
 import { AccountWallet, Fr, AztecAddress, Contract, PXE, type AztecNode } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
-import { compAddrToAztecAddr, getObsidionDeployer, getPaymentOptions } from "src/utils"
+import { compAddrToAztecAddr, getEmailRegistryURL, getObsidionDeployer, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
 import { AccountStorage, BalanceStorage } from "./storages"
@@ -8,6 +8,8 @@ import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { TokenStorage } from "./storages/TokenStorage"
 import { EventEmitter } from "eventemitter3"
 import { createAsyncTransaction, TokenTransactionResult, TESTNET_TIMEOUT } from "@obsidion/kernel"
+import { ASSET_CONSTANTS } from "./AssetConstants"
+
 export class TokenService extends EventEmitter {
   private isLoadingBalances = false
 
@@ -66,6 +68,34 @@ export class TokenService extends EventEmitter {
     } finally {
       // Reset flag when done, whether successful or not
       this.isLoadingBalances = false
+    }
+  }
+
+  public async getTokenPrice(symbol: string[] = ['eth']) {
+    try {
+      // First try to get from the email registry server
+      try {
+        const response = await fetch(`${getEmailRegistryURL()}/api/prices/prices`)
+        
+        if (response.ok) {
+          const data = await response.json()
+          console.log("Price data from server:", data)
+          
+          // The response should be { lastUpdated: number, prices: { ethereum: { usd: number, usd_24h_change: number } } }
+          if (data && data.prices) {
+            return data.prices
+          }
+        } else {
+          console.log(`Server responded with status: ${response.status}`)
+        }
+        console.log("Could not fetch from email registry, falling back to CoinGecko")
+      } catch (error) {
+        console.warn("Error fetching from email registry:", error)
+      }
+
+    } catch (error) {
+      console.error("Error fetching token prices:", error)
+      return null
     }
   }
 
@@ -577,5 +607,47 @@ export class TokenService extends EventEmitter {
   private async getTokenContract(address: AztecAddress, wallet: AccountWallet) {
     const { instance, artifact } = await this.importTokenContract(address)
     return await Contract.at(instance.address, artifact, wallet)
+  }
+
+  public async updateAssetPrices() {
+    try {
+      const priceData = await this.getTokenPrice()
+      
+      if (!priceData) return false
+      
+      // Check which data format we received
+      let ethData = null
+      
+      if (priceData.ethereum) {
+        // Direct API response or email registry response
+        ethData = priceData.ethereum
+      } else if (priceData.eth) {
+        // Alternate format
+        ethData = priceData.eth
+      }
+      
+      if (ethData && ethData.usd) {
+        ASSET_CONSTANTS.ETH.price = ethData.usd
+        ASSET_CONSTANTS.ETH.change = parseFloat((ethData.usd_24h_change || 0).toFixed(2))
+        ASSET_CONSTANTS.ETH.changeAmount = parseFloat(
+          ((ethData.usd * (ethData.usd_24h_change || 0)) / 100).toFixed(2)
+        )
+      }
+      
+      // Keep DAI and USDC at 1.0 USD
+      ASSET_CONSTANTS.DAI.price = 1.0
+      ASSET_CONSTANTS.USDC.price = 1.0
+      
+      console.log("Updated asset prices:", {
+        ETH: ASSET_CONSTANTS.ETH.price,
+        DAI: ASSET_CONSTANTS.DAI.price,
+        USDC: ASSET_CONSTANTS.USDC.price
+      })
+      
+      return true
+    } catch (error) {
+      console.error("Error updating asset prices:", error)
+      return false
+    }
   }
 }

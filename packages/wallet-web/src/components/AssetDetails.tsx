@@ -644,7 +644,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                   ) : (
                     <ArrowDownIcon className="w-3 h-3 mr-[2px]" />
                   )}
-                  ${selectedAsset.changeAmount.toFixed(2)} ({selectedAsset.change.toFixed(2)}%)
+                  ${(selectedAsset.changeAmount || 0).toFixed(2)} ({(selectedAsset.change || 0).toFixed(2)}%)
                 </div>
               </div>
 
