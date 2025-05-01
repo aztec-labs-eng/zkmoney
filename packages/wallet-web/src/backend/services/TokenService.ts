@@ -370,7 +370,8 @@ export class TokenService extends EventEmitter {
     token: Token,
     recipient: AztecAddress,
     amount: string,
-    isPublic: boolean,
+    sourceView: "public" | "private",
+    destinationView: "public" | "private",
     sender?: AccountWallet,
   ): Promise<TokenTransactionResult> {
     const wallet = sender ?? this.currentWallet
@@ -395,7 +396,7 @@ export class TokenService extends EventEmitter {
             this.emit("status", "constructing", 40)
 
             let sendTx
-            if (isPublic) {
+            if (sourceView === "public" && destinationView === "public") {
               console.log(
                 "send public:",
                 wallet.getAddress().toString(),
@@ -410,7 +411,7 @@ export class TokenService extends EventEmitter {
               sendTx = tokenContract.methods
                 .transfer_in_public(wallet.getAddress(), recipient, sendAmount, 0)
                 .send(options)
-            } else {
+            } else if (sourceView === "private" && destinationView === "private") {
               console.log(
                 "send private:",
                 wallet.getAddress().toString(),
@@ -423,6 +424,34 @@ export class TokenService extends EventEmitter {
               )
 
               sendTx = tokenContract.methods.transfer(recipient, sendAmount).send(options)
+            } else if (sourceView === "private" && destinationView === "public") {
+              console.log(
+                "send private to public:",
+                wallet.getAddress().toString(),
+                "token: ",
+                token,
+                "recipient: ",
+                recipient.toString(),
+                "sendAmount: ",
+                sendAmount,
+              )
+
+              sendTx = tokenContract.methods.transfer_to_public(wallet.getAddress(), recipient, sendAmount, 0).send(options)
+            } else if (sourceView === "public" && destinationView === "private") {
+              console.log(
+                "send public to private:",
+                wallet.getAddress().toString(),
+                "token: ",
+                token,
+                "recipient: ",
+                recipient.toString(),
+                "sendAmount: ",
+                sendAmount,
+              )
+
+              sendTx = tokenContract.methods.transfer_to_private(recipient, sendAmount).send(options)
+            } else {
+              throw new Error("Invalid send type")
             }
 
             this.emit("status", "proving and sending", 60)
@@ -457,162 +486,6 @@ export class TokenService extends EventEmitter {
       )
     } catch (error) {
       console.error("Error sending tokens:", error)
-      this.emit("status", "failed", 100, undefined)
-      throw error
-    }
-  }
-
-  public async shieldToken(
-    token: Token,
-    recipient: AztecAddress,
-    amount: string,
-    sender?: AccountWallet,
-  ): Promise<TokenTransactionResult> {
-    const wallet = sender ?? this.currentWallet
-    assert(wallet, "No wallet set. Please call setupTokens first.")
-
-    console.log(
-      "[tokenService.send_to_private]...",
-      "wallet: ",
-      wallet.getAddress().toString(),
-      "token: ",
-      token,
-      "recipient: ",
-      recipient.toString(),
-      "amount: ",
-      amount,
-    )
-
-    this.emit("status", "initializing", 10)
-
-    try {
-      const tokenContract = await this.getTokenContract(
-        AztecAddress.fromString(token.address),
-        wallet,
-      )
-      const options = await getPaymentOptions(this.pxe, sender !== undefined)
-      const shieldAmount = this.parseAmount(amount, token.address, token.decimals)
-
-      return createAsyncTransaction(
-        // Initialize and send transaction
-        async () => {
-          try {
-            this.emit("status", "constructing", 40)
-
-            const shieldTx = tokenContract.methods
-              .transfer_to_private(recipient, shieldAmount)
-              .send(options)
-
-            this.emit("status", "proving and sending", 60)
-
-            const txHash = (await shieldTx.getTxHash()).toString()
-
-            return { tx: shieldTx, txHash }
-          } catch (error) {
-            console.error("Error initializing shield transaction:", error)
-            this.emit("status", "failed", 100, undefined)
-            throw error
-          }
-        },
-        // Wait for transaction completion
-        async ({ tx, txHash }) => {
-          try {
-            this.emit("status", "mining", 80)
-
-            await tx.wait({
-              timeout: this.timeout,
-            })
-
-            this.emit("status", "success", 100, txHash)
-
-            return { txHash }
-          } catch (error) {
-            console.error("Error waiting for shield transaction:", error)
-            this.emit("status", "failed", 100, txHash)
-            throw error
-          }
-        },
-      )
-    } catch (error) {
-      console.error("Error shielding tokens:", error)
-      this.emit("status", "failed", 100, undefined)
-      throw error
-    }
-  }
-
-  public async unshieldToken(
-    token: Token,
-    recipient: AztecAddress,
-    amount: string,
-    sender?: AccountWallet,
-  ): Promise<TokenTransactionResult> {
-    const wallet = sender ?? this.currentWallet
-    assert(wallet, "No wallet set. Please call setupTokens first.")
-
-    console.log(
-      "[tokenService.send_to_public]...",
-      "wallet: ",
-      wallet.getAddress().toString(),
-      "token: ",
-      token,
-      "recipient: ",
-      recipient.toString(),
-      "amount: ",
-      amount,
-    )
-
-    this.emit("status", "initializing", 10)
-
-    try {
-      const tokenContract = await this.getTokenContract(
-        AztecAddress.fromString(token.address),
-        wallet,
-      )
-      const unshieldAmount = this.parseAmount(amount, token.address, token.decimals)
-      const options = await getPaymentOptions(this.pxe, sender !== undefined)
-
-      return createAsyncTransaction(
-        // Initialize and send transaction
-        async () => {
-          try {
-            this.emit("status", "constructing", 40)
-
-            const unshieldTx = tokenContract.methods
-              .transfer_to_public(wallet.getAddress(), recipient, unshieldAmount, 0)
-              .send(options)
-
-            this.emit("status", "proving and sending", 60)
-
-            const txHash = (await unshieldTx.getTxHash()).toString()
-
-            return { tx: unshieldTx, txHash }
-          } catch (error) {
-            console.error("Error initializing unshield transaction:", error)
-            this.emit("status", "failed", 100, undefined)
-            throw error
-          }
-        },
-        // Wait for transaction completion
-        async ({ tx, txHash }) => {
-          try {
-            this.emit("status", "mining", 80)
-
-            await tx.wait({
-              timeout: this.timeout,
-            })
-
-            this.emit("status", "success", 100, txHash)
-
-            return { txHash }
-          } catch (error) {
-            console.error("Error waiting for unshield transaction:", error)
-            this.emit("status", "failed", 100, txHash)
-            throw error
-          }
-        },
-      )
-    } catch (error) {
-      console.error("Error unshielding tokens:", error)
       this.emit("status", "failed", 100, undefined)
       throw error
     }

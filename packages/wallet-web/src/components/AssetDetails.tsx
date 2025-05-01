@@ -10,6 +10,9 @@ import {
   AlertCircle,
   CheckCircle,
   Loader2,
+  ArrowRightIcon,
+  HelpCircle,
+  ChevronDown
 } from "lucide-react"
 import { AztecAddress, FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
 import { compAddrToAztecAddrStr, EXPLORER_URL, shortenAddress } from "src/utils"
@@ -45,8 +48,10 @@ function debounce<T extends (...args: any[]) => any>(func: T, wait: number): (..
 }
 
 function SendComponent({
-  sendType,
-  setSendType,
+  sourceType,
+  setSourceType,
+  destinationType,
+  setDestinationType,
   isLoading,
   recipient,
   setRecipient,
@@ -61,8 +66,10 @@ function SendComponent({
   lastCheckedEmail,
   isEmailRecipient,
 }: {
-  sendType: "public" | "private"
-  setSendType: (sendType: "public" | "private") => void
+  sourceType: "public" | "private"
+  setSourceType: (sourceType: "public" | "private") => void
+  destinationType: "public" | "private"
+  setDestinationType: (destinationType: "public" | "private") => void
   isLoading: boolean
   recipient: { label: string; value: string }
   setRecipient: (recipient: { label: string; value: string }) => void
@@ -79,44 +86,178 @@ function SendComponent({
 }) {
   const amountValue = parseFloat(amount) || 0
   const dollarValue = (amountValue * selectedAsset.price).toFixed(2)
+  const [showTooltip, setShowTooltip] = useState(false)
+  const [sourceDropdownOpen, setSourceDropdownOpen] = useState(false)
+  const [destinationDropdownOpen, setDestinationDropdownOpen] = useState(false)
 
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-2">
-        <p className="text-sm font-bold text-gray-500 dark:text-gray-400">
-          What type of transaction?
-        </p>
-        <div className="w-full max-w-md mx-auto">
-          <div className="flex p-1 space-x-1 bg-gray-100 dark:bg-gray-700 rounded-lg">
-            <button
-              onClick={() => setSendType("private")}
-              disabled={isLoading}
-              className={`
-        flex-1 px-3 py-1 text-sm font-medium rounded-md transition-colors
-        ${
-          sendType === "private"
-            ? "bg-white dark:bg-gray-600 text-gray-900 dark:text-white shadow-sm"
-            : "text-gray-500 dark:text-gray-300 hover:text-gray-700 dark:hover:text-gray-100"
-        }
-      `}
+        <div className="flex items-center">
+          <p className="text-sm font-bold text-gray-500 dark:text-gray-400">
+            Transaction Type
+          </p>
+          <div className="relative ml-2">
+            <button 
+              onClick={() => setShowTooltip(!showTooltip)}
+              className="text-gray-400 dark:text-gray-500 hover:text-gray-500 dark:hover:text-gray-400 transition-colors"
             >
-              Private
+              <HelpCircle className="w-4 h-4" />
             </button>
+            {showTooltip && (
+              <div className="absolute z-10 w-64 p-3 bg-white dark:bg-gray-800 rounded-lg shadow-lg top-full left-0 mt-2 text-xs text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700">
+                <div className="space-y-2">
+                  <p className="font-semibold border-b pb-1 border-gray-200 dark:border-gray-700">Transaction Types:</p>
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center">
+                      <Shield className="w-3 h-3 mr-1 text-purple-600 dark:text-blue-400" />
+                      <span>Private</span>
+                    </div>
+                    <ArrowRightIcon className="w-3 h-3 text-gray-600 dark:text-gray-300" />
+                    <div className="flex items-center">
+                      <Shield className="w-3 h-3 mr-1 text-purple-600 dark:text-blue-400" />
+                      <span>Private</span>
+                    </div>
+                    <span className="ml-auto text-gray-700 dark:text-gray-300">Transfer</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center">
+                      <Shield className="w-3 h-3 mr-1 text-purple-600 dark:text-blue-400" />
+                      <span>Private</span>
+                    </div>
+                    <ArrowRightIcon className="w-3 h-3 text-gray-600 dark:text-gray-300" />
+                    <div className="flex items-center">
+                      <GlobeIcon className="w-3 h-3 mr-1 text-purple-600 dark:text-blue-400" />
+                      <span>Public</span>
+                    </div>
+                    <span className="ml-auto text-gray-700 dark:text-gray-300">Unshield</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center">
+                      <GlobeIcon className="w-3 h-3 mr-1 text-purple-600 dark:text-blue-400" />
+                      <span>Public</span>
+                    </div>
+                    <ArrowRightIcon className="w-3 h-3 text-gray-600 dark:text-gray-300" />
+                    <div className="flex items-center">
+                      <Shield className="w-3 h-3 mr-1 text-purple-600 dark:text-blue-400" />
+                      <span>Private</span>
+                    </div>
+                    <span className="ml-auto text-gray-700 dark:text-gray-300">Shield</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center">
+                      <GlobeIcon className="w-3 h-3 mr-1 text-purple-600 dark:text-blue-400" />
+                      <span>Public</span>
+                    </div>
+                    <ArrowRightIcon className="w-3 h-3 text-gray-600 dark:text-gray-300" />
+                    <div className="flex items-center">
+                      <GlobeIcon className="w-3 h-3 mr-1 text-purple-600 dark:text-blue-400" />
+                      <span>Public</span>
+                    </div>
+                    <span className="ml-auto text-gray-700 dark:text-gray-300">Transfer</span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+        
+        <div className="flex items-center gap-3 w-full">
+          {/* Source dropdown */}
+          <div className="relative flex-1">
             <button
-              onClick={() => setSendType("public")}
+              onClick={() => setSourceDropdownOpen(!sourceDropdownOpen)}
               disabled={isLoading}
-              className={cn(
-                "flex-1 px-3 py-1 text-sm font-medium rounded-md transition-colors",
-                sendType === "public"
-                  ? "bg-white dark:bg-gray-600 text-gray-900 dark:text-white shadow-sm"
-                  : "text-gray-500 dark:text-gray-300 hover:text-gray-700 dark:hover:text-gray-100",
-              )}
+              className="w-full p-2 flex items-center justify-between bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-500 dark:text-gray-300"
             >
-              Public
+              <div className="flex items-center">
+                {sourceType === "private" ? (
+                  <Shield className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
+                ) : (
+                  <GlobeIcon className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
+                )}
+                <span className="text-sm font-medium">{sourceType === "private" ? "Private" : "Public"}</span>
+              </div>
+              <ChevronDown className="w-4 h-4 text-gray-500 dark:text-gray-400" />
             </button>
+            
+            {sourceDropdownOpen && (
+              <div className="absolute z-10 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md shadow-lg">
+                <button
+                  onClick={() => {
+                    setSourceType("private")
+                    setSourceDropdownOpen(false)
+                  }}
+                  className="w-full p-2 text-left flex items-center hover:bg-gray-100 dark:hover:bg-gray-700"
+                >
+                  <Shield className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
+                  <span className="text-sm text-gray-500 dark:text-gray-300 font-medium">Private</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setSourceType("public")
+                    setSourceDropdownOpen(false)
+                  }}
+                  className="w-full p-2 text-left flex items-center hover:bg-gray-100 dark:hover:bg-gray-700"
+                >
+                  <GlobeIcon className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
+                  <span className="text-sm text-gray-500 dark:text-gray-300 font-medium">Public</span>
+                </button>
+              </div>
+            )}
+          </div>
+          
+          {/* Arrow */}
+          <div className="flex justify-center items-center">
+            <ArrowRightIcon className="w-5 h-5 text-gray-500 dark:text-gray-400 flex-shrink-0" />
+          </div>
+          
+          {/* Destination dropdown */}
+          <div className="relative flex-1">
+            <button
+              onClick={() => setDestinationDropdownOpen(!destinationDropdownOpen)}
+              disabled={isLoading}
+              className="w-full p-2 flex items-center justify-between bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-500 dark:text-gray-300"
+            >
+              <div className="flex items-center">
+                {destinationType === "private" ? (
+                  <Shield className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
+                ) : (
+                  <GlobeIcon className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
+                )}
+                <span className="text-sm font-medium">{destinationType === "private" ? "Private" : "Public"}</span>
+              </div>
+              <ChevronDown className="w-4 h-4 text-gray-500 dark:text-gray-400" />
+            </button>
+            
+            {destinationDropdownOpen && (
+              <div className="absolute z-10 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md shadow-lg">
+                <button
+                  onClick={() => {
+                    setDestinationType("private")
+                    setDestinationDropdownOpen(false)
+                  }}
+                  className="w-full p-2 text-left flex items-center hover:bg-gray-100 dark:hover:bg-gray-700"
+                >
+                  <Shield className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
+                  <span className="text-sm text-gray-500 dark:text-gray-300 font-medium">Private</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setDestinationType("public")
+                    setDestinationDropdownOpen(false)
+                  }}
+                  className="w-full p-2 text-left flex items-center hover:bg-gray-100 dark:hover:bg-gray-700"
+                >
+                  <GlobeIcon className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
+                  <span className="text-sm text-gray-500 dark:text-gray-300 font-medium">Public</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
+      
       <div className="flex flex-col gap-2">
         <p className="text-sm font-bold text-gray-500 dark:text-gray-400">Recipient</p>
         <div>
@@ -170,6 +311,7 @@ function SendComponent({
           </div>
         )}
       </div>
+      
       <div className="flex flex-col gap-2">
         <p className="text-sm font-bold text-gray-500 dark:text-gray-400">Amount</p>
         <div className="space-y-1">
@@ -194,12 +336,13 @@ function SendComponent({
           )}
         </div>
       </div>
+      
       {isShieldOrUnshield && selectedAsset && (
-        <div className="text-sm text-center text-green-500 dark:text-green-400">
+        <div className="text-sm text-center text-green-600 dark:text-green-500">
           By specifying the current account as the recipient <br />
-          you will send {amount} {selectedAsset.symbol} from{" "}
-          <strong>{sendType === "private" ? "public" : "private"}</strong> to{" "}
-          <strong>{sendType === "private" ? "private" : "public"}</strong> balance
+          you will transfer {amount} {selectedAsset.symbol} from{" "}
+          <strong>{sourceType}</strong> balance to{" "}
+          <strong>{destinationType}</strong> balance
         </div>
       )}
     </div>
@@ -207,7 +350,8 @@ function SendComponent({
 }
 
 type SendTokenInput = {
-  sendType: "public" | "private"
+  sourceType: "public" | "private"
+  destinationType: "public" | "private"
   recipient: { label: string; value: string }
   amount: string
 }
@@ -232,8 +376,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     setError,
     setSendTxHash,
     sendToken,
-    shieldToken,
-    unshieldToken,
   } = useTokenAction(tokenService ?? null)
 
   const { emailRegistryService } = useEmail()
@@ -246,7 +388,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   useServiceStatus(tokenService, queueId)
 
   const [isShieldOrUnshield, setIsShieldOrUnshield] = useState<boolean>(false)
-  const [sendType, setSendType] = useState<"public" | "private">("private")
+  const [sourceType, setSourceType] = useState<"public" | "private">("private")
+  const [destinationType, setDestinationType] = useState<"public" | "private">("private")
   const [amount, setAmount] = useState<string>("")
   const [amountError, setAmountError] = useState<string>()
   const [recipient, setRecipient] = useState<{ label: string; value: string }>({
@@ -311,7 +454,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       const storedConfig = localStorage.getItem("obsidion_send_token_input")
       if (storedConfig) {
         const config = JSON.parse(storedConfig)
-        setSendType(config.sendType)
+        if (config.sourceType) setSourceType(config.sourceType)
+        if (config.destinationType) setDestinationType(config.destinationType)
         setRecipient(config.recipient)
         setAmount(config.amount)
       }
@@ -330,23 +474,24 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     }
 
     const availableBalance =
-      sendType === "private" ? selectedAsset.privateBalance : selectedAsset.publicBalance
+      sourceType === "private" ? selectedAsset.privateBalance : selectedAsset.publicBalance
     if (parsedAmount > availableBalance) {
-      setAmountError(`Insufficient ${sendType} balance`)
+      setAmountError(`Insufficient ${sourceType} balance`)
     } else {
       setAmountError(undefined)
     }
-  }, [amount, sendType, selectedAsset])
+  }, [amount, sourceType, selectedAsset])
 
   useEffect(() => {
-    if (sendType !== undefined || recipient !== undefined || amount !== undefined) {
+    if (sourceType !== undefined || destinationType !== undefined || recipient !== undefined || amount !== undefined) {
       saveSendTokenInput()
     }
-  }, [sendType, recipient, amount])
+  }, [sourceType, destinationType, recipient, amount])
 
   const saveSendTokenInput = () => {
     const sendTokenInput: SendTokenInput = {
-      sendType,
+      sourceType,
+      destinationType,
       recipient,
       amount,
     }
@@ -363,6 +508,29 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       setIsShieldOrUnshield(false)
     }
   }, [kernelAccount, recipient])
+
+  const handleReset = () => {
+    setRecipient({ label: "", value: "" })
+    setAmount("")
+    setSourceType("private")
+    setDestinationType("private")
+    setError(undefined)
+    setSendTxHash(undefined)
+
+    // Clear from localStorage
+    localStorage.removeItem("obsidion_send_token_input")
+  }
+
+  const handleCloseAndReset = () => {
+    onClose()
+    updateSelectedAction(undefined)
+    saveSelectedAsset(undefined)
+    handleReset()
+  }
+
+  const handleClose = () => {
+    onClose()
+  }
 
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
@@ -426,10 +594,14 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     let transactionType = "send"
 
     const currentAccount = kernelAccount?.getAddress().toString()
-    if (currentAccount === recipient.value && sendType === "private") {
-      transactionType = "shield"
-    } else if (currentAccount === recipient.value && sendType === "public") {
-      transactionType = "unshield"
+    
+    // Determine transaction type based on source, destination, and if it's a self-transfer
+    if (currentAccount === recipient.value) {
+      if (sourceType === "public" && destinationType === "private") {
+        transactionType = "shield"
+      } else if (sourceType === "private" && destinationType === "public") {
+        transactionType = "unshield"
+      }
     }
 
     try {
@@ -453,25 +625,14 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         40
       )
 
-      switch (transactionType) {
-        case "send":
-          txResult = await sendToken(
-            selectedToken, 
-            recipientAddress, 
-            amount, 
-            sendType === "public"
-          )
-          break
-        case "shield":
-          return
-        case "unshield":
-          txResult = await unshieldToken(
-            selectedAsset, 
-            recipientAddress, 
-            amount
-          )
-          break
-      }
+      // Now use the single sendToken method with source and destination types
+      txResult = await sendToken(
+        selectedToken, 
+        recipientAddress, 
+        amount, 
+        sourceType,
+        destinationType
+      )
 
       if (!txResult) {
         return
@@ -522,24 +683,12 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         txHash
       )
 
-      const recipientAccountState = (
-        await Promise.all(
-          AccountStorage.getAccounts().map(async (account) => {
-            const address = await compAddrToAztecAddrStr(account.completeAddress)
-            return { account, address }
-          }),
-        )
-      ).find(({ address }) => address === recipientAddress)?.account
-
-      if (recipientAccountState) {
-        recipientAccountState.tokens.push(selectedAsset.address)
-        AccountStorage.updateAccount(recipientAccountState.completeAddress, recipientAccountState)
-      }
+      // The token balances are managed by the balance/token systems separately,
+      // so we don't need to modify the account state here.
+      // The next balance refresh will include this token for the recipient.
 
       loadAssets(true)
 
-      // After transaction is complete, now you can close
-      handleCloseAndReset();
     } catch (error: any) {
       console.error("Transaction error:", error)
       const completionTime = Date.now()
@@ -555,27 +704,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         error.message || "Transaction failed"
       )
     }
-  }
-
-  const handleReset = () => {
-    setRecipient({ label: "", value: "" })
-    setAmount("")
-    setSendType("private")
-    setError(undefined)
-    setSendTxHash(undefined)
-
-    // Clear from localStorage
-    localStorage.removeItem("obsidion_send_token_input")
-  }
-
-  const handleCloseAndReset = () => {
-    onClose()
-    updateSelectedAction(undefined)
-    saveSelectedAsset(undefined)
-    handleReset()
-  }
-  const handleClose = () => {
-    onClose()
   }
 
   useEffect(() => {
@@ -675,7 +803,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                         }}
                         className="bg-primary/80 dark:bg-blue-900 h-full rounded-lg flex items-center justify-between px-3 py-2 gap-2 font-semibold shadow-md relative overflow-hidden"
                       >
-                        {sendType === "private" && amount && (
+                        {sourceType === "private" && amount && (
                           <div
                             className="absolute inset-0 bg-white dark:bg-black opacity-40 transition-[width] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
                             style={{
@@ -702,7 +830,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                         className="h-full flex-1 rounded-lg bg-[#F9F5FD] dark:bg-gray-700 flex items-center justify-between px-3 py-2 gap-2 font-semibold relative overflow-hidden"
                         style={{ minWidth: "fit-content" }}
                       >
-                        {sendType === "public" && amount && (
+                        {sourceType === "public" && amount && (
                           <div
                             className="absolute inset-0 bg-primary/80 dark:bg-gray-100 opacity-40 transition-[width] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
                             style={{
@@ -733,8 +861,10 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           {!isLoading && !sendTxHash && !error && (
             <div className="">
               <SendComponent
-                sendType={sendType}
-                setSendType={setSendType}
+                sourceType={sourceType}
+                setSourceType={setSourceType}
+                destinationType={destinationType}
+                setDestinationType={setDestinationType}
                 isLoading={isLoading}
                 recipient={recipient}
                 setRecipient={setRecipient}
@@ -751,58 +881,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
               />
             </div>
           )}
-
-          {/* {isLoading && (
-            <div className="flex-col items-center justify-center gap-10 my-auto w-full">
-              <Loader className="w-[150px] h-[150px] mx-auto" />
-              <p className="text-md text-gray-500 dark:text-gray-400 text-center">
-                Sending Transaction...
-              </p>
-            </div>
-          )} */}
-
-          {/* {!isLoading && error && (
-            <div className="flex-col items-center justify-center gap-10 my-auto w-full">
-              <Error className="w-[150px] h-[150px] mx-auto" />
-              <p className="text-md text-gray-500 dark:text-gray-400 text-center">{error}</p>
-            </div>
-          )} */}
-
-          {/* {!isLoading && !error && sendTxHash && (
-            <div className="flex-col items-center justify-center gap-4 my-auto w-full">
-              <Valid className="w-[150px] h-[150px] mx-auto" />
-              <p className="text-md text-gray-500 dark:text-gray-400 mt-10 text-center">
-                Transaction Sent!
-              </p>
-              <div className="flex items-center justify-center gap-2 my-2 text-center">
-                <span className="text-sm text-gray-500 dark:text-gray-400">
-                  {shortenAddress("0x" + sendTxHash)}
-                </span>
-                <CopyIconButton text={"0x" + sendTxHash} size={4} />
-                <a
-                  href={`${EXPLORER_URL}${"0x" + sendTxHash}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
-                >
-                  <SquareArrowOutUpRight className="w-4 h-4" />
-                </a>
-              <div className="flex items-center justify-center gap-2 my-2 text-center">
-                <span className="text-sm text-gray-500 dark:text-gray-400">
-                  {shortenAddress("0x" + sendTxHash)}
-                </span>
-                <CopyIconButton text={"0x" + sendTxHash} size={4} />
-                <a
-                  href={`${EXPLORER_URL}${"0x" + sendTxHash}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors"
-                >
-                  <SquareArrowOutUpRight className="w-4 h-4" />
-                </a>
-              </div>
-            </div>
-          )} */}
 
           <div className="mt-auto">
             {selectedAction && (
@@ -838,36 +916,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                     </button>
                   </div>
                 )}
-                {/* {!isLoading && !!sendTxHash && !error && (
-                  <div className="flex justify-end gap-2">
-                    <button
-                      onClick={handleReset}
-                      className={`
-                    flex-1 py-2 px-4 rounded-xl font-medium transition-colors
-                    ${
-                      isLoading
-                        ? "bg-gray-300 dark:bg-gray-600 text-gray-500 dark:text-gray-400 cursor-not-allowed"
-                        : "bg-gray-100 dark:bg-gray-700 text-gray-900 dark:text-gray-100 hover:bg-gray-200 dark:hover:bg-gray-600"
-                    }
-                  `}
-                    >
-                      New Transaction
-                    </button>
-                    <button
-                      onClick={handleCloseAndReset}
-                      className={`
-                    flex-1 py-2 px-4 rounded-xl font-medium text-white transition-colors
-                    ${
-                      isLoading
-                        ? "bg-purple-300 dark:bg-blue-300 cursor-not-allowed"
-                        : "bg-purple-500 hover:bg-purple-600 dark:bg-blue-500 dark:hover:bg-blue-600"
-                    }
-                  `}
-                    >
-                      Close
-                    </button>
-                  </div>
-                )} */}
                 {!isLoading && !sendTxHash && !!error && (
                   <div className="flex justify-end gap-2">
                     <button

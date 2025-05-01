@@ -1,11 +1,11 @@
 import { useState, useEffect } from "react"
 import { Copy, CheckCheck, Share2, X, Loader2 } from "lucide-react"
 import cn from "classnames"
-import { Transaction } from "src/types"
+import { EmailPaymentTransaction } from "src/types"
 import { AccountStorage } from "src/backend"
 
 interface RegeneratePaymentProps {
-  transaction: Transaction
+  transaction: EmailPaymentTransaction
   onClose: () => void
 }
 
@@ -43,12 +43,14 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
         // Find the transaction by its unique identifiers
         const txIndex = currentAccount.transactions.findIndex(tx => 
           tx.txHash === transaction.txHash &&
-          tx.emailPaymentAction === transaction.emailPaymentAction &&
-          tx.escrowSecret === transaction.escrowSecret
+          'emailPaymentAction' in tx && tx.emailPaymentAction === transaction.emailPaymentAction &&
+          'escrowSecret' in tx && tx.escrowSecret === transaction.escrowSecret
         );
         
         if (txIndex >= 0) {
-          currentAccount.transactions[txIndex].paylink = paylink;
+          // Type assertion to let TypeScript know this is an EmailPaymentTransaction
+          const emailTx = currentAccount.transactions[txIndex] as EmailPaymentTransaction;
+          emailTx.paylink = paylink;
           AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount);
           console.log("[RegeneratePaylink] Updated transaction record with new payment link");
         }

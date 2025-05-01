@@ -1,4 +1,4 @@
-import { AccountWallet, AztecAddress, FieldsOf, TxReceipt } from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/aztec.js"
 import { useState } from "react"
 import { TokenService, TokenTransactionResult } from "src/backend"
 import { Token } from "src/types"
@@ -25,7 +25,8 @@ export const useTokenAction = (tokenService: TokenService | null) => {
     token: Token,
     to: string,
     amount: string,
-    pub: boolean,
+    sourceView: "public" | "private",
+    destinationView: "public" | "private",
   ): Promise<TokenTransactionResult | undefined> => {
     if (!tokenService) return
 
@@ -44,82 +45,13 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       setSendTxHash(undefined)
       setIsLoading(true)
 
-      const sentTx = await tokenService.sendToken(token, AztecAddress.fromString(to), amount, pub)
+      const sentTx = await tokenService.sendToken(token, AztecAddress.fromString(to), amount, sourceView, destinationView)
 
       console.log("sentTx: ", sentTx)
 
       setSendTxHash(sentTx.txHash.toString())
       return sentTx
     } catch (err) {
-      console.log("err: ", err)
-      setError("Something went wrong")
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  const shieldToken = async (
-    token: Token,
-    to: string,
-    amount: string,
-  ): Promise<TokenTransactionResult | undefined> => {
-    if (!tokenService) return
-
-    if (!validateAmount(amount)) {
-      setError("Amount must be a positive integer.")
-      return
-    }
-
-    try {
-      setError(undefined)
-      setSendTxHash(undefined)
-      setIsLoading(true)
-
-      const sentTx = await tokenService.shieldToken(token, AztecAddress.fromString(to), amount)
-      console.log("sentTx: ", sentTx)
-
-      setSendTxHash(sentTx.txHash.toString())
-      return sentTx
-    } catch (err: unknown) {
-      console.log("err: ", err)
-      setError("Something went wrong")
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  const unshieldToken = async (
-    token: Token,
-    to: string,
-    amount: string,
-    sender?: AccountWallet,
-  ): Promise<TokenTransactionResult | undefined> => {
-    if (!tokenService) return
-
-    if (!validateAddress(to)) {
-      setError("Invalid recipient address.")
-      return
-    }
-
-    if (!validateAmount(amount)) {
-      setError("Amount must be a positive integer.")
-      return
-    }
-
-    try {
-      setError(undefined)
-      setSendTxHash(undefined)
-      setIsLoading(true)
-
-      const sentTx = await tokenService.unshieldToken(
-        token,
-        AztecAddress.fromString(to),
-        amount,
-        sender,
-      )
-      setSendTxHash(sentTx.txHash.toString())
-      return sentTx
-    } catch (err: unknown) {
       console.log("err: ", err)
       setError("Something went wrong")
     } finally {
@@ -134,7 +66,5 @@ export const useTokenAction = (tokenService: TokenService | null) => {
     setError,
     setSendTxHash,
     sendToken,
-    shieldToken,
-    unshieldToken,
   }
 }
