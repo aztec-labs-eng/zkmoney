@@ -89,7 +89,7 @@ importers:
         version: 2.23.7(typescript@5.7.3)(zod@3.24.3)
       vite-plugin-wasm:
         specifier: ^3.3.0
-        version: 3.4.1(vite@6.3.1(@types/node@18.19.86)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.3)(yaml@2.7.1))
+        version: 3.4.1(vite@5.4.18(@types/node@18.19.86)(sugarss@4.0.1(postcss@8.5.3)))
       vitest:
         specifier: ^2.1.5
         version: 2.1.9(@types/node@18.19.86)(sugarss@4.0.1(postcss@8.5.3))
@@ -319,8 +319,8 @@ importers:
         specifier: ^1.7.0
         version: 1.8.2
       '@obsidion/bridge':
-        specifier: 0.5.0
-        version: 0.5.0
+        specifier: 0.7.0
+        version: 0.7.0(typescript@5.7.3)
       '@obsidion/kernel':
         specifier: workspace:*
         version: link:../aztec-contracts
@@ -1767,6 +1767,11 @@ packages:
   '@obsidion/bridge@0.5.0':
     resolution: {integrity: sha512-27EJKgyRFOhE1HOzvRVksAa0tQXZe9kd0nBTEkRwogcbvDVE8wdCtMK5s3kicNpzf+9u0g+suyJZQJOn9iQZtg==}
 
+  '@obsidion/bridge@0.7.0':
+    resolution: {integrity: sha512-task2Sit5mDbLHrVSGx54WNx+0uhtT1CgjAYyL8t1wG/u6M8EhHYqdumT4TximfjG3Gj+vtvHWzGqwYoBmeePw==}
+    peerDependencies:
+      typescript: ^5.0.0
+
   '@opentelemetry/api-logs@0.55.0':
     resolution: {integrity: sha512-3cpa+qI45VHYcA5c0bHM6VHo9gicv3p5mlLHNG3rLyjQU8b7e0st1rWtrUn3JbZ3DwwCfhKop4eQ9UuYlC6Pkg==}
     engines: {node: '>=14'}
@@ -2571,6 +2576,9 @@ packages:
 
   '@types/numeral@2.0.5':
     resolution: {integrity: sha512-kH8I7OSSwQu9DS9JYdFWbuvhVzvFRoCPCkGxNwoGgaPeDfEPJlcxNvEOypZhQ3XXHsGbfIuYcxcJxKUfJHnRfw==}
+
+  '@types/pako@2.0.3':
+    resolution: {integrity: sha512-bq0hMV9opAcrmE0Byyo0fY3Ew4tgOevJmQ9grUhpXQhYfyLJ1Kqg3P33JT5fdbT2AjeAjR51zqqVjAL/HMkx7Q==}
 
   '@types/prop-types@15.7.14':
     resolution: {integrity: sha512-gNMvNH49DJ7OJYv+KAKn0Xp45p8PLl6zo2YnvDIbTd4J6MER2BmWN49TG7n9LvkyihINxeKW8+3bfS2yDC9dzQ==}
@@ -10220,6 +10228,20 @@ snapshots:
       - supports-color
       - utf-8-validate
 
+  '@obsidion/bridge@0.7.0(typescript@5.7.3)':
+    dependencies:
+      '@noble/ciphers': 1.2.1
+      '@noble/secp256k1': 2.2.3
+      '@types/pako': 2.0.3
+      debug: 4.4.0
+      pako: 2.1.0
+      typescript: 5.7.3
+      ws: 8.18.1
+    transitivePeerDependencies:
+      - bufferutil
+      - supports-color
+      - utf-8-validate
+
   '@opentelemetry/api-logs@0.55.0':
     dependencies:
       '@opentelemetry/api': 1.9.0
@@ -11105,6 +11127,8 @@ snapshots:
       undici-types: 6.19.8
 
   '@types/numeral@2.0.5': {}
+
+  '@types/pako@2.0.3': {}
 
   '@types/prop-types@15.7.14': {}
 
@@ -18466,9 +18490,9 @@ snapshots:
     dependencies:
       lib-esm: 0.4.2
 
-  vite-plugin-wasm@3.4.1(vite@6.3.1(@types/node@18.19.86)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.3)(yaml@2.7.1)):
+  vite-plugin-wasm@3.4.1(vite@5.4.18(@types/node@18.19.86)(sugarss@4.0.1(postcss@8.5.3))):
     dependencies:
-      vite: 6.3.1(@types/node@18.19.86)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.3)(yaml@2.7.1)
+      vite: 5.4.18(@types/node@18.19.86)(sugarss@4.0.1(postcss@8.5.3))
 
   vite@5.4.18(@types/node@18.19.86)(sugarss@4.0.1(postcss@8.5.3)):
     dependencies:
