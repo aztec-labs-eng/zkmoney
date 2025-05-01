@@ -24,7 +24,7 @@
     "@mach-34/noir-bignum-paramgen": "^1.1.2",
     "@shield-labs/utils": "0.1.0",
     "@zkpassport/poseidon2": "^0.6.1",
-    "@zkpassport/utils": "0.4.7",
+    "@zkpassport/utils": "0.7.4",
     "dotenv": "^16.4.7",
     "eventemitter3": "^5.0.1",
     "jwt-decode": "^4.0.0",
