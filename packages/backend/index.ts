@@ -9,7 +9,7 @@ import {
   FeeJuicePaymentMethod,
   deriveKeys,
 } from "@aztec/aztec.js"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
+import { TokenContract } from "@obsidion/kernel"
 import { parseUnits } from "viem"
 import { readFileSync, writeFileSync } from "fs"
 import {
@@ -56,18 +56,18 @@ const faucetAssets = [
     decimals: 18,
     amount: "300",
   },
-  {
-    name: "Dai Stablecoin",
-    symbol: "DAI",
-    decimals: 18,
-    amount: "100000",
-  },
-  {
-    name: "USD Coin",
-    symbol: "USDC",
-    decimals: 6,
-    amount: "100000",
-  },
+  // {
+  //   name: "Dai Stablecoin",
+  //   symbol: "DAI",
+  //   decimals: 18,
+  //   amount: "100000",
+  // },
+  // {
+  //   name: "USD Coin",
+  //   symbol: "USDC",
+  //   decimals: 6,
+  //   amount: "100000",
+  // },
 ]
 
 export async function deployContracts(

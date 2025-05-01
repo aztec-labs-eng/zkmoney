@@ -549,10 +549,15 @@ export const registerContractFromObsidionPXE = async (
       // Tokens (already using Promise.all internally)
       (async () => {
         if (addresses.tokens) {
-          const TokenContractArtifact = (await import("@aztec/noir-contracts.js/Token"))
-            .TokenContractArtifact
+          // const TokenContractArtifact = (await import("@aztec/noir-contracts.js/Token"))
+          //   .TokenContractArtifact
+          const TokenContractArtifact = (await import("@obsidion/kernel")).TokenContractArtifact
           await Promise.all(
             Object.entries(addresses.tokens).map(async ([symbol, address]) => {
+              // temp fix: skip tokens other than holonym
+              if (symbol !== "USDC") {
+                return
+              }
               const tokenContractInstanceExists = (
                 await pxe.getContractMetadata(AztecAddress.fromString(address))
               ).contractInstance
@@ -567,6 +572,8 @@ export const registerContractFromObsidionPXE = async (
               console.log("registering token", symbol, address)
 
               const fetchedContract = await node.getContract(AztecAddress.fromString(address))
+              console.log("fetchedContract", fetchedContract)
+              console.log("fetchedContract", fetchedContract?.currentContractClassId.toString())
 
               if (!fetchedContract) {
                 console.log(`No token contract found for ${symbol} on network: ${network.name}`)

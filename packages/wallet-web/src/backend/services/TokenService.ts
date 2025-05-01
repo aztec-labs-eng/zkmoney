@@ -1,10 +1,15 @@
 import { AccountWallet, Fr, AztecAddress, Contract, PXE, type AztecNode } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
-import { compAddrToAztecAddr, getEmailRegistryURL, getObsidionDeployer, getPaymentOptions } from "src/utils"
+import {
+  compAddrToAztecAddr,
+  getEmailRegistryURL,
+  getObsidionDeployer,
+  getPaymentOptions,
+} from "src/utils"
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
 import { AccountStorage, BalanceStorage } from "./storages"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
+import { TokenContract } from "@obsidion/kernel"
 import { TokenStorage } from "./storages/TokenStorage"
 import { EventEmitter } from "eventemitter3"
 import { createAsyncTransaction, TokenTransactionResult, TESTNET_TIMEOUT } from "@obsidion/kernel"
@@ -75,16 +80,16 @@ export class TokenService extends EventEmitter {
     }
   }
 
-  public async getTokenPrice(symbol: string[] = ['eth']) {
+  public async getTokenPrice(symbol: string[] = ["eth"]) {
     try {
       // First try to get from the email registry server
       try {
         const response = await fetch(`${getEmailRegistryURL()}/api/prices/prices`)
-        
+
         if (response.ok) {
           const data = await response.json()
           console.log("Price data from server:", data)
-          
+
           // The response should be { lastUpdated: number, prices: { ethereum: { usd: number, usd_24h_change: number } } }
           if (data && data.prices) {
             return data.prices
@@ -96,7 +101,6 @@ export class TokenService extends EventEmitter {
       } catch (error) {
         console.warn("Error fetching from email registry:", error)
       }
-
     } catch (error) {
       console.error("Error fetching token prices:", error)
       return null
@@ -133,29 +137,30 @@ export class TokenService extends EventEmitter {
       "token: ",
       token.name,
     )
-    const TokenContract = (await import("@aztec/noir-contracts.js/Token")).TokenContract
+    // const TokenContract = (await import("@aztec/noir-contracts.js/Token")).TokenContract
+    const TokenContract = (await import("@obsidion/kernel")).TokenContract
     const options = await getPaymentOptions(this.pxe, true)
 
     try {
       const deploy = await TokenContract.deploy(
-              wallet,
-              wallet.getAddress(),
-              token.name,
-              token.symbol,
-              token.decimals,
+        wallet,
+        wallet.getAddress(),
+        token.name,
+        token.symbol,
+        token.decimals,
       )
         .send({
-              contractAddressSalt: Fr.random(),
-              universalDeploy: true,
-              ...options,
-            })
+          contractAddressSalt: Fr.random(),
+          universalDeploy: true,
+          ...options,
+        })
         .wait({
-              timeout: this.timeout,
-            })
-            
+          timeout: this.timeout,
+        })
+
       token.address = deploy.contract.address.toString()
-            TokenStorage.addToken(token)
-            
+      TokenStorage.addToken(token)
+
       return deploy.contract.address
     } catch (error) {
       console.error("Error deploying contract:", error)
@@ -280,8 +285,14 @@ export class TokenService extends EventEmitter {
     }
   }
 
-  async mintToken(token: Token, amount: string, isPublic: boolean, wallet: AccountWallet) {
-    assert(wallet, "No wallet available. Please create an account first.")
+  async mintToken(
+    token: Token,
+    amount: string,
+    recipient: AztecAddress,
+    isPublic: boolean,
+    wallet: AccountWallet,
+  ): Promise<TokenTransactionResult> {
+    assert(wallet, "No wallet available.")
 
     console.log(
       "[tokenService.mintToken]...",
@@ -291,9 +302,13 @@ export class TokenService extends EventEmitter {
       token,
       "amount: ",
       amount,
+      "recipient: ",
+      recipient.toString(),
       "isPublic: ",
       isPublic,
     )
+
+    this.emit("status", "initializing", 10)
 
     try {
       const contract = await this.getTokenContract(AztecAddress.fromString(token.address), wallet)
@@ -301,21 +316,52 @@ export class TokenService extends EventEmitter {
 
       const options = await getPaymentOptions(this.pxe, true)
 
-      let mintTx
-      if (isPublic) {
-        mintTx = contract.methods.mint_to_public(wallet.getAddress(), mintAmount).send(options)
-      } else {
-        mintTx = contract.methods
-          .mint_to_private(wallet.getAddress(), wallet.getAddress(), mintAmount)
-          .send(options)
-      }
+      return createAsyncTransaction(
+        // Initialize and send transaction
+        async () => {
+          try {
+            this.emit("status", "constructing", 40)
+            let mintTx
+            if (isPublic) {
+              mintTx = contract.methods.mint_to_public(recipient, mintAmount).send(options)
+            } else {
+              mintTx = contract.methods
+                .mint_to_private(wallet.getAddress(), recipient, mintAmount)
+                .send(options)
+            }
+            this.emit("status", "proving and sending", 60)
 
-      await mintTx.wait({
-        timeout: this.timeout,
-      })
-      console.log(`Minted ${amount} tokens for contract at ${token.address}`)
+            const txHash = (await mintTx.getTxHash()).toString()
+
+            return { tx: mintTx, txHash }
+          } catch (error) {
+            console.error("Error initializing send transaction:", error)
+            this.emit("status", "failed", 100, undefined)
+            throw error
+          }
+        },
+        // Wait for transaction completion
+        async ({ tx, txHash }) => {
+          try {
+            this.emit("status", "mining", 80)
+
+            await tx.wait({
+              timeout: this.timeout,
+            })
+
+            this.emit("status", "success", 100, txHash)
+
+            return { txHash }
+          } catch (error) {
+            console.error("Error waiting for send transaction:", error)
+            this.emit("status", "failed", 100, txHash)
+            throw error
+          }
+        },
+      )
     } catch (error) {
       console.error("Error minting tokens:", error)
+      this.emit("status", "failed", 100, undefined)
       throw error
     }
   }
@@ -331,7 +377,7 @@ export class TokenService extends EventEmitter {
     assert(wallet, "No sender wallet available. Please create an account first.")
 
     await this.pxe.registerSender(wallet.getAddress())
-    
+
     this.emit("status", "initializing", 10)
 
     try {
@@ -347,7 +393,7 @@ export class TokenService extends EventEmitter {
         async () => {
           try {
             this.emit("status", "constructing", 40)
-            
+
             let sendTx
             if (isPublic) {
               console.log(
@@ -378,11 +424,11 @@ export class TokenService extends EventEmitter {
 
               sendTx = tokenContract.methods.transfer(recipient, sendAmount).send(options)
             }
-            
+
             this.emit("status", "proving and sending", 60)
-            
+
             const txHash = (await sendTx.getTxHash()).toString()
-            
+
             return { tx: sendTx, txHash }
           } catch (error) {
             console.error("Error initializing send transaction:", error)
@@ -394,20 +440,20 @@ export class TokenService extends EventEmitter {
         async ({ tx, txHash }) => {
           try {
             this.emit("status", "mining", 80)
-            
+
             await tx.wait({
               timeout: this.timeout,
             })
-            
+
             this.emit("status", "success", 100, txHash)
-            
+
             return { txHash }
           } catch (error) {
             console.error("Error waiting for send transaction:", error)
             this.emit("status", "failed", 100, txHash)
             throw error
           }
-        }
+        },
       )
     } catch (error) {
       console.error("Error sending tokens:", error)
@@ -436,7 +482,7 @@ export class TokenService extends EventEmitter {
       "amount: ",
       amount,
     )
-    
+
     this.emit("status", "initializing", 10)
 
     try {
@@ -452,15 +498,15 @@ export class TokenService extends EventEmitter {
         async () => {
           try {
             this.emit("status", "constructing", 40)
-            
+
             const shieldTx = tokenContract.methods
               .transfer_to_private(recipient, shieldAmount)
               .send(options)
-            
+
             this.emit("status", "proving and sending", 60)
-            
+
             const txHash = (await shieldTx.getTxHash()).toString()
-            
+
             return { tx: shieldTx, txHash }
           } catch (error) {
             console.error("Error initializing shield transaction:", error)
@@ -472,20 +518,20 @@ export class TokenService extends EventEmitter {
         async ({ tx, txHash }) => {
           try {
             this.emit("status", "mining", 80)
-            
+
             await tx.wait({
               timeout: this.timeout,
             })
-            
+
             this.emit("status", "success", 100, txHash)
-            
+
             return { txHash }
           } catch (error) {
             console.error("Error waiting for shield transaction:", error)
             this.emit("status", "failed", 100, txHash)
             throw error
           }
-        }
+        },
       )
     } catch (error) {
       console.error("Error shielding tokens:", error)
@@ -514,7 +560,7 @@ export class TokenService extends EventEmitter {
       "amount: ",
       amount,
     )
-    
+
     this.emit("status", "initializing", 10)
 
     try {
@@ -530,15 +576,15 @@ export class TokenService extends EventEmitter {
         async () => {
           try {
             this.emit("status", "constructing", 40)
-            
+
             const unshieldTx = tokenContract.methods
               .transfer_to_public(wallet.getAddress(), recipient, unshieldAmount, 0)
               .send(options)
-            
+
             this.emit("status", "proving and sending", 60)
-            
+
             const txHash = (await unshieldTx.getTxHash()).toString()
-            
+
             return { tx: unshieldTx, txHash }
           } catch (error) {
             console.error("Error initializing unshield transaction:", error)
@@ -550,20 +596,20 @@ export class TokenService extends EventEmitter {
         async ({ tx, txHash }) => {
           try {
             this.emit("status", "mining", 80)
-            
+
             await tx.wait({
               timeout: this.timeout,
             })
-            
+
             this.emit("status", "success", 100, txHash)
-            
+
             return { txHash }
           } catch (error) {
             console.error("Error waiting for unshield transaction:", error)
             this.emit("status", "failed", 100, txHash)
             throw error
           }
-        }
+        },
       )
     } catch (error) {
       console.error("Error unshielding tokens:", error)
@@ -620,12 +666,12 @@ export class TokenService extends EventEmitter {
   public async updateAssetPrices() {
     try {
       const priceData = await this.getTokenPrice()
-      
+
       if (!priceData) return false
-      
+
       // Check which data format we received
       let ethData = null
-      
+
       if (priceData.ethereum) {
         // Direct API response or email registry response
         ethData = priceData.ethereum
@@ -633,25 +679,25 @@ export class TokenService extends EventEmitter {
         // Alternate format
         ethData = priceData.eth
       }
-      
+
       if (ethData && ethData.usd) {
         ASSET_CONSTANTS.ETH.price = ethData.usd
         ASSET_CONSTANTS.ETH.change = parseFloat((ethData.usd_24h_change || 0).toFixed(2))
         ASSET_CONSTANTS.ETH.changeAmount = parseFloat(
-          ((ethData.usd * (ethData.usd_24h_change || 0)) / 100).toFixed(2)
+          ((ethData.usd * (ethData.usd_24h_change || 0)) / 100).toFixed(2),
         )
       }
-      
+
       // Keep DAI and USDC at 1.0 USD
       ASSET_CONSTANTS.DAI.price = 1.0
       ASSET_CONSTANTS.USDC.price = 1.0
-      
+
       console.log("Updated asset prices:", {
         ETH: ASSET_CONSTANTS.ETH.price,
         DAI: ASSET_CONSTANTS.DAI.price,
-        USDC: ASSET_CONSTANTS.USDC.price
+        USDC: ASSET_CONSTANTS.USDC.price,
       })
-      
+
       return true
     } catch (error) {
       console.error("Error updating asset prices:", error)

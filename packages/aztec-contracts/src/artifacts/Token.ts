@@ -34,8 +34,7 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-//@ts-ignore
-import TokenContractArtifactJson from '../../contracts/escrow_for_STS/target/escrow_for_STS-Token.json' assert { type: 'json' };
+import TokenContractArtifactJson from '../../contracts/aztec_token/target/token-Token.json' assert { type: 'json' };
 export const TokenContractArtifact = loadContractArtifact(TokenContractArtifactJson as NoirCompiledContract);
 
 
@@ -242,6 +241,9 @@ decimals: {
     /** transfer_in_private(from: struct, to: struct, amount: integer, nonce: field) */
     transfer_in_private: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
+    /** transfer_in_private_to_partial_note(from: struct, partial_note: struct, amount: integer, nonce: field) */
+    transfer_in_private_to_partial_note: ((from: AztecAddressLike, partial_note: { commitment: FieldLike }, amount: (bigint | number), nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** transfer_in_public(from: struct, to: struct, amount: integer, nonce: field) */
     transfer_in_public: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
@@ -250,6 +252,18 @@ decimals: {
 
     /** transfer_to_public(from: struct, to: struct, amount: integer, nonce: field) */
     transfer_to_public: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** transfer_to_public_and_prepare_refund(from: struct, to: struct, amount: integer, nonce: field) */
+    transfer_to_public_and_prepare_refund: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** un_balance_of_public(owner: struct) */
+    un_balance_of_public: ((owner: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** un_get_decimals() */
+    un_get_decimals: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** un_total_supply() */
+    un_total_supply: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
   };
 
   

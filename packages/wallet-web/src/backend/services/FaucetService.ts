@@ -8,7 +8,7 @@ import {
   AddressStorage,
   NETWORK,
   TokenStorage,
-  ASSET_CONSTANTS
+  ASSET_CONSTANTS,
 } from "./index"
 import { AccountState, Token, TokenInTxService } from "src/types"
 import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/kernel"
@@ -59,8 +59,8 @@ export class FaucetService {
             const tokenPromises = Object.entries(fetchedTokenAddresses).map(
               async ([symbol, address]) => {
                 console.log("symbol in deployAndFaucet: ", symbol, "address: ", address)
-                // temp measure to skip non ETH tokens
-                if (symbol !== "ETH") {
+                // temp measure to skip non USDC tokens
+                if (symbol !== "USDC") {
                   return
                 }
 
@@ -77,7 +77,6 @@ export class FaucetService {
                     currentAccount,
                     token,
                     asset.amount,
-                    true,
                     testAcc,
                   )
                   if (txResult && txResult.txHash) {
@@ -113,13 +112,7 @@ export class FaucetService {
             const address = await this.tokenService.deployToken(testAcc, token)
             token.address = address.toString()
 
-            const txResult = await this.getFaucet(
-              currentAccount,
-              token,
-              asset.amount,
-              false,
-              testAcc,
-            )
+            const txResult = await this.getFaucet(currentAccount, token, asset.amount, testAcc)
             if (txResult && txResult.txHash) {
               lastTxHash = txResult.txHash
             }
@@ -143,7 +136,7 @@ export class FaucetService {
           console.log("token in deployAndFaucet: ", token)
           const asset = i < faucetAssets.length ? faucetAssets[i] : faucetAssets[0]
           const amount = asset.amount ? asset.amount : "1000"
-          const txResult = await this.getFaucet(currentAccount, token, amount, true, testAcc)
+          const txResult = await this.getFaucet(currentAccount, token, amount, testAcc)
           if (txResult && txResult.txHash) {
             lastTxHash = txResult.txHash
           }
@@ -182,37 +175,14 @@ export class FaucetService {
     account: AccountState,
     token: Token,
     amount: string,
-    skipMint: boolean,
     wallet: AccountWallet,
   ): Promise<{ txHash?: string }> {
     const accAddress = await compAddrToAztecAddr(account.completeAddress)
 
-    if (!skipMint) {
-      await Promise.all([
-        this.tokenService.mintToken(token, amount, true, wallet),
-        this.tokenService.mintToken(token, amount, false, wallet),
-      ])
-    }
-
-    // Run both token transfers concurrently
-    const getTokenPromises = []
-
-    // temp measure to skip public token transfers on devnet
-    if (!NetworkStorage.isProd()) {
-      getTokenPromises.push(this.tokenService.sendToken(token, accAddress, amount, true, wallet))
-    }
-
-    // This will be the transaction we capture for history
-    const privateTransferPromise = this.tokenService.sendToken(
-      token,
-      accAddress,
-      amount,
-      false,
-      wallet,
-    )
-    getTokenPromises.push(privateTransferPromise)
-
-    const results = await Promise.all(getTokenPromises)
+    const results = await Promise.all([
+      //  this.tokenService.mintToken(token, amount, true, wallet),
+      this.tokenService.mintToken(token, amount, accAddress, false, wallet),
+    ])
 
     // Get the last transaction result (should be the private transfer)
     const lastTxResult = results[results.length - 1]
@@ -230,7 +200,7 @@ export class FaucetService {
 const getFaucetAssets = () => {
   const networkType = NetworkStorage.getNetworkSync().type
   if (networkType === NETWORK.TESTNET) {
-    return [faucetAssets[0]]
+    return [faucetAssets[2]]
   } else {
     return [faucetAssets[0]]
   }
@@ -256,7 +226,6 @@ const faucetAssets = [
     amount: "1000",
   },
 ]
-
 
 // Helper function to get logo for a token symbol
 function getLogoForSymbol(symbol: string): string {
