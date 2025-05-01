@@ -21,6 +21,8 @@ import {
   TransactionService,
   TransactionQueueService,
   TokenStorage,
+  AZTEC_TOKEN_CLASS_ID,
+  NEMI_TOKEN_CLASS_ID,
 } from "src/backend"
 import { AddTokenModal, RemoveTokenModal } from "./modals"
 import { AztecAddress } from "@aztec/aztec.js"
@@ -153,7 +155,15 @@ export function Balance() {
       return
     }
 
-    const TokenContractArtifact = (await import("@obsidion/kernel")).TokenContractArtifact
+    let TokenContractArtifact
+    if (contract.currentContractClassId.toString() === AZTEC_TOKEN_CLASS_ID) {
+      TokenContractArtifact = (await import("@aztec/noir-contracts.js/Token")).TokenContractArtifact
+    } else if (contract.currentContractClassId.toString() === NEMI_TOKEN_CLASS_ID) {
+      TokenContractArtifact = (await import("@obsidion/kernel")).TokenContractArtifact
+    } else {
+      throw new Error("Unsupported Token Artifact not found.")
+    }
+
     await pxe.registerContract({
       instance: contract,
       artifact: TokenContractArtifact,

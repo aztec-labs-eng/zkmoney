@@ -9,11 +9,15 @@ import {
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
 import { AccountStorage, BalanceStorage } from "./storages"
-import { TokenContract } from "@obsidion/kernel"
 import { TokenStorage } from "./storages/TokenStorage"
 import { EventEmitter } from "eventemitter3"
 import { createAsyncTransaction, TokenTransactionResult, TESTNET_TIMEOUT } from "@obsidion/kernel"
 import { ASSET_CONSTANTS } from "./AssetConstants"
+
+export const AZTEC_TOKEN_CLASS_ID =
+  "0x07cec63fc8993153bfd64b5a9005af4e80414788c5d25763474db5f516f97d06"
+export const NEMI_TOKEN_CLASS_ID =
+  "0x0999624595ba735f3e76065cbf159c81ba6896933ffdc1c91568350000df810d"
 
 export class TokenService extends EventEmitter {
   private isLoadingBalances = false
@@ -53,14 +57,9 @@ export class TokenService extends EventEmitter {
 
       // Get all tokens instead of account tokens
       const allTokens = TokenStorage.getTokens()
-      const tokenAddresses = allTokens.map(token => token.address)
+      const tokenAddresses = allTokens.map((token) => token.address)
 
-      const balances = await this.getBalances(
-        address,
-        tokenAddresses,
-        signal,
-        this.currentWallet,
-      )
+      const balances = await this.getBalances(address, tokenAddresses, signal, this.currentWallet)
 
       if (!balances) {
         console.log("No balances found in getAccountBalances")
@@ -436,7 +435,9 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              sendTx = tokenContract.methods.transfer_to_public(wallet.getAddress(), recipient, sendAmount, 0).send(options)
+              sendTx = tokenContract.methods
+                .transfer_to_public(wallet.getAddress(), recipient, sendAmount, 0)
+                .send(options)
             } else if (sourceView === "public" && destinationView === "private") {
               console.log(
                 "send public to private:",
@@ -449,7 +450,9 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              sendTx = tokenContract.methods.transfer_to_private(recipient, sendAmount).send(options)
+              sendTx = tokenContract.methods
+                .transfer_to_private(recipient, sendAmount)
+                .send(options)
             } else {
               throw new Error("Invalid send type")
             }
@@ -514,8 +517,16 @@ export class TokenService extends EventEmitter {
       true,
     )
     if (!tokenContractClass.artifact) {
-      // TODO: How to support multiple types of token contracts?
-      tokenContractClass.artifact = TokenContract.artifact
+      const classId = tokenContractMetadata.contractInstance.currentContractClassId
+      if (classId.toString() === AZTEC_TOKEN_CLASS_ID) {
+        tokenContractClass.artifact = (
+          await import("@aztec/noir-contracts.js/Token")
+        ).TokenContractArtifact
+      } else if (classId.toString() === NEMI_TOKEN_CLASS_ID) {
+        tokenContractClass.artifact = (await import("@obsidion/kernel")).TokenContractArtifact
+      } else {
+        throw new Error("No Artifact found. Unsupported token contract")
+      }
     }
 
     if (instanceNotFound) {
