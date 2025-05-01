@@ -132,7 +132,7 @@ export function WalletPopup() {
           ConnectionStorage.setCurrentConnectionId(bridge.connectionString)
           sendMessage({
             from: "popup",
-            type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_REQ,
+            type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_BRIDGE_REQ,
             payload: null,
           } as PopupMessage)
         } else if (watchAssetsCall) {

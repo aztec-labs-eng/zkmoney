@@ -23,6 +23,8 @@ import {
   POPUP_MESSAGE_TYPES,
   PopupMessageSecretKey,
   useBroadCastChannel,
+  PopupMessage,
+  PopupMessageIndex,
 } from "./index"
 import { getObsidionDeployer, isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { EmailParams, SIGN_KEY_TYPE } from "src/types"
@@ -550,23 +552,27 @@ export const useAccount = () => {
         return
       }
 
-      const message: PopupMessageSecretKey = event.data
+      const message: PopupMessage = event.data
       console.log("message in useAccount: ", message)
 
       // Handle specific message types
       switch (message.type) {
         case POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP:
-          const payload = message.payload
-          console.log("message.payload in useAccount: ", payload)
-          if (payload && payload.secretKey !== "" && accountExists === false) {
+          const secretKeyPayload = message.payload as PopupMessageSecretKey
+          console.log("message.payload in useAccount: ", secretKeyPayload)
+          if (secretKeyPayload && secretKeyPayload.secretKey !== "" && accountExists === false) {
             try {
               AccountStorage.refreshAccounts()
-              setMasterSecretKey(Fr.fromString(payload.secretKey))
+              setMasterSecretKey(Fr.fromString(secretKeyPayload.secretKey))
             } catch (error) {
               console.error("Error handling LOAD_REQ_FROM_POPUP:", error)
             }
           } else {
-            console.warn("secret key is invalid or accountExists is true", payload, accountExists)
+            console.warn(
+              "secret key is invalid or accountExists is true",
+              secretKeyPayload,
+              accountExists,
+            )
           }
           break
 
@@ -577,7 +583,7 @@ export const useAccount = () => {
               from: "original",
               type: POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
               payload: { secretKey: masterSecretKey.toString() },
-            } as PopupMessageSecretKey)
+            } as PopupMessage)
             console.log("Sent FETCH_KEY_RES_POPUP with masterSecretKey")
           } else {
             console.warn("masterSecretKey is undefined")
@@ -585,12 +591,21 @@ export const useAccount = () => {
               from: "original",
               type: POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
               payload: null,
-            } as PopupMessageSecretKey)
+            } as PopupMessage)
           }
           break
-        case POPUP_MESSAGE_TYPES.OBSIDION_LOAD_REQ:
-          console.log("Received OBSIDION_LOAD_REQ request")
+        case POPUP_MESSAGE_TYPES.OBSIDION_LOAD_BRIDGE_REQ:
+          console.log("Received OBSIDION_LOAD_BRIDGE_REQ request")
           loadBridge()
+          break
+        case POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ACCOUNT_REQ:
+          const indexPayload = message.payload as PopupMessageIndex
+          console.log("message.payload in useAccount: ", indexPayload)
+          if (indexPayload && indexPayload.index !== undefined) {
+            await switchAccount(indexPayload.index)
+          } else {
+            console.warn("index is invalid", indexPayload)
+          }
           break
         // Handle other message types if necessary
         default:

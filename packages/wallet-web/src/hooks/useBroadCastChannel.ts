@@ -6,8 +6,9 @@ export const POPUP_CHANNEL_NAME = "popup_channel"
 export const POPUP_MESSAGE_TYPES = {
   FETCH_KEY_REQ_POPUP: "FETCH_KEY_REQ_POPUP",
   FETCH_KEY_RES_POPUP: "FETCH_KEY_RES_POPUP",
-  OBSIDION_LOAD_REQ: "OBSIDION_LOAD_REQ",
+  OBSIDION_LOAD_BRIDGE_REQ: "OBSIDION_LOAD_BRIDGE_REQ",
   OBSIDION_LOAD_ASSET_REQ: "OBSIDION_LOAD_ASSET_REQ",
+  OBSIDION_LOAD_ACCOUNT_REQ: "OBSIDION_LOAD_ACCOUNT_REQ",
 }
 
 export type PopupMessageFrom = "popup" | "original"
@@ -15,17 +16,22 @@ export type PopupMessageFrom = "popup" | "original"
 export type PopupMessageType =
   | "FETCH_KEY_REQ_POPUP"
   | "FETCH_KEY_RES_POPUP"
-  | "OBSIDION_LOAD_REQ"
+  | "OBSIDION_LOAD_BRIDGE_REQ"
   | "OBSIDION_LOAD_ASSET_REQ"
+  | "OBSIDION_LOAD_ACCOUNT_REQ"
 
 export interface PopupMessage {
   from: PopupMessageFrom
   type: PopupMessageType
-  payload: any
+  payload: PopupMessageSecretKey | PopupMessageIndex | string | null
 }
 
-export interface PopupMessageSecretKey extends PopupMessage {
-  payload: { secretKey: string } | null
+export interface PopupMessageSecretKey {
+  secretKey: string
+}
+
+export interface PopupMessageIndex {
+  index: number
 }
 
 export function useBroadCastChannel() {
@@ -79,8 +85,9 @@ export function useBroadCastChannel() {
     return (
       type === POPUP_MESSAGE_TYPES.FETCH_KEY_REQ_POPUP ||
       type === POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP ||
-      type === POPUP_MESSAGE_TYPES.OBSIDION_LOAD_REQ ||
-      type === POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ASSET_REQ
+      type === POPUP_MESSAGE_TYPES.OBSIDION_LOAD_BRIDGE_REQ ||
+      type === POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ASSET_REQ ||
+      type === POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ACCOUNT_REQ
     )
   }
 
