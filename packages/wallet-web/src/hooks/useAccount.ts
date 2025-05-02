@@ -40,7 +40,7 @@ export const useAccount = () => {
   const [deploymentStatus, setDeploymentStatus] = useState<string>("")
 
   // hooks
-  const { pxe } = useNetworkContext()
+  const { pxe, aztecNode } = useNetworkContext()
   const {
     showUnlockModal,
     authenticatorService,
@@ -191,6 +191,7 @@ export const useAccount = () => {
   }
 
   const getAccountContract = async (secretKey: Fr, pxe: PXEService) => {
+    if (!aztecNode) return
     console.log("getAccountContract...")
     const currentAccount = AccountStorage.getCurrentAccount()
     if (!isDefined(currentAccount, "currentAccount") || !isDefined(pxe, "pxe")) {
@@ -205,6 +206,7 @@ export const useAccount = () => {
     try {
       const kernelAccount = await getKernelAccountWallet(
         pxe,
+        aztecNode,
         secretKey,
         authenticator,
         ACCOUNT_ADDRESS_SALT,
@@ -277,6 +279,7 @@ export const useAccount = () => {
   }
 
   const createAccount = async (isImport: boolean, emailParams?: EmailParams) => {
+
     console.log("createAccount...")
     const latestIndex = AccountStorage.getTotalAccountLen()
     console.log("latestIndex in createAccount: ", latestIndex)
@@ -289,6 +292,7 @@ export const useAccount = () => {
     }
 
     assert(pxe, "pxe not found")
+    assert(aztecNode, "aztecNode not found")
     const secretKey = pendingSecretKeyRef.current
     assert(secretKey, "pendingMasterSecretKey not found")
     const authenticatorService = authenticatorServiceRef.current
@@ -301,6 +305,7 @@ export const useAccount = () => {
     if (isImport) {
       kernelAccount = await getKernelAccountWallet(
         pxe,
+        aztecNode,
         Fr.fromString(secretKey),
         kernelAuthenticator,
         ACCOUNT_ADDRESS_SALT, // TODO: use secret key as salt?
@@ -328,6 +333,7 @@ export const useAccount = () => {
 
         const result = await createKernelAccountWallet(
           pxe,
+          aztecNode,
           Fr.fromString(secretKey),
           kernelAuthenticator,
           deployer,

@@ -95,7 +95,7 @@ export function PayToEmail() {
   }, [email])
 
   const handleCheckEmail = async (force = false) => {
-    if (!EMAIL_REGEX.test(email) || (isCheckingEmail && !force)) {
+    if (!EMAIL_REGEX.test(email) || (isCheckingEmail && !force) || !kernelAccount) {
       return
     }
 
@@ -103,7 +103,7 @@ export function PayToEmail() {
     setEmailLookupStatus(null)
 
     try {
-      const result = await lookupEmailAddress(email, emailRegistryService, pxe)
+      const result = await lookupEmailAddress(email, emailRegistryService, pxe, kernelAccount)
 
       setEmailLookupStatus(result)
     } finally {

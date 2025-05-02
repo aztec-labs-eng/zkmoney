@@ -1,7 +1,7 @@
-import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
+import { AccountWallet, AztecAddress, deriveKeys, FieldLike, Fr, SendMethodOptions } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { EventEmitter } from "eventemitter3"
-import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
+import { EmailRegistryContract, EmailRegistryContractArtifact } from "../artifacts/EmailRegistry.js"
 import { stringToFixedByteArray, bytesToFields, EMAIL_LEN, processAud, JwtInput } from "./utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { EmailRegistryStoreClient } from "./RegistryStoreClient.js"
@@ -9,6 +9,8 @@ import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { FEE_MULTIPLIER, TESTNET_TIMEOUT } from "../utils/constants.js"
 import { createAsyncTransaction } from "../utils/helper.js"
 import { EmailTransactionResult, EmailRemoveTransactionResult } from "../utils/types.js"
+import { simulatePublicCall } from "../utils/simulatePublic.js"
+import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 
 export class EmailRegistryService extends EventEmitter {
@@ -38,7 +40,7 @@ export class EmailRegistryService extends EventEmitter {
   }
 
   public async registerEmail(
-    account: AccountWallet,
+    account: KernelAccountWalletWithKey | AccountWallet,
     input: JwtInput,
     preEmailHash: bigint,
     subHash: bigint,
@@ -55,10 +57,28 @@ export class EmailRegistryService extends EventEmitter {
       console.log("JWK IDs updated, retrying validation...")
       // Try the validation again
       this.emit("status", "simulating", 20)
-      const isNowValid = await emailRegistry
-        .withWallet(this.admin)
-        .methods.is_valid_jwk(Fr.fromString(input.jwk_id))
-        .simulate()
+
+      const args = [Fr.fromString(input.jwk_id)]
+      const functionSignature = "is_valid_jwk((Field))"
+      if (!this.emailRegistryAddress) {
+        throw new Error("Email registry address not found")
+      }
+      let isNowValid
+      if (account instanceof KernelAccountWalletWithKey) {
+        isNowValid = await simulatePublicCall(account, EmailRegistryContractArtifact, functionSignature, this.emailRegistryAddress, args)
+        console.log("result", isNowValid)
+      } else {
+        const emailRegistry = await this.getEmailRegistry()
+        isNowValid = await emailRegistry
+          .withWallet(account)
+          .methods.is_valid_jwk(Fr.fromString(input.jwk_id))
+          .simulate()
+      }
+
+      // const isNowValid = await emailRegistry
+      //   .withWallet(this.admin)
+      //   .methods.is_valid_jwk(Fr.fromString(input.jwk_id))
+      //   .simulate()
       console.log(`Rechecked JWK ID ${input.jwk_id} - Valid: ${isNowValid}`)
 
       if (!isNowValid) {
@@ -167,13 +187,7 @@ export class EmailRegistryService extends EventEmitter {
     
     this.emit("status", "initializing", 10)
 
-    const emailBytes = stringToFixedByteArray(currentEmail, EMAIL_LEN)
-    const emailFields = bytesToFields(emailBytes)
-    const oldEmailHashFr = poseidon2Hash(emailFields)
-
-    //get the subHash from the backend
-    const oldSubHash = await this.emailRegistryStoreClient.getSubHashFromBackend(oldEmailHashFr)
-    const oldEmailHash = poseidon2Hash([BigInt(oldSubHash), oldEmailHashFr])
+    const oldEmailHash = await this.getEmailHash(currentEmail)
 
     try {
       console.log("Starting email change...")
@@ -264,11 +278,7 @@ export class EmailRegistryService extends EventEmitter {
         throw new Error("Email registry not found")
       }
 
-      const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
-      const emailFields = bytesToFields(emailBytes)
-      const preEmailHash = poseidon2Hash(emailFields)
-      const subHash = await this.emailRegistryStoreClient.getSubHashFromBackend(preEmailHash)
-      const emailHash = poseidon2Hash([BigInt(subHash), preEmailHash])
+      const emailHash = await this.getEmailHash(email)
 
       this.emit("status", "simulating", 20)
       
@@ -322,7 +332,7 @@ export class EmailRegistryService extends EventEmitter {
     }
   }
 
-  public async getRegisteredAddress(email: string): Promise<string | null> {
+  public async getRegisteredAddress(email: string, account: KernelAccountWalletWithKey): Promise<string | null> {
     try {
       const emailRegistry = await this.getEmailRegistry()
       if (!emailRegistry) {
@@ -330,20 +340,28 @@ export class EmailRegistryService extends EventEmitter {
       }
 
       // Hash the email using the same method as in the contract
-      const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
-      const emailFields = bytesToFields(emailBytes)
-      const preEmailHash = poseidon2Hash(emailFields)
-
-      //get the subHash from the backend
-      const subHash = await this.emailRegistryStoreClient.getSubHashFromBackend(preEmailHash)
-
-      const emailHash = poseidon2Hash([BigInt(subHash), preEmailHash])
+      const emailHash : Fr = await this.getEmailHash(email) as unknown as Fr
+      //TODO: This is gross and there is no way it works
 
       // Query the registry
-      const associatedAddress = await emailRegistry
-        .withWallet(this.admin)
-        .methods.get_associated_address(emailHash)
-        .simulate()
+      const args = [emailHash]
+      const functionSignature = "get_associated_address(Field)"
+      console.log("account", account)
+      console.log("emailRegistry", emailRegistry)
+      console.log("args", args)
+      console.log("functionSignature", functionSignature)
+      const associatedAddress = await simulatePublicCall(
+        account, 
+        EmailRegistryContractArtifact, 
+        functionSignature, 
+        emailRegistry.address, 
+        args
+      )
+
+      // const associatedAddress = await emailRegistry
+      //   .withWallet(this.admin)
+      //   .methods.get_associated_address(emailHash)
+      //   .simulate()
 
       return associatedAddress ? associatedAddress.toString() : null
     } catch (error) {
@@ -518,5 +536,15 @@ export class EmailRegistryService extends EventEmitter {
     await this.updateContractJWK_ID(true)
     await this.addAudToContract()
     return emailRegistry
+  }
+
+  async getEmailHash(email: string) {
+    const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
+    const emailFields = bytesToFields(emailBytes)
+    const preEmailHash = poseidon2Hash(emailFields)
+    const subHash = await this.emailRegistryStoreClient.getSubHashFromBackend(preEmailHash)
+    const emailHash = poseidon2Hash([BigInt(subHash), preEmailHash])
+    console.log("emailHash", emailHash)
+    return emailHash
   }
 }

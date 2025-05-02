@@ -1,6 +1,6 @@
 import { X, Search, Shield, RefreshCw, Info } from "lucide-react"
 import { useState, useEffect } from "react"
-import { useNetworkContext } from "src/contexts"
+import { useAccountContext, useNetworkContext } from "src/contexts"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "src/hooks"
 import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
@@ -29,6 +29,7 @@ export function CreateEntry(
   const [isVerifyingIdentity, setIsVerifyingIdentity] = useState(false)
   const [isVerified, setIsVerified] = useState<boolean | null>(null)
   const { identityRegistryService } = useIdentityRegistry()
+  const { kernelAccount } = useAccountContext()
 
   // Reset verification status when address changes
   useEffect(() => {
@@ -96,13 +97,13 @@ export function CreateEntry(
   if (!opened) return null
 
   const handleFindAddress = async () => {
-    if (!emailRegistryService || !email || !pxe) return
+    if (!emailRegistryService || !email || !pxe || !kernelAccount) return
 
     setIsSearching(true)
     setError(null) // Clear any previous errors
 
     try {
-      const associatedAddress = await emailRegistryService.getRegisteredAddress(email)
+      const associatedAddress = await emailRegistryService.getRegisteredAddress(email, kernelAccount)
       if (associatedAddress) {
         const aztecAddress = AztecAddress.fromString(associatedAddress)
         await pxe.registerSender(aztecAddress)
