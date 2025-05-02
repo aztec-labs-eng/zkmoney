@@ -1,7 +1,5 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom"
-import { Main } from "./pages/Main"
 import "./index.css"
-import { WalletPopup } from "./pages/WalletPopup"
 import {
   AccountProvider,
   AssetProvider,
@@ -11,6 +9,7 @@ import {
 } from "src/contexts"
 import { GoogleOAuthProvider } from "@react-oauth/google"
 import { NotFound } from "./components/NotFound"
+import { Main, Iframe, WalletPopup } from "./pages"
 
 const App = () => {
   return (
@@ -20,6 +19,7 @@ const App = () => {
           <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <Routes>
               <Route path="/sign" element={<WalletPopup />} />
+              <Route path="/iframe" element={<Iframe />} />
               <Route
                 path="*"
                 element={
