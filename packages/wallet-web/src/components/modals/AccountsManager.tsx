@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react"
 import { shortenAddress, getSignKeyTypeIdToName, compAddrToAztecAddrStr } from "src/utils"
-import { X, Trash2, Loader2, UserCircle, PlusCircle, SwitchCamera } from "lucide-react"
+import { X, Trash2, Loader2, UserCircle, PlusCircle, SwitchCamera, Copy } from "lucide-react"
 import { useAccountContext, useAssetContext } from "src/contexts"
 import { AccountStorage } from "src/backend"
 
@@ -35,6 +35,7 @@ export function AccountsManager({
   const [deleteConfirmation, setDeleteConfirmation] = useState<number | null>(null)
 
   const [isSwitching, setIsSwitching] = useState(false)
+  const [copiedAddress, setCopiedAddress] = useState<string | null>(null)
 
   useEffect(() => {
     ;(async () => {
@@ -72,6 +73,12 @@ export function AccountsManager({
       await onDeleteAccount(accountCompleteAddress)
       setDeleteConfirmation(null)
     }
+  }
+
+  const handleCopyAddress = (address: string) => {
+    navigator.clipboard.writeText(address)
+    setCopiedAddress(address)
+    setTimeout(() => setCopiedAddress(null), 2000)
   }
 
   if (!opened) return null
@@ -189,18 +196,35 @@ export function AccountsManager({
                       Type: {account.type}
                     </p>
                   </div>
-                  {onDeleteAccount && index !== currentIndex && (
+                  <div className="flex items-center">
                     <button
                       onClick={(e) => {
                         e.preventDefault()
-                        setDeleteConfirmation(index)
+                        handleCopyAddress(account.address)
                       }}
-                      className="p-2 text-gray-400 hover:text-red-500 dark:text-gray-500 dark:hover:text-red-400 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-                      aria-label="Delete account"
+                      className="p-2 text-gray-400 hover:text-blue-500 dark:text-gray-500 dark:hover:text-blue-400 rounded-md hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors relative"
+                      aria-label="Copy address"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Copy className="w-4 h-4" />
+                      {copiedAddress === account.address && (
+                        <span className="absolute -top-8 left-1/2 transform -translate-x-1/2 px-2 py-1 bg-gray-800 text-white text-xs rounded whitespace-nowrap">
+                          Copied!
+                        </span>
+                      )}
                     </button>
-                  )}
+                    {onDeleteAccount && index !== currentIndex && (
+                      <button
+                        onClick={(e) => {
+                          e.preventDefault()
+                          setDeleteConfirmation(index)
+                        }}
+                        className="p-2 text-gray-400 hover:text-red-500 dark:text-gray-500 dark:hover:text-red-400 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                        aria-label="Delete account"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
                 </label>
               </div>
             ))}
