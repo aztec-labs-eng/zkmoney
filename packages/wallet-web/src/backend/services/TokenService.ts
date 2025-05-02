@@ -14,10 +14,19 @@ import { EventEmitter } from "eventemitter3"
 import { createAsyncTransaction, TokenTransactionResult, TESTNET_TIMEOUT } from "@obsidion/kernel"
 import { ASSET_CONSTANTS } from "./AssetConstants"
 
-export const AZTEC_TOKEN_CLASS_ID =
-  "0x07cec63fc8993153bfd64b5a9005af4e80414788c5d25763474db5f516f97d06"
-export const NEMI_TOKEN_CLASS_ID =
-  "0x0999624595ba735f3e76065cbf159c81ba6896933ffdc1c91568350000df810d"
+const AZTEC_TOKEN_CLASS_ID = "0x07cec63fc8993153bfd64b5a9005af4e80414788c5d25763474db5f516f97d06"
+const NEMI_TOKEN_CLASS_ID = "0x0999624595ba735f3e76065cbf159c81ba6896933ffdc1c91568350000df810d"
+
+export const SUPPORTED_TOKEN_CLASSES = {
+  AZTEC_TOKEN: {
+    CLASS_ID: AZTEC_TOKEN_CLASS_ID,
+    ARTIFACT: (await import("@aztec/noir-contracts.js/Token")).TokenContractArtifact,
+  },
+  NEMI_TOKEN: {
+    CLASS_ID: NEMI_TOKEN_CLASS_ID,
+    ARTIFACT: (await import("@obsidion/kernel")).TokenContractArtifact,
+  },
+}
 
 export class TokenService extends EventEmitter {
   private isLoadingBalances = false
@@ -518,15 +527,14 @@ export class TokenService extends EventEmitter {
     )
     if (!tokenContractClass.artifact) {
       const classId = tokenContractMetadata.contractInstance.currentContractClassId
-      if (classId.toString() === AZTEC_TOKEN_CLASS_ID) {
-        tokenContractClass.artifact = (
-          await import("@aztec/noir-contracts.js/Token")
-        ).TokenContractArtifact
-      } else if (classId.toString() === NEMI_TOKEN_CLASS_ID) {
-        tokenContractClass.artifact = (await import("@obsidion/kernel")).TokenContractArtifact
-      } else {
-        throw new Error("No Artifact found. Unsupported token contract")
+
+      const tokenClass = Object.values(SUPPORTED_TOKEN_CLASSES).find(
+        (tokenClass) => tokenClass.CLASS_ID === classId.toString(),
+      )
+      if (!tokenClass) {
+        throw new Error("Unsupported token contract")
       }
+      tokenContractClass.artifact = tokenClass.ARTIFACT
     }
 
     if (instanceNotFound) {

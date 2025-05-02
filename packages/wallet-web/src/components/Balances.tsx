@@ -21,8 +21,7 @@ import {
   TransactionService,
   TransactionQueueService,
   TokenStorage,
-  AZTEC_TOKEN_CLASS_ID,
-  NEMI_TOKEN_CLASS_ID,
+  SUPPORTED_TOKEN_CLASSES,
 } from "src/backend"
 import { AddTokenModal, RemoveTokenModal } from "./modals"
 import { AztecAddress } from "@aztec/aztec.js"
@@ -143,36 +142,39 @@ export function Balance() {
     decimals: number,
   ) => {
     console.log("Adding token...", address, name, symbol, decimals)
-
     if (!pxe || !aztecNode) {
       console.error("PXE or Aztec Node not found")
       return
     }
 
-    const contract = await aztecNode.getContract(AztecAddress.fromString(address))
-    if (!contract) {
-      console.error("Contract not found in Aztec Node")
-      return
+    try {
+      const contract = await aztecNode.getContract(AztecAddress.fromString(address))
+      if (!contract) {
+        console.error("Contract not found in Aztec Node")
+        return
+      }
+
+      let TokenContractArtifact
+      const tokenClass = Object.values(SUPPORTED_TOKEN_CLASSES).find(
+        (tokenClass) => tokenClass.CLASS_ID === contract.currentContractClassId.toString(),
+      )
+      if (!tokenClass) {
+        throw new Error("Unsupported token contract")
+      }
+      TokenContractArtifact = tokenClass.ARTIFACT
+
+      await pxe.registerContract({
+        instance: contract,
+        artifact: TokenContractArtifact,
+      })
+
+      // Just add the token globally now
+      TokenStorage.addToken({ address, name, symbol, decimals })
+      loadAssets(true)
+    } catch (error) {
+      console.error("Error adding token:", error)
+      throw error
     }
-
-    let TokenContractArtifact
-    if (contract.currentContractClassId.toString() === AZTEC_TOKEN_CLASS_ID) {
-      TokenContractArtifact = (await import("@aztec/noir-contracts.js/Token")).TokenContractArtifact
-    } else if (contract.currentContractClassId.toString() === NEMI_TOKEN_CLASS_ID) {
-      TokenContractArtifact = (await import("@obsidion/kernel")).TokenContractArtifact
-    } else {
-      throw new Error("Unsupported Token Artifact not found.")
-    }
-
-    await pxe.registerContract({
-      instance: contract,
-      artifact: TokenContractArtifact,
-    })
-
-    // Just add the token globally now
-    TokenStorage.addToken({ address, name, symbol, decimals })
-    loadAssets(true)
-    setIsAddTokenModalOpen(false)
   }
 
   const getAssetPrivateBalancePercentage = (asset: Asset) => {
