@@ -7,11 +7,15 @@ import {
   Salt,
   SendMethodOptions,
   deriveMasterIncomingViewingSecretKey,
+  AztecNode,
+  FunctionCall,
 } from "@aztec/aztec.js"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { KernelAccountInterface } from "./KernelAccount.js"
 import { KernelAccountContract } from "../artifacts/KernelAccount.js"
 import { computeAddressSecret } from "@aztec/stdlib/keys"
+import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
+import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 
 /**
  * Extends {@link AccountWallet} with the encryption private key. Not required for
@@ -23,11 +27,14 @@ export class KernelAccountWalletWithKey extends AccountWallet {
     pxe: PXE,
     account: KernelAccountInterface,
     private secretKey: Fr,
+    private aztecNode: AztecNode,
     /** Deployment salt for this account contract. */
     public readonly salt?: Salt,
   ) {
     super(pxe, account)
   }
+
+  //put the new simulate tx in here
 
   /** Returns the encryption private key associated with this account. */
   public getSecretKey() {
@@ -134,4 +141,22 @@ export class KernelAccountWalletWithKey extends AccountWallet {
       return false
     }
   }
+
+  async simulatePublicCalls(calls: FunctionCall[]): Promise<Fr[][]> {
+    // avoid unnecessary calls to node
+    if (calls.length === 0) {
+      return [];
+    }
+  
+    const tx = await createTxFromPublicCalls(await this._nodeInfo(), calls);
+    const result = await this.aztecNode.simulatePublicCalls(tx);
+    const returnValues = result.publicReturnValues.map((x) => x.values ?? []);
+    return returnValues;
+  }
+
+  private _nodeInfo = lazyValue(async () => {
+    const info = await this.aztecNode.getNodeInfo();
+    const blockHeader = (await this.aztecNode.getBlockHeader())!;
+    return { info, blockHeader };
+  });
 }

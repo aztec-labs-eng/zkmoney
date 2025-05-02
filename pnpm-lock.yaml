@@ -39,6 +39,9 @@ importers:
       '@aztec/noir-contracts.js':
         specifier: 0.85.0-alpha-testnet.2
         version: 0.85.0-alpha-testnet.2(typescript@5.7.3)(zod@3.24.3)
+      '@aztec/noir-protocol-circuits-types':
+        specifier: 0.85.0-alpha-testnet.2
+        version: 0.85.0-alpha-testnet.2(typescript@5.7.3)
       '@aztec/protocol-contracts':
         specifier: 0.85.0-alpha-testnet.2
         version: 0.85.0-alpha-testnet.2(typescript@5.7.3)
