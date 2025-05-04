@@ -12,10 +12,11 @@ import {
 } from "@aztec/aztec.js"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { KernelAccountInterface } from "./KernelAccount.js"
-import { KernelAccountContract } from "../artifacts/KernelAccount.js"
+import { KernelAccountContract, KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
 import { computeAddressSecret } from "@aztec/stdlib/keys"
-import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
+import { createTxFromPublicCalls, simulatePublicCall } from "../utils/simulatePublic.js"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
+import { isValidBool } from "../utils/index.js"
 
 /**
  * Extends {@link AccountWallet} with the encryption private key. Not required for
@@ -129,12 +130,14 @@ export class KernelAccountWalletWithKey extends AccountWallet {
     }
   }
 
-  public async isAuthenticatorEnabled(wallet: AccountWallet) {
+  public async isAuthenticatorEnabled(wallet: KernelAccountWalletWithKey) {
     try {
-      const kernelAccountContract = await KernelAccountContract.at(this.getAddress(), wallet)
-      const isEnabled = await kernelAccountContract.methods
-        .is_authenticator_enabled(this.getAuthenticator().getAddress())
-        .simulate()
+        //TODO: Public simulation version
+        const args = [ this.getAuthenticator().getAddress().toField()]
+        const functionSignature = "is_authenticator_enabled()"
+        const response = await simulatePublicCall(wallet, KernelAccountContractArtifact, functionSignature, this.getAddress() , args)
+        const isEnabled = isValidBool(response)
+
       return isEnabled
     } catch (error) {
       console.error("Error checking if authenticator is enabled in kernel account: ", error)

@@ -8,6 +8,7 @@ import {
   AccountWallet,
   FeeJuicePaymentMethod,
   deriveKeys,
+  AztecNode,
 } from "@aztec/aztec.js"
 import { TokenContract } from "@obsidion/kernel"
 import { parseUnits } from "viem"
@@ -72,6 +73,7 @@ const faucetAssets = [
 
 export async function deployContracts(
   pxe: PXE,
+  aztecNode: AztecNode,
   nodeUrl: string,
   l1RpcUrl: string,
   networkName: string,
@@ -89,6 +91,7 @@ export async function deployContracts(
 
     const feeJuiceDeployer = await createFeeJuiceDeployer(
       pxe,
+      aztecNode,
       l1RpcUrl,
       networkName.includes("testnet"),
       {
@@ -292,7 +295,7 @@ export async function deployContracts(
 
 // deployContracts(pxe, L1_RPC_URL, NETWORK_NAME)
 
-const getObsidionDeployerFPC = async (pxe: PXE, nodeUrl: string, networkName: string) => {
+const getObsidionDeployerFPC = async (pxe: PXE, aztecNode: AztecNode, nodeUrl: string, networkName: string) => {
   // read from deployed-contracts.json
   const deployedContracts = JSON.parse(
     readFileSync("./address-registry/deployed-contracts.json", "utf8"),
@@ -310,6 +313,7 @@ const getObsidionDeployerFPC = async (pxe: PXE, nodeUrl: string, networkName: st
   try {
     obsidionDeployerFPC = await getObsidionDeployerFPCWallet(
       pxe,
+      aztecNode,
       obsidionDeployerFPCAddress,
       GrumpkinScalar.fromString(signingKey),
     )
@@ -325,7 +329,7 @@ const getObsidionDeployerFPC = async (pxe: PXE, nodeUrl: string, networkName: st
       await AccountManager.create(
         pxe,
         Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
-        new ObsidionDeployerFPCContractClass(GrumpkinScalar.fromString(signingKey)),
+        new ObsidionDeployerFPCContractClass(GrumpkinScalar.fromString(signingKey), aztecNode),
         contract.salt,
       )
     ).getWallet()

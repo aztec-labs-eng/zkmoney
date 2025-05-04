@@ -236,10 +236,10 @@ export const useAccount = () => {
     console.log("latestIndex in createSecretKey: ", latestIndex)
 
     assert(pxe, "pxe not found")
-
+    assert(aztecNode, "aztecNode not found")
     // type for not-yet-created account. so u should pass the type
     // instead of using the current account's type
-    const authenticatorService = await getAuthenticatorService(signKeyType, pxe)
+    const authenticatorService = await getAuthenticatorService(signKeyType, pxe, aztecNode)
     assert(authenticatorService, "authenticatorService not found")
     console.log("authenticatorService in createSecretKey: ", authenticatorService)
 
@@ -321,7 +321,7 @@ export const useAccount = () => {
       return kernelAccount.getAddress().toString()
     } else {
       try {
-        const deployer = await getObsidionDeployer(pxe)
+        const deployer = await getObsidionDeployer(pxe, aztecNode)
         const fpcAddress = await AddressStorage.getFpcAddress()
         const isProd = NetworkStorage.isProd()
 
@@ -531,9 +531,11 @@ export const useAccount = () => {
     assert(currentAccount, "currentAccount not found")
 
     assert(pxe, "pxe not found")
+    assert(aztecNode, "aztecNode not found")
     const authenticatorService = await getAuthenticatorService(
       currentAccount.signKeyConfig.type,
       pxe,
+      aztecNode,
     )
 
     if (!isDefined(authenticatorService, "authenticatorService")) return

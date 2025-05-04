@@ -4,7 +4,6 @@ import { useAccountContext, useNetworkContext } from "src/contexts"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "src/hooks"
 import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
-import { getObsidionDeployer } from "src/utils"
 
 interface CreateEntryModalProps {
   opened: boolean

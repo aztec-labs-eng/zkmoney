@@ -70,9 +70,8 @@ export class IdentityRegistryService extends EventEmitter {
 
   public async checkOtherUserZkID(account: KernelAccountWalletWithKey , address: AztecAddress): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry()
-
     const args = [address.toField()]
-    const valid = await this.simulatePublicIsValidZkID(args, account, identityRegistry.address)
+    const valid = await this.simulateIsValidAddress(args, account, identityRegistry.address)
     return valid
   }
 
@@ -80,7 +79,8 @@ export class IdentityRegistryService extends EventEmitter {
     try {
       const identityRegistry = await this.getIdentityRegistry()
       const args = [account.getAddress().toField()]
-      const valid = await this.simulatePublicIsValidZkID(args, account, identityRegistry.address)
+      const valid = await this.simulateIsValidAddress(args, account, identityRegistry.address)
+      console.log("does zkid exist: ", valid)
       return valid
     } catch (error) {
       console.error("Error checking if zkID is valid:", error)
@@ -250,16 +250,12 @@ export class IdentityRegistryService extends EventEmitter {
     );
   }
 
-  public async is_valid_zkID(account: AccountWallet, zk_id: bigint): Promise<boolean> {
+  public async is_valid_zkID(account: KernelAccountWalletWithKey, zk_id: bigint): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry()
     try {
       //turn zkid from string to 0x bigint
-      const zkID = Fr.fromString(zk_id.toString())
-
-      const isValid = await identityRegistry
-        .withWallet(account)
-        .methods.is_valid_zkID(zkID)
-        .simulate()
+      const args = [Fr.fromString(zk_id.toString())]
+      const isValid = await this.simulatePublicIsValidZkID(args, account, identityRegistry.address)
       console.log("isValid: ", isValid)
 
       return isValid
@@ -304,6 +300,13 @@ export class IdentityRegistryService extends EventEmitter {
 
   private async simulatePublicIsValidZkID(args: Fr[], account: KernelAccountWalletWithKey, contractAddress: AztecAddress): Promise<boolean> {
     const functionSignature = "is_valid_zkID(Field)"
+    const response = await simulatePublicCall(account, IdentityRegistryContractArtifact, functionSignature, contractAddress, args)
+    const valid = isValidBool(response)
+    return valid
+  }
+
+  private async simulateIsValidAddress(args: Fr[], account: KernelAccountWalletWithKey, contractAddress: AztecAddress): Promise<boolean> {
+    const functionSignature = "is_valid_address((Field))"
     const response = await simulatePublicCall(account, IdentityRegistryContractArtifact, functionSignature, contractAddress, args)
     const valid = isValidBool(response)
     return valid

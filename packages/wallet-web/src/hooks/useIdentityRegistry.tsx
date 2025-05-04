@@ -6,16 +6,16 @@ import { getObsidionDeployer } from "src/utils/obsidionDeployer"
 import { IdentityRegistryService } from "@obsidion/kernel"
 
 export const useIdentityRegistry = (wait?: boolean) => {
-  const { pxe, isPXESynched } = useNetworkContext()
+  const { pxe, isPXESynched, aztecNode } = useNetworkContext()
   const [identityRegistryService, setIdentityRegistryService] =
     useState<IdentityRegistryService | null>(null)
 
   useEffect(() => {
     const initIdentityRegistryService = async () => {
-      if (!pxe || !isPXESynched || wait) return
+      if (!pxe || !isPXESynched || wait || !aztecNode) return
 
       try {
-        const admin = await getObsidionDeployer(pxe)
+        const admin = await getObsidionDeployer(pxe, aztecNode)
 
         const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
         let identityRegistryService

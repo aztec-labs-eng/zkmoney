@@ -14,6 +14,7 @@ import {
   FeeJuicePaymentMethodWithClaim,
   AccountWallet,
   FeeJuicePaymentMethod,
+  AztecNode,
 } from "@aztec/aztec.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { AccountManager } from "@aztec/aztec.js"
@@ -41,6 +42,7 @@ export const OBSIDION_DEPLOYER_SECRET_KEY =
 
 export class FeeJuiceDeployer {
   private pxe: PXE
+  private aztecNode: AztecNode
   private logger: Logger
   private accountManager: AccountManager | undefined
   private obsidionDeployerFPC: AccountWalletWithSecretKey | null = null
@@ -54,6 +56,7 @@ export class FeeJuiceDeployer {
 
   constructor(
     pxe: PXE,
+    aztecNode: AztecNode,
     l1RpcUrl: string,
     isTestnet: boolean,
     options: {
@@ -62,6 +65,7 @@ export class FeeJuiceDeployer {
     },
   ) {
     this.pxe = pxe
+    this.aztecNode = aztecNode
     this.logger = createLogger("FeeJuice")
     this.l1RpcUrl = l1RpcUrl
     this.chainId = isTestnet ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL
@@ -105,7 +109,7 @@ export class FeeJuiceDeployer {
     const secretKey = Fr.fromHexString(OBSIDION_DEPLOYER_SECRET_KEY)
     const signinigKey = Fq.random()
 
-    const accountContract = new ObsidionDeployerFPCContractClass(signinigKey)
+    const accountContract = new ObsidionDeployerFPCContractClass(signinigKey, this.aztecNode)
     this.accountManager = await AccountManager.create(this.pxe, secretKey, accountContract)
 
     this.logger.info("Obsidion account created:", {
@@ -368,6 +372,7 @@ export class FeeJuiceDeployer {
 
 export async function createFeeJuiceDeployer(
   pxe: PXE,
+  aztecNode: AztecNode,
   l1RpcUrl: string,
   isTestnet: boolean,
   options: {
@@ -375,5 +380,5 @@ export async function createFeeJuiceDeployer(
     deployer?: AccountWallet
   },
 ) {
-  return new FeeJuiceDeployer(pxe, l1RpcUrl, isTestnet, options)
+  return new FeeJuiceDeployer(pxe, aztecNode, l1RpcUrl, isTestnet, options)
 }

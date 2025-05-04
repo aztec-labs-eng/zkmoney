@@ -18,14 +18,11 @@ export function extractMethodName(functionSignature: string): string {
 
 export async function simulatePublicCall(account: KernelAccountWalletWithKey, artifact: ContractArtifact, functionSignature: string, contractAddress: AztecAddress, args: Fr[] ): Promise<Fr[][]> {
   const method = extractMethodName(functionSignature)
-  console.log("method", method)
   const artifactDestructure = {
     ...artifact.functions.find(f => f.name === method)!,
     contractName: artifact.name
   }
-  console.log("artifactDestructure", artifactDestructure)
   const selector = await FunctionSelector.fromSignature(functionSignature);
-  console.log("selector", selector)
   const call : FunctionCall = {
     name: artifactDestructure.name,
     to: contractAddress,
@@ -35,7 +32,6 @@ export async function simulatePublicCall(account: KernelAccountWalletWithKey, ar
     args: [...args],
     returnTypes: artifactDestructure.returnTypes,
   }
-  console.log("call", call)
   const result = await account.simulatePublicCalls([call])
   return result
 }
