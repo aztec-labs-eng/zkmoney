@@ -40,7 +40,7 @@ export const useAccount = () => {
   const [deploymentStatus, setDeploymentStatus] = useState<string>("")
 
   // hooks
-  const { pxe } = useNetworkContext()
+  const { pxe, aztecNode } = useNetworkContext()
   const {
     showUnlockModal,
     authenticatorService,
@@ -56,7 +56,7 @@ export const useAccount = () => {
   const pendingSignKeyTypeRef = useRef<SIGN_KEY_TYPE | 0>(0)
 
   useEffect(() => {
-    if (!obsidionRpcService || !bridge || !kernelAccount || !pxe) return
+    if (!obsidionRpcService || !bridge || !kernelAccount || !pxe || !aztecNode) return
 
     // Handler for queue updates
     const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
@@ -76,6 +76,7 @@ export const useAccount = () => {
           extraParams = {
             account: kernelAccount,
             pxe: pxe,
+            aztecNode: aztecNode,
           } as ExtraSimulateTxParams
           break
         default:
@@ -143,7 +144,7 @@ export const useAccount = () => {
     return () => {
       obsidionRpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [obsidionRpcService, bridge, kernelAccount, pxe])
+  }, [obsidionRpcService, bridge, kernelAccount, pxe, aztecNode])
 
   useEffect(() => {
     if (!pxe) return
@@ -289,6 +290,7 @@ export const useAccount = () => {
     }
 
     assert(pxe, "pxe not found")
+    assert(aztecNode, "aztecNode not found")
     const secretKey = pendingSecretKeyRef.current
     assert(secretKey, "pendingMasterSecretKey not found")
     const authenticatorService = authenticatorServiceRef.current
@@ -316,7 +318,7 @@ export const useAccount = () => {
       return kernelAccount.getAddress().toString()
     } else {
       try {
-        const deployer = await getObsidionDeployer(pxe)
+        const deployer = await getObsidionDeployer(pxe, aztecNode)
         const fpcAddress = await AddressStorage.getFpcAddress()
         const isProd = NetworkStorage.isProd()
 

@@ -20,7 +20,7 @@ import {
 } from "webauthn-p256"
 import { AccountStorage, AddressStorage, NetworkStorage } from "../index"
 import { assert } from "ts-essentials"
-import { AztecAddress, Fr, PXE } from "@aztec/aztec.js"
+import { AztecAddress, AztecNode, Fr, PXE } from "@aztec/aztec.js"
 import { getObsidionDeployer, getPaymentOptions } from "src/utils"
 import { KernelAuthenticatorService } from "./interface"
 
@@ -29,11 +29,13 @@ let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
 
 export class WebAuthnServiceService implements KernelAuthenticatorService {
   private pxe: PXE
+  private node: AztecNode
   private webauthnModuleAddress: AztecAddress | undefined
   private secretKey: Map<string, Fr> = new Map()
   private authenticator: WebAuthnAuthenticator | undefined
-  constructor(pxe: PXE) {
+  constructor(pxe: PXE, node: AztecNode) {
     this.pxe = pxe
+    this.node = node
   }
 
   private async getModuleAddress(): Promise<AztecAddress | undefined> {
@@ -70,7 +72,7 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
   private async deployModule(): Promise<AztecAddress | undefined> {
     console.debug("deployWebAuthnModule...")
 
-    const deployer = await getObsidionDeployer(this.pxe)
+    const deployer = await getObsidionDeployer(this.pxe, this.node)
     const options = await getPaymentOptions(this.pxe, true)
 
     try {

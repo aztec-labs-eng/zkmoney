@@ -8,16 +8,16 @@ const backendUrl = import.meta.env.VITE_BACKEND_URL || "https://registry.obsidio
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
 
 export const useEmail = (wait?: boolean) => {
-  const { pxe, currentNetwork, isPXESynched } = useNetworkContext()
+  const { pxe, aztecNode, currentNetwork, isPXESynched } = useNetworkContext()
   const [emailRegistryService, setEmailRegistryService] = useState<EmailRegistryService | null>(
     null,
   )
   useEffect(() => {
     const initEmailService = async () => {
-      if (!pxe || !currentNetwork || !isPXESynched || wait) return
+      if (!pxe || !aztecNode || !currentNetwork || !isPXESynched || wait) return
 
       try {
-        const admin = await getObsidionDeployer(pxe)
+        const admin = await getObsidionDeployer(pxe, aztecNode)
         const networkId = currentNetwork.id
 
         const emailRegistryAddress = await AddressStorage.getEmailRegistryAddress()

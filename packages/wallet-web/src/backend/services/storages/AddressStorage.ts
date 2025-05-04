@@ -159,7 +159,7 @@ export class AddressStorage {
     return AztecAddress.fromString(networkAddresses.identityRegistry)
   }
 
-  static async getObsidionDeployerFPC(): Promise<
+  static async getObsidionDeployerFPCAddress(): Promise<
     { address: AztecAddress; key: string } | undefined
   > {
     const networkAddresses = await this.getCurrentNetworkAddresses()

@@ -57,19 +57,6 @@ export const defaultNetworks: NetworkConfig[] = [
     current: import.meta.env.VITE_ENV === "development",
     isInitialized: false,
   },
-  {
-    name: DEFAULT_OBSIDION_DEVNET_NAME,
-    displayName: "Obsidion Devnet",
-    description: "Remote Sandbox with Docker PXE run by Obsidion team.",
-    id: "",
-    type: NETWORK.SANDBOX,
-    pxeUrl: "https://pxe.obsidion.xyz/sandbox",
-    nodeUrl: "https://pxe.obsidion.xyz/sandbox",
-    l1RpcUrl: "https://pxe.obsidion.xyz/sandbox-l1",
-    fetchContracts: true,
-    current: false,
-    isInitialized: false,
-  },
 ]
 
 const NETWORK_STORAGE_KEY = "obsidion_network"

@@ -1,16 +1,55 @@
-import { Fq, PXE } from "@aztec/aztec.js"
-import { AddressStorage, getObsidionDeployerFPCWallet } from "src/backend"
+import { AccountManager, AztecNode, Fq, Fr, GrumpkinScalar, PXE } from "@aztec/aztec.js"
+import { computePartialAddress } from "@aztec/stdlib/contract"
+import {
+  AddressStorage,
+  getObsidionDeployerFPCWallet,
+  OBSIDION_DEPLOYER_SECRET_KEY,
+  ObsidionDeployerFPCContractArtifact,
+  ObsidionDeployerFPCContractClass,
+} from "src/backend"
 
-export const getObsidionDeployer = async (pxe: PXE) => {
-  const obsidionDeployerFPC = await AddressStorage.getObsidionDeployerFPC()
+export const getObsidionDeployer = async (pxe: PXE, node: AztecNode) => {
+  const obsidionDeployerFPC = await AddressStorage.getObsidionDeployerFPCAddress()
   if (!obsidionDeployerFPC) {
     throw new Error("obsidionDeployerFPC address not found")
   }
 
-  const account = await getObsidionDeployerFPCWallet(
-    pxe,
-    obsidionDeployerFPC.address,
-    Fq.fromString(obsidionDeployerFPC.key),
-  )
-  return account
+  let obsidionDeployerFPCWallet
+  try {
+    obsidionDeployerFPCWallet = await getObsidionDeployerFPCWallet(
+      pxe,
+      obsidionDeployerFPC.address,
+      Fq.fromString(obsidionDeployerFPC.key),
+    )
+  } catch (error) {
+    console.error("getObsidionDeployer: error", error)
+    try {
+      const contract = await node.getContract(obsidionDeployerFPC.address)
+      if (!contract) {
+        throw new Error("Contract not found")
+      }
+      obsidionDeployerFPCWallet = await (
+        await AccountManager.create(
+          pxe,
+          Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
+          new ObsidionDeployerFPCContractClass(GrumpkinScalar.fromString(obsidionDeployerFPC.key)),
+          contract.salt,
+        )
+      ).getWallet()
+      await pxe.registerAccount(
+        Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
+        await computePartialAddress(contract),
+      )
+      await pxe.registerContract({
+        instance: contract,
+        artifact: ObsidionDeployerFPCContractArtifact,
+      })
+      // add slight delay to ensure the contract is registered
+      await new Promise((resolve) => setTimeout(resolve, 500))
+    } catch (error) {
+      throw error
+    }
+  }
+
+  return obsidionDeployerFPCWallet
 }

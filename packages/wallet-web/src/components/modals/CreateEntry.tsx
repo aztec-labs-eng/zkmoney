@@ -19,7 +19,7 @@ export function CreateEntry(
     onSave: () => {},
   },
 ) {
-  const { pxe } = useNetworkContext()
+  const { pxe, aztecNode } = useNetworkContext()
   const [name, setName] = useState("")
   const [address, setAddress] = useState("")
   const [email, setEmail] = useState("")
@@ -71,11 +71,18 @@ export function CreateEntry(
         return
       }
 
+      if (!aztecNode) {
+        setError("Aztec node not found")
+        setIsVerified(false)
+        setIsVerifyingIdentity(false)
+        return
+      }
+
       try {
         // Use the checkOtherUserZkID method to check if the address is verified
         // Using type assertion to avoid TypeScript errors if the method isn't in the type definitions
         const service = identityRegistryService as any
-        const acc = await getObsidionDeployer(pxe)
+        const acc = await getObsidionDeployer(pxe, aztecNode)
         const isValid = await service.checkOtherUserZkID(acc, aztecAddress)
         console.log("Address verification status:", isValid)
         setIsVerified(isValid)

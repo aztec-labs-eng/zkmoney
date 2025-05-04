@@ -20,7 +20,7 @@ export class TokenService extends EventEmitter {
 
   constructor(
     public pxe: PXE,
-    private node: AztecNode,
+    public node: AztecNode,
     private currentWallet: AccountWallet,
     private timeout?: number,
   ) {
@@ -53,14 +53,9 @@ export class TokenService extends EventEmitter {
 
       // Get all tokens instead of account tokens
       const allTokens = TokenStorage.getTokens()
-      const tokenAddresses = allTokens.map(token => token.address)
+      const tokenAddresses = allTokens.map((token) => token.address)
 
-      const balances = await this.getBalances(
-        address,
-        tokenAddresses,
-        signal,
-        this.currentWallet,
-      )
+      const balances = await this.getBalances(address, tokenAddresses, signal, this.currentWallet)
 
       if (!balances) {
         console.log("No balances found in getAccountBalances")
@@ -236,7 +231,7 @@ export class TokenService extends EventEmitter {
 
             // temp measure to skip public token balance fetching on devnet
             try {
-              const testAccount = await getObsidionDeployer(this.pxe)
+              const testAccount = await getObsidionDeployer(this.pxe, this.node)
               const rawPublicBalance = await tokenContract
                 .withWallet(testAccount)
                 .methods.balance_of_public(userAddress)
@@ -436,7 +431,9 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              sendTx = tokenContract.methods.transfer_to_public(wallet.getAddress(), recipient, sendAmount, 0).send(options)
+              sendTx = tokenContract.methods
+                .transfer_to_public(wallet.getAddress(), recipient, sendAmount, 0)
+                .send(options)
             } else if (sourceView === "public" && destinationView === "private") {
               console.log(
                 "send public to private:",
@@ -449,7 +446,9 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              sendTx = tokenContract.methods.transfer_to_private(recipient, sendAmount).send(options)
+              sendTx = tokenContract.methods
+                .transfer_to_private(recipient, sendAmount)
+                .send(options)
             } else {
               throw new Error("Invalid send type")
             }
