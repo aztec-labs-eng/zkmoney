@@ -29,6 +29,14 @@ export const createAsyncTransaction = <T, R>(
   }
 }
 
+export const isValidBool = (response: Fr[][]): boolean => {
+  if (response.toString() === "0x0000000000000000000000000000000000000000000000000000000000000001") {
+    return true
+  } else {
+    return false
+  }
+}
+
 export const sendEmptyTx = async (wallet: AccountWallet, pxe: PXE): Promise<TxReceipt> => {
   console.log("sendEmptyTx...")
 

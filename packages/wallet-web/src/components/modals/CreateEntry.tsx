@@ -76,8 +76,7 @@ export function CreateEntry(
         // Use the checkOtherUserZkID method to check if the address is verified
         // Using type assertion to avoid TypeScript errors if the method isn't in the type definitions
         const service = identityRegistryService as any
-        const acc = await getObsidionDeployer(pxe)
-        const isValid = await service.checkOtherUserZkID(acc, aztecAddress)
+        const isValid = await service.checkOtherUserZkID(kernelAccount, aztecAddress)
         console.log("Address verification status:", isValid)
         setIsVerified(isValid)
       } catch (error) {

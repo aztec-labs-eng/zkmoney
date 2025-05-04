@@ -7,7 +7,7 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { EmailRegistryStoreClient } from "./RegistryStoreClient.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { FEE_MULTIPLIER, TESTNET_TIMEOUT } from "../utils/constants.js"
-import { createAsyncTransaction } from "../utils/helper.js"
+import { createAsyncTransaction, isValidBool } from "../utils/helper.js"
 import { EmailTransactionResult, EmailRemoveTransactionResult } from "../utils/types.js"
 import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
@@ -52,20 +52,19 @@ export class EmailRegistryService extends EventEmitter {
 
     try {
       console.log("Updating JWK IDs...")
-      await this.updateContractJWK_ID()
+      await this.updateContractJWK_ID(false, account instanceof KernelAccountWalletWithKey ? account : undefined)
 
       console.log("JWK IDs updated, retrying validation...")
       // Try the validation again
       this.emit("status", "simulating", 20)
 
-      const args = [Fr.fromString(input.jwk_id)]
-      const functionSignature = "is_valid_jwk((Field))"
       if (!this.emailRegistryAddress) {
         throw new Error("Email registry address not found")
       }
       let isNowValid
       if (account instanceof KernelAccountWalletWithKey) {
-        isNowValid = await simulatePublicCall(account, EmailRegistryContractArtifact, functionSignature, this.emailRegistryAddress, args)
+        const args = [Fr.fromString(input.jwk_id)]
+        isNowValid = await this.simulatePublicIsValidJwk(args, account, this.emailRegistryAddress)
         console.log("result", isNowValid)
       } else {
         const emailRegistry = await this.getEmailRegistry()
@@ -74,11 +73,6 @@ export class EmailRegistryService extends EventEmitter {
           .methods.is_valid_jwk(Fr.fromString(input.jwk_id))
           .simulate()
       }
-
-      // const isNowValid = await emailRegistry
-      //   .withWallet(this.admin)
-      //   .methods.is_valid_jwk(Fr.fromString(input.jwk_id))
-      //   .simulate()
       console.log(`Rechecked JWK ID ${input.jwk_id} - Valid: ${isNowValid}`)
 
       if (!isNowValid) {
@@ -346,10 +340,6 @@ export class EmailRegistryService extends EventEmitter {
       // Query the registry
       const args = [emailHash]
       const functionSignature = "get_associated_address(Field)"
-      console.log("account", account)
-      console.log("emailRegistry", emailRegistry)
-      console.log("args", args)
-      console.log("functionSignature", functionSignature)
       const associatedAddress = await simulatePublicCall(
         account, 
         EmailRegistryContractArtifact, 
@@ -358,11 +348,6 @@ export class EmailRegistryService extends EventEmitter {
         args
       )
 
-      // const associatedAddress = await emailRegistry
-      //   .withWallet(this.admin)
-      //   .methods.get_associated_address(emailHash)
-      //   .simulate()
-
       return associatedAddress ? associatedAddress.toString() : null
     } catch (error) {
       console.error("Failed to get address from registry:", error)
@@ -370,7 +355,7 @@ export class EmailRegistryService extends EventEmitter {
     }
   }
 
-  public async checkAndUpdateJWK_ID() {
+  public async checkAndUpdateJWK_ID(account?: KernelAccountWalletWithKey) {
     const storedJwkIds = await this.emailRegistryStoreClient.getJwksFromBackend()
     if (!storedJwkIds) return
 
@@ -383,21 +368,29 @@ export class EmailRegistryService extends EventEmitter {
       }
     }
 
-    if (shouldUpdate) await this.updateContractJWK_ID()
+    if (shouldUpdate) await this.updateContractJWK_ID(false, account)
   }
 
-  public async updateContractJWK_ID(init?: boolean) {
+  public async updateContractJWK_ID(init?: boolean, account?: KernelAccountWalletWithKey) {
     const hashFields = await this.fetchGooglePublicKeys()
     const emailRegistry = await this.getEmailRegistry()
 
     // Check each hash and add if not already whitelisted
     for (const hash of hashFields) {
-      const isValid = await emailRegistry
-        .withWallet(this.admin)
-        .methods.is_valid_jwk(hash)
-        .simulate()
+      let valid = false
 
-      if (!isValid) {
+      if (account) {
+        const args = [hash]
+        valid = await this.simulatePublicIsValidJwk(args, account, emailRegistry.address)
+      } else {
+        // Fallback to direct contract simulation if no account provided
+        valid = await emailRegistry
+          .withWallet(this.admin)
+          .methods.is_valid_jwk(hash)
+          .simulate()
+      }
+
+      if (!valid) {
         await emailRegistry.withWallet(this.admin).methods.add_jwk(hash).send().wait({
           timeout: TESTNET_TIMEOUT,
         })
@@ -417,12 +410,20 @@ export class EmailRegistryService extends EventEmitter {
     await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
   }
 
-  public async is_valid_jwk(jwkId: Fr): Promise<boolean> {
+  public async is_valid_jwk(jwkId: Fr, account?: KernelAccountWalletWithKey): Promise<boolean> {
     const emailRegistry = await this.getEmailRegistry()
-    return await emailRegistry.methods.is_valid_jwk(jwkId).simulate()
+    let valid
+    if (account) {
+      const args = [jwkId]
+      valid = await this.simulatePublicIsValidJwk(args, account, emailRegistry.address
+      )
+    } else {
+      valid = await emailRegistry.methods.is_valid_jwk(jwkId).simulate()
+    }
+    return valid
   }
 
-  private async removeOldJWK_ID(googlePublicKeys: Fr[]) {
+  private async removeOldJWK_ID(googlePublicKeys: Fr[], account?: KernelAccountWalletWithKey) {
     const convertedCurrentGoogleKeys = googlePublicKeys.map((key) => `${key.toString()}`)
     console.log("currentGoogleKeys", convertedCurrentGoogleKeys)
 
@@ -439,10 +440,16 @@ export class EmailRegistryService extends EventEmitter {
     for (const storedJwkId of storedJwkIds) {
       if (!convertedCurrentGoogleKeys.includes(storedJwkId)) {
         const emailRegistry = await this.getEmailRegistry()
-        const isStillValid = await emailRegistry
+        let isStillValid : boolean
+        if (account){
+          const args = [Fr.fromString(storedJwkId)]
+          isStillValid = await this.simulatePublicIsValidJwk(args, account, emailRegistry.address)
+        } else{
+         isStillValid = await emailRegistry
           .withWallet(this.admin)
           .methods.is_valid_jwk(Fr.fromString(storedJwkId))
           .simulate()
+        }
 
         if (isStillValid) {
           console.log("removing", storedJwkId)
@@ -546,5 +553,12 @@ export class EmailRegistryService extends EventEmitter {
     const emailHash = poseidon2Hash([BigInt(subHash), preEmailHash])
     console.log("emailHash", emailHash)
     return emailHash
+  }
+
+  private async simulatePublicIsValidJwk(args: Fr[], account: KernelAccountWalletWithKey, contractAddress: AztecAddress): Promise<boolean> {
+      const functionSignature = "is_valid_jwk(Field)"
+      const response = await simulatePublicCall(account, EmailRegistryContractArtifact, functionSignature, contractAddress, args)
+      const valid = isValidBool(response)
+      return valid
   }
 }
