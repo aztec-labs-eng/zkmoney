@@ -33,6 +33,8 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       if (!pxe || !aztecNode) return
 
       try {
+        // TODO: replace this with currentNetwork from useNetworkContext
+        // somehow it didnt work well last time i tried.
         let network = await NetworkStorage.getNetwork()
 
         if (network.fetchContracts && !network.isInitialized) {

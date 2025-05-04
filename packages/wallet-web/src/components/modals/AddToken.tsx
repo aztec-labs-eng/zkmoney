@@ -19,8 +19,6 @@ export function AddTokenModal(
   const [symbol, setSymbol] = useState("")
   const [decimals, setDecimals] = useState<number>(DEFAULT_DECIMALS)
 
-  console.log("add token modal")
-
   if (!opened) return null
 
   const handleSubmit = (e: React.FormEvent) => {
