@@ -36,10 +36,17 @@ export const getObsidionDeployer = async (pxe: PXE, node: AztecNode) => {
           contract.salt,
         )
       ).getWallet()
-      await pxe.registerAccount(
-        Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
-        await computePartialAddress(contract),
+
+      const RegisteredAccounts = await pxe.getRegisteredAccounts()
+      const isRegistered = RegisteredAccounts.some(
+        (account) => account.address === contract.address,
       )
+      if (!isRegistered) {
+        await pxe.registerAccount(
+          Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
+          await computePartialAddress(contract),
+        )
+      }
       await pxe.registerContract({
         instance: contract,
         artifact: ObsidionDeployerFPCContractArtifact,
