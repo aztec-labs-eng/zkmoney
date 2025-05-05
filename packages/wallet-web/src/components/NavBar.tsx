@@ -1,6 +1,16 @@
 import { useEffect } from "react"
 import { Asset } from "src/types"
-import { Settings, LayoutGrid, Book, Home, History, Info, NotebookPen, Mail, ExternalLink } from "lucide-react"
+import {
+  Settings,
+  LayoutGrid,
+  Book,
+  Home,
+  History,
+  Info,
+  NotebookPen,
+  Mail,
+  ExternalLink,
+} from "lucide-react"
 import { ArrowLeft } from "lucide-react"
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
 import { useUIConfigContext } from "src/contexts"
@@ -35,7 +45,7 @@ export function NavBar({
   const handleSidebarItemClick = (item: string) => {
     saveSelectedAsset(undefined)
     updateSelectedPage(item)
-    
+
     // Navigate to the corresponding URL
     navigate(item ? `/${item}` : "/")
 
@@ -59,7 +69,7 @@ export function NavBar({
       )}
       <aside
         className={cn(
-          "fixed md:static inset-y-0 left-0 z-30 w-64 bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700 transition-transform duration-300",
+          "fixed md:static inset-y-0 left-0 z-30 min-w-60 w-64 bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-700 transition-transform duration-300",
           isSidebarOpen ? "translate-x-0" : "-translate-x-full",
         )}
       >
