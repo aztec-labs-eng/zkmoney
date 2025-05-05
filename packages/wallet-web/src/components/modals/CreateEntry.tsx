@@ -1,4 +1,4 @@
-import { X, Search, Shield, RefreshCw, Info } from "lucide-react"
+import { X, Search, Shield, RefreshCw, Info, AlertCircle } from "lucide-react"
 import { useState, useEffect } from "react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { AztecAddress } from "@aztec/aztec.js"
@@ -29,11 +29,17 @@ export function CreateEntry(
   const [isVerified, setIsVerified] = useState<boolean | null>(null)
   const { identityRegistryService } = useIdentityRegistry()
   const { kernelAccount } = useAccountContext()
+  const [isEmailVerified, setIsEmailVerified] = useState(false)
 
   // Reset verification status when address changes
   useEffect(() => {
     setIsVerified(null)
   }, [address])
+
+  // Reset email verification when email changes
+  useEffect(() => {
+    setIsEmailVerified(false)
+  }, [email])
 
   const handleVerifyIdentity = async () => {
     if (!address || !identityRegistryService || !pxe) {
@@ -99,6 +105,7 @@ export function CreateEntry(
 
     setIsSearching(true)
     setError(null) // Clear any previous errors
+    setIsEmailVerified(false)
 
     try {
       const associatedAddress = await emailRegistryService.getRegisteredAddress(email, kernelAccount)
@@ -106,12 +113,14 @@ export function CreateEntry(
         const aztecAddress = AztecAddress.fromString(associatedAddress)
         await pxe.registerSender(aztecAddress)
         setAddress(associatedAddress)
+        setIsEmailVerified(true)
       } else {
         throw new Error("No account found with this email address")
       }
     } catch (error) {
       console.error("Failed to find address:", error)
       setError(error instanceof Error ? error.message : "Failed to find address")
+      setIsEmailVerified(false)
     } finally {
       setIsSearching(false)
     }
@@ -119,14 +128,27 @@ export function CreateEntry(
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    
+    // If email is provided but not verified, prevent form submission
+    if (email && !isEmailVerified) {
+      setError("Cannot add contact with unverified email. Please verify email by clicking 'Find' or remove the email.")
+      return
+    }
+    
     if (!pxe) return
-    pxe.registerSender(AztecAddress.fromString(address))
-    onSave(name, address, email || undefined, isVerified || undefined)
-    setName("")
-    setAddress("")
-    setEmail("")
-    setIsVerified(null)
-    onClose()
+    
+    try {
+      pxe.registerSender(AztecAddress.fromString(address))
+      onSave(name, address, isEmailVerified ? email : undefined, isVerified || undefined)
+      setName("")
+      setAddress("")
+      setEmail("")
+      setIsVerified(null)
+      setIsEmailVerified(false)
+      onClose()
+    } catch (error) {
+      setError("Invalid address format")
+    }
   }
 
   return (
@@ -169,13 +191,27 @@ export function CreateEntry(
               Email
             </label>
             <div className="flex gap-2">
-              <input
-                id="email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="flex-1 rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-purple-300 focus:ring focus:ring-purple-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200"
-              />
+              <div className="relative flex-1">
+                <input
+                  id="email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className={`w-full rounded-md border-2 ${
+                    email && !isEmailVerified
+                      ? "border-red-300 dark:border-red-600"
+                      : email && isEmailVerified
+                      ? "border-green-300 dark:border-green-600"
+                      : "border-gray-300 dark:border-gray-600"
+                  } p-2 shadow-sm focus:border-purple-300 focus:ring focus:ring-purple-200 focus:ring-opacity-50 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200`}
+                />
+                {email && isEmailVerified && (
+                  <div className="absolute right-3 top-1/2 transform -translate-y-1/2 flex items-center text-green-600 dark:text-green-400 tooltip-container">
+                    <Shield className="h-5 w-5 fill-green-500 dark:fill-green-400" />
+                    <span className="tooltip-text">Email verified with address</span>
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={handleFindAddress}
