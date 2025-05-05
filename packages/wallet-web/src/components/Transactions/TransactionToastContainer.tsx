@@ -11,7 +11,7 @@ export function TransactionToastContainer({ transactionQueueService }: Transacti
   const [queue, setQueue] = useState<TransactionQueueItem[]>([])
   const [visibleToasts, setVisibleToasts] = useState<string[]>([])
   const [isTrayExpanded, setIsTrayExpanded] = useState(true)
-  const [trayHidden, setTrayHidden] = useState(false)
+  const [trayMinimized, setTrayMinimized] = useState(false)
   const [isAnimating, setIsAnimating] = useState(false)
   const autocollapseTimerRef = useRef<NodeJS.Timeout | null>(null)
   const hasActiveTransactionsRef = useRef(false)
@@ -59,13 +59,13 @@ export function TransactionToastContainer({ transactionQueueService }: Transacti
   // Check for newly completed transactions and start auto-collapse timer if needed
   useEffect(() => {
     // If there were active transactions before, but now all are completed
-    if (hasActiveTransactionsRef.current && !hasActiveTransactions && isTrayExpanded) {
+    if (hasActiveTransactionsRef.current && !hasActiveTransactions && isTrayExpanded && !trayMinimized) {
       startAutoCollapseTimer()
     }
     
     // Update the ref for next comparison
     hasActiveTransactionsRef.current = hasActiveTransactions
-  }, [hasActiveTransactions, isTrayExpanded])
+  }, [hasActiveTransactions, isTrayExpanded, trayMinimized])
 
   // Handle manual tray toggle with animation
   const toggleTray = () => {
@@ -83,49 +83,64 @@ export function TransactionToastContainer({ transactionQueueService }: Transacti
     }
   }
 
+  // Minimize the entire tray to just show the bell icon
+  const minimizeTray = () => {
+    setTrayMinimized(true)
+  }
+
+  // Restore the tray from minimized state
+  const restoreTray = () => {
+    setTrayMinimized(false)
+    setIsTrayExpanded(true)
+  }
+
   useEffect(() => {
     const handleQueueUpdate = (updatedQueue: TransactionQueueItem[]) => {
       setQueue(updatedQueue)
 
-      // If tray is hidden and there are updates with NEW transactions, unhide it
-      // But ignore updates to existing transactions if the tray is hidden
-      if (trayHidden && updatedQueue.length > 0) {
+      // If tray is minimized and there are updates with NEW transactions, don't auto-restore
+      // Only update the notification count
+      if (trayMinimized && updatedQueue.length > 0) {
         const newTransactions = updatedQueue.filter(item => 
-          !visibleToasts.includes(item.id) && 
-          item.status !== "success" && 
-          item.status !== "failed"
+          !visibleToasts.includes(item.id)
         )
         
         if (newTransactions.length > 0) {
-          setTrayHidden(false)
-          setIsTrayExpanded(true)
-          setIsAnimating(false) // Ensure animation state is reset
+          // Add new transactions to visibleToasts without expanding the tray
+          setVisibleToasts(prev => {
+            const newVisibleToasts = [...prev]
+            newTransactions.forEach(item => {
+              if (!newVisibleToasts.includes(item.id)) {
+                newVisibleToasts.push(item.id)
+              }
+            })
+            return newVisibleToasts
+          })
         }
-      }
-
-      // Ensure we don't have duplicate IDs in visibleToasts
-      setVisibleToasts(prev => {
-        const newVisibleToasts = [...prev];
-        
-        // Add new items to visibleToasts if they're not already there
-        updatedQueue.forEach(item => {
-          if (!newVisibleToasts.includes(item.id)) {
-            newVisibleToasts.push(item.id)
-            // Expand tray for new items if the tray isn't hidden
-            if (!trayHidden) {
+      } else if (!trayMinimized) {
+        // Normal behavior for non-minimized tray
+        // Ensure we don't have duplicate IDs in visibleToasts
+        setVisibleToasts(prev => {
+          const newVisibleToasts = [...prev];
+          
+          // Add new items to visibleToasts if they're not already there
+          updatedQueue.forEach(item => {
+            if (!newVisibleToasts.includes(item.id)) {
+              newVisibleToasts.push(item.id)
+              // Expand tray for new items
               setIsTrayExpanded(true)
               setIsAnimating(false) // Ensure animation state is reset
             }
-          }
+          })
+          
+          // Remove toasts that are no longer in the queue
+          const filteredVisibleToasts = newVisibleToasts.filter(id => 
+            updatedQueue.some(item => item.id === id)
+          )
+          
+          return filteredVisibleToasts
         })
-        
-        // Remove toasts that are no longer in the queue
-        const filteredVisibleToasts = newVisibleToasts.filter(id => 
-          updatedQueue.some(item => item.id === id)
-        )
-        
-        return filteredVisibleToasts
-      })
+      }
     }
 
     // Get initial queue
@@ -139,7 +154,7 @@ export function TransactionToastContainer({ transactionQueueService }: Transacti
     return () => {
       transactionQueueService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [transactionQueueService, trayHidden])
+  }, [transactionQueueService, trayMinimized])
 
   const handleClose = (id: string) => {
     setVisibleToasts(prev => prev.filter(toastId => toastId !== id))
@@ -158,8 +173,8 @@ export function TransactionToastContainer({ transactionQueueService }: Transacti
     // First hide the toast visually
     setVisibleToasts([])
     
-    // Forcibly hide the tray and prevent it from automatically reopening
-    setTrayHidden(true)
+    // Forcibly minimize the tray
+    setTrayMinimized(true)
     
     // For completed/failed toasts, remove them from the queue after a delay
     // Pending transactions will stay in the queue but won't be shown until the user clicks the bell icon
@@ -179,16 +194,19 @@ export function TransactionToastContainer({ transactionQueueService }: Transacti
   const pendingCount = queue.filter(tx => tx.status !== "success" && tx.status !== "failed").length
   const totalCount = queue.length
 
-  if (trayHidden || queue.length === 0) {
+  if (trayMinimized || queue.length === 0) {
     return queue.length > 0 ? (
       <div 
         className="fixed bottom-4 right-4 z-50 bg-white dark:bg-gray-800 rounded-full p-2 shadow-lg cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 transition-all duration-300 ease-in-out"
-        onClick={() => setTrayHidden(false)}
+        onClick={restoreTray}
       >
         <Bell className="w-6 h-6 text-purple-600 dark:text-blue-400" />
         <span className="absolute -top-1 -right-1 bg-purple-600 dark:bg-blue-500 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs">
           {totalCount}
         </span>
+        {hasActiveTransactions && (
+          <span className="absolute -bottom-1 -left-1 w-3 h-3 bg-purple-600 dark:bg-blue-500 rounded-full animate-pulse"></span>
+        )}
       </div>
     ) : null
   }
@@ -225,6 +243,13 @@ export function TransactionToastContainer({ transactionQueueService }: Transacti
             className="p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
           >
             {isTrayExpanded ? <ChevronDown className="w-4 h-4 text-gray-400 hover:text-gray-500" /> : <ChevronUp className="w-4 h-4 text-gray-400 hover:text-gray-500" />}
+          </button>
+          <button
+            onClick={minimizeTray}
+            className="p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+            title="Minimize to icon"
+          >
+            <Bell className="w-4 h-4 text-gray-400 hover:text-gray-500" />
           </button>
           <button 
             onClick={closeAllToasts}
