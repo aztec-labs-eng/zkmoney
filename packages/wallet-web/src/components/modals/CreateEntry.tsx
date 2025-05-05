@@ -101,7 +101,10 @@ export function CreateEntry(
     setError(null) // Clear any previous errors
 
     try {
-      const associatedAddress = await emailRegistryService.getRegisteredAddress(email, kernelAccount)
+      const associatedAddress = await emailRegistryService.getRegisteredAddress(
+        email,
+        kernelAccount,
+      )
       if (associatedAddress) {
         const aztecAddress = AztecAddress.fromString(associatedAddress)
         await pxe.registerSender(aztecAddress)
@@ -194,12 +197,13 @@ export function CreateEntry(
               className="block text-sm font-medium text-gray-700 dark:text-gray-300"
             >
               Address <span className="text-purple-600 dark:text-blue-400">*</span>
-              <span className="tooltip-container ml-1 inline-flex items-center">
+              <span className="group relative ml-1 inline-flex items-center align-middle">
                 <Info className="h-4 w-4 text-gray-400 dark:text-gray-500" />
-                <span className="tooltip-text w-72 bg-black text-xs leading-tight">
-                  <p className="mt-1">Verifying identity confirms that the </p>
-                  <p>address owner has linked verifiable credentials </p>
-                  <p className="mb-1">to their account using zkPassport.</p>
+                <span className="absolute rounded-md py-3 px-4 left-0 bottom-full mb-2 bg-[#333] w-72 text-xs leading-tight z-10 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200">
+                  <p className="mt-1">
+                    Verifying identity confirms that the address owner has linked verifiable
+                    credentials to their account using zkPassport.
+                  </p>
                 </span>
               </span>
             </label>
@@ -216,14 +220,18 @@ export function CreateEntry(
                 {address && isVerified !== null && (
                   <div className="absolute right-3 top-1/2 transform -translate-y-1/2 flex items-center">
                     {isVerified ? (
-                      <div className="flex items-center text-green-600 dark:text-green-400 tooltip-container">
+                      <div className="flex items-center group relative text-green-600 dark:text-green-400">
                         <Shield className="w-5 h-5 fill-green-500 dark:fill-green-400" />
-                        <span className="tooltip-text">Identity verified with zkPassport</span>
+                        <span className="absolute rounded-md py-3 px-4 left-0 bottom-full mb-2 bg-[#333] w-72 text-xs leading-tight z-10 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200">
+                          Identity verified with zkPassport
+                        </span>
                       </div>
                     ) : (
-                      <div className="flex items-center text-gray-400 dark:text-gray-500 tooltip-container">
+                      <div className="group relative flex items-center text-gray-400 dark:text-gray-500">
                         <Shield className="w-5 h-5" />
-                        <span className="tooltip-text">Not verified with zkPassport</span>
+                        <span className="absolute rounded-md py-3 px-4 left-0 bottom-full mb-2 bg-[#333] w-72 text-xs leading-tight z-10 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200">
+                          Not verified with zkPassport
+                        </span>
                       </div>
                     )}
                   </div>
@@ -289,34 +297,6 @@ export function CreateEntry(
           </div>
         </form>
       </div>
-
-      <style>
-        {`
-          .tooltip-container {
-            position: relative;
-          }
-          .tooltip-container:hover .tooltip-text {
-            visibility: visible;
-            opacity: 1;
-          }
-          .tooltip-text {
-            visibility: hidden;
-            opacity: 0;
-            position: absolute;
-            top: -30px;
-            right: 0;
-            background-color: #333;
-            color: white;
-            padding: 8px 10px;
-            border-radius: 4px;
-            font-size: 12px;
-            white-space: normal;
-            transition: opacity 0.2s;
-            z-index: 10;
-            line-height: 1.4;
-          }
-        `}
-      </style>
     </div>
   )
 }
