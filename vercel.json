@@ -8,6 +8,12 @@
   "headers": [
     {
       "source": "/(.*)",
+      "has": [
+        {
+          "type": "path",
+          "value": "/((?!iframe).)*$"
+        }
+      ],
       "headers": [
         {
           "key": "Cross-Origin-Opener-Policy",

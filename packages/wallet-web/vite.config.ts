@@ -57,36 +57,6 @@ function handleMissingChunks(): Plugin {
   }
 }
 
-// Handle iframe route
-function handleiFrameRoute(): Plugin {
-  return {
-    name: "handle-iframe-route",
-    configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        if (req.url === "/iframe") {
-          req.url = "/iframe.html"
-        }
-        next()
-      })
-    },
-  }
-}
-
-function addCorsHeaders(): Plugin {
-  return {
-    name: "add-cors-headers",
-    configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        if (!req.url?.startsWith("/iframe")) {
-          res.setHeader("Cross-Origin-Opener-Policy", "same-origin")
-          res.setHeader("Cross-Origin-Embedder-Policy", "require-corp")
-        }
-        next()
-      })
-    },
-  }
-}
-
 const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "kernel_account-KernelAccount.json", chunkName: "kernel-account-artifact" },
   { pattern: "webauthn_authenticator-WebauthnModule.json", chunkName: "webauthn-module-artifact" },
@@ -121,8 +91,6 @@ export default defineConfig(() => {
       isDev && rewriteWasmRequest(),
       // Add the new plugin to handle missing chunks in dev mode
       isDev && handleMissingChunks(),
-      handleiFrameRoute(),
-      addCorsHeaders(),
     ].filter(Boolean),
     resolve: {
       alias: {
@@ -137,7 +105,11 @@ export default defineConfig(() => {
     },
     server: {
       port: 5173,
-      allowedHosts: ["obsidion"],
+      // Headers needed for multithreaded WASM to work
+      headers: {
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Cross-Origin-Embedder-Policy": "require-corp",
+      },
     },
     build: {
       commonjsOptions: {
