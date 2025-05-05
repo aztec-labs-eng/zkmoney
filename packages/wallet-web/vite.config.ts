@@ -15,83 +15,6 @@ const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
   }
 }
 
-// Custom plugin: force WASM requests to load from /wasm/ folder in dev mode
-function rewriteWasmRequest(): Plugin {
-  return {
-    name: "rewrite-wasm-request",
-    configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        // If the library tries to fetch this exact .wasm path:
-        if (req.url?.includes("node_modules/.vite/deps/noirc_abi_wasm_bg.wasm")) {
-          // Rewrite the request to your public folder asset
-          req.url = "/noirc_abi_wasm_bg.wasm"
-        }
-        if (req.url?.includes("node_modules/.vite/deps/acvm_js_bg.wasm")) {
-          // Rewrite the request to your public folder asset
-          req.url = "/acvm_js_bg.wasm"
-        }
-        next()
-      })
-    },
-  }
-}
-
-//Handle missing chunk files
-function handleMissingChunks(): Plugin {
-  return {
-    name: "handle-missing-chunks",
-    configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        // Check if the request is for a missing chunk file - expanded pattern matching
-        if (
-          (req.url?.includes("/chunk-") || req.url?.includes("node_modules/.vite/deps/chunk-")) &&
-          req.url?.endsWith(".js")
-        ) {
-          console.log(`Redirecting chunk request: ${req.url}`)
-          // Redirect to the main bundle instead
-          req.url = "/@vite/client"
-        }
-        next()
-      })
-    },
-  }
-}
-
-// Handle iframe route
-function handleiFrameRoute(): Plugin {
-  return {
-    name: "handle-iframe-route",
-    configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        if (req.url === "/iframe") {
-          req.url = "/iframe.html"
-        }
-        next()
-      })
-    },
-  }
-}
-
-function addCorsHeaders(): Plugin {
-  return {
-    name: "add-cors-headers",
-    configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        if (req.url?.startsWith("/iframe")) {
-          // For iframe routes, allow embedding
-          // res.setHeader("X-Frame-Options", "ALLOWALL")
-        } else {
-          res.setHeader("Cross-Origin-Opener-Policy", "same-origin")
-          res.setHeader("Cross-Origin-Embedder-Policy", "require-corp")
-          // Set X-Frame-Options to deny for non-iframe routes
-          res.setHeader("X-Frame-Options", "DENY")
-        }
-        next()
-      })
-    },
-  }
-}
-
 const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "kernel_account-KernelAccount.json", chunkName: "kernel-account-artifact" },
   { pattern: "webauthn_authenticator-WebauthnModule.json", chunkName: "webauthn-module-artifact" },
@@ -110,6 +33,7 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "dev_authenticator-DevModule.json", chunkName: "dev-module-artifact" },
   { pattern: "sponsored_fpc_contract-SponsoredFPC.json", chunkName: "sponsored-fpc-artifact" },
 ]
+
 export default defineConfig(() => {
   const isDev = process.env.NODE_ENV === "development"
   console.log("isDev", isDev)
@@ -122,12 +46,6 @@ export default defineConfig(() => {
         gzipSize: true,
         brotliSize: true,
       }),
-      // Only add our WASM path rewriting plugin in dev
-      isDev && rewriteWasmRequest(),
-      // Add the new plugin to handle missing chunks in dev mode
-      isDev && handleMissingChunks(),
-      handleiFrameRoute(),
-      addCorsHeaders(),
     ].filter(Boolean),
     resolve: {
       alias: {
@@ -136,9 +54,12 @@ export default defineConfig(() => {
     },
     base: "/",
     optimizeDeps: {
-      exclude: ["@noir-lang/acvm_js", "@noir-lang/noirc_abi", "chunk-KC4URNXD", "chunk-ISIHFZN7"],
-      //these chucks are causing issues with loading the app
-      include: ["@zkpassport/poseidon2", "@aztec/aztec.js"],
+      // Vite has issues in dev mode with .wasm and worker files
+      // https://github.com/vitejs/vite/issues/11672
+      // https://github.com/vitejs/vite/issues/15618
+      // https://github.com/vitejs/vite/issues/15618
+      // These dependencies have to also be included in devDependencies for this to work!
+      exclude: ["@aztec/bb.js", "@aztec/noir-noirc_abi", "@aztec/noir-acvm_js"],
     },
     server: {
       port: 5173,
