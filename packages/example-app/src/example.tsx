@@ -32,6 +32,7 @@ const NODE_URL = "https://full-node.alpha-testnet.aztec.network"
 // const WALLET_URL = "http://localhost:5173"
 //const WALLET_URL = "https://app.obsidion.xyz"
 const WALLET_URL = "https://staging.obsidion.xyz"
+//const WALLET_URL = "https://fb28-94-174-238-188.ngrok-free.app"
 
 const sdk = new AztecWalletSdk({
   aztecNode: NODE_URL,
