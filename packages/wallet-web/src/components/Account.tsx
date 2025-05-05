@@ -250,7 +250,7 @@ export function AccountDisplay() {
         opened={accountSwitchModalOpen}
         onClose={() => setAccountSwitchModalOpen(false)}
         onAddAccount={() => showAccountCreateModal()}
-        onDeleteAccount={async (accountCompleteAddress) => {}}
+        onDeleteAccount={async (completeAddress) => {}}
       />
       <AccountRename
         opened={accountRenameModalOpen}

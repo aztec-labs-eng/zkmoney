@@ -251,7 +251,13 @@ export function General() {
           </div>
         </div>
       </div>
-      <AccountsManager opened={showAccountsModal} onClose={() => setShowAccountsModal(false)} />
+      <AccountsManager
+        opened={showAccountsModal}
+        onClose={() => setShowAccountsModal(false)}
+        onDeleteAccount={async (accountIndex) => {
+          setShowAccountsModal(false)
+        }}
+      />
       <AddEmail
         opened={showEmailModal}
         onClose={handleEmailModalClose}
