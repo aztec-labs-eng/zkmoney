@@ -10,16 +10,23 @@
       ]
     },
     {
-      "source": "/iframe.html",
+      "source": "^(?!/iframe$).*",
       "headers": [
         {
           "key": "X-Frame-Options",
-          "value": ""
+          "value": "DENY"
+        },
+        {
+          "key": "Cross-Origin-Opener-Policy",
+          "value": "same-origin"
+        },
+        {
+          "key": "Cross-Origin-Embedder-Policy",
+          "value": "require-corp"
         }
       ]
     }
   ],
-
   "rewrites": [
     { "source": "/iframe", "destination": "/iframe.html" },
     { "source": "/(.*)", "destination": "/index.html" }
