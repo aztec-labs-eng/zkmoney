@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from "react"
-import { ExtraParams, ExtraSimulateTxParams, RpcQueueRequest } from "src/backend"
+import {
+  ACCOUNT_STORAGE_KEY,
+  ExtraParams,
+  ExtraSimulateTxParams,
+  RpcQueueRequest,
+} from "src/backend"
 import { NotFound } from "src/components/NotFound"
 import { useNetworkContext } from "src/contexts"
 import {
@@ -32,6 +37,12 @@ export function Iframe() {
     }
     if (await document.hasStorageAccess()) {
       console.log("Already have storage access")
+
+      const data = localStorage.getItem(ACCOUNT_STORAGE_KEY)
+      if (data) {
+        const parsedData = JSON.parse(data)
+        console.log("parsedData: ", parsedData)
+      }
       setStorageGranted(true)
       return
     }
