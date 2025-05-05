@@ -21,7 +21,7 @@ import {
   TransactionService,
   TransactionQueueService,
   TokenStorage,
-  SUPPORTED_TOKEN_CLASSES,
+  getSupportedTokenClasses,
 } from "src/backend"
 import { AddTokenModal, RemoveTokenModal } from "./modals"
 import { AztecAddress } from "@aztec/aztec.js"
@@ -155,7 +155,8 @@ export function Balance() {
       }
 
       let TokenContractArtifact
-      const tokenClass = Object.values(SUPPORTED_TOKEN_CLASSES).find(
+      const supportedTokenClasses = await getSupportedTokenClasses()
+      const tokenClass = Object.values(supportedTokenClasses).find(
         (tokenClass) => tokenClass.CLASS_ID === contract.currentContractClassId.toString(),
       )
       if (!tokenClass) {
