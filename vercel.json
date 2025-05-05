@@ -7,13 +7,7 @@
   ],
   "headers": [
     {
-      "source": "/(.*)",
-      "has": [
-        {
-          "type": "path",
-          "value": "/((?!iframe).)*$"
-        }
-      ],
+      "source": "/((?!iframe).*)",
       "headers": [
         {
           "key": "Cross-Origin-Opener-Policy",
