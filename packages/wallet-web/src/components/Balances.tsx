@@ -96,15 +96,15 @@ export function Balance() {
               TransactionService.addFaucetTransaction(token, "success", result.txHash, queueId)
             }
           })
-        } else {
-          // If no tokens were received but operation was successful, create a generic transaction
-          TransactionService.createQueueLinkedTransaction(
-            queueId,
-            result.txHash, // Pass the real tx hash if available
-            "mint",
-            null,
-            undefined,
-          )
+          // } else {
+          //   // If no tokens were received but operation was successful, create a generic transaction
+          //   TransactionService.createQueueLinkedTransaction(
+          //     queueId,
+          //     result.txHash, // Pass the real tx hash if available
+          //     "mint",
+          //     null,
+          //     undefined,
+          //   )
         }
 
         // Update transaction timestamp and endTime in account storage
