@@ -20,6 +20,7 @@
     "@aztec/l1-artifacts": "0.85.0-alpha-testnet.7",
     "@aztec/noir-contracts.js": "0.85.0-alpha-testnet.7",
     "@aztec/protocol-contracts": "0.85.0-alpha-testnet.7",
+    "@aztec/noir-protocol-circuits-types": "0.85.0-alpha-testnet.7",
     "@aztec/stdlib": "0.85.0-alpha-testnet.7",
     "@mach-34/noir-bignum-paramgen": "^1.1.2",
     "@shield-labs/utils": "0.1.0",
