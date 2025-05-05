@@ -7,15 +7,6 @@
   ],
   "headers": [
     {
-      "source": "/iframe(.*)",
-      "headers": [
-        {
-          "key": "X-Frame-Options",
-          "value": "ALLOWALL"
-        }
-      ]
-    },
-    {
       "source": "/((?!iframe).*)",
       "headers": [
         {

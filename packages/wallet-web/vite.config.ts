@@ -77,9 +77,14 @@ function addCorsHeaders(): Plugin {
     name: "add-cors-headers",
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        if (!req.url?.startsWith("/iframe")) {
+        if (req.url?.startsWith("/iframe")) {
+          // For iframe routes, allow embedding
+          // res.setHeader("X-Frame-Options", "ALLOWALL")
+        } else {
           res.setHeader("Cross-Origin-Opener-Policy", "same-origin")
           res.setHeader("Cross-Origin-Embedder-Policy", "require-corp")
+          // Set X-Frame-Options to deny for non-iframe routes
+          res.setHeader("X-Frame-Options", "DENY")
         }
         next()
       })
