@@ -343,11 +343,10 @@ export class PayToEmailService extends EventEmitter {
           this.emit("status", "signing", 20)
 
           // Register account and sender with PXE
-          const registerClass = await registerContractClass(this.sender, AccountEscrowContractArtifact )
           const registerAccount = await this.pxe.registerAccount(secret, paddy)
           const registerSender = await this.pxe.registerSender(sender)
 
-          if (!registerSender && registerAccount && registerClass) {
+          if (!registerSender && registerAccount ) {
             console.error("failed to register the contract in the pxe")
           }
 
