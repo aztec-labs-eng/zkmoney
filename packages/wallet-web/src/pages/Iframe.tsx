@@ -15,7 +15,7 @@ import {
 // Should we even use bridge here?
 
 export function Iframe() {
-  const { pxe } = useNetworkContext()
+  const { pxe, aztecNode } = useNetworkContext()
   const { kernelAccount, accountExists, masterSecretKey } = useAccount()
   const { bridge, obsidionRpcService, handleSendResponseToHost, loadBridge } =
     useObsidionBridge(false)
@@ -23,14 +23,14 @@ export function Iframe() {
   const [iframeReady, setIframeReady] = useState(false)
 
   useEffect(() => {
-    if (pxe && kernelAccount && obsidionRpcService && bridge && !iframeReady) {
+    if (pxe && aztecNode && kernelAccount && obsidionRpcService && bridge && !iframeReady) {
       window.parent.postMessage({ type: "iframe_ready" }, "*")
       setIframeReady(true)
     }
   }, [pxe, kernelAccount, obsidionRpcService, bridge, iframeReady])
 
   useEffect(() => {
-    if (!obsidionRpcService || !bridge || !kernelAccount || !pxe) return
+    if (!obsidionRpcService || !bridge || !kernelAccount || !pxe || !aztecNode) return
 
     // Handler for queue updates
     const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
@@ -49,6 +49,7 @@ export function Iframe() {
         case "aztec_call":
           extraParams = {
             account: kernelAccount,
+            node: aztecNode,
             pxe: pxe,
           } as ExtraSimulateTxParams
           break
@@ -117,7 +118,7 @@ export function Iframe() {
     return () => {
       obsidionRpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [obsidionRpcService, bridge, kernelAccount, pxe])
+  }, [obsidionRpcService, bridge, kernelAccount, pxe, aztecNode])
 
   useEffect(() => {
     const handleMessage = async (event: MessageEvent) => {
