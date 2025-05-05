@@ -31,6 +31,24 @@ export function CreateEntry(
   const { kernelAccount } = useAccountContext()
   const [isEmailVerified, setIsEmailVerified] = useState(false)
 
+  // Reset all form state
+  const resetForm = () => {
+    setName("")
+    setAddress("")
+    setEmail("")
+    setError(null)
+    setIsVerified(null)
+    setIsEmailVerified(false)
+    setIsSearching(false)
+    setIsVerifyingIdentity(false)
+  }
+
+  // Handle modal close with reset
+  const handleClose = () => {
+    resetForm()
+    onClose()
+  }
+
   // Reset verification status when address changes
   useEffect(() => {
     setIsVerified(null)
@@ -140,11 +158,7 @@ export function CreateEntry(
     try {
       pxe.registerSender(AztecAddress.fromString(address))
       onSave(name, address, isEmailVerified ? email : undefined, isVerified || undefined)
-      setName("")
-      setAddress("")
-      setEmail("")
-      setIsVerified(null)
-      setIsEmailVerified(false)
+      resetForm()
       onClose()
     } catch (error) {
       setError("Invalid address format")
@@ -157,7 +171,7 @@ export function CreateEntry(
         <div className="mb-6 flex items-center justify-between">
           <h2 className="text-xl font-bold text-gray-900 dark:text-white">Add contact</h2>
           <button
-            onClick={onClose}
+            onClick={handleClose}
             className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
           >
             <X className="h-6 w-6" />
@@ -311,7 +325,7 @@ export function CreateEntry(
           <div className="mt-6 flex justify-end space-x-4">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleClose}
               className="rounded-lg px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-50 dark:text-blue-400 dark:hover:bg-blue-900"
             >
               Cancel
