@@ -63,7 +63,7 @@ export function NavBar({
           isSidebarOpen ? "translate-x-0" : "-translate-x-full",
         )}
       >
-        <div className="flex flex-col h-full">
+        <div className="flex flex-col h-full relative">
           {/* Sidebar Header */}
           <div className="h-16 flex items-center px-4 border-b border-gray-200 dark:border-gray-700">
             <img
@@ -81,8 +81,8 @@ export function NavBar({
             )}
           </div>
 
-          {/* Sidebar Navigation */}
-          <nav className="flex-1 p-4 space-y-2">
+          {/* Scrollable area for navigation items - with bottom padding to prevent overlap with docs link */}
+          <nav className="flex-1 p-4 space-y-2 overflow-y-auto pb-16">
             <button onClick={() => handleSidebarItemClick("")} className={getButtonClass("")}>
               <Home className="w-5 h-5 mr-3 flex-shrink-0" />
               <span className="truncate">Home</span>
@@ -142,12 +142,13 @@ export function NavBar({
             </button>
           </nav>
           
-          <div className="p-4 mt-auto">
+          {/* Fixed docs link at bottom - absolutely positioned to stay visible */}
+          <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 z-10">
             <Link 
               to="https://docs.obsidion.xyz" 
               target="_blank" 
               rel="noopener noreferrer"
-              className="flex items-center w-full px-4 py-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300"
+              className="flex items-center w-full px-4 py-2 rounded-lg bg-gray-50 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300"
             >
               <ExternalLink className="w-5 h-5 mr-3 flex-shrink-0" />
               <span className="truncate">Docs</span>
