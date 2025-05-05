@@ -192,8 +192,8 @@ importers:
         specifier: ^7.17.2
         version: 7.17.7(@mantine/core@7.17.7(@mantine/hooks@7.17.7(react@18.3.1))(@types/react@18.3.20)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mantine/hooks@7.17.7(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@nemi-fi/wallet-sdk':
-        specifier: 0.85.0-next.3
-        version: 0.85.0-next.3(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
+        specifier: github:nemi-fi/wallet-sdk#pr/obsidion-iframe
+        version: https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/4d81c31e6ddfc559421a4dcc91b9b6d081e62f6d(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
       '@tabler/icons-react':
         specifier: ^3.31.0
         version: 3.31.0(react@18.3.1)
@@ -1595,8 +1595,21 @@ packages:
       react:
         optional: true
 
+  '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/4d81c31e6ddfc559421a4dcc91b9b6d081e62f6d':
+    resolution: {tarball: https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/4d81c31e6ddfc559421a4dcc91b9b6d081e62f6d}
+    version: 0.85.0-next.5
+    peerDependencies:
+      react: '>=18.0.0'
+    peerDependenciesMeta:
+      react:
+        optional: true
+
   '@noble/ciphers@1.2.1':
     resolution: {integrity: sha512-rONPWMC7PeExE077uLE4oqWrZ1IvAfz3oH9LibVAcVCopJiA9R62uavnbEzdkVmJYI6M6Zgkbeb07+tWjlq2XA==}
+    engines: {node: ^14.21.3 || >=16}
+
+  '@noble/ciphers@1.3.0':
+    resolution: {integrity: sha512-2I0gnIVPtfnMw9ee9h1dJG7tp81+8Ob3OJb3Mv37rx5L40/b0i7djjCVvGOVqc9AEIQyvyu1i6ypKdFw8R8gQw==}
     engines: {node: ^14.21.3 || >=16}
 
   '@noble/ciphers@1.3.0':
@@ -1675,6 +1688,11 @@ packages:
 
   '@obsidion/bridge@0.5.0':
     resolution: {integrity: sha512-27EJKgyRFOhE1HOzvRVksAa0tQXZe9kd0nBTEkRwogcbvDVE8wdCtMK5s3kicNpzf+9u0g+suyJZQJOn9iQZtg==}
+
+  '@obsidion/bridge@0.6.0':
+    resolution: {integrity: sha512-eYIi4bOD5RAJNUgzIfsJZRhXhEzwqwWHfCI2lTo7wNOpAxRJYF7sGhNtbJeBB9P6bHjmPN7irW/VjkFEmMtvHg==}
+    peerDependencies:
+      typescript: ^5.0.0
 
   '@opentelemetry/api-logs@0.55.0':
     resolution: {integrity: sha512-3cpa+qI45VHYcA5c0bHM6VHo9gicv3p5mlLHNG3rLyjQU8b7e0st1rWtrUn3JbZ3DwwCfhKop4eQ9UuYlC6Pkg==}
@@ -6106,6 +6124,7 @@ packages:
     resolution: {integrity: sha512-/jKZoMpw0F8GRwl4/eLROPA3cfcXtLApP0QzLmUT/HuPCZWyB7IY9ZrMeKw2O/nFIqPQB3PVM9aYm0F312AXDQ==}
     engines: {node: '>=10.5.0'}
     deprecated: Use your platform's native DOMException instead
+    deprecated: Use your platform's native DOMException instead
 
   node-fetch-native@1.6.6:
     resolution: {integrity: sha512-8Mc2HhqPdlIfedsuZoc3yioPuzp6b+L5jRCRY1QzuWZh2EGJVQrGppC6V6cF0bLdbW0+O2YpqCA25aF/1lvipQ==}
@@ -10163,6 +10182,8 @@ snapshots:
       - zod
 
   '@noble/ciphers@1.2.1': {}
+
+  '@noble/ciphers@1.3.0': {}
 
   '@noble/ciphers@1.3.0': {}
 
@@ -17602,6 +17623,23 @@ snapshots:
   svelte-reactive@0.0.10(svelte@5.28.2):
     dependencies:
       svelte: 5.28.2
+
+  svelte@5.28.2:
+    dependencies:
+      '@ampproject/remapping': 2.3.0
+      '@jridgewell/sourcemap-codec': 1.5.0
+      '@sveltejs/acorn-typescript': 1.0.5(acorn@8.14.1)
+      '@types/estree': 1.0.7
+      acorn: 8.14.1
+      aria-query: 5.3.2
+      axobject-query: 4.1.0
+      clsx: 2.1.1
+      esm-env: 1.2.2
+      esrap: 1.4.6
+      is-reference: 3.0.3
+      locate-character: 3.0.0
+      magic-string: 0.30.17
+      zimmerframe: 1.1.2
 
   svelte@5.28.2:
     dependencies:

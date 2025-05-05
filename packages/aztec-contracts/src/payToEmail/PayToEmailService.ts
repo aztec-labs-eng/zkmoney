@@ -9,11 +9,12 @@ import {
   SentTx,
   PXE,
   TxStatus,
+  registerContractClass,
 } from "@aztec/aztec.js"
-import { PartialAddress } from "@aztec/stdlib/contract"
+import { CompleteAddress, getContractInstanceFromDeployParams, PartialAddress } from "@aztec/stdlib/contract"
 import { computeAddress } from "@aztec/stdlib/keys"
 import { EventEmitter } from "eventemitter3"
-import { AccountEscrowContract } from "../artifacts/AccountEscrow.js"
+import { AccountEscrowContract, AccountEscrowContractArtifact } from "../artifacts/AccountEscrow.js"
 import { TokenContract } from "../artifacts/Token.js"
 import { bytesToFields, EMAIL_LEN, stringToFixedByteArray, JwtInput } from "../email/utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
@@ -25,6 +26,11 @@ import {
   PayToEmailClaimTransactionResult,
   PayToEmailRefundTransactionResult,
 } from "../utils/types.js"
+import { simulatePublicCall } from "../utils/simulatePublic.js"
+import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
+import { KernelAccount } from "../kernel/KernelAccount.js"
+import { ContractMetadata } from "@aztec/stdlib/interfaces/client"
+import assert from "assert"
 
 export type Asset = {
   name: string
@@ -339,11 +345,27 @@ export class PayToEmailService extends EventEmitter {
           this.emit("status", "signing", 20)
 
           // Register account and sender with PXE
-          await this.pxe.registerAccount(secret, paddy)
-          await this.pxe.registerSender(sender)
+
+          const registerAccount = await this.pxe.registerAccount(secret, paddy)
+          const registerSender = await this.pxe.registerSender(sender)
+
+        
 
           const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
           const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
+          
+          const completeAddress : CompleteAddress = await CompleteAddress.create(escrowAddress, escrowPublicKeys, paddy)
+          const metadata : ContractMetadata = await this.pxe.getContractMetadata(completeAddress.address)
+          const instance = metadata.contractInstance
+          assert(instance, "failed to get the contract instance")
+          const registerContract = await this.pxe.registerContract({
+            instance: instance,
+            artifact: AccountEscrowContract.artifact,
+          })
+
+          if (!registerSender && registerAccount && registerContract) {
+            console.error("failed to register the contract in the pxe")
+          }
 
           // Initialize the escrow contract
           const escrowInstance = await AccountEscrowContract.at(
@@ -408,6 +430,7 @@ export class PayToEmailService extends EventEmitter {
     escrowSecretStr: string,
     partialAddressStr: string,
     emailHash: string,
+    account: KernelAccountWalletWithKey,
     options?: SendMethodOptions,
   ): Promise<PayToEmailRefundTransactionResult> {
     this.emit("status", "initializing", 10)
@@ -436,7 +459,11 @@ export class PayToEmailService extends EventEmitter {
           try {
             // Check if the waiting period has passed
             this.emit("status", "checking", 30)
-            const timestampCheck = await escrowContract.methods.check_timestamp().simulate()
+            // const timestampCheck = await escrowContract.methods.check_timestamp().simulate()
+
+            //TODO: Turn this into a publicsimulation call directly with the account
+            const functionSignature = "check_timestamp()"
+            const response = await simulatePublicCall(account, AccountEscrowContractArtifact, functionSignature, escrowAddress, [])
 
             // If we get here, timestamp check passed, proceed with refund
             this.emit("status", "constructing", 40)

@@ -301,53 +301,53 @@ export class TransactionService {
   }
 
   // Create a transaction that is linked to a queue item
-  public static createQueueLinkedTransaction(
-    queueId: string,
-    txHash?: string,
-    action: TokenAction = "",
-    token: TokenInTxService | null = null,
-    recipient?: string
-  ) {
-    console.log("[TransactionService] Creating queue-linked transaction:", queueId)
-    const queueItem = TransactionQueueService.getInstance().getQueue().find(item => item.id === queueId);
-    if (!queueItem) {
-      console.log("[TransactionService] Queue item not found:", queueId)
-      return;
-    }
+  // public static createQueueLinkedTransaction(
+  //   queueId: string,
+  //   txHash?: string,
+  //   action: TokenAction = "",
+  //   token: TokenInTxService | null = null,
+  //   recipient?: string
+  // ) {
+  //   console.log("[TransactionService] Creating queue-linked transaction:", queueId)
+  //   const queueItem = TransactionQueueService.getInstance().getQueue().find(item => item.id === queueId);
+  //   if (!queueItem) {
+  //     console.log("[TransactionService] Queue item not found:", queueId)
+  //     return;
+  //   }
 
-    // Create initial transaction object with appropriate type based on available data
-    if (token && action) {
-      // If we have both token and action, create a TokenTransaction
-      this._addTransaction({
-        action,
-        token,
-        timestamp: queueItem.startTime,
-        status: "pending",
-        txHash: txHash || "",
-        to: recipient,
-        queueId: queueId,
-        detailedStatus: queueItem.status as DetailedTransactionStatus,
-        progress: queueItem.progress,
-        startTime: queueItem.startTime,
-        estimatedDuration: queueItem.estimatedDuration,
-        description: queueItem.description
-      });
-    } else {
-      // Otherwise create a minimal transaction without token/action
-      this._addTransaction({
-        timestamp: queueItem.startTime,
-        status: "pending",
-        txHash: txHash || "",
-        to: recipient,
-        queueId: queueId,
-        detailedStatus: queueItem.status as DetailedTransactionStatus,
-        progress: queueItem.progress,
-        startTime: queueItem.startTime,
-        estimatedDuration: queueItem.estimatedDuration,
-        description: queueItem.description
-      });
-    }
-  }
+  //   // Create initial transaction object with appropriate type based on available data
+  //   if (token && action) {
+  //     // If we have both token and action, create a TokenTransaction
+  //     this._addTransaction({
+  //       action,
+  //       token,
+  //       timestamp: queueItem.startTime,
+  //       status: "pending",
+  //       txHash: txHash || "",
+  //       to: recipient,
+  //       queueId: queueId,
+  //       detailedStatus: queueItem.status as DetailedTransactionStatus,
+  //       progress: queueItem.progress,
+  //       startTime: queueItem.startTime,
+  //       estimatedDuration: queueItem.estimatedDuration,
+  //       description: queueItem.description
+  //     });
+  //   } else {
+  //     // Otherwise create a minimal transaction without token/action
+  //     this._addTransaction({
+  //       timestamp: queueItem.startTime,
+  //       status: "pending",
+  //       txHash: txHash || "",
+  //       to: recipient,
+  //       queueId: queueId,
+  //       detailedStatus: queueItem.status as DetailedTransactionStatus,
+  //       progress: queueItem.progress,
+  //       startTime: queueItem.startTime,
+  //       estimatedDuration: queueItem.estimatedDuration,
+  //       description: queueItem.description
+  //     });
+  //   }
+  // }
 
   public static addNonTokenTransaction(transaction: Transaction) {
     console.log("[TransactionService] Adding non-token transaction:", transaction)
@@ -536,7 +536,7 @@ export class TransactionService {
         this.updateActiveTransactionsFromQueue(queue);
         
         // Ensure all queue items have corresponding transactions
-        this._ensureAllQueueItemsHaveTransactions(queue);
+        // this._ensureAllQueueItemsHaveTransactions(queue);
         
         // Check transaction statuses with txHash but still pending
         this.checkTransactionStatuses();
@@ -576,7 +576,7 @@ export class TransactionService {
     this.updateActiveTransactionsFromQueue(queue);
     
     // Force check and potentially add any missing queue items that should be in transactions
-    this._ensureAllQueueItemsHaveTransactions(queue);
+    // this._ensureAllQueueItemsHaveTransactions(queue);
   }
 
   // Check if actively monitoring
@@ -584,32 +584,32 @@ export class TransactionService {
     return this.isActivelyMonitoring;
   }
 
-  // Make sure all queue items have corresponding transactions
-  private static _ensureAllQueueItemsHaveTransactions(queue: TransactionQueueItem[]): void {
-    const currentAccount = AccountStorage.getCurrentAccount();
-    if (!currentAccount) return;
+  // // Make sure all queue items have corresponding transactions
+  // private static _ensureAllQueueItemsHaveTransactions(queue: TransactionQueueItem[]): void {
+  //   const currentAccount = AccountStorage.getCurrentAccount();
+  //   if (!currentAccount) return;
     
-    // Find queue items that don't have a corresponding transaction
-    const existingQueueIds = currentAccount.transactions
-      .filter(tx => tx.queueId)
-      .map(tx => tx.queueId);
+  //   // Find queue items that don't have a corresponding transaction
+  //   const existingQueueIds = currentAccount.transactions
+  //     .filter(tx => tx.queueId)
+  //     .map(tx => tx.queueId);
       
-    const missingQueueItems = queue.filter(item => 
-      !existingQueueIds.includes(item.id) &&
-      item.status !== "success" && 
-      item.status !== "failed"
-    );
+  //   const missingQueueItems = queue.filter(item => 
+  //     !existingQueueIds.includes(item.id) &&
+  //     item.status !== "success" && 
+  //     item.status !== "failed"
+  //   );
     
-    // Create transactions for any missing queue items
-    if (missingQueueItems.length > 0) {
-      console.log("[TransactionService] Found missing transactions for queue items:", missingQueueItems.length);
+  //   // Create transactions for any missing queue items
+  //   if (missingQueueItems.length > 0) {
+  //     console.log("[TransactionService] Found missing transactions for queue items:", missingQueueItems.length);
       
-      missingQueueItems.forEach(item => {
-        console.log("[TransactionService] Creating missing transaction for queue item:", item.id);
-        this.createQueueLinkedTransaction(item.id, item.txHash);
-      });
-    }
-  }
+  //     missingQueueItems.forEach(item => {
+  //       console.log("[TransactionService] Creating missing transaction for queue item:", item.id);
+  //       this.createQueueLinkedTransaction(item.id, item.txHash);
+  //     });
+  //   }
+  // }
 
   public static createEmailPaymentTransaction(
     queueId: string,

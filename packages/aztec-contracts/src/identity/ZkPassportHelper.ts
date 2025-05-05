@@ -253,11 +253,11 @@ export class ZKPassportHelper {
 
       // Check if proofs are in the expected order by looking for keywords in names
       const detectedOrder = proofs.map((proof) => {
-        const name = proof.name.toLowerCase()
-        if (name.includes(proofKeywords.A)) return proofKeywords.A
-        if (name.includes(proofKeywords.B)) return proofKeywords.B
-        if (name.includes(proofKeywords.C)) return proofKeywords.C
-        if (name.includes(proofKeywords.D)) return proofKeywords.D
+        const name = proof.name?.toLowerCase()
+        if (name?.includes(proofKeywords.A)) return proofKeywords.A
+        if (name?.includes(proofKeywords.B)) return proofKeywords.B
+        if (name?.includes(proofKeywords.C)) return proofKeywords.C
+        if (name?.includes(proofKeywords.D)) return proofKeywords.D
         return "unknown"
       })
 
@@ -295,10 +295,10 @@ export class ZKPassportHelper {
       })
 
       // Find the proofs by keyword rather than position
-      const proofA = proofs.find((p) => p.name.toLowerCase().includes(proofKeywords.A))
-      const proofB = proofs.find((p) => p.name.toLowerCase().includes(proofKeywords.B))
-      const proofC = proofs.find((p) => p.name.toLowerCase().includes(proofKeywords.C))
-      const proofD = proofs.find((p) => p.name.toLowerCase().includes(proofKeywords.D))
+      const proofA = proofs.find((p) => p.name?.toLowerCase().includes(proofKeywords.A))
+      const proofB = proofs.find((p) => p.name?.toLowerCase().includes(proofKeywords.B))
+      const proofC = proofs.find((p) => p.name?.toLowerCase().includes(proofKeywords.C))
+      const proofD = proofs.find((p) => p.name?.toLowerCase().includes(proofKeywords.D))
 
       // Check if all required proofs were found
       if (!proofA || !proofB || !proofC || !proofD) {

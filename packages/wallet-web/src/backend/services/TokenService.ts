@@ -1,27 +1,38 @@
 import { AccountWallet, Fr, AztecAddress, Contract, PXE, type AztecNode } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
-import {
-  compAddrToAztecAddr,
-  getEmailRegistryURL,
-  getObsidionDeployer,
-  getPaymentOptions,
-} from "src/utils"
+import { compAddrToAztecAddr, getEmailRegistryURL, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
 import { AccountStorage, BalanceStorage } from "./storages"
-import { TokenContract } from "@obsidion/kernel"
+import { KernelAccountWalletWithKey, simulatePublicCall } from "@obsidion/kernel"
 import { TokenStorage } from "./storages/TokenStorage"
 import { EventEmitter } from "eventemitter3"
 import { createAsyncTransaction, TokenTransactionResult, TESTNET_TIMEOUT } from "@obsidion/kernel"
 import { ASSET_CONSTANTS } from "./AssetConstants"
+
+const AZTEC_TOKEN_CLASS_ID = "0x07cec63fc8993153bfd64b5a9005af4e80414788c5d25763474db5f516f97d06"
+const NEMI_TOKEN_CLASS_ID = "0x0999624595ba735f3e76065cbf159c81ba6896933ffdc1c91568350000df810d"
+
+export const getSupportedTokenClasses = async () => {
+  return {
+    AZTEC_TOKEN: {
+      CLASS_ID: AZTEC_TOKEN_CLASS_ID,
+      ARTIFACT: (await import("@aztec/noir-contracts.js/Token")).TokenContractArtifact,
+    },
+    NEMI_TOKEN: {
+      CLASS_ID: NEMI_TOKEN_CLASS_ID,
+      ARTIFACT: (await import("@obsidion/kernel")).TokenContractArtifact,
+    },
+  }
+}
 
 export class TokenService extends EventEmitter {
   private isLoadingBalances = false
 
   constructor(
     public pxe: PXE,
-    private node: AztecNode,
-    private currentWallet: AccountWallet,
+    public node: AztecNode,
+    private currentWallet: KernelAccountWalletWithKey,
     private timeout?: number,
   ) {
     super()
@@ -53,14 +64,9 @@ export class TokenService extends EventEmitter {
 
       // Get all tokens instead of account tokens
       const allTokens = TokenStorage.getTokens()
-      const tokenAddresses = allTokens.map(token => token.address)
+      const tokenAddresses = allTokens.map((token) => token.address)
 
-      const balances = await this.getBalances(
-        address,
-        tokenAddresses,
-        signal,
-        this.currentWallet,
-      )
+      const balances = await this.getBalances(address, tokenAddresses, signal, this.currentWallet)
 
       if (!balances) {
         console.log("No balances found in getAccountBalances")
@@ -137,7 +143,6 @@ export class TokenService extends EventEmitter {
       "token: ",
       token.name,
     )
-    // const TokenContract = (await import("@aztec/noir-contracts.js/Token")).TokenContract
     const TokenContract = (await import("@obsidion/kernel")).TokenContract
     const options = await getPaymentOptions(this.pxe, true)
 
@@ -172,7 +177,7 @@ export class TokenService extends EventEmitter {
     userAddress: AztecAddress,
     tokenAddresses: string[],
     signal: AbortSignal,
-    wallet: AccountWallet,
+    wallet: KernelAccountWalletWithKey,
   ): Promise<Balances | undefined> {
     console.log(
       "[tokenService.getBalances]...",
@@ -236,11 +241,20 @@ export class TokenService extends EventEmitter {
 
             // temp measure to skip public token balance fetching on devnet
             try {
-              const testAccount = await getObsidionDeployer(this.pxe)
-              const rawPublicBalance = await tokenContract
-                .withWallet(testAccount)
-                .methods.balance_of_public(userAddress)
-                .simulate()
+              const args = [userAddress.toField()]
+              const functionSignature = "balance_of_public((Field))"
+              const rawPublicBalance = BigInt(
+                (
+                  await simulatePublicCall(
+                    wallet,
+                    tokenContract.artifact,
+                    functionSignature,
+                    tokenContract.address,
+                    args,
+                  )
+                ).toString(),
+              )
+
               console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
               return Number(formatUnits(rawPublicBalance, token.decimals))
             } catch (error) {
@@ -436,7 +450,9 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              sendTx = tokenContract.methods.transfer_to_public(wallet.getAddress(), recipient, sendAmount, 0).send(options)
+              sendTx = tokenContract.methods
+                .transfer_to_public(wallet.getAddress(), recipient, sendAmount, 0)
+                .send(options)
             } else if (sourceView === "public" && destinationView === "private") {
               console.log(
                 "send public to private:",
@@ -449,7 +465,9 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              sendTx = tokenContract.methods.transfer_to_private(recipient, sendAmount).send(options)
+              sendTx = tokenContract.methods
+                .transfer_to_private(recipient, sendAmount)
+                .send(options)
             } else {
               throw new Error("Invalid send type")
             }
@@ -514,8 +532,16 @@ export class TokenService extends EventEmitter {
       true,
     )
     if (!tokenContractClass.artifact) {
-      // TODO: How to support multiple types of token contracts?
-      tokenContractClass.artifact = TokenContract.artifact
+      const classId = tokenContractMetadata.contractInstance.currentContractClassId
+
+      const supportedTokenClasses = await getSupportedTokenClasses()
+      const tokenClass = Object.values(supportedTokenClasses).find(
+        (tokenClass) => tokenClass.CLASS_ID === classId.toString(),
+      )
+      if (!tokenClass) {
+        throw new Error("Unsupported token contract")
+      }
+      tokenContractClass.artifact = tokenClass.ARTIFACT
     }
 
     if (instanceNotFound) {

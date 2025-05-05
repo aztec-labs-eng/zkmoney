@@ -15,7 +15,6 @@ import { TransactionService } from "src/backend/services"
 import { useEmail, usePayToEmail, useServiceStatus } from "src/hooks"
 import { lookupEmailAddress, EMAIL_REGEX } from "src/utils/emailUtils"
 import { getPaymentOptions } from "src/utils"
-import { PayToEmailCreateTransactionResult } from "@obsidion/kernel"
 
 export function PayToEmail() {
   const [email, setEmail] = useState("")
@@ -29,10 +28,7 @@ export function PayToEmail() {
   const [selectedAsset, setSelectedAsset] = useState(assets?.[0] || null)
   const [escrowSecret, setEscrowSecret] = useState<string | null>(null)
   const [kernelAccountAddress, setKernelAccountAddress] = useState<string | null>(null)
-  const [copiedSecret, setCopiedSecret] = useState(false)
-  const [copiedAddress, setCopiedAddress] = useState(false)
   const [partialAddress, setPartialAddress] = useState("")
-  const [copiedPartialAddress, setCopiedPartialAddress] = useState(false)
   const [copiedPaylink, setCopiedPaylink] = useState(false)
   const [generatedPaylink, setGeneratedPaylink] = useState<string | null>(null)
   const [queueId, setQueueId] = useState<string | null>(null)
@@ -68,24 +64,6 @@ export function PayToEmail() {
     }
   }, [assets, selectedAsset, loadAssets])
 
-  // Load stored paylink data on component mount
-  useEffect(() => {
-    const storedPaymentData = localStorage.getItem("obsidion_email_payment_data")
-    if (storedPaymentData) {
-      try {
-        const parsedData = JSON.parse(storedPaymentData)
-        setEscrowSecret(parsedData.escrowSecret || null)
-        setKernelAccountAddress(parsedData.kernelAccountAddress || null)
-        setPartialAddress(parsedData.partialAddress || "")
-        setGeneratedPaylink(parsedData.generatedPaylink || null)
-        setSuccess(true)
-      } catch (e) {
-        console.error("Failed to parse stored payment data:", e)
-        // Clear invalid data
-        localStorage.removeItem("obsidion_email_payment_data")
-      }
-    }
-  }, [])
 
   // instead just clear the status when email changes
   useEffect(() => {
@@ -95,7 +73,7 @@ export function PayToEmail() {
   }, [email])
 
   const handleCheckEmail = async (force = false) => {
-    if (!EMAIL_REGEX.test(email) || (isCheckingEmail && !force)) {
+    if (!EMAIL_REGEX.test(email) || (isCheckingEmail && !force) || !kernelAccount) {
       return
     }
 
@@ -103,7 +81,7 @@ export function PayToEmail() {
     setEmailLookupStatus(null)
 
     try {
-      const result = await lookupEmailAddress(email, emailRegistryService, pxe)
+      const result = await lookupEmailAddress(email, emailRegistryService, pxe, kernelAccount)
 
       setEmailLookupStatus(result)
     } finally {
@@ -336,7 +314,7 @@ export function PayToEmail() {
           </h2>
           <p className="mt-1 text-center text-gray-600 dark:text-gray-400">
             {success
-              ? "Your payment has been sent successfully"
+              ? "Your payment has been sent successfully, you can manage your transaction in the transactions tab."
               : "Send assets to someone using their email address"}
           </p>
         </div>

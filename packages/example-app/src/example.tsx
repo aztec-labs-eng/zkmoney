@@ -17,8 +17,9 @@ import {
   type ContractInstanceWithAddress,
   readFieldCompressedString,
 } from "@aztec/aztec.js"
-import { TokenContract, TokenContractArtifact } from "./contracts/Token"
-import { BatchCall, Contract, type IntentAction } from "@nemi-fi/wallet-sdk/eip1193"
+import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
+import { BatchCall, Contract } from "@nemi-fi/wallet-sdk/eip1193"
+import { type IntentAction } from "@nemi-fi/wallet-sdk"
 import { useAccount } from "@nemi-fi/wallet-sdk/react"
 import { AztecWalletSdk, obsidion } from "@nemi-fi/wallet-sdk"
 import { formatUnits, parseUnits } from "viem"
@@ -27,10 +28,10 @@ import { DEFAULT_DECIMALS } from "./utils/constants"
 class Token extends Contract.fromAztec(TokenContract) {}
 
 //const NODE_URL = "http://localhost:8080"
-const NODE_URL = "https://registry.obsidion.xyz/node"
+const NODE_URL = "https://full-node.alpha-testnet.aztec.network"
 // const WALLET_URL = "http://localhost:5173"
-const WALLET_URL = "https://app.obsidion.xyz"
-// const WALLET_URL = "http://localhost:5173"
+//const WALLET_URL = "https://app.obsidion.xyz"
+const WALLET_URL = "https://obsidion-wallet-git-staging-zkpassport.vercel.app/"
 
 const sdk = new AztecWalletSdk({
   aztecNode: NODE_URL,

@@ -8,12 +8,13 @@ import {
   prepareJwtFromGoogle,
 } from "../../src/email/utils.js"
 import { PublicKeyRegistry, EmailRegistryService } from "../../src/email"
-import { sendEmptyTxs } from "../../src/kernel/utils/helper.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchInterceptor"
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { sendEmptyTxs } from "../../src/utils/helper.js"
+import { KernelAccountWalletWithKey } from "../../src/kernel/KernelAccountWalletWithKey.js"
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"

@@ -10,6 +10,7 @@ import { TransactionQueueService } from "src/backend/services/TransactionQueueSe
 import { TransactionService } from "src/backend/services"
 import { getPaymentOptions } from "src/utils"
 import { PayToEmailClaimTransactionResult } from "@obsidion/kernel"
+import { useAccountModal } from "src/contexts/useAccountModalContext"
 
 export function ClaimFromEmail() {
   const location = useLocation()
@@ -23,8 +24,9 @@ export function ClaimFromEmail() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
-  const { kernelAccount } = useAccountContext()
+  const { kernelAccount, accountExists } = useAccountContext()
   const { pxe } = useNetworkContext()
+  const { showAccountCreateModal } = useAccountModal()
   const [receivedAmount, setReceivedAmount] = useState<string | null>(null)
   const [tokenSymbol, setTokenSymbol] = useState<string | null>(null)
   const [copiedTxId, setCopiedTxId] = useState(false)
@@ -45,13 +47,24 @@ export function ClaimFromEmail() {
   // Connect to service status if queueId exists
   useServiceStatus(payToEmailService, queueId);
 
+  // Check if account exists and prompt to create one if needed
+  useEffect(() => {
+    if (accountExists === false) {
+      // User doesn't have an account - show a message but don't automatically show modal
+      // We'll trigger the modal when they try to proceed
+      showAccountCreateModal()
+      setError("You need to create an account to claim payments.")
+    } else if (error === "You need to create an account to claim payments." && accountExists === true) {
+      // Clear the error if they've created an account
+      setError(null)
+    }
+  }, [accountExists])
+
   // Parse URL parameters on component mount
   useEffect(() => {
     // Get query parameters from both standard URL and hash-based routing
     const searchParams = new URLSearchParams(location.search)
-    // // Also check hash fragment for parameters in case of hash-based routing
-    // const hashParams = location.hash ? new URLSearchParams(location.hash.split('?')[1] || '') : new URLSearchParams()
-    
+
     // Try to get params from either source
     const secretParam = searchParams.get('secret') 
     const senderParam = searchParams.get('sender') 
@@ -138,6 +151,13 @@ export function ClaimFromEmail() {
   }
 
   const handleGoogleSuccess = async (credentialResponse: CredentialResponse) => {
+    // Check if user has an account first
+    if (accountExists === false) {
+      setError("You need to create an account before claiming payments.")
+      showAccountCreateModal()
+      return
+    }
+
     if (!kernelAccount || !pxe) {
       setError("Wallet not initialized")
       return
@@ -197,6 +217,13 @@ export function ClaimFromEmail() {
   }
 
   const handleClaim = async () => {
+    // Check if user has an account first
+    if (accountExists === false) {
+      setError("You need to create an account before claiming payments.")
+      showAccountCreateModal()
+      return
+    }
+
     if (!escrowSecret) {
       setError("Please enter the email claim secret")
       return
@@ -342,6 +369,16 @@ export function ClaimFromEmail() {
           {error && (
             <div className="mb-4 rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200">
               {error}
+              {accountExists === false && (
+                <div className="mt-2">
+                  <button 
+                    onClick={showAccountCreateModal}
+                    className="px-3 py-1 bg-red-700 hover:bg-red-800 dark:bg-red-700 dark:hover:bg-red-800 text-white rounded-md text-sm"
+                  >
+                    Create Account
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

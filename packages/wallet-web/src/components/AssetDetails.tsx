@@ -411,7 +411,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   // Handle email registry lookup
   const handleLookupEmail = async (force = false) => {
     // Skip if not an email, already checking, or we've already checked this email (unless force=true)
-    if (!isEmailRecipient || lookupLoading || (lastCheckedEmail === recipient.value && !force)) {
+    if (!isEmailRecipient || lookupLoading || (lastCheckedEmail === recipient.value && !force) || !kernelAccount) {
       return;
     }
 
@@ -423,7 +423,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       // Store that we're checking this email
       setLastCheckedEmail(email);
       
-      const result = await lookupEmailAddress(email, emailRegistryService, pxe);
+      const result = await lookupEmailAddress(email, emailRegistryService, pxe, kernelAccount);
       
       if (result.success && result.address) {
         // Update the recipient with the found address
