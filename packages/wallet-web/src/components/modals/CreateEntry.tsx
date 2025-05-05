@@ -1,10 +1,9 @@
 import { X, Search, Shield, RefreshCw, Info } from "lucide-react"
 import { useState, useEffect } from "react"
-import { useNetworkContext } from "src/contexts"
+import { useAccountContext, useNetworkContext } from "src/contexts"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "src/hooks"
 import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
-import { getObsidionDeployer } from "src/utils"
 
 interface CreateEntryModalProps {
   opened: boolean
@@ -29,6 +28,7 @@ export function CreateEntry(
   const [isVerifyingIdentity, setIsVerifyingIdentity] = useState(false)
   const [isVerified, setIsVerified] = useState<boolean | null>(null)
   const { identityRegistryService } = useIdentityRegistry()
+  const { kernelAccount } = useAccountContext()
 
   // Reset verification status when address changes
   useEffect(() => {
@@ -75,8 +75,7 @@ export function CreateEntry(
         // Use the checkOtherUserZkID method to check if the address is verified
         // Using type assertion to avoid TypeScript errors if the method isn't in the type definitions
         const service = identityRegistryService as any
-        const acc = await getObsidionDeployer(pxe)
-        const isValid = await service.checkOtherUserZkID(acc, aztecAddress)
+        const isValid = await service.checkOtherUserZkID(kernelAccount, aztecAddress)
         console.log("Address verification status:", isValid)
         setIsVerified(isValid)
       } catch (error) {
@@ -96,13 +95,13 @@ export function CreateEntry(
   if (!opened) return null
 
   const handleFindAddress = async () => {
-    if (!emailRegistryService || !email || !pxe) return
+    if (!emailRegistryService || !email || !pxe || !kernelAccount) return
 
     setIsSearching(true)
     setError(null) // Clear any previous errors
 
     try {
-      const associatedAddress = await emailRegistryService.getRegisteredAddress(email)
+      const associatedAddress = await emailRegistryService.getRegisteredAddress(email, kernelAccount)
       if (associatedAddress) {
         const aztecAddress = AztecAddress.fromString(associatedAddress)
         await pxe.registerSender(aztecAddress)

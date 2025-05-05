@@ -3,7 +3,7 @@ import { createAztecNodeClient } from "@aztec/aztec.js"
 export const DEFAULT_TESTNET_NAME = "testnet"
 export const DEFAULT_OBSIDION_DEVNET_NAME = "obsidion_devnet"
 export const DEFAULT_SANDBOX_NAME = "sandbox"
-export const DEFAULT_TESTNET_PXE_URL = "https://registry.obsidion.xyz/node"
+export const DEFAULT_TESTNET_NODE_URL = "https://full-node.alpha-testnet.aztec.network"
 export const DEFAULT_TESTNET_L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
 
 // TODO: add chain id...?
@@ -35,7 +35,7 @@ export const defaultNetworks: NetworkConfig[] = [
     id: "",
     type: NETWORK.TESTNET,
     pxeUrl: "",
-    nodeUrl: DEFAULT_TESTNET_PXE_URL,
+    nodeUrl: DEFAULT_TESTNET_NODE_URL,
     l1RpcUrl: DEFAULT_TESTNET_L1_RPC_URL,
     fetchContracts: true,
     current: import.meta.env.VITE_ENV === "production",
@@ -116,12 +116,8 @@ export class NetworkStorage {
     }
 
     // Enforce default URLs for devnet networks
-    if (
-      network.type === NETWORK.TESTNET &&
-      (network.nodeUrl !== DEFAULT_TESTNET_PXE_URL ||
-        network.l1RpcUrl !== DEFAULT_TESTNET_L1_RPC_URL)
-    ) {
-      throw new Error("Testnet network must use default URLs")
+    if (network.name === DEFAULT_TESTNET_NAME && network.nodeUrl !== DEFAULT_TESTNET_NODE_URL) {
+      network.nodeUrl = DEFAULT_TESTNET_NODE_URL
     }
 
     // if network id is not found, get the network id
@@ -151,15 +147,11 @@ export class NetworkStorage {
     }
 
     // Enforce default URLs for devnet networks
-    console.log("updatedNetwork.type", updatedNetwork.type)
-    console.log("updatedNetwork.nodeUrl", updatedNetwork.nodeUrl)
-    console.log("updatedNetwork.l1RpcUrl", updatedNetwork.l1RpcUrl)
     if (
       updatedNetwork.name === DEFAULT_TESTNET_NAME &&
-      (updatedNetwork.nodeUrl !== DEFAULT_TESTNET_PXE_URL ||
-        updatedNetwork.l1RpcUrl !== DEFAULT_TESTNET_L1_RPC_URL)
+      updatedNetwork.nodeUrl !== DEFAULT_TESTNET_NODE_URL
     ) {
-      throw new Error("Default Testnet network must use default URLs")
+      updatedNetwork.nodeUrl = DEFAULT_TESTNET_NODE_URL
     }
 
     // Update the network parameters

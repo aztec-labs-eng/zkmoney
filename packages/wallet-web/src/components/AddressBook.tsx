@@ -174,7 +174,7 @@ export function AddressBook() {
       // If the email has changed, try to fetch the associated address
       else if (updatedEntry.email !== addresses[index].email && kernelAccount) {
         const associatedAddress = updatedEntry.email
-          ? await emailRegistryService?.getRegisteredAddress(updatedEntry.email)
+          ? await emailRegistryService?.getRegisteredAddress(updatedEntry.email, kernelAccount)
           : null
 
         if (associatedAddress) {

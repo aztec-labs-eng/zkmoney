@@ -44,7 +44,7 @@ export class FaucetService {
       const tokens = TokenStorage.getTokens()
       console.log("tokens in deployAndFaucet: ", tokens)
 
-      const testAcc = await getObsidionDeployer(this.tokenService.pxe)
+      const testAcc = await getObsidionDeployer(this.tokenService.pxe, this.tokenService.node)
       const receivedTokens: TokenInTxService[] = []
 
       // Store the last transaction hash for the faucet operations

@@ -1,11 +1,11 @@
 import { useEffect } from "react"
 import { Asset } from "src/types"
-import { Settings, LayoutGrid, Book, Home, History, Info, NotebookPen, Mail } from "lucide-react"
+import { Settings, LayoutGrid, Book, Home, History, Info, NotebookPen, Mail, ExternalLink } from "lucide-react"
 import { ArrowLeft } from "lucide-react"
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
 import { useUIConfigContext } from "src/contexts"
 import cn from "classnames"
-import { useNavigate, useLocation } from "react-router-dom"
+import { useNavigate, useLocation, Link } from "react-router-dom"
 
 export function NavBar({
   isSidebarOpen,
@@ -141,6 +141,18 @@ export function NavBar({
               Settings
             </button>
           </nav>
+          
+          <div className="p-4 mt-auto">
+            <Link 
+              to="https://docs.obsidion.xyz" 
+              target="_blank" 
+              rel="noopener noreferrer"
+              className="flex items-center w-full px-4 py-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300"
+            >
+              <ExternalLink className="w-5 h-5 mr-3" />
+              Docs
+            </Link>
+          </div>
         </div>
       </aside>
     </>

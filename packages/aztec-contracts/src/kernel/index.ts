@@ -10,6 +10,7 @@ import {
   DeployMethod,
   CompleteAddress,
   SentTx,
+  AztecNode,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
@@ -52,6 +53,7 @@ type CreateKernelAccountWalletOptions = {
  */
 export async function createKernelAccountWallet(
   pxe: PXE,
+  aztecNode: AztecNode,
   secretKey: Fr,
   authWitnessProvider: KernelAuthenticatorInterface,
   deployer: AccountWallet,
@@ -98,6 +100,7 @@ export async function createKernelAccountWallet(
       await pxe.getNodeInfo(),
     ),
     secretKey,
+    aztecNode,
     SALT,
   )
 
@@ -185,6 +188,7 @@ type GetKernelAccountWalletOptions = {
 
 export async function getKernelAccountWallet(
   pxe: PXE,
+  aztecNode: AztecNode,
   secretKey: Fr,
   authWitnessProvider: KernelAuthenticatorInterface,
   salt: Salt,
@@ -206,6 +210,7 @@ export async function getKernelAccountWallet(
     pxe,
     new KernelAccount(authWitnessProvider, compAddress, await pxe.getNodeInfo()),
     secretKey,
+    aztecNode,
     salt,
   )
 }

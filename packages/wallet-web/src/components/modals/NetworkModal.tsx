@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import {
   DEFAULT_TESTNET_L1_RPC_URL,
-  DEFAULT_TESTNET_PXE_URL,
+  DEFAULT_TESTNET_NODE_URL,
   NETWORK,
   NetworkConfig,
   NetworkStorage,
@@ -55,7 +55,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     if (formData.type === "sandbox") {
       return ["http://localhost:8080"]
     } else {
-      return ["http://localhost:8080", DEFAULT_TESTNET_PXE_URL]
+      return ["http://localhost:8080"]
     }
   }
 
@@ -63,7 +63,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     if (formData.type === "sandbox") {
       return ["http://localhost:8080"]
     } else {
-      return ["http://localhost:8080", DEFAULT_TESTNET_PXE_URL]
+      return ["http://localhost:8080", DEFAULT_TESTNET_NODE_URL]
     }
   }
 

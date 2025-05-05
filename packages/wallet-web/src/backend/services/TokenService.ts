@@ -1,14 +1,10 @@
 import { AccountWallet, Fr, AztecAddress, Contract, PXE, type AztecNode } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
-import {
-  compAddrToAztecAddr,
-  getEmailRegistryURL,
-  getObsidionDeployer,
-  getPaymentOptions,
-} from "src/utils"
+import { compAddrToAztecAddr, getEmailRegistryURL, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
 import { AccountStorage, BalanceStorage } from "./storages"
+import { KernelAccountWalletWithKey, simulatePublicCall } from "@obsidion/kernel"
 import { TokenStorage } from "./storages/TokenStorage"
 import { EventEmitter } from "eventemitter3"
 import { createAsyncTransaction, TokenTransactionResult, TESTNET_TIMEOUT } from "@obsidion/kernel"
@@ -35,8 +31,8 @@ export class TokenService extends EventEmitter {
 
   constructor(
     public pxe: PXE,
-    private node: AztecNode,
-    private currentWallet: AccountWallet,
+    public node: AztecNode,
+    private currentWallet: KernelAccountWalletWithKey,
     private timeout?: number,
   ) {
     super()
@@ -147,7 +143,6 @@ export class TokenService extends EventEmitter {
       "token: ",
       token.name,
     )
-    // const TokenContract = (await import("@aztec/noir-contracts.js/Token")).TokenContract
     const TokenContract = (await import("@obsidion/kernel")).TokenContract
     const options = await getPaymentOptions(this.pxe, true)
 
@@ -182,7 +177,7 @@ export class TokenService extends EventEmitter {
     userAddress: AztecAddress,
     tokenAddresses: string[],
     signal: AbortSignal,
-    wallet: AccountWallet,
+    wallet: KernelAccountWalletWithKey,
   ): Promise<Balances | undefined> {
     console.log(
       "[tokenService.getBalances]...",
@@ -246,11 +241,20 @@ export class TokenService extends EventEmitter {
 
             // temp measure to skip public token balance fetching on devnet
             try {
-              const testAccount = await getObsidionDeployer(this.pxe)
-              const rawPublicBalance = await tokenContract
-                .withWallet(testAccount)
-                .methods.balance_of_public(userAddress)
-                .simulate()
+              const args = [userAddress.toField()]
+              const functionSignature = "balance_of_public((Field))"
+              const rawPublicBalance = BigInt(
+                (
+                  await simulatePublicCall(
+                    wallet,
+                    tokenContract.artifact,
+                    functionSignature,
+                    tokenContract.address,
+                    args,
+                  )
+                ).toString(),
+              )
+
               console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
               return Number(formatUnits(rawPublicBalance, token.decimals))
             } catch (error) {

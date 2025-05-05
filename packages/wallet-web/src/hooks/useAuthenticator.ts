@@ -7,11 +7,11 @@ import {
   DevModeAuthenticatorService,
 } from "src/backend"
 import { SIGN_KEY_TYPE } from "src/types"
-import { PXE } from "@aztec/aztec.js"
+import { AztecNode, PXE } from "@aztec/aztec.js"
 import { useRef } from "react"
 
 export const useAuthenticator = () => {
-  const { pxe } = useNetworkContext()
+  const { pxe, aztecNode } = useNetworkContext()
   const [webAuthnAuthenticatorService, setWebAuthnService] =
     useState<WebAuthnServiceService | null>(null)
   const [devModeAuthenticatorService, setDevModeAuthenticatorService] =
@@ -25,15 +25,15 @@ export const useAuthenticator = () => {
 
   useEffect(() => {
     const initiWebAuthnService = () => {
-      if (!pxe) return
+      if (!pxe || !aztecNode) return
 
-      const service = new WebAuthnServiceService(pxe)
+      const service = new WebAuthnServiceService(pxe, aztecNode)
       setWebAuthnService(service)
     }
 
     const initDevModeAuthenticatorService = () => {
-      if (!pxe) return
-      const service = new DevModeAuthenticatorService(pxe)
+      if (!pxe || !aztecNode) return
+      const service = new DevModeAuthenticatorService(pxe, aztecNode)
       setDevModeAuthenticatorService(service)
     }
 
@@ -42,19 +42,19 @@ export const useAuthenticator = () => {
   }, [pxe])
 
   useEffect(() => {
-    if (!pxe) return
+    if (!pxe || !aztecNode) return
     const currentAccount = AccountStorage.getCurrentAccount()
     if (!currentAccount) return
 
-    getAuthenticatorService(currentAccount.signKeyConfig.type, pxe)
-  }, [webAuthnAuthenticatorService, devModeAuthenticatorService, pxe])
+    getAuthenticatorService(currentAccount.signKeyConfig.type, pxe, aztecNode)
+  }, [webAuthnAuthenticatorService, devModeAuthenticatorService, pxe, aztecNode])
 
-  async function getAuthenticatorService(signKeyType: SIGN_KEY_TYPE, pxe: PXE) {
+  async function getAuthenticatorService(signKeyType: SIGN_KEY_TYPE, pxe: PXE, aztecNode: AztecNode) {
     let service
     if (signKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
-      service = webAuthnAuthenticatorService ?? new WebAuthnServiceService(pxe)
+      service = webAuthnAuthenticatorService ?? new WebAuthnServiceService(pxe, aztecNode)
     } else if (signKeyType === SIGN_KEY_TYPE.DEV) {
-      service = devModeAuthenticatorService ?? new DevModeAuthenticatorService(pxe)
+      service = devModeAuthenticatorService ?? new DevModeAuthenticatorService(pxe, aztecNode)
     }
     setAuthenticatorService(service)
     return service

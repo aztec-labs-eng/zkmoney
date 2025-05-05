@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react"
 import { AccountDisplay } from "./Account"
 import { Balance } from "./Balances"
+import { Banner } from "./Banner"
 import { useAccountContext } from "../contexts/useAccountContext"
 import { useAccountModal } from "../contexts/useAccountModalContext"
 import { useNetworkContext } from "src/contexts"
@@ -40,6 +41,7 @@ export function Home() {
 
   return (
     <>
+      <Banner message="The Aztec Testnet is congested right now. Your transactions may take longer or may be dropped." />
       <AccountDisplay />
       <Balance />
     </>

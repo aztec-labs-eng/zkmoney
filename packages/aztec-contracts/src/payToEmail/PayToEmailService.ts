@@ -13,7 +13,7 @@ import {
 import { PartialAddress } from "@aztec/stdlib/contract"
 import { computeAddress } from "@aztec/stdlib/keys"
 import { EventEmitter } from "eventemitter3"
-import { AccountEscrowContract } from "../artifacts/AccountEscrow.js"
+import { AccountEscrowContract, AccountEscrowContractArtifact } from "../artifacts/AccountEscrow.js"
 import { TokenContract } from "../artifacts/Token.js"
 import { bytesToFields, EMAIL_LEN, stringToFixedByteArray, JwtInput } from "../email/utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
@@ -25,6 +25,8 @@ import {
   PayToEmailClaimTransactionResult,
   PayToEmailRefundTransactionResult,
 } from "../utils/types.js"
+import { simulatePublicCall } from "../utils/simulatePublic.js"
+import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
 
 export type Asset = {
   name: string
@@ -408,6 +410,7 @@ export class PayToEmailService extends EventEmitter {
     escrowSecretStr: string,
     partialAddressStr: string,
     emailHash: string,
+    account: KernelAccountWalletWithKey,
     options?: SendMethodOptions,
   ): Promise<PayToEmailRefundTransactionResult> {
     this.emit("status", "initializing", 10)
@@ -436,7 +439,11 @@ export class PayToEmailService extends EventEmitter {
           try {
             // Check if the waiting period has passed
             this.emit("status", "checking", 30)
-            const timestampCheck = await escrowContract.methods.check_timestamp().simulate()
+            // const timestampCheck = await escrowContract.methods.check_timestamp().simulate()
+
+            //TODO: Turn this into a publicsimulation call directly with the account
+            const functionSignature = "check_timestamp()"
+            const response = await simulatePublicCall(account, AccountEscrowContractArtifact, functionSignature, escrowAddress, [])
 
             // If we get here, timestamp check passed, proceed with refund
             this.emit("status", "constructing", 40)

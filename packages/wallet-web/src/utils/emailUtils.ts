@@ -1,5 +1,5 @@
 import { AztecAddress } from "@aztec/aztec.js";
-import { EmailRegistryService } from "src/backend";
+import { EmailRegistryService, KernelAccountWalletWithKey } from "src/backend";
 
 
 // Define a consistent interface for email lookup results
@@ -20,9 +20,10 @@ export interface EmailLookupResult {
 export async function lookupEmailAddress(
   email: string, 
   emailRegistryService: EmailRegistryService | null,
-  pxe: any | null
+  pxe: any | null,
+  kernelAccount: KernelAccountWalletWithKey | null
 ): Promise<EmailLookupResult> {
-  if (!emailRegistryService || !pxe) {
+  if (!emailRegistryService || !pxe || !kernelAccount) {
     return {
       success: false,
       message: "Email registry service not available",
@@ -31,7 +32,7 @@ export async function lookupEmailAddress(
   }
   
   try {
-    const associatedAddress = await emailRegistryService.getRegisteredAddress(email);
+    const associatedAddress = await emailRegistryService.getRegisteredAddress(email, kernelAccount);
     
     if (associatedAddress) {
       // Register the address with PXE

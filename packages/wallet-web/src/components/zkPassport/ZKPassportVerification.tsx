@@ -6,9 +6,8 @@ import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { getPaymentOptions } from "src/utils/paymentOptions"
 import { AccountStorage, AddressStorage, IdentityStorage, TransactionService } from "src/backend"
-import { ChevronDown, RefreshCw, Shield, Trash2, QrCode, X, Check, Info } from "lucide-react"
+import { ChevronDown, RefreshCw, Shield, Trash2, QrCode, X, Check } from "lucide-react"
 import { ZKPassportInfo, ZKPassportInfoButton } from "./Info"
-import { getObsidionDeployer } from "src/utils"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useServiceStatus } from "src/hooks"
 import { EventEmitter } from "eventemitter3"
@@ -53,7 +52,7 @@ export function ZKPassportVerification() {
 
         const queryBuilder = await zkPassport.request({
           name: "Obsidion Wallet",
-          logo: window.location.href + "/wallet-logo.png",
+          logo: window.location.origin + "/wallet-logo.png",
           purpose: "Prove your personhood",
           scope: serviceScope,
         })
@@ -185,8 +184,6 @@ export function ZKPassportVerification() {
     try {
       if (!identityRegistryService || !kernelAccount || !pxe) return
 
-      const obsidionDeployer = await getObsidionDeployer(pxe)
-
       // First check the cache using IdentityStorage
       const accountAddress = kernelAccount.getAddress().toString()
       const storedIdentity = await IdentityStorage.getIdentity(accountAddress)
@@ -197,7 +194,7 @@ export function ZKPassportVerification() {
       }
 
       // If not in cache, check contract
-      const isValid = await identityRegistryService.checkExistingzkID(obsidionDeployer)
+      const isValid = await identityRegistryService.checkExistingzkID(kernelAccount)
 
       // Save result to cache
       IdentityStorage.saveIdentityToCache(accountAddress, isValid)
@@ -243,7 +240,7 @@ export function ZKPassportVerification() {
       // Initialize queue service
       queueService = TransactionQueueService.getInstance()
       const actionType = "Add ZKID"
-      newQueueId = queueService.addToQueue(`${actionType} from Registry`, 30000)
+      newQueueId = queueService.addToQueue(`${actionType} to Registry`, 30000)
       // Set the queueId in state so useServiceStatus can track it
       setQueueId(newQueueId)
       
@@ -337,7 +334,7 @@ export function ZKPassportVerification() {
       // Initialize queue service
       queueService = TransactionQueueService.getInstance()
       const actionType = "Remove ZKID"
-      newQueueId = queueService.addToQueue(`${actionType} fromRegistry`, 30000)
+      newQueueId = queueService.addToQueue(`${actionType} from Registry`, 30000)
       // Set the queueId in state so useServiceStatus can track it
       setQueueId(newQueueId)
 
