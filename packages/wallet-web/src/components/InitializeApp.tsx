@@ -125,7 +125,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
           const feeJuicedeployer = await createFeeJuiceDeployer(
             pxe,
-            aztecNode,
             network.l1RpcUrl,
             network.type === NETWORK.TESTNET,
             {},

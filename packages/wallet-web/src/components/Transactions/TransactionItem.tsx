@@ -315,6 +315,10 @@ export function TransactionItem({
                       if (!tx.paylink) {
                         handleRegeneratePaylinkClick(tx)
                       }
+                      
+                      // Close the dropdown after successful copy
+                      setIsDropdownOpen(false)
+                      setSelectedTransaction(null)
                     })
                     .catch((err) => {
                       console.error("Failed to copy payment link:", err)
