@@ -84,44 +84,44 @@ export function NavBar({
           {/* Sidebar Navigation */}
           <nav className="flex-1 p-4 space-y-2">
             <button onClick={() => handleSidebarItemClick("")} className={getButtonClass("")}>
-              <Home className="w-5 h-5 mr-3" />
-              Home
+              <Home className="w-5 h-5 mr-3 flex-shrink-0" />
+              <span className="truncate">Home</span>
             </button>
             <button
               onClick={() => handleSidebarItemClick("transactions")}
               className={getButtonClass("transactions")}
             >
-              <History className="w-5 h-5 mr-3" />
-              Transactions
+              <History className="w-5 h-5 mr-3 flex-shrink-0" />
+              <span className="truncate">Transactions</span>
             </button>
             <button
               onClick={() => handleSidebarItemClick("apps")}
               className={getButtonClass("apps")}
             >
-              <LayoutGrid className="w-5 h-5 mr-3" />
-              Apps
+              <LayoutGrid className="w-5 h-5 mr-3 flex-shrink-0" />
+              <span className="truncate">Apps</span>
             </button>
             <button
               onClick={() => handleSidebarItemClick("addressbook")}
               className={getButtonClass("addressbook")}
             >
-              <Book className="w-5 h-5 mr-3" />
-              Contacts
+              <Book className="w-5 h-5 mr-3 flex-shrink-0" />
+              <span className="truncate">Contacts</span>
             </button>
             <button
               onClick={() => handleSidebarItemClick("email_payments")}
               className={getButtonClass("email_payments")}
             >
-              <Mail className="w-5 h-5 mr-3" />
-              Email Payments
+              <Mail className="w-5 h-5 mr-3 flex-shrink-0" />
+              <span className="truncate">Email Payments</span>
             </button>
             {showNotes && (
               <button
                 onClick={() => handleSidebarItemClick("note_discovery")}
                 className={getButtonClass("note_discovery")}
               >
-                <NotebookPen className="w-5 h-5 mr-3" />
-                Note Discovery
+                <NotebookPen className="w-5 h-5 mr-3 flex-shrink-0" />
+                <span className="truncate">Note Discovery</span>
               </button>
             )}
             {showGetInfo && (
@@ -129,16 +129,16 @@ export function NavBar({
                 onClick={() => handleSidebarItemClick("getinfo")}
                 className={getButtonClass("getinfo")}
               >
-                <Info className="w-5 h-5 mr-3" />
-                PXE Info
+                <Info className="w-5 h-5 mr-3 flex-shrink-0" />
+                <span className="truncate">PXE Info</span>
               </button>
             )}
             <button
               onClick={() => handleSidebarItemClick("settings")}
               className={getButtonClass("settings")}
             >
-              <Settings className="w-5 h-5 mr-3" />
-              Settings
+              <Settings className="w-5 h-5 mr-3 flex-shrink-0" />
+              <span className="truncate">Settings</span>
             </button>
           </nav>
           
@@ -149,8 +149,8 @@ export function NavBar({
               rel="noopener noreferrer"
               className="flex items-center w-full px-4 py-2 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300"
             >
-              <ExternalLink className="w-5 h-5 mr-3" />
-              Docs
+              <ExternalLink className="w-5 h-5 mr-3 flex-shrink-0" />
+              <span className="truncate">Docs</span>
             </Link>
           </div>
         </div>
