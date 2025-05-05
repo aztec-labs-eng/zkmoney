@@ -9,6 +9,7 @@ import {
   SentTx,
   PXE,
   TxStatus,
+  registerContractClass,
 } from "@aztec/aztec.js"
 import { PartialAddress } from "@aztec/stdlib/contract"
 import { computeAddress } from "@aztec/stdlib/keys"
@@ -27,6 +28,7 @@ import {
 } from "../utils/types.js"
 import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
+import { KernelAccount } from "../kernel/KernelAccount.js"
 
 export type Asset = {
   name: string
@@ -341,8 +343,13 @@ export class PayToEmailService extends EventEmitter {
           this.emit("status", "signing", 20)
 
           // Register account and sender with PXE
-          await this.pxe.registerAccount(secret, paddy)
-          await this.pxe.registerSender(sender)
+          const registerClass = await registerContractClass(this.sender, AccountEscrowContractArtifact )
+          const registerAccount = await this.pxe.registerAccount(secret, paddy)
+          const registerSender = await this.pxe.registerSender(sender)
+
+          if (!registerSender && registerAccount && registerClass) {
+            console.error("failed to register the contract in the pxe")
+          }
 
           const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
           const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
