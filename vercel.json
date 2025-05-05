@@ -5,7 +5,7 @@
       "headers": [
         {
           "key": "X-Frame-Options",
-          "value": ""        
+          "value": ""
         }
       ]
     },
@@ -27,9 +27,8 @@
       ]
     }
   ],
-
   "rewrites": [
     { "source": "/iframe", "destination": "/iframe.html" },
-    { "source": "/(.*)",   "destination": "/index.html" }
+    { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
