@@ -117,7 +117,10 @@ export function AccountDisplay() {
                         onClick={() => setAccountRenameModalOpen(true)}
                         className="flex items-center gap-1 hover:bg-gray-100/10 transition-colors duration-200 rounded-lg p-1"
                       >
-                        <h2 className="text-xl font-semibold text-white whitespace-nowrap">
+                        <h2
+                          className="text-xl font-semibold text-white truncate max-w-[200px] sm:max-w-[400px]"
+                          title={account.name}
+                        >
                           {account.name}
                         </h2>
                       </button>

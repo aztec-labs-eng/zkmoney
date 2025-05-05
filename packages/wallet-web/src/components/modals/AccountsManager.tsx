@@ -19,6 +19,7 @@ type AccountsManagerProps = {
   onSwitch?: (index: number) => Promise<void>
   onAddAccount?: () => void
   onDeleteAccount?: (completeAddress: string) => Promise<void>
+  canAddAccount?: boolean
 }
 
 // TODO: add secret/signing key type to account
@@ -34,6 +35,7 @@ export function AccountsManager({
   onSwitch,
   onAddAccount,
   onDeleteAccount,
+  canAddAccount = true,
 }: AccountsManagerProps) {
   const { kernelAccount, switchAccount } = useAccountContext()
   const { loadAssets, abortBalanceLoading } = useAssetContext()
@@ -167,18 +169,20 @@ export function AccountsManager({
               <UserCircle className="h-12 w-12 text-gray-400 dark:text-gray-500" />
             </div>
             <p className="text-gray-500 dark:text-gray-400">No accounts available.</p>
-            <button
-              onClick={() => {
-                if (onAddAccount) {
-                  onAddAccount()
-                }
-                onClose()
-              }}
-              className="mt-2 inline-flex items-center rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white hover:bg-purple-700 dark:bg-blue-600 dark:hover:bg-blue-700 transition-colors"
-            >
-              <PlusCircle className="h-4 w-4 mr-2" />
-              Create Account
-            </button>
+            {canAddAccount && (
+              <button
+                onClick={() => {
+                  if (onAddAccount) {
+                    onAddAccount()
+                  }
+                  onClose()
+                }}
+                className="mt-2 inline-flex items-center rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white hover:bg-purple-700 dark:bg-blue-600 dark:hover:bg-blue-700 transition-colors"
+              >
+                <PlusCircle className="h-4 w-4 mr-2" />
+                Create Account
+              </button>
+            )}
           </div>
         ) : (
           <div className="space-y-2 max-h-[350px] overflow-y-auto pr-1 custom-scrollbar">
@@ -255,20 +259,22 @@ export function AccountsManager({
               </div>
             ))}
 
-            <button
-              onClick={() => {
-                if (onAddAccount) {
-                  onAddAccount()
-                }
-                onClose()
-              }}
-              className="w-full flex items-center justify-center space-x-2 rounded-md border-2 border-dashed border-gray-300 dark:border-gray-600 p-3 hover:border-purple-300 dark:hover:border-blue-500 hover:bg-purple-50 dark:hover:bg-blue-900/50 transition-colors group"
-            >
-              <PlusCircle className="h-5 w-5 text-gray-400 dark:text-gray-500 group-hover:text-purple-500 dark:group-hover:text-blue-400 transition-colors" />
-              <span className="text-gray-600 dark:text-gray-300 group-hover:text-purple-600 dark:group-hover:text-blue-400 transition-colors font-medium">
-                Add New Account
-              </span>
-            </button>
+            {canAddAccount && (
+              <button
+                onClick={() => {
+                  if (onAddAccount) {
+                    onAddAccount()
+                  }
+                  onClose()
+                }}
+                className="w-full flex items-center justify-center space-x-2 rounded-md border-2 border-dashed border-gray-300 dark:border-gray-600 p-3 hover:border-purple-300 dark:hover:border-blue-500 hover:bg-purple-50 dark:hover:bg-blue-900/50 transition-colors group"
+              >
+                <PlusCircle className="h-5 w-5 text-gray-400 dark:text-gray-500 group-hover:text-purple-500 dark:group-hover:text-blue-400 transition-colors" />
+                <span className="text-gray-600 dark:text-gray-300 group-hover:text-purple-600 dark:group-hover:text-blue-400 transition-colors font-medium">
+                  Add New Account
+                </span>
+              </button>
+            )}
           </div>
         )}
 

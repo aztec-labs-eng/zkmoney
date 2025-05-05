@@ -50,10 +50,10 @@ export function AddressBook() {
     const csvContent = [
       ["Name", "Address", "Email", "Verified"],
       ...addresses.map((entry) => [
-        entry.name, 
-        entry.address, 
+        entry.name,
+        entry.address,
         entry.email || "",
-        entry.verified ? "Yes" : "No"
+        entry.verified ? "Yes" : "No",
       ]),
     ]
       .map((row) => row.join(","))
@@ -85,7 +85,7 @@ export function AddressBook() {
             name: name.trim(),
             address: address.trim(),
             email: email?.trim(), // Optional email field
-            verified: verified?.trim().toLowerCase() === "yes" // Optional verified field
+            verified: verified?.trim().toLowerCase() === "yes", // Optional verified field
           }
         })
       setAddresses([...addresses, ...newAddresses])
@@ -93,7 +93,12 @@ export function AddressBook() {
     reader.readAsText(file)
   }
 
-  const handleCreateEntry = async (name: string, address: string, email?: string, verified?: boolean) => {
+  const handleCreateEntry = async (
+    name: string,
+    address: string,
+    email?: string,
+    verified?: boolean,
+  ) => {
     console.log("handleCreateEntry...")
     if (!walletAddress) return
 
@@ -111,7 +116,7 @@ export function AddressBook() {
       name,
       address,
       email: contactEmail || undefined,
-      verified: verified
+      verified: verified,
     }
 
     try {
@@ -137,7 +142,7 @@ export function AddressBook() {
       name: editedName.trim(),
       address: editedAddress.trim(),
       email: editedEmail.trim() || undefined,
-      verified: editedVerified
+      verified: editedVerified,
     }
 
     if (!updatedEntry.name || !updatedEntry.address) {
@@ -375,7 +380,7 @@ export function AddressBook() {
                       )}
                     </td>
                     <td className="py-3 px-4 text-gray-800 dark:text-gray-200 text-center">
-                      {editingIndex === index ? (
+                      {/* {editingIndex === index ? (
                         <div className="flex justify-center">
                           <select
                             value={editedVerified ? "yes" : "no"}
@@ -386,21 +391,20 @@ export function AddressBook() {
                             <option value="no">No</option>
                           </select>
                         </div>
-                      ) : (
-                        <div className="flex justify-center">
-                          {entry.verified ? (
-                            <div className="tooltip-container">
-                              <Shield className="w-5 h-5 text-green-600 dark:text-green-400" />
-                              <span className="tooltip-text">Identity verified with zkPassport</span>
-                            </div>
-                          ) : (
-                            <div className="tooltip-container">
-                              <Shield className="w-5 h-5 text-gray-300 dark:text-gray-600" />
-                              <span className="tooltip-text">Not verified with zkPassport</span>
-                            </div>
-                          )}
-                        </div>
-                      )}
+                      ) : ( */}
+                      <div className="flex justify-center">
+                        {entry.verified ? (
+                          <div className="tooltip-container">
+                            <Shield className="w-5 h-5 text-green-600 dark:text-green-400" />
+                            <span className="tooltip-text">Identity verified with zkPassport</span>
+                          </div>
+                        ) : (
+                          <div className="tooltip-container">
+                            <Shield className="w-5 h-5 text-gray-300 dark:text-gray-600" />
+                            <span className="tooltip-text">Not verified with zkPassport</span>
+                          </div>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-4">
                       <div className="flex items-center justify-end gap-2">
@@ -450,7 +454,7 @@ export function AddressBook() {
         </table>
       </div>
       <CreateEntry opened={isModalOpen} onClose={closeModal} onSave={handleCreateEntry} />
-      
+
       <style>
         {`
           .tooltip-container {

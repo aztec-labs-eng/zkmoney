@@ -257,6 +257,7 @@ export function General() {
         onDeleteAccount={async (accountIndex) => {
           setShowAccountsModal(false)
         }}
+        canAddAccount={false}
       />
       <AddEmail
         opened={showEmailModal}

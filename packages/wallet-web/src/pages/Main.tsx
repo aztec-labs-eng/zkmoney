@@ -41,7 +41,7 @@ export function Main() {
   return (
     // InitializeApp only deploys fee juice in local development
     <InitializeApp>
-      <div className="flex min-h-screen bg-gray-50 dark:bg-gray-800">
+      <div className="flex h-screen overflow-y-hidden bg-gray-50 dark:bg-gray-800">
         <UnlockWithPasskey opened={showUnlockModal} />
         {/* Nav bar at left side */}
         <NavBar
@@ -52,7 +52,7 @@ export function Main() {
         {/* Main Content */}
         <div
           className={cn(
-            "flex-1 flex flex-col",
+            "flex-1 flex flex-col overflow-y-hidden",
             isDarkMode ? "bg-gradient-to-tr from-[#0c0c0c] to-[#191919]" : "bg-primary/5",
           )}
         >
@@ -60,23 +60,27 @@ export function Main() {
           {isHeaderOpen === true && (
             <Header isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} />
           )}
-          <div className="flex flex-col h-full">
-            {/* Content - Conditionally render based on selectedPage */}
-            {!selectedPage && <Home />}
-            {selectedPage === "transactions" && <Transactions />}
-            {selectedPage === "apps" && <DappExplorer />}
-            {selectedPage === "addressbook" && <AddressBook />}
-            {selectedPage === "settings" && <Settings />}
-            {selectedPage === "email_payments" && <EmailPayments />}
-            {selectedPage === "note_discovery" && <NoteDiscovery />}
-            {selectedPage === "getinfo" && <GetInfo />}
+          <div className="flex flex-col h-full overflow-y-auto">
+            <div className="flex flex-col">
+              {/* Content - Conditionally render based on selectedPage */}
+              {!selectedPage && <Home />}
+              {selectedPage === "transactions" && <Transactions />}
+              {selectedPage === "apps" && <DappExplorer />}
+              {selectedPage === "addressbook" && <AddressBook />}
+              {selectedPage === "settings" && <Settings />}
+              {selectedPage === "email_payments" && <EmailPayments />}
+              {selectedPage === "note_discovery" && <NoteDiscovery />}
+              {selectedPage === "getinfo" && <GetInfo />}
 
-            {/* React Router outlet (not used, but needed for routing to work) */}
-            <div style={{ display: "none" }}>
-              <Outlet />
+              {/* React Router outlet (not used, but needed for routing to work) */}
+              <div style={{ display: "none" }}>
+                <Outlet />
+              </div>
+            </div>
+            <div className="mt-auto">
+              <Footer isDarkMode={isDarkMode} />
             </div>
           </div>
-          <Footer isDarkMode={isDarkMode} />
 
           {selectedAsset && (
             <AssetDetails
