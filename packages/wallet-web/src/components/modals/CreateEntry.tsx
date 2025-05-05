@@ -9,10 +9,13 @@ interface CreateEntryModalProps {
   opened: boolean
   onClose: () => void
   onSave: (name: string, address: string, email?: string, verified?: boolean) => void
+  addressError?: string
+  emailError?: string
+  nameError?: string
 }
 
 export function CreateEntry(
-  { opened, onClose, onSave }: CreateEntryModalProps = {
+  { opened, onClose, onSave, addressError, emailError, nameError }: CreateEntryModalProps = {
     opened: false,
     onClose: () => {},
     onSave: () => {},
@@ -24,6 +27,9 @@ export function CreateEntry(
   const [email, setEmail] = useState("")
   const [isSearching, setIsSearching] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [emailInputError, setEmailInputError] = useState<string | null>(null)
+  const [addressInputError, setAddressInputError] = useState<string | null>(null)
+  const [nameInputError, setNameInputError] = useState<string | null>(null)
   const { emailRegistryService } = useEmail()
   const [isVerifyingIdentity, setIsVerifyingIdentity] = useState(false)
   const [isVerified, setIsVerified] = useState<boolean | null>(null)
@@ -33,7 +39,31 @@ export function CreateEntry(
   // Reset verification status when address changes
   useEffect(() => {
     setIsVerified(null)
+    setAddressInputError(null)
   }, [address])
+
+  // Reset email error when email changes
+  useEffect(() => {
+    setEmailInputError(null)
+  }, [email])
+
+  // Reset name error when name changes
+  useEffect(() => {
+    setNameInputError(null)
+  }, [name])
+
+  // Set external errors if provided
+  useEffect(() => {
+    if (addressError) {
+      setAddressInputError(addressError)
+    }
+    if (emailError) {
+      setEmailInputError(emailError)
+    }
+    if (nameError) {
+      setNameInputError(nameError)
+    }
+  }, [addressError, emailError, nameError])
 
   const handleVerifyIdentity = async () => {
     if (!address || !identityRegistryService || !pxe) {
@@ -43,6 +73,7 @@ export function CreateEntry(
 
     setIsVerifyingIdentity(true)
     setError(null)
+    setAddressInputError(null)
 
     try {
       // Convert string address to AztecAddress
@@ -51,14 +82,14 @@ export function CreateEntry(
         aztecAddress = AztecAddress.fromString(address)
       } catch (error) {
         console.error("Invalid address format:", error)
-        setError("Invalid address format")
+        setAddressInputError("Invalid address format")
         setIsVerified(false)
         setIsVerifyingIdentity(false)
         return
       }
 
       if (!aztecAddress) {
-        setError("Invalid address")
+        setAddressInputError("Invalid address")
         setIsVerified(false)
         setIsVerifyingIdentity(false)
         return
@@ -99,6 +130,7 @@ export function CreateEntry(
 
     setIsSearching(true)
     setError(null) // Clear any previous errors
+    setEmailInputError(null)
 
     try {
       const associatedAddress = await emailRegistryService.getRegisteredAddress(
@@ -114,7 +146,7 @@ export function CreateEntry(
       }
     } catch (error) {
       console.error("Failed to find address:", error)
-      setError(error instanceof Error ? error.message : "Failed to find address")
+      setEmailInputError(error instanceof Error ? error.message : "Failed to find address")
     } finally {
       setIsSearching(false)
     }
@@ -123,13 +155,29 @@ export function CreateEntry(
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!pxe) return
-    pxe.registerSender(AztecAddress.fromString(address))
-    onSave(name, address, email || undefined, isVerified || undefined)
-    setName("")
-    setAddress("")
-    setEmail("")
-    setIsVerified(null)
-    onClose()
+
+    // Clear any existing errors
+    setAddressInputError(null)
+    setEmailInputError(null)
+    setNameInputError(null)
+
+    try {
+      pxe.registerSender(AztecAddress.fromString(address))
+      onSave(name, address, email || undefined, isVerified || undefined)
+      setName("")
+      setAddress("")
+      setEmail("")
+      setIsVerified(null)
+    } catch (error) {
+      console.error("Failed to submit:", error)
+      if (error instanceof Error) {
+        if (error.message.includes("address")) {
+          setAddressInputError("Invalid address format")
+        } else {
+          setError(error.message)
+        }
+      }
+    }
   }
 
   return (
@@ -154,14 +202,23 @@ export function CreateEntry(
             >
               Name <span className="text-purple-600 dark:text-blue-400">*</span>
             </label>
-            <input
-              id="name"
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-purple-300 focus:ring focus:ring-purple-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200"
-            />
+            <div className="relative">
+              <input
+                id="name"
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className={`w-full rounded-md border-2 ${
+                  nameInputError
+                    ? "border-red-500 focus:border-red-500 focus:ring-red-200"
+                    : "border-gray-300 focus:border-purple-300 focus:ring-purple-200"
+                } p-2 shadow-sm focus:ring focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200`}
+              />
+              {nameInputError && (
+                <p className="mt-1 text-sm text-red-600 dark:text-red-400">{nameInputError}</p>
+              )}
+            </div>
           </div>
 
           <div className="space-y-2">
@@ -172,13 +229,22 @@ export function CreateEntry(
               Email
             </label>
             <div className="flex gap-2">
-              <input
-                id="email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="flex-1 rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-purple-300 focus:ring focus:ring-purple-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200"
-              />
+              <div className="relative flex-1">
+                <input
+                  id="email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className={`w-full rounded-md border-2 ${
+                    emailInputError
+                      ? "border-red-500 focus:border-red-500 focus:ring-red-200"
+                      : "border-gray-300 focus:border-purple-300 focus:ring-purple-200"
+                  } p-2 shadow-sm focus:ring focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200`}
+                />
+                {emailInputError && (
+                  <p className="mt-1 text-sm text-red-600 dark:text-red-400">{emailInputError}</p>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={handleFindAddress}
@@ -215,9 +281,16 @@ export function CreateEntry(
                   required
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  className="w-full rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-purple-300 focus:ring focus:ring-purple-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200"
+                  className={`w-full rounded-md border-2 ${
+                    addressInputError
+                      ? "border-red-500 focus:border-red-500 focus:ring-red-200"
+                      : "border-gray-300 focus:border-purple-300 focus:ring-purple-200"
+                  } p-2 shadow-sm focus:ring focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200`}
                 />
-                {address && isVerified !== null && (
+                {addressInputError && (
+                  <p className="mt-1 text-sm text-red-600 dark:text-red-400">{addressInputError}</p>
+                )}
+                {address && isVerified !== null && !addressInputError && (
                   <div className="absolute right-3 top-1/2 transform -translate-y-1/2 flex items-center">
                     {isVerified ? (
                       <div className="flex items-center group relative text-green-600 dark:text-green-400">

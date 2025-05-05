@@ -144,12 +144,12 @@ export function General() {
                 <option className="pl-2" value="USD">
                   USD - United States Dollar
                 </option>
-                <option className="pl-2" value="EUR">
+                {/*<option className="pl-2" value="EUR">
                   EUR - Euro
                 </option>
                 <option className="pl-2" value="GBP">
                   GBP - British Pound
-                </option>
+                </option>*/}
               </select>
               <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-700 dark:text-gray-300">
                 <ChevronDown className="h-4 w-4" />
