@@ -268,7 +268,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     if (!isBurnerContractInitialized) {
       initializeBurnerAccount()
     }
-  }, [pxe, isFeeJuiceInitialized, isBurnerContractInitialized, isNetworkChecked])
+  }, [pxe, aztecNode, isFeeJuiceInitialized, isBurnerContractInitialized, isNetworkChecked])
 
   const handleSwitchNetwork = async () => {
     const network = await NetworkStorage.getNetwork()

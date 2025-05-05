@@ -10,7 +10,7 @@ import {
 } from "src/contexts"
 import { GoogleOAuthProvider } from "@react-oauth/google"
 import { NotFound } from "./components/NotFound"
-import { Main, Iframe, WalletPopup } from "./pages"
+import { Main, WalletPopup } from "./pages"
 import Plausible from "plausible-tracker"
 
 const App = () => {
@@ -36,7 +36,6 @@ const App = () => {
           <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <Routes>
               <Route path="/sign" element={<WalletPopup />} />
-              <Route path="/iframe" element={<Iframe />} />
               <Route
                 path="*"
                 element={

@@ -67,21 +67,21 @@ export const simulateTransaction = z
     ]),
     z.object({
       pxe: z.any(),
-      node: z.any(),
       account: z.instanceof(KernelAccountWalletWithKey),
     }),
   )
   .implement(async ([requestParam], extraParams) => {
     console.log("aztec_call...")
 
-    const { pxe, account, node } = extraParams
+    const { pxe, account } = extraParams
     console.log("account: ", account.getAddress().toString())
 
     try {
+      const nodeUrl = NetworkStorage.getNetworkSync().nodeUrl
+      const aztecNode = createAztecNodeClient(nodeUrl)
+
       const contractsRegistered = requestParam.registerContracts.length > 0
       if (contractsRegistered) {
-        const nodeUrl = NetworkStorage.getNetworkSync().nodeUrl
-        const aztecNode = createAztecNodeClient(nodeUrl)
         await registerContracts(aztecNode, pxe, requestParam.registerContracts)
       }
 
@@ -138,7 +138,7 @@ export const simulateTransaction = z
       if (indexedCalls.length !== 0) {
         // temp solution: use obsidion deployer fpc to simulate tx
         // so as to avoid invoking passkey popup.
-        const simulationAccount = await getObsidionDeployer(pxe, node)
+        const simulationAccount = await getObsidionDeployer(pxe, aztecNode)
         if (!simulationAccount) {
           throw new Error("simulationAccount not found")
         }

@@ -31,7 +31,7 @@ export const useIdentityRegistry = (wait?: boolean) => {
       }
     }
     initIdentityRegistryService()
-  }, [pxe, isPXESynched, wait])
+  }, [pxe, aztecNode, isPXESynched, wait])
 
   return { identityRegistryService, setIdentityRegistryService }
 }

@@ -26,5 +26,4 @@ export type ExtraSendTransactionParams = {
 export type ExtraSimulateTxParams = {
   account: KernelAccountWalletWithKey
   pxe: PXEService
-  node: AztecNode
 }

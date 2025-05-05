@@ -47,7 +47,7 @@ export const useEmail = (wait?: boolean) => {
       }
     }
     initEmailService()
-  }, [pxe, isPXESynched, wait, currentNetwork])
+  }, [pxe, aztecNode, isPXESynched, wait, currentNetwork])
 
   // periodical check if jwik isn't expired and update jwk if expired
   useEffect(() => {
