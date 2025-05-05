@@ -1,36 +1,55 @@
 import { X } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/kernel"
 interface AddTokenModalProps {
   opened: boolean
   onClose: () => void
-  onSave: (address: string, name: string, symbol: string, decimals: number) => void
+  onSave: (address: string, name: string, symbol: string, decimals: number) => Promise<void>
 }
 
 export function AddTokenModal(
   { opened, onClose, onSave }: AddTokenModalProps = {
     opened: false,
     onClose: () => {},
-    onSave: () => {},
+    onSave: async () => {},
   },
 ) {
   const [address, setAddress] = useState("")
   const [name, setName] = useState("")
   const [symbol, setSymbol] = useState("")
   const [decimals, setDecimals] = useState<number>(DEFAULT_DECIMALS)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState<boolean>(false)
 
-  console.log("add token modal")
+  useEffect(() => {
+    if (success === true) {
+      setTimeout(() => {
+        setSuccess(false)
+        setAddress("")
+        setName("")
+        setSymbol("")
+        setDecimals(DEFAULT_DECIMALS)
+        onClose()
+      }, 2000)
+    }
+  }, [success])
 
   if (!opened) return null
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
+    setSuccess(false)
+    setError(null)
+    setLoading(true)
     e.preventDefault()
-    onSave(address, name, symbol, decimals)
-    setAddress("")
-    setName("")
-    setSymbol("")
-    setDecimals(DEFAULT_DECIMALS)
-    onClose()
+    try {
+      await onSave(address, name, symbol, decimals)
+      setSuccess(true)
+    } catch (error: any) {
+      setError(error.message)
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -118,21 +137,30 @@ export function AddTokenModal(
             />
           </div>
 
-          <div className="mt-6 flex justify-end space-x-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-50 dark:text-blue-400 dark:hover:bg-blue-900"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="rounded-lg bg-purple-50 px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-100 dark:bg-blue-900 dark:text-white dark:hover:bg-blue-800"
-            >
-              Add Token
-            </button>
+          <div className={`mt-6 flex justify-end items-center space-x-4 ${loading ? "mr-6" : ""}`}>
+            {success !== true && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-50 dark:text-blue-400 dark:hover:bg-blue-900"
+              >
+                Cancel
+              </button>
+            )}
+            {loading ? (
+              <div className="w-4 h-4 p-2 border-t-2 border-b-2 border-purple-500 dark:border-blue-500 rounded-full animate-spin" />
+            ) : success === true ? (
+              <p className="text-green-400">Token Successfully Added!</p>
+            ) : (
+              <button
+                type="submit"
+                className="rounded-lg bg-purple-50 px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-100 dark:bg-blue-900 dark:text-white dark:hover:bg-blue-800"
+              >
+                Add Token
+              </button>
+            )}
           </div>
+          {error && <p className="text-red-500 text-right">{error}</p>}
         </form>
       </div>
     </div>
