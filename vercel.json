@@ -7,6 +7,15 @@
   ],
   "headers": [
     {
+      "source": "/iframe(.*)",
+      "headers": [
+        {
+          "key": "X-Frame-Options",
+          "value": "ALLOWALL"
+        }
+      ]
+    },
+    {
       "source": "/((?!iframe).*)",
       "headers": [
         {
@@ -16,6 +25,10 @@
         {
           "key": "Cross-Origin-Embedder-Policy",
           "value": "require-corp"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
         }
       ]
     }
