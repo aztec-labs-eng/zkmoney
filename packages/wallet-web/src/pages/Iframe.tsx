@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { ExtraParams, ExtraSimulateTxParams, RpcQueueRequest } from "src/backend"
 import { NotFound } from "src/components/NotFound"
 import { useNetworkContext } from "src/contexts"
@@ -21,6 +21,40 @@ export function Iframe() {
     useObsidionBridge(false)
   const { validateEvent, channelRef } = useBroadCastChannel()
   const [iframeReady, setIframeReady] = useState(false)
+  const [storageGranted, setStorageGranted] = useState(false)
+  console.log("storageGrantedd: ", storageGranted)
+
+  // 1. Define the Storage Access API helper:
+  const ensureStorageAccess = useCallback(async () => {
+    if (!document.hasStorageAccess) {
+      console.warn("Storage Access API not supported")
+      return
+    }
+    if (await document.hasStorageAccess()) {
+      console.log("Already have storage access")
+      setStorageGranted(true)
+      return
+    }
+    try {
+      await document.requestStorageAccess()
+      console.log("Storage access granted!")
+      setStorageGranted(true)
+    } catch (err) {
+      console.warn("Storage access denied or unavailable", err)
+    }
+  }, [])
+
+  // 2. Hook it up to a user gesture: here we listen for the *first* click anywhere.
+  useEffect(() => {
+    if (storageGranted) return
+    const onClick = async () => {
+      await ensureStorageAccess()
+      document.removeEventListener("click", onClick)
+    }
+    // document.addEventListener("click", onClick)
+    // return () => document.removeEventListener("click", onClick)
+    onClick()
+  }, [ensureStorageAccess, storageGranted])
 
   useEffect(() => {
     if (pxe && aztecNode && kernelAccount && obsidionRpcService && bridge && !iframeReady) {
