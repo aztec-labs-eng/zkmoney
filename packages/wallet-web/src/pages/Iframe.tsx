@@ -48,6 +48,7 @@ export function Iframe() {
     // }
     try {
       await document.requestStorageAccess()
+      location.reload()
       console.log("Storage access granted!")
       const keys = [
         ACCOUNT_STORAGE_KEY,
