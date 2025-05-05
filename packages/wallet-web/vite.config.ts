@@ -126,7 +126,7 @@ export default defineConfig(() => {
       isDev && rewriteWasmRequest(),
       // Add the new plugin to handle missing chunks in dev mode
       isDev && handleMissingChunks(),
-      handleiFrameRoute(),
+      // handleiFrameRoute(),
       addCorsHeaders(),
     ].filter(Boolean),
     resolve: {
@@ -143,7 +143,7 @@ export default defineConfig(() => {
     server: {
       port: 5173,
       // allowedHosts: ["obsidion"],
-      allowedHosts: ["obsidion", "3278-94-174-238-188.ngrok-free.app"],
+      allowedHosts: ["obsidion", "fb28-94-174-238-188.ngrok-free.app"],
     },
     build: {
       commonjsOptions: {
