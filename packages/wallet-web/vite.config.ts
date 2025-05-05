@@ -77,7 +77,7 @@ function addCorsHeaders(): Plugin {
     name: "add-cors-headers",
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        if (req.url?.startsWith("/iframe")) {
+        if (req.url?.startsWith("/iframe") || req.url?.startsWith("/apps")) {
           // For iframe routes, allow embedding
           // res.setHeader("X-Frame-Options", "ALLOWALL")
         } else {
@@ -142,7 +142,8 @@ export default defineConfig(() => {
     },
     server: {
       port: 5173,
-      allowedHosts: ["obsidion"],
+      // allowedHosts: ["obsidion"],
+      allowedHosts: ["obsidion", "3278-94-174-238-188.ngrok-free.app"],
     },
     build: {
       commonjsOptions: {

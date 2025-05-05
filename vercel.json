@@ -1,21 +1,14 @@
 {
-  "headers": [
-    {
-      "source": "/iframe",
-      "headers": [
-        {
-          "key": "X-Frame-Options",
-          "value": ""
-        }
-      ]
-    },
+  "rewrites": [
     {
       "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/((?!iframe).*)",
       "headers": [
-        {
-          "key": "X-Frame-Options",
-          "value": "DENY"
-        },
         {
           "key": "Cross-Origin-Opener-Policy",
           "value": "same-origin"
@@ -26,9 +19,5 @@
         }
       ]
     }
-  ],
-  "rewrites": [
-    { "source": "/iframe", "destination": "/iframe.html" },
-    { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
