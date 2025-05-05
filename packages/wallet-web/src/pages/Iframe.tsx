@@ -35,20 +35,36 @@ export function Iframe() {
       console.warn("Storage Access API not supported")
       return
     }
-    if (await document.hasStorageAccess()) {
-      console.log("Already have storage access")
+    // if (await document.hasStorageAccess()) {
+    //   console.log("Already have storage access")
 
-      const data = localStorage.getItem(ACCOUNT_STORAGE_KEY)
-      if (data) {
-        const parsedData = JSON.parse(data)
-        console.log("parsedData: ", parsedData)
-      }
-      setStorageGranted(true)
-      return
-    }
+    //   const data = localStorage.getItem(ACCOUNT_STORAGE_KEY)
+    //   if (data) {
+    //     const parsedData = JSON.parse(data)
+    //     console.log("parsedData: ", parsedData)
+    //   }
+    //   setStorageGranted(true)
+    //   return
+    // }
     try {
       await document.requestStorageAccess()
       console.log("Storage access granted!")
+      const keys = [
+        ACCOUNT_STORAGE_KEY,
+        "obsidion_addresses",
+        "obsidion_balances",
+        "obsidion_tokens",
+        "obsidion_emails",
+      ]
+
+      for (const key of keys) {
+        const data = localStorage.getItem(key)
+        if (data) {
+          const parsedData = JSON.parse(data)
+          console.log("parsedData: ", key, parsedData)
+        }
+      }
+
       setStorageGranted(true)
     } catch (err) {
       console.warn("Storage access denied or unavailable", err)
