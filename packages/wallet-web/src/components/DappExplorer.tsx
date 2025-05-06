@@ -20,7 +20,7 @@ const protocols = [
     category: "DeFi",
     description: "Decentralized exchange that allows you to trade assets privately.",
     logo: nemiLogo,
-    url: `https://app.nemi.fi?wallet=${window.location.origin}`,
+    url: `https://app.nemi.fi?obsidion=${window.location.origin}`,
   },
   {
     name: "Human Tech",
