@@ -125,17 +125,3 @@ export const retryTransactionWait = async <T>(
   return undefined;
 }
 
-/**
- * @deprecated Use retryTransactionWait instead for more control over retry behavior
- * Simple retry function that attempts to execute a function multiple times
- * @param fn The function to retry
- * @param n Maximum number of retry attempts
- * @returns The result of the successful function call or undefined if all retries fail
- */
-export const retryWait = async <T>(fn: () => Promise<T>, n: number = 3): Promise<T | undefined> => {
-  return retryTransactionWait(fn, { 
-    maxRetries: n,
-    delayMs: 0,
-    onError: (error) => console.log("error: ", error)
-  });
-}
