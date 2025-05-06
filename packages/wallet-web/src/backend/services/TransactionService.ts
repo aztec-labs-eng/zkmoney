@@ -697,6 +697,7 @@ export class TransactionService {
     escrowSecret?: string,
     kernelAccountAddress?: string,
     partialAddress?: string,
+    tokenAddress?: string,
     paylink?: string,
   ) {
     console.log("[TransactionService] Creating email payment transaction:", queueId)
@@ -725,6 +726,7 @@ export class TransactionService {
       escrowSecret,
       kernelAccountAddress,
       partialAddress,
+      tokenAddress,
       paylink,
     })
   }

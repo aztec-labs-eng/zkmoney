@@ -62,6 +62,7 @@ export type EmailPaymentTransaction = BaseTransaction & {
   escrowSecret?: string
   kernelAccountAddress?: string
   partialAddress?: string
+  tokenAddress?: string
   paylink?: string
   isRefunded?: boolean
   isClaimed?: boolean

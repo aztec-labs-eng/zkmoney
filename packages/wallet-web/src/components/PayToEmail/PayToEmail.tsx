@@ -29,6 +29,7 @@ export function PayToEmail() {
   const [escrowSecret, setEscrowSecret] = useState<string | null>(null)
   const [kernelAccountAddress, setKernelAccountAddress] = useState<string | null>(null)
   const [partialAddress, setPartialAddress] = useState("")
+  const [tokenAddress, setTokenAddress] = useState<string | null>(null)
   const [copiedPaylink, setCopiedPaylink] = useState(false)
   const [generatedPaylink, setGeneratedPaylink] = useState<string | null>(null)
   const [queueId, setQueueId] = useState<string | null>(null)
@@ -175,14 +176,15 @@ export function PayToEmail() {
         )
         
         // Get the initial result data
-        const { escrowSecret, senderAddress, partialAddress, email: resultEmail } = result
+        const { escrowSecret, senderAddress, partialAddress, email: resultEmail, tokenAddress: resultTokenAddress } = result
         const txHash = (await result.txHash).toString()
         
         // Generate and store the payment link
         const paylink = payToEmailService.generatePaymentLink(
           escrowSecret,
           senderAddress,
-          partialAddress
+          partialAddress,
+          resultTokenAddress
         )
         setGeneratedPaylink(paylink)
 
@@ -190,6 +192,7 @@ export function PayToEmail() {
         setEscrowSecret(escrowSecret)
         setKernelAccountAddress(senderAddress)
         setPartialAddress(partialAddress)
+        setTokenAddress(resultTokenAddress)
 
         // Create transaction record
         TransactionService.createEmailPaymentTransaction(
@@ -209,11 +212,23 @@ export function PayToEmail() {
           escrowSecret,
           senderAddress,
           partialAddress,
+          resultTokenAddress, 
           paylink
         )
 
         // mark as being mined
         queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+
+        const paymentData = {
+          escrowSecret,
+          kernelAccountAddress: senderAddress,
+          partialAddress,
+          generatedPaylink: paylink,
+          timestamp: Date.now(),
+        }
+        localStorage.setItem("obsidion_email_payment_data", JSON.stringify(paymentData))
+
+        setSuccess(true)
 
         // Wait for the transaction to complete
         await result.txPromise
@@ -228,14 +243,7 @@ export function PayToEmail() {
         setSuccess(true)
 
         // Store the payment data when successful
-        const paymentData = {
-          escrowSecret,
-          kernelAccountAddress: senderAddress,
-          partialAddress,
-          generatedPaylink: paylink,
-          timestamp: Date.now(),
-        }
-        localStorage.setItem("obsidion_email_payment_data", JSON.stringify(paymentData))
+
       }
     } catch (err) {
       console.error("Failed to send payment:", err)
@@ -299,6 +307,7 @@ export function PayToEmail() {
     setEscrowSecret(null)
     setKernelAccountAddress(null)
     setPartialAddress("")
+    setTokenAddress(null)
     setGeneratedPaylink(null)
     setEmail("")
     setAmount("")

@@ -11,12 +11,13 @@ import {
   TxStatus,
   registerContractClass,
   DeployOptions,
+  ContractArtifact,
 } from "@aztec/aztec.js"
 import { CompleteAddress, PartialAddress } from "@aztec/stdlib/contract"
 import { computeAddress } from "@aztec/stdlib/keys"
 import { EventEmitter } from "eventemitter3"
 import { AccountEscrowContract, AccountEscrowContractArtifact } from "../artifacts/AccountEscrow.js"
-import { TokenContract } from "../artifacts/Token.js"
+import { TokenContract, TokenContractArtifact } from "../artifacts/Token.js"
 import { bytesToFields, EMAIL_LEN, stringToFixedByteArray, JwtInput } from "../email/utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { RETRY_TRANSACTION_WAIT_OPTIONS, TESTNET_TIMEOUT } from "../utils/constants.js"
@@ -168,6 +169,7 @@ export class PayToEmailService extends EventEmitter {
         senderAddress: string
         partialAddress: string
         email: string
+        tokenAddress: string
       }
     >,
     waitFn: (result: T & { txHash: string }) => Promise<{
@@ -176,6 +178,7 @@ export class PayToEmailService extends EventEmitter {
       senderAddress: string
       partialAddress: string
       email: string
+      tokenAddress: string
     }>,
   ): Promise<PayToEmailCreateTransactionResult> {
     // Execute initialization once and store result
@@ -192,6 +195,7 @@ export class PayToEmailService extends EventEmitter {
       senderAddress: initResult.senderAddress,
       partialAddress: initResult.partialAddress,
       email: initResult.email,
+      tokenAddress: initResult.tokenAddress,
     }
   }
 
@@ -295,6 +299,7 @@ export class PayToEmailService extends EventEmitter {
               senderAddress: this.sender.getAddress().toString(),
               partialAddress: partialAddressStr,
               email: email,
+              tokenAddress: asset.address,
             }
           } catch (batchError) {
             console.error("Batch execution failed:", batchError)
@@ -308,7 +313,7 @@ export class PayToEmailService extends EventEmitter {
         }
       },
       // Wait function
-      async ({ tx, txHash, escrowSecret, senderAddress, partialAddress, email }) => {
+      async ({ tx, txHash, escrowSecret, senderAddress, partialAddress, email, tokenAddress }) => {
         try {
           this.emit("status", "mining", 80)
 
@@ -333,6 +338,7 @@ export class PayToEmailService extends EventEmitter {
             senderAddress,
             partialAddress,
             email,
+            tokenAddress,
           }
         } catch (error) {
           console.error("Pay-to-email creation failed during wait:", error)
@@ -350,8 +356,10 @@ export class PayToEmailService extends EventEmitter {
     escrowSecretStr: string,
     senderAddressStr: string,
     partialAddressStr: string,
+    tokenAddressStr: string,
     jwt: JwtInput,
     emailRegistryAddress: AztecAddress,
+    kernelAccount: KernelAccountWalletWithKey,
     options?: SendMethodOptions,
   ): Promise<PayToEmailClaimTransactionResult> {
     this.emit("status", "initializing", 10)
@@ -363,20 +371,22 @@ export class PayToEmailService extends EventEmitter {
           const secret = Fr.fromString(escrowSecretStr)
           const paddy: PartialAddress = Fr.fromString(partialAddressStr)
           const sender = AztecAddress.fromString(senderAddressStr)
-
+          const tokenAddress = AztecAddress.fromString(tokenAddressStr)
           this.emit("status", "signing", 20)
 
+          console.log("emailRegistryAddress: ", emailRegistryAddress.toString())
+
           // Register account and sender with PXE
-          await this.getContractData(secret, sender, paddy)
-          
-          const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
-          const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
+          const escrowAddress = await this.getContractData(secret, sender, paddy, tokenAddress)
+
+          console.log("escrowAddress: ", escrowAddress.toString())
 
           // Initialize the escrow contract
           const escrowInstance = await AccountEscrowContract.at(
             escrowAddress,
-            this.sender as Wallet,
+            kernelAccount
           )
+          console.log("escrowInstance: ", escrowInstance)
 
           this.emit("status", "proving and sending", 40)
 
@@ -626,6 +636,7 @@ export class PayToEmailService extends EventEmitter {
     escrowSecret: string,
     senderAddress: string,
     partialAddress: string,
+    tokenAddress: string,
   ): string {
     // Create base URL with origin only
     const baseUrl = typeof window !== "undefined" ? window.location.origin : ""
@@ -638,46 +649,63 @@ export class PayToEmailService extends EventEmitter {
     params.append("secret", escrowSecret)
     params.append("sender", senderAddress)
     params.append("partial", partialAddress)
+    params.append("token", tokenAddress)
     const queryString = params.toString()
 
     // Generate URL
     return `${baseUrl}/email_payments?${queryString}`
   }
 
-  private async getContractData(escrowSecret : Fr, senderAddress : AztecAddress, partialAddress : PartialAddress) {
-
+  private async getContractData(escrowSecret : Fr, senderAddress : AztecAddress, partialAddress : PartialAddress, tokenAddress: AztecAddress) {
     const registerAccount = await this.pxe.registerAccount(escrowSecret, partialAddress)
     const registerSender = await this.pxe.registerSender(senderAddress)
 
     const escrowPublicKeys = (await deriveKeys(escrowSecret)).publicKeys
     const escrowAddress = await computeAddress(escrowPublicKeys, partialAddress)
 
-    let contractMetadata = await this.pxe.getContractMetadata(escrowAddress)
-    const instanceNotFound = !contractMetadata.contractInstance
-    if (instanceNotFound) {
-      contractMetadata.contractInstance = await this.node.getContract(escrowAddress)
-    }
+    // Register both contract instances and artifacts in a more concise way
+    await this.registerContractData(escrowAddress, AccountEscrowContractArtifact)
+    await this.registerContractData(tokenAddress, TokenContractArtifact)
 
-    if (!contractMetadata.contractInstance) {
-      throw new Error("Contract instance not found")
-    }
-
-    const contractClass = await this.pxe.getContractClassMetadata(
-      contractMetadata.contractInstance.originalContractClassId,
-      true,
-    )
-    let registerContract
-    if (instanceNotFound) {
-      registerContract = await this.pxe.registerContract({
-        instance: contractMetadata.contractInstance,
-        artifact: contractClass.artifact,
-      })
-    }
-    console.log("registerContract: ", registerContract)
     console.log("registerAccount: ", registerAccount)
     console.log("registerSender: ", registerSender)
-    assert(registerContract, "failed to register the contract in the pxe")
     assert(registerAccount, "failed to register the account in the pxe")
     assert(registerSender, "failed to register the sender in the pxe")
+
+    return escrowAddress
+  }
+
+  /**
+   * Helper method to register contract artifacts and instances
+   */
+  private async registerContractData(contractAddress: AztecAddress, artifact: ContractArtifact) {
+    // Get contract metadata
+    let metadata = await this.pxe.getContractMetadata(contractAddress)
+    console.log("Contract metadata for", contractAddress.toString(), ":", metadata)
+    
+    // Fetch contract instance if not found
+    if (!metadata.contractInstance) {
+      metadata.contractInstance = await this.node.getContract(contractAddress)
+      console.log("Fetched contract instance:", metadata.contractInstance)
+    }
+
+    if (!metadata.contractInstance) {
+      throw new Error(`Contract instance not found for address ${contractAddress.toString()}`)
+    }
+
+    // Get and register contract class
+    const contractClass = await this.pxe.getContractClassMetadata(
+      metadata.contractInstance.originalContractClassId,
+      true
+    )
+    
+    // Register contract class and instance
+    await this.pxe.registerContractClass(artifact)
+    await this.pxe.registerContract({
+      instance: metadata.contractInstance,
+      artifact
+    })
+
+    console.log("Registered contract at address:", contractAddress.toString())
   }
 }

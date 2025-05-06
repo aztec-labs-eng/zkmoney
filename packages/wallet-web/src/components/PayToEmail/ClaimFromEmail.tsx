@@ -35,6 +35,7 @@ export function ClaimFromEmail() {
   const [nonceLoading, setNonceLoading] = useState(true)
   const [jwt, setJwt] = useState<JwtInput | null>(null)
   const [partialAddress, setPartialAddress] = useState("")
+  const [tokenAddress, setTokenAddress] = useState<string | null>(null)
   const { emailRegistryService } = useEmail()
   const { payToEmailService } = usePayToEmail()
   const [nonceRetries, setNonceRetries] = useState(0)
@@ -106,7 +107,7 @@ export function ClaimFromEmail() {
     if (!input || input.trim() === '') return;
     
     try {
-      let secret, sender, partial;
+      let secret, sender, partial, tokenAddress;
       
       // If the input is a full URL, extract parameters
       if (input.includes('?')) {
@@ -114,18 +115,21 @@ export function ClaimFromEmail() {
         secret = url.searchParams.get('secret');
         sender = url.searchParams.get('sender');
         partial = url.searchParams.get('partial');
+        tokenAddress = url.searchParams.get('token');
       } else {
         // If it's just the parameters, try to parse them directly
         const params = new URLSearchParams(input);
         secret = params.get('secret');
         sender = params.get('sender');
         partial = params.get('partial');
+        tokenAddress = params.get('token');
       }
       
       if (secret && sender && partial) {
         setEscrowSecret(secret);
         setSenderAddress(sender);
         setPartialAddress(partial);
+        setTokenAddress(tokenAddress);
         setFromPaylink(true);
         setError(null); // Clear any existing errors
         
@@ -239,6 +243,11 @@ export function ClaimFromEmail() {
       return
     }
 
+    if (!tokenAddress) {
+      setError("Please enter the token address")
+      return
+    }
+
     if (!emailRegistryService || !payToEmailService || !kernelAccount || !pxe || !jwt) {
       setError("Service not initialized or missing email verification")
       return
@@ -257,7 +266,7 @@ export function ClaimFromEmail() {
       
       // Get fee payment options
       const paymentOptions = await getPaymentOptions(pxe)
-      
+    
       // Get email registry contract address
       const emailRegistry = await emailRegistryService.getEmailRegistry()
       
@@ -266,8 +275,10 @@ export function ClaimFromEmail() {
         escrowSecret,
         senderAddress,
         partialAddress,
+        tokenAddress,
         jwt,
         emailRegistry.address,
+        kernelAccount,
         paymentOptions
       )
       const txHash = (await result.txHash).toString()
