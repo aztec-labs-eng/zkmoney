@@ -315,14 +315,30 @@ export class IdentityRegistryService extends EventEmitter {
 
   private async simulatePublicIsValidZkID(args: Fr[], account: KernelAccountWalletWithKey, contractAddress: AztecAddress): Promise<boolean> {
     const functionSignature = "is_valid_zkID(Field)"
-    const response = await simulatePublicCall(account, IdentityRegistryContractArtifact, functionSignature, contractAddress, args)
+    const response = await retryTransactionWait(
+      async () => {
+        return await simulatePublicCall(account, IdentityRegistryContractArtifact, functionSignature, contractAddress, args)
+      },
+      RETRY_TRANSACTION_WAIT_OPTIONS
+    )
+    if (!response) {
+      throw new Error("Failed to simulate public is_valid_zkID")
+    }
     const valid = isValidBool(response)
     return valid
   }
 
   private async simulateIsValidAddress(args: Fr[], account: KernelAccountWalletWithKey, contractAddress: AztecAddress): Promise<boolean> {
     const functionSignature = "is_valid_address((Field))"
-    const response = await simulatePublicCall(account, IdentityRegistryContractArtifact, functionSignature, contractAddress, args)
+    const response = await retryTransactionWait(
+      async () => {
+        return await simulatePublicCall(account, IdentityRegistryContractArtifact, functionSignature, contractAddress, args)
+      },
+      RETRY_TRANSACTION_WAIT_OPTIONS
+    )
+    if (!response) {
+      throw new Error("Failed to simulate public is_valid_address")
+    }
     const valid = isValidBool(response)
     return valid
   }

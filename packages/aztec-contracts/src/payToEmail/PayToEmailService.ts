@@ -484,7 +484,13 @@ export class PayToEmailService extends EventEmitter {
 
             //TODO: Turn this into a publicsimulation call directly with the account
             const functionSignature = "check_timestamp()"
-            const response = await simulatePublicCall(account, AccountEscrowContractArtifact, functionSignature, escrowAddress, [])
+            const response = await retryTransactionWait(
+              async () => {
+                return await simulatePublicCall(account, AccountEscrowContractArtifact, functionSignature, escrowAddress, [])
+              },
+              RETRY_TRANSACTION_WAIT_OPTIONS
+            )
+            
 
             // If we get here, timestamp check passed, proceed with refund
             this.emit("status", "constructing", 40)

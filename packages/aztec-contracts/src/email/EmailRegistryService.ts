@@ -355,12 +355,19 @@ export class EmailRegistryService extends EventEmitter {
       // Query the registry
       const args = [emailHash]
       const functionSignature = "get_associated_address(Field)"
-      const associatedAddress = await simulatePublicCall(
-        account, 
-        EmailRegistryContractArtifact, 
-        functionSignature, 
-        emailRegistry.address, 
-        args
+
+
+      const associatedAddress = await retryTransactionWait(
+        async () => {
+          return await simulatePublicCall(
+            account, 
+            EmailRegistryContractArtifact, 
+            functionSignature, 
+            emailRegistry.address, 
+            args
+          )
+        },
+        RETRY_TRANSACTION_WAIT_OPTIONS
       )
 
       return associatedAddress ? associatedAddress.toString() : null
@@ -596,7 +603,15 @@ export class EmailRegistryService extends EventEmitter {
 
   private async simulatePublicIsValidJwk(args: Fr[], account: KernelAccountWalletWithKey, contractAddress: AztecAddress): Promise<boolean> {
       const functionSignature = "is_valid_jwk(Field)"
-      const response = await simulatePublicCall(account, EmailRegistryContractArtifact, functionSignature, contractAddress, args)
+      const response = await retryTransactionWait(
+        async () => {
+          return await simulatePublicCall(account, EmailRegistryContractArtifact, functionSignature, contractAddress, args)
+        },
+        RETRY_TRANSACTION_WAIT_OPTIONS
+      )
+      if (!response) {
+        throw new Error("Failed to simulate public is_valid_jwk")
+      }
       const valid = isValidBool(response)
       return valid
   }
