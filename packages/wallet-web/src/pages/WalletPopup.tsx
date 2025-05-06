@@ -38,8 +38,6 @@ export function WalletPopup() {
     connectionReqId: string
   } | null>(null)
 
-  console.log("uiState in WalletPopup: ", uiState)
-
   useEffect(() => {
     console.log("useEffect in WalletPopup: ", bridge, obsidionRpcService)
 
@@ -130,11 +128,11 @@ export function WalletPopup() {
         if (connectCall) {
           console.log("setting current connection id", bridge.connectionString)
           ConnectionStorage.setCurrentConnectionId(bridge.connectionString)
-          sendMessage({
-            from: "popup",
-            type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_BRIDGE_REQ,
-            payload: null,
-          } as PopupMessage)
+          // sendMessage({
+          //   from: "popup",
+          //   type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_BRIDGE_REQ,
+          //   payload: null,
+          // } as PopupMessage)
         } else if (watchAssetsCall) {
           sendMessage({
             from: "popup",

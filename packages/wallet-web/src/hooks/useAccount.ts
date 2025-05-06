@@ -12,9 +12,6 @@ import {
   TESTNET_TIMEOUT,
   TransactionService,
   KernelAuthenticatorInterface,
-  RpcQueueRequest,
-  ExtraSimulateTxParams,
-  ExtraParams,
 } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useNetworkContext } from "src/contexts"
@@ -25,7 +22,6 @@ import {
   useBroadCastChannel,
   PopupMessage,
   PopupMessageIndex,
-  useObsidionBridge,
 } from "./index"
 import { getObsidionDeployer, isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { EmailParams, SIGN_KEY_TYPE } from "src/types"
@@ -48,101 +44,9 @@ export const useAccount = () => {
     authenticatorServiceRef,
   } = useAuthenticator()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
-  const { bridge, loadBridge, obsidionRpcService, handleSendResponseToHost } =
-    useObsidionBridge(false)
 
   const pendingSecretKeyRef = useRef<string | null>(null)
   const pendingSignKeyTypeRef = useRef<SIGN_KEY_TYPE | 0>(0)
-
-  useEffect(() => {
-    if (!obsidionRpcService || !bridge || !kernelAccount || !pxe) return
-
-    // Handler for queue updates
-    const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
-      console.log("Queue updated:", queue)
-
-      if (queue.length === 0) {
-        return
-      }
-
-      const latestRequest = queue[queue.length - 1]
-
-      let extraParams: ExtraParams | null = null
-
-      switch (latestRequest.rpcRequest.method) {
-        // if method is aztec_call, ignore
-        case "aztec_call":
-          extraParams = {
-            account: kernelAccount,
-            pxe: pxe,
-          } as ExtraSimulateTxParams
-          break
-        default:
-          break
-      }
-
-      if (!extraParams) {
-        throw new Error("extraParams is null")
-      }
-
-      try {
-        const methodResult = await obsidionRpcService.executeMethod(
-          latestRequest.rpcRequest.method,
-          latestRequest.rpcRequest.params,
-          extraParams,
-        )
-
-        console.log("methodResult: ", methodResult)
-
-        // Get topic from requesterId
-        const requestId = latestRequest.requestId as string
-        console.log("requestId: ", requestId)
-        await handleSendResponseToHost(bridge, requestId, methodResult)
-
-        // Also resolve the promise
-        latestRequest.promise.resolve(methodResult)
-      } catch (error) {
-        console.log("error: ", error)
-
-        const message = error instanceof Error ? error.message : String(error)
-        console.log("message: ", message)
-
-        // Create error response
-        const errorResponse = {
-          code: -32000,
-          message: message,
-        }
-
-        // Get topic and request ID
-        const requestId = latestRequest.requestId as string
-
-        // Send error response to app via the bridge
-        try {
-          await handleSendResponseToHost(bridge, requestId, {
-            error: errorResponse,
-          })
-          console.log("Error response sent to app")
-        } catch (sendError) {
-          console.error("Failed to send error response:", sendError)
-        }
-
-        latestRequest.promise.reject(error)
-      } finally {
-        obsidionRpcService.removeFromQueue(latestRequest.requestId)
-      }
-    }
-
-    // Subscribe to the 'queueUpdated' event
-    obsidionRpcService.on("queueUpdated", handleQueueUpdate)
-
-    // Initialize with the current queue state
-    handleQueueUpdate(obsidionRpcService.queue)
-
-    // Cleanup the event listener on unmount or when rpcService changes
-    return () => {
-      obsidionRpcService.off("queueUpdated", handleQueueUpdate)
-    }
-  }, [obsidionRpcService, bridge, kernelAccount, pxe])
 
   useEffect(() => {
     if (!pxe) return
@@ -599,10 +503,6 @@ export const useAccount = () => {
               payload: null,
             } as PopupMessage)
           }
-          break
-        case POPUP_MESSAGE_TYPES.OBSIDION_LOAD_BRIDGE_REQ:
-          console.log("Received OBSIDION_LOAD_BRIDGE_REQ request")
-          loadBridge()
           break
         case POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ACCOUNT_REQ:
           const indexPayload = message.payload as PopupMessageIndex
