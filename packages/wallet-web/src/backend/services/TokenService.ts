@@ -305,22 +305,30 @@ export class TokenService extends EventEmitter {
             try {
               const args = [userAddress.toField()]
               const functionSignature = "balance_of_public((Field))"
-              const rawPublicBalance = BigInt(
-                (
-                  await simulatePublicCall(
-                    wallet,
-                    tokenContract.artifact,
-                    functionSignature,
-                    tokenContract.address,
-                    args,
+
+              // Properly capture the return value from retryTransactionWait
+              const rawPublicBalance = await retryTransactionWait(
+                async () => {
+                  return BigInt(
+                    (
+                      await simulatePublicCall(
+                        wallet,
+                        tokenContract.artifact,
+                        functionSignature,
+                        tokenContract.address,
+                        args,
+                      )
+                    ).toString(),
                   )
-                ).toString(),
+                },
+                RETRY_TRANSACTION_WAIT_OPTIONS
               )
+              if (!rawPublicBalance) throw new Error("Failed to get public balance after retries")
 
               console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
               return Number(formatUnits(rawPublicBalance, token.decimals))
             } catch (error) {
-              console.error(`Error fetching public balance for token ${token.address}:`, error)
+              console.log(`Error fetching public balance for token ${token.address}:`, error)
               return 0
             }
           })(),
