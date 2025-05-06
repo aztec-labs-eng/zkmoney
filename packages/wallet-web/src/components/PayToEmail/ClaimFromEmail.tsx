@@ -71,12 +71,14 @@ export function ClaimFromEmail() {
     const secretParam = searchParams.get('secret') 
     const senderParam = searchParams.get('sender') 
     const partialAddressParam = searchParams.get('partial') 
+    const tokenAddressParam = searchParams.get('token')
 
     
-    if (secretParam && senderParam && partialAddressParam) {
+    if (secretParam && senderParam && partialAddressParam && tokenAddressParam) {
       setEscrowSecret(secretParam)
       setSenderAddress(senderParam)
       setPartialAddress(partialAddressParam)
+      setTokenAddress(tokenAddressParam)
       setFromPaylink(true)
       
       // We've pre-filled the parameters but still need email verification
