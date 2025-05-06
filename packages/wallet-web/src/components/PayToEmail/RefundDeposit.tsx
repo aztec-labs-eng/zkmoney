@@ -137,6 +137,7 @@ export function RefundDeposit({
           escrowSecret,
           partialAddress,
           emailHash,
+          kernelAccount,
           paymentOptions
         );
         const txHash = (await result.txHash).toString()

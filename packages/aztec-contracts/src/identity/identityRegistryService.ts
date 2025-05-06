@@ -1,9 +1,9 @@
 import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
 import { IdentityRegistryContract, IdentityRegistryContractArtifact } from "../artifacts/IdentityRegistry.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { FEE_MULTIPLIER, TESTNET_TIMEOUT } from "../utils/constants.js"
+import { FEE_MULTIPLIER, RETRY_TRANSACTION_WAIT_OPTIONS, TESTNET_TIMEOUT } from "../utils/constants.js"
 import { EventEmitter } from "eventemitter3"
-import { createAsyncTransaction, isValidBool } from "../utils/helper.js"
+import { createAsyncTransaction, isValidBool, retryTransactionWait } from "../utils/helper.js"
 import { IdentityTransactionResult } from "../utils/types.js"
 import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
@@ -130,9 +130,14 @@ export class IdentityRegistryService extends EventEmitter {
         try {
           this.emit("status", "mining", 80)
           
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
+          await retryTransactionWait(
+            async () => {
+              await tx.wait({
+                timeout: TESTNET_TIMEOUT,
+              })
+            },
+            RETRY_TRANSACTION_WAIT_OPTIONS
+          )
           
           this.emit("status", "success", 100, txHash)
           
@@ -183,9 +188,14 @@ export class IdentityRegistryService extends EventEmitter {
         try {
           this.emit("status", "mining", 80)
           
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
+          await retryTransactionWait(
+            async () => {
+              await tx.wait({
+                timeout: TESTNET_TIMEOUT,
+              })
+            },
+            RETRY_TRANSACTION_WAIT_OPTIONS
+          )
           
           this.emit("status", "success", 100, txHash)
           
@@ -234,9 +244,14 @@ export class IdentityRegistryService extends EventEmitter {
         try {
           this.emit("status", "mining", 80)
           
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
+          await retryTransactionWait(
+            async () => {
+              await tx.wait({
+                timeout: TESTNET_TIMEOUT,
+              })
+            },
+            RETRY_TRANSACTION_WAIT_OPTIONS
+          )
           
           this.emit("status", "success", 100, txHash)
           

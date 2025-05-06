@@ -4,7 +4,7 @@ import { compAddrToAztecAddr, getEmailRegistryURL, getPaymentOptions } from "src
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
 import { AccountStorage, BalanceStorage } from "./storages"
-import { KernelAccountWalletWithKey, simulatePublicCall } from "@obsidion/kernel"
+import { KernelAccountWalletWithKey, RETRY_TRANSACTION_WAIT_OPTIONS, retryTransactionWait, simulatePublicCall } from "@obsidion/kernel"
 import { TokenStorage } from "./storages/TokenStorage"
 import { EventEmitter } from "eventemitter3"
 import { createAsyncTransaction, TokenTransactionResult, TESTNET_TIMEOUT } from "@obsidion/kernel"
@@ -359,9 +359,14 @@ export class TokenService extends EventEmitter {
           try {
             this.emit("status", "mining", 80)
 
-            await tx.wait({
-              timeout: this.timeout,
-            })
+            await retryTransactionWait(
+              async () => {
+                await tx.wait({
+                  timeout: this.timeout,
+                })
+              },
+              RETRY_TRANSACTION_WAIT_OPTIONS
+            )
 
             this.emit("status", "success", 100, txHash)
 
@@ -488,9 +493,14 @@ export class TokenService extends EventEmitter {
           try {
             this.emit("status", "mining", 80)
 
-            await tx.wait({
-              timeout: this.timeout,
-            })
+            await retryTransactionWait(
+              async () => {
+                await tx.wait({
+                  timeout: this.timeout,
+                })
+              },
+              RETRY_TRANSACTION_WAIT_OPTIONS
+            )
 
             this.emit("status", "success", 100, txHash)
 

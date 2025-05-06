@@ -37,6 +37,7 @@ export const isValidBool = (response: Fr[][]): boolean => {
   }
 }
 
+
 export const sendEmptyTx = async (wallet: AccountWallet, pxe: PXE): Promise<TxReceipt> => {
   console.log("sendEmptyTx...")
 
@@ -82,4 +83,59 @@ export const sendEmptyTxs = async (wallet: AccountWallet, pxe: PXE, count: numbe
       }
     }
   }
+}
+
+/**
+ * Retry a transaction wait operation multiple times with configurable options
+ * @param fn The function to retry that returns a promise
+ * @param options Configuration options including number of retries, delay between retries, etc.
+ * @returns The result of the successful function call or undefined if all retries fail
+ */
+export const retryTransactionWait = async <T>(
+  fn: () => Promise<T>,
+  options: {
+    maxRetries?: number;
+    delayMs?: number;
+    onError?: (error: any, attempt: number) => void;
+    onRetry?: (attempt: number) => void;
+  } = {}
+): Promise<T | undefined> => {
+  const {
+    maxRetries = 10,
+    delayMs = 1000,
+    onError = (error, attempt) => console.log(`Attempt ${attempt} failed:`, error),
+    onRetry = (attempt) => console.log(`Retrying... Attempt ${attempt + 1}/${maxRetries}`)
+  } = options;
+
+  for (let attempt = 0; attempt < maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      onError(error, attempt + 1);
+      
+      if (attempt < maxRetries - 1) {
+        onRetry(attempt);
+        if (delayMs > 0) {
+          await new Promise(resolve => setTimeout(resolve, delayMs));
+        }
+      }
+    }
+  }
+  
+  return undefined;
+}
+
+/**
+ * @deprecated Use retryTransactionWait instead for more control over retry behavior
+ * Simple retry function that attempts to execute a function multiple times
+ * @param fn The function to retry
+ * @param n Maximum number of retry attempts
+ * @returns The result of the successful function call or undefined if all retries fail
+ */
+export const retryWait = async <T>(fn: () => Promise<T>, n: number = 3): Promise<T | undefined> => {
+  return retryTransactionWait(fn, { 
+    maxRetries: n,
+    delayMs: 0,
+    onError: (error) => console.log("error: ", error)
+  });
 }

@@ -330,11 +330,6 @@ export function ClaimFromEmail() {
     }
   }
 
-  const handleRetryNonce = () => {
-    setNonceRetries(prev => prev + 1)
-    setError(null)
-  }
-
   const reset = () => {
     setStep("verify")
     setEmail("")

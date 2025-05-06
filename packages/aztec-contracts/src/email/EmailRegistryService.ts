@@ -1,4 +1,4 @@
-import { AccountWallet, AztecAddress, deriveKeys, FieldLike, Fr, SendMethodOptions } from "@aztec/aztec.js"
+import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { EventEmitter } from "eventemitter3"
 import { EmailRegistryContract, EmailRegistryContractArtifact } from "../artifacts/EmailRegistry.js"
@@ -6,8 +6,8 @@ import { stringToFixedByteArray, bytesToFields, EMAIL_LEN, processAud, JwtInput 
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { EmailRegistryStoreClient } from "./RegistryStoreClient.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
-import { FEE_MULTIPLIER, TESTNET_TIMEOUT } from "../utils/constants.js"
-import { createAsyncTransaction, isValidBool } from "../utils/helper.js"
+import { FEE_MULTIPLIER, RETRY_TRANSACTION_WAIT_OPTIONS, TESTNET_TIMEOUT } from "../utils/constants.js"
+import { createAsyncTransaction, isValidBool, retryTransactionWait } from "../utils/helper.js"
 import { EmailTransactionResult, EmailRemoveTransactionResult } from "../utils/types.js"
 import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
@@ -146,9 +146,14 @@ export class EmailRegistryService extends EventEmitter {
             // Mining step
             this.emit("status", "mining", 80)
             
-            await tx.wait({
-              timeout: TESTNET_TIMEOUT,
-            })
+            await retryTransactionWait(
+              async () => {
+                await tx.wait({
+                  timeout: TESTNET_TIMEOUT,
+                })
+              },
+              RETRY_TRANSACTION_WAIT_OPTIONS
+            )
             
             this.emit("status", "success", 100, txHash)
             
@@ -235,9 +240,14 @@ export class EmailRegistryService extends EventEmitter {
             // Wait for transaction to be included in a block
             this.emit("status", "mining", 80)
             
-            await tx.wait({
-              timeout: TESTNET_TIMEOUT,
-            })
+            await retryTransactionWait(
+              async () => {
+                await tx.wait({
+                  timeout: TESTNET_TIMEOUT,
+                })
+              },
+              RETRY_TRANSACTION_WAIT_OPTIONS
+            )
             
             this.emit("status", "success", 100, txHash)
             
@@ -305,9 +315,14 @@ export class EmailRegistryService extends EventEmitter {
           try {
             this.emit("status", "mining", 80)
             
-            await tx.wait({
-              timeout: TESTNET_TIMEOUT,
-            })
+            await retryTransactionWait(
+              async () => {
+                await tx.wait({
+                  timeout: TESTNET_TIMEOUT,
+                })
+              },
+              RETRY_TRANSACTION_WAIT_OPTIONS
+            )
             
             this.emit("status", "success", 100, txHash)
             
@@ -391,9 +406,16 @@ export class EmailRegistryService extends EventEmitter {
       }
 
       if (!valid) {
-        await emailRegistry.withWallet(this.admin).methods.add_jwk(hash).send().wait({
-          timeout: TESTNET_TIMEOUT,
-        })
+        const tx = await emailRegistry.withWallet(this.admin).methods.add_jwk(hash).send()
+        
+        await retryTransactionWait(
+          async () => {
+            await tx.wait({
+              timeout: TESTNET_TIMEOUT,
+            })
+          },
+          RETRY_TRANSACTION_WAIT_OPTIONS
+        )
         await this.emailRegistryStoreClient.addJwtToBackend(hash.toString())
 
         console.log(`Added JWK ID: ${hash.toString()}`)
@@ -453,13 +475,19 @@ export class EmailRegistryService extends EventEmitter {
 
         if (isStillValid) {
           console.log("removing", storedJwkId)
-          await emailRegistry
+          const tx = await emailRegistry
             .withWallet(this.admin)
             .methods.remove_jwk(Fr.fromString(storedJwkId))
             .send()
-            .wait({
-              timeout: TESTNET_TIMEOUT,
-            })
+
+          await retryTransactionWait(
+            async () => {
+              await tx.wait({
+                timeout: TESTNET_TIMEOUT,
+              })
+            },
+            RETRY_TRANSACTION_WAIT_OPTIONS
+          )
 
           await this.emailRegistryStoreClient.removeJwtFromBackend(storedJwkId)
         }
@@ -485,9 +513,15 @@ export class EmailRegistryService extends EventEmitter {
         return
       }
 
-      await emailRegistry.methods.add_aud(audHashFr).send().wait({
-        timeout: TESTNET_TIMEOUT,
-      })
+      const tx = await emailRegistry.methods.add_aud(audHashFr).send()
+      await retryTransactionWait(
+        async () => {
+          await tx.wait({
+            timeout: TESTNET_TIMEOUT,
+          })
+        },
+        RETRY_TRANSACTION_WAIT_OPTIONS
+      )
       console.log("Aud added to contract")
     } catch (error) {
       console.error("Error adding aud to contract:", error)
@@ -497,12 +531,17 @@ export class EmailRegistryService extends EventEmitter {
   public async removeAudFromContract(aud: string) {
     try {
       const emailRegistry = await this.getEmailRegistry()
-      await emailRegistry.methods
+      const tx = await emailRegistry.methods
         .remove_aud(Fr.fromString(processAud(aud)))
         .send()
-        .wait({
-          timeout: TESTNET_TIMEOUT,
-        })
+      await retryTransactionWait(
+        async () => {
+          await tx.wait({
+            timeout: TESTNET_TIMEOUT,
+          })
+        },
+        RETRY_TRANSACTION_WAIT_OPTIONS
+      )
       console.log("Aud removed from contract")
     } catch (error) {
       console.error("Error removing aud from contract:", error)
