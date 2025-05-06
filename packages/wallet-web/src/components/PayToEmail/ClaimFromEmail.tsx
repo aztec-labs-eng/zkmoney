@@ -266,7 +266,7 @@ export function ClaimFromEmail() {
       const queueService = TransactionQueueService.getInstance()
       
       // Create claim transaction queue item
-      const claimQueueId = queueService.addToQueue(`Claim Payment using paylink`, 30000)
+      const claimQueueId = queueService.addToQueue(`Claim Payment using paylink`, 300000)
       setQueueId(claimQueueId)
       
       // Get fee payment options

@@ -126,7 +126,7 @@ export function PayToEmail() {
       // Create transaction queue item - estimated 30s for full process
       const newQueueId = queueService.addToQueue(
         `Send ${amount} ${selectedAsset.symbol} to ${email}`, 
-        30000
+        240000
       )
       setQueueId(newQueueId)
             

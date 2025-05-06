@@ -39,7 +39,7 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
     // Create transaction queue item - estimated 20s for full process
     const queueService = TransactionQueueService.getInstance()
     const actionType = "Removing Email from Registry"
-    const queueId = queueService.addToQueue(actionType, 20000)
+    const queueId = queueService.addToQueue(actionType, 180000)
     setQueueId(queueId)
 
     try {
