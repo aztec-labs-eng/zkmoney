@@ -17,7 +17,6 @@ interface AddEmailProps {
   selectedAddress?: string
 }
 
-const EMAIL_LENGTH = 64
 
 export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
   const { kernelAccount } = useAccountContext()
@@ -85,7 +84,7 @@ export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
       // Create transaction queue item - estimated 30s for full process
       const queueService = TransactionQueueService.getInstance()
       const actionType = isChangingEmail ? "Change Email" : "Register Email"
-      const newQueueId = queueService.addToQueue(`${actionType} in Registry`, 30000)
+      const newQueueId = queueService.addToQueue(`${actionType} in Registry`, 240000)
       setQueueId(newQueueId)
       
       // Queue is now updated via the useServiceStatus hook events
