@@ -85,6 +85,20 @@ export function DappExplorer() {
   })
 
   useEffect(() => {
+    // Get the previous route from sessionStorage
+    const previousRoute = sessionStorage.getItem("previousRoute")
+    const currentRoute = window.location.pathname
+
+    // Store current route for next navigation
+    sessionStorage.setItem("previousRoute", currentRoute)
+
+    // Only reload if coming from a different route and not from a direct reload/visit to /apps
+    if (previousRoute && previousRoute !== currentRoute && currentRoute.includes("/apps")) {
+      window.location.reload()
+    }
+  }, [])
+
+  useEffect(() => {
     if (embeddedUrl) {
       localStorage.setItem("obsidion_dapp_url", embeddedUrl)
       updateIsHeaderOpen(false)

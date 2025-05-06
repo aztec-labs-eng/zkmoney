@@ -2,13 +2,7 @@ import { useEffect, useState } from "react"
 import { ExtraParams, ExtraSimulateTxParams, RpcQueueRequest } from "src/backend"
 import { NotFound } from "src/components/NotFound"
 import { useNetworkContext } from "src/contexts"
-import {
-  POPUP_MESSAGE_TYPES,
-  PopupMessage,
-  useAccount,
-  useBroadCastChannel,
-  useObsidionBridge,
-} from "src/hooks"
+import { useAccount, useObsidionBridge } from "src/hooks"
 
 // Since this component is not restricted by the same-origin policy,
 // transport can just be done via postMessage..
@@ -16,12 +10,8 @@ import {
 
 export function Iframe() {
   const { pxe } = useNetworkContext()
-  //   const { kernelAccount, accountExists, masterSecretKey } = useAccount()
-  //   const { bridge, obsidionRpcService, handleSendResponseToHost, loadBridge } =
-  //     useObsidionBridge(false)
   const { kernelAccount } = useAccount()
   const { bridge, obsidionRpcService, handleSendResponseToHost } = useObsidionBridge(false)
-  //   const { validateEvent, channelRef } = useBroadCastChannel()
   const [iframeReady, setIframeReady] = useState(false)
 
   useEffect(() => {
@@ -120,38 +110,6 @@ export function Iframe() {
       obsidionRpcService.off("queueUpdated", handleQueueUpdate)
     }
   }, [obsidionRpcService, bridge, kernelAccount, pxe])
-
-  //   useEffect(() => {
-  //     const handleMessage = async (event: MessageEvent) => {
-  //       console.log("Received event in useAccount: ", event)
-  //       const isValid = await validateEvent(event)
-  //       if (!isValid) {
-  //         console.warn("Invalid message event in useAccount")
-  //         return
-  //       }
-
-  //       const message: PopupMessage = event.data
-  //       console.log("message in useAccount: ", message)
-
-  //       // Handle specific message types
-  //       switch (message.type) {
-  //         case POPUP_MESSAGE_TYPES.OBSIDION_LOAD_BRIDGE_REQ:
-  //           console.log("Received OBSIDION_LOAD_BRIDGE_REQ request")
-  //           loadBridge()
-  //           break
-
-  //         // Handle other message types if necessary
-  //         default:
-  //           console.warn("Unhandled message type in BroadcastChannel:", message.type)
-  //       }
-  //     }
-  //     channelRef.current?.addEventListener("message", handleMessage)
-
-  //     // Cleanup function to remove the event listener
-  //     return () => {
-  //       channelRef.current?.removeEventListener("message", handleMessage)
-  //     }
-  //   }, [accountExists, masterSecretKey, kernelAccount, pxe])
 
   return <NotFound />
 }
