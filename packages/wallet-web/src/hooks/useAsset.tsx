@@ -68,10 +68,10 @@ export const useAsset = () => {
 
     // Get all registered tokens
     const allTokens = new Set<string>()
-    
+
     // Get all tokens from TokenStorage
     const tokens = TokenStorage.getTokens()
-    
+
     // Add all tokens to the set
     tokens.forEach((token) => {
       TokenStorage.addToken({
@@ -82,7 +82,7 @@ export const useAsset = () => {
       })
       allTokens.add(JSON.stringify(token))
     })
-    
+
     const processedTokens = Array.from(allTokens).map((tokenStr) => {
       const token = JSON.parse(tokenStr)
       const constAssetParams = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
@@ -143,7 +143,7 @@ export const useAsset = () => {
             privateBalance: 0,
             publicBalance: 0,
           }
-          
+
           return {
             ...constAssetParams,
             ...token,
@@ -153,7 +153,7 @@ export const useAsset = () => {
           }
         })
         // Filter out tokens with 0 balance
-        .filter(asset => asset.balance > 0)
+        .filter((asset) => asset.balance > 0)
 
       // Single account check at the start
       if (!checkIsSameAccount(accountCompleteAddress)) {
@@ -193,13 +193,13 @@ export const useAsset = () => {
     if (!tokenService) return
     setAssetsLoading(true)
     const accountCompleteAddress = AccountStorage.getCurrentAccount()?.completeAddress
-    
+
     // Get all tokens, not just current account tokens
     const allTokens = TokenStorage.getTokens()
 
-     // Update asset prices
-     await tokenService.getTokenPrice()
-     await tokenService.updateAssetPrices()
+    // Update asset prices
+    await tokenService.getTokenPrice()
+    await tokenService.updateAssetPrices()
 
     if (!checkIsSameAccount(accountCompleteAddress)) {
       setAssetsLoading(false)

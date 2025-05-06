@@ -153,11 +153,10 @@ export class FeeJuiceDeployer {
       throw new Error("FeeJuice contract not initialized")
     }
     const balance = await this.feeJuiceContract.methods.balance_of_public(address).simulate()
-    
+
     //TODO: test, version using simualte public
     //this is an initializer function and not user facing
-    //not using a kernelaccount so dont think i can simualte public here 
-
+    //not using a kernelaccount so dont think i can simualte public here
 
     // const args = [address.toField()]
     // const functionSignature = "balance_of_public((Field))"
@@ -266,7 +265,9 @@ export class FeeJuiceDeployer {
               messageLeafIndex,
             }),
             gasSettings: GasSettings.default({
-              maxFeesPerGas: (await this.obsidionDeployerFPC.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
+              maxFeesPerGas: (
+                await this.obsidionDeployerFPC.getCurrentBaseFees()
+              ).mul(FEE_MULTIPLIER),
             }),
           },
           skipClassRegistration: false,
@@ -293,7 +294,9 @@ export class FeeJuiceDeployer {
               ? new FeeJuicePaymentMethod(this.deployer.getAddress())
               : await getSponsoredFeePaymentMethod(this.pxe),
             gasSettings: GasSettings.default({
-              maxFeesPerGas: (await this.obsidionDeployerFPC.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
+              maxFeesPerGas: (
+                await this.obsidionDeployerFPC.getCurrentBaseFees()
+              ).mul(FEE_MULTIPLIER),
             }),
           },
         })

@@ -253,7 +253,19 @@ export function AccountDisplay() {
         opened={accountSwitchModalOpen}
         onClose={() => setAccountSwitchModalOpen(false)}
         onAddAccount={() => showAccountCreateModal()}
-        onDeleteAccount={async (completeAddress) => {}}
+        onDeleteAccount={async (completeAddress, newCurrentIndex) => {
+          if (newCurrentIndex === undefined) return
+          const newSelectedAccount = AccountStorage.getAccount(newCurrentIndex)
+          if (!newSelectedAccount) return
+
+          setAccount({
+            name: showUnlockModal ? " " : newSelectedAccount.name,
+            completeAddress: newSelectedAccount.completeAddress,
+          })
+        }}
+        onDeleteAllAccounts={async () => {
+          setAccount(null)
+        }}
       />
       <AccountRename
         opened={accountRenameModalOpen}
