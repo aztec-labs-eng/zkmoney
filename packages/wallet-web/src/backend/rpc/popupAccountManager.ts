@@ -56,7 +56,7 @@ export const popupAccountManager = () => {
         currentPXE = await pxeInitPromise
       }
 
-      console.log("currentPXE in recoverKernelAccount: ", currentPXE)
+      console.log("currentPXEE in recoverKernelAccount: ", currentPXE)
       assert(currentPXE, "PXE not found")
 
       assert(secretKey, "Secret key not found")

@@ -15,6 +15,26 @@ const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
   }
 }
 
+function addCorsHeaders(): Plugin {
+  return {
+    name: "add-cors-headers",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.startsWith("/iframe") || req.url?.startsWith("/apps")) {
+          // For iframe routes, allow embedding
+          // res.setHeader("X-Frame-Options", "ALLOWALL")
+        } else {
+          res.setHeader("Cross-Origin-Opener-Policy", "same-origin")
+          res.setHeader("Cross-Origin-Embedder-Policy", "require-corp")
+          // Set X-Frame-Options to deny for non-iframe routes
+          res.setHeader("X-Frame-Options", "DENY")
+        }
+        next()
+      })
+    },
+  }
+}
+
 const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "kernel_account-KernelAccount.json", chunkName: "kernel-account-artifact" },
   { pattern: "webauthn_authenticator-WebauthnModule.json", chunkName: "webauthn-module-artifact" },
@@ -46,6 +66,7 @@ export default defineConfig(() => {
         gzipSize: true,
         brotliSize: true,
       }),
+      addCorsHeaders(),
     ].filter(Boolean),
     resolve: {
       alias: {
