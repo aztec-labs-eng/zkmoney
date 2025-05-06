@@ -27,11 +27,11 @@ import { DEFAULT_DECIMALS } from "./utils/constants"
 
 class Token extends Contract.fromAztec(TokenContract) {}
 
-//const NODE_URL = "http://localhost:8080"
-const NODE_URL = "https://full-node.alpha-testnet.aztec.network"
+const NODE_URL = "http://localhost:4000"
+// const NODE_URL = "https://full-node.alpha-testnet.aztec.network"
 // const WALLET_URL = "http://localhost:5173"
 //const WALLET_URL = "https://app.obsidion.xyz"
-const WALLET_URL = "https://staging.obsidion.xyz"
+const WALLET_URL = "https://porco.obsidion.xyz"
 //const WALLET_URL = "https://fb28-94-174-238-188.ngrok-free.app"
 
 const sdk = new AztecWalletSdk({
