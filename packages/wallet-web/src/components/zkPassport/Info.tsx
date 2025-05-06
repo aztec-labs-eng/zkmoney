@@ -1,5 +1,5 @@
-import { MouseEvent } from "react"
-import { Info, X } from "lucide-react"
+import { MouseEvent, useRef, useEffect } from "react"
+import { Info, X, Shield, UserCheck, Lock, Globe } from "lucide-react"
 
 interface ZKPassportInfoProps {
   isOpen: boolean
@@ -7,6 +7,17 @@ interface ZKPassportInfoProps {
 }
 
 export function ZKPassportInfo({ isOpen, onClose }: ZKPassportInfoProps) {
+  const modalRef = useRef<HTMLDivElement>(null)
+
+  // Handle ESC key to close modal
+  useEffect(() => {
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && isOpen) onClose()
+    }
+    window.addEventListener("keydown", handleEsc)
+    return () => window.removeEventListener("keydown", handleEsc)
+  }, [isOpen, onClose])
+
   if (!isOpen) return null
 
   // Handle clicks on the backdrop to close the modal
@@ -19,62 +30,82 @@ export function ZKPassportInfo({ isOpen, onClose }: ZKPassportInfoProps) {
 
   return (
     <div
-      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+      className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm transition-opacity duration-300 ease-in-out"
       onClick={handleBackdropClick}
     >
-      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-lg max-w-md w-full max-h-[90vh] overflow-y-auto">
-        <div className="p-4 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center">
-          <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200">
+      <div
+        ref={modalRef}
+        className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-md w-full max-h-[90vh] overflow-y-auto animate-in fade-in slide-in-from-bottom-4 duration-300"
+      >
+        <div className="p-5 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center">
+          <h3 className="text-xl font-bold text-gray-800 dark:text-gray-100 flex items-center gap-2">
+            <Shield className="w-5 h-5 text-purple-600 dark:text-blue-400" />
             About ZKPassport
           </h3>
           <button
             onClick={onClose}
-            className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+            className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 rounded-full p-1 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+            aria-label="Close"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-4">
-          <div className="space-y-4 text-gray-700 dark:text-gray-300">
-            <p>
-              ZKPassport is a privacy-preserving identity verification system that allows you to
-              prove your identity without revealing personal information.
-            </p>
+        <div className="p-6">
+          <div className="space-y-6 text-gray-700 dark:text-gray-300">
+            <div className="bg-purple-50 dark:bg-gray-700/50 rounded-lg p-4 border-l-4 border-purple-500 dark:border-blue-500">
+              <p className="text-gray-800 dark:text-gray-200">
+                ZKPassport is a privacy-preserving identity verification system that allows you to
+                prove your identity without revealing personal information.
+              </p>
+            </div>
 
-            <h4 className="font-medium text-gray-800 dark:text-gray-200">How it works:</h4>
-            <ol className="list-decimal pl-5 space-y-2">
-              <li>Follow the link below to get the ZKPassport app</li>
-              <li>
-                Download the Start receiving directly to your email by associating it with your
-                account. app on your mobile device
-              </li>
-              <li>Scan your passport or ID document</li>
-              <li>Generate zero-knowledge proofs of your identity</li>
-              <li>Use these proofs to verify your identity without revealing any personal data</li>
-            </ol>
+            <div>
+              <h4 className="font-semibold text-lg text-gray-800 dark:text-gray-100 mb-3 flex items-center gap-2">
+                <UserCheck className="w-5 h-5 text-purple-600 dark:text-blue-400" />
+                How it works:
+              </h4>
+              <ol className="list-decimal pl-6 space-y-3">
+                <li>Follow the link below to get the ZKPassport app</li>
+                <li>Download the app on your mobile device</li>
+                <li>Scan your passport or ID document</li>
+                <li>Generate zero-knowledge proofs of your identity</li>
+                <li>
+                  Use these proofs to verify your identity without revealing any personal data
+                </li>
+              </ol>
+            </div>
 
-            <h4 className="font-medium text-gray-800 dark:text-gray-200">Benefits:</h4>
-            <ul className="list-disc pl-5 space-y-2">
-              <li>Privacy-preserving: Only proves what's necessary without revealing other data</li>
-              <li>Secure: Uses cryptographic zero-knowledge proofs</li>
-              <li>
-                User-controlled: You decide when and where to share your verification, we only
-                verify that you have a valid passport, no additional information is shared
-              </li>
-              <li>
-                Interacting with accounts that are verified by ZKPassport allows you to know that
-                you are interacting with a real person
-              </li>
-            </ul>
+            <div>
+              <h4 className="font-semibold text-lg text-gray-800 dark:text-gray-100 mb-3 flex items-center gap-2">
+                <Lock className="w-5 h-5 text-purple-600 dark:text-blue-400" />
+                Benefits:
+              </h4>
+              <ul className="space-y-3">
+                {[
+                  "Privacy-preserving: Only proves what's necessary without revealing other data",
+                  "Secure: Uses cryptographic zero-knowledge proofs",
+                  "User-controlled: You decide when and where to share your verification",
+                  "Verification ensures you're interacting with real people",
+                ].map((benefit, i) => (
+                  <li key={i} className="flex items-start gap-2">
+                    <div className="mt-1 min-w-5 h-5 rounded-full bg-purple-100 dark:bg-blue-900/30 flex items-center justify-center">
+                      <div className="w-2 h-2 rounded-full bg-purple-600 dark:bg-blue-500" />
+                    </div>
+                    <span>{benefit}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
 
-            <div className="mt-6 flex justify-center">
+            <div className="mt-8 flex justify-center">
               <a
                 href="https://zkpassport.id"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-2 px-4 py-2 bg-purple-600 dark:bg-blue-600 text-white rounded-md hover:bg-purple-700 dark:hover:bg-blue-700 transition-colors focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-600 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-gray-900"
+                className="flex items-center gap-2 px-5 py-3 bg-gradient-to-r from-purple-600 to-purple-700 dark:from-blue-600 dark:to-blue-700 text-white rounded-lg hover:shadow-lg transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-600 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-gray-900 font-medium"
               >
+                <Globe className="w-5 h-5" />
                 Get the ZKPassport App
               </a>
             </div>
@@ -89,7 +120,7 @@ export function ZKPassportInfoButton({ onClick }: { onClick: () => void }) {
   return (
     <button
       onClick={onClick}
-      className="flex items-center gap-2 px-4 py-2 bg-purple-600 dark:bg-blue-600 text-white rounded-md hover:bg-purple-700 dark:hover:bg-blue-700 transition-colors focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-600 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-gray-900"
+      className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-purple-600 to-purple-700 dark:from-blue-600 dark:to-blue-700 text-white rounded-md hover:shadow-md transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-600 focus:ring-offset-2 focus:ring-offset-white dark:focus:ring-offset-gray-900"
       title="About zkPassport"
     >
       <p>Info</p>
