@@ -1,6 +1,7 @@
 import { X } from "lucide-react"
 import { useEffect, useState } from "react"
-import { DEFAULT_DECIMALS } from "@obsidion/kernel"
+import { useAccountContext, useNetworkContext } from "src/contexts"
+import { TokenService } from "src/backend/services/TokenService"
 interface AddTokenModalProps {
   opened: boolean
   onClose: () => void
@@ -15,21 +16,17 @@ export function AddTokenModal(
   },
 ) {
   const [address, setAddress] = useState("")
-  const [name, setName] = useState("")
-  const [symbol, setSymbol] = useState("")
-  const [decimals, setDecimals] = useState<number>(DEFAULT_DECIMALS)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<boolean>(false)
+  const { kernelAccount } = useAccountContext()
+  const { pxe, aztecNode } = useNetworkContext()
 
   useEffect(() => {
     if (success === true) {
       setTimeout(() => {
         setSuccess(false)
         setAddress("")
-        setName("")
-        setSymbol("")
-        setDecimals(DEFAULT_DECIMALS)
         onClose()
       }, 2000)
     }
@@ -43,7 +40,12 @@ export function AddTokenModal(
     setLoading(true)
     e.preventDefault()
     try {
-      await onSave(address, name, symbol, decimals)
+      const tokenInfo = await fetchTokenInformation(address)
+      console.log("name: ", tokenInfo.name)
+      console.log("symbol: ", tokenInfo.symbol)
+      console.log("decimals: ", tokenInfo.decimals)
+      console.log("address: ", address)
+      await onSave(address, tokenInfo.name, tokenInfo.symbol, tokenInfo.decimals)
       setSuccess(true)
     } catch (error: any) {
       setError(error.message)
@@ -51,6 +53,22 @@ export function AddTokenModal(
       setLoading(false)
     }
   }
+
+  const fetchTokenInformation = async (address: string) => {
+    if (!kernelAccount) {
+      throw new Error("Kernel account not found")
+    }
+    if (!pxe) {
+      throw new Error("PXE not found")
+    }
+    if (!aztecNode) {
+      throw new Error("Aztec node not found")
+    }
+    const tokenService = new TokenService(pxe, aztecNode, kernelAccount)
+    const tokenInfo = await tokenService.fetchTokenInformation(address, kernelAccount)
+    return tokenInfo
+  }
+
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
@@ -80,59 +98,6 @@ export function AddTokenModal(
               required
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              className="w-full rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-purple-300 focus:ring focus:ring-purple-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <label
-              htmlFor="name"
-              className="block text-sm font-medium text-gray-700 dark:text-gray-300"
-            >
-              Name <span className="text-purple-600 dark:text-blue-400">*</span>
-            </label>
-            <input
-              id="name"
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-purple-300 focus:ring focus:ring-purple-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <label
-              htmlFor="symbol"
-              className="block text-sm font-medium text-gray-700 dark:text-gray-300"
-            >
-              Symbol <span className="text-purple-600 dark:text-blue-400">*</span>
-            </label>
-            <input
-              id="symbol"
-              type="text"
-              required
-              value={symbol}
-              onChange={(e) => setSymbol(e.target.value)}
-              className="w-full rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-purple-300 focus:ring focus:ring-purple-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <label
-              htmlFor="decimals"
-              className="block text-sm font-medium text-gray-700 dark:text-gray-300"
-            >
-              Decimals <span className="text-purple-600 dark:text-blue-400">*</span>
-            </label>
-            <input
-              id="decimals"
-              type="number"
-              required
-              min="0"
-              max={DEFAULT_DECIMALS}
-              value={decimals}
-              onChange={(e) => setDecimals(parseInt(e.target.value))}
               className="w-full rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-purple-300 focus:ring focus:ring-purple-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200"
             />
           </div>

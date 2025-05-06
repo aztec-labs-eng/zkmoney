@@ -13,7 +13,7 @@ import {
 } from "lucide-react"
 import numeral from "numeral"
 import { Asset } from "src/types"
-import { useAssetContext, useUIConfigContext, useNetworkContext } from "src/contexts"
+import { useAssetContext, useUIConfigContext, useNetworkContext, useAccountContext } from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { useCopyText } from "src/hooks"
 import {
@@ -22,6 +22,7 @@ import {
   TransactionQueueService,
   TokenStorage,
   getSupportedTokenClasses,
+  TokenService,
 } from "src/backend"
 import { AddTokenModal, RemoveTokenModal } from "./modals"
 import { AztecAddress } from "@aztec/aztec.js"
@@ -32,6 +33,7 @@ export function Balance() {
   const { pxe, aztecNode, isPXESynched } = useNetworkContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset, tokenService } = useAssetContext()
   const { updateSelectedAction } = useUIConfigContext()
+  const { kernelAccount } = useAccountContext()
 
   const [faucetService, setFaucetService] = useState<FaucetService | null>(null)
 
@@ -142,33 +144,12 @@ export function Balance() {
     decimals: number,
   ) => {
     console.log("Adding token...", address, name, symbol, decimals)
-    if (!pxe || !aztecNode) {
-      console.error("PXE or Aztec Node not found")
+    if (!pxe || !aztecNode || !kernelAccount) {
+      console.error("PXE or Aztec Node or Kernel Account not found")
       return
     }
 
     try {
-      const contract = await aztecNode.getContract(AztecAddress.fromString(address))
-      if (!contract) {
-        console.error("Contract not found in Aztec Node")
-        return
-      }
-
-      let TokenContractArtifact
-      const supportedTokenClasses = await getSupportedTokenClasses()
-      const tokenClass = Object.values(supportedTokenClasses).find(
-        (tokenClass) => tokenClass.CLASS_ID === contract.currentContractClassId.toString(),
-      )
-      if (!tokenClass) {
-        throw new Error("Unsupported token contract")
-      }
-      TokenContractArtifact = tokenClass.ARTIFACT
-
-      await pxe.registerContract({
-        instance: contract,
-        artifact: TokenContractArtifact,
-      })
-
       // Just add the token globally now
       TokenStorage.addToken({ address, name, symbol, decimals })
       loadAssets(true)

@@ -7,10 +7,11 @@ import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { useEmail, usePayToEmail, useServiceStatus } from "src/hooks"
 import { useLocation, useNavigate } from "react-router-dom"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { TransactionService } from "src/backend/services"
+import { TokenService, TokenStorage, TransactionService } from "src/backend/services"
 import { getPaymentOptions } from "src/utils"
 import { PayToEmailClaimTransactionResult } from "@obsidion/kernel"
 import { useAccountModal } from "src/contexts/useAccountModalContext"
+import { AztecAddress } from "@aztec/aztec.js"
 
 export function ClaimFromEmail() {
   const location = useLocation()
@@ -25,7 +26,7 @@ export function ClaimFromEmail() {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
   const { kernelAccount, accountExists } = useAccountContext()
-  const { pxe } = useNetworkContext()
+  const { pxe, aztecNode } = useNetworkContext()
   const { showAccountCreateModal } = useAccountModal()
   const [receivedAmount, setReceivedAmount] = useState<string | null>(null)
   const [tokenSymbol, setTokenSymbol] = useState<string | null>(null)
@@ -227,6 +228,10 @@ export function ClaimFromEmail() {
       showAccountCreateModal()
       return
     }
+    if (!aztecNode) {
+      setError("Aztec node not found")
+      return
+    }
 
     if (!escrowSecret) {
       setError("Please enter the email claim secret")
@@ -294,6 +299,11 @@ export function ClaimFromEmail() {
 
       // mark as being mined
       queueService.updateStatus(claimQueueId, "mining", 80, undefined, txHash)
+
+      // fetch token information
+      const tokenService = new TokenService(pxe, aztecNode, kernelAccount)
+      const tokenInfo = await tokenService.fetchTokenInformation(tokenAddress, kernelAccount)
+      TokenStorage.addToken({ address: tokenAddress, name: tokenInfo.name, symbol: tokenInfo.symbol, decimals: tokenInfo.decimals })
 
       const txResult = await result.txPromise
 

@@ -4,7 +4,7 @@ import { compAddrToAztecAddr, getEmailRegistryURL, getPaymentOptions } from "src
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
 import { AccountStorage, BalanceStorage } from "./storages"
-import { KernelAccountWalletWithKey, RETRY_TRANSACTION_WAIT_OPTIONS, retryTransactionWait, simulatePublicCall } from "@obsidion/kernel"
+import { KernelAccountWalletWithKey, RETRY_TRANSACTION_WAIT_OPTIONS, retryTransactionWait, simulatePublicCall, TokenContractArtifact } from "@obsidion/kernel"
 import { TokenStorage } from "./storages/TokenStorage"
 import { EventEmitter } from "eventemitter3"
 import { createAsyncTransaction, TokenTransactionResult, TESTNET_TIMEOUT } from "@obsidion/kernel"
@@ -110,6 +110,68 @@ export class TokenService extends EventEmitter {
     } catch (error) {
       console.error("Error fetching token prices:", error)
       return null
+    }
+  }
+
+  public async fetchTokenInformation(address: string, kernelAccount: KernelAccountWalletWithKey) {
+    if (!this.pxe || !this.node || !this.currentWallet) {
+      throw new Error("PXE or Aztec Node or Kernel Account not initialized")
+    }
+    const tokenAddress = AztecAddress.fromString(address)
+
+    await this.importTokenContract(tokenAddress)
+
+    // Define functions to retrieve token information with retry logic
+    const getTokenName = async () => {
+      const tokenNameFunctionSignature = "public_get_name()"
+      const tokenNameFr = await retryTransactionWait(
+        () => simulatePublicCall(kernelAccount, TokenContractArtifact, tokenNameFunctionSignature, tokenAddress, []),
+        RETRY_TRANSACTION_WAIT_OPTIONS
+      )
+      if (!tokenNameFr) throw new Error("Failed to get token name after retries")
+      const tokenName = tokenNameFr.toString()
+      // Convert hex encoded string to normal characters if it's a hex string
+      return tokenName.startsWith('0x') ? Buffer.from(tokenName.slice(2), 'hex').toString() : tokenName
+    }
+
+    const getTokenSymbol = async () => {
+      const tokenSymbolFunctionSignature = "public_get_symbol()"
+      const tokenSymbolFr = await retryTransactionWait(
+        () => simulatePublicCall(kernelAccount, TokenContractArtifact, tokenSymbolFunctionSignature, tokenAddress, []),
+        RETRY_TRANSACTION_WAIT_OPTIONS
+      )
+      if (!tokenSymbolFr) throw new Error("Failed to get token symbol after retries")
+      const tokenSymbol = tokenSymbolFr.toString()
+      // Convert hex encoded string to normal characters if it's a hex string
+      return tokenSymbol.startsWith('0x') ? Buffer.from(tokenSymbol.slice(2), 'hex').toString() : tokenSymbol
+    }
+
+    const getTokenDecimals = async () => {
+      const tokenDecimalsFunctionSignature = "public_get_decimals()"
+      const tokenDecimalsFr = await retryTransactionWait(
+        () => simulatePublicCall(kernelAccount, TokenContractArtifact, tokenDecimalsFunctionSignature, tokenAddress, []),
+        RETRY_TRANSACTION_WAIT_OPTIONS
+      )
+      if (!tokenDecimalsFr) throw new Error("Failed to get token decimals after retries")
+      const tokenDecimals = tokenDecimalsFr.toString()
+      return parseInt(tokenDecimals)
+    }
+
+    // Execute all calls in parallel
+    const [decodedName, decodedSymbol, parsedDecimals] = await Promise.all([
+      getTokenName(),
+      getTokenSymbol(),
+      getTokenDecimals()
+    ]);
+
+    console.log("tokenName: ", decodedName)
+    console.log("tokenSymbol: ", decodedSymbol)
+    console.log("tokenDecimals: ", parsedDecimals)
+    
+    return {
+      name: decodedName,
+      symbol: decodedSymbol,
+      decimals: parsedDecimals
     }
   }
 
@@ -526,7 +588,7 @@ export class TokenService extends EventEmitter {
     return parseUnits(amount.toString(), decimals)
   }
 
-  private async importTokenContract(address: AztecAddress) {
+  public async importTokenContract(address: AztecAddress) {
     let tokenContractMetadata = await this.pxe.getContractMetadata(address)
     const instanceNotFound = !tokenContractMetadata.contractInstance
     if (instanceNotFound) {
