@@ -4,6 +4,7 @@
   "private": true,
   "license": "(MIT-0 OR Apache-2.0)",
   "scripts": {
+    "preinstall": "corepack prepare pnpm@8.10.0 --activate",
     "lint": "yarn lint:eslint && yarn lint:misc --check",
     "lint:eslint": "eslint . --cache --ext js,ts",
     "lint:fix": "yarn lint:eslint --fix && yarn lint:misc --write",
@@ -55,7 +56,7 @@
     "vite-plugin-resolve": "^2.5.2"
   },
   "engines": {
-    "node": ">=18.0.0"
+  "node": "18.x"
   },
   "packageManager": "pnpm@8.10.0"
 }
