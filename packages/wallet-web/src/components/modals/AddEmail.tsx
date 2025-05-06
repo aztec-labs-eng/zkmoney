@@ -252,7 +252,7 @@ export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
             <p className="text-gray-600 dark:text-gray-300 max-w-sm">
               {isChangingEmail
                 ? "Update your email using Google Sign-In. Your old email will be replaced with the new one."
-                : "Link your email to your Aztec account using your Google account. This will allow others to find and send assets to you using your email address."}
+                : "Link your Google account to your Aztec account using the popup at the top right of the screen. This will allow others to find and send assets directly to you using your email address."}
             </p>
 
             <div className="flex items-center mt-2 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg w-full max-w-md">
@@ -287,7 +287,7 @@ export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
                 </div>
               )}
 
-              {!loading && (
+              {/*!loading && (
                 <button
                   onClick={() => {
                     const googleLoginButton = document.querySelector(
@@ -320,7 +320,7 @@ export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
                   </svg>
                   Continue with Google
                 </button>
-              )}
+              )*/}
             </div>
           </div>
         )}
