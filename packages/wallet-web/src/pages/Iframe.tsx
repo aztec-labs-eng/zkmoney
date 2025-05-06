@@ -26,63 +26,6 @@ export function Iframe() {
     useObsidionBridge(false)
   const { validateEvent, channelRef } = useBroadCastChannel()
   const [iframeReady, setIframeReady] = useState(false)
-  const [storageGranted, setStorageGranted] = useState(false)
-  console.log("storageGrantedd: ", storageGranted)
-
-  // 1. Define the Storage Access API helper:
-  const ensureStorageAccess = useCallback(async () => {
-    if (!document.hasStorageAccess) {
-      console.warn("Storage Access API not supported")
-      return
-    }
-    // if (await document.hasStorageAccess()) {
-    //   console.log("Already have storage access")
-
-    //   const data = localStorage.getItem(ACCOUNT_STORAGE_KEY)
-    //   if (data) {
-    //     const parsedData = JSON.parse(data)
-    //     console.log("parsedData: ", parsedData)
-    //   }
-    //   setStorageGranted(true)
-    //   return
-    // }
-    try {
-      await document.requestStorageAccess()
-      location.reload()
-      console.log("Storage access granted!")
-      const keys = [
-        ACCOUNT_STORAGE_KEY,
-        "obsidion_addresses",
-        "obsidion_balances",
-        "obsidion_tokens",
-        "obsidion_emails",
-      ]
-
-      for (const key of keys) {
-        const data = localStorage.getItem(key)
-        if (data) {
-          const parsedData = JSON.parse(data)
-          console.log("parsedData: ", key, parsedData)
-        }
-      }
-
-      setStorageGranted(true)
-    } catch (err) {
-      console.warn("Storage access denied or unavailable", err)
-    }
-  }, [])
-
-  // 2. Hook it up to a user gesture: here we listen for the *first* click anywhere.
-  useEffect(() => {
-    if (storageGranted) return
-    const onClick = async () => {
-      await ensureStorageAccess()
-      document.removeEventListener("click", onClick)
-    }
-    // document.addEventListener("click", onClick)
-    // return () => document.removeEventListener("click", onClick)
-    onClick()
-  }, [ensureStorageAccess, storageGranted])
 
   useEffect(() => {
     if (pxe && aztecNode && kernelAccount && obsidionRpcService && bridge && !iframeReady) {

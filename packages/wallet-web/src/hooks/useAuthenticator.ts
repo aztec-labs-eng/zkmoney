@@ -39,7 +39,7 @@ export const useAuthenticator = () => {
 
     initiWebAuthnService()
     initDevModeAuthenticatorService()
-  }, [pxe])
+  }, [pxe, aztecNode])
 
   useEffect(() => {
     if (!pxe || !aztecNode) return
@@ -49,7 +49,11 @@ export const useAuthenticator = () => {
     getAuthenticatorService(currentAccount.signKeyConfig.type, pxe, aztecNode)
   }, [webAuthnAuthenticatorService, devModeAuthenticatorService, pxe, aztecNode])
 
-  async function getAuthenticatorService(signKeyType: SIGN_KEY_TYPE, pxe: PXE, aztecNode: AztecNode) {
+  async function getAuthenticatorService(
+    signKeyType: SIGN_KEY_TYPE,
+    pxe: PXE,
+    aztecNode: AztecNode,
+  ) {
     let service
     if (signKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
       service = webAuthnAuthenticatorService ?? new WebAuthnServiceService(pxe, aztecNode)

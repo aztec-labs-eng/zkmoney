@@ -93,7 +93,8 @@ export const useAccount = () => {
   }
 
   const getAccountContract = async (secretKey: Fr, pxe: PXEService) => {
-    if (!aztecNode) return
+    if (!isDefined(aztecNode, "aztecNode")) return
+
     console.log("getAccountContract...")
     const currentAccount = AccountStorage.getCurrentAccount()
     if (!isDefined(currentAccount, "currentAccount") || !isDefined(pxe, "pxe")) {
@@ -102,10 +103,11 @@ export const useAccount = () => {
 
     if (!isDefined(authenticatorService, "authenticatorService")) return
     const authenticator = await authenticatorService.getAuthenticator()
-
+    console.log("authenticator in getAccountContract: ", authenticator)
     if (!isDefined(authenticator, "authenticator not found")) return
 
     try {
+      console.log("getKernelAccountWallet...")
       const kernelAccount = await getKernelAccountWallet(
         pxe,
         aztecNode,
@@ -181,7 +183,6 @@ export const useAccount = () => {
   }
 
   const createAccount = async (isImport: boolean, emailParams?: EmailParams) => {
-
     console.log("createAccount...")
     const latestIndex = AccountStorage.getTotalAccountLen()
     console.log("latestIndex in createAccount: ", latestIndex)

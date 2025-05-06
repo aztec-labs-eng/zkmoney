@@ -73,10 +73,12 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
     console.log("getDevAuthenticator...: ")
 
     if (this.authenticator) {
+      console.log("authenticator already exists")
       return this.authenticator
     }
 
     const devModuleAddress = await this.getModuleAddress()
+    console.log("devModuleAddress: ", devModuleAddress)
     assert(devModuleAddress, "No dev module address found")
 
     return new DevAuthenticator(devModuleAddress, Buffer.from([]))
