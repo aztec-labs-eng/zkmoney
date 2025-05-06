@@ -68,10 +68,10 @@ export const useAsset = () => {
 
     // Get all registered tokens
     const allTokens = new Set<string>()
-    
+
     // Get all tokens from TokenStorage
     const tokens = TokenStorage.getTokens()
-    
+
     // Add all tokens to the set
     tokens.forEach((token) => {
       TokenStorage.addToken({
@@ -82,7 +82,7 @@ export const useAsset = () => {
       })
       allTokens.add(JSON.stringify(token))
     })
-    
+
     const processedTokens = Array.from(allTokens).map((tokenStr) => {
       const token = JSON.parse(tokenStr)
       const constAssetParams = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
@@ -133,17 +133,13 @@ export const useAsset = () => {
       // Map through tokens and get their balances
       const updatedAssets = tokens
         .map((token) => {
-          let constAssetParams = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
-
-          if (!constAssetParams) {
-            constAssetParams = ASSET_CONSTANTS.ANY
-          }
+          let constAssetParams = matchTokenToAssetConstant(token);
 
           const tokenBalances = balances[token.address] ?? {
             privateBalance: 0,
             publicBalance: 0,
           }
-          
+
           return {
             ...constAssetParams,
             ...token,
@@ -153,7 +149,7 @@ export const useAsset = () => {
           }
         })
         // Filter out tokens with 0 balance
-        .filter(asset => asset.balance > 0)
+        .filter((asset) => asset.balance > 0)
 
       // Single account check at the start
       if (!checkIsSameAccount(accountCompleteAddress)) {
@@ -188,18 +184,47 @@ export const useAsset = () => {
     }
   }
 
+  // Helper function to match tokens to asset constants by symbol and name
+  const matchTokenToAssetConstant = (token: Token) => {
+    // 1. First try direct symbol match (case-sensitive)
+    let assetConstant = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS];
+    
+    if (assetConstant) return assetConstant;
+    
+    // 2. Try case-insensitive symbol match
+    const symbolUpper = token.symbol.toUpperCase();
+    for (const key in ASSET_CONSTANTS) {
+      if (key.toUpperCase() === symbolUpper) {
+        return ASSET_CONSTANTS[key as keyof typeof ASSET_CONSTANTS];
+      }
+    }
+    
+    // 3. Try matching by name for common tokens (more reliable for some tokens)
+    const nameLower = token.name.toLowerCase();
+    if (nameLower.includes('ethereum') || nameLower === 'eth') {
+      return ASSET_CONSTANTS.ETH;
+    } else if (nameLower.includes('dai') || nameLower === 'dai stablecoin') {
+      return ASSET_CONSTANTS.DAI;
+    } else if (nameLower.includes('usd coin') || nameLower === 'usdc') {
+      return ASSET_CONSTANTS.USDC;
+    }
+    
+    // 4. Default to unknown if no matches found
+    return ASSET_CONSTANTS.ANY;
+  };
+
   const loadAssets = async (skipLocal = false) => {
     console.log("loadAssets...")
     if (!tokenService) return
     setAssetsLoading(true)
     const accountCompleteAddress = AccountStorage.getCurrentAccount()?.completeAddress
-    
+
     // Get all tokens, not just current account tokens
     const allTokens = TokenStorage.getTokens()
 
-     // Update asset prices
-     await tokenService.getTokenPrice()
-     await tokenService.updateAssetPrices()
+    // Update asset prices
+    await tokenService.getTokenPrice()
+    await tokenService.updateAssetPrices()
 
     if (!checkIsSameAccount(accountCompleteAddress)) {
       setAssetsLoading(false)

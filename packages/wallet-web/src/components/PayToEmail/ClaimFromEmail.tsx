@@ -7,9 +7,11 @@ import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { useEmail, usePayToEmail, useServiceStatus } from "src/hooks"
 import { useLocation, useNavigate } from "react-router-dom"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { TransactionService } from "src/backend/services"
+import { TokenService, TokenStorage, TransactionService } from "src/backend/services"
 import { getPaymentOptions } from "src/utils"
 import { PayToEmailClaimTransactionResult } from "@obsidion/kernel"
+import { useAccountModal } from "src/contexts/useAccountModalContext"
+import { AztecAddress } from "@aztec/aztec.js"
 
 export function ClaimFromEmail() {
   const location = useLocation()
@@ -23,8 +25,9 @@ export function ClaimFromEmail() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
-  const { kernelAccount } = useAccountContext()
-  const { pxe } = useNetworkContext()
+  const { kernelAccount, accountExists } = useAccountContext()
+  const { pxe, aztecNode } = useNetworkContext()
+  const { showAccountCreateModal } = useAccountModal()
   const [receivedAmount, setReceivedAmount] = useState<string | null>(null)
   const [tokenSymbol, setTokenSymbol] = useState<string | null>(null)
   const [copiedTxId, setCopiedTxId] = useState(false)
@@ -33,6 +36,7 @@ export function ClaimFromEmail() {
   const [nonceLoading, setNonceLoading] = useState(true)
   const [jwt, setJwt] = useState<JwtInput | null>(null)
   const [partialAddress, setPartialAddress] = useState("")
+  const [tokenAddress, setTokenAddress] = useState<string | null>(null)
   const { emailRegistryService } = useEmail()
   const { payToEmailService } = usePayToEmail()
   const [nonceRetries, setNonceRetries] = useState(0)
@@ -45,23 +49,36 @@ export function ClaimFromEmail() {
   // Connect to service status if queueId exists
   useServiceStatus(payToEmailService, queueId);
 
+  // Check if account exists and prompt to create one if needed
+  useEffect(() => {
+    if (accountExists === false) {
+      // User doesn't have an account - show a message but don't automatically show modal
+      // We'll trigger the modal when they try to proceed
+      showAccountCreateModal()
+      setError("You need to create an account to claim payments.")
+    } else if (error === "You need to create an account to claim payments." && accountExists === true) {
+      // Clear the error if they've created an account
+      setError(null)
+    }
+  }, [accountExists])
+
   // Parse URL parameters on component mount
   useEffect(() => {
     // Get query parameters from both standard URL and hash-based routing
     const searchParams = new URLSearchParams(location.search)
-    // // Also check hash fragment for parameters in case of hash-based routing
-    // const hashParams = location.hash ? new URLSearchParams(location.hash.split('?')[1] || '') : new URLSearchParams()
-    
+
     // Try to get params from either source
     const secretParam = searchParams.get('secret') 
     const senderParam = searchParams.get('sender') 
     const partialAddressParam = searchParams.get('partial') 
+    const tokenAddressParam = searchParams.get('token')
 
     
-    if (secretParam && senderParam && partialAddressParam) {
+    if (secretParam && senderParam && partialAddressParam && tokenAddressParam) {
       setEscrowSecret(secretParam)
       setSenderAddress(senderParam)
       setPartialAddress(partialAddressParam)
+      setTokenAddress(tokenAddressParam)
       setFromPaylink(true)
       
       // We've pre-filled the parameters but still need email verification
@@ -93,7 +110,7 @@ export function ClaimFromEmail() {
     if (!input || input.trim() === '') return;
     
     try {
-      let secret, sender, partial;
+      let secret, sender, partial, tokenAddress;
       
       // If the input is a full URL, extract parameters
       if (input.includes('?')) {
@@ -101,18 +118,21 @@ export function ClaimFromEmail() {
         secret = url.searchParams.get('secret');
         sender = url.searchParams.get('sender');
         partial = url.searchParams.get('partial');
+        tokenAddress = url.searchParams.get('token');
       } else {
         // If it's just the parameters, try to parse them directly
         const params = new URLSearchParams(input);
         secret = params.get('secret');
         sender = params.get('sender');
         partial = params.get('partial');
+        tokenAddress = params.get('token');
       }
       
       if (secret && sender && partial) {
         setEscrowSecret(secret);
         setSenderAddress(sender);
         setPartialAddress(partial);
+        setTokenAddress(tokenAddress);
         setFromPaylink(true);
         setError(null); // Clear any existing errors
         
@@ -138,6 +158,13 @@ export function ClaimFromEmail() {
   }
 
   const handleGoogleSuccess = async (credentialResponse: CredentialResponse) => {
+    // Check if user has an account first
+    if (accountExists === false) {
+      setError("You need to create an account before claiming payments.")
+      showAccountCreateModal()
+      return
+    }
+
     if (!kernelAccount || !pxe) {
       setError("Wallet not initialized")
       return
@@ -197,6 +224,17 @@ export function ClaimFromEmail() {
   }
 
   const handleClaim = async () => {
+    // Check if user has an account first
+    if (accountExists === false) {
+      setError("You need to create an account before claiming payments.")
+      showAccountCreateModal()
+      return
+    }
+    if (!aztecNode) {
+      setError("Aztec node not found")
+      return
+    }
+
     if (!escrowSecret) {
       setError("Please enter the email claim secret")
       return
@@ -209,6 +247,11 @@ export function ClaimFromEmail() {
 
     if (!partialAddress) {
       setError("Please enter the partial address")
+      return
+    }
+
+    if (!tokenAddress) {
+      setError("Please enter the token address")
       return
     }
 
@@ -225,12 +268,12 @@ export function ClaimFromEmail() {
       const queueService = TransactionQueueService.getInstance()
       
       // Create claim transaction queue item
-      const claimQueueId = queueService.addToQueue(`Claim Payment using paylink`, 30000)
+      const claimQueueId = queueService.addToQueue(`Claim Payment using paylink`, 300000)
       setQueueId(claimQueueId)
       
       // Get fee payment options
       const paymentOptions = await getPaymentOptions(pxe)
-      
+    
       // Get email registry contract address
       const emailRegistry = await emailRegistryService.getEmailRegistry()
       
@@ -239,8 +282,10 @@ export function ClaimFromEmail() {
         escrowSecret,
         senderAddress,
         partialAddress,
+        tokenAddress,
         jwt,
         emailRegistry.address,
+        kernelAccount,
         paymentOptions
       )
       const txHash = (await result.txHash).toString()
@@ -256,6 +301,11 @@ export function ClaimFromEmail() {
 
       // mark as being mined
       queueService.updateStatus(claimQueueId, "mining", 80, undefined, txHash)
+
+      // fetch token information
+      const tokenService = new TokenService(pxe, aztecNode, kernelAccount)
+      const tokenInfo = await tokenService.fetchTokenInformation(tokenAddress, kernelAccount)
+      TokenStorage.addToken({ address: tokenAddress, name: tokenInfo.name, symbol: tokenInfo.symbol, decimals: tokenInfo.decimals })
 
       const txResult = await result.txPromise
 
@@ -303,11 +353,6 @@ export function ClaimFromEmail() {
     }
   }
 
-  const handleRetryNonce = () => {
-    setNonceRetries(prev => prev + 1)
-    setError(null)
-  }
-
   const reset = () => {
     setStep("verify")
     setEmail("")
@@ -342,6 +387,16 @@ export function ClaimFromEmail() {
           {error && (
             <div className="mb-4 rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200">
               {error}
+              {accountExists === false && (
+                <div className="mt-2">
+                  <button 
+                    onClick={showAccountCreateModal}
+                    className="px-3 py-1 bg-red-700 hover:bg-red-800 dark:bg-red-700 dark:hover:bg-red-800 text-white rounded-md text-sm"
+                  >
+                    Create Account
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

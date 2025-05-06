@@ -25,7 +25,7 @@ import { getSchnorrAccount } from "@aztec/accounts/schnorr"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { getDeployedSponsoredFPCAddress } from "../../src/fee/sponsored_fpc.js"
-import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepament_method.js"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
 import { ObsidionFeeJuicePaymentMethod } from "../../src/fee/obsidion_feepayment_method.js"
 
 //test for aztecs fee paying contract
@@ -269,17 +269,6 @@ let paymentMethod: SponsoredFeePaymentMethod
       claimAmount: claimAmount.toString(),
       messageLeafIndex: messageLeafIndex.toString(),
     })
-
-    try {
-      // call initializer
-      await aliceFeeJuiceContractInstance.methods
-        .set_portal(feeJuicePortalAddress)
-        .send({ fee: { paymentMethod } })
-        .wait()
-      console.log("set portal")
-    } catch (e) {
-      console.log("error", e)
-    }
 
     // Force a block to be created to ensure message inclusion
     await aliceFeeJuiceContractInstance.methods.check_balance(0n).simulate()

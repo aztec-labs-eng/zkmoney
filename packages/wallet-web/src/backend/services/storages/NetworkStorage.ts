@@ -1,5 +1,8 @@
 import { createAztecNodeClient } from "@aztec/aztec.js"
 
+// this is the old testnet node url. shouldn't be used anymore
+const OLD_TESTNET_NODE_URL = "https://registry.obsidion.xyz/node"
+
 export const DEFAULT_TESTNET_NAME = "testnet"
 export const DEFAULT_OBSIDION_DEVNET_NAME = "obsidion_devnet"
 export const DEFAULT_SANDBOX_NAME = "sandbox"
@@ -54,19 +57,6 @@ export const defaultNetworks: NetworkConfig[] = [
     current: import.meta.env.VITE_ENV === "development",
     isInitialized: false,
   },
-  {
-    name: DEFAULT_OBSIDION_DEVNET_NAME,
-    displayName: "Obsidion Devnet",
-    description: "Remote Sandbox with Docker PXE run by Obsidion team.",
-    id: "",
-    type: NETWORK.SANDBOX,
-    pxeUrl: "https://pxe.obsidion.xyz/sandbox",
-    nodeUrl: "https://pxe.obsidion.xyz/sandbox",
-    l1RpcUrl: "https://pxe.obsidion.xyz/sandbox-l1",
-    fetchContracts: true,
-    current: false,
-    isInitialized: false,
-  },
 ]
 
 const NETWORK_STORAGE_KEY = "obsidion_network"
@@ -87,13 +77,14 @@ export class NetworkStorage {
 
   // special method for getting the network name without async
   public static getNetworkSync(): NetworkConfig {
-    const configsJson = localStorage.getItem(NETWORK_STORAGE_KEY)
+    let configsJson = localStorage.getItem(NETWORK_STORAGE_KEY)
     if (!configsJson) {
       // search for network with current being true from defaultNetworks
       const currentNetwork = defaultNetworks.find((network) => network.current)
       if (!currentNetwork) {
         throw new Error("No current network found")
       }
+
       return currentNetwork
     }
 
@@ -183,7 +174,7 @@ export class NetworkStorage {
 
   public static async getAllNetworkConfigs(): Promise<Record<string, NetworkConfig>> {
     console.log("getAllNetworkConfigs")
-    const configsJson = localStorage.getItem(NETWORK_STORAGE_KEY)
+    let configsJson = localStorage.getItem(NETWORK_STORAGE_KEY)
     if (!configsJson) {
       console.log("getAllNetworkConfigs: no configsJson")
       // Initialize with default networks
@@ -194,6 +185,7 @@ export class NetworkStorage {
             // Get network id if it doesn't exist
             network.id = await this.getNetworkId(network.nodeUrl)
           }
+
           return network
         }),
       )
@@ -202,9 +194,22 @@ export class NetworkStorage {
       localStorage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(configs))
       return configs
     }
-    console.log("getAllNetworkConfigs: configsJson returned")
 
-    return JSON.parse(configsJson)
+    let configs = JSON.parse(configsJson) as Record<string, NetworkConfig>
+    let patched = false
+    // patch: replace the nodeUrl with the new one
+    Object.values(configs).forEach((network) => {
+      if (network.type === NETWORK.TESTNET && network.nodeUrl === OLD_TESTNET_NODE_URL) {
+        network.nodeUrl = DEFAULT_TESTNET_NODE_URL
+        patched = true
+      }
+    })
+
+    if (patched) {
+      localStorage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(configs))
+    }
+
+    return configs
   }
 
   public static async removeNetworkConfig(name: string) {

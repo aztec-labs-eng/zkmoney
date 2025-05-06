@@ -86,6 +86,7 @@ export type PayToEmailCreateTransactionResult = {
   senderAddress: string;
   partialAddress: string;
   email: string;
+  tokenAddress: string;
 };
 
 export type PayToEmailClaimTransactionResult = {

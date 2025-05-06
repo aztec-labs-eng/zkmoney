@@ -13,7 +13,7 @@ import {
 } from "lucide-react"
 import numeral from "numeral"
 import { Asset } from "src/types"
-import { useAssetContext, useUIConfigContext, useNetworkContext } from "src/contexts"
+import { useAssetContext, useUIConfigContext, useNetworkContext, useAccountContext } from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { useCopyText } from "src/hooks"
 import {
@@ -21,6 +21,8 @@ import {
   TransactionService,
   TransactionQueueService,
   TokenStorage,
+  getSupportedTokenClasses,
+  TokenService,
 } from "src/backend"
 import { AddTokenModal, RemoveTokenModal } from "./modals"
 import { AztecAddress } from "@aztec/aztec.js"
@@ -31,6 +33,7 @@ export function Balance() {
   const { pxe, aztecNode, isPXESynched } = useNetworkContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset, tokenService } = useAssetContext()
   const { updateSelectedAction } = useUIConfigContext()
+  const { kernelAccount } = useAccountContext()
 
   const [faucetService, setFaucetService] = useState<FaucetService | null>(null)
 
@@ -95,15 +98,15 @@ export function Balance() {
               TransactionService.addFaucetTransaction(token, "success", result.txHash, queueId)
             }
           })
-        } else {
-          // If no tokens were received but operation was successful, create a generic transaction
-          TransactionService.createQueueLinkedTransaction(
-            queueId,
-            result.txHash, // Pass the real tx hash if available
-            "mint",
-            null,
-            undefined,
-          )
+          // } else {
+          //   // If no tokens were received but operation was successful, create a generic transaction
+          //   TransactionService.createQueueLinkedTransaction(
+          //     queueId,
+          //     result.txHash, // Pass the real tx hash if available
+          //     "mint",
+          //     null,
+          //     undefined,
+          //   )
         }
 
         // Update transaction timestamp and endTime in account storage
@@ -141,28 +144,19 @@ export function Balance() {
     decimals: number,
   ) => {
     console.log("Adding token...", address, name, symbol, decimals)
-
-    if (!pxe || !aztecNode) {
-      console.error("PXE or Aztec Node not found")
+    if (!pxe || !aztecNode || !kernelAccount) {
+      console.error("PXE or Aztec Node or Kernel Account not found")
       return
     }
 
-    const contract = await aztecNode.getContract(AztecAddress.fromString(address))
-    if (!contract) {
-      console.error("Contract not found in Aztec Node")
-      return
+    try {
+      // Just add the token globally now
+      TokenStorage.addToken({ address, name, symbol, decimals })
+      loadAssets(true)
+    } catch (error) {
+      console.error("Error adding token:", error)
+      throw error
     }
-
-    const TokenContractArtifact = (await import("@obsidion/kernel")).TokenContractArtifact
-    await pxe.registerContract({
-      instance: contract,
-      artifact: TokenContractArtifact,
-    })
-
-    // Just add the token globally now
-    TokenStorage.addToken({ address, name, symbol, decimals })
-    loadAssets(true)
-    setIsAddTokenModalOpen(false)
   }
 
   const getAssetPrivateBalancePercentage = (asset: Asset) => {

@@ -100,21 +100,15 @@ export async function getVkeysFromFixture() {
 
   // Convert to BigInt and ensure they match contract's expected size (128)
   const vkeys = {
-    vkey_a: ensureVkeySize(vkeyFields.vkey_a.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 128),
-    vkey_b: ensureVkeySize(vkeyFields.vkey_b.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 128),
-    vkey_c: ensureVkeySize(vkeyFields.vkey_c.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 128),
-    vkey_d: ensureVkeySize(vkeyFields.vkey_d.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 128)
+    vkey_a: vkeyFields.vkey_a.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)),
+    vkey_b: vkeyFields.vkey_b.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)),
+    vkey_c: vkeyFields.vkey_c.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)),
+    vkey_d: vkeyFields.vkey_d.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f))
   }
 
   return vkeys
 }
 
-/**
- * Helper function to ensure verification key has exactly the expected size
- */
-function ensureVkeySize(arr: bigint[], expectedSize: number): bigint[] {
-  return ZKPassportHelper.ensureSize(arr, expectedSize);
-}
 
 /**
  * Get proofs from fixture files
@@ -152,10 +146,10 @@ export async function getProofsFromFixture() {
   // proofToFields already gives us field elements in hex format
   // We need to convert these to BigInt for the contract
   const proofs = {
-    proof_a: ZKPassportHelper.ensureSize(fieldsA.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 459),
-    proof_b: ZKPassportHelper.ensureSize(fieldsB.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 459),
-    proof_c: ZKPassportHelper.ensureSize(fieldsC.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 459),
-    proof_d: ZKPassportHelper.ensureSize(fieldsD.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)), 459)
+    proof_a: fieldsA.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)),
+    proof_b: fieldsB.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)),
+    proof_c: fieldsC.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)),
+    proof_d: fieldsD.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f))
   }
 
   // Log the raw public inputs data

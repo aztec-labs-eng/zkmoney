@@ -125,6 +125,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
           const feeJuicedeployer = await createFeeJuiceDeployer(
             pxe,
+            aztecNode,
             network.l1RpcUrl,
             network.type === NETWORK.TESTNET,
             {},
@@ -235,7 +236,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initializeBurnerAccount = async () => {
-      if (!pxe || !isFeeJuiceInitialized || !isNetworkChecked) return
+      if (!pxe || !isFeeJuiceInitialized || !isNetworkChecked || !aztecNode) return
 
       try {
         const storedBurnerInitialization = await AddressStorage.isBurnerInitialized()
@@ -245,12 +246,12 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
           // Use PayToEmailService to create a dummy/burner email payment
           // This is just to have the contract class initialized
-          const admin = await getObsidionDeployer(pxe)
+          const admin = await getObsidionDeployer(pxe, aztecNode)
           const paymentMethod = await getPaymentOptions(pxe)
           console.log("paymentMethod: ", paymentMethod)
 
           // Use PayToEmailService to deploy the escrow contract
-          const payToEmailService = new PayToEmailService(admin, pxe)
+          const payToEmailService = new PayToEmailService(admin, aztecNode, pxe)
           await payToEmailService.initializeBurnerAccount(admin, pxe, paymentMethod)
 
           await AddressStorage.setBurnerInitialized()
@@ -267,7 +268,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     if (!isBurnerContractInitialized) {
       initializeBurnerAccount()
     }
-  }, [pxe, isFeeJuiceInitialized, isBurnerContractInitialized, isNetworkChecked])
+  }, [pxe, aztecNode, isFeeJuiceInitialized, isBurnerContractInitialized, isNetworkChecked])
 
   const handleSwitchNetwork = async () => {
     const network = await NetworkStorage.getNetwork()

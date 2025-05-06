@@ -9,22 +9,29 @@ import {
   SentTx,
   PXE,
   TxStatus,
+  registerContractClass,
+  DeployOptions,
+  ContractArtifact,
 } from "@aztec/aztec.js"
-import { PartialAddress } from "@aztec/stdlib/contract"
+import { CompleteAddress, PartialAddress } from "@aztec/stdlib/contract"
 import { computeAddress } from "@aztec/stdlib/keys"
 import { EventEmitter } from "eventemitter3"
-import { AccountEscrowContract } from "../artifacts/AccountEscrow.js"
-import { TokenContract } from "../artifacts/Token.js"
+import { AccountEscrowContract, AccountEscrowContractArtifact } from "../artifacts/AccountEscrow.js"
+import { TokenContract, TokenContractArtifact } from "../artifacts/Token.js"
 import { bytesToFields, EMAIL_LEN, stringToFixedByteArray, JwtInput } from "../email/utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { TESTNET_TIMEOUT } from "../utils/constants.js"
-import { createAsyncTransaction } from "../utils/helper.js"
+import { RETRY_TRANSACTION_WAIT_OPTIONS, TESTNET_TIMEOUT } from "../utils/constants.js"
+import { createAsyncTransaction, retryTransactionWait } from "../utils/helper.js"
 import {
   PayToEmailSendTransactionResult,
   PayToEmailCreateTransactionResult,
   PayToEmailClaimTransactionResult,
   PayToEmailRefundTransactionResult,
 } from "../utils/types.js"
+import { simulatePublicCall } from "../utils/simulatePublic.js"
+import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
+import { AztecNode, ContractMetadata } from "@aztec/stdlib/interfaces/client"
+import assert from "assert"
 
 export type Asset = {
   name: string
@@ -43,13 +50,15 @@ export type Asset = {
 export class PayToEmailService extends EventEmitter {
   private sender: AccountWallet
   private pxe: PXE
+  private node: AztecNode
   private escrowContract?: AccountEscrowContract
 
   private MAX_EMAIL_LENGTH = 64
 
-  constructor(sender: AccountWallet, pxe: PXE, escrowContract?: AccountEscrowContract) {
+  constructor(sender: AccountWallet, node: AztecNode, pxe: PXE, escrowContract?: AccountEscrowContract) {
     super()
     this.sender = sender
+    this.node = node
     this.pxe = pxe
     this.escrowContract = escrowContract
   }
@@ -119,9 +128,17 @@ export class PayToEmailService extends EventEmitter {
           this.emit("status", "mining", 80)
 
           // This is the part that will happen in the background
-          const receipt = await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
+          
+          const receipt = await retryTransactionWait(
+            async () => {
+              const receipt = await tx.wait({
+                timeout: TESTNET_TIMEOUT,
+              })
+              return receipt
+            },
+            RETRY_TRANSACTION_WAIT_OPTIONS
+          )
+          assert(receipt, "failed to get the receipt")
 
           // Check transaction status
           if (receipt.status !== TxStatus.SUCCESS) {
@@ -152,6 +169,7 @@ export class PayToEmailService extends EventEmitter {
         senderAddress: string
         partialAddress: string
         email: string
+        tokenAddress: string
       }
     >,
     waitFn: (result: T & { txHash: string }) => Promise<{
@@ -160,6 +178,7 @@ export class PayToEmailService extends EventEmitter {
       senderAddress: string
       partialAddress: string
       email: string
+      tokenAddress: string
     }>,
   ): Promise<PayToEmailCreateTransactionResult> {
     // Execute initialization once and store result
@@ -176,6 +195,7 @@ export class PayToEmailService extends EventEmitter {
       senderAddress: initResult.senderAddress,
       partialAddress: initResult.partialAddress,
       email: initResult.email,
+      tokenAddress: initResult.tokenAddress,
     }
   }
 
@@ -231,9 +251,14 @@ export class PayToEmailService extends EventEmitter {
             emailHash,
             AztecAddress.fromString(asset.address),
           )
-
+          const deployOptions: DeployOptions = {
+            skipClassRegistration: false,
+            skipPublicDeployment: false,
+            skipInitialization: false,
+          }
           // Register the not-yet-deployed contract
-          const escrowContract = await deployMethod.register({ skipClassRegistration: true })
+          const escrowContract = await deployMethod.register(deployOptions)
+         
 
           // Get the address that the contract will have once deployed
           const escrowAddress = escrowContract.address
@@ -274,6 +299,7 @@ export class PayToEmailService extends EventEmitter {
               senderAddress: this.sender.getAddress().toString(),
               partialAddress: partialAddressStr,
               email: email,
+              tokenAddress: asset.address,
             }
           } catch (batchError) {
             console.error("Batch execution failed:", batchError)
@@ -287,14 +313,21 @@ export class PayToEmailService extends EventEmitter {
         }
       },
       // Wait function
-      async ({ tx, txHash, escrowSecret, senderAddress, partialAddress, email }) => {
+      async ({ tx, txHash, escrowSecret, senderAddress, partialAddress, email, tokenAddress }) => {
         try {
           this.emit("status", "mining", 80)
 
           // This is the part that will happen in the background
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
+          
+          await retryTransactionWait(
+            async () => {
+              const receipt = await tx.wait({
+                timeout: TESTNET_TIMEOUT,
+              })
+              return receipt
+            },
+            RETRY_TRANSACTION_WAIT_OPTIONS
+          )
 
           this.emit("status", "success", 100, txHash)
 
@@ -305,6 +338,7 @@ export class PayToEmailService extends EventEmitter {
             senderAddress,
             partialAddress,
             email,
+            tokenAddress,
           }
         } catch (error) {
           console.error("Pay-to-email creation failed during wait:", error)
@@ -322,8 +356,10 @@ export class PayToEmailService extends EventEmitter {
     escrowSecretStr: string,
     senderAddressStr: string,
     partialAddressStr: string,
+    tokenAddressStr: string,
     jwt: JwtInput,
     emailRegistryAddress: AztecAddress,
+    kernelAccount: KernelAccountWalletWithKey,
     options?: SendMethodOptions,
   ): Promise<PayToEmailClaimTransactionResult> {
     this.emit("status", "initializing", 10)
@@ -335,21 +371,22 @@ export class PayToEmailService extends EventEmitter {
           const secret = Fr.fromString(escrowSecretStr)
           const paddy: PartialAddress = Fr.fromString(partialAddressStr)
           const sender = AztecAddress.fromString(senderAddressStr)
-
+          const tokenAddress = AztecAddress.fromString(tokenAddressStr)
           this.emit("status", "signing", 20)
 
-          // Register account and sender with PXE
-          await this.pxe.registerAccount(secret, paddy)
-          await this.pxe.registerSender(sender)
+          console.log("emailRegistryAddress: ", emailRegistryAddress.toString())
 
-          const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
-          const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
+          // Register account and sender with PXE
+          const escrowAddress = await this.getContractData(secret, sender, paddy, tokenAddress)
+
+          console.log("escrowAddress: ", escrowAddress.toString())
 
           // Initialize the escrow contract
           const escrowInstance = await AccountEscrowContract.at(
             escrowAddress,
-            this.sender as Wallet,
+            kernelAccount
           )
+          console.log("escrowInstance: ", escrowInstance)
 
           this.emit("status", "proving and sending", 40)
 
@@ -385,9 +422,15 @@ export class PayToEmailService extends EventEmitter {
         try {
           this.emit("status", "mining", 80)
 
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
+          await retryTransactionWait(
+            async () => {
+              const receipt = await tx.wait({
+                timeout: TESTNET_TIMEOUT,
+              })
+              return receipt
+            },
+            RETRY_TRANSACTION_WAIT_OPTIONS
+          )
 
           this.emit("status", "success", 100, txHash)
 
@@ -408,6 +451,7 @@ export class PayToEmailService extends EventEmitter {
     escrowSecretStr: string,
     partialAddressStr: string,
     emailHash: string,
+    account: KernelAccountWalletWithKey,
     options?: SendMethodOptions,
   ): Promise<PayToEmailRefundTransactionResult> {
     this.emit("status", "initializing", 10)
@@ -436,7 +480,17 @@ export class PayToEmailService extends EventEmitter {
           try {
             // Check if the waiting period has passed
             this.emit("status", "checking", 30)
-            const timestampCheck = await escrowContract.methods.check_timestamp().simulate()
+            // const timestampCheck = await escrowContract.methods.check_timestamp().simulate()
+
+            //TODO: Turn this into a publicsimulation call directly with the account
+            const functionSignature = "check_timestamp()"
+            const response = await retryTransactionWait(
+              async () => {
+                return await simulatePublicCall(account, AccountEscrowContractArtifact, functionSignature, escrowAddress, [])
+              },
+              RETRY_TRANSACTION_WAIT_OPTIONS
+            )
+            
 
             // If we get here, timestamp check passed, proceed with refund
             this.emit("status", "constructing", 40)
@@ -588,6 +642,7 @@ export class PayToEmailService extends EventEmitter {
     escrowSecret: string,
     senderAddress: string,
     partialAddress: string,
+    tokenAddress: string,
   ): string {
     // Create base URL with origin only
     const baseUrl = typeof window !== "undefined" ? window.location.origin : ""
@@ -600,9 +655,63 @@ export class PayToEmailService extends EventEmitter {
     params.append("secret", escrowSecret)
     params.append("sender", senderAddress)
     params.append("partial", partialAddress)
+    params.append("token", tokenAddress)
     const queryString = params.toString()
 
     // Generate URL
     return `${baseUrl}/email_payments?${queryString}`
+  }
+
+  private async getContractData(escrowSecret : Fr, senderAddress : AztecAddress, partialAddress : PartialAddress, tokenAddress: AztecAddress) {
+    const registerAccount = await this.pxe.registerAccount(escrowSecret, partialAddress)
+    const registerSender = await this.pxe.registerSender(senderAddress)
+
+    const escrowPublicKeys = (await deriveKeys(escrowSecret)).publicKeys
+    const escrowAddress = await computeAddress(escrowPublicKeys, partialAddress)
+
+    // Register both contract instances and artifacts in a more concise way
+    await this.registerContractData(escrowAddress, AccountEscrowContractArtifact)
+    await this.registerContractData(tokenAddress, TokenContractArtifact)
+
+    console.log("registerAccount: ", registerAccount)
+    console.log("registerSender: ", registerSender)
+    assert(registerAccount, "failed to register the account in the pxe")
+    assert(registerSender, "failed to register the sender in the pxe")
+
+    return escrowAddress
+  }
+
+  /**
+   * Helper method to register contract artifacts and instances
+   */
+  private async registerContractData(contractAddress: AztecAddress, artifact: ContractArtifact) {
+    // Get contract metadata
+    let metadata = await this.pxe.getContractMetadata(contractAddress)
+    console.log("Contract metadata for", contractAddress.toString(), ":", metadata)
+    
+    // Fetch contract instance if not found
+    if (!metadata.contractInstance) {
+      metadata.contractInstance = await this.node.getContract(contractAddress)
+      console.log("Fetched contract instance:", metadata.contractInstance)
+    }
+
+    if (!metadata.contractInstance) {
+      throw new Error(`Contract instance not found for address ${contractAddress.toString()}`)
+    }
+
+    // Get and register contract class
+    const contractClass = await this.pxe.getContractClassMetadata(
+      metadata.contractInstance.originalContractClassId,
+      true
+    )
+    
+    // Register contract class and instance
+    await this.pxe.registerContractClass(artifact)
+    await this.pxe.registerContract({
+      instance: metadata.contractInstance,
+      artifact
+    })
+
+    console.log("Registered contract at address:", contractAddress.toString())
   }
 }

@@ -75,7 +75,20 @@ export class AddressBookService {
   private validateDuplicateEntry(addressKey: string, entry: AddressEntry) {
     const networkMap = this.getCurrentNetworkMap()
     const entries = networkMap[addressKey] || []
-    // ... existing code ...
+    for (const e of entries) {
+      if (e.address === entry.address) {
+        throw new Error("Duplicate entry - address")
+      }
+      if (e.email === entry.email) {
+        throw new Error("Duplicate entry - email")
+      }
+      if (
+        e.name.trim().replace(/\s+/g, "").toLowerCase() ===
+        entry.name.trim().replace(/\s+/g, "").toLowerCase()
+      ) {
+        throw new Error("Duplicate entry - name")
+      }
+    }
   }
 
   public removeEntry(addressKey: string, address: string): void {

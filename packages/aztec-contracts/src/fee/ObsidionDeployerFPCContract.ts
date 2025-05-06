@@ -1,18 +1,20 @@
 import { type AuthWitnessProvider } from "@aztec/aztec.js/account"
-import { type ContractArtifact } from "@aztec/stdlib/abi"
+import { FunctionCall, type ContractArtifact } from "@aztec/stdlib/abi"
 import { GrumpkinScalar, type Fr } from "@aztec/foundation/fields"
 import { type AccountWallet, getWallet } from "@aztec/aztec.js/wallet"
 import { ObsidionDeployerFPCContractArtifact } from "../artifacts/ObsidionDeployerFPC.js"
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
-import { AuthWitness, AztecAddress, CompleteAddress, PXE, Schnorr } from "@aztec/aztec.js"
+import { AuthWitness, AztecAddress, AztecNode, CompleteAddress, PXE, Schnorr } from "@aztec/aztec.js"
 import { Fr as RealFr } from "@aztec/aztec.js"
+import { lazyValue } from "@shield-labs/utils/dist/utils.js"
+import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
 
 /**
  * Account contract that authenticates transactions using Schnorr signatures
  * verified against a Grumpkin public key stored in an immutable encrypted note.
  */
 export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
-  constructor(private signingPrivateKey: GrumpkinScalar) {
+  constructor(private signingPrivateKey: GrumpkinScalar, private aztecNode: AztecNode) {
     super()
   }
 
@@ -31,6 +33,26 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
   getAuthWitnessProvider(_address: CompleteAddress): AuthWitnessProvider {
     return new SchnorrAuthWitnessProvider(this.signingPrivateKey)
   }
+
+  async simulatePublicCalls(calls: FunctionCall[]): Promise<Fr[][]> {
+    // avoid unnecessary calls to node
+    if (calls.length === 0) {
+      return [];
+    }
+  
+    const tx = await createTxFromPublicCalls(await this._nodeInfo(), calls);
+    const result = await this.aztecNode.simulatePublicCalls(tx);
+    const returnValues = result.publicReturnValues.map((x) => x.values ?? []);
+    return returnValues;
+  }
+
+  private _nodeInfo = lazyValue(async () => {
+    const info = await this.aztecNode.getNodeInfo();
+    const blockHeader = (await this.aztecNode.getBlockHeader())!;
+    return { info, blockHeader };
+  });
+
+
 }
 
 /** Creates auth witnesses using Schnorr signatures. */
@@ -49,9 +71,10 @@ class SchnorrAuthWitnessProvider implements AuthWitnessProvider {
 
 export function getObsidionDeployerFPCWallet(
   pxe: PXE,
+  aztecNode: AztecNode,
   address: AztecAddress,
   signingPrivateKey: GrumpkinScalar,
 ): Promise<AccountWallet> {
   
-  return getWallet(pxe, address, new ObsidionDeployerFPCContractClass(signingPrivateKey))
+  return getWallet(pxe, address, new ObsidionDeployerFPCContractClass(signingPrivateKey, aztecNode))
 }

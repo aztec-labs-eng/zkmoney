@@ -9,12 +9,12 @@ import {
   AddressStorage,
   NetworkStorage,
   precomputeAccountAddress,
-  ExtraSimulateTxParams,
-  ExtraParams,
-  RpcQueueRequest,
   TESTNET_TIMEOUT,
   TransactionService,
   KernelAuthenticatorInterface,
+  RpcQueueRequest,
+  ExtraSimulateTxParams,
+  ExtraParams,
 } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useNetworkContext } from "src/contexts"
@@ -25,11 +25,11 @@ import {
   useBroadCastChannel,
   PopupMessage,
   PopupMessageIndex,
+  useObsidionBridge,
 } from "./index"
 import { getObsidionDeployer, isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { EmailParams, SIGN_KEY_TYPE } from "src/types"
 import { assert } from "ts-essentials"
-import { useObsidionBridge } from "./useObsidionBridge"
 
 export const useAccount = () => {
   // states
@@ -40,7 +40,7 @@ export const useAccount = () => {
   const [deploymentStatus, setDeploymentStatus] = useState<string>("")
 
   // hooks
-  const { pxe } = useNetworkContext()
+  const { pxe, aztecNode } = useNetworkContext()
   const {
     showUnlockModal,
     authenticatorService,
@@ -48,7 +48,6 @@ export const useAccount = () => {
     authenticatorServiceRef,
   } = useAuthenticator()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
-
   const { bridge, loadBridge, obsidionRpcService, handleSendResponseToHost } =
     useObsidionBridge(false)
 
@@ -191,6 +190,7 @@ export const useAccount = () => {
   }
 
   const getAccountContract = async (secretKey: Fr, pxe: PXEService) => {
+    if (!aztecNode) return
     console.log("getAccountContract...")
     const currentAccount = AccountStorage.getCurrentAccount()
     if (!isDefined(currentAccount, "currentAccount") || !isDefined(pxe, "pxe")) {
@@ -205,6 +205,7 @@ export const useAccount = () => {
     try {
       const kernelAccount = await getKernelAccountWallet(
         pxe,
+        aztecNode,
         secretKey,
         authenticator,
         ACCOUNT_ADDRESS_SALT,
@@ -234,10 +235,10 @@ export const useAccount = () => {
     console.log("latestIndex in createSecretKey: ", latestIndex)
 
     assert(pxe, "pxe not found")
-
+    assert(aztecNode, "aztecNode not found")
     // type for not-yet-created account. so u should pass the type
     // instead of using the current account's type
-    const authenticatorService = await getAuthenticatorService(signKeyType, pxe)
+    const authenticatorService = await getAuthenticatorService(signKeyType, pxe, aztecNode)
     assert(authenticatorService, "authenticatorService not found")
     console.log("authenticatorService in createSecretKey: ", authenticatorService)
 
@@ -289,6 +290,7 @@ export const useAccount = () => {
     }
 
     assert(pxe, "pxe not found")
+    assert(aztecNode, "aztecNode not found")
     const secretKey = pendingSecretKeyRef.current
     assert(secretKey, "pendingMasterSecretKey not found")
     const authenticatorService = authenticatorServiceRef.current
@@ -301,6 +303,7 @@ export const useAccount = () => {
     if (isImport) {
       kernelAccount = await getKernelAccountWallet(
         pxe,
+        aztecNode,
         Fr.fromString(secretKey),
         kernelAuthenticator,
         ACCOUNT_ADDRESS_SALT, // TODO: use secret key as salt?
@@ -316,7 +319,7 @@ export const useAccount = () => {
       return kernelAccount.getAddress().toString()
     } else {
       try {
-        const deployer = await getObsidionDeployer(pxe)
+        const deployer = await getObsidionDeployer(pxe, aztecNode)
         const fpcAddress = await AddressStorage.getFpcAddress()
         const isProd = NetworkStorage.isProd()
 
@@ -328,6 +331,7 @@ export const useAccount = () => {
 
         const result = await createKernelAccountWallet(
           pxe,
+          aztecNode,
           Fr.fromString(secretKey),
           kernelAuthenticator,
           deployer,
@@ -525,9 +529,11 @@ export const useAccount = () => {
     assert(currentAccount, "currentAccount not found")
 
     assert(pxe, "pxe not found")
+    assert(aztecNode, "aztecNode not found")
     const authenticatorService = await getAuthenticatorService(
       currentAccount.signKeyConfig.type,
       pxe,
+      aztecNode,
     )
 
     if (!isDefined(authenticatorService, "authenticatorService")) return

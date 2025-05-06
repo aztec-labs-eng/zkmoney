@@ -4,7 +4,7 @@ import { AccountWalletWithSecretKey, AztecAddress, createLogger, createPXEClient
 import { SANDBOX_URL } from "../constants.js"
 
 import { PublicKeyRegistry, EmailRegistryService, stringToFixedByteArray, bytesToFields, processAud, prepareJwtFromGoogle } from "../../src/email"
-import { sendEmptyTxs } from "../../src/kernel/utils/helper.js"
+import { sendEmptyTxs } from "../../src/utils/helper.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"

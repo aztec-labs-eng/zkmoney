@@ -10,6 +10,7 @@ import {
   DeployMethod,
   CompleteAddress,
   SentTx,
+  AztecNode,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
@@ -21,7 +22,8 @@ import { KernelAccountContract, KernelAccountContractArtifact } from "../artifac
 import { KernelAuthenticatorInterface } from "./authenticators/index.js"
 import { EmailParams, FEE_MULTIPLIER } from "../utils/index.js"
 import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "../fee/index.js"
-import { createAsyncTransaction } from "../utils/helper.js"
+import { createAsyncTransaction, retryTransactionWait } from "../utils/helper.js"
+import { RETRY_TRANSACTION_WAIT_OPTIONS } from "../utils/constants.js"
 export * from "./authenticators/index.js"
 export {
   KernelAccountContractArtifact,
@@ -52,6 +54,7 @@ type CreateKernelAccountWalletOptions = {
  */
 export async function createKernelAccountWallet(
   pxe: PXE,
+  aztecNode: AztecNode,
   secretKey: Fr,
   authWitnessProvider: KernelAuthenticatorInterface,
   deployer: AccountWallet,
@@ -98,6 +101,7 @@ export async function createKernelAccountWallet(
       await pxe.getNodeInfo(),
     ),
     secretKey,
+    aztecNode,
     SALT,
   )
 
@@ -151,16 +155,21 @@ export async function createKernelAccountWallet(
         return { sentTx, txHash: txHash.toString() }
       },
       async ({ sentTx }) => {
+
         console.time("waiting for tx to be mined")
-        const deployTx = await sentTx.wait({
-          timeout: options.timeout,
-        })
-        console.timeEnd("waiting for tx to be mined")
 
-        console.log("deployTx: ", deployTx.txHash.toString())
-
-        return deployTx
-      },
+        return await retryTransactionWait(
+          async () => {
+            const deployTx = await sentTx.wait({
+              timeout: options.timeout,
+            })
+            console.log("deployTx: ", deployTx.txHash.toString())
+            console.timeEnd("waiting for tx to be mined")
+            return deployTx
+          },
+          RETRY_TRANSACTION_WAIT_OPTIONS
+        )
+      }
     )
 
     return {
@@ -185,6 +194,7 @@ type GetKernelAccountWalletOptions = {
 
 export async function getKernelAccountWallet(
   pxe: PXE,
+  aztecNode: AztecNode,
   secretKey: Fr,
   authWitnessProvider: KernelAuthenticatorInterface,
   salt: Salt,
@@ -206,6 +216,7 @@ export async function getKernelAccountWallet(
     pxe,
     new KernelAccount(authWitnessProvider, compAddress, await pxe.getNodeInfo()),
     secretKey,
+    aztecNode,
     salt,
   )
 }

@@ -12,11 +12,16 @@ import {
   Loader2,
   ArrowRightIcon,
   HelpCircle,
-  ChevronDown
+  ChevronDown,
 } from "lucide-react"
 import { AztecAddress, FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
 import { compAddrToAztecAddrStr, EXPLORER_URL, shortenAddress } from "src/utils"
-import { useAccountContext, useAssetContext, useUIConfigContext, useNetworkContext } from "src/contexts"
+import {
+  useAccountContext,
+  useAssetContext,
+  useUIConfigContext,
+  useNetworkContext,
+} from "src/contexts"
 import { Asset, TokenAction, TokenInTxService } from "src/types"
 import { AccountStorage, TransactionService } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
@@ -33,18 +38,21 @@ const DEBOUNCE_TIME = 2500
 
 // Define a proper interface for email lookup status
 interface EmailLookupStatus {
-  success: boolean;
-  message: string;
+  success: boolean
+  message: string
 }
 
 // Debounce function to delay execution
-function debounce<T extends (...args: any[]) => any>(func: T, wait: number): (...args: Parameters<T>) => void {
-  let timeout: ReturnType<typeof setTimeout> | null = null;
-  
-  return function(...args: Parameters<T>) {
-    if (timeout) clearTimeout(timeout);
-    timeout = setTimeout(() => func(...args), wait);
-  };
+function debounce<T extends (...args: any[]) => any>(
+  func: T,
+  wait: number,
+): (...args: Parameters<T>) => void {
+  let timeout: ReturnType<typeof setTimeout> | null = null
+
+  return function (...args: Parameters<T>) {
+    if (timeout) clearTimeout(timeout)
+    timeout = setTimeout(() => func(...args), wait)
+  }
 }
 
 function SendComponent({
@@ -94,20 +102,20 @@ function SendComponent({
     <div className="space-y-4">
       <div className="flex flex-col gap-2">
         <div className="flex items-center">
-          <p className="text-sm font-bold text-gray-500 dark:text-gray-400">
-            Transaction Type
-          </p>
+          <p className="text-sm font-bold text-gray-500 dark:text-gray-400">Transaction Type</p>
           <div className="relative ml-2">
-            <button 
+            <button
               onClick={() => setShowTooltip(!showTooltip)}
               className="text-gray-400 dark:text-gray-500 hover:text-gray-500 dark:hover:text-gray-400 transition-colors"
             >
               <HelpCircle className="w-4 h-4" />
             </button>
             {showTooltip && (
-              <div className="absolute z-10 w-64 p-3 bg-white dark:bg-gray-800 rounded-lg shadow-lg top-full left-0 mt-2 text-xs text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700">
+              <div className="absolute z-10 w-64 p-3 bg-white dark:bg-gray-800 rounded-lg shadow-lg top-full left-[-50px] mt-2 text-xs text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700">
                 <div className="space-y-2">
-                  <p className="font-semibold border-b pb-1 border-gray-200 dark:border-gray-700">Transaction Types:</p>
+                  <p className="font-semibold border-b pb-1 border-gray-200 dark:border-gray-700">
+                    Transaction Types:
+                  </p>
                   <div className="flex items-center gap-2">
                     <div className="flex items-center">
                       <Shield className="w-3 h-3 mr-1 text-purple-600 dark:text-blue-400" />
@@ -161,7 +169,7 @@ function SendComponent({
             )}
           </div>
         </div>
-        
+
         <div className="flex items-center gap-3 w-full">
           {/* Source dropdown */}
           <div className="relative flex-1">
@@ -176,11 +184,13 @@ function SendComponent({
                 ) : (
                   <GlobeIcon className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
                 )}
-                <span className="text-sm font-medium">{sourceType === "private" ? "Private" : "Public"}</span>
+                <span className="text-sm font-medium">
+                  {sourceType === "private" ? "Private" : "Public"}
+                </span>
               </div>
               <ChevronDown className="w-4 h-4 text-gray-500 dark:text-gray-400" />
             </button>
-            
+
             {sourceDropdownOpen && (
               <div className="absolute z-10 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md shadow-lg">
                 <button
@@ -191,7 +201,9 @@ function SendComponent({
                   className="w-full p-2 text-left flex items-center hover:bg-gray-100 dark:hover:bg-gray-700"
                 >
                   <Shield className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
-                  <span className="text-sm text-gray-500 dark:text-gray-300 font-medium">Private</span>
+                  <span className="text-sm text-gray-500 dark:text-gray-300 font-medium">
+                    Private
+                  </span>
                 </button>
                 <button
                   onClick={() => {
@@ -201,17 +213,19 @@ function SendComponent({
                   className="w-full p-2 text-left flex items-center hover:bg-gray-100 dark:hover:bg-gray-700"
                 >
                   <GlobeIcon className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
-                  <span className="text-sm text-gray-500 dark:text-gray-300 font-medium">Public</span>
+                  <span className="text-sm text-gray-500 dark:text-gray-300 font-medium">
+                    Public
+                  </span>
                 </button>
               </div>
             )}
           </div>
-          
+
           {/* Arrow */}
           <div className="flex justify-center items-center">
             <ArrowRightIcon className="w-5 h-5 text-gray-500 dark:text-gray-400 flex-shrink-0" />
           </div>
-          
+
           {/* Destination dropdown */}
           <div className="relative flex-1">
             <button
@@ -225,11 +239,13 @@ function SendComponent({
                 ) : (
                   <GlobeIcon className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
                 )}
-                <span className="text-sm font-medium">{destinationType === "private" ? "Private" : "Public"}</span>
+                <span className="text-sm font-medium">
+                  {destinationType === "private" ? "Private" : "Public"}
+                </span>
               </div>
               <ChevronDown className="w-4 h-4 text-gray-500 dark:text-gray-400" />
             </button>
-            
+
             {destinationDropdownOpen && (
               <div className="absolute z-10 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md shadow-lg">
                 <button
@@ -240,7 +256,9 @@ function SendComponent({
                   className="w-full p-2 text-left flex items-center hover:bg-gray-100 dark:hover:bg-gray-700"
                 >
                   <Shield className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
-                  <span className="text-sm text-gray-500 dark:text-gray-300 font-medium">Private</span>
+                  <span className="text-sm text-gray-500 dark:text-gray-300 font-medium">
+                    Private
+                  </span>
                 </button>
                 <button
                   onClick={() => {
@@ -250,14 +268,16 @@ function SendComponent({
                   className="w-full p-2 text-left flex items-center hover:bg-gray-100 dark:hover:bg-gray-700"
                 >
                   <GlobeIcon className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
-                  <span className="text-sm text-gray-500 dark:text-gray-300 font-medium">Public</span>
+                  <span className="text-sm text-gray-500 dark:text-gray-300 font-medium">
+                    Public
+                  </span>
                 </button>
               </div>
             )}
           </div>
         </div>
       </div>
-      
+
       <div className="flex flex-col gap-2">
         <p className="text-sm font-bold text-gray-500 dark:text-gray-400">Recipient</p>
         <div>
@@ -267,7 +287,7 @@ function SendComponent({
             disabled={isLoading || lookupLoading}
             placeholder="e.g. Account 1 or email@example.com"
           />
-          
+
           {/* Display email lookup with manual check button only */}
           {isEmailRecipient && (
             <div className="mt-2">
@@ -288,20 +308,26 @@ function SendComponent({
           )}
 
           {emailLookupStatus && (
-            <div className={`mt-2 p-2 text-sm rounded-md 
-              ${emailLookupStatus.success ? 
-                'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300' : 
-                'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300'}`}>
+            <div
+              className={`mt-2 p-2 text-sm rounded-md 
+              ${
+                emailLookupStatus.success
+                  ? "bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300"
+                  : "bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300"
+              }`}
+            >
               <div className="flex items-center">
-                {emailLookupStatus.success ? 
-                  <CheckCircle className="w-4 h-4 mr-2" /> : 
-                  <AlertCircle className="w-4 h-4 mr-2" />}
+                {emailLookupStatus.success ? (
+                  <CheckCircle className="w-4 h-4 mr-2" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 mr-2" />
+                )}
                 {emailLookupStatus.message}
               </div>
             </div>
           )}
         </div>
-        
+
         {recipient.label !== recipient.value && !isEmailRecipient && (
           <div className="flex justify-end mr-2 -mb-4">
             <div className="text-xs text-gray-500 text-end dark:text-gray-400">
@@ -311,7 +337,7 @@ function SendComponent({
           </div>
         )}
       </div>
-      
+
       <div className="flex flex-col gap-2">
         <p className="text-sm font-bold text-gray-500 dark:text-gray-400">Amount</p>
         <div className="space-y-1">
@@ -336,13 +362,12 @@ function SendComponent({
           )}
         </div>
       </div>
-      
+
       {isShieldOrUnshield && selectedAsset && (
         <div className="text-sm text-center text-green-600 dark:text-green-500">
           By specifying the current account as the recipient <br />
-          you will transfer {amount} {selectedAsset.symbol} from{" "}
-          <strong>{sourceType}</strong> balance to{" "}
-          <strong>{destinationType}</strong> balance
+          you will transfer {amount} {selectedAsset.symbol} from <strong>{sourceType}</strong>{" "}
+          balance to <strong>{destinationType}</strong> balance
         </div>
       )}
     </div>
@@ -369,21 +394,16 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     abortBalanceLoading,
   } = useAssetContext()
 
-  const { 
-    sendTxHash,
-    isLoading,
-    error,
-    setError,
-    setSendTxHash,
-    sendToken,
-  } = useTokenAction(tokenService ?? null)
+  const { sendTxHash, isLoading, error, setError, setSendTxHash, sendToken } = useTokenAction(
+    tokenService ?? null,
+  )
 
   const { emailRegistryService } = useEmail()
   const [lookupLoading, setLookupLoading] = useState(false)
   const [emailLookupStatus, setEmailLookupStatus] = useState<EmailLookupStatus | null>(null)
   const [lastCheckedEmail, setLastCheckedEmail] = useState<string>("")
   const [queueId, setQueueId] = useState<string | null>(null)
-  
+
   // Use the service status hook to track transaction progress
   useServiceStatus(tokenService, queueId)
 
@@ -398,12 +418,12 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   })
 
   // Get the global singleton instance instead of creating a new one
-  const transactionQueueService = TransactionQueueService.getInstance();
-  
+  const transactionQueueService = TransactionQueueService.getInstance()
+
   // Initialize TransactionService
   useEffect(() => {
-    TransactionService.initialize();
-  }, []);
+    TransactionService.initialize()
+  }, [])
 
   // Check if recipient input is an email address
   const isEmailRecipient = EMAIL_REGEX.test(recipient.value)
@@ -411,37 +431,42 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   // Handle email registry lookup
   const handleLookupEmail = async (force = false) => {
     // Skip if not an email, already checking, or we've already checked this email (unless force=true)
-    if (!isEmailRecipient || lookupLoading || (lastCheckedEmail === recipient.value && !force)) {
-      return;
+    if (
+      !isEmailRecipient ||
+      lookupLoading ||
+      (lastCheckedEmail === recipient.value && !force) ||
+      !kernelAccount
+    ) {
+      return
     }
 
-    setLookupLoading(true);
-    setEmailLookupStatus(null);
+    setLookupLoading(true)
+    setEmailLookupStatus(null)
 
     try {
-      const email = recipient.value;
+      const email = recipient.value
       // Store that we're checking this email
-      setLastCheckedEmail(email);
-      
-      const result = await lookupEmailAddress(email, emailRegistryService, pxe);
-      
+      setLastCheckedEmail(email)
+
+      const result = await lookupEmailAddress(email, emailRegistryService, pxe, kernelAccount)
+
       if (result.success && result.address) {
         // Update the recipient with the found address
         setRecipient({
           label: `${email} (${shortenAddress(result.address)})`,
-          value: result.address
-        });
+          value: result.address,
+        })
       }
-      
-      setEmailLookupStatus(result);
+
+      setEmailLookupStatus(result)
     } finally {
-      setLookupLoading(false);
+      setLookupLoading(false)
     }
   }
-  
+
   // Create a debounced version of the lookup function with a longer delay (1500ms)
   const debouncedLookupEmail = debounce(handleLookupEmail, DEBOUNCE_TIME)
-  
+
   // Add useEffect to automatically check email when recipient changes
   useEffect(() => {
     if (recipient.value !== lastCheckedEmail && isEmailRecipient) {
@@ -483,7 +508,12 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   }, [amount, sourceType, selectedAsset])
 
   useEffect(() => {
-    if (sourceType !== undefined || destinationType !== undefined || recipient !== undefined || amount !== undefined) {
+    if (
+      sourceType !== undefined ||
+      destinationType !== undefined ||
+      recipient !== undefined ||
+      amount !== undefined
+    ) {
       saveSendTokenInput()
     }
   }, [sourceType, destinationType, recipient, amount])
@@ -548,7 +578,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       setAmount(value)
     }
   }
-  
+
   const handleBack = () => {
     if (isLoading) return
     updateSelectedAction(undefined)
@@ -577,24 +607,20 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     // Create a transaction queue item for better UX
     const newQueueId = transactionQueueService.addToQueue(
       `Sending ${amount} ${selectedAsset.symbol}`,
-      110000 // 2 min 10 minute estimated duration
+      110000, // 2 min 10 minute estimated duration
     )
 
     // Set the queue ID for status tracking with useServiceStatus
     setQueueId(newQueueId)
     handleCloseAndReset()
 
-    transactionQueueService.updateStatus(
-      newQueueId,
-      "initializing",
-      10
-    )
+    transactionQueueService.updateStatus(newQueueId, "initializing", 10)
 
     let txResult: TokenTransactionResult | undefined
     let transactionType = "send"
 
     const currentAccount = kernelAccount?.getAddress().toString()
-    
+
     // Determine transaction type based on source, destination, and if it's a self-transfer
     if (currentAccount === recipient.value) {
       if (sourceType === "public" && destinationType === "private") {
@@ -607,7 +633,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     try {
       setError(undefined)
       setSendTxHash(undefined)
-      
+
       const recipientAddress = AztecAddress.isAddress(recipient.value)
         ? recipient.value
         : await compAddrToAztecAddrStr(recipient.value)
@@ -619,19 +645,15 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         decimals: selectedAsset.decimals,
       }
 
-      transactionQueueService.updateStatus(
-        newQueueId,
-        "proving and sending",
-        40
-      )
+      transactionQueueService.updateStatus(newQueueId, "proving and sending", 40)
 
       // Now use the single sendToken method with source and destination types
       txResult = await sendToken(
-        selectedToken, 
-        recipientAddress, 
-        amount, 
+        selectedToken,
+        recipientAddress,
+        amount,
         sourceType,
-        destinationType
+        destinationType,
       )
 
       if (!txResult) {
@@ -640,7 +662,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
       const txHash = (await txResult.txHash).toString()
       setSendTxHash(txHash)
-      
+
       // Add token transaction to account storage
       TransactionService.addTokenTransaction(
         transactionType as TokenAction,
@@ -656,44 +678,29 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         "success",
         txHash,
         recipient.value,
-        newQueueId // Add queue ID here
+        newQueueId, // Add queue ID here
       )
 
-      transactionQueueService.updateStatus(
-        newQueueId,
-        "mining",
-        80
-      )
+      transactionQueueService.updateStatus(newQueueId, "mining", 80)
 
       // Wait for full transaction result first
       await txResult.txPromise
-      
-      // Update transaction with completion information with the correct timestamp
-      TransactionService.updateTransactionCompletion(
-        newQueueId, 
-        "success", 
-        Date.now()
-      )
 
-      transactionQueueService.updateStatus(
-        newQueueId,
-        "success",
-        100,
-        undefined,
-        txHash
-      )
+      // Update transaction with completion information with the correct timestamp
+      TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+
+      transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
 
       // The token balances are managed by the balance/token systems separately,
       // so we don't need to modify the account state here.
       // The next balance refresh will include this token for the recipient.
 
       loadAssets(true)
-
     } catch (error: any) {
       console.error("Transaction error:", error)
       const completionTime = Date.now()
       setError("Transaction failed: " + (error.message || "Unknown error"))
-      
+
       // Mark completion for failed transaction with the correct timestamp
       TransactionService.updateTransactionCompletion(newQueueId, "failed", completionTime)
 
@@ -701,23 +708,23 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         newQueueId,
         "failed",
         100,
-        error.message || "Transaction failed"
+        error.message || "Transaction failed",
       )
     }
   }
 
   useEffect(() => {
     // Enable monitoring when component mounts
-    TransactionService.enableMonitoring();
-    
+    TransactionService.enableMonitoring()
+
     // Cleanup: disable monitoring when component unmounts if no active transactions
     return () => {
-      const queue = TransactionQueueService.getInstance().getQueue();
+      const queue = TransactionQueueService.getInstance().getQueue()
       if (queue.length === 0) {
-        TransactionService.disableMonitoring();
+        TransactionService.disableMonitoring()
       }
-    };
-  }, []);
+    }
+  }, [])
 
   if (!selectedAsset) {
     return null
@@ -772,7 +779,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                   ) : (
                     <ArrowDownIcon className="w-3 h-3 mr-[2px]" />
                   )}
-                  ${(selectedAsset.changeAmount || 0).toFixed(2)} ({(selectedAsset.change || 0).toFixed(2)}%)
+                  ${(selectedAsset.changeAmount || 0).toFixed(2)} (
+                  {(selectedAsset.change || 0).toFixed(2)}%)
                 </div>
               </div>
 
@@ -902,11 +910,22 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                     </button>
                     <button
                       onClick={handleConfirm}
-                      disabled={!amount || !!amountError || !recipient.value || lookupLoading || (isEmailRecipient && !emailLookupStatus?.success)}
+                      disabled={
+                        !amount ||
+                        !!amountError ||
+                        !recipient.value ||
+                        lookupLoading ||
+                        (isEmailRecipient && !emailLookupStatus?.success)
+                      }
                       className={`
                     flex-1 py-2 px-4 rounded-xl font-medium text-white transition-colors
                     ${
-                      isLoading || !amount || !!amountError || !recipient.value || lookupLoading || (isEmailRecipient && !emailLookupStatus?.success)
+                      isLoading ||
+                      !amount ||
+                      !!amountError ||
+                      !recipient.value ||
+                      lookupLoading ||
+                      (isEmailRecipient && !emailLookupStatus?.success)
                         ? "bg-purple-300 dark:bg-blue-500 dark:opacity-50 cursor-not-allowed"
                         : "bg-purple-500 hover:bg-purple-600 dark:bg-blue-500 dark:hover:bg-blue-600"
                     }

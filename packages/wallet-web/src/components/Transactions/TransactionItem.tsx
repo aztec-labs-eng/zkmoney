@@ -253,6 +253,7 @@ export function TransactionItem({
     escrowSecret: string,
     kernelAccountAddress: string,
     partialAddress: string,
+    tokenAddress: string,
   ): string | null => {
     if (!payToEmailService) {
       console.error("Cannot generate payment link: PayToEmailService not initialized")
@@ -264,6 +265,7 @@ export function TransactionItem({
         escrowSecret,
         kernelAccountAddress,
         partialAddress,
+        tokenAddress
       )
     } catch (error) {
       console.error("Failed to generate payment link:", error)
@@ -282,7 +284,7 @@ export function TransactionItem({
               // Don't close the dropdown immediately
 
               // Generate and copy the payment link directly
-              if (tx.escrowSecret && tx.kernelAccountAddress && tx.partialAddress) {
+              if (tx.escrowSecret && tx.kernelAccountAddress && tx.partialAddress && tx.tokenAddress) {
                 // Generate the payment link using the service
                 let paylink: string | null
 
@@ -291,6 +293,7 @@ export function TransactionItem({
                     tx.escrowSecret,
                     tx.kernelAccountAddress,
                     tx.partialAddress,
+                    tx.tokenAddress
                   )
                 } else {
                   // Fallback to direct URL construction if service not available
@@ -315,6 +318,10 @@ export function TransactionItem({
                       if (!tx.paylink) {
                         handleRegeneratePaylinkClick(tx)
                       }
+                      
+                      // Close the dropdown after successful copy
+                      setIsDropdownOpen(false)
+                      setSelectedTransaction(null)
                     })
                     .catch((err) => {
                       console.error("Failed to copy payment link:", err)

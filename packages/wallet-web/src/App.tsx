@@ -1,7 +1,6 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom"
-import { Main } from "./pages/Main"
+import { useEffect } from "react"
 import "./index.css"
-import { WalletPopup } from "./pages/WalletPopup"
 import {
   AccountProvider,
   AssetProvider,
@@ -11,7 +10,7 @@ import {
 } from "src/contexts"
 import { GoogleOAuthProvider } from "@react-oauth/google"
 import { NotFound } from "./components/NotFound"
-import { useEffect } from "react"
+import { Main, WalletPopup } from "./pages"
 import Plausible from "plausible-tracker"
 
 const App = () => {

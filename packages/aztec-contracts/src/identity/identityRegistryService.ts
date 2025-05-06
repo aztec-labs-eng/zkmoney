@@ -1,10 +1,12 @@
 import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
-import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
+import { IdentityRegistryContract, IdentityRegistryContractArtifact } from "../artifacts/IdentityRegistry.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { FEE_MULTIPLIER, TESTNET_TIMEOUT } from "../utils/constants.js"
+import { FEE_MULTIPLIER, RETRY_TRANSACTION_WAIT_OPTIONS, TESTNET_TIMEOUT } from "../utils/constants.js"
 import { EventEmitter } from "eventemitter3"
-import { createAsyncTransaction } from "../utils/helper.js"
+import { createAsyncTransaction, isValidBool, retryTransactionWait } from "../utils/helper.js"
 import { IdentityTransactionResult } from "../utils/types.js"
+import { simulatePublicCall } from "../utils/simulatePublic.js"
+import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
 
 export interface ContractProofData {
   vkeys: {
@@ -66,30 +68,20 @@ export class IdentityRegistryService extends EventEmitter {
     }
   }
 
-  public async checkOtherUserZkID(account: AccountWallet, address: AztecAddress): Promise<boolean> {
+  public async checkOtherUserZkID(account: KernelAccountWalletWithKey , address: AztecAddress): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry()
-
-    //this will be used to check if other users have a valid zkID, can add this to the address book. confirm them as verified.
-
-    const isValid = await identityRegistry
-      .withWallet(account)
-      .methods.is_valid_address(address)
-      .simulate()
-
-    return isValid
+    const args = [address.toField()]
+    const valid = await this.simulateIsValidAddress(args, account, identityRegistry.address)
+    return valid
   }
 
-  public async checkExistingzkID(account: AccountWallet): Promise<boolean> {
+  public async checkExistingzkID(account: KernelAccountWalletWithKey): Promise<boolean> {
     try {
       const identityRegistry = await this.getIdentityRegistry()
-
-      const isValid = await identityRegistry
-        .withWallet(account)
-        .methods.is_valid_address(account.getAddress())
-        .simulate()
-      console.log("Contract zkID validity check:", isValid)
-
-      return isValid
+      const args = [account.getAddress().toField()]
+      const valid = await this.simulateIsValidAddress(args, account, identityRegistry.address)
+      console.log("does zkid exist: ", valid)
+      return valid
     } catch (error) {
       console.error("Error checking if zkID is valid:", error)
       throw error
@@ -138,9 +130,14 @@ export class IdentityRegistryService extends EventEmitter {
         try {
           this.emit("status", "mining", 80)
           
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
+          await retryTransactionWait(
+            async () => {
+              await tx.wait({
+                timeout: TESTNET_TIMEOUT,
+              })
+            },
+            RETRY_TRANSACTION_WAIT_OPTIONS
+          )
           
           this.emit("status", "success", 100, txHash)
           
@@ -191,9 +188,14 @@ export class IdentityRegistryService extends EventEmitter {
         try {
           this.emit("status", "mining", 80)
           
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
+          await retryTransactionWait(
+            async () => {
+              await tx.wait({
+                timeout: TESTNET_TIMEOUT,
+              })
+            },
+            RETRY_TRANSACTION_WAIT_OPTIONS
+          )
           
           this.emit("status", "success", 100, txHash)
           
@@ -242,9 +244,14 @@ export class IdentityRegistryService extends EventEmitter {
         try {
           this.emit("status", "mining", 80)
           
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
+          await retryTransactionWait(
+            async () => {
+              await tx.wait({
+                timeout: TESTNET_TIMEOUT,
+              })
+            },
+            RETRY_TRANSACTION_WAIT_OPTIONS
+          )
           
           this.emit("status", "success", 100, txHash)
           
@@ -258,16 +265,12 @@ export class IdentityRegistryService extends EventEmitter {
     );
   }
 
-  public async is_valid_zkID(account: AccountWallet, zk_id: bigint): Promise<boolean> {
+  public async is_valid_zkID(account: KernelAccountWalletWithKey, zk_id: bigint): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry()
     try {
       //turn zkid from string to 0x bigint
-      const zkID = Fr.fromString(zk_id.toString())
-
-      const isValid = await identityRegistry
-        .withWallet(account)
-        .methods.is_valid_zkID(zkID)
-        .simulate()
+      const args = [Fr.fromString(zk_id.toString())]
+      const isValid = await this.simulatePublicIsValidZkID(args, account, identityRegistry.address)
       console.log("isValid: ", isValid)
 
       return isValid
@@ -308,6 +311,36 @@ export class IdentityRegistryService extends EventEmitter {
       console.error("Error getting zkID from address:", error)
       throw error
     }
+  }
+
+  private async simulatePublicIsValidZkID(args: Fr[], account: KernelAccountWalletWithKey, contractAddress: AztecAddress): Promise<boolean> {
+    const functionSignature = "is_valid_zkID(Field)"
+    const response = await retryTransactionWait(
+      async () => {
+        return await simulatePublicCall(account, IdentityRegistryContractArtifact, functionSignature, contractAddress, args)
+      },
+      RETRY_TRANSACTION_WAIT_OPTIONS
+    )
+    if (!response) {
+      throw new Error("Failed to simulate public is_valid_zkID")
+    }
+    const valid = isValidBool(response)
+    return valid
+  }
+
+  private async simulateIsValidAddress(args: Fr[], account: KernelAccountWalletWithKey, contractAddress: AztecAddress): Promise<boolean> {
+    const functionSignature = "is_valid_address((Field))"
+    const response = await retryTransactionWait(
+      async () => {
+        return await simulatePublicCall(account, IdentityRegistryContractArtifact, functionSignature, contractAddress, args)
+      },
+      RETRY_TRANSACTION_WAIT_OPTIONS
+    )
+    if (!response) {
+      throw new Error("Failed to simulate public is_valid_address")
+    }
+    const valid = isValidBool(response)
+    return valid
   }
 
   private async sendOptionsAdmin(options?: SendMethodOptions) {

@@ -1,27 +1,38 @@
 import { AccountWallet, Fr, AztecAddress, Contract, PXE, type AztecNode } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
-import {
-  compAddrToAztecAddr,
-  getEmailRegistryURL,
-  getObsidionDeployer,
-  getPaymentOptions,
-} from "src/utils"
+import { compAddrToAztecAddr, getEmailRegistryURL, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
 import { AccountStorage, BalanceStorage } from "./storages"
-import { TokenContract } from "@obsidion/kernel"
+import { KernelAccountWalletWithKey, RETRY_TRANSACTION_WAIT_OPTIONS, retryTransactionWait, simulatePublicCall, TokenContractArtifact } from "@obsidion/kernel"
 import { TokenStorage } from "./storages/TokenStorage"
 import { EventEmitter } from "eventemitter3"
 import { createAsyncTransaction, TokenTransactionResult, TESTNET_TIMEOUT } from "@obsidion/kernel"
 import { ASSET_CONSTANTS } from "./AssetConstants"
+
+const AZTEC_TOKEN_CLASS_ID = "0x07cec63fc8993153bfd64b5a9005af4e80414788c5d25763474db5f516f97d06"
+const NEMI_TOKEN_CLASS_ID = "0x0999624595ba735f3e76065cbf159c81ba6896933ffdc1c91568350000df810d"
+
+export const getSupportedTokenClasses = async () => {
+  return {
+    AZTEC_TOKEN: {
+      CLASS_ID: AZTEC_TOKEN_CLASS_ID,
+      ARTIFACT: (await import("@aztec/noir-contracts.js/Token")).TokenContractArtifact,
+    },
+    NEMI_TOKEN: {
+      CLASS_ID: NEMI_TOKEN_CLASS_ID,
+      ARTIFACT: (await import("@obsidion/kernel")).TokenContractArtifact,
+    },
+  }
+}
 
 export class TokenService extends EventEmitter {
   private isLoadingBalances = false
 
   constructor(
     public pxe: PXE,
-    private node: AztecNode,
-    private currentWallet: AccountWallet,
+    public node: AztecNode,
+    private currentWallet: KernelAccountWalletWithKey,
     private timeout?: number,
   ) {
     super()
@@ -53,14 +64,9 @@ export class TokenService extends EventEmitter {
 
       // Get all tokens instead of account tokens
       const allTokens = TokenStorage.getTokens()
-      const tokenAddresses = allTokens.map(token => token.address)
+      const tokenAddresses = allTokens.map((token) => token.address)
 
-      const balances = await this.getBalances(
-        address,
-        tokenAddresses,
-        signal,
-        this.currentWallet,
-      )
+      const balances = await this.getBalances(address, tokenAddresses, signal, this.currentWallet)
 
       if (!balances) {
         console.log("No balances found in getAccountBalances")
@@ -107,6 +113,68 @@ export class TokenService extends EventEmitter {
     }
   }
 
+  public async fetchTokenInformation(address: string, kernelAccount: KernelAccountWalletWithKey) {
+    if (!this.pxe || !this.node || !this.currentWallet) {
+      throw new Error("PXE or Aztec Node or Kernel Account not initialized")
+    }
+    const tokenAddress = AztecAddress.fromString(address)
+
+    await this.importTokenContract(tokenAddress)
+
+    // Define functions to retrieve token information with retry logic
+    const getTokenName = async () => {
+      const tokenNameFunctionSignature = "public_get_name()"
+      const tokenNameFr = await retryTransactionWait(
+        () => simulatePublicCall(kernelAccount, TokenContractArtifact, tokenNameFunctionSignature, tokenAddress, []),
+        RETRY_TRANSACTION_WAIT_OPTIONS
+      )
+      if (!tokenNameFr) throw new Error("Failed to get token name after retries")
+      const tokenName = tokenNameFr.toString()
+      // Convert hex encoded string to normal characters if it's a hex string
+      return tokenName.startsWith('0x') ? Buffer.from(tokenName.slice(2), 'hex').toString() : tokenName
+    }
+
+    const getTokenSymbol = async () => {
+      const tokenSymbolFunctionSignature = "public_get_symbol()"
+      const tokenSymbolFr = await retryTransactionWait(
+        () => simulatePublicCall(kernelAccount, TokenContractArtifact, tokenSymbolFunctionSignature, tokenAddress, []),
+        RETRY_TRANSACTION_WAIT_OPTIONS
+      )
+      if (!tokenSymbolFr) throw new Error("Failed to get token symbol after retries")
+      const tokenSymbol = tokenSymbolFr.toString()
+      // Convert hex encoded string to normal characters if it's a hex string
+      return tokenSymbol.startsWith('0x') ? Buffer.from(tokenSymbol.slice(2), 'hex').toString() : tokenSymbol
+    }
+
+    const getTokenDecimals = async () => {
+      const tokenDecimalsFunctionSignature = "public_get_decimals()"
+      const tokenDecimalsFr = await retryTransactionWait(
+        () => simulatePublicCall(kernelAccount, TokenContractArtifact, tokenDecimalsFunctionSignature, tokenAddress, []),
+        RETRY_TRANSACTION_WAIT_OPTIONS
+      )
+      if (!tokenDecimalsFr) throw new Error("Failed to get token decimals after retries")
+      const tokenDecimals = tokenDecimalsFr.toString()
+      return parseInt(tokenDecimals)
+    }
+
+    // Execute all calls in parallel
+    const [decodedName, decodedSymbol, parsedDecimals] = await Promise.all([
+      getTokenName(),
+      getTokenSymbol(),
+      getTokenDecimals()
+    ]);
+
+    console.log("tokenName: ", decodedName)
+    console.log("tokenSymbol: ", decodedSymbol)
+    console.log("tokenDecimals: ", parsedDecimals)
+    
+    return {
+      name: decodedName,
+      symbol: decodedSymbol,
+      decimals: parsedDecimals
+    }
+  }
+
   public async getAccountBalancesFromLocalStorage() {
     console.log("[tokenService.getBalancesFromLocalStorage]...")
     const currentAccount = AccountStorage.getCurrentAccount()
@@ -137,7 +205,6 @@ export class TokenService extends EventEmitter {
       "token: ",
       token.name,
     )
-    // const TokenContract = (await import("@aztec/noir-contracts.js/Token")).TokenContract
     const TokenContract = (await import("@obsidion/kernel")).TokenContract
     const options = await getPaymentOptions(this.pxe, true)
 
@@ -172,7 +239,7 @@ export class TokenService extends EventEmitter {
     userAddress: AztecAddress,
     tokenAddresses: string[],
     signal: AbortSignal,
-    wallet: AccountWallet,
+    wallet: KernelAccountWalletWithKey,
   ): Promise<Balances | undefined> {
     console.log(
       "[tokenService.getBalances]...",
@@ -236,15 +303,32 @@ export class TokenService extends EventEmitter {
 
             // temp measure to skip public token balance fetching on devnet
             try {
-              const testAccount = await getObsidionDeployer(this.pxe)
-              const rawPublicBalance = await tokenContract
-                .withWallet(testAccount)
-                .methods.balance_of_public(userAddress)
-                .simulate()
+              const args = [userAddress.toField()]
+              const functionSignature = "balance_of_public((Field))"
+
+              // Properly capture the return value from retryTransactionWait
+              const rawPublicBalance = await retryTransactionWait(
+                async () => {
+                  return BigInt(
+                    (
+                      await simulatePublicCall(
+                        wallet,
+                        tokenContract.artifact,
+                        functionSignature,
+                        tokenContract.address,
+                        args,
+                      )
+                    ).toString(),
+                  )
+                },
+                RETRY_TRANSACTION_WAIT_OPTIONS
+              )
+              if (!rawPublicBalance) throw new Error("Failed to get public balance after retries")
+
               console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
               return Number(formatUnits(rawPublicBalance, token.decimals))
             } catch (error) {
-              console.error(`Error fetching public balance for token ${token.address}:`, error)
+              console.log(`Error fetching public balance for token ${token.address}:`, error)
               return 0
             }
           })(),
@@ -345,9 +429,14 @@ export class TokenService extends EventEmitter {
           try {
             this.emit("status", "mining", 80)
 
-            await tx.wait({
-              timeout: this.timeout,
-            })
+            await retryTransactionWait(
+              async () => {
+                await tx.wait({
+                  timeout: this.timeout,
+                })
+              },
+              RETRY_TRANSACTION_WAIT_OPTIONS
+            )
 
             this.emit("status", "success", 100, txHash)
 
@@ -436,7 +525,9 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              sendTx = tokenContract.methods.transfer_to_public(wallet.getAddress(), recipient, sendAmount, 0).send(options)
+              sendTx = tokenContract.methods
+                .transfer_to_public(wallet.getAddress(), recipient, sendAmount, 0)
+                .send(options)
             } else if (sourceView === "public" && destinationView === "private") {
               console.log(
                 "send public to private:",
@@ -449,7 +540,9 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              sendTx = tokenContract.methods.transfer_to_private(recipient, sendAmount).send(options)
+              sendTx = tokenContract.methods
+                .transfer_to_private(recipient, sendAmount)
+                .send(options)
             } else {
               throw new Error("Invalid send type")
             }
@@ -470,9 +563,14 @@ export class TokenService extends EventEmitter {
           try {
             this.emit("status", "mining", 80)
 
-            await tx.wait({
-              timeout: this.timeout,
-            })
+            await retryTransactionWait(
+              async () => {
+                await tx.wait({
+                  timeout: this.timeout,
+                })
+              },
+              RETRY_TRANSACTION_WAIT_OPTIONS
+            )
 
             this.emit("status", "success", 100, txHash)
 
@@ -498,7 +596,7 @@ export class TokenService extends EventEmitter {
     return parseUnits(amount.toString(), decimals)
   }
 
-  private async importTokenContract(address: AztecAddress) {
+  public async importTokenContract(address: AztecAddress) {
     let tokenContractMetadata = await this.pxe.getContractMetadata(address)
     const instanceNotFound = !tokenContractMetadata.contractInstance
     if (instanceNotFound) {
@@ -514,8 +612,16 @@ export class TokenService extends EventEmitter {
       true,
     )
     if (!tokenContractClass.artifact) {
-      // TODO: How to support multiple types of token contracts?
-      tokenContractClass.artifact = TokenContract.artifact
+      const classId = tokenContractMetadata.contractInstance.currentContractClassId
+
+      const supportedTokenClasses = await getSupportedTokenClasses()
+      const tokenClass = Object.values(supportedTokenClasses).find(
+        (tokenClass) => tokenClass.CLASS_ID === classId.toString(),
+      )
+      if (!tokenClass) {
+        throw new Error("Unsupported token contract")
+      }
+      tokenContractClass.artifact = tokenClass.ARTIFACT
     }
 
     if (instanceNotFound) {
