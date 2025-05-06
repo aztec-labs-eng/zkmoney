@@ -566,7 +566,7 @@ export function ZKPassportVerification() {
   // Replace the return statement with this updated version that includes the info button
   return (
     <div className="pt-6 px-4 flex flex-col mb-6">
-      <div className="flex justify-between items-start mb-4">
+      <div className="flex flex-col gap-4 lg:gap-0 lg:flex-row justify-between items-start mb-4">
         <div className="flex flex-col">
           <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-200">
             ZKPassport Verification
@@ -661,7 +661,7 @@ export function ZKPassportVerification() {
       <div className="mt-6">
         {zkIDAdded ? (
           <div className="flex flex-col">
-            <div className="flex items-center justify-between p-4 bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">
+            <div className="flex flex-col gap-4 md:gap-0 md:flex-row items-center justify-between p-4 bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">
               <div>
                 <div className="flex items-center">
                   <Shield className="w-5 h-5 text-green-500 dark:text-green-400 mr-2" />
