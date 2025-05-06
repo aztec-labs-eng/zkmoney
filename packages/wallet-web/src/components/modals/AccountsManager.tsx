@@ -18,7 +18,8 @@ type AccountsManagerProps = {
   onClose: () => void
   onSwitch?: (index: number) => Promise<void>
   onAddAccount?: () => void
-  onDeleteAccount?: (completeAddress: string) => Promise<void>
+  onDeleteAccount?: (completeAddress: string, newCurrentIndex: number | undefined) => Promise<void>
+  onDeleteAllAccounts?: () => Promise<void>
   canAddAccount?: boolean
 }
 
@@ -35,6 +36,7 @@ export function AccountsManager({
   onSwitch,
   onAddAccount,
   onDeleteAccount,
+  onDeleteAllAccounts,
   canAddAccount = true,
 }: AccountsManagerProps) {
   const { kernelAccount, switchAccount } = useAccountContext()
@@ -46,6 +48,7 @@ export function AccountsManager({
   const [deleteConfirmation, setDeleteConfirmation] = useState<number | null>(null)
 
   const [isSwitching, setIsSwitching] = useState(false)
+  const [isDeleting, setIsDeleting] = useState(false)
   const [copiedAddress, setCopiedAddress] = useState<string | null>(null)
 
   useEffect(() => {
@@ -79,22 +82,59 @@ export function AccountsManager({
   }
 
   const handleDeleteAccount = async (index: number) => {
+    setIsDeleting(true)
     const completeAddress = AccountStorage.getAccount(index)?.completeAddress
-    if (!completeAddress) return
+    if (!completeAddress) {
+      setIsDeleting(false)
+      return
+    }
+
     const address = await compAddrToAztecAddrStr(completeAddress as `0x${string}`)
     if (onDeleteAccount) {
-      const loadedAccounts = AccountStorage.getAccounts()
-      const _accounts = await Promise.all(
-        loadedAccounts.map(async (acc) => ({
-          address: await compAddrToAztecAddrStr(acc.completeAddress),
-          name: acc.name,
-          type: getSignKeyTypeIdToName(acc.signKeyConfig.type),
-        })),
-      )
-      await AccountStorage.removeAccount(index)
-      setAccounts(_accounts.filter((acc) => acc.address !== address))
-      await onDeleteAccount(completeAddress)
-      setDeleteConfirmation(null)
+      try {
+        const isCurrentAccount = index === currentIndex
+
+        // Update the accounts list
+        const loadedAccounts = AccountStorage.getAccounts()
+        const _accounts = (
+          await Promise.all(
+            loadedAccounts.map(async (acc) => ({
+              address: await compAddrToAztecAddrStr(acc.completeAddress),
+              name: acc.name,
+              type: getSignKeyTypeIdToName(acc.signKeyConfig.type),
+            })),
+          )
+        ).filter((x) => x.address !== address)
+
+        // Remove the account
+        const newCurrentIndex = AccountStorage.removeAccount(index)
+
+        setAccounts(_accounts)
+        if (newCurrentIndex !== undefined) {
+          setIsSwitching(true)
+          await switchAccount(newCurrentIndex)
+          await abortBalanceLoading()
+          setIsSwitching(false)
+        }
+        setCurrentIndex(newCurrentIndex)
+        setSelectedIndex(newCurrentIndex)
+
+        // Call the onDeleteAccount callback
+        await onDeleteAccount(completeAddress, newCurrentIndex)
+
+        // If we deleted the current account and no accounts left, close the modal
+        if (isCurrentAccount && _accounts.length === 0) {
+          if (onDeleteAllAccounts) {
+            await onDeleteAllAccounts()
+          }
+          onClose()
+        }
+      } catch (error) {
+        console.error("Error deleting account:", error)
+      } finally {
+        setIsDeleting(false)
+        setDeleteConfirmation(null)
+      }
     }
   }
 
@@ -124,19 +164,34 @@ export function AccountsManager({
               </div>
               <p className="text-gray-700 dark:text-gray-300 mb-5">
                 Are you sure you want to delete this account? This action cannot be undone.
+                {deleteConfirmation === currentIndex && (
+                  <span className="block mt-2 font-semibold text-red-500">
+                    Warning: You are deleting your current account. You will be switched to another
+                    account if available.
+                  </span>
+                )}
               </p>
               <div className="flex justify-end space-x-3">
                 <button
                   onClick={() => setDeleteConfirmation(null)}
                   className="px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-600 rounded-md hover:bg-gray-200 dark:hover:bg-gray-500 transition-colors"
+                  disabled={isDeleting}
                 >
                   Cancel
                 </button>
                 <button
                   onClick={() => handleDeleteAccount(deleteConfirmation)}
-                  className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700 transition-colors"
+                  className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700 transition-colors flex items-center"
+                  disabled={isDeleting}
                 >
-                  Delete
+                  {isDeleting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                      Deleting...
+                    </>
+                  ) : (
+                    "Delete"
+                  )}
                 </button>
               </div>
             </div>
@@ -242,7 +297,7 @@ export function AccountsManager({
                         </span>
                       )}
                     </button>
-                    {onDeleteAccount && index !== currentIndex && (
+                    {onDeleteAccount && (
                       <button
                         onClick={(e) => {
                           e.preventDefault()

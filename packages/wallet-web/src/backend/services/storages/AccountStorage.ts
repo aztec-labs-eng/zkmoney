@@ -61,33 +61,35 @@ export class AccountStorage {
       (account) => account.completeAddress === completeAddress,
     )
     assert(accountIndex !== -1, "Account not found")
-    
+
     // Log transaction information specifically
-    const previousTxCount = accounts[accountIndex].transactions.length;
-    const newTxCount = accountState.transactions.length;
-    
+    const previousTxCount = accounts[accountIndex].transactions.length
+    const newTxCount = accountState.transactions.length
+
     if (previousTxCount !== newTxCount) {
-      console.log(`[AccountStorage] Transaction count changed: ${previousTxCount} -> ${newTxCount}`);
+      console.log(`[AccountStorage] Transaction count changed: ${previousTxCount} -> ${newTxCount}`)
     }
-    
+
     // Log active transactions (those with queueId)
-    const activeTxs = accountState.transactions.filter(tx => tx.queueId);
+    const activeTxs = accountState.transactions.filter((tx) => tx.queueId)
     if (activeTxs.length > 0) {
-      console.log(`[AccountStorage] Active transactions: ${activeTxs.length}`, 
-                 activeTxs.map(tx => ({ id: tx.queueId, status: tx.status, detailed: tx.detailedStatus })));
+      console.log(
+        `[AccountStorage] Active transactions: ${activeTxs.length}`,
+        activeTxs.map((tx) => ({ id: tx.queueId, status: tx.status, detailed: tx.detailedStatus })),
+      )
     }
-    
+
     accounts[accountIndex] = accountState
     this.saveAccounts(new Map(accounts.map((account, index) => [index, account])))
-    
+
     console.log("[AccountStorage] Account updated successfully")
-    
+
     // Broadcast an event that the account was updated
     // This can help components react to changes
-    const event = new CustomEvent('accountUpdated', { 
-      detail: { accountId: completeAddress } 
-    });
-    window.dispatchEvent(event);
+    const event = new CustomEvent("accountUpdated", {
+      detail: { accountId: completeAddress },
+    })
+    window.dispatchEvent(event)
   }
 
   public static addWebauthnAccount(
@@ -147,20 +149,28 @@ export class AccountStorage {
       console.error("Account index does not exist")
       return
     }
+    // Delete the account
     accountsMap.delete(index)
+
     const accountsLen = this.getTotalAccountLen()
-    if (accountsLen === 0) {
-      this.setCurrentIndex(undefined)
-    } else if (this.getCurrentIndex() === index) {
-      this.setCurrentIndex(0)
+    let newIndex: number | undefined = undefined
+    if (this.getCurrentIndex() === index) {
+      newIndex = 0
     }
     const currentIndex = this.getCurrentIndex()
     if (currentIndex === index) {
-      this.setCurrentIndex(accountsLen > 0 ? 0 : undefined)
+      newIndex = accountsLen > 0 ? 0 : undefined
     } else if (currentIndex !== undefined && currentIndex > index) {
-      this.setCurrentIndex(currentIndex - 1)
+      newIndex = currentIndex - 1
     }
-    this.saveAccounts(accountsMap)
+    this.setCurrentIndex(newIndex)
+    // Use the array to get rid of the index gap
+    this.saveAccounts(
+      new Map<number, AccountState>(
+        Array.from(accountsMap.values()).map((account, i) => [i, account]),
+      ),
+    )
+    return newIndex
   }
 
   public static clearAllAccountsForCurrentNetwork(networkName: string) {
@@ -238,7 +248,7 @@ export class AccountStorage {
     return currentAccount.name
   }
 
-  //TODO: Need to reimplement this, once we have a better solution for tokens 
+  //TODO: Need to reimplement this, once we have a better solution for tokens
   // public static async removeToken(tokenToRemove: string) {
   //   console.log("removeToken...: ", tokenToRemove)
   //   const currentAccount = this.getCurrentAccount()
