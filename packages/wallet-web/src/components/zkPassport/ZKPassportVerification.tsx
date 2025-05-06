@@ -241,7 +241,7 @@ export function ZKPassportVerification() {
       // Initialize queue service
       queueService = TransactionQueueService.getInstance()
       const actionType = "Add ZKID"
-      newQueueId = queueService.addToQueue(`${actionType} to Registry`, 30000)
+      newQueueId = queueService.addToQueue(`${actionType} to Registry`, 180000)
       // Set the queueId in state so useServiceStatus can track it
       setQueueId(newQueueId)
 
@@ -340,7 +340,7 @@ export function ZKPassportVerification() {
       // Initialize queue service
       queueService = TransactionQueueService.getInstance()
       const actionType = "Remove ZKID"
-      newQueueId = queueService.addToQueue(`${actionType} from Registry`, 30000)
+      newQueueId = queueService.addToQueue(`${actionType} from Registry`, 180000)
       // Set the queueId in state so useServiceStatus can track it
       setQueueId(newQueueId)
 
@@ -443,7 +443,7 @@ export function ZKPassportVerification() {
       // Initialize queue service
       queueService = TransactionQueueService.getInstance()
       const actionType = "Remove ZKID"
-      newQueueId = queueService.addToQueue(`${actionType} from Registry with Proof`, 30000)
+      newQueueId = queueService.addToQueue(`${actionType} from Registry with Proof`, 180000)
       // Set the queueId in state so useServiceStatus can track it
       setQueueId(newQueueId)
 

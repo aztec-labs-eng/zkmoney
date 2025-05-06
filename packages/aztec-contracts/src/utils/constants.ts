@@ -13,6 +13,13 @@ export const DEFAULT_DECIMALS = 18
 export const USDC_DECIMALS = 6
 export const FEE_JUICE_DECIMALS = 0
 
+export const RETRY_TRANSACTION_WAIT_OPTIONS = {
+  maxRetries: 10,
+  delayMs: 1000,
+  onError: (error: any) => console.log("Error waiting for transaction:", error),
+  onRetry: (attempt: number) => console.log(`Retrying... Attempt ${attempt + 1}/10`)
+}
+
 
 export const L1_CHAIN_ID = {
   LOCAL: 31337,

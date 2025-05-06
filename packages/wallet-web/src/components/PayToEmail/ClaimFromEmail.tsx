@@ -7,10 +7,11 @@ import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { useEmail, usePayToEmail, useServiceStatus } from "src/hooks"
 import { useLocation, useNavigate } from "react-router-dom"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { TransactionService } from "src/backend/services"
+import { TokenService, TokenStorage, TransactionService } from "src/backend/services"
 import { getPaymentOptions } from "src/utils"
 import { PayToEmailClaimTransactionResult } from "@obsidion/kernel"
 import { useAccountModal } from "src/contexts/useAccountModalContext"
+import { AztecAddress } from "@aztec/aztec.js"
 
 export function ClaimFromEmail() {
   const location = useLocation()
@@ -25,7 +26,7 @@ export function ClaimFromEmail() {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
   const { kernelAccount, accountExists } = useAccountContext()
-  const { pxe } = useNetworkContext()
+  const { pxe, aztecNode } = useNetworkContext()
   const { showAccountCreateModal } = useAccountModal()
   const [receivedAmount, setReceivedAmount] = useState<string | null>(null)
   const [tokenSymbol, setTokenSymbol] = useState<string | null>(null)
@@ -35,6 +36,7 @@ export function ClaimFromEmail() {
   const [nonceLoading, setNonceLoading] = useState(true)
   const [jwt, setJwt] = useState<JwtInput | null>(null)
   const [partialAddress, setPartialAddress] = useState("")
+  const [tokenAddress, setTokenAddress] = useState<string | null>(null)
   const { emailRegistryService } = useEmail()
   const { payToEmailService } = usePayToEmail()
   const [nonceRetries, setNonceRetries] = useState(0)
@@ -106,7 +108,7 @@ export function ClaimFromEmail() {
     if (!input || input.trim() === '') return;
     
     try {
-      let secret, sender, partial;
+      let secret, sender, partial, tokenAddress;
       
       // If the input is a full URL, extract parameters
       if (input.includes('?')) {
@@ -114,18 +116,21 @@ export function ClaimFromEmail() {
         secret = url.searchParams.get('secret');
         sender = url.searchParams.get('sender');
         partial = url.searchParams.get('partial');
+        tokenAddress = url.searchParams.get('token');
       } else {
         // If it's just the parameters, try to parse them directly
         const params = new URLSearchParams(input);
         secret = params.get('secret');
         sender = params.get('sender');
         partial = params.get('partial');
+        tokenAddress = params.get('token');
       }
       
       if (secret && sender && partial) {
         setEscrowSecret(secret);
         setSenderAddress(sender);
         setPartialAddress(partial);
+        setTokenAddress(tokenAddress);
         setFromPaylink(true);
         setError(null); // Clear any existing errors
         
@@ -223,6 +228,10 @@ export function ClaimFromEmail() {
       showAccountCreateModal()
       return
     }
+    if (!aztecNode) {
+      setError("Aztec node not found")
+      return
+    }
 
     if (!escrowSecret) {
       setError("Please enter the email claim secret")
@@ -239,6 +248,11 @@ export function ClaimFromEmail() {
       return
     }
 
+    if (!tokenAddress) {
+      setError("Please enter the token address")
+      return
+    }
+
     if (!emailRegistryService || !payToEmailService || !kernelAccount || !pxe || !jwt) {
       setError("Service not initialized or missing email verification")
       return
@@ -252,12 +266,12 @@ export function ClaimFromEmail() {
       const queueService = TransactionQueueService.getInstance()
       
       // Create claim transaction queue item
-      const claimQueueId = queueService.addToQueue(`Claim Payment using paylink`, 30000)
+      const claimQueueId = queueService.addToQueue(`Claim Payment using paylink`, 300000)
       setQueueId(claimQueueId)
       
       // Get fee payment options
       const paymentOptions = await getPaymentOptions(pxe)
-      
+    
       // Get email registry contract address
       const emailRegistry = await emailRegistryService.getEmailRegistry()
       
@@ -266,8 +280,10 @@ export function ClaimFromEmail() {
         escrowSecret,
         senderAddress,
         partialAddress,
+        tokenAddress,
         jwt,
         emailRegistry.address,
+        kernelAccount,
         paymentOptions
       )
       const txHash = (await result.txHash).toString()
@@ -283,6 +299,11 @@ export function ClaimFromEmail() {
 
       // mark as being mined
       queueService.updateStatus(claimQueueId, "mining", 80, undefined, txHash)
+
+      // fetch token information
+      const tokenService = new TokenService(pxe, aztecNode, kernelAccount)
+      const tokenInfo = await tokenService.fetchTokenInformation(tokenAddress, kernelAccount)
+      TokenStorage.addToken({ address: tokenAddress, name: tokenInfo.name, symbol: tokenInfo.symbol, decimals: tokenInfo.decimals })
 
       const txResult = await result.txPromise
 
@@ -328,11 +349,6 @@ export function ClaimFromEmail() {
     } catch (err) {
       console.error("Failed to copy text: ", err)
     }
-  }
-
-  const handleRetryNonce = () => {
-    setNonceRetries(prev => prev + 1)
-    setError(null)
   }
 
   const reset = () => {

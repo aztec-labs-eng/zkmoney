@@ -251,7 +251,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           console.log("paymentMethod: ", paymentMethod)
 
           // Use PayToEmailService to deploy the escrow contract
-          const payToEmailService = new PayToEmailService(admin, pxe)
+          const payToEmailService = new PayToEmailService(admin, aztecNode, pxe)
           await payToEmailService.initializeBurnerAccount(admin, pxe, paymentMethod)
 
           await AddressStorage.setBurnerInitialized()

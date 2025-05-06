@@ -125,7 +125,7 @@ export function RefundDeposit({
       const queueService = TransactionQueueService.getInstance();
       
       // Create refund transaction queue item
-      const refundQueueId = queueService.addToQueue("Refund Email Payment", 20000);
+      const refundQueueId = queueService.addToQueue("Refund Email Payment", 180000);
       setQueueId(refundQueueId);
       
       // Get payment options
@@ -137,6 +137,7 @@ export function RefundDeposit({
           escrowSecret,
           partialAddress,
           emailHash,
+          kernelAccount,
           paymentOptions
         );
         const txHash = (await result.txHash).toString()
