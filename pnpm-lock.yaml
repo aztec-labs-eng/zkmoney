@@ -195,8 +195,8 @@ importers:
         specifier: ^7.17.2
         version: 7.17.7(@mantine/core@7.17.7(@mantine/hooks@7.17.7(react@18.3.1))(@types/react@18.3.20)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mantine/hooks@7.17.7(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@nemi-fi/wallet-sdk':
-        specifier: github:nemi-fi/wallet-sdk#pr/obsidion-iframe
-        version: https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/8d2e11316c4d4ae4f1b749ffbd6fcb344275e185(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
+        specifier: 0.85.0-next.5
+        version: 0.85.0-next.5(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
       '@tabler/icons-react':
         specifier: ^3.31.0
         version: 3.31.0(react@18.3.1)
@@ -325,8 +325,8 @@ importers:
         specifier: ^1.1.2
         version: 1.1.2
       '@nemi-fi/wallet-sdk':
-        specifier: 0.85.0-next.3
-        version: 0.85.0-next.3(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
+        specifier: 0.85.0-next.5
+        version: 0.85.0-next.5(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.0
@@ -1610,17 +1610,8 @@ packages:
   '@napi-rs/wasm-runtime@0.2.9':
     resolution: {integrity: sha512-OKRBiajrrxB9ATokgEQoG87Z25c67pCpYcCwmXYX8PBftC9pBfN18gnm/fh1wurSLEKIAt+QRFLFCQISrb66Jg==}
 
-  '@nemi-fi/wallet-sdk@0.85.0-next.3':
-    resolution: {integrity: sha512-F/WdOsrT23A9BE3eNzl7ot22D1kf0+QHTtToXXhyM5T0xEM/uen7ZFR6NiDCvn0gpkYgIhbFW3S/MVpYHvqnDQ==}
-    peerDependencies:
-      react: '>=18.0.0'
-    peerDependenciesMeta:
-      react:
-        optional: true
-
-  '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/8d2e11316c4d4ae4f1b749ffbd6fcb344275e185':
-    resolution: {tarball: https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/8d2e11316c4d4ae4f1b749ffbd6fcb344275e185}
-    version: 0.85.0-next.5
+  '@nemi-fi/wallet-sdk@0.85.0-next.5':
+    resolution: {integrity: sha512-lF0DmmBx+u5qk2GXJYn0oJCmqHJLnckd3oCIysFFpQv64UZ5yQI6EMxYnCcwzK92Qgt20UeJLHXkkdT7o8B+Hg==}
     peerDependencies:
       react: '>=18.0.0'
     peerDependenciesMeta:
@@ -10219,54 +10210,7 @@ snapshots:
       '@tybys/wasm-util': 0.9.0
     optional: true
 
-  '@nemi-fi/wallet-sdk@0.85.0-next.3(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)':
-    dependencies:
-      '@aztec/aztec.js': 0.85.0-alpha-testnet.2(patch_hash=t7fcxxcjjydbdjblt4wdstjgwi)(typescript@5.7.3)(zod@3.24.3)
-      '@aztec/constants': 0.85.0-alpha-testnet.2
-      '@aztec/entrypoints': 0.85.0-alpha-testnet.2(typescript@5.7.3)
-      '@aztec/protocol-contracts': 0.85.0-alpha-testnet.2(typescript@5.7.3)
-      '@aztec/stdlib': 0.85.0-alpha-testnet.2(typescript@5.7.3)
-      '@obsidion/bridge': 0.5.0
-      '@walletconnect/modal-sign-html': 2.7.0(@types/react@18.3.20)(react@18.3.1)
-      '@walletconnect/utils': 2.20.2(typescript@5.7.3)(zod@3.24.3)
-      lodash-es: 4.17.21
-      ox: 0.6.12(typescript@5.7.3)(zod@3.24.3)
-      svelte: 5.28.2
-      svelte-persisted-store: 0.11.0(svelte@5.28.2)
-      svelte-reactive: 0.0.10(svelte@5.28.2)
-      ts-essentials: 9.4.2(typescript@5.7.3)
-      ufo: 1.6.1
-    optionalDependencies:
-      react: 18.3.1
-    transitivePeerDependencies:
-      - '@azure/app-configuration'
-      - '@azure/cosmos'
-      - '@azure/data-tables'
-      - '@azure/identity'
-      - '@azure/keyvault-secrets'
-      - '@azure/storage-blob'
-      - '@capacitor/preferences'
-      - '@deno/kv'
-      - '@netlify/blobs'
-      - '@planetscale/database'
-      - '@react-native-async-storage/async-storage'
-      - '@types/react'
-      - '@upstash/redis'
-      - '@vercel/blob'
-      - '@vercel/kv'
-      - aws4fetch
-      - bufferutil
-      - db0
-      - debug
-      - encoding
-      - ioredis
-      - supports-color
-      - typescript
-      - uploadthing
-      - utf-8-validate
-      - zod
-
-  '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/8d2e11316c4d4ae4f1b749ffbd6fcb344275e185(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)':
+  '@nemi-fi/wallet-sdk@0.85.0-next.5(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)':
     dependencies:
       '@aztec/aztec.js': 0.85.0-alpha-testnet.2(patch_hash=t7fcxxcjjydbdjblt4wdstjgwi)(typescript@5.7.3)(zod@3.24.3)
       '@aztec/constants': 0.85.0-alpha-testnet.2
@@ -11860,7 +11804,7 @@ snapshots:
       '@noble/hashes': 1.7.0
       '@walletconnect/safe-json': 1.0.2
       '@walletconnect/time': 1.0.2
-      uint8arrays: 3.1.0
+      uint8arrays: 3.1.1
 
   '@walletconnect/safe-json@1.0.2':
     dependencies:
