@@ -378,6 +378,8 @@ export function ClaimFromEmail() {
       console.log("Window location origin:", window.location.origin)
       if (text && text.startsWith(window.location.origin)) {
         handleClaimLinkInput(text)
+        // Clear clipboard after processing
+        await navigator.clipboard.writeText("")
       }
     } catch (err) {
       console.error("Failed to read clipboard:", err)
