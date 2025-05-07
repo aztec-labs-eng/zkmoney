@@ -498,6 +498,11 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       return
     }
 
+    if (parsedAmount === 0) {
+      setAmountError("Amount must be greater than 0")
+      return
+    }
+
     const availableBalance =
       sourceType === "private" ? selectedAsset.privateBalance : selectedAsset.publicBalance
     if (parsedAmount > availableBalance) {
@@ -600,7 +605,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       return
     }
 
-    if (amountError) {
+    if (amountError || parseFloat(amount) === 0) {
       return
     }
 

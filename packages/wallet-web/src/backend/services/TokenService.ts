@@ -377,6 +377,10 @@ export class TokenService extends EventEmitter {
     isPublic: boolean,
     wallet: AccountWallet,
   ): Promise<TokenTransactionResult> {
+    if (amount === "0") {
+      throw new Error("Mint amount cannot be zero")
+    }
+
     assert(wallet, "No wallet available.")
 
     console.log(
@@ -463,6 +467,12 @@ export class TokenService extends EventEmitter {
     destinationView: "public" | "private",
     sender?: AccountWallet,
   ): Promise<TokenTransactionResult> {
+
+    if (amount === "0") {
+      throw new Error("Send amount cannot be zero")
+    }
+    console.log("amount: ", amount)
+
     const wallet = sender ?? this.currentWallet
     assert(wallet, "No sender wallet available. Please create an account first.")
 
