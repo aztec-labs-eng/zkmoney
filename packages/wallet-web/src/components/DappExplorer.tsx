@@ -74,6 +74,7 @@ export function DappExplorer() {
     return localStorage.getItem("obsidion_dapp_url")
   })
   const [isLoading, setIsLoading] = useState(false)
+  const [customUrlInput, setCustomUrlInput] = useState("")
 
   const filteredProtocols = protocols.filter((protocol) => {
     const matchesCategory =
@@ -107,6 +108,19 @@ export function DappExplorer() {
       updateIsHeaderOpen(true)
     }
   }, [embeddedUrl])
+
+  const handleCustomUrlEmbed = useCallback(() => {
+    if (customUrlInput) {
+      // Format URL if needed
+      let formattedUrl = customUrlInput.trim()
+      if (!formattedUrl.startsWith("http://") && !formattedUrl.startsWith("https://")) {
+        formattedUrl = "https://" + formattedUrl
+      }
+      setIsLoading(true)
+      setEmbeddedUrl(formattedUrl)
+      setCustomUrlInput("")
+    }
+  }, [customUrlInput])
 
   const handleVisit = useCallback((url: string) => {
     setIsLoading(true)
@@ -203,6 +217,37 @@ export function DappExplorer() {
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="w-full pl-10 pr-4 py-2 rounded-full border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500"
                   />
+                </div>
+
+                {/* Custom URL Embed Section */}
+                <div className="mb-6 p-4 bg-white dark:bg-gray-800 rounded-lg shadow-sm">
+                  <h3 className="text-lg font-medium text-gray-900 dark:text-gray-100 mb-3">
+                    Embed Custom Website
+                  </h3>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="Enter website URL (e.g., example.com)"
+                      value={customUrlInput}
+                      onChange={(e) => setCustomUrlInput(e.target.value)}
+                      className="flex-1 px-4 py-2 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleCustomUrlEmbed()
+                      }}
+                    />
+                    <button
+                      onClick={handleCustomUrlEmbed}
+                      disabled={!customUrlInput}
+                      className={cn(
+                        "px-4 py-2 text-sm font-medium rounded-md transition-colors whitespace-nowrap",
+                        customUrlInput
+                          ? "text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 hover:bg-purple-100 dark:hover:bg-blue-800"
+                          : "text-gray-400 bg-gray-100 dark:bg-gray-700 cursor-not-allowed",
+                      )}
+                    >
+                      Embed Website
+                    </button>
+                  </div>
                 </div>
 
                 {/* Protocol Cards - Scrollable Container with fixed height */}
