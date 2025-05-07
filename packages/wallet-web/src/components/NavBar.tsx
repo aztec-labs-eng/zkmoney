@@ -17,7 +17,6 @@ import { useUIConfigContext } from "src/contexts"
 import cn from "classnames"
 import { useNavigate, useLocation, Link } from "react-router-dom"
 import { IS_ANYTHING_IN_QUEUE_KEY } from "src/backend"
-// import { useServiceMonitoring } from "src/contexts"
 
 export function NavBar({
   isSidebarOpen,
@@ -98,37 +97,15 @@ export function NavBar({
     // Navigate to the corresponding URL
     const previousRoute = sessionStorage.getItem("previousRoute")
     sessionStorage.setItem("previousRoute", item)
-    // if (item === "apps" || previousRoute === "apps") {
-    //   window.location.href = item ? `/${item}` : "/"
-    // } else {
-    //   navigate(item ? `/${item}` : "/")
-    // }
-    if (item === "apps") {
-      console.log("toggle to apps", item)
-      // if (import.meta.hot) {
-      //   // Pass the event name as first param, and data object as second param
-      //   import.meta.hot.send("toggle-app-iframe", { enable: true })
-      //   console.log("toggled")
-      // }
-      setLiftIframeCookie(true)
-    } else if (previousRoute === "apps") {
-      console.log("toggle to non-apps", previousRoute)
-      // if (import.meta.hot) {
-      //   import.meta.hot.send("toggle-app-iframe", { enable: false })
-      // }
-      // console.log("toggled")
-      setLiftIframeCookie(false)
+    if (item === "apps" || previousRoute === "apps") {
+      window.location.href = item ? `/${item}` : "/"
+    } else {
+      navigate(item ? `/${item}` : "/")
     }
-    navigate(item ? `/${item}` : "/")
 
     if (isMobile) {
       setIsSidebarOpen(false)
     }
-  }
-
-  function setLiftIframeCookie(on: boolean) {
-    // Make sure path=/ so it's sent on every sub-request
-    document.cookie = `liftIframe=${on ? "1" : "0"};path=/;SameSite=Lax`
   }
 
   const getButtonClass = (item: string) =>

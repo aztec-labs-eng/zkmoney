@@ -34,68 +34,6 @@ function addCorsHeaders(): Plugin {
   }
 }
 
-// function dynamicAppCors(): Plugin {
-//   return {
-//     name: "vite:dynamic-app-cors",
-//     configureServer(server) {
-//       // flag controlling whether we lift the iframe restrictions
-//       let liftIframeRestrictions = false
-
-//       // 1) middleware to apply headers per‐request
-//       server.middlewares.use((req, res, next) => {
-//         // console.log("req", req)
-//         console.log("req.url", req.url)
-//         console.log("req.url?.startsWith('/apps')", req.url?.startsWith("/apps"))
-//         console.log("liftIframeRestrictions in middleware", liftIframeRestrictions)
-
-//         //   console.log("req.url", req.url)
-//         // console.log("liftIframeRestrictions", liftIframeRestrictions)
-//         if (liftIframeRestrictions) {
-//           console.log("setting headers for /apps")
-//           // for /apps: remove same-origin/require-corp
-//           res.setHeader("Cross-Origin-Resource-Policy", "cross-origin")
-//           // no COOP/COEP, no X-Frame-Options
-//         } else {
-//           console.log("setting headers for non-apps")
-//           // everywhere else (and when !liftIframeRestrictions)
-//           res.setHeader("Cross-Origin-Opener-Policy", "same-origin")
-//           res.setHeader("Cross-Origin-Embedder-Policy", "require-corp")
-//           res.setHeader("X-Frame-Options", "DENY")
-//         }
-//         next()
-//       })
-
-//       // 2) listen for HMR WS messages from the client
-//       // server.ws.on("message", (data) => {
-//       //   console.log("data", data)
-//       //   // let msg: any
-//       //   // try {
-//       //   //   msg = JSON.parse(raw)
-//       //   //   console.log("msg", msg)
-//       //   // } catch {
-//       //   //   console.log("error parsing msg", raw)
-//       //   //   return
-//       //   // }
-//       //   // if (msg.type === "toggle-app-iframe" && typeof msg.enable === "boolean") {
-//       //   //   liftIframeRestrictions = msg.enable
-//       //   //   console.log(`[vite:dynamic-app-cors] liftIframeRestrictions → ${liftIframeRestrictions}`)
-//       //   // }
-//       //   if (data.type === "toggle-app-iframe" && typeof data.data?.enable === "boolean") {
-//       //     liftIframeRestrictions = data.data.enable
-//       //     console.log(`[vite:dynamic-app-cors] liftIframeRestrictions → ${liftIframeRestrictions}`)
-//       //   }
-//       // })
-//       server.hot.on("toggle-app-iframe", (data) => {
-//         console.log("[HMR] Received toggle-app-iframe event:", data)
-//         if (typeof data.enable === "boolean") {
-//           liftIframeRestrictions = data.enable
-//           console.log(`[vite:dynamic-app-cors] liftIframeRestrictions → ${liftIframeRestrictions}`)
-//         }
-//       })
-//     },
-//   }
-// }
-
 const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "kernel_account-KernelAccount.json", chunkName: "kernel-account-artifact" },
   { pattern: "webauthn_authenticator-WebauthnModule.json", chunkName: "webauthn-module-artifact" },
