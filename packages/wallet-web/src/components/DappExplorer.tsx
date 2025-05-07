@@ -171,7 +171,7 @@ export function DappExplorer() {
             src={embeddedUrl}
             className="w-full h-[calc(130vh-200px)] border-0"
             title="Embedded DApp"
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-storage-access-by-user-activation"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-storage-access-by-user-activation allow-popups-to-escape-sandbox"
             loading="lazy"
             onLoad={handleIframeLoad}
           />
