@@ -64,8 +64,9 @@ contract AccountEscrow {
       //4. emit the note
       storage.sts_notes.at(emailhash).insert(sts_note).emit(encode_and_encrypt_note(&mut context, this, this));
 
-      //5. transfer the tokens to the account escrow, 
-      // Token::at(token).transfer_in_private(sender, context.this_address(), amount, 0).call(&mut context);
+      //5. transfer the tokens to the account escrow,
+      // NOTE: nonce 0 won't work for the authwit! 
+      // Token::at(token).transfer_private_to_private(sender, context.this_address(), amount, 0).call(&mut context);
 
       //include a timestamp here for the deposit for refunding
       AccountEscrow::at(context.this_address()).add_timestamp().enqueue(&mut context);
@@ -106,9 +107,11 @@ contract AccountEscrow {
             let amount = current_note.amount;
             
             // Transfer tokens to the sender
-            Token::at(token_address).transfer(
+            Token::at(token_address).transfer_private_to_private(
+                context.this_address(),
                 sender, 
                 amount, 
+                0
             ).call(&mut context);
           }
         }
@@ -158,7 +161,12 @@ contract AccountEscrow {
           let amount = current_note.amount;
               
           // Transfer tokens back to the sender
-          Token::at(token_address).transfer(sender, amount).call(&mut context); 
+          Token::at(token_address).transfer_private_to_private(
+              context.this_address(),
+              sender, 
+              amount, 
+              0
+          ).call(&mut context); 
         }
       }
       storage.sts_notes.at(emailhash).pop_notes(options);
