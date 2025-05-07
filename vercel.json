@@ -17,6 +17,15 @@
       ]
     },
     {
+      "source": "/iframe/:path*",
+      "headers": [
+        {
+          "key": "Cross-Origin-Resource-Policy",
+          "value": "cross-origin"
+        }
+      ]
+    },
+    {
       "source": "/:path((?!iframe|apps).*)",
       "headers": [
         {
