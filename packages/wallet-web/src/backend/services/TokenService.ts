@@ -309,24 +309,23 @@ export class TokenService extends EventEmitter {
               // Properly capture the return value from retryTransactionWait
               let rawPublicBalance = await retryTransactionWait(
                 async () => {
-                  return BigInt(
-                    (
-                      await simulatePublicCall(
-                        wallet,
-                        tokenContract.artifact,
-                        functionSignature,
-                        tokenContract.address,
-                        args,
-                      )
-                    ).toString(),
+                  const result = await simulatePublicCall(
+                    wallet,
+                    tokenContract.artifact,
+                    functionSignature,
+                    tokenContract.address,
+                    args,
                   )
+                  let balance = BigInt(result.toString())
+                  return balance === BigInt(0) ? BigInt(0) : balance
                 },
                 RETRY_TRANSACTION_WAIT_OPTIONS
               )
+              
               if (!rawPublicBalance) {
                 rawPublicBalance = BigInt(0)
               }
-              
+
               console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
               return Number(formatUnits(rawPublicBalance, token.decimals))
             } catch (error) {
