@@ -307,7 +307,7 @@ export class TokenService extends EventEmitter {
               const functionSignature = "balance_of_public((Field))"
 
               // Properly capture the return value from retryTransactionWait
-              const rawPublicBalance = await retryTransactionWait(
+              let rawPublicBalance = await retryTransactionWait(
                 async () => {
                   return BigInt(
                     (
@@ -323,8 +323,10 @@ export class TokenService extends EventEmitter {
                 },
                 RETRY_TRANSACTION_WAIT_OPTIONS
               )
-              if (!rawPublicBalance) throw new Error("Failed to get public balance after retries")
-
+              if (!rawPublicBalance) {
+                rawPublicBalance = BigInt(0)
+              }
+              
               console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
               return Number(formatUnits(rawPublicBalance, token.decimals))
             } catch (error) {
@@ -404,7 +406,7 @@ export class TokenService extends EventEmitter {
         // Initialize and send transaction
         async () => {
           try {
-            this.emit("status", "constructing", 40)
+            this.emit("status", "proving and sending", 40)
             let mintTx
             if (isPublic) {
               mintTx = contract.methods.mint_to_public(recipient, mintAmount).send(options)
@@ -413,7 +415,6 @@ export class TokenService extends EventEmitter {
                 .mint_to_private(wallet.getAddress(), recipient, mintAmount)
                 .send(options)
             }
-            this.emit("status", "proving and sending", 60)
 
             const txHash = (await mintTx.getTxHash()).toString()
 

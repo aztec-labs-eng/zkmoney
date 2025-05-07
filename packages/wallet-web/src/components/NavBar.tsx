@@ -81,6 +81,7 @@ export function NavBar({
               alt="Obsidion Logo"
               className="w-45 h-8 ml-4"
             />
+            <p className="text-xs text-gray-500 ml-2 pt-1.5">alpha</p>
             {isMobile && (
               <button
                 onClick={() => setIsSidebarOpen(false)}
