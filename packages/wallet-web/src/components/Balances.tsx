@@ -13,9 +13,14 @@ import {
 } from "lucide-react"
 import numeral from "numeral"
 import { Asset } from "src/types"
-import { useAssetContext, useUIConfigContext, useNetworkContext, useAccountContext } from "src/contexts"
+import {
+  useAssetContext,
+  useUIConfigContext,
+  useNetworkContext,
+  useAccountContext,
+} from "src/contexts"
 import { shortenAddress } from "src/utils"
-import { useCopyText } from "src/hooks"
+import { useCopyText, useServiceStatus } from "src/hooks"
 import {
   FaucetService,
   TransactionService,
