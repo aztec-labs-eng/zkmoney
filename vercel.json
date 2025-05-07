@@ -17,7 +17,7 @@
       ]
     },
     {
-      "source": "/:path((?!iframe|apps).*)",
+      "source": "/:path((?!apps).*)",
       "headers": [
         {
           "key":   "Cross-Origin-Opener-Policy",
