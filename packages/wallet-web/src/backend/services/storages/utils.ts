@@ -23,7 +23,7 @@ import {
 } from "@obsidion/kernel"
 import { CompleteAddress, computePartialAddress } from "@aztec/stdlib/contract"
 import { compAddrToAztecAddrStr } from "src/utils"
-import { SIGN_KEY_TYPE } from "src/types"
+import { AddressEntry, SIGN_KEY_TYPE } from "src/types"
 
 export const resetStorageForNetwork = async (networkName: string) => {
   const network = NetworkStorage.getNetworkSync()
@@ -408,13 +408,23 @@ export const registerContractFromObsidionPXE = async (
     // register senders
     ;(async () => {
       const senders = localStorage.getItem(ADDRESS_BOOK_STORAGE_KEY)
+
       if (senders) {
         const parsedSenders = JSON.parse(senders)
         const network = NetworkStorage.getNetworkSync().name
         const senderAddresses = parsedSenders[network]
-        console.log("senderAddresses", senderAddresses)
-        for (const senderAddress of senderAddresses) {
-          await pxe.registerSender(AztecAddress.fromString(senderAddress))
+
+        // Fix: Check if senderAddresses exists and is an array or object
+        if (senderAddresses && typeof senderAddresses === "object") {
+          // Loop through each address key and its entries
+          for (const [addressKey, entries] of Object.entries(senderAddresses)) {
+            // Each key maps to an array of AddressEntry objects
+            const addressEntries = entries as AddressEntry[]
+            // Register each entry's address from the AddressEntry object
+            for (const entry of addressEntries) {
+              await pxe.registerSender(AztecAddress.fromString(entry.address))
+            }
+          }
         }
       }
     })()
