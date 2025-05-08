@@ -4,7 +4,13 @@ import { compAddrToAztecAddr, getEmailRegistryURL, getPaymentOptions } from "src
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
 import { AccountStorage, BalanceStorage } from "./storages"
-import { KernelAccountWalletWithKey, RETRY_TRANSACTION_WAIT_OPTIONS, retryTransactionWait, simulatePublicCall, TokenContractArtifact } from "@obsidion/kernel"
+import {
+  KernelAccountWalletWithKey,
+  RETRY_TRANSACTION_WAIT_OPTIONS,
+  retryTransactionWait,
+  simulatePublicCall,
+  TokenContractArtifact,
+} from "@obsidion/kernel"
 import { TokenStorage } from "./storages/TokenStorage"
 import { EventEmitter } from "eventemitter3"
 import { createAsyncTransaction, TokenTransactionResult, TESTNET_TIMEOUT } from "@obsidion/kernel"
@@ -12,6 +18,7 @@ import { ASSET_CONSTANTS } from "./AssetConstants"
 
 const AZTEC_TOKEN_CLASS_ID = "0x07cec63fc8993153bfd64b5a9005af4e80414788c5d25763474db5f516f97d06"
 const NEMI_TOKEN_CLASS_ID = "0x0999624595ba735f3e76065cbf159c81ba6896933ffdc1c91568350000df810d"
+const SIMPLE_TOKEN_CLASS_ID = "0x24ebbf58b999aad0b15a44b1f0f0cb394bf3e3e2fcdd27cdd3debd1f5ebfb2ea"
 
 export const getSupportedTokenClasses = async () => {
   return {
@@ -22,6 +29,10 @@ export const getSupportedTokenClasses = async () => {
     NEMI_TOKEN: {
       CLASS_ID: NEMI_TOKEN_CLASS_ID,
       ARTIFACT: (await import("@obsidion/kernel")).TokenContractArtifact,
+    },
+    SIMPLE_TOKEN: {
+      CLASS_ID: SIMPLE_TOKEN_CLASS_ID,
+      ARTIFACT: (await import("@aztec/noir-contracts.js/SimpleToken")).SimpleTokenContractArtifact,
     },
   }
 }
@@ -125,32 +136,57 @@ export class TokenService extends EventEmitter {
     const getTokenName = async () => {
       const tokenNameFunctionSignature = "public_get_name()"
       const tokenNameFr = await retryTransactionWait(
-        () => simulatePublicCall(kernelAccount, TokenContractArtifact, tokenNameFunctionSignature, tokenAddress, []),
-        RETRY_TRANSACTION_WAIT_OPTIONS
+        () =>
+          simulatePublicCall(
+            kernelAccount,
+            TokenContractArtifact,
+            tokenNameFunctionSignature,
+            tokenAddress,
+            [],
+          ),
+        RETRY_TRANSACTION_WAIT_OPTIONS,
       )
       if (!tokenNameFr) throw new Error("Failed to get token name after retries")
       const tokenName = tokenNameFr.toString()
       // Convert hex encoded string to normal characters if it's a hex string
-      return tokenName.startsWith('0x') ? Buffer.from(tokenName.slice(2), 'hex').toString() : tokenName
+      return tokenName.startsWith("0x")
+        ? Buffer.from(tokenName.slice(2), "hex").toString()
+        : tokenName
     }
 
     const getTokenSymbol = async () => {
       const tokenSymbolFunctionSignature = "public_get_symbol()"
       const tokenSymbolFr = await retryTransactionWait(
-        () => simulatePublicCall(kernelAccount, TokenContractArtifact, tokenSymbolFunctionSignature, tokenAddress, []),
-        RETRY_TRANSACTION_WAIT_OPTIONS
+        () =>
+          simulatePublicCall(
+            kernelAccount,
+            TokenContractArtifact,
+            tokenSymbolFunctionSignature,
+            tokenAddress,
+            [],
+          ),
+        RETRY_TRANSACTION_WAIT_OPTIONS,
       )
       if (!tokenSymbolFr) throw new Error("Failed to get token symbol after retries")
       const tokenSymbol = tokenSymbolFr.toString()
       // Convert hex encoded string to normal characters if it's a hex string
-      return tokenSymbol.startsWith('0x') ? Buffer.from(tokenSymbol.slice(2), 'hex').toString() : tokenSymbol
+      return tokenSymbol.startsWith("0x")
+        ? Buffer.from(tokenSymbol.slice(2), "hex").toString()
+        : tokenSymbol
     }
 
     const getTokenDecimals = async () => {
       const tokenDecimalsFunctionSignature = "public_get_decimals()"
       const tokenDecimalsFr = await retryTransactionWait(
-        () => simulatePublicCall(kernelAccount, TokenContractArtifact, tokenDecimalsFunctionSignature, tokenAddress, []),
-        RETRY_TRANSACTION_WAIT_OPTIONS
+        () =>
+          simulatePublicCall(
+            kernelAccount,
+            TokenContractArtifact,
+            tokenDecimalsFunctionSignature,
+            tokenAddress,
+            [],
+          ),
+        RETRY_TRANSACTION_WAIT_OPTIONS,
       )
       if (!tokenDecimalsFr) throw new Error("Failed to get token decimals after retries")
       const tokenDecimals = tokenDecimalsFr.toString()
@@ -161,17 +197,17 @@ export class TokenService extends EventEmitter {
     const [decodedName, decodedSymbol, parsedDecimals] = await Promise.all([
       getTokenName(),
       getTokenSymbol(),
-      getTokenDecimals()
-    ]);
+      getTokenDecimals(),
+    ])
 
     console.log("tokenName: ", decodedName)
     console.log("tokenSymbol: ", decodedSymbol)
     console.log("tokenDecimals: ", parsedDecimals)
-    
+
     return {
       name: decodedName,
       symbol: decodedSymbol,
-      decimals: parsedDecimals
+      decimals: parsedDecimals,
     }
   }
 
@@ -307,22 +343,19 @@ export class TokenService extends EventEmitter {
               const functionSignature = "balance_of_public((Field))"
 
               // Properly capture the return value from retryTransactionWait
-              const rawPublicBalance = await retryTransactionWait(
-                async () => {
-                  return BigInt(
-                    (
-                      await simulatePublicCall(
-                        wallet,
-                        tokenContract.artifact,
-                        functionSignature,
-                        tokenContract.address,
-                        args,
-                      )
-                    ).toString(),
-                  )
-                },
-                RETRY_TRANSACTION_WAIT_OPTIONS
-              )
+              const rawPublicBalance = await retryTransactionWait(async () => {
+                return BigInt(
+                  (
+                    await simulatePublicCall(
+                      wallet,
+                      tokenContract.artifact,
+                      functionSignature,
+                      tokenContract.address,
+                      args,
+                    )
+                  ).toString(),
+                )
+              }, RETRY_TRANSACTION_WAIT_OPTIONS)
               if (!rawPublicBalance) throw new Error("Failed to get public balance after retries")
 
               console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
@@ -429,14 +462,11 @@ export class TokenService extends EventEmitter {
           try {
             this.emit("status", "mining", 80)
 
-            await retryTransactionWait(
-              async () => {
-                await tx.wait({
-                  timeout: this.timeout,
-                })
-              },
-              RETRY_TRANSACTION_WAIT_OPTIONS
-            )
+            await retryTransactionWait(async () => {
+              await tx.wait({
+                timeout: this.timeout,
+              })
+            }, RETRY_TRANSACTION_WAIT_OPTIONS)
 
             this.emit("status", "success", 100, txHash)
 
@@ -563,14 +593,11 @@ export class TokenService extends EventEmitter {
           try {
             this.emit("status", "mining", 80)
 
-            await retryTransactionWait(
-              async () => {
-                await tx.wait({
-                  timeout: this.timeout,
-                })
-              },
-              RETRY_TRANSACTION_WAIT_OPTIONS
-            )
+            await retryTransactionWait(async () => {
+              await tx.wait({
+                timeout: this.timeout,
+              })
+            }, RETRY_TRANSACTION_WAIT_OPTIONS)
 
             this.emit("status", "success", 100, txHash)
 
