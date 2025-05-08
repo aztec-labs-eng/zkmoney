@@ -1,7 +1,6 @@
 import { X } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
-import { TokenService } from "src/backend/services/TokenService"
 interface AddTokenModalProps {
   opened: boolean
   onClose: () => void
@@ -19,8 +18,6 @@ export function AddTokenModal(
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<boolean>(false)
-  const { kernelAccount } = useAccountContext()
-  const { pxe, aztecNode } = useNetworkContext()
 
   useEffect(() => {
     if (success === true) {

@@ -32,17 +32,29 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "identity_registry-IdentityRegistry.json", chunkName: "identity-registry-artifact" },
   { pattern: "dev_authenticator-DevModule.json", chunkName: "dev-module-artifact" },
   { pattern: "sponsored_fpc_contract-SponsoredFPC.json", chunkName: "sponsored-fpc-artifact" },
+  { pattern: "token-Token.json", chunkName: "token-artifact" },
+  { pattern: "account_escrow-AccountEscrow.json", chunkName: "account-escrow-artifact" },
 ]
 
 export default defineConfig(({ mode }) => {
-  // const isDev = process.env.NODE_ENV === "development"
-  const isDev = false
-  const env = loadEnv(mode, process.cwd(), "")
+  const isDev = process.env.NODE_ENV === "development"
   console.log("isDev", isDev)
+  const env = loadEnv(mode, process.cwd(), "")
   return {
     plugins: [
       nodePolyfillsFix({
-        include: ["buffer", "path", "events", "tty", "stream", "util"],
+        include: [
+          "buffer",
+          "path",
+          "events",
+          "tty",
+          "stream",
+          "util",
+          "crypto",
+          "assert",
+          "net",
+          "vm",
+        ],
         protocolImports: true,
       }),
       visualizer({
