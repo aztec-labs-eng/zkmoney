@@ -133,7 +133,7 @@ export const useAsset = () => {
       // Map through tokens and get their balances
       const updatedAssets = tokens
         .map((token) => {
-          let constAssetParams = matchTokenToAssetConstant(token);
+          let constAssetParams = matchTokenToAssetConstant(token)
 
           const tokenBalances = balances[token.address] ?? {
             privateBalance: 0,
@@ -187,31 +187,31 @@ export const useAsset = () => {
   // Helper function to match tokens to asset constants by symbol and name
   const matchTokenToAssetConstant = (token: Token) => {
     // 1. First try direct symbol match (case-sensitive)
-    let assetConstant = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS];
-    
-    if (assetConstant) return assetConstant;
-    
+    let assetConstant = ASSET_CONSTANTS[token.symbol as keyof typeof ASSET_CONSTANTS]
+
+    if (assetConstant) return assetConstant
+
     // 2. Try case-insensitive symbol match
-    const symbolUpper = token.symbol.toUpperCase();
+    const symbolUpper = token.symbol.toUpperCase()
     for (const key in ASSET_CONSTANTS) {
       if (key.toUpperCase() === symbolUpper) {
-        return ASSET_CONSTANTS[key as keyof typeof ASSET_CONSTANTS];
+        return ASSET_CONSTANTS[key as keyof typeof ASSET_CONSTANTS]
       }
     }
-    
+
     // 3. Try matching by name for common tokens (more reliable for some tokens)
-    const nameLower = token.name.toLowerCase();
-    if (nameLower.includes('ethereum') || nameLower === 'eth') {
-      return ASSET_CONSTANTS.ETH;
-    } else if (nameLower.includes('dai') || nameLower === 'dai stablecoin') {
-      return ASSET_CONSTANTS.DAI;
-    } else if (nameLower.includes('usd coin') || nameLower === 'usdc') {
-      return ASSET_CONSTANTS.USDC;
+    const nameLower = token.name.toLowerCase()
+    if (nameLower.includes("ethereum") || nameLower === "eth") {
+      return ASSET_CONSTANTS.ETH
+    } else if (nameLower.includes("dai") || nameLower === "dai stablecoin") {
+      return ASSET_CONSTANTS.DAI
+    } else if (nameLower.includes("usd coin") || nameLower === "usdc") {
+      return ASSET_CONSTANTS.USDC
     }
-    
+
     // 4. Default to unknown if no matches found
-    return ASSET_CONSTANTS.ANY;
-  };
+    return ASSET_CONSTANTS.ANY
+  }
 
   const loadAssets = async (skipLocal = false) => {
     console.log("loadAssets...")

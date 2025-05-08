@@ -179,16 +179,17 @@ export class FaucetService {
   ): Promise<{ txHash?: string }> {
     const accAddress = await compAddrToAztecAddr(account.completeAddress)
 
-    // const results = await Promise.all([
-    //   //  this.tokenService.mintToken(token, amount, true, wallet),
-    //   this.tokenService.mintToken(token, amount, accAddress, false, wallet),
-    // ])
+    // patch: minting nemi's token instead of anything else
+    // some ppl still have the old USDC address in their local storage
+    if (
+      token.symbol === "USDC" &&
+      token.address !== "0x07611aaf9ff6f0c8195b1bcd22f769b942ab5b3bc746ab05acfc36e817241c8b"
+    ) {
+      token.address = "0x07611aaf9ff6f0c8195b1bcd22f769b942ab5b3bc746ab05acfc36e817241c8b"
+    }
 
     const result = await this.tokenService.mintToken(token, amount, accAddress, false, wallet)
     const txHash = (await result.txPromise).txHash
-    // Get the last transaction result (should be the private transfer)
-    // const lastTxResult = results[results.length - 1]
-    // const txHash = lastTxResult ? await lastTxResult.txHash : undefined
 
     // Just add the token globally, no longer to the account specifically
     TokenStorage.addToken(token)

@@ -60,7 +60,7 @@ export function CreateEntry(
     setIsVerified(null)
     setAddressInputError(null)
   }, [address])
-  
+
   // Reset email error when email changes
   useEffect(() => {
     setEmailInputError(null)
@@ -83,7 +83,6 @@ export function CreateEntry(
       setNameInputError(nameError)
     }
   }, [addressError, emailError, nameError])
-
 
   const handleVerifyIdentity = async () => {
     if (!address || !identityRegistryService || !pxe) {
@@ -175,15 +174,17 @@ export function CreateEntry(
     }
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    
+
     // If email is provided but not verified, prevent form submission
     if (email && !isEmailVerified) {
-      setError("Cannot add contact with unverified email. Please verify email by clicking 'Find' or remove the email.")
+      setError(
+        "Cannot add contact with unverified email. Please verify email by clicking 'Find' or remove the email.",
+      )
       return
     }
-    
+
     if (!pxe) return
 
     // Clear any existing errors
@@ -192,7 +193,7 @@ export function CreateEntry(
     setNameInputError(null)
 
     try {
-      pxe.registerSender(AztecAddress.fromString(address))
+      await pxe.registerSender(AztecAddress.fromString(address))
       onSave(name, address, email || undefined, isVerified || undefined)
       setName("")
       setAddress("")

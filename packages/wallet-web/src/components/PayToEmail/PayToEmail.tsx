@@ -1,12 +1,5 @@
 import { useState, useEffect, useRef } from "react"
-import {
-  SendIcon,
-  Loader2,
-  Copy,
-  Share2,
-  CheckCircle,
-  AlertCircle,
-} from "lucide-react"
+import { SendIcon, Loader2, Copy, Share2, CheckCircle, AlertCircle } from "lucide-react"
 import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
 import { AssetDropdown } from "../AssetDropdown"
@@ -48,7 +41,7 @@ export function PayToEmail() {
   const hasAttemptedLoad = useRef(false)
 
   // Connect to service status if queueId exists
-  useServiceStatus(payToEmailService, queueId);
+  useServiceStatus(payToEmailService, queueId)
 
   // Add effect to update selectedAsset when assets are loaded
   useEffect(() => {
@@ -57,14 +50,12 @@ export function PayToEmail() {
       hasAttemptedLoad.current = true
 
       // If assets are empty or null, try to load them
-      console.log("PayToEmail: Assets not found, attempting to load assets")
       loadAssets()
     } else if (assets && assets.length > 0 && !selectedAsset) {
       setSelectedAsset(assets[0])
       console.log("Setting initial selectedAsset:", assets[0].symbol)
     }
   }, [assets, selectedAsset, loadAssets])
-
 
   // instead just clear the status when email changes
   useEffect(() => {
@@ -125,11 +116,11 @@ export function PayToEmail() {
 
       // Create transaction queue item - estimated 30s for full process
       const newQueueId = queueService.addToQueue(
-        `Send ${amount} ${selectedAsset.symbol} to ${email}`, 
-        240000
+        `Send ${amount} ${selectedAsset.symbol} to ${email}`,
+        240000,
       )
       setQueueId(newQueueId)
-            
+
       // Get payment options
       const paymentOptions = await getPaymentOptions(pxe)
 
@@ -137,11 +128,11 @@ export function PayToEmail() {
       if (emailLookupStatus?.success && emailLookupStatus.address) {
         // Direct transfer to the registered address using the service
         const result = await payToEmailService.sendDirectToAddress(
-          emailLookupStatus.address, 
-          amount, 
+          emailLookupStatus.address,
+          amount,
           selectedAsset,
           email,
-          paymentOptions
+          paymentOptions,
         )
 
         // Create transaction record
@@ -164,27 +155,33 @@ export function PayToEmail() {
 
         // Update transaction with completion information
         TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
-        
+
         setSuccess(true)
       } else {
         // Use the escrow process for unregistered emails via the service
         const result = await payToEmailService.createPayToEmail(
-          email, 
-          amount, 
+          email,
+          amount,
           selectedAsset,
-          paymentOptions
+          paymentOptions,
         )
-        
+
         // Get the initial result data
-        const { escrowSecret, senderAddress, partialAddress, email: resultEmail, tokenAddress: resultTokenAddress } = result
+        const {
+          escrowSecret,
+          senderAddress,
+          partialAddress,
+          email: resultEmail,
+          tokenAddress: resultTokenAddress,
+        } = result
         const txHash = (await result.txHash).toString()
-        
+
         // Generate and store the payment link
         const paylink = payToEmailService.generatePaymentLink(
           escrowSecret,
           senderAddress,
           partialAddress,
-          resultTokenAddress
+          resultTokenAddress,
         )
         setGeneratedPaylink(paylink)
 
@@ -212,8 +209,8 @@ export function PayToEmail() {
           escrowSecret,
           senderAddress,
           partialAddress,
-          resultTokenAddress, 
-          paylink
+          resultTokenAddress,
+          paylink,
         )
 
         // mark as being mined
@@ -243,7 +240,6 @@ export function PayToEmail() {
         setSuccess(true)
 
         // Store the payment data when successful
-
       }
     } catch (err) {
       console.error("Failed to send payment:", err)
@@ -512,10 +508,22 @@ export function PayToEmail() {
 
               <button
                 onClick={handleSend}
-                disabled={loading || !email || !amount || !selectedAsset || isCheckingEmail || !payToEmailService}
+                disabled={
+                  loading ||
+                  !email ||
+                  !amount ||
+                  !selectedAsset ||
+                  isCheckingEmail ||
+                  !payToEmailService
+                }
                 className={cn(
                   "w-full mt-4 px-4 py-3 flex items-center justify-center rounded-md transition-colors",
-                  loading || !email || !amount || !selectedAsset || isCheckingEmail || !payToEmailService
+                  loading ||
+                    !email ||
+                    !amount ||
+                    !selectedAsset ||
+                    isCheckingEmail ||
+                    !payToEmailService
                     ? "bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-not-allowed"
                     : "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900",
                 )}

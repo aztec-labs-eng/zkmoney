@@ -1,5 +1,5 @@
 import path from "path"
-import { defineConfig, Plugin } from "vite"
+import { defineConfig, loadEnv, Plugin } from "vite"
 import { nodePolyfills, PolyfillOptions } from "vite-plugin-node-polyfills"
 import { visualizer } from "rollup-plugin-visualizer"
 
@@ -34,12 +34,17 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "sponsored_fpc_contract-SponsoredFPC.json", chunkName: "sponsored-fpc-artifact" },
 ]
 
-export default defineConfig(() => {
-  const isDev = process.env.NODE_ENV === "development"
+export default defineConfig(({ mode }) => {
+  // const isDev = process.env.NODE_ENV === "development"
+  const isDev = false
+  const env = loadEnv(mode, process.cwd(), "")
   console.log("isDev", isDev)
   return {
     plugins: [
-      nodePolyfillsFix({ protocolImports: true }),
+      nodePolyfillsFix({
+        include: ["buffer", "path", "events", "tty", "stream", "util"],
+        protocolImports: true,
+      }),
       visualizer({
         filename: "dist/stats.html",
         open: true,
@@ -51,6 +56,15 @@ export default defineConfig(() => {
       alias: {
         src: path.resolve(__dirname, "src"),
       },
+    },
+    define: {
+      ...(isDev
+        ? {
+            "process.env": JSON.stringify({
+              LOG_LEVEL: env.LOG_LEVEL,
+            }),
+          }
+        : {}),
     },
     base: "/",
     optimizeDeps: {

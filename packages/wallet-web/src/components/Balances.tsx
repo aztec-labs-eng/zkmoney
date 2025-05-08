@@ -13,7 +13,12 @@ import {
 } from "lucide-react"
 import numeral from "numeral"
 import { Asset } from "src/types"
-import { useAssetContext, useUIConfigContext, useNetworkContext, useAccountContext } from "src/contexts"
+import {
+  useAssetContext,
+  useUIConfigContext,
+  useNetworkContext,
+  useAccountContext,
+} from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { useCopyText } from "src/hooks"
 import {
@@ -21,11 +26,8 @@ import {
   TransactionService,
   TransactionQueueService,
   TokenStorage,
-  getSupportedTokenClasses,
-  TokenService,
 } from "src/backend"
 import { AddTokenModal, RemoveTokenModal } from "./modals"
-import { AztecAddress } from "@aztec/aztec.js"
 
 const ITEMS_PER_PAGE = 10
 
@@ -49,12 +51,7 @@ export function Balance() {
 
   useEffect(() => {
     if (!tokenService) return
-    const handleGetAssets = async () => {
-      await tokenService.updateAssetPrices()
-      await loadAssets(false)
-    }
-
-    handleGetAssets()
+    loadAssets()
   }, [tokenService])
 
   useEffect(() => {
@@ -113,7 +110,7 @@ export function Balance() {
         TransactionService.updateTransactionCompletion(queueId, "success", completionTime)
 
         // Refresh asset list to show new tokens
-        await loadAssets(true)
+        loadAssets(true)
       } else {
         // Handle error case
         queueService.updateStatus(
@@ -137,21 +134,28 @@ export function Balance() {
     }
   }
 
-  const handleAddToken = async (
-    address: string,
-    name: string,
-    symbol: string,
-    decimals: number,
-  ) => {
-    console.log("Adding token...", address, name, symbol, decimals)
-    if (!pxe || !aztecNode || !kernelAccount) {
-      console.error("PXE or Aztec Node or Kernel Account not found")
+  const handleAddToken = async (address: string) => {
+    console.log("Adding token...", address)
+    if (!tokenService) {
+      console.error("PXE or Aztec Node or Token Service not found")
       return
     }
 
     try {
+      const tokenInfo = await tokenService.fetchTokenInformation(address)
+      if (!tokenInfo) {
+        console.error("Token information not found")
+        return
+      }
+
       // Just add the token globally now
-      TokenStorage.addToken({ address, name, symbol, decimals })
+      TokenStorage.addToken({
+        address,
+        name: tokenInfo.name,
+        symbol: tokenInfo.symbol,
+        decimals: tokenInfo.decimals,
+      })
+
       loadAssets(true)
     } catch (error) {
       console.error("Error adding token:", error)

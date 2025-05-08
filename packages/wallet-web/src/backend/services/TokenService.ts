@@ -124,7 +124,7 @@ export class TokenService extends EventEmitter {
     }
   }
 
-  public async fetchTokenInformation(address: string, kernelAccount: KernelAccountWalletWithKey) {
+  public async fetchTokenInformation(address: string) {
     if (!this.pxe || !this.node || !this.currentWallet) {
       throw new Error("PXE or Aztec Node or Kernel Account not initialized")
     }
@@ -138,7 +138,7 @@ export class TokenService extends EventEmitter {
       const tokenNameFr = await retryTransactionWait(
         () =>
           simulatePublicCall(
-            kernelAccount,
+            this.currentWallet,
             TokenContractArtifact,
             tokenNameFunctionSignature,
             tokenAddress,
@@ -159,7 +159,7 @@ export class TokenService extends EventEmitter {
       const tokenSymbolFr = await retryTransactionWait(
         () =>
           simulatePublicCall(
-            kernelAccount,
+            this.currentWallet,
             TokenContractArtifact,
             tokenSymbolFunctionSignature,
             tokenAddress,
@@ -180,7 +180,7 @@ export class TokenService extends EventEmitter {
       const tokenDecimalsFr = await retryTransactionWait(
         () =>
           simulatePublicCall(
-            kernelAccount,
+            this.currentWallet,
             TokenContractArtifact,
             tokenDecimalsFunctionSignature,
             tokenAddress,
@@ -318,9 +318,14 @@ export class TokenService extends EventEmitter {
             }
 
             try {
+              const method =
+                tokenContract.instance.currentContractClassId.toString() === SIMPLE_TOKEN_CLASS_ID
+                  ? "private_balance_of"
+                  : "balance_of_private"
+              console.log("[tokenService.getBalances] method: ", method)
               const rawPrivateBalance = await tokenContract
                 .withWallet(wallet)
-                .methods.balance_of_private(userAddress)
+                .methods[method](userAddress)
                 .simulate()
               console.log("[tokenService.getBalances] rawPrivateBalance: ", rawPrivateBalance)
               return Number(formatUnits(rawPrivateBalance, token.decimals))
@@ -340,23 +345,27 @@ export class TokenService extends EventEmitter {
             // temp measure to skip public token balance fetching on devnet
             try {
               const args = [userAddress.toField()]
-              const functionSignature = "balance_of_public((Field))"
+              const functionSignature = SIMPLE_TOKEN_CLASS_ID
+                ? "public_balance_of((Field))"
+                : "balance_of_public((Field))"
 
               // Properly capture the return value from retryTransactionWait
-              const rawPublicBalance = await retryTransactionWait(async () => {
-                return BigInt(
-                  (
-                    await simulatePublicCall(
-                      wallet,
-                      tokenContract.artifact,
-                      functionSignature,
-                      tokenContract.address,
-                      args,
-                    )
-                  ).toString(),
+              let rawPublicBalance = await retryTransactionWait(async () => {
+                const result = await simulatePublicCall(
+                  wallet,
+                  tokenContract.artifact,
+                  functionSignature,
+                  tokenContract.address,
+                  args,
                 )
+                console.log("[tokenService.getBalances] rawPublicBalance: ", result)
+                let balance = BigInt(result.toString())
+                return balance === BigInt(0) ? BigInt(0) : balance
               }, RETRY_TRANSACTION_WAIT_OPTIONS)
-              if (!rawPublicBalance) throw new Error("Failed to get public balance after retries")
+
+              if (!rawPublicBalance) {
+                rawPublicBalance = BigInt(0)
+              }
 
               console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
               return Number(formatUnits(rawPublicBalance, token.decimals))
@@ -430,8 +439,9 @@ export class TokenService extends EventEmitter {
     try {
       const contract = await this.getTokenContract(AztecAddress.fromString(token.address), wallet)
       const mintAmount = this.parseAmount(amount, token.address, token.decimals)
-
       const options = await getPaymentOptions(this.pxe, true)
+      const isSimpleToken =
+        contract.instance.currentContractClassId.toString() === SIMPLE_TOKEN_CLASS_ID
 
       return createAsyncTransaction(
         // Initialize and send transaction
@@ -440,11 +450,13 @@ export class TokenService extends EventEmitter {
             this.emit("status", "constructing", 40)
             let mintTx
             if (isPublic) {
-              mintTx = contract.methods.mint_to_public(recipient, mintAmount).send(options)
+              const method = isSimpleToken ? "mint_publicly" : "mint_to_public"
+              mintTx = contract.methods[method](recipient, mintAmount).send(options)
             } else {
-              mintTx = contract.methods
-                .mint_to_private(wallet.getAddress(), recipient, mintAmount)
-                .send(options)
+              const method = isSimpleToken ? "mint_privately" : "mint_to_private"
+              mintTx = contract.methods[method](wallet.getAddress(), recipient, mintAmount).send(
+                options,
+              )
             }
             this.emit("status", "proving and sending", 60)
 
@@ -508,6 +520,9 @@ export class TokenService extends EventEmitter {
       const sendAmount = this.parseAmount(amount, token.address, token.decimals)
       const options = await getPaymentOptions(this.pxe, sender !== undefined)
 
+      const isSimpleToken =
+        tokenContract.instance.currentContractClassId.toString() === SIMPLE_TOKEN_CLASS_ID
+
       return createAsyncTransaction(
         // Initialize and send transaction
         async () => {
@@ -527,9 +542,13 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              sendTx = tokenContract.methods
-                .transfer_in_public(wallet.getAddress(), recipient, sendAmount, 0)
-                .send(options)
+              const method = isSimpleToken ? "public_transfer" : "transfer_in_public"
+              sendTx = tokenContract.methods[method](
+                wallet.getAddress(),
+                recipient,
+                sendAmount,
+                0,
+              ).send(options)
             } else if (sourceView === "private" && destinationView === "private") {
               console.log(
                 "send private:",
@@ -542,7 +561,8 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              sendTx = tokenContract.methods.transfer(recipient, sendAmount).send(options)
+              const method = isSimpleToken ? "private_transfer" : "transfer"
+              sendTx = tokenContract.methods[method](recipient, sendAmount).send(options)
             } else if (sourceView === "private" && destinationView === "public") {
               console.log(
                 "send private to public:",
@@ -554,10 +574,15 @@ export class TokenService extends EventEmitter {
                 "sendAmount: ",
                 sendAmount,
               )
-
-              sendTx = tokenContract.methods
-                .transfer_to_public(wallet.getAddress(), recipient, sendAmount, 0)
-                .send(options)
+              const method = isSimpleToken
+                ? "transfer_from_private_to_public"
+                : "transfer_to_public"
+              sendTx = tokenContract.methods[method](
+                wallet.getAddress(),
+                recipient,
+                sendAmount,
+                0,
+              ).send(options)
             } else if (sourceView === "public" && destinationView === "private") {
               console.log(
                 "send public to private:",
@@ -570,9 +595,10 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              sendTx = tokenContract.methods
-                .transfer_to_private(recipient, sendAmount)
-                .send(options)
+              const method = isSimpleToken
+                ? "transfer_from_public_to_private"
+                : "transfer_to_private"
+              sendTx = tokenContract.methods[method](recipient, sendAmount).send(options)
             } else {
               throw new Error("Invalid send type")
             }
