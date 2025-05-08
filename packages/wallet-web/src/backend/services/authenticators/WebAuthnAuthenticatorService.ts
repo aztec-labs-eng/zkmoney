@@ -146,8 +146,11 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
       }
     }
 
-    const secretKey = Fr.fromString(secretKeyString)
+    if (!secretKeyString) {
+      throw new Error("No secret key found for current account")
+    }
 
+    const secretKey = Fr.fromString(secretKeyString)
     this.secretKey.set(webauthnCredential.credentialId, secretKey)
 
     return secretKey
@@ -405,7 +408,7 @@ function storeSecretKeyToLocalStorage(credentialId: string, secretKey: string) {
   localStorage.setItem(SECRET_KEY_STORAGE_KEY, JSON.stringify(secretKeys))
 }
 
-export function getSecretKeyFromLocalStorage(credentialId: string) {
+export function getSecretKeyFromLocalStorage(credentialId: string): string | null {
   const secretKeys = localStorage.getItem(SECRET_KEY_STORAGE_KEY)
   if (!secretKeys) return null
   const parsedKeys = JSON.parse(secretKeys)

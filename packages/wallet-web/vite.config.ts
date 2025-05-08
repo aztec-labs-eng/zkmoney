@@ -36,27 +36,13 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "account_escrow-AccountEscrow.json", chunkName: "account-escrow-artifact" },
 ]
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({}) => {
+  console.log("process.env.NODE_ENV", process.env.NODE_ENV)
   const isDev = process.env.NODE_ENV === "development"
-  console.log("isDev", isDev)
-  const env = loadEnv(mode, process.cwd(), "")
+
   return {
     plugins: [
-      nodePolyfillsFix({
-        include: [
-          "buffer",
-          "path",
-          "events",
-          "tty",
-          "stream",
-          "util",
-          "crypto",
-          "assert",
-          "net",
-          "vm",
-        ],
-        protocolImports: true,
-      }),
+      nodePolyfillsFix({ protocolImports: true }),
       visualizer({
         filename: "dist/stats.html",
         open: true,
@@ -70,13 +56,13 @@ export default defineConfig(({ mode }) => {
       },
     },
     define: {
-      ...(isDev
-        ? {
-            "process.env": JSON.stringify({
-              LOG_LEVEL: env.LOG_LEVEL,
-            }),
-          }
-        : {}),
+      // ...(isDev
+      //   ? {
+      //       "process.env": JSON.stringify({
+      //         LOG_LEVEL: "verbose",
+      //       }),
+      //     }
+      //   : {}),
     },
     base: "/",
     optimizeDeps: {
