@@ -406,7 +406,7 @@ export const registerContractFromObsidionPXE = async (
     })()
 
     // register senders
-    ;async () => {
+    ;(async () => {
       const senders = localStorage.getItem(ADDRESS_BOOK_STORAGE_KEY)
       if (senders) {
         const parsedSenders = JSON.parse(senders)
@@ -417,7 +417,7 @@ export const registerContractFromObsidionPXE = async (
           await pxe.registerSender(AztecAddress.fromString(senderAddress))
         }
       }
-    }
+    })()
   } catch (error) {
     console.error("Error registering contracts in registerContractFromObsidionPXE:", error)
   }
