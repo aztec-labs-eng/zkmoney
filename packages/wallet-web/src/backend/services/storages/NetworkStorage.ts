@@ -137,14 +137,6 @@ export class NetworkStorage {
       throw new Error("Network name cannot be changed")
     }
 
-    // Enforce default URLs for devnet networks
-    if (
-      updatedNetwork.name === DEFAULT_TESTNET_NAME &&
-      updatedNetwork.nodeUrl !== DEFAULT_TESTNET_NODE_URL
-    ) {
-      updatedNetwork.nodeUrl = DEFAULT_TESTNET_NODE_URL
-    }
-
     // Update the network parameters
     networkConfigs[updatedNetwork.name] = { ...networkConfigs[oldName], ...updatedNetwork }
 
