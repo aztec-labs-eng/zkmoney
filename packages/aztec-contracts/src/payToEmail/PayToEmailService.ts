@@ -20,8 +20,8 @@ import { AccountEscrowContract, AccountEscrowContractArtifact } from "../artifac
 import { TokenContract, TokenContractArtifact } from "../artifacts/Token.js"
 import { bytesToFields, EMAIL_LEN, stringToFixedByteArray, JwtInput } from "../email/utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { RETRY_TRANSACTION_WAIT_OPTIONS, TESTNET_TIMEOUT } from "../utils/constants.js"
-import { createAsyncTransaction, retryTransactionWait } from "../utils/helper.js"
+import { TESTNET_TIMEOUT } from "../utils/constants.js"
+import { createAsyncTransaction } from "../utils/helper.js"
 import {
   PayToEmailSendTransactionResult,
   PayToEmailCreateTransactionResult,
@@ -129,15 +129,10 @@ export class PayToEmailService extends EventEmitter {
 
           // This is the part that will happen in the background
           
-          const receipt = await retryTransactionWait(
-            async () => {
-              const receipt = await tx.wait({
-                timeout: TESTNET_TIMEOUT,
-              })
-              return receipt
-            },
-            RETRY_TRANSACTION_WAIT_OPTIONS
-          )
+          const receipt = await tx.wait({
+            timeout: TESTNET_TIMEOUT,
+          })
+
           assert(receipt, "failed to get the receipt")
 
           // Check transaction status
@@ -316,18 +311,10 @@ export class PayToEmailService extends EventEmitter {
       async ({ tx, txHash, escrowSecret, senderAddress, partialAddress, email, tokenAddress }) => {
         try {
           this.emit("status", "mining", 80)
-
-          // This is the part that will happen in the background
           
-          await retryTransactionWait(
-            async () => {
-              const receipt = await tx.wait({
-                timeout: TESTNET_TIMEOUT,
-              })
-              return receipt
-            },
-            RETRY_TRANSACTION_WAIT_OPTIONS
-          )
+          await tx.wait({
+            timeout: TESTNET_TIMEOUT,
+          })
 
           this.emit("status", "success", 100, txHash)
 
@@ -422,15 +409,9 @@ export class PayToEmailService extends EventEmitter {
         try {
           this.emit("status", "mining", 80)
 
-          await retryTransactionWait(
-            async () => {
-              const receipt = await tx.wait({
-                timeout: TESTNET_TIMEOUT,
-              })
-              return receipt
-            },
-            RETRY_TRANSACTION_WAIT_OPTIONS
-          )
+          await tx.wait({
+            timeout: TESTNET_TIMEOUT,
+          })
 
           this.emit("status", "success", 100, txHash)
 
@@ -484,12 +465,7 @@ export class PayToEmailService extends EventEmitter {
 
             //TODO: Turn this into a publicsimulation call directly with the account
             const functionSignature = "check_timestamp()"
-            const response = await retryTransactionWait(
-              async () => {
-                return await simulatePublicCall(account, AccountEscrowContractArtifact, functionSignature, escrowAddress, [])
-              },
-              RETRY_TRANSACTION_WAIT_OPTIONS
-            )
+            await simulatePublicCall(account, AccountEscrowContractArtifact, functionSignature, escrowAddress, [])
             
 
             // If we get here, timestamp check passed, proceed with refund
