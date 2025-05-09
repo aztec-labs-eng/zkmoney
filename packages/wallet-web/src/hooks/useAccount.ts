@@ -11,7 +11,6 @@ import {
   precomputeAccountAddress,
   TESTNET_TIMEOUT,
   TransactionService,
-  KernelAuthenticatorInterface,
   RpcQueueRequest,
   ExtraSimulateTxParams,
   ExtraParams,
@@ -147,7 +146,7 @@ export const useAccount = () => {
   useEffect(() => {
     if (!pxe) return
     loadAccountOrKey()
-  }, [pxe, masterSecretKey, authenticatorService])
+  }, [pxe, masterSecretKey])
 
   // keep calling loadKernelAccountOrKey when kernelAccount is undefined and accountExists is true
   useEffect(() => {
@@ -162,7 +161,7 @@ export const useAccount = () => {
     }, 5000)
 
     return () => clearInterval(intervalId)
-  }, [pxe, kernelAccount, accountExists, masterSecretKey, authenticatorService, showUnlockModal])
+  }, [pxe, kernelAccount, accountExists, masterSecretKey, showUnlockModal])
 
   const loadAccountOrKey = async () => {
     console.log("loadAccountOrKey...")
@@ -265,8 +264,6 @@ export const useAccount = () => {
     pendingSecretKeyRef.current = secretKey.toString()
     pendingSignKeyTypeRef.current = signKeyType
 
-    if (!isDefined(pxe, "pxe")) return
-
     const precomputedAddress = await precomputeAccountAddress(
       pxe,
       secretKey,
@@ -313,7 +310,7 @@ export const useAccount = () => {
         },
       )
 
-      await storeAccount(kernelAccount, accountName, latestIndex, secretKey, kernelAuthenticator)
+      await storeAccount(kernelAccount, accountName, latestIndex)
       setMasterSecretKey(Fr.fromString(secretKey))
       setKernelAccount(kernelAccount)
       return kernelAccount.getAddress().toString()
@@ -376,14 +373,6 @@ export const useAccount = () => {
 
         // Now, create and set up the account
         if (kernelAccount) {
-          await storeAccount(
-            kernelAccount,
-            accountName,
-            latestIndex,
-            secretKey,
-            kernelAuthenticator,
-          )
-
           // Now the transaction will be added to the new account
           // Create an entry in transaction history with the new specialized method
           TransactionService.addAccountCreationTransaction(
@@ -398,18 +387,15 @@ export const useAccount = () => {
             80,
           )
 
-          // Store the account index for use in the transaction completion handlers
-          const newAccountIndex = latestIndex
-
           // Monitor the transaction completion
           txPromiseRef
-            .then(() => {
+            .then((latestIndex) => {
               console.log("Transaction completed")
               // Update queue status to success
               transactionQueueService.updateStatus(txQueueId, "success", 100)
               // Mark transaction as complete in the correct account
               TransactionService.updateTransactionCompletionForAccount(
-                newAccountIndex,
+                latestIndex,
                 txQueueId,
                 "success",
                 Date.now(),
@@ -422,15 +408,21 @@ export const useAccount = () => {
               transactionQueueService.updateStatus(txQueueId, "failed", 100, errorMsg)
               // Mark transaction as failed in the correct account
               TransactionService.updateTransactionCompletionForAccount(
-                newAccountIndex,
+                latestIndex,
                 txQueueId,
                 "failed",
               )
+
+              // remove account from account storage if deployment eventually failed
+              // or should we retry the deployment?
+              AccountStorage.removeAccount(latestIndex)
+              setKernelAccount(undefined)
+              setMasterSecretKey(undefined)
             })
 
+          await storeAccount(kernelAccount, accountName, latestIndex)
           setMasterSecretKey(Fr.fromString(secretKey))
           setKernelAccount(kernelAccount)
-
           return kernelAccount.getAddress().toString()
         }
       } catch (error) {
@@ -466,10 +458,8 @@ export const useAccount = () => {
     kernelAccount: KernelAccountWalletWithKey,
     accountName: string,
     latestIndex: number,
-    secretKey: string,
-    kernelAuthenticator: KernelAuthenticatorInterface,
   ) => {
-    const authKey = kernelAuthenticator.getAuthKey()
+    const authKey = kernelAccount.getAuthenticator().getAuthKey()
     console.log("authKey in createAccount: ", authKey)
     const signKeyType = pendingSignKeyTypeRef.current
     console.log("signingkeytype in createAccount: ", signKeyType)
@@ -490,7 +480,7 @@ export const useAccount = () => {
       AccountStorage.addDevAccount(
         accountName,
         kernelAccount.getCompleteAddress().toString(),
-        secretKey,
+        kernelAccount.getSecretKey().toString(),
       )
     }
 

@@ -8,6 +8,7 @@ import shieldSwapLogo from "./shieldswap.jpg"
 import mach34Logo from "./mach34.png"
 import unknownLogo from "./unknown.png"
 import nemiLogo from "./nemi-logo.jpeg"
+import nukePXE from "./nuke-pxe.png"
 import {
   obsidionLogoDark,
   obsidionLogoLight,
@@ -32,4 +33,5 @@ export {
   mach34Logo,
   unknownLogo,
   nemiLogo,
+  nukePXE,
 }

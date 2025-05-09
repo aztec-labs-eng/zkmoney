@@ -1,11 +1,10 @@
 import { X } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
-import { TokenService } from "src/backend/services/TokenService"
 interface AddTokenModalProps {
   opened: boolean
   onClose: () => void
-  onSave: (address: string, name: string, symbol: string, decimals: number) => Promise<void>
+  onSave: (address: string) => Promise<void>
 }
 
 export function AddTokenModal(
@@ -19,8 +18,6 @@ export function AddTokenModal(
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<boolean>(false)
-  const { kernelAccount } = useAccountContext()
-  const { pxe, aztecNode } = useNetworkContext()
 
   useEffect(() => {
     if (success === true) {
@@ -40,12 +37,7 @@ export function AddTokenModal(
     setLoading(true)
     e.preventDefault()
     try {
-      const tokenInfo = await fetchTokenInformation(address)
-      console.log("name: ", tokenInfo.name)
-      console.log("symbol: ", tokenInfo.symbol)
-      console.log("decimals: ", tokenInfo.decimals)
-      console.log("address: ", address)
-      await onSave(address, tokenInfo.name, tokenInfo.symbol, tokenInfo.decimals)
+      await onSave(address)
       setSuccess(true)
     } catch (error: any) {
       setError(error.message)
@@ -53,22 +45,6 @@ export function AddTokenModal(
       setLoading(false)
     }
   }
-
-  const fetchTokenInformation = async (address: string) => {
-    if (!kernelAccount) {
-      throw new Error("Kernel account not found")
-    }
-    if (!pxe) {
-      throw new Error("PXE not found")
-    }
-    if (!aztecNode) {
-      throw new Error("Aztec node not found")
-    }
-    const tokenService = new TokenService(pxe, aztecNode, kernelAccount)
-    const tokenInfo = await tokenService.fetchTokenInformation(address, kernelAccount)
-    return tokenInfo
-  }
-
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">

@@ -15,11 +15,11 @@ import { TokenBlacklistContractArtifact } from "@aztec/noir-contracts.js/TokenBl
 import { getObsidionDeployerFPCWallet } from "@obsidion/kernel"
 // node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./aztec-scripts/test.ts
 
-//const PXE_URL = "http://localhost:8080"
-const PXE_URL = "https://pxe.obsidion.xyz"
+const PXE_URL = "http://localhost:8080"
+// const PXE_URL = "https://pxe.obsidion.xyz"
 const client = createPXEClient(PXE_URL)
 
-const node = createAztecNodeClient("https://registry.obsidion.xyz/node")
+const node = createAztecNodeClient("https://full-node.alpha-testnet.aztec.network")
 
 async function getFirstBlock() {
   console.log("Waiting for PXE...")
@@ -38,9 +38,19 @@ async function getFirstBlock() {
 
 // 0x1bf729d6820c7353a18c2da120b9f2155fd319aa6e563ed03ba0bf17297e539c
 
+export async function getContracts() {
+  const contracts = await node.getContract(
+    AztecAddress.fromString("0x0efd8970ffdfb19e1373fe2b3b2bb14ff395c4c6ea4833494bc2b8ffc1c86b36"),
+  )
+  console.log("contracts: ", contracts)
+}
+
+// getContracts()
+
 export async function fetchETHBalance() {
   const account = await getObsidionDeployerFPCWallet(
     client,
+    node,
     AztecAddress.fromString("0x070a5ba43a5798ce9db97b7d8a6405139521fdcc6dedbe96ef55b22c55da0fbd"),
     Fq.fromString("0x0ed7685e943c17d1621a54d06711abd8ad4239ba42c0864cd081a2a878ccc04f"),
   )
@@ -63,6 +73,7 @@ export async function fetchETHBalance() {
 export async function send_in_private() {
   const account = await getObsidionDeployerFPCWallet(
     client,
+    node,
     AztecAddress.fromString("0x070a5ba43a5798ce9db97b7d8a6405139521fdcc6dedbe96ef55b22c55da0fbd"),
     Fq.fromString("0x0ed7685e943c17d1621a54d06711abd8ad4239ba42c0864cd081a2a878ccc04f"),
   )
@@ -103,6 +114,7 @@ export async function getBlock() {
 export async function getObsidionDeployerInfo() {
   const account = await getObsidionDeployerFPCWallet(
     client,
+    node,
     AztecAddress.fromString("0x13caed4a521e8f8b7903c34cd844375f8467cf6ff760abfc752bab37d657d4ae"),
     Fq.fromString("0x2cd3996a3397d03cdb371071891c2bcd686997ccac1530f8ceb3be61158c15e9"),
   )

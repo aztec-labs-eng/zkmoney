@@ -33,10 +33,13 @@ export type TokenInTxService = {
 
 export type TokenAction = "send" | "shield" | "unshield" | "redeem" | "mint" | "burn" | ""
 
-export type EmailPaymentAction = "Pay To Email" | "Claim With Email" | "Claim Back" | "Refunded" | "Claimed"
+export type EmailPaymentAction =
+  | "Pay To Email"
+  | "Claim With Email"
+  | "Claim Back"
+  | "Refunded"
+  | "Claimed"
 
 export type EmailRegistryAction = "Register Email" | "Change Email" | "Remove Email"
 
 export type IdentityRegistryAction = "Add ZKID" | "Remove ZKID"
-
-export type FaucetAction = "faucet"

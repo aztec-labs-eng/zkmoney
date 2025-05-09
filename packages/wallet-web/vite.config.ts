@@ -1,5 +1,5 @@
 import path from "path"
-import { defineConfig, Plugin } from "vite"
+import { defineConfig, loadEnv, Plugin } from "vite"
 import { nodePolyfills, PolyfillOptions } from "vite-plugin-node-polyfills"
 import { visualizer } from "rollup-plugin-visualizer"
 
@@ -32,11 +32,14 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "identity_registry-IdentityRegistry.json", chunkName: "identity-registry-artifact" },
   { pattern: "dev_authenticator-DevModule.json", chunkName: "dev-module-artifact" },
   { pattern: "sponsored_fpc_contract-SponsoredFPC.json", chunkName: "sponsored-fpc-artifact" },
+  { pattern: "token-Token.json", chunkName: "token-artifact" },
+  { pattern: "account_escrow-AccountEscrow.json", chunkName: "account-escrow-artifact" },
 ]
 
-export default defineConfig(() => {
+export default defineConfig(({}) => {
+  console.log("process.env.NODE_ENV", process.env.NODE_ENV)
   const isDev = process.env.NODE_ENV === "development"
-  console.log("isDev", isDev)
+
   return {
     plugins: [
       nodePolyfillsFix({ protocolImports: true }),
@@ -51,6 +54,15 @@ export default defineConfig(() => {
       alias: {
         src: path.resolve(__dirname, "src"),
       },
+    },
+    define: {
+      // ...(isDev
+      //   ? {
+      //       "process.env": JSON.stringify({
+      //         LOG_LEVEL: "verbose",
+      //       }),
+      //     }
+      //   : {}),
     },
     base: "/",
     optimizeDeps: {

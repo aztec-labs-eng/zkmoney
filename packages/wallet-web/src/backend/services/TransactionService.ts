@@ -18,7 +18,7 @@ import {
 import { AccountStorage } from "./storages"
 import { assert } from "ts-essentials"
 import { TransactionQueueService, TransactionQueueItem } from "./TransactionQueueService"
-import { FaucetAction, Token } from "src/types/tokens"
+import { FaucetAction } from "src/types"
 
 export class TransactionService {
   private static txQueueListenerAdded = false
