@@ -7,18 +7,26 @@ import { obsidionLogoDark3 } from "src/assets"
 import { PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/kernel"
 import { useEmail } from "src/hooks"
 import { CopyIconButton } from ".."
-import { AddressStorage, EmailStorage, TransactionService } from "src/backend"
+import { AddressStorage, EmailStorage, TransactionService, NetworkStorage } from "src/backend"
 import { EmailParams, HashParams } from "src/types/account"
+import * as Sentry from "@sentry/react"
 
 // TODO: add option "use existing passkey" in account create flow...?
 // then ppl can use their yubikey or face id or something for a new obsidion account.
 
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
-  const { accountExists, createAccount, createSecretKey, queueId, deploymentStatus } =
-    useAccountContext()
+  const {
+    accountExists,
+    createAccount,
+    createSecretKey,
+    queueId,
+    deploymentStatus,
+    setDeploymentStatus,
+  } = useAccountContext()
   const { loadAssets } = useAssetContext()
   const { pxe } = useNetworkContext()
   const { emailRegistryService } = useEmail()
+  const isProd = NetworkStorage.isProd()
 
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
@@ -71,24 +79,64 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   }, [accountExists, accountCreated])
 
   const handleCreateAccount = async () => {
-    if (isLoading) return
+    if (isLoading) return;
 
-    setError(null)
-    setIsLoading(true)
-    // Use ref values instead of state values for the logs and the rest of the function
-    const currentEmailParams = emailParamsRef.current
-    const currentHashParams = hashParamsRef.current
+    const transaction = Sentry.startInactiveSpan({
+      name: "Account Creation",
+      op: "account.create",
+      attributes: { "transaction.op": "account.create" },
+    });
+
+    if (!transaction) {
+      console.error("Sentry: Failed to create Sentry span for Account Creation.");
+      return;
+    }
+
+    const phaseTimings: Record<string, number> = {
+      crafting: 0,
+      feeSponsorship: 0,
+      simulation: 0,
+      proving: 0,
+      sending: 0,
+      mining: 0,
+    };
+    let phaseStartTime = Date.now();
+    let currentPhase = "";
+
+    const handleStatusUpdate = (status: string) => {
+      const now = Date.now();
+      if (currentPhase) {
+        phaseTimings[currentPhase] = now - phaseStartTime;
+      }
+      phaseStartTime = now;
+      currentPhase = status.toLowerCase().replace(/\s+/g, "_").replace(/\./g, "");
+      if (isProd && (status === "Simulating transaction..." || status === "Proving transaction...")) {
+        setStatus(status + " ( This may take more than a minute )")
+      } else {
+        setStatus(status);
+      }
+      setDeploymentStatus(status);
+    };
+
+    setError(null);
+    setIsLoading(true);
+    const currentEmailParams = emailParamsRef.current;
+    const currentHashParams = hashParamsRef.current;
 
     if (isImportAccount) {
       if (devMode) {
-        setError("Importing dev accounts is not supported yet")
-        setIsLoading(false)
-        return
+        setError("Importing dev accounts is not supported yet");
+        setIsLoading(false);
+        transaction.setStatus({ code: 2, message: "cancelled" });
+        transaction.end();
+        return;
       }
       if (currentEmailParams) {
-        setError("Importing accounts with email is not supported yet")
-        setIsLoading(false)
-        return
+        setError("Importing accounts with email is not supported yet");
+        setIsLoading(false);
+        transaction.setStatus({ code: 2, message: "cancelled" });
+        transaction.end();
+        return;
       }
     }
 
@@ -105,14 +153,11 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       setStatus(`Creating ${isImportAccount ? "imported" : "new"} account...`)
       const address = await createAccount(
         isImportAccount,
-        currentEmailParams, // Use ref value
-      )
+        currentEmailParams,
+        handleStatusUpdate
+      );
+      if (!address) throw new Error("Failed to create account");
 
-      if (!address) {
-        throw new Error("Failed to create account")
-      }
-
-      // 3. Register email if provided
       if (currentEmailParams && emailRegistryService) {
         setStatus("Registering email...")
         const decoder = new TextDecoder()
@@ -140,24 +185,54 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
         }
       }
 
-      // 4. Load assets to update the state
-      setStatus("Finalizing...")
-      loadAssets()
+      setStatus("Finalizing...");
+      loadAssets();
+      setAccountAddress(address);
+      setAccountCreated(true);
+      setStatus("");
 
-      // 5. Mark as successful
-      setAccountAddress(address)
+      if (currentPhase) {
+        phaseTimings[currentPhase] = Date.now() - phaseStartTime;
+      }
 
-      // Mark account as created and clear status
-      setAccountCreated(true)
-      setStatus("")
+      transaction.setAttribute("accountCreationStatus", "success");
+      for (const [key, value] of Object.entries(phaseTimings)) {
+        transaction.setAttribute(`timing.${key}`, value);
+      }
+      transaction.setStatus({ code: 1, message: "ok" });
+
     } catch (err) {
-      console.error("Failed to create account: ", err)
-      setError(`Failed to create account: ${err instanceof Error ? err.message : "Unknown error"}`)
-      emailParamsRef.current = undefined
-      hashParamsRef.current = undefined
+      console.error("Failed to create account: ", err);
+      setError(`Failed to create account: ${err instanceof Error ? err.message : "Unknown error"}`);
+      emailParamsRef.current = undefined;
+      hashParamsRef.current = undefined;
+
+      transaction.setAttribute("accountCreationStatus", "error");
+      if (err instanceof Error) {
+        transaction.setAttribute("error.message", err.message);
+        if (err.stack) transaction.setAttribute("error.stack", err.stack);
+      } else {
+        transaction.setAttribute("error.message", "Unknown error");
+      }
+      for (const [key, value] of Object.entries(phaseTimings)) {
+        transaction.setAttribute(`timing.${key}`, value);
+      }
+      transaction.setStatus({ code: 2, message: "internal_error" });
+
+      Sentry.captureException(err, {
+        contexts: {
+          accountCreation: {
+            isImportAccount,
+            devMode,
+            hasEmailParams: !!currentEmailParams,
+          },
+          transaction: { traceId: transaction.spanContext().traceId },
+        },
+      });
     } finally {
-      setDevMode(false)
-      setIsLoading(false)
+      setDevMode(false);
+      setIsLoading(false);
+      transaction.end();
     }
   }
 

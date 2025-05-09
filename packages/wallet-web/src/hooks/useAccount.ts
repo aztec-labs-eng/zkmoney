@@ -274,7 +274,7 @@ export const useAccount = () => {
     return precomputedAddress.toString()
   }
 
-  const createAccount = async (isImport: boolean, emailParams?: EmailParams) => {
+  const createAccount = async (isImport: boolean, emailParams?: EmailParams, onStatusUpdate?: (status: string) => void) => {
     console.log("createAccount...")
     const latestIndex = AccountStorage.getTotalAccountLen()
     console.log("latestIndex in createAccount: ", latestIndex)
@@ -337,17 +337,7 @@ export const useAccount = () => {
             feeOps: fpcAddress ? { fpcAddress } : undefined,
             salt: ACCOUNT_ADDRESS_SALT,
             timeout: isProd ? TESTNET_TIMEOUT : undefined,
-            updateStatus: (status: string) => {
-              console.log(`Deployment status: ${status}`)
-              if (
-                isProd &&
-                (status === "Simulating transaction..." || status === "Proving transaction...")
-              ) {
-                setDeploymentStatus(status + " ( This may take more than a minute )")
-                return
-              }
-              setDeploymentStatus(status)
-            },
+            updateStatus: onStatusUpdate,
           },
         )
 
@@ -621,6 +611,7 @@ export const useAccount = () => {
     masterSecretKey,
     accountExists,
     deploymentStatus,
+    setDeploymentStatus,
     kernelAccount,
     createAccount,
     removeAccount,
