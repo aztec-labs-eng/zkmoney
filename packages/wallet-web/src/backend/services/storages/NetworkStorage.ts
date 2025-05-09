@@ -143,13 +143,6 @@ export class NetworkStorage {
       throw new Error("Network name cannot be changed")
     }
 
-    if (updatedNetwork.type !== networkConfigs[oldName].type) {
-      await AddressStorage.importExistingAddressesForNewNetwork(
-        updatedNetwork.name,
-        updatedNetwork.type,
-      )
-    }
-
     // Update the network parameters
     networkConfigs[updatedNetwork.name] = { ...networkConfigs[oldName], ...updatedNetwork }
 
