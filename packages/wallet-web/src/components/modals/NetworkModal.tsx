@@ -148,19 +148,21 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
         <div className="space-y-4">
           <div className="space-y-2">
             <label className="text-sm font-medium">Network Name</label>
-            <h2 className="text-lg font-medium">{formData.displayName}</h2>
-            {/* <input
-              type="text"
-              value={formData.displayName}
-              onChange={(e) =>
-                setFormData({
-                  ...formData,
-                  displayName: e.target.value,
-                })
-              }
-              disabled={!!network}
-              className="w-full p-3 bg-transparent border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 text-gray-800 dark:text-gray-200"
-            /> */}
+            {network && <h2 className="text-lg font-medium">{formData.displayName}</h2>}
+            {!network && (
+              <input
+                type="text"
+                value={formData.displayName}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    displayName: e.target.value,
+                  })
+                }
+                disabled={!!network}
+                className="w-full p-3 bg-transparent border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 text-gray-800 dark:text-gray-200"
+              />
+            )}
           </div>
 
           <div className="space-y-2">
