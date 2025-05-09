@@ -3,9 +3,21 @@
   "tasks": {
     "compile-contracts": {
       "dependsOn": ["^compile-contracts"],
-      "inputs": ["**/*.nr", "**/Nargo.toml", "!package.json", "**/*.sh"],
-      "outputs": ["**/target/**", "**/artifacts/**"],
-      "outputLogs": "new-only"
+      "inputs": [
+        "**/*.nr",
+        "**/Nargo.toml",
+        "!package.json",
+        "**/*.sh",
+        "VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE",
+        "VITE_ENV",
+        "VITE_GOOGLE_CLIENT_ID",
+        "TURBO_TOKEN",
+        "TURBO_TEAM"
+      ],
+      "outputs": [
+        "**/target/**",
+        "**/artifacts/**"
+      ]
     }
   }
 }
