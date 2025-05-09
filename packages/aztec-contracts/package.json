@@ -8,7 +8,8 @@
   "scripts": {
     "build": "rm -rf dist && tsc -b",
     "clean": "rm -rf ./dist .tsbuildinfo",
-    "test": "vitest run"
+    "test": "vitest run",
+    "compile-contracts": "../../scripts/build_contracts.sh"
   },
   "dependencies": {
     "@aztec/accounts": "0.85.0-alpha-testnet.7",

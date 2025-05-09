@@ -28,5 +28,8 @@
     "patchedDependencies": {
       "@aztec/aztec.js": "patches/@aztec__aztec.js.patch"
     }
+  },
+  "devDependencies": {
+    "turbo": "^2.5.3"
   }
 }

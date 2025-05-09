@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "lint:check": "eslint src",
-    "dev": "pnpm build:kernel && vite",
+    "dev": "turbo compile-contracts && pnpm build:kernel && vite",
     "dev:skip-build": "vite",
     "build": "rm -rf dist && pnpm lint:check && pnpm build:kernel && NODE_OPTIONS=--max-old-space-size=8192 vite build && pnpm postbuild",
     "build:kernel": "pnpm --prefix ../aztec-contracts build && pnpm update @obsidion/kernel",

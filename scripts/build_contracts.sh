@@ -9,6 +9,7 @@ set -e
 #  chmod +x scripts/build_contracts.sh
 
 # Extract version from update-versions script in package.json
+cd "$(git rev-parse --show-toplevel)"
 VERSION=$(grep -m 1 '"update-versions":' "$(git rev-parse --show-toplevel)/package.json" | grep -o -- "--newVersion [0-9.]*" | awk '{print $2}')
 echo "Using version: $VERSION"
 
@@ -57,6 +58,8 @@ fi
 
 # Clean up all codegenCache.json files first
 echo "Cleaning up all codegenCache.json files..."
+echo "Current directory: $(pwd)"
+
 find packages/aztec-contracts -name "codegenCache.json" -type f -delete
 
 # Define directories to skip codegen
