@@ -1,5 +1,5 @@
 import path from "path"
-import { defineConfig, Plugin } from "vite"
+import { defineConfig, loadEnv, Plugin } from "vite"
 import { nodePolyfills, PolyfillOptions } from "vite-plugin-node-polyfills"
 import { visualizer } from "rollup-plugin-visualizer"
 
@@ -11,6 +11,25 @@ const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
       if (m) {
         return `node_modules/vite-plugin-node-polyfills/shims/${m[1]}/dist/index.cjs`
       }
+    },
+  }
+}
+
+function addCorsHeaders(): Plugin {
+  return {
+    name: "add-cors-headers",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.startsWith("/apps")) {
+          res.setHeader("Cross-Origin-Resource-Policy", "cross-origin")
+        } else {
+          // Headers needed for multithreaded WASM to work
+          res.setHeader("Cross-Origin-Opener-Policy", "same-origin")
+          res.setHeader("Cross-Origin-Embedder-Policy", "require-corp")
+          res.setHeader("X-Frame-Options", "DENY")
+        }
+        next()
+      })
     },
   }
 }
@@ -32,11 +51,14 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "identity_registry-IdentityRegistry.json", chunkName: "identity-registry-artifact" },
   { pattern: "dev_authenticator-DevModule.json", chunkName: "dev-module-artifact" },
   { pattern: "sponsored_fpc_contract-SponsoredFPC.json", chunkName: "sponsored-fpc-artifact" },
+  { pattern: "token-Token.json", chunkName: "token-artifact" },
+  { pattern: "account_escrow-AccountEscrow.json", chunkName: "account-escrow-artifact" },
 ]
 
-export default defineConfig(() => {
+export default defineConfig(({}) => {
+  console.log("process.env.NODE_ENV", process.env.NODE_ENV)
   const isDev = process.env.NODE_ENV === "development"
-  console.log("isDev", isDev)
+
   return {
     plugins: [
       nodePolyfillsFix({ protocolImports: true }),
@@ -46,11 +68,22 @@ export default defineConfig(() => {
         gzipSize: true,
         brotliSize: true,
       }),
+      addCorsHeaders(),
+      //dynamicAppCors(),
     ].filter(Boolean),
     resolve: {
       alias: {
         src: path.resolve(__dirname, "src"),
       },
+    },
+    define: {
+      // ...(isDev
+      //   ? {
+      //       "process.env": JSON.stringify({
+      //         LOG_LEVEL: "verbose",
+      //       }),
+      //     }
+      //   : {}),
     },
     base: "/",
     optimizeDeps: {
@@ -63,11 +96,6 @@ export default defineConfig(() => {
     },
     server: {
       port: 5173,
-      // Headers needed for multithreaded WASM to work
-      headers: {
-        "Cross-Origin-Opener-Policy": "same-origin",
-        "Cross-Origin-Embedder-Policy": "require-corp",
-      },
     },
     build: {
       commonjsOptions: {

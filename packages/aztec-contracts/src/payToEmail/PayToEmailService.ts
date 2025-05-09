@@ -269,7 +269,7 @@ export class PayToEmailService extends EventEmitter {
             this.sender as Wallet,
           )
 
-          this.emit("status", "constructing", 40)
+          this.emit("status", "constructing", 20)
 
           // Create the transfer call
           const transferMethod = tokenInstance
@@ -280,7 +280,7 @@ export class PayToEmailService extends EventEmitter {
           try {
             const deployTx = new BatchCall(this.sender, [deployMethod, transferMethod])
 
-            this.emit("status", "proving and sending", 60)
+            this.emit("status", "proving and sending", 40)
 
             const deployTxSend = deployTx.send({ ...options })
 

@@ -45,14 +45,11 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
     const loadNetworks = async () => {
       console.log("loadNetworks in useNetworkContext")
       const storedNetworks = await NetworkStorage.getAllNetworkConfigs()
-      console.log("loadNetworks: storedNetworks", storedNetworks)
       setNetworks(Object.values(storedNetworks))
 
       const current = Object.values(storedNetworks).find((n) => n.current)
       if (current) {
-        console.log("loadNetworks: current", current)
         setCurrentNetwork(current)
-        console.log("loadNetworks: currentNetwork set ")
       }
     }
 

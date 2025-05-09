@@ -15,6 +15,7 @@ import {
   InitializeApp,
   EmailPayments,
   GetInfo,
+  Identity,
 } from "src/components"
 import { TransactionToastContainer } from "src/components/Transactions/TransactionToastContainer"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
@@ -69,6 +70,7 @@ export function Main() {
               {selectedPage === "addressbook" && <AddressBook />}
               {selectedPage === "settings" && <Settings />}
               {selectedPage === "email_payments" && <EmailPayments />}
+              {selectedPage === "identity" && <Identity />}
               {selectedPage === "note_discovery" && <NoteDiscovery />}
               {selectedPage === "getinfo" && <GetInfo />}
 

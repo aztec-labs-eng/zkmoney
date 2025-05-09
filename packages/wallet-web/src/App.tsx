@@ -7,6 +7,7 @@ import {
   NetworkProvider,
   UIConfigProvider,
   AccountModalProvider,
+  // ServiceMonitoringProvider,
 } from "src/contexts"
 import { PaymentLinkProvider } from "src/contexts/PaymentLinkContext"
 import { GoogleOAuthProvider } from "@react-oauth/google"
@@ -34,6 +35,7 @@ const App = () => {
     <>
       <UIConfigProvider>
         <NetworkProvider>
+          {/* <ServiceMonitoringProvider> */}
           <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <Routes>
               <Route path="/sign" element={<WalletPopup />} />
@@ -52,6 +54,7 @@ const App = () => {
                                 <Route path="apps" element={null} />
                                 <Route path="addressbook" element={null} />
                                 <Route path="email_payments" element={null} />
+                                <Route path="identity" element={null} />
                                 <Route path="note_discovery" element={null} />
                                 <Route path="getinfo" element={null} />
                                 <Route path="settings" element={null} />
@@ -67,6 +70,7 @@ const App = () => {
               />
             </Routes>
           </BrowserRouter>
+          {/* </ServiceMonitoringProvider> */}
         </NetworkProvider>
       </UIConfigProvider>
     </>

@@ -6,6 +6,7 @@ import {
   send_in_private,
   getTokenInfo,
   getAccountInfo,
+  getContracts,
 } from "./test.js"
 import { Fr } from "@aztec/aztec.js"
 
@@ -13,9 +14,10 @@ import { Fr } from "@aztec/aztec.js"
 
 describe("Backend", async () => {
   it("should be able to deploy contracts", async () => {
-    await fetchETHBalance()
-    await send_in_private()
-    await fetchETHBalance()
+    // await fetchETHBalance()
+    // await send_in_private()
+    // await fetchETHBalance()
+    await getContracts()
     // await getBlock()
     // await send_in_private()
 

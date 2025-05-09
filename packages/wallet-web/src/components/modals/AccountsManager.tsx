@@ -40,7 +40,7 @@ export function AccountsManager({
   canAddAccount = true,
 }: AccountsManagerProps) {
   const { kernelAccount, switchAccount } = useAccountContext()
-  const { loadAssets, abortBalanceLoading } = useAssetContext()
+  const { abortBalanceLoading } = useAssetContext()
 
   const [accounts, setAccounts] = useState<AccountItem[]>([])
   const [currentIndex, setCurrentIndex] = useState<number | undefined>(undefined)
@@ -218,7 +218,7 @@ export function AccountsManager({
           </p>
         </div>
 
-        {accounts.length === 0 ? (
+        {accounts.length === 0 && AccountStorage.getTotalAccountLen() === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 space-y-4 text-center">
             <div className="rounded-full bg-gray-100 dark:bg-gray-700 p-4">
               <UserCircle className="h-12 w-12 text-gray-400 dark:text-gray-500" />
@@ -238,6 +238,13 @@ export function AccountsManager({
                 Create Account
               </button>
             )}
+          </div>
+        ) : accounts.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-10 space-y-4 text-center">
+            <div className="rounded-full bg-gray-100 dark:bg-gray-700 p-4">
+              <Loader2 className="h-12 w-12 text-gray-400 dark:text-gray-500 animate-spin" />
+            </div>
+            <p className="text-gray-500 dark:text-gray-400">Loading accounts...</p>
           </div>
         ) : (
           <div className="space-y-2 max-h-[350px] overflow-y-auto pr-1 custom-scrollbar">

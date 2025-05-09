@@ -59,7 +59,6 @@ export function PayToEmail() {
       hasAttemptedLoad.current = true
 
       // If assets are empty or null, try to load them
-      console.log("PayToEmail: Assets not found, attempting to load assets")
       loadAssets()
     } else if (assets && assets.length > 0 && !selectedAsset) {
       setSelectedAsset(assets[0])
