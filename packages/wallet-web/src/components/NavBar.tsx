@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import { Asset } from "src/types"
 import {
   Settings,
@@ -18,6 +18,7 @@ import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
 import { useUIConfigContext } from "src/contexts"
 import cn from "classnames"
 import { useNavigate, useLocation, Link } from "react-router-dom"
+import { IS_ANYTHING_IN_QUEUE_KEY } from "src/backend"
 
 export function NavBar({
   isSidebarOpen,
@@ -28,10 +29,16 @@ export function NavBar({
   setIsSidebarOpen: (isSidebarOpen: boolean) => void
   saveSelectedAsset: (asset: Asset | undefined) => void
 }) {
+  // const { hasActiveMonitors } = useServiceMonitoring()
   const { isMobile, isDarkMode, selectedPage, updateSelectedPage, showGetInfo, showNotes } =
     useUIConfigContext()
   const navigate = useNavigate()
   const location = useLocation()
+  const [isDappOpen, setIsDappOpen] = useState(false)
+
+  useEffect(() => {
+    localStorage.setItem(IS_ANYTHING_IN_QUEUE_KEY, "false")
+  }, [])
 
   // Set sidebar state based on mobile view
   useEffect(() => {
@@ -44,12 +51,59 @@ export function NavBar({
     updateSelectedPage(path || "")
   }, [location.pathname, updateSelectedPage])
 
+  useEffect(() => {
+    const embeddedUrl = localStorage.getItem("obsidion_dapp_url")
+    setIsDappOpen(!!embeddedUrl)
+
+    // Set up a listener to check for changes to localStorage
+    const handleStorageChange = () => {
+      const currentEmbeddedUrl = localStorage.getItem("obsidion_dapp_url")
+      setIsDappOpen(!!currentEmbeddedUrl)
+    }
+
+    window.addEventListener("storage", handleStorageChange)
+
+    // Check periodically as well (for same-window changes)
+    const interval = setInterval(handleStorageChange, 1000)
+
+    return () => {
+      window.removeEventListener("storage", handleStorageChange)
+      clearInterval(interval)
+    }
+  }, [])
+
   const handleSidebarItemClick = (item: string) => {
+    console.log("handleSidebarItemClick", "selectedPage", selectedPage, "item", item)
+    if (selectedPage === item) {
+      return
+    }
+    // If a DApp is open and trying to navigate away from apps page, show alert
+    if (isDappOpen && selectedPage === "apps" && item !== "apps") {
+      alert(
+        `Please close the current embedded app by clicking "Back" in the top left corner before navigating away. Neverthless, don't close if you are in the middle of a transaction.`,
+      )
+      return
+    }
+
+    const isAnythingInQueue = localStorage.getItem(IS_ANYTHING_IN_QUEUE_KEY)
+    console.log("selectedPage", selectedPage)
+    console.log("item", item)
+    if (selectedPage !== "apps" && item === "apps" && isAnythingInQueue === "true") {
+      alert("Please wait for the current transaction to complete before visiting apps.")
+      return
+    }
+
     saveSelectedAsset(undefined)
     updateSelectedPage(item)
 
     // Navigate to the corresponding URL
-    navigate(item ? `/${item}` : "/")
+    const previousRoute = sessionStorage.getItem("previousRoute")
+    sessionStorage.setItem("previousRoute", item)
+    if (item === "apps" || previousRoute === "apps") {
+      window.location.href = item ? `/${item}` : "/"
+    } else {
+      navigate(item ? `/${item}` : "/")
+    }
 
     if (isMobile) {
       setIsSidebarOpen(false)
@@ -96,13 +150,18 @@ export function NavBar({
 
           {/* Scrollable area for navigation items - with bottom padding to prevent overlap with docs link */}
           <nav className="flex-1 p-4 space-y-2 overflow-y-auto pb-16">
-            <button onClick={() => handleSidebarItemClick("")} className={getButtonClass("")}>
+            <button
+              onClick={() => handleSidebarItemClick("")}
+              className={getButtonClass("")}
+              data-nav-item="true"
+            >
               <Home className="w-5 h-5 mr-3 flex-shrink-0" />
               <span className="truncate">Home</span>
             </button>
             <button
               onClick={() => handleSidebarItemClick("transactions")}
               className={getButtonClass("transactions")}
+              data-nav-item="true"
             >
               <History className="w-5 h-5 mr-3 flex-shrink-0" />
               <span className="truncate">Transactions</span>
@@ -110,6 +169,7 @@ export function NavBar({
             <button
               onClick={() => handleSidebarItemClick("apps")}
               className={getButtonClass("apps")}
+              data-nav-item="true"
             >
               <LayoutGrid className="w-5 h-5 mr-3 flex-shrink-0" />
               <span className="truncate">Apps</span>
@@ -117,6 +177,7 @@ export function NavBar({
             <button
               onClick={() => handleSidebarItemClick("addressbook")}
               className={getButtonClass("addressbook")}
+              data-nav-item="true"
             >
               <Book className="w-5 h-5 mr-3 flex-shrink-0" />
               <span className="truncate">Contacts</span>
@@ -124,6 +185,7 @@ export function NavBar({
             <button
               onClick={() => handleSidebarItemClick("email_payments")}
               className={getButtonClass("email_payments")}
+              data-nav-item="true"
             >
               <Mail className="w-5 h-5 mr-3 flex-shrink-0" />
               <span className="truncate">Pay To Email</span>
@@ -139,6 +201,7 @@ export function NavBar({
               <button
                 onClick={() => handleSidebarItemClick("note_discovery")}
                 className={getButtonClass("note_discovery")}
+                data-nav-item="true"
               >
                 <NotebookPen className="w-5 h-5 mr-3 flex-shrink-0" />
                 <span className="truncate">Note Discovery</span>
@@ -148,6 +211,7 @@ export function NavBar({
               <button
                 onClick={() => handleSidebarItemClick("getinfo")}
                 className={getButtonClass("getinfo")}
+                data-nav-item="true"
               >
                 <Info className="w-5 h-5 mr-3 flex-shrink-0" />
                 <span className="truncate">PXE Info</span>

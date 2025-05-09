@@ -15,6 +15,25 @@ const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
   }
 }
 
+function addCorsHeaders(): Plugin {
+  return {
+    name: "add-cors-headers",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.startsWith("/apps")) {
+          res.setHeader("Cross-Origin-Resource-Policy", "cross-origin")
+        } else {
+          // Headers needed for multithreaded WASM to work
+          res.setHeader("Cross-Origin-Opener-Policy", "same-origin")
+          res.setHeader("Cross-Origin-Embedder-Policy", "require-corp")
+          res.setHeader("X-Frame-Options", "DENY")
+        }
+        next()
+      })
+    },
+  }
+}
+
 const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "kernel_account-KernelAccount.json", chunkName: "kernel-account-artifact" },
   { pattern: "webauthn_authenticator-WebauthnModule.json", chunkName: "webauthn-module-artifact" },
@@ -49,6 +68,8 @@ export default defineConfig(({}) => {
         gzipSize: true,
         brotliSize: true,
       }),
+      addCorsHeaders(),
+      //dynamicAppCors(),
     ].filter(Boolean),
     resolve: {
       alias: {
@@ -75,11 +96,6 @@ export default defineConfig(({}) => {
     },
     server: {
       port: 5173,
-      // Headers needed for multithreaded WASM to work
-      headers: {
-        "Cross-Origin-Opener-Policy": "same-origin",
-        "Cross-Origin-Embedder-Policy": "require-corp",
-      },
     },
     build: {
       commonjsOptions: {

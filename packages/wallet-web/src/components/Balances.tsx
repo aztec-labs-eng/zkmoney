@@ -20,7 +20,7 @@ import {
   useAccountContext,
 } from "src/contexts"
 import { shortenAddress } from "src/utils"
-import { useCopyText } from "src/hooks"
+import { useCopyText, useServiceStatus } from "src/hooks"
 import {
   FaucetService,
   TransactionService,

@@ -39,6 +39,8 @@ export function Main() {
     updateSelectedPage(path || "")
   }, [location.pathname, updateSelectedPage])
 
+  console.log("location.pathname", location.pathname)
+
   return (
     // InitializeApp only deploys fee juice in local development
     <InitializeApp>
