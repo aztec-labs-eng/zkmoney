@@ -373,6 +373,7 @@ export const useAccount = () => {
 
         // Now, create and set up the account
         if (kernelAccount) {
+          await storeAccount(kernelAccount, accountName, latestIndex)
           // Now the transaction will be added to the new account
           // Create an entry in transaction history with the new specialized method
           TransactionService.addAccountCreationTransaction(
@@ -420,7 +421,6 @@ export const useAccount = () => {
               setMasterSecretKey(undefined)
             })
 
-          await storeAccount(kernelAccount, accountName, latestIndex)
           setMasterSecretKey(Fr.fromString(secretKey))
           setKernelAccount(kernelAccount)
           return kernelAccount.getAddress().toString()
