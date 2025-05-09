@@ -10,6 +10,8 @@ import {
   NotebookPen,
   Mail,
   ExternalLink,
+  UserIcon,
+  IdCardIcon,
 } from "lucide-react"
 import { ArrowLeft } from "lucide-react"
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
@@ -124,6 +126,13 @@ export function NavBar({
             >
               <Mail className="w-5 h-5 mr-3 flex-shrink-0" />
               <span className="truncate">Pay To Email</span>
+            </button>
+            <button
+              onClick={() => handleSidebarItemClick("identity")}
+              className={getButtonClass("identity")}
+            >
+              <IdCardIcon className="w-5 h-5 mr-3 flex-shrink-0" />
+              <span className="truncate">Identity</span>
             </button>
             {showNotes && (
               <button

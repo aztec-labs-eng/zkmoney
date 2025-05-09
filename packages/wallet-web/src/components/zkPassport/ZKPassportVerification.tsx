@@ -27,7 +27,6 @@ export function ZKPassportVerification() {
   const [contractProofData, setContractProofData] = useState<ContractProofData | null>(null)
   const { identityRegistryService } = useIdentityRegistry()
   const [zkIDAdded, setZkIDAdded] = useState(false)
-  const [showRemoveOptions, setShowRemoveOptions] = useState(false)
   const [isRemovingZkID, setIsRemovingZkID] = useState(false)
   const [isAddingZkID, setIsAddingZkID] = useState(false)
   const { pxe } = useNetworkContext()
@@ -202,14 +201,14 @@ export function ZKPassportVerification() {
 
       // If zkID exists, set zkIDAdded to true
       if (isValid) {
-        console.log("Found existing zkID for current account:", isValid)
+        console.log("Found existing ZKPassport ID for current account:", isValid)
         setZkIDAdded(true)
       } else {
-        console.log("No zkID found for current account")
+        console.log("No ZKPassport ID found for current account")
         setZkIDAdded(false)
       }
     } catch (error) {
-      console.warn("Error checking existing zkID:", error)
+      console.warn("Error checking existing ZKPassport ID:", error)
     }
   }
 
@@ -296,7 +295,7 @@ export function ZKPassportVerification() {
 
       setIsAddingZkID(false)
     } catch (error) {
-      console.error("Error adding zkID to registry:", error)
+      console.error("Error adding ZKPassport ID to registry:", error)
 
       // Update queue status if queue service was initialized
       if (queueService && newQueueId) {
@@ -313,10 +312,10 @@ export function ZKPassportVerification() {
         if (error.message.includes("Identity registry address not found")) {
           setError("Identity registry not initialized. Please reload the application.")
         } else {
-          setError(`Failed to add zkID: ${error.message}`)
+          setError(`Failed to add ZKPassport ID: ${error.message}`)
         }
       } else {
-        setError("An unknown error occurred while adding zkID to registry")
+        setError("An unknown error occurred while adding ZKPassport ID to registry")
       }
       setIsAddingZkID(false)
     }
@@ -363,7 +362,7 @@ export function ZKPassportVerification() {
 
       const removeZKID: IdentityTransactionResult =
         await identityRegistryService.remove_zkID_with_address(kernelAccount, paymentOptions)
-      console.log("ZKID removed from registry:", removeZKID)
+      console.log("ZKPassport ID removed from registry:", removeZKID)
       const txHash2 = (await removeZKID.txHash).toString()
       // Create transaction record
       TransactionService.createIdentityRegistryTransaction(
@@ -390,7 +389,6 @@ export function ZKPassportVerification() {
 
         setZkIDAdded(false)
         setRemovalSuccess(true)
-        setShowRemoveOptions(false)
         setError(null) // Clear any previous errors
 
         // Reset removal success message after 5 seconds
@@ -400,7 +398,7 @@ export function ZKPassportVerification() {
       }
       setIsRemovingZkID(false)
     } catch (error) {
-      console.error("Error removing zkID with address:", error)
+      console.error("Error removing ZKPassport ID with address:", error)
 
       // Update queue status if queue service was initialized
       if (queueService && newQueueId) {
@@ -413,9 +411,9 @@ export function ZKPassportVerification() {
       }
 
       if (error instanceof Error) {
-        setError(`Failed to remove zkID: ${error.message}`)
+        setError(`Failed to remove ZKPassport ID: ${error.message}`)
       } else {
-        setError("An unknown error occurred while removing zkID")
+        setError("An unknown error occurred while removing ZKPassport ID")
       }
       setIsRemovingZkID(false)
     }
@@ -435,7 +433,6 @@ export function ZKPassportVerification() {
         setContractProofData(null)
         proofsRef.current = []
         setShowQRCode(true)
-        setShowRemoveOptions(false)
         setIsRemovingZkID(false)
         return
       }
@@ -498,17 +495,11 @@ export function ZKPassportVerification() {
 
         setZkIDAdded(false)
         setRemovalSuccess(true)
-        setShowRemoveOptions(false)
-        setError(null) // Clear any previous errors
-
-        // Reset verification state
-        setVerificationStatus({ verified: false, zkID: BigInt(0), completed: false })
-        setContractProofData(null)
-        proofsRef.current = []
+        setIsRemovingZkID(false)
       }
       setIsRemovingZkID(false)
     } catch (error) {
-      console.error("Error removing zkID with proof:", error)
+      console.error("Error removing ZKPassport ID with proof:", error)
 
       // Update queue status if queue service was initialized
       if (queueService && newQueueId) {
@@ -521,9 +512,9 @@ export function ZKPassportVerification() {
       }
 
       if (error instanceof Error) {
-        setError(`Failed to remove zkID: ${error.message}`)
+        setError(`Failed to remove ZKPassport ID: ${error.message}`)
       } else {
-        setError("An unknown error occurred while removing zkID")
+        setError("An unknown error occurred while removing ZKPassport ID")
       }
       setIsRemovingZkID(false)
     }
@@ -553,7 +544,7 @@ export function ZKPassportVerification() {
 
   if (error) {
     return (
-      <div className="border-t border-gray-200 dark:border-gray-700 pt-6 px-4 flex flex-col mb-6">
+      <div className="pt-6 px-4 flex flex-col mb-6">
         <div className="flex justify-between items-start mb-4">
           <div className="flex flex-col">
             <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-200">
@@ -574,14 +565,14 @@ export function ZKPassportVerification() {
 
   // Replace the return statement with this updated version that includes the info button
   return (
-    <div className="border-t border-gray-200 dark:border-gray-700 pt-6 px-4 flex flex-col mb-6">
-      <div className="flex justify-between items-start mb-4">
+    <div className="pt-6 px-4 flex flex-col mb-6">
+      <div className="flex flex-col gap-4 lg:gap-0 lg:flex-row justify-between items-start mb-4">
         <div className="flex flex-col">
           <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-200">
             ZKPassport Verification
           </h3>
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            Verify your identity with ZKPassport
+            Show that you are real human by scanning the QR code
           </p>
 
           {verificationStatus.completed && (
@@ -657,11 +648,11 @@ export function ZKPassportVerification() {
           <div className="flex items-center">
             <Check className="w-5 h-5 text-green-500 dark:text-green-400 mr-2" />
             <span className="text-green-700 dark:text-green-400 font-medium">
-              zkID Successfully Removed
+              ZKPassport ID Successfully Removed
             </span>
           </div>
           <p className="text-sm text-green-600 dark:text-green-500 mt-1">
-            Your zkID has been successfully removed from the registry.
+            Your ZKPassport ID has been successfully removed from the registry.
           </p>
         </div>
       )}
@@ -670,62 +661,36 @@ export function ZKPassportVerification() {
       <div className="mt-6">
         {zkIDAdded ? (
           <div className="flex flex-col">
-            <div className="flex items-center justify-between p-4 bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">
+            <div className="flex flex-col gap-4 md:gap-0 md:flex-row items-center justify-between p-4 bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">
               <div>
                 <div className="flex items-center">
                   <Shield className="w-5 h-5 text-green-500 dark:text-green-400 mr-2" />
                   <span className="text-gray-800 dark:text-gray-200 font-medium">
-                    zkID Added to Registry
+                    ZKPassport ID Added to Registry
                   </span>
                 </div>
                 <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                  Your zkID has been successfully added to the registry
+                  Your ZKPassport ID has been successfully added to the registry
                 </p>
               </div>
 
-              <div className="relative">
-                <button
-                  onClick={() => setShowRemoveOptions(!showRemoveOptions)}
-                  className="flex items-center gap-2 px-4 py-2 bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/50 rounded-lg transition-colors"
-                  disabled={isRemovingZkID}
-                >
-                  {isRemovingZkID ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      Removing...
-                    </>
-                  ) : (
-                    <>
-                      <Trash2 className="w-4 h-4" />
-                      Remove zkID
-                      <ChevronDown
-                        className={`w-4 h-4 transition-transform ${
-                          showRemoveOptions ? "rotate-180" : ""
-                        }`}
-                      />
-                    </>
-                  )}
-                </button>
-
-                {showRemoveOptions && !isRemovingZkID && (
-                  <div className="absolute right-0 mt-2 w-64 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 z-10">
-                    <div className="p-2">
-                      <button
-                        onClick={removeZkIDWithAddress}
-                        className="w-full flex items-center gap-2 px-4 py-2 text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md transition-colors"
-                      >
-                        Remove with Address
-                      </button>
-                      <button
-                        onClick={removeZkIDWithProof}
-                        className="w-full flex items-center gap-2 px-4 py-2 text-left text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-md transition-colors"
-                      >
-                        Remove with Proof
-                      </button>
-                    </div>
-                  </div>
+              <button
+                onClick={removeZkIDWithAddress}
+                className="flex items-center gap-2 px-4 py-2 bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/50 rounded-lg transition-colors"
+                disabled={isRemovingZkID}
+              >
+                {isRemovingZkID ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    Removing...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-4 h-4" />
+                    Remove
+                  </>
                 )}
-              </div>
+              </button>
             </div>
           </div>
         ) : contractProofData && verificationStatus.verified ? (
@@ -738,7 +703,7 @@ export function ZKPassportVerification() {
                 </span>
               </div>
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                Your identity has been verified. Add your zkID to the registry.
+                Your identity has been verified. Add your ZKPassport ID to the registry.
               </p>
             </div>
             <button
@@ -754,7 +719,7 @@ export function ZKPassportVerification() {
               ) : (
                 <>
                   <Shield className="w-4 h-4" />
-                  Add zkID to Registry
+                  Add ZKPassport ID to Registry
                 </>
               )}
             </button>
