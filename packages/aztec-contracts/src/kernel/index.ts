@@ -22,8 +22,7 @@ import { KernelAccountContract, KernelAccountContractArtifact } from "../artifac
 import { KernelAuthenticatorInterface } from "./authenticators/index.js"
 import { EmailParams, FEE_MULTIPLIER } from "../utils/index.js"
 import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "../fee/index.js"
-import { createAsyncTransaction, retryTransactionWait } from "../utils/helper.js"
-import { RETRY_TRANSACTION_WAIT_OPTIONS } from "../utils/constants.js"
+import { createAsyncTransaction } from "../utils/helper.js"
 export * from "./authenticators/index.js"
 export {
   KernelAccountContractArtifact,
@@ -158,17 +157,13 @@ export async function createKernelAccountWallet(
 
         console.time("waiting for tx to be mined")
 
-        return await retryTransactionWait(
-          async () => {
-            const deployTx = await sentTx.wait({
-              timeout: options.timeout,
-            })
-            console.log("deployTx: ", deployTx.txHash.toString())
-            console.timeEnd("waiting for tx to be mined")
-            return deployTx
-          },
-          RETRY_TRANSACTION_WAIT_OPTIONS
-        )
+        const deployTx = await sentTx.wait({
+          timeout: options.timeout,
+        })
+
+        console.log("deployTx: ", deployTx.txHash.toString())
+        console.timeEnd("waiting for tx to be mined")
+        return deployTx
       }
     )
 
