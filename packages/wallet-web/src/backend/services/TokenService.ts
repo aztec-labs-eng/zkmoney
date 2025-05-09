@@ -307,23 +307,24 @@ export class TokenService extends EventEmitter {
               const functionSignature = "balance_of_public((Field))"
 
               // Properly capture the return value from retryTransactionWait
-              const rawPublicBalance = await retryTransactionWait(
+              let rawPublicBalance = await retryTransactionWait(
                 async () => {
-                  return BigInt(
-                    (
-                      await simulatePublicCall(
-                        wallet,
-                        tokenContract.artifact,
-                        functionSignature,
-                        tokenContract.address,
-                        args,
-                      )
-                    ).toString(),
+                  const result = await simulatePublicCall(
+                    wallet,
+                    tokenContract.artifact,
+                    functionSignature,
+                    tokenContract.address,
+                    args,
                   )
+                  let balance = BigInt(result.toString())
+                  return balance === BigInt(0) ? BigInt(0) : balance
                 },
                 RETRY_TRANSACTION_WAIT_OPTIONS
               )
-              if (!rawPublicBalance) throw new Error("Failed to get public balance after retries")
+              
+              if (!rawPublicBalance) {
+                rawPublicBalance = BigInt(0)
+              }
 
               console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
               return Number(formatUnits(rawPublicBalance, token.decimals))
@@ -376,6 +377,10 @@ export class TokenService extends EventEmitter {
     isPublic: boolean,
     wallet: AccountWallet,
   ): Promise<TokenTransactionResult> {
+    if (amount === "0") {
+      throw new Error("Mint amount cannot be zero")
+    }
+
     assert(wallet, "No wallet available.")
 
     console.log(
@@ -404,7 +409,7 @@ export class TokenService extends EventEmitter {
         // Initialize and send transaction
         async () => {
           try {
-            this.emit("status", "constructing", 40)
+            this.emit("status", "proving and sending", 40)
             let mintTx
             if (isPublic) {
               mintTx = contract.methods.mint_to_public(recipient, mintAmount).send(options)
@@ -413,7 +418,6 @@ export class TokenService extends EventEmitter {
                 .mint_to_private(wallet.getAddress(), recipient, mintAmount)
                 .send(options)
             }
-            this.emit("status", "proving and sending", 60)
 
             const txHash = (await mintTx.getTxHash()).toString()
 
@@ -463,6 +467,12 @@ export class TokenService extends EventEmitter {
     destinationView: "public" | "private",
     sender?: AccountWallet,
   ): Promise<TokenTransactionResult> {
+
+    if (amount === "0") {
+      throw new Error("Send amount cannot be zero")
+    }
+    console.log("amount: ", amount)
+
     const wallet = sender ?? this.currentWallet
     assert(wallet, "No sender wallet available. Please create an account first.")
 

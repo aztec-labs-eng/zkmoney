@@ -77,7 +77,7 @@ export function Balance() {
     setIsFaucetLoading(true)
     try {
       // Update queue status to indicate processing
-      queueService.updateStatus(queueId, "simulating", 30)
+      queueService.updateStatus(queueId, "proving and sending", 30)
 
       // Request tokens from the faucet
       const result = await faucetService.deployAndFaucet()
