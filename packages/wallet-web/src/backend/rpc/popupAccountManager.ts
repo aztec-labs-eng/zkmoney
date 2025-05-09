@@ -10,11 +10,12 @@ import {
   KernelAccountWalletWithKey,
   AccountStorage,
   getSecretKeyFromLocalStorage,
+  NetworkStorage,
 } from "src/backend"
 import { ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { useNetworkContext } from "src/contexts"
 import { assert } from "ts-essentials"
-import { CompleteAddress, Fr, type PXE } from "@aztec/aztec.js"
+import { CompleteAddress, createAztecNodeClient, Fr, type PXE } from "@aztec/aztec.js"
 import { useEffect, useState } from "react"
 import { SIGN_KEY_TYPE } from "src/types"
 
@@ -65,9 +66,12 @@ export const popupAccountManager = () => {
       const accountState = AccountStorage.getCurrentAccount()
       assert(accountState, "Current account not found")
 
+      const nodeURL = NetworkStorage.getNetworkSync().nodeUrl
+      const aztecNode = createAztecNodeClient(nodeURL)
       const authenticatorService = await getAuthenticatorService(
         accountState.signKeyConfig.type,
         currentPXE,
+        aztecNode,
       )
       assert(authenticatorService, "Authenticator service not found")
 
@@ -76,6 +80,7 @@ export const popupAccountManager = () => {
 
       const account = await getKernelAccountWallet(
         currentPXE,
+        aztecNode,
         Fr.fromString(secretKey),
         kernelAuthenticator,
         ACCOUNT_ADDRESS_SALT,
