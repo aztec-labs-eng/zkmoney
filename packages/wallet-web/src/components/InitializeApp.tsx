@@ -11,7 +11,6 @@ import {
 import { useNetworkContext } from "src/contexts"
 import { createFeeJuiceDeployer, getSponsoredFPCAddress, PayToEmailService } from "@obsidion/kernel"
 import { useEmail, useIdentityRegistry } from "src/hooks"
-import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { getObsidionDeployer, getPaymentOptions } from "src/utils"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
@@ -120,7 +119,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
           await pxe.registerContract({
             instance: sponsoredFPCContract,
-            artifact: SponsoredFPCContractArtifact,
+            artifact: (
+              await import("@aztec/noir-contracts.js/SponsoredFPC")
+            ).SponsoredFPCContractArtifact,
           })
 
           const feeJuicedeployer = await createFeeJuiceDeployer(

@@ -2,6 +2,7 @@ import {
   type AztecNode,
   createAztecNodeClient,
   createPXEClient,
+  makeFetch,
   type PXE,
   waitForPXE,
 } from "@aztec/aztec.js"
@@ -44,14 +45,11 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
     const loadNetworks = async () => {
       console.log("loadNetworks in useNetworkContext")
       const storedNetworks = await NetworkStorage.getAllNetworkConfigs()
-      console.log("loadNetworks: storedNetworks", storedNetworks)
       setNetworks(Object.values(storedNetworks))
 
       const current = Object.values(storedNetworks).find((n) => n.current)
       if (current) {
-        console.log("loadNetworks: current", current)
         setCurrentNetwork(current)
-        console.log("loadNetworks: currentNetwork set ")
       }
     }
 
@@ -80,12 +78,14 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
     console.log("network in initializePXE: ", network)
     if (!network) return
 
+    const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
+
     const isProd = network.type === NETWORK.TESTNET
     try {
       console.log("Starting PXE initialization")
       console.time("createPXEService")
 
-      const node = createAztecNodeClient(network.nodeUrl)
+      const node = createAztecNodeClient(network.nodeUrl, {}, fetch)
       setAztecNode(node)
 
       let newPxe: PXE | null = null

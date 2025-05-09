@@ -3,7 +3,7 @@ import { IdentityRegistryContract, IdentityRegistryContractArtifact } from "../a
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FEE_MULTIPLIER, RETRY_TRANSACTION_WAIT_OPTIONS, TESTNET_TIMEOUT } from "../utils/constants.js"
 import { EventEmitter } from "eventemitter3"
-import { createAsyncTransaction, isValidBool, retryTransactionWait } from "../utils/helper.js"
+import { createAsyncTransaction, isValidBool } from "../utils/helper.js"
 import { IdentityTransactionResult } from "../utils/types.js"
 import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
@@ -130,14 +130,9 @@ export class IdentityRegistryService extends EventEmitter {
         try {
           this.emit("status", "mining", 80)
           
-          await retryTransactionWait(
-            async () => {
-              await tx.wait({
-                timeout: TESTNET_TIMEOUT,
-              })
-            },
-            RETRY_TRANSACTION_WAIT_OPTIONS
-          )
+          await tx.wait({
+            timeout: TESTNET_TIMEOUT,
+          })
           
           this.emit("status", "success", 100, txHash)
           
@@ -188,14 +183,9 @@ export class IdentityRegistryService extends EventEmitter {
         try {
           this.emit("status", "mining", 80)
           
-          await retryTransactionWait(
-            async () => {
-              await tx.wait({
-                timeout: TESTNET_TIMEOUT,
-              })
-            },
-            RETRY_TRANSACTION_WAIT_OPTIONS
-          )
+          await tx.wait({
+            timeout: TESTNET_TIMEOUT,
+          })
           
           this.emit("status", "success", 100, txHash)
           
@@ -244,14 +234,9 @@ export class IdentityRegistryService extends EventEmitter {
         try {
           this.emit("status", "mining", 80)
           
-          await retryTransactionWait(
-            async () => {
-              await tx.wait({
-                timeout: TESTNET_TIMEOUT,
-              })
-            },
-            RETRY_TRANSACTION_WAIT_OPTIONS
-          )
+          await tx.wait({
+            timeout: TESTNET_TIMEOUT,
+          })
           
           this.emit("status", "success", 100, txHash)
           
@@ -315,12 +300,7 @@ export class IdentityRegistryService extends EventEmitter {
 
   private async simulatePublicIsValidZkID(args: Fr[], account: KernelAccountWalletWithKey, contractAddress: AztecAddress): Promise<boolean> {
     const functionSignature = "is_valid_zkID(Field)"
-    const response = await retryTransactionWait(
-      async () => {
-        return await simulatePublicCall(account, IdentityRegistryContractArtifact, functionSignature, contractAddress, args)
-      },
-      RETRY_TRANSACTION_WAIT_OPTIONS
-    )
+    const response = await simulatePublicCall(account, IdentityRegistryContractArtifact, functionSignature, contractAddress, args)
     if (!response) {
       throw new Error("Failed to simulate public is_valid_zkID")
     }
@@ -330,12 +310,7 @@ export class IdentityRegistryService extends EventEmitter {
 
   private async simulateIsValidAddress(args: Fr[], account: KernelAccountWalletWithKey, contractAddress: AztecAddress): Promise<boolean> {
     const functionSignature = "is_valid_address((Field))"
-    const response = await retryTransactionWait(
-      async () => {
-        return await simulatePublicCall(account, IdentityRegistryContractArtifact, functionSignature, contractAddress, args)
-      },
-      RETRY_TRANSACTION_WAIT_OPTIONS
-    )
+    const response = await simulatePublicCall(account, IdentityRegistryContractArtifact, functionSignature, contractAddress, args)
     if (!response) {
       throw new Error("Failed to simulate public is_valid_address")
     }

@@ -4,7 +4,7 @@ import { compAddrToAztecAddr, getEmailRegistryURL, getPaymentOptions } from "src
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
 import { AccountStorage, BalanceStorage } from "./storages"
-import { KernelAccountWalletWithKey, RETRY_TRANSACTION_WAIT_OPTIONS, retryTransactionWait, simulatePublicCall, TokenContractArtifact } from "@obsidion/kernel"
+import { KernelAccountWalletWithKey, RETRY_TRANSACTION_WAIT_OPTIONS, simulatePublicCall, TokenContractArtifact } from "@obsidion/kernel"
 import { TokenStorage } from "./storages/TokenStorage"
 import { EventEmitter } from "eventemitter3"
 import { createAsyncTransaction, TokenTransactionResult, TESTNET_TIMEOUT } from "@obsidion/kernel"
@@ -12,6 +12,7 @@ import { ASSET_CONSTANTS } from "./AssetConstants"
 
 const AZTEC_TOKEN_CLASS_ID = "0x07cec63fc8993153bfd64b5a9005af4e80414788c5d25763474db5f516f97d06"
 const NEMI_TOKEN_CLASS_ID = "0x0999624595ba735f3e76065cbf159c81ba6896933ffdc1c91568350000df810d"
+const SIMPLE_TOKEN_CLASS_ID = "0x24ebbf58b999aad0b15a44b1f0f0cb394bf3e3e2fcdd27cdd3debd1f5ebfb2ea"
 
 export const getSupportedTokenClasses = async () => {
   return {
@@ -22,6 +23,10 @@ export const getSupportedTokenClasses = async () => {
     NEMI_TOKEN: {
       CLASS_ID: NEMI_TOKEN_CLASS_ID,
       ARTIFACT: (await import("@obsidion/kernel")).TokenContractArtifact,
+    },
+    SIMPLE_TOKEN: {
+      CLASS_ID: SIMPLE_TOKEN_CLASS_ID,
+      ARTIFACT: (await import("@aztec/noir-contracts.js/SimpleToken")).SimpleTokenContractArtifact,
     },
   }
 }
@@ -113,7 +118,7 @@ export class TokenService extends EventEmitter {
     }
   }
 
-  public async fetchTokenInformation(address: string, kernelAccount: KernelAccountWalletWithKey) {
+  public async fetchTokenInformation(address: string) {
     if (!this.pxe || !this.node || !this.currentWallet) {
       throw new Error("PXE or Aztec Node or Kernel Account not initialized")
     }
@@ -124,34 +129,29 @@ export class TokenService extends EventEmitter {
     // Define functions to retrieve token information with retry logic
     const getTokenName = async () => {
       const tokenNameFunctionSignature = "public_get_name()"
-      const tokenNameFr = await retryTransactionWait(
-        () => simulatePublicCall(kernelAccount, TokenContractArtifact, tokenNameFunctionSignature, tokenAddress, []),
-        RETRY_TRANSACTION_WAIT_OPTIONS
-      )
+      const tokenNameFr = await simulatePublicCall(this.currentWallet, TokenContractArtifact, tokenNameFunctionSignature, tokenAddress, [])
       if (!tokenNameFr) throw new Error("Failed to get token name after retries")
       const tokenName = tokenNameFr.toString()
       // Convert hex encoded string to normal characters if it's a hex string
-      return tokenName.startsWith('0x') ? Buffer.from(tokenName.slice(2), 'hex').toString() : tokenName
+      return tokenName.startsWith("0x")
+        ? Buffer.from(tokenName.slice(2), "hex").toString()
+        : tokenName
     }
 
     const getTokenSymbol = async () => {
       const tokenSymbolFunctionSignature = "public_get_symbol()"
-      const tokenSymbolFr = await retryTransactionWait(
-        () => simulatePublicCall(kernelAccount, TokenContractArtifact, tokenSymbolFunctionSignature, tokenAddress, []),
-        RETRY_TRANSACTION_WAIT_OPTIONS
-      )
+      const tokenSymbolFr = await simulatePublicCall(this.currentWallet, TokenContractArtifact, tokenSymbolFunctionSignature, tokenAddress, [])
       if (!tokenSymbolFr) throw new Error("Failed to get token symbol after retries")
       const tokenSymbol = tokenSymbolFr.toString()
       // Convert hex encoded string to normal characters if it's a hex string
-      return tokenSymbol.startsWith('0x') ? Buffer.from(tokenSymbol.slice(2), 'hex').toString() : tokenSymbol
+      return tokenSymbol.startsWith("0x")
+        ? Buffer.from(tokenSymbol.slice(2), "hex").toString()
+        : tokenSymbol
     }
 
     const getTokenDecimals = async () => {
       const tokenDecimalsFunctionSignature = "public_get_decimals()"
-      const tokenDecimalsFr = await retryTransactionWait(
-        () => simulatePublicCall(kernelAccount, TokenContractArtifact, tokenDecimalsFunctionSignature, tokenAddress, []),
-        RETRY_TRANSACTION_WAIT_OPTIONS
-      )
+      const tokenDecimalsFr = await simulatePublicCall(this.currentWallet, TokenContractArtifact, tokenDecimalsFunctionSignature, tokenAddress, [])
       if (!tokenDecimalsFr) throw new Error("Failed to get token decimals after retries")
       const tokenDecimals = tokenDecimalsFr.toString()
       return parseInt(tokenDecimals)
@@ -161,17 +161,17 @@ export class TokenService extends EventEmitter {
     const [decodedName, decodedSymbol, parsedDecimals] = await Promise.all([
       getTokenName(),
       getTokenSymbol(),
-      getTokenDecimals()
-    ]);
+      getTokenDecimals(),
+    ])
 
     console.log("tokenName: ", decodedName)
     console.log("tokenSymbol: ", decodedSymbol)
     console.log("tokenDecimals: ", parsedDecimals)
-    
+
     return {
       name: decodedName,
       symbol: decodedSymbol,
-      decimals: parsedDecimals
+      decimals: parsedDecimals,
     }
   }
 
@@ -282,9 +282,13 @@ export class TokenService extends EventEmitter {
             }
 
             try {
+              const method =
+                tokenContract.instance.currentContractClassId.toString() === SIMPLE_TOKEN_CLASS_ID
+                  ? "private_balance_of"
+                  : "balance_of_private"
               const rawPrivateBalance = await tokenContract
                 .withWallet(wallet)
-                .methods.balance_of_private(userAddress)
+                .methods[method](userAddress)
                 .simulate()
               console.log("[tokenService.getBalances] rawPrivateBalance: ", rawPrivateBalance)
               return Number(formatUnits(rawPrivateBalance, token.decimals))
@@ -304,24 +308,18 @@ export class TokenService extends EventEmitter {
             // temp measure to skip public token balance fetching on devnet
             try {
               const args = [userAddress.toField()]
-              const functionSignature = "balance_of_public((Field))"
+              const functionSignature = SIMPLE_TOKEN_CLASS_ID
+                ? "public_balance_of((Field))"
+                : "balance_of_public((Field))"
 
-              // Properly capture the return value from retryTransactionWait
-              const rawPublicBalance = await retryTransactionWait(
-                async () => {
-                  return BigInt(
-                    (
-                      await simulatePublicCall(
-                        wallet,
-                        tokenContract.artifact,
-                        functionSignature,
-                        tokenContract.address,
-                        args,
-                      )
-                    ).toString(),
-                  )
-                },
-                RETRY_TRANSACTION_WAIT_OPTIONS
+              const rawPublicBalance = BigInt(
+                (await simulatePublicCall(
+                  wallet,
+                  tokenContract.artifact,
+                  functionSignature,
+                  tokenContract.address,
+                  args,
+                )).toString()
               )
               if (!rawPublicBalance) throw new Error("Failed to get public balance after retries")
 
@@ -376,6 +374,10 @@ export class TokenService extends EventEmitter {
     isPublic: boolean,
     wallet: AccountWallet,
   ): Promise<TokenTransactionResult> {
+    if (amount === "0") {
+      throw new Error("Mint amount cannot be zero")
+    }
+
     assert(wallet, "No wallet available.")
 
     console.log(
@@ -397,23 +399,25 @@ export class TokenService extends EventEmitter {
     try {
       const contract = await this.getTokenContract(AztecAddress.fromString(token.address), wallet)
       const mintAmount = this.parseAmount(amount, token.address, token.decimals)
-
       const options = await getPaymentOptions(this.pxe, true)
+      const isSimpleToken =
+        contract.instance.currentContractClassId.toString() === SIMPLE_TOKEN_CLASS_ID
 
       return createAsyncTransaction(
         // Initialize and send transaction
         async () => {
           try {
-            this.emit("status", "constructing", 40)
+            this.emit("status", "proving and sending", 40)
             let mintTx
             if (isPublic) {
-              mintTx = contract.methods.mint_to_public(recipient, mintAmount).send(options)
+              const method = isSimpleToken ? "mint_publicly" : "mint_to_public"
+              mintTx = contract.methods[method](recipient, mintAmount).send(options)
             } else {
-              mintTx = contract.methods
-                .mint_to_private(wallet.getAddress(), recipient, mintAmount)
-                .send(options)
+              const method = isSimpleToken ? "mint_privately" : "mint_to_private"
+              mintTx = contract.methods[method](wallet.getAddress(), recipient, mintAmount).send(
+                options,
+              )
             }
-            this.emit("status", "proving and sending", 60)
 
             const txHash = (await mintTx.getTxHash()).toString()
 
@@ -429,14 +433,9 @@ export class TokenService extends EventEmitter {
           try {
             this.emit("status", "mining", 80)
 
-            await retryTransactionWait(
-              async () => {
-                await tx.wait({
-                  timeout: this.timeout,
-                })
-              },
-              RETRY_TRANSACTION_WAIT_OPTIONS
-            )
+            await tx.wait({
+              timeout: this.timeout,
+            })
 
             this.emit("status", "success", 100, txHash)
 
@@ -463,6 +462,11 @@ export class TokenService extends EventEmitter {
     destinationView: "public" | "private",
     sender?: AccountWallet,
   ): Promise<TokenTransactionResult> {
+    if (amount === "0") {
+      throw new Error("Send amount cannot be zero")
+    }
+    console.log("amount: ", amount)
+
     const wallet = sender ?? this.currentWallet
     assert(wallet, "No sender wallet available. Please create an account first.")
 
@@ -477,6 +481,9 @@ export class TokenService extends EventEmitter {
       )
       const sendAmount = this.parseAmount(amount, token.address, token.decimals)
       const options = await getPaymentOptions(this.pxe, sender !== undefined)
+
+      const isSimpleToken =
+        tokenContract.instance.currentContractClassId.toString() === SIMPLE_TOKEN_CLASS_ID
 
       return createAsyncTransaction(
         // Initialize and send transaction
@@ -497,9 +504,13 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              sendTx = tokenContract.methods
-                .transfer_in_public(wallet.getAddress(), recipient, sendAmount, 0)
-                .send(options)
+              const method = isSimpleToken ? "public_transfer" : "transfer_in_public"
+              sendTx = tokenContract.methods[method](
+                wallet.getAddress(),
+                recipient,
+                sendAmount,
+                0,
+              ).send(options)
             } else if (sourceView === "private" && destinationView === "private") {
               console.log(
                 "send private:",
@@ -512,7 +523,8 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              sendTx = tokenContract.methods.transfer(recipient, sendAmount).send(options)
+              const method = isSimpleToken ? "private_transfer" : "transfer"
+              sendTx = tokenContract.methods[method](recipient, sendAmount).send(options)
             } else if (sourceView === "private" && destinationView === "public") {
               console.log(
                 "send private to public:",
@@ -524,10 +536,15 @@ export class TokenService extends EventEmitter {
                 "sendAmount: ",
                 sendAmount,
               )
-
-              sendTx = tokenContract.methods
-                .transfer_to_public(wallet.getAddress(), recipient, sendAmount, 0)
-                .send(options)
+              const method = isSimpleToken
+                ? "transfer_from_private_to_public"
+                : "transfer_to_public"
+              sendTx = tokenContract.methods[method](
+                wallet.getAddress(),
+                recipient,
+                sendAmount,
+                0,
+              ).send(options)
             } else if (sourceView === "public" && destinationView === "private") {
               console.log(
                 "send public to private:",
@@ -540,9 +557,10 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              sendTx = tokenContract.methods
-                .transfer_to_private(recipient, sendAmount)
-                .send(options)
+              const method = isSimpleToken
+                ? "transfer_from_public_to_private"
+                : "transfer_to_private"
+              sendTx = tokenContract.methods[method](recipient, sendAmount).send(options)
             } else {
               throw new Error("Invalid send type")
             }
@@ -562,15 +580,10 @@ export class TokenService extends EventEmitter {
         async ({ tx, txHash }) => {
           try {
             this.emit("status", "mining", 80)
-
-            await retryTransactionWait(
-              async () => {
-                await tx.wait({
-                  timeout: this.timeout,
-                })
-              },
-              RETRY_TRANSACTION_WAIT_OPTIONS
-            )
+            
+            await tx.wait({
+              timeout: this.timeout,
+            })
 
             this.emit("status", "success", 100, txHash)
 

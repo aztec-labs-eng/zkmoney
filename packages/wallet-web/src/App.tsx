@@ -7,7 +7,9 @@ import {
   NetworkProvider,
   UIConfigProvider,
   AccountModalProvider,
+  // ServiceMonitoringProvider,
 } from "src/contexts"
+import { PaymentLinkProvider } from "src/contexts/PaymentLinkContext"
 import { GoogleOAuthProvider } from "@react-oauth/google"
 import { NotFound } from "./components/NotFound"
 import { Main, WalletPopup } from "./pages"
@@ -33,6 +35,7 @@ const App = () => {
     <>
       <UIConfigProvider>
         <NetworkProvider>
+          {/* <ServiceMonitoringProvider> */}
           <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <Routes>
               <Route path="/sign" element={<WalletPopup />} />
@@ -43,19 +46,22 @@ const App = () => {
                     <AccountProvider>
                       <AssetProvider>
                         <AccountModalProvider>
-                          <Routes>
-                            <Route path="/" element={<Main />}>
-                              <Route index element={null} />
-                              <Route path="transactions" element={null} />
-                              <Route path="apps" element={null} />
-                              <Route path="addressbook" element={null} />
-                              <Route path="email_payments" element={null} />
-                              <Route path="note_discovery" element={null} />
-                              <Route path="getinfo" element={null} />
-                              <Route path="settings" element={null} />
-                            </Route>
-                            <Route path="*" element={<NotFound />} />
-                          </Routes>
+                          <PaymentLinkProvider>
+                            <Routes>
+                              <Route path="/" element={<Main />}>
+                                <Route index element={null} />
+                                <Route path="transactions" element={null} />
+                                <Route path="apps" element={null} />
+                                <Route path="addressbook" element={null} />
+                                <Route path="email_payments" element={null} />
+                                <Route path="identity" element={null} />
+                                <Route path="note_discovery" element={null} />
+                                <Route path="getinfo" element={null} />
+                                <Route path="settings" element={null} />
+                              </Route>
+                              <Route path="*" element={<NotFound />} />
+                            </Routes>
+                          </PaymentLinkProvider>
                         </AccountModalProvider>
                       </AssetProvider>
                     </AccountProvider>
@@ -64,6 +70,7 @@ const App = () => {
               />
             </Routes>
           </BrowserRouter>
+          {/* </ServiceMonitoringProvider> */}
         </NetworkProvider>
       </UIConfigProvider>
     </>

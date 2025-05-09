@@ -14,13 +14,13 @@ export const AddressInput: React.FC<{
   const [suggestions, setSuggestions] = useState<{ label: string; value: string }[]>([])
 
   const { kernelAccount } = useAccountContext()
-  const walletAddress = kernelAccount?.getAddress().toString()
-
+  
   const [accounts, setAccounts] = useState<{ address: string; name: string }[]>([])
 
   const fetchSuggestions = () => {
     const addressBookService = new AddressBookService()
-    const entries: AddressEntry[] = addressBookService.getEntries(walletAddress as string)
+    // Use the global address book entries
+    const entries: AddressEntry[] = addressBookService.getEntries()
     setSuggestions([
       ...accounts.map((acc) => ({
         label: acc.name,

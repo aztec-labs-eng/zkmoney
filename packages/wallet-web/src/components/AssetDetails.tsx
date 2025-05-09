@@ -13,6 +13,11 @@ import {
   ArrowRightIcon,
   HelpCircle,
   ChevronDown,
+  Copy,
+  Share2,
+  Mail,
+  Coins,
+  SendIcon,
 } from "lucide-react"
 import { AztecAddress, FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
 import { compAddrToAztecAddrStr, EXPLORER_URL, shortenAddress } from "src/utils"
@@ -25,7 +30,7 @@ import {
 import { Asset, TokenAction, TokenInTxService } from "src/types"
 import { AccountStorage, TransactionService } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { useEmail } from "src/hooks/useEmail"
+import { useEmail, usePayToEmail } from "src/hooks"
 import { Loader, Error, Valid } from "./animated"
 import { AddressInput, CopyIconButton } from "."
 import { AssetDropdown } from "./AssetDropdown"
@@ -33,6 +38,8 @@ import { lookupEmailAddress, EmailLookupResult, EMAIL_REGEX } from "src/utils/em
 import { useServiceStatus } from "src/hooks"
 import { TokenTransactionResult } from "@obsidion/kernel"
 import { useTokenAction } from "src/hooks/useTokenAction"
+import { getPaymentOptions } from "src/utils"
+import { usePaymentLinkContext } from "src/contexts/PaymentLinkContext"
 
 const DEBOUNCE_TIME = 2500
 
@@ -40,6 +47,7 @@ const DEBOUNCE_TIME = 2500
 interface EmailLookupStatus {
   success: boolean
   message: string
+  address?: string
 }
 
 // Debounce function to delay execution
@@ -97,6 +105,13 @@ function SendComponent({
   const [showTooltip, setShowTooltip] = useState(false)
   const [sourceDropdownOpen, setSourceDropdownOpen] = useState(false)
   const [destinationDropdownOpen, setDestinationDropdownOpen] = useState(false)
+
+  // Check if we're in a scenario requiring private-to-private (unregistered email)
+  const isUnregisteredEmail =
+    isEmailRecipient && emailLookupStatus !== null && !emailLookupStatus.success
+
+  // Informational message for payment link constraint
+  const showPaymentLinkInfo = isUnregisteredEmail
 
   return (
     <div className="space-y-4">
@@ -175,8 +190,10 @@ function SendComponent({
           <div className="relative flex-1">
             <button
               onClick={() => setSourceDropdownOpen(!sourceDropdownOpen)}
-              disabled={isLoading}
-              className="w-full p-2 flex items-center justify-between bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-500 dark:text-gray-300"
+              disabled={isLoading || isUnregisteredEmail}
+              className={`w-full p-2 flex items-center justify-between bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-500 dark:text-gray-300 ${
+                isUnregisteredEmail ? "opacity-80 cursor-not-allowed" : ""
+              }`}
             >
               <div className="flex items-center">
                 {sourceType === "private" ? (
@@ -188,10 +205,12 @@ function SendComponent({
                   {sourceType === "private" ? "Private" : "Public"}
                 </span>
               </div>
-              <ChevronDown className="w-4 h-4 text-gray-500 dark:text-gray-400" />
+              {!isUnregisteredEmail && (
+                <ChevronDown className="w-4 h-4 text-gray-500 dark:text-gray-400" />
+              )}
             </button>
 
-            {sourceDropdownOpen && (
+            {sourceDropdownOpen && !isUnregisteredEmail && (
               <div className="absolute z-10 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md shadow-lg">
                 <button
                   onClick={() => {
@@ -230,8 +249,10 @@ function SendComponent({
           <div className="relative flex-1">
             <button
               onClick={() => setDestinationDropdownOpen(!destinationDropdownOpen)}
-              disabled={isLoading}
-              className="w-full p-2 flex items-center justify-between bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-500 dark:text-gray-300"
+              disabled={isLoading || isUnregisteredEmail}
+              className={`w-full p-2 flex items-center justify-between bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-500 dark:text-gray-300 ${
+                isUnregisteredEmail ? "opacity-80 cursor-not-allowed" : ""
+              }`}
             >
               <div className="flex items-center">
                 {destinationType === "private" ? (
@@ -243,10 +264,12 @@ function SendComponent({
                   {destinationType === "private" ? "Private" : "Public"}
                 </span>
               </div>
-              <ChevronDown className="w-4 h-4 text-gray-500 dark:text-gray-400" />
+              {!isUnregisteredEmail && (
+                <ChevronDown className="w-4 h-4 text-gray-500 dark:text-gray-400" />
+              )}
             </button>
 
-            {destinationDropdownOpen && (
+            {destinationDropdownOpen && !isUnregisteredEmail && (
               <div className="absolute z-10 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md shadow-lg">
                 <button
                   onClick={() => {
@@ -276,6 +299,14 @@ function SendComponent({
             )}
           </div>
         </div>
+
+        {/* Payment link information message */}
+        {showPaymentLinkInfo && (
+          <div className="mt-2 p-2 text-xs rounded-md bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 flex items-center">
+            <Mail className="h-3 w-3 mr-2 flex-shrink-0" />
+            <span>Payment to unregistered emails can only be sent from private to private.</span>
+          </div>
+        )}
       </div>
 
       <div className="flex flex-col gap-2">
@@ -399,13 +430,21 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   )
 
   const { emailRegistryService } = useEmail()
+  const { payToEmailService } = usePayToEmail()
   const [lookupLoading, setLookupLoading] = useState(false)
   const [emailLookupStatus, setEmailLookupStatus] = useState<EmailLookupStatus | null>(null)
   const [lastCheckedEmail, setLastCheckedEmail] = useState<string>("")
   const [queueId, setQueueId] = useState<string | null>(null)
 
+  // Get the showPaymentLinkModal function from context
+  const { showPaymentLinkModal } = usePaymentLinkContext()
+
+  // Email payment state variables
+  const [success, setSuccess] = useState(false)
+
   // Use the service status hook to track transaction progress
   useServiceStatus(tokenService, queueId)
+  useServiceStatus(payToEmailService, queueId)
 
   const [isShieldOrUnshield, setIsShieldOrUnshield] = useState<boolean>(false)
   const [sourceType, setSourceType] = useState<"public" | "private">("private")
@@ -498,6 +537,11 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       return
     }
 
+    if (parsedAmount === 0) {
+      setAmountError("Amount must be greater than 0")
+      return
+    }
+
     const availableBalance =
       sourceType === "private" ? selectedAsset.privateBalance : selectedAsset.publicBalance
     if (parsedAmount > availableBalance) {
@@ -539,6 +583,15 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     }
   }, [kernelAccount, recipient])
 
+  // Add effect to force private-to-private for unregistered emails
+  useEffect(() => {
+    // If recipient is an email and it's not registered, force private-to-private
+    if (isEmailRecipient && emailLookupStatus !== null && !emailLookupStatus.success) {
+      setSourceType("private")
+      setDestinationType("private")
+    }
+  }, [isEmailRecipient, emailLookupStatus])
+
   const handleReset = () => {
     setRecipient({ label: "", value: "" })
     setAmount("")
@@ -556,10 +609,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     updateSelectedAction(undefined)
     saveSelectedAsset(undefined)
     handleReset()
-  }
-
-  const handleClose = () => {
-    onClose()
   }
 
   useEffect(() => {
@@ -600,8 +649,18 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       return
     }
 
-    if (amountError) {
+    if (amountError || parseFloat(amount) === 0) {
       return
+    }
+
+    // Enforce private-to-private for unregistered email payments
+    if (isEmailRecipient && emailLookupStatus !== null && !emailLookupStatus.success) {
+      if (sourceType !== "private" || destinationType !== "private") {
+        setSourceType("private")
+        setDestinationType("private")
+        setError("Payment links to unregistered emails require private-to-private transfers.")
+        return
+      }
     }
 
     // Create a transaction queue item for better UX
@@ -612,6 +671,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
     // Set the queue ID for status tracking with useServiceStatus
     setQueueId(newQueueId)
+
+    // Always close the modal as in the original behavior
     handleCloseAndReset()
 
     transactionQueueService.updateStatus(newQueueId, "initializing", 10)
@@ -620,80 +681,213 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     let transactionType = "send"
 
     const currentAccount = kernelAccount?.getAddress().toString()
-
-    // Determine transaction type based on source, destination, and if it's a self-transfer
-    if (currentAccount === recipient.value) {
-      if (sourceType === "public" && destinationType === "private") {
-        transactionType = "shield"
-      } else if (sourceType === "private" && destinationType === "public") {
-        transactionType = "unshield"
-      }
-    }
+    const email = isEmailRecipient ? recipient.value : ""
 
     try {
       setError(undefined)
       setSendTxHash(undefined)
 
-      const recipientAddress = AztecAddress.isAddress(recipient.value)
-        ? recipient.value
-        : await compAddrToAztecAddrStr(recipient.value)
+      // Handle email recipient differently than direct transfers
+      if (isEmailRecipient) {
+        if (!payToEmailService) {
+          setError("Payment service not initialized")
+          return
+        }
 
-      const selectedToken = {
-        address: selectedAsset.address,
-        name: selectedAsset.name,
-        symbol: selectedAsset.symbol,
-        decimals: selectedAsset.decimals,
-      }
+        // Get payment options
+        if (!pxe) {
+          setError("PXE not initialized")
+          return
+        }
+        const paymentOptions = await getPaymentOptions(pxe)
 
-      transactionQueueService.updateStatus(newQueueId, "proving and sending", 40)
+        // Check if email is registered and we should send directly
+        if (emailLookupStatus?.success && emailLookupStatus.address) {
+          // Direct transfer to the registered address using the service
+          const result = await payToEmailService.sendDirectToAddress(
+            emailLookupStatus.address,
+            amount,
+            selectedAsset,
+            email,
+            paymentOptions,
+          )
 
-      // Now use the single sendToken method with source and destination types
-      txResult = await sendToken(
-        selectedToken,
-        recipientAddress,
-        amount,
-        sourceType,
-        destinationType,
-      )
+          // Create transaction record
+          TransactionService.addTokenTransaction(
+            "send",
+            {
+              symbol: selectedAsset.symbol,
+              name: selectedAsset.name,
+              address: selectedAsset.address,
+              logo: selectedAsset.logo,
+              amount: parseFloat(amount),
+              decimals: selectedAsset.decimals,
+              price: selectedAsset.price || 0,
+            },
+            "success",
+            await result.txHash,
+            emailLookupStatus.address,
+            email,
+          )
 
-      if (!txResult) {
-        return
-      }
+          // Update transaction with completion information
+          TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
 
-      const txHash = (await txResult.txHash).toString()
-      setSendTxHash(txHash)
+          setSuccess(true)
+          transactionQueueService.updateStatus(newQueueId, "success", 100)
+        } else {
+          // Use the escrow process for unregistered emails via the service
+          const result = await payToEmailService.createPayToEmail(
+            email,
+            amount,
+            selectedAsset,
+            paymentOptions,
+          )
 
-      // Add token transaction to account storage
-      TransactionService.addTokenTransaction(
-        transactionType as TokenAction,
-        {
+          // Get the initial result data
+          const {
+            escrowSecret,
+            senderAddress,
+            partialAddress,
+            email: resultEmail,
+            tokenAddress: resultTokenAddress,
+          } = result
+          const txHash = (await result.txHash).toString()
+
+          // Generate and store the payment link
+          const paylink = payToEmailService.generatePaymentLink(
+            escrowSecret,
+            senderAddress,
+            partialAddress,
+            resultTokenAddress,
+          )
+
+          // Create transaction record
+          TransactionService.createEmailPaymentTransaction(
+            newQueueId,
+            txHash,
+            "Pay To Email",
+            {
+              symbol: selectedAsset.symbol,
+              name: selectedAsset.name,
+              address: selectedAsset.address,
+              logo: selectedAsset.logo,
+              amount: parseFloat(amount),
+              decimals: selectedAsset.decimals,
+              price: selectedAsset.price || 0,
+            },
+            resultEmail,
+            escrowSecret,
+            senderAddress,
+            partialAddress,
+            resultTokenAddress,
+            paylink,
+          )
+
+          // mark as being mined
+          transactionQueueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+
+          const paymentData = {
+            escrowSecret,
+            kernelAccountAddress: senderAddress,
+            partialAddress,
+            generatedPaylink: paylink,
+            timestamp: Date.now(),
+            recipientEmail: email,
+            amount: amount,
+            assetSymbol: selectedAsset.symbol,
+            assetPrice: selectedAsset.price || 0,
+          }
+          localStorage.setItem("obsidion_email_payment_data", JSON.stringify(paymentData))
+
+          // Wait for the transaction to complete
+          await result.txPromise
+
+          // Update status to completed
+          transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
+
+          // Update transaction with completion information
+          TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+
+          // Show the payment link in a separate modal
+          if (showPaymentLinkModal) {
+            showPaymentLinkModal({
+              paymentLink: paylink,
+              email: email,
+              amount: amount,
+              symbol: selectedAsset.symbol,
+              price: selectedAsset.price || 0,
+            })
+          }
+        }
+      } else {
+        // Regular token transfer handling (existing code)
+        // Determine transaction type based on source, destination, and if it's a self-transfer
+        if (currentAccount === recipient.value) {
+          if (sourceType === "public" && destinationType === "private") {
+            transactionType = "shield"
+          } else if (sourceType === "private" && destinationType === "public") {
+            transactionType = "unshield"
+          }
+        }
+
+        const recipientAddress = AztecAddress.isAddress(recipient.value)
+          ? recipient.value
+          : await compAddrToAztecAddrStr(recipient.value)
+
+        const selectedToken = {
           address: selectedAsset.address,
           name: selectedAsset.name,
           symbol: selectedAsset.symbol,
           decimals: selectedAsset.decimals,
-          logo: selectedAsset.logo,
-          amount: Number(amount),
-          price: selectedAsset.price,
-        } as TokenInTxService,
-        "success",
-        txHash,
-        recipient.value,
-        newQueueId, // Add queue ID here
-      )
+        }
 
-      transactionQueueService.updateStatus(newQueueId, "mining", 80)
+        transactionQueueService.updateStatus(newQueueId, "proving and sending", 40)
 
-      // Wait for full transaction result first
-      await txResult.txPromise
+        // Now use the single sendToken method with source and destination types
+        txResult = await sendToken(
+          selectedToken,
+          recipientAddress,
+          amount,
+          sourceType,
+          destinationType,
+        )
 
-      // Update transaction with completion information with the correct timestamp
-      TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+        if (!txResult) {
+          return
+        }
 
-      transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
+        const txHash = (await txResult.txHash).toString()
+        setSendTxHash(txHash)
 
-      // The token balances are managed by the balance/token systems separately,
-      // so we don't need to modify the account state here.
-      // The next balance refresh will include this token for the recipient.
+        // Add token transaction to account storage
+        TransactionService.addTokenTransaction(
+          transactionType as TokenAction,
+          {
+            address: selectedAsset.address,
+            name: selectedAsset.name,
+            symbol: selectedAsset.symbol,
+            decimals: selectedAsset.decimals,
+            logo: selectedAsset.logo,
+            amount: Number(amount),
+            price: selectedAsset.price,
+          } as TokenInTxService,
+          "success",
+          txHash,
+          recipient.value,
+          newQueueId, // Add queue ID here
+        )
+
+        transactionQueueService.updateStatus(newQueueId, "mining", 80)
+
+        // Wait for full transaction result first
+        await txResult.txPromise
+
+        // Update transaction with completion information with the correct timestamp
+        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+
+        transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
+      }
 
       loadAssets(true)
     } catch (error: any) {
@@ -893,7 +1087,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           <div className="mt-auto">
             {selectedAction && (
               <>
-                {!isLoading && !sendTxHash && !error && (
+                {!isLoading && !sendTxHash && !error && !success && (
                   <div className="flex justify-end gap-2">
                     <button
                       onClick={handleCloseAndReset}
@@ -915,7 +1109,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                         !!amountError ||
                         !recipient.value ||
                         lookupLoading ||
-                        (isEmailRecipient && !emailLookupStatus?.success)
+                        (isEmailRecipient && !emailLookupStatus?.success && !payToEmailService)
                       }
                       className={`
                     flex-1 py-2 px-4 rounded-xl font-medium text-white transition-colors
@@ -925,7 +1119,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                       !!amountError ||
                       !recipient.value ||
                       lookupLoading ||
-                      (isEmailRecipient && !emailLookupStatus?.success)
+                      (isEmailRecipient && !emailLookupStatus?.success && !payToEmailService)
                         ? "bg-purple-300 dark:bg-blue-500 dark:opacity-50 cursor-not-allowed"
                         : "bg-purple-500 hover:bg-purple-600 dark:bg-blue-500 dark:hover:bg-blue-600"
                     }

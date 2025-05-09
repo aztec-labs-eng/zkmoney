@@ -6,6 +6,7 @@ import { useNetworks } from "src/hooks/useNetworks"
 import { useEffect, useState } from "react"
 import { NetworkConfig } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
+import { useNavigate } from "react-router-dom"
 
 export function Header({
   isSidebarOpen,
@@ -14,31 +15,31 @@ export function Header({
   isSidebarOpen: boolean
   setIsSidebarOpen: (isSidebarOpen: boolean) => void
 }) {
-  const { networks, selectedNetwork, isSwitchingNetwork, sortedNetworks, handleSwitchNetwork } =
-    useNetworks()
+  const navigate = useNavigate()
+  const { selectedNetwork, isSwitchingNetwork, sortedNetworks, handleSwitchNetwork } = useNetworks()
   const { isDarkMode, toggleTheme, updateSelectedPage, updateSelectedSettingPage } =
     useUIConfigContext()
   const { networkStatus } = useNetworkContext()
   const [_selectedNetwork, _setSelectedNetwork] = useState<NetworkConfig | null>(null)
   const [transactionCount, setTransactionCount] = useState(0)
   const [bellFeedback, setBellFeedback] = useState(false)
-  
+
   // Get transaction queue service
   const transactionQueueService = TransactionQueueService.getInstance()
-  
+
   // Update transaction count when the component mounts
   useEffect(() => {
     const updateTransactionCount = () => {
       const queue = transactionQueueService.getQueue()
       setTransactionCount(queue.length)
     }
-    
+
     // Initial count
     updateTransactionCount()
-    
+
     // Listen for queue updates
     transactionQueueService.on("queueUpdated", updateTransactionCount)
-    
+
     return () => {
       transactionQueueService.off("queueUpdated", updateTransactionCount)
     }
@@ -53,11 +54,12 @@ export function Header({
   const handleVisitNetworkSettings = (e: React.MouseEvent<HTMLButtonElement>) => {
     updateSelectedPage("settings")
     updateSelectedSettingPage("networks")
+    navigate("/settings")
   }
 
   const handleBellClick = () => {
     const queue = transactionQueueService.getQueue()
-    
+
     if (queue.length === 0) {
       // Provide visual feedback when there are no transactions
       setBellFeedback(true)
@@ -86,10 +88,10 @@ export function Header({
         >
           {isDarkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
         </button>
-        <button 
+        <button
           onClick={handleBellClick}
           className={`relative p-2 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-all duration-150 ${
-            bellFeedback ? 'bg-gray-200 dark:bg-gray-700 scale-110' : ''
+            bellFeedback ? "bg-gray-200 dark:bg-gray-700 scale-110" : ""
           }`}
         >
           <Bell className="w-5 h-5" />

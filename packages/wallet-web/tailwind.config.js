@@ -21,18 +21,24 @@ export default {
         "dark-btn-hover": "linear-gradient(180deg, hsl(253 42% 55% / 1), hsl(252 52% 36% / 1))",
       },
       keyframes: {
-        fadeIn: {
+        "fadeIn": {
           "0%": { opacity: "0" },
           "100%": { opacity: "1" },
         },
-        scaleIn: {
+        "scaleIn": {
           "0%": { transform: "scale(0.95)", opacity: "0" },
           "100%": { transform: "scale(1)", opacity: "1" },
         },
+        "screen-shake": {
+          "0%, 100%": { transform: "translateX(0)" },
+          "10%, 30%, 50%, 70%, 90%": { transform: "translateX(-5px)" },
+          "20%, 40%, 60%, 80%": { transform: "translateX(5px)" },
+        },
       },
       animation: {
-        fadeIn: "fadeIn 0.2s ease-out",
-        scaleIn: "scaleIn 0.3s ease-out",
+        "fadeIn": "fadeIn 0.2s ease-out",
+        "scaleIn": "scaleIn 0.3s ease-out",
+        "screen-shake": "screen-shake 0.5s cubic-bezier(.36,.07,.19,.97) infinite",
       },
     },
   },

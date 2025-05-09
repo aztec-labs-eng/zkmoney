@@ -137,14 +137,6 @@ export class NetworkStorage {
       throw new Error("Network name cannot be changed")
     }
 
-    // Enforce default URLs for devnet networks
-    if (
-      updatedNetwork.name === DEFAULT_TESTNET_NAME &&
-      updatedNetwork.nodeUrl !== DEFAULT_TESTNET_NODE_URL
-    ) {
-      updatedNetwork.nodeUrl = DEFAULT_TESTNET_NODE_URL
-    }
-
     // Update the network parameters
     networkConfigs[updatedNetwork.name] = { ...networkConfigs[oldName], ...updatedNetwork }
 
@@ -173,10 +165,8 @@ export class NetworkStorage {
   }
 
   public static async getAllNetworkConfigs(): Promise<Record<string, NetworkConfig>> {
-    console.log("getAllNetworkConfigs")
     let configsJson = localStorage.getItem(NETWORK_STORAGE_KEY)
     if (!configsJson) {
-      console.log("getAllNetworkConfigs: no configsJson")
       // Initialize with default networks
       // Check if any default networks don't have network.id
       const networksWithIds = await Promise.all(

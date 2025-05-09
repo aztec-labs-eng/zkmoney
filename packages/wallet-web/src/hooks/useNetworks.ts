@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react"
-import { NetworkConfig, synchNetwork, NetworkStorage, resetStorageForNetwork } from "src/backend"
+import { NetworkConfig, NetworkStorage, resetStorageForNetwork } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 
 export const useNetworks = () => {
   const {
-    pxe,
     currentNetwork: selectedNetwork,
     setCurrentNetwork: setSelectedNetwork,
     networks,

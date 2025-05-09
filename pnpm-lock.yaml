@@ -195,8 +195,8 @@ importers:
         specifier: ^7.17.2
         version: 7.17.7(@mantine/core@7.17.7(@mantine/hooks@7.17.7(react@18.3.1))(@types/react@18.3.20)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mantine/hooks@7.17.7(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@nemi-fi/wallet-sdk':
-        specifier: github:nemi-fi/wallet-sdk#pr/obsidion-iframe
-        version: https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/4d81c31e6ddfc559421a4dcc91b9b6d081e62f6d(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
+        specifier: 0.85.0-next.5
+        version: 0.85.0-next.5(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
       '@tabler/icons-react':
         specifier: ^3.31.0
         version: 3.31.0(react@18.3.1)
@@ -325,8 +325,8 @@ importers:
         specifier: ^1.1.2
         version: 1.1.2
       '@nemi-fi/wallet-sdk':
-        specifier: 0.85.0-next.3
-        version: 0.85.0-next.3(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
+        specifier: 0.85.0-next.5
+        version: 0.85.0-next.5(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.0
@@ -450,7 +450,7 @@ importers:
         version: 8.6.12(@storybook/test@8.6.12(storybook@8.6.12(prettier@2.8.8)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(storybook@8.6.12(prettier@2.8.8))(typescript@5.7.3)
       '@storybook/react-vite':
         specifier: ^8.5.0
-        version: 8.6.12(@storybook/test@8.6.12(storybook@8.6.12(prettier@2.8.8)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(rollup@4.40.1)(storybook@8.6.12(prettier@2.8.8))(typescript@5.7.3)(vite@5.4.19(@types/node@18.19.87)(sugarss@4.0.1(postcss@8.5.3)))
+        version: 8.6.12(@storybook/test@8.6.12(storybook@8.6.12(prettier@2.8.8)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(rollup@4.40.1)(storybook@8.6.12(prettier@2.8.8))(typescript@5.7.3)(vite@6.3.4(@types/node@18.19.87)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1))
       '@storybook/test':
         specifier: ^8.5.0
         version: 8.6.12(storybook@8.6.12(prettier@2.8.8))
@@ -474,7 +474,7 @@ importers:
         version: 5.62.0(eslint@8.57.1)(typescript@5.7.3)
       '@vitejs/plugin-react-swc':
         specifier: ^3.7.2
-        version: 3.9.0(vite@5.4.19(@types/node@18.19.87)(sugarss@4.0.1(postcss@8.5.3)))
+        version: 3.9.0(vite@6.3.4(@types/node@18.19.87)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1))
       eslint:
         specifier: ^8.57.1
         version: 8.57.1
@@ -524,11 +524,11 @@ importers:
         specifier: ^8.26.0
         version: 8.31.1(eslint@8.57.1)(typescript@5.7.3)
       vite:
-        specifier: ^5.4.0
-        version: 5.4.19(@types/node@18.19.87)(sugarss@4.0.1(postcss@8.5.3))
+        specifier: ^6.0.11
+        version: 6.3.4(@types/node@18.19.87)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1)
       vite-plugin-node-polyfills:
-        specifier: 0.17.0
-        version: 0.17.0(rollup@4.40.1)(vite@5.4.19(@types/node@18.19.87)(sugarss@4.0.1(postcss@8.5.3)))
+        specifier: ^0.23.0
+        version: 0.23.0(rollup@4.40.1)(vite@6.3.4(@types/node@18.19.87)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1))
       vite-plugin-resolve:
         specifier: ^2.5.2
         version: 2.5.2
@@ -1610,17 +1610,8 @@ packages:
   '@napi-rs/wasm-runtime@0.2.9':
     resolution: {integrity: sha512-OKRBiajrrxB9ATokgEQoG87Z25c67pCpYcCwmXYX8PBftC9pBfN18gnm/fh1wurSLEKIAt+QRFLFCQISrb66Jg==}
 
-  '@nemi-fi/wallet-sdk@0.85.0-next.3':
-    resolution: {integrity: sha512-F/WdOsrT23A9BE3eNzl7ot22D1kf0+QHTtToXXhyM5T0xEM/uen7ZFR6NiDCvn0gpkYgIhbFW3S/MVpYHvqnDQ==}
-    peerDependencies:
-      react: '>=18.0.0'
-    peerDependenciesMeta:
-      react:
-        optional: true
-
-  '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/4d81c31e6ddfc559421a4dcc91b9b6d081e62f6d':
-    resolution: {tarball: https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/4d81c31e6ddfc559421a4dcc91b9b6d081e62f6d}
-    version: 0.85.0-next.5
+  '@nemi-fi/wallet-sdk@0.85.0-next.5':
+    resolution: {integrity: sha512-lF0DmmBx+u5qk2GXJYn0oJCmqHJLnckd3oCIysFFpQv64UZ5yQI6EMxYnCcwzK92Qgt20UeJLHXkkdT7o8B+Hg==}
     peerDependencies:
       react: '>=18.0.0'
     peerDependenciesMeta:
@@ -8226,15 +8217,15 @@ packages:
     engines: {node: ^18.0.0 || ^20.0.0 || >=22.0.0}
     hasBin: true
 
-  vite-plugin-node-polyfills@0.17.0:
-    resolution: {integrity: sha512-iPmPn7376e5u6QvoTSJa16hf5Q0DFwHFXJk2uYpsNlmI3JdPms7hWyh55o+OysJ5jo9J5XPhLC9sMOYifwFd1w==}
-    peerDependencies:
-      vite: ^2.0.0 || ^3.0.0 || ^4.0.0 || ^5.0.0
-
   vite-plugin-node-polyfills@0.22.0:
     resolution: {integrity: sha512-F+G3LjiGbG8QpbH9bZ//GSBr9i1InSTkaulfUHFa9jkLqVGORFBoqc2A/Yu5Mmh1kNAbiAeKeK+6aaQUf3x0JA==}
     peerDependencies:
       vite: ^2.0.0 || ^3.0.0 || ^4.0.0 || ^5.0.0
+
+  vite-plugin-node-polyfills@0.23.0:
+    resolution: {integrity: sha512-4n+Ys+2bKHQohPBKigFlndwWQ5fFKwaGY6muNDMTb0fSQLyBzS+jjUNRZG9sKF0S/Go4ApG6LFnUGopjkILg3w==}
+    peerDependencies:
+      vite: ^2.0.0 || ^3.0.0 || ^4.0.0 || ^5.0.0 || ^6.0.0
 
   vite-plugin-resolve@2.5.2:
     resolution: {integrity: sha512-8twv20M+KIMxkZzAoF1eAUxxxB56NxKdYjIJ309A/30lZ3GAqgiAeGFjVVlLLEpeAcbAwfl9p7jztsQEw7C3Jg==}
@@ -10033,12 +10024,12 @@ snapshots:
       wrap-ansi: 8.1.0
       wrap-ansi-cjs: wrap-ansi@7.0.0
 
-  '@joshwooding/vite-plugin-react-docgen-typescript@0.5.0(typescript@5.7.3)(vite@5.4.19(@types/node@18.19.87)(sugarss@4.0.1(postcss@8.5.3)))':
+  '@joshwooding/vite-plugin-react-docgen-typescript@0.5.0(typescript@5.7.3)(vite@6.3.4(@types/node@18.19.87)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1))':
     dependencies:
       glob: 10.4.5
       magic-string: 0.27.0
       react-docgen-typescript: 2.2.2(typescript@5.7.3)
-      vite: 5.4.19(@types/node@18.19.87)(sugarss@4.0.1(postcss@8.5.3))
+      vite: 6.3.4(@types/node@18.19.87)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1)
     optionalDependencies:
       typescript: 5.7.3
 
@@ -10219,54 +10210,7 @@ snapshots:
       '@tybys/wasm-util': 0.9.0
     optional: true
 
-  '@nemi-fi/wallet-sdk@0.85.0-next.3(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)':
-    dependencies:
-      '@aztec/aztec.js': 0.85.0-alpha-testnet.2(patch_hash=t7fcxxcjjydbdjblt4wdstjgwi)(typescript@5.7.3)(zod@3.24.3)
-      '@aztec/constants': 0.85.0-alpha-testnet.2
-      '@aztec/entrypoints': 0.85.0-alpha-testnet.2(typescript@5.7.3)
-      '@aztec/protocol-contracts': 0.85.0-alpha-testnet.2(typescript@5.7.3)
-      '@aztec/stdlib': 0.85.0-alpha-testnet.2(typescript@5.7.3)
-      '@obsidion/bridge': 0.5.0
-      '@walletconnect/modal-sign-html': 2.7.0(@types/react@18.3.20)(react@18.3.1)
-      '@walletconnect/utils': 2.20.2(typescript@5.7.3)(zod@3.24.3)
-      lodash-es: 4.17.21
-      ox: 0.6.12(typescript@5.7.3)(zod@3.24.3)
-      svelte: 5.28.2
-      svelte-persisted-store: 0.11.0(svelte@5.28.2)
-      svelte-reactive: 0.0.10(svelte@5.28.2)
-      ts-essentials: 9.4.2(typescript@5.7.3)
-      ufo: 1.6.1
-    optionalDependencies:
-      react: 18.3.1
-    transitivePeerDependencies:
-      - '@azure/app-configuration'
-      - '@azure/cosmos'
-      - '@azure/data-tables'
-      - '@azure/identity'
-      - '@azure/keyvault-secrets'
-      - '@azure/storage-blob'
-      - '@capacitor/preferences'
-      - '@deno/kv'
-      - '@netlify/blobs'
-      - '@planetscale/database'
-      - '@react-native-async-storage/async-storage'
-      - '@types/react'
-      - '@upstash/redis'
-      - '@vercel/blob'
-      - '@vercel/kv'
-      - aws4fetch
-      - bufferutil
-      - db0
-      - debug
-      - encoding
-      - ioredis
-      - supports-color
-      - typescript
-      - uploadthing
-      - utf-8-validate
-      - zod
-
-  '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/4d81c31e6ddfc559421a4dcc91b9b6d081e62f6d(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)':
+  '@nemi-fi/wallet-sdk@0.85.0-next.5(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)':
     dependencies:
       '@aztec/aztec.js': 0.85.0-alpha-testnet.2(patch_hash=t7fcxxcjjydbdjblt4wdstjgwi)(typescript@5.7.3)(zod@3.24.3)
       '@aztec/constants': 0.85.0-alpha-testnet.2
@@ -10998,13 +10942,13 @@ snapshots:
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
 
-  '@storybook/builder-vite@8.6.12(storybook@8.6.12(prettier@2.8.8))(vite@5.4.19(@types/node@18.19.87)(sugarss@4.0.1(postcss@8.5.3)))':
+  '@storybook/builder-vite@8.6.12(storybook@8.6.12(prettier@2.8.8))(vite@6.3.4(@types/node@18.19.87)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1))':
     dependencies:
       '@storybook/csf-plugin': 8.6.12(storybook@8.6.12(prettier@2.8.8))
       browser-assert: 1.2.1
       storybook: 8.6.12(prettier@2.8.8)
       ts-dedent: 2.2.0
-      vite: 5.4.19(@types/node@18.19.87)(sugarss@4.0.1(postcss@8.5.3))
+      vite: 6.3.4(@types/node@18.19.87)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1)
 
   '@storybook/components@8.6.12(storybook@8.6.12(prettier@2.8.8))':
     dependencies:
@@ -11067,11 +11011,11 @@ snapshots:
       react-dom: 18.3.1(react@18.3.1)
       storybook: 8.6.12(prettier@2.8.8)
 
-  '@storybook/react-vite@8.6.12(@storybook/test@8.6.12(storybook@8.6.12(prettier@2.8.8)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(rollup@4.40.1)(storybook@8.6.12(prettier@2.8.8))(typescript@5.7.3)(vite@5.4.19(@types/node@18.19.87)(sugarss@4.0.1(postcss@8.5.3)))':
+  '@storybook/react-vite@8.6.12(@storybook/test@8.6.12(storybook@8.6.12(prettier@2.8.8)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(rollup@4.40.1)(storybook@8.6.12(prettier@2.8.8))(typescript@5.7.3)(vite@6.3.4(@types/node@18.19.87)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1))':
     dependencies:
-      '@joshwooding/vite-plugin-react-docgen-typescript': 0.5.0(typescript@5.7.3)(vite@5.4.19(@types/node@18.19.87)(sugarss@4.0.1(postcss@8.5.3)))
+      '@joshwooding/vite-plugin-react-docgen-typescript': 0.5.0(typescript@5.7.3)(vite@6.3.4(@types/node@18.19.87)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1))
       '@rollup/pluginutils': 5.1.4(rollup@4.40.1)
-      '@storybook/builder-vite': 8.6.12(storybook@8.6.12(prettier@2.8.8))(vite@5.4.19(@types/node@18.19.87)(sugarss@4.0.1(postcss@8.5.3)))
+      '@storybook/builder-vite': 8.6.12(storybook@8.6.12(prettier@2.8.8))(vite@6.3.4(@types/node@18.19.87)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1))
       '@storybook/react': 8.6.12(@storybook/test@8.6.12(storybook@8.6.12(prettier@2.8.8)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(storybook@8.6.12(prettier@2.8.8))(typescript@5.7.3)
       find-up: 5.0.0
       magic-string: 0.30.17
@@ -11081,7 +11025,7 @@ snapshots:
       resolve: 1.22.10
       storybook: 8.6.12(prettier@2.8.8)
       tsconfig-paths: 4.2.0
-      vite: 5.4.19(@types/node@18.19.87)(sugarss@4.0.1(postcss@8.5.3))
+      vite: 6.3.4(@types/node@18.19.87)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1)
     optionalDependencies:
       '@storybook/test': 8.6.12(storybook@8.6.12(prettier@2.8.8))
     transitivePeerDependencies:
@@ -11598,17 +11542,17 @@ snapshots:
       - debug
       - utf-8-validate
 
-  '@vitejs/plugin-react-swc@3.9.0(vite@5.4.19(@types/node@18.19.87)(sugarss@4.0.1(postcss@8.5.3)))':
-    dependencies:
-      '@swc/core': 1.11.24
-      vite: 5.4.19(@types/node@18.19.87)(sugarss@4.0.1(postcss@8.5.3))
-    transitivePeerDependencies:
-      - '@swc/helpers'
-
   '@vitejs/plugin-react-swc@3.9.0(vite@5.4.19(@types/node@22.15.3)(sugarss@4.0.1(postcss@8.5.3)))':
     dependencies:
       '@swc/core': 1.11.24
       vite: 5.4.19(@types/node@22.15.3)(sugarss@4.0.1(postcss@8.5.3))
+    transitivePeerDependencies:
+      - '@swc/helpers'
+
+  '@vitejs/plugin-react-swc@3.9.0(vite@6.3.4(@types/node@18.19.87)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1))':
+    dependencies:
+      '@swc/core': 1.11.24
+      vite: 6.3.4(@types/node@18.19.87)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1)
     transitivePeerDependencies:
       - '@swc/helpers'
 
@@ -11860,7 +11804,7 @@ snapshots:
       '@noble/hashes': 1.7.0
       '@walletconnect/safe-json': 1.0.2
       '@walletconnect/time': 1.0.2
-      uint8arrays: 3.1.0
+      uint8arrays: 3.1.1
 
   '@walletconnect/safe-json@1.0.2':
     dependencies:
@@ -18656,21 +18600,19 @@ snapshots:
       - tsx
       - yaml
 
-  vite-plugin-node-polyfills@0.17.0(rollup@4.40.1)(vite@5.4.19(@types/node@18.19.87)(sugarss@4.0.1(postcss@8.5.3))):
-    dependencies:
-      '@rollup/plugin-inject': 5.0.5(rollup@4.40.1)
-      buffer-polyfill: buffer@6.0.3
-      node-stdlib-browser: 1.3.1
-      process: 0.11.10
-      vite: 5.4.19(@types/node@18.19.87)(sugarss@4.0.1(postcss@8.5.3))
-    transitivePeerDependencies:
-      - rollup
-
   vite-plugin-node-polyfills@0.22.0(rollup@4.40.1)(vite@5.4.19(@types/node@22.15.3)(sugarss@4.0.1(postcss@8.5.3))):
     dependencies:
       '@rollup/plugin-inject': 5.0.5(rollup@4.40.1)
       node-stdlib-browser: 1.3.1
       vite: 5.4.19(@types/node@22.15.3)(sugarss@4.0.1(postcss@8.5.3))
+    transitivePeerDependencies:
+      - rollup
+
+  vite-plugin-node-polyfills@0.23.0(rollup@4.40.1)(vite@6.3.4(@types/node@18.19.87)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1)):
+    dependencies:
+      '@rollup/plugin-inject': 5.0.5(rollup@4.40.1)
+      node-stdlib-browser: 1.3.1
+      vite: 6.3.4(@types/node@18.19.87)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.7.1)
     transitivePeerDependencies:
       - rollup
 

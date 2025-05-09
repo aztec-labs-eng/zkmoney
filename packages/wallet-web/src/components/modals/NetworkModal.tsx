@@ -47,17 +47,8 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
   }, [network])
 
   const [typeDropdownOpen, setTypeDropdownOpen] = useState(false)
-  const [isPXEInputFocused, setIsPXEInputFocused] = useState(false)
   const [isNodeInputFocused, setIsNodeInputFocused] = useState(false)
   const [isL1RPCInputFocused, setIsL1RPCInputFocused] = useState(false)
-
-  const getPXEUrlSuggestions = () => {
-    if (formData.type === "sandbox") {
-      return ["http://localhost:8080"]
-    } else {
-      return ["http://localhost:8080"]
-    }
-  }
 
   const getNodeUrlSuggestions = () => {
     if (formData.type === "sandbox") {
@@ -95,8 +86,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     // Check if pxe.obsidion.xyz is being used with sandbox network type
     if (
       formData.type === NETWORK.TESTNET &&
-      (formData.pxeUrl.includes("pxe.obsidion.xyz/sandbox") ||
-        formData.nodeUrl.includes("pxe.obsidion.xyz/sandbox") ||
+      (formData.nodeUrl.includes("pxe.obsidion.xyz/sandbox") ||
         formData.l1RpcUrl.includes("pxe.obsidion.xyz/sandbox-l1"))
     ) {
       setError("pxe.obsidion.xyz is not supported for sandbox")
@@ -158,17 +148,21 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
         <div className="space-y-4">
           <div className="space-y-2">
             <label className="text-sm font-medium">Network Name</label>
-            <input
-              type="text"
-              value={formData.displayName}
-              onChange={(e) =>
-                setFormData({
-                  ...formData,
-                  displayName: e.target.value,
-                })
-              }
-              className="w-full p-3 bg-transparent border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 text-gray-800 dark:text-gray-200"
-            />
+            {network && <h2 className="text-lg font-medium">{formData.displayName}</h2>}
+            {!network && (
+              <input
+                type="text"
+                value={formData.displayName}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    displayName: e.target.value,
+                  })
+                }
+                disabled={!!network}
+                className="w-full p-3 bg-transparent border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 text-gray-800 dark:text-gray-200"
+              />
+            )}
           </div>
 
           <div className="space-y-2">
@@ -219,36 +213,6 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium">PXE URL</label>
-            <div className="relative">
-              <input
-                type="text"
-                value={formData.pxeUrl}
-                onChange={(e) => setFormData({ ...formData, pxeUrl: e.target.value })}
-                onFocus={() => setIsPXEInputFocused(true)}
-                onBlur={() => setTimeout(() => setIsPXEInputFocused(false), 200)}
-                className="w-full p-3 bg-transparent border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 text-gray-800 dark:text-gray-200"
-                placeholder="Enter PXE URL"
-              />
-              {isPXEInputFocused && (
-                <div className="absolute left-0 right-0 top-[calc(100%+8px)] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg z-10">
-                  {getPXEUrlSuggestions()
-                    .filter((suggestion) => suggestion !== formData.pxeUrl)
-                    .map((suggestion, index) => (
-                      <div
-                        key={index}
-                        className="px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer"
-                        onClick={() => setFormData({ ...formData, pxeUrl: suggestion })}
-                      >
-                        {suggestion}
-                      </div>
-                    ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-2">
             <label className="text-sm font-medium">Node URL</label>
             <div className="relative">
               <input
@@ -259,7 +223,6 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
                 onBlur={() => setTimeout(() => setIsNodeInputFocused(false), 200)}
                 className="w-full p-3 bg-transparent border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 text-gray-800 dark:text-gray-200"
                 placeholder="Enter Node URL"
-                disabled={!!network}
               />
               {isNodeInputFocused && (
                 <div className="absolute left-0 right-0 top-[calc(100%+8px)] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg z-10">
@@ -276,11 +239,6 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
                     ))}
                 </div>
               )}
-              {network && (
-                <div className="text-xs text-gray-500 mt-1">
-                  Node URL cannot be changed after creation
-                </div>
-              )}
             </div>
           </div>
 
@@ -295,7 +253,6 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
                 onBlur={() => setTimeout(() => setIsL1RPCInputFocused(false), 200)}
                 className="w-full p-3 bg-transparent border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 text-gray-800 dark:text-gray-200"
                 placeholder="Enter L1 RPC URL"
-                disabled={!!network}
               />
               {isL1RPCInputFocused && (
                 <div className="absolute left-0 right-0 top-[calc(100%+8px)] bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg z-10">
@@ -310,11 +267,6 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
                         {suggestion}
                       </div>
                     ))}
-                </div>
-              )}
-              {network && (
-                <div className="text-xs text-gray-500 mt-1">
-                  L1 RPC URL cannot be changed after creation
                 </div>
               )}
             </div>
