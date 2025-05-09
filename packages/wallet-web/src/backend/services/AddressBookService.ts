@@ -2,9 +2,12 @@ import { AddressEntry } from "src/types"
 import { NetworkStorage } from "./storages"
 
 export const ADDRESS_BOOK_STORAGE_KEY = "obsidion_addressbook"
+export const GLOBAL_ADDRESS_BOOK_STORAGE_KEY = "obsidion_global_addressbook"
 
 export class AddressBookService {
-  // Mapping where network is the first key, address is second key, and value is an array of AddressEntry
+  // New data structure: network as key, array of AddressEntry as value
+  private networkEntriesMap: Record<string, AddressEntry[]> = {}
+  // Keep old structure for migration
   private networkAddressMap: Record<string, Record<string, AddressEntry[]>> = {}
 
   constructor() {
@@ -12,100 +15,171 @@ export class AddressBookService {
   }
 
   private loadFromStorage(): void {
-    const stored = localStorage.getItem(ADDRESS_BOOK_STORAGE_KEY)
-    if (stored) {
-      this.networkAddressMap = JSON.parse(stored)
+    // Check if global address book already exists
+    const globalStored = localStorage.getItem(GLOBAL_ADDRESS_BOOK_STORAGE_KEY)
+    
+    if (globalStored) {
+      // If global address book exists, use it
+      this.networkEntriesMap = JSON.parse(globalStored)
     } else {
-      this.networkAddressMap = {}
+      // If not, check for legacy data and migrate if needed
+      const legacyStored = localStorage.getItem(ADDRESS_BOOK_STORAGE_KEY)
+      
+      if (legacyStored) {
+        // Migrate from legacy format
+        this.networkAddressMap = JSON.parse(legacyStored)
+        this.migrateFromLegacyFormat()
+      } else {
+        // Initialize with empty object
+        this.networkEntriesMap = {}
+      }
     }
+  }
+
+  private migrateFromLegacyFormat(): void {
+    // Create the new structure
+    this.networkEntriesMap = {}
+    
+    // For each network in the old structure
+    Object.keys(this.networkAddressMap).forEach(network => {
+      const networkMap = this.networkAddressMap[network]
+      const allEntries: AddressEntry[] = []
+      
+      // For each wallet address in this network
+      Object.keys(networkMap).forEach(walletAddress => {
+        const entries = networkMap[walletAddress]
+        
+        // Add all entries, avoiding duplicates
+        entries.forEach(entry => {
+          // Check if this entry is already in allEntries (checking by address)
+          const isDuplicate = allEntries.some(
+            existing => 
+              existing.address === entry.address ||
+              existing.email === entry.email || 
+              existing.name.trim().replace(/\s+/g, "").toLowerCase() === 
+              entry.name.trim().replace(/\s+/g, "").toLowerCase()
+          )
+          
+          if (!isDuplicate) {
+            allEntries.push(entry)
+          }
+        })
+      })
+      
+      // Store combined entries for this network
+      this.networkEntriesMap[network] = allEntries
+    })
+    
+    // Save the new structure
+    this.saveToStorage()
+    
+    // Clean up the old structure
+    this.networkAddressMap = {}
+    localStorage.removeItem(ADDRESS_BOOK_STORAGE_KEY)
   }
 
   private saveToStorage(): void {
-    localStorage.setItem(ADDRESS_BOOK_STORAGE_KEY, JSON.stringify(this.networkAddressMap))
+    localStorage.setItem(GLOBAL_ADDRESS_BOOK_STORAGE_KEY, JSON.stringify(this.networkEntriesMap))
   }
 
-  private getCurrentNetworkMap(): Record<string, AddressEntry[]> {
+  private getCurrentNetworkEntries(): AddressEntry[] {
     const network = NetworkStorage.getNetworkSync().name
-    if (!this.networkAddressMap[network]) {
-      this.networkAddressMap[network] = {}
+    if (!this.networkEntriesMap[network]) {
+      this.networkEntriesMap[network] = []
     }
-    return this.networkAddressMap[network]
+    return this.networkEntriesMap[network]
   }
 
-  public getEntries(address: string): AddressEntry[] {
-    const networkMap = this.getCurrentNetworkMap()
-    return networkMap[address] || []
+  public getEntries(): AddressEntry[] {
+    return this.getCurrentNetworkEntries()
   }
 
-  public addEntry(address: string, entry: AddressEntry): void {
-    const networkMap = this.getCurrentNetworkMap()
-    this.validateDuplicateEntry(address, entry)
-    if (!networkMap[address]) {
-      networkMap[address] = []
-    }
-    networkMap[address].push(entry)
+  public addEntry(entry: AddressEntry): void {
+    const networkEntries = this.getCurrentNetworkEntries()
+    this.validateDuplicateEntry(entry)
+    networkEntries.push(entry)
     this.saveToStorage()
   }
 
-  public addEntries(address: string, entries: AddressEntry[]): void {
-    const networkMap = this.getCurrentNetworkMap()
-    if (!networkMap[address]) {
-      networkMap[address] = []
-    }
-
+  public addEntries(entries: AddressEntry[]): void {
+    const networkEntries = this.getCurrentNetworkEntries()
+    
     entries.forEach((entry) => {
-      this.validateDuplicateEntry(address, entry)
+      this.validateDuplicateEntry(entry)
     })
 
-    networkMap[address].push(...entries)
+    networkEntries.push(...entries)
     this.saveToStorage()
   }
 
-  public modifyEntry(addressKey: string, entry: AddressEntry): void {
-    const networkMap = this.getCurrentNetworkMap()
-    const entries = networkMap[addressKey]
-
-    this.validateDuplicateEntry(addressKey, entry)
-    if (entries) {
-      networkMap[addressKey] = entries.map((e) => (e.address === entry.address ? entry : e))
+  public modifyEntry(entry: AddressEntry, originalAddress: string): void {
+    const networkEntries = this.getCurrentNetworkEntries()
+    
+    // If address is being changed, validate the new one
+    if (originalAddress !== entry.address) {
+      this.validateDuplicateEntry(entry)
+    } else {
+      // If address is not changing, only validate name and email
+      this.validateDuplicateName(entry.name)
+      if (entry.email) {
+        this.validateDuplicateEmail(entry.email)
+      }
+    }
+    
+    // Find and update the entry
+    const index = networkEntries.findIndex(e => e.address === originalAddress)
+    if (index !== -1) {
+      networkEntries[index] = entry
       this.saveToStorage()
     }
   }
 
-  private validateDuplicateEntry(addressKey: string, entry: AddressEntry) {
-    const networkMap = this.getCurrentNetworkMap()
-    const entries = networkMap[addressKey] || []
-    for (const e of entries) {
-      if (e.address === entry.address) {
-        throw new Error("Duplicate entry - address")
-      }
-      if (e.email === entry.email) {
-        throw new Error("Duplicate entry - email")
-      }
-      if (
-        e.name.trim().replace(/\s+/g, "").toLowerCase() ===
-        entry.name.trim().replace(/\s+/g, "").toLowerCase()
-      ) {
-        throw new Error("Duplicate entry - name")
-      }
+  private validateDuplicateEntry(entry: AddressEntry) {
+    const networkEntries = this.getCurrentNetworkEntries()
+    
+    // Validate address
+    if (networkEntries.some(e => e.address === entry.address)) {
+      throw new Error("Duplicate entry - address")
+    }
+    
+    // Validate email if provided
+    if (entry.email && networkEntries.some(e => e.email === entry.email)) {
+      throw new Error("Duplicate entry - email")
+    }
+    
+    // Validate name
+    this.validateDuplicateName(entry.name)
+  }
+  
+  private validateDuplicateName(name: string) {
+    const networkEntries = this.getCurrentNetworkEntries()
+    const normalizedName = name.trim().replace(/\s+/g, "").toLowerCase()
+    
+    if (networkEntries.some(e => 
+      e.name.trim().replace(/\s+/g, "").toLowerCase() === normalizedName
+    )) {
+      throw new Error("Duplicate entry - name")
+    }
+  }
+  
+  private validateDuplicateEmail(email: string) {
+    const networkEntries = this.getCurrentNetworkEntries()
+    
+    if (networkEntries.some(e => e.email === email)) {
+      throw new Error("Duplicate entry - email")
     }
   }
 
-  public removeEntry(addressKey: string, address: string): void {
-    const networkMap = this.getCurrentNetworkMap()
-    const entries = networkMap[addressKey]
-    if (entries) {
-      networkMap[addressKey] = entries.filter((entry) => entry.address !== address)
-      if (networkMap[addressKey].length === 0) {
-        delete networkMap[addressKey]
-      }
-    }
+  public removeEntry(address: string): void {
+    const networkEntries = this.getCurrentNetworkEntries()
+    this.networkEntriesMap[NetworkStorage.getNetworkSync().name] = networkEntries.filter(
+      entry => entry.address !== address
+    )
     this.saveToStorage()
   }
 
-  public removeAllEntries(address: string): void {
-    const networkMap = this.getCurrentNetworkMap()
-    delete networkMap[address]
+  public removeAllEntries(): void {
+    this.networkEntriesMap[NetworkStorage.getNetworkSync().name] = []
     this.saveToStorage()
   }
 }

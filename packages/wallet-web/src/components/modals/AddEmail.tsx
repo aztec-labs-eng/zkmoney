@@ -17,7 +17,6 @@ interface AddEmailProps {
   selectedAddress?: string
 }
 
-const EMAIL_LENGTH = 64
 
 export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
   const { kernelAccount } = useAccountContext()

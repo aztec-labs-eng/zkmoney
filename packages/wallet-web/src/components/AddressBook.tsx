@@ -24,7 +24,6 @@ import { useEmail } from "src/hooks"
 export function AddressBook() {
   const { kernelAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
-  const walletAddress = kernelAccount?.getAddress().toString()
   const [searchTerm, setSearchTerm] = useState("")
   const [addresses, setAddresses] = useState<AddressEntry[]>([])
   const [addressBookService] = useState(() => new AddressBookService())
@@ -42,12 +41,12 @@ export function AddressBook() {
 
   useEffect(() => {
     const getAddresses = async () => {
-      if (!addressBookService || !walletAddress) return
-      const addresses = addressBookService.getEntries(walletAddress.toString())
+      if (!addressBookService) return
+      const addresses = addressBookService.getEntries()
       setAddresses(addresses)
     }
     getAddresses()
-  }, [addressBookService, walletAddress])
+  }, [addressBookService])
 
   const handleExportCSV = () => {
     const csvContent = [
@@ -91,7 +90,16 @@ export function AddressBook() {
             verified: verified?.trim().toLowerCase() === "yes", // Optional verified field
           }
         })
-      setAddresses([...addresses, ...newAddresses])
+      
+      try {
+        // Add entries to the global address book
+        addressBookService.addEntries(newAddresses)
+        // Refresh the addresses list
+        setAddresses(addressBookService.getEntries())
+      } catch (error) {
+        console.error("Failed to import entries:", error)
+        alert("Failed to import some entries. They might be duplicates.")
+      }
     }
     reader.readAsText(file)
   }
@@ -103,13 +111,13 @@ export function AddressBook() {
     verified?: boolean,
   ) => {
     console.log("handleCreateEntry...")
-    if (!walletAddress) return
 
     assert(name && address, "Name and Address cannot be empty.")
 
     // Clear previous errors
     setAddressError(undefined)
     setEmailError(undefined)
+    setNameError(undefined)
 
     const aztecAddress = AztecAddress.fromString(address)
     assert(aztecAddress, "Invalid Aztec Address")
@@ -127,8 +135,8 @@ export function AddressBook() {
     }
 
     try {
-      addressBookService.addEntry(walletAddress.toString(), newEntry)
-      setAddresses(addressBookService.getEntries(walletAddress.toString()))
+      addressBookService.addEntry(newEntry)
+      setAddresses(addressBookService.getEntries())
       // Close modal on success
       setIsModalOpen(false)
     } catch (error) {
@@ -145,14 +153,12 @@ export function AddressBook() {
   }
 
   const handleRemoveAddress = (address: string) => {
-    if (!walletAddress) return
-
-    addressBookService.removeEntry(walletAddress.toString(), address)
-    setAddresses(addressBookService.getEntries(walletAddress.toString()))
+    addressBookService.removeEntry(address)
+    setAddresses(addressBookService.getEntries())
   }
 
   const handleModifyEntry = async (index: number) => {
-    if (editingIndex === null || !walletAddress || !pxe) return
+    if (editingIndex === null || !pxe) return
 
     const updatedEntry: AddressEntry = {
       name: editedName.trim(),
@@ -206,8 +212,9 @@ export function AddressBook() {
       }
 
       try {
-        addressBookService.modifyEntry(walletAddress.toString(), updatedEntry)
-        setAddresses(addressBookService.getEntries(walletAddress.toString()))
+        // Pass the original address to identify which entry to modify
+        addressBookService.modifyEntry(updatedEntry, currentEntry.address)
+        setAddresses(addressBookService.getEntries())
         setEditingIndex(null)
         setEditedName("")
         setEditedAddress("")
