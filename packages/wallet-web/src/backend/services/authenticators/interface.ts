@@ -8,7 +8,7 @@ export interface KernelAuthenticatorService {
     { authenticator: KernelAuthenticatorInterface; secretkey?: string } | undefined
   >
   createAuthenticator(
-    addressIndex: string,
+    address: string,
     secretKey: string,
   ): Promise<KernelAuthenticatorInterface | undefined>
   clearAuthenticator(): void

@@ -96,7 +96,7 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
 
   // only used in create flow
   public async createAuthenticator(
-    addressIndex: string,
+    address: string,
     secretKey: string,
   ): Promise<KernelAuthenticatorInterface | undefined> {
     const devModuleAddress = await this.getModuleAddress()

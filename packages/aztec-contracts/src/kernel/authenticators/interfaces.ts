@@ -21,3 +21,30 @@ export interface KernelAuthenticatorInterface extends AuthWitnessProvider {
   uninstall(): void
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
 }
+
+export const mockKernelAuthenticator: KernelAuthenticatorInterface = {
+  getAddress(): AztecAddress {
+    return AztecAddress.ZERO
+  },
+  getAuthKey() {
+    return Fr.random()
+  },
+  getAuthType() {
+    return AUTH_TYPE.WEB_AUTHN
+  },
+  getDeploymentFunctionAndArgs() {
+    return Promise.resolve({
+      constructorName: "KernelAccount",
+      constructorArgs: [],
+    })
+  },
+  rotate() {
+    return Promise.resolve()
+  },
+  uninstall() {
+    return Promise.resolve()
+  },
+  createAuthWit(messageHash: Fr) {
+    return Promise.resolve(new AuthWitness(messageHash, [Fr.ZERO]))
+  },
+}

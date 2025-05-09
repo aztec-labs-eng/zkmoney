@@ -11,9 +11,10 @@ import {
   CompleteAddress,
   SentTx,
   AztecNode,
+  AccountContract,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { FeeOptions } from "@aztec/entrypoints/interfaces"
+import { AuthWitnessProvider, FeeOptions } from "@aztec/entrypoints/interfaces"
 import { type Salt } from "@aztec/aztec.js/account"
 import { KernelAccountContractClass } from "./KernelAccountContractClass.js"
 import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
@@ -23,6 +24,7 @@ import { KernelAuthenticatorInterface } from "./authenticators/index.js"
 import { EmailParams, FEE_MULTIPLIER } from "../utils/index.js"
 import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "../fee/index.js"
 import { createAsyncTransaction } from "../utils/helper.js"
+import { mockKernelAuthenticator } from "./authenticators/interfaces.js"
 export * from "./authenticators/index.js"
 export {
   KernelAccountContractArtifact,
@@ -154,7 +156,6 @@ export async function createKernelAccountWallet(
         return { sentTx, txHash: txHash.toString() }
       },
       async ({ sentTx }) => {
-
         console.time("waiting for tx to be mined")
 
         const deployTx = await sentTx.wait({
@@ -164,7 +165,7 @@ export async function createKernelAccountWallet(
         console.log("deployTx: ", deployTx.txHash.toString())
         console.timeEnd("waiting for tx to be mined")
         return deployTx
-      }
+      },
     )
 
     return {
@@ -226,13 +227,12 @@ export async function getKernelAccountWallet(
 export async function precomputeAccountAddress(
   pxe: PXE,
   secretKey: Fr,
-  authWitnessProvider: KernelAuthenticatorInterface,
   salt: Salt,
 ): Promise<AztecAddress> {
   const accountManager = await AccountManager.create(
     pxe,
     secretKey,
-    new KernelAccountContractClass(authWitnessProvider),
+    new KernelAccountContractClass(mockKernelAuthenticator),
     salt,
   )
   return accountManager.getAddress()

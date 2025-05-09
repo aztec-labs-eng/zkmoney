@@ -252,8 +252,15 @@ export const useAccount = () => {
       secretKey = Fr.random()
       console.log("secretKey in createSecretKey: ", secretKey.toString())
 
+      const precomputedAddress = await precomputeAccountAddress(
+        pxe,
+        secretKey,
+        ACCOUNT_ADDRESS_SALT,
+      )
+      console.log("precomputed address in createSecretKey: ", precomputedAddress.toString())
+
       kernelAuthenticator = await authenticatorService.createAuthenticator(
-        latestIndex.toString(),
+        precomputedAddress.toString(),
         secretKey.toString(),
       )
     }
@@ -263,15 +270,6 @@ export const useAccount = () => {
     authenticatorServiceRef.current = authenticatorService
     pendingSecretKeyRef.current = secretKey.toString()
     pendingSignKeyTypeRef.current = signKeyType
-
-    const precomputedAddress = await precomputeAccountAddress(
-      pxe,
-      secretKey,
-      kernelAuthenticator,
-      ACCOUNT_ADDRESS_SALT,
-    )
-
-    return precomputedAddress.toString()
   }
 
   const createAccount = async (isImport: boolean, emailParams?: EmailParams) => {

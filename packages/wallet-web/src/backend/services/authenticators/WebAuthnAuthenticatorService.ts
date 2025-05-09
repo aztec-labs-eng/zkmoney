@@ -158,11 +158,11 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
 
   // only used in create flow
   public async createAuthenticator(
-    addressIndex: string,
     secretKey: string,
+    address: string,
   ): Promise<KernelAuthenticatorInterface | undefined> {
     // Create new WebAuthn account
-    const webauthnCredential = await createNewWebauthnCredential(secretKey, addressIndex)
+    const webauthnCredential = await createNewWebauthnCredential(secretKey, address)
 
     const webauthnModuleAddress = await this.getModuleAddress()
     assert(webauthnModuleAddress, "No webauthn module address found")
@@ -210,12 +210,12 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
 
 export async function createNewWebauthnCredential(
   secretKey: string,
-  addressIndex: string,
+  address: string,
 ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }> {
   console.log("createNewWebauthnCredential...: ")
 
   const network = NetworkStorage.getNetworkSync().type.toUpperCase()
-  const username = "Obsidion Wallet:" + network + ":" + getFormattedDate() + ":" + addressIndex
+  const username = "OBSIDION:" + network + ":" + address?.slice(0, 6) + "..." + address?.slice(-4)
 
   const credential: P256Credential = await createWebAuthnCredential({
     user: {
