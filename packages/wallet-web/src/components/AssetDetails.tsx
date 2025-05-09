@@ -611,10 +611,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     handleReset()
   }
 
-  const handleClose = () => {
-    onClose()
-  }
-
   useEffect(() => {
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === "Escape") {

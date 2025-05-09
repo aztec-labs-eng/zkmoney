@@ -10,7 +10,6 @@ import {
   NotebookPen,
   Mail,
   ExternalLink,
-  UserIcon,
   IdCardIcon,
 } from "lucide-react"
 import { ArrowLeft } from "lucide-react"
@@ -86,8 +85,6 @@ export function NavBar({
     }
 
     const isAnythingInQueue = localStorage.getItem(IS_ANYTHING_IN_QUEUE_KEY)
-    console.log("selectedPage", selectedPage)
-    console.log("item", item)
     if (selectedPage !== "apps" && item === "apps" && isAnythingInQueue === "true") {
       alert("Please wait for the current transaction to complete before visiting apps.")
       return

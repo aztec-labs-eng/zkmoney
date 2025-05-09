@@ -173,10 +173,8 @@ export class NetworkStorage {
   }
 
   public static async getAllNetworkConfigs(): Promise<Record<string, NetworkConfig>> {
-    console.log("getAllNetworkConfigs")
     let configsJson = localStorage.getItem(NETWORK_STORAGE_KEY)
     if (!configsJson) {
-      console.log("getAllNetworkConfigs: no configsJson")
       // Initialize with default networks
       // Check if any default networks don't have network.id
       const networksWithIds = await Promise.all(

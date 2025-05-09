@@ -322,7 +322,6 @@ export class TokenService extends EventEmitter {
                 tokenContract.instance.currentContractClassId.toString() === SIMPLE_TOKEN_CLASS_ID
                   ? "private_balance_of"
                   : "balance_of_private"
-              console.log("[tokenService.getBalances] method: ", method)
               const rawPrivateBalance = await tokenContract
                 .withWallet(wallet)
                 .methods[method](userAddress)

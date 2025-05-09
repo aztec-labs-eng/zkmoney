@@ -134,6 +134,7 @@ export class TransactionQueueService extends EventEmitter {
     return () => {
       console.log("[TransactionQueueService] Removing transactionComplete listener")
       this.off("transactionComplete", callback)
+      localStorage.setItem(IS_ANYTHING_IN_QUEUE_KEY, "false")
     }
   }
 

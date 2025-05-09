@@ -180,7 +180,7 @@ export function Balance() {
 
   return (
     <>
-      {!pxe || !isPXESynched ? (
+      {!pxe || !kernelAccount || !isPXESynched ? (
         <div className="px-6 py-4 flex justify-center items-center h-80">
           <div className="flex flex-col items-center animate-fadeIn">
             <p className="text-lg text-gray-600 dark:text-gray-400 my-15">
