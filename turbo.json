@@ -7,12 +7,7 @@
         "**/*.nr",
         "**/Nargo.toml",
         "!package.json",
-        "**/*.sh",
-        "VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE",
-        "VITE_ENV",
-        "VITE_GOOGLE_CLIENT_ID",
-        "TURBO_TOKEN",
-        "TURBO_TEAM"
+        "**/*.sh"
       ],
       "outputs": [
         "**/target/**",
