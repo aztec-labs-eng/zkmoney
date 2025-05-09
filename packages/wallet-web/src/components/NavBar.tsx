@@ -123,7 +123,7 @@ export function NavBar({
               className={getButtonClass("email_payments")}
             >
               <Mail className="w-5 h-5 mr-3 flex-shrink-0" />
-              <span className="truncate">Email Payments</span>
+              <span className="truncate">Pay To Email</span>
             </button>
             {showNotes && (
               <button
@@ -151,12 +151,12 @@ export function NavBar({
               <span className="truncate">Settings</span>
             </button>
           </nav>
-          
+
           {/* Fixed docs link at bottom - absolutely positioned to stay visible */}
           <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 z-10">
-            <Link 
-              to="https://docs.obsidion.xyz" 
-              target="_blank" 
+            <Link
+              to="https://docs.obsidion.xyz"
+              target="_blank"
               rel="noopener noreferrer"
               className="flex items-center w-full px-4 py-2 rounded-lg bg-gray-50 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300"
             >
