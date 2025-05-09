@@ -2,6 +2,7 @@ node_modules
 no-commit
 trash
 .env
-*/target
-*/artifacts
-*/codegenCache.json
+target
+artifacts
+codegenCache.json
+.turbo

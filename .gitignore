@@ -10,6 +10,7 @@ dist
 .tsbuildinfo
 .eslintcache
 *.pem
+.turbo
 
 # package-specific ignores
 packages/aztec-contracts/test/test.test.ts
