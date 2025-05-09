@@ -7,7 +7,7 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { EmailRegistryStoreClient } from "./RegistryStoreClient.js"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { FEE_MULTIPLIER, RETRY_TRANSACTION_WAIT_OPTIONS, TESTNET_TIMEOUT } from "../utils/constants.js"
-import { createAsyncTransaction, isValidBool, retryTransactionWait } from "../utils/helper.js"
+import { createAsyncTransaction, isValidBool } from "../utils/helper.js"
 import { EmailTransactionResult, EmailRemoveTransactionResult } from "../utils/types.js"
 import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
@@ -146,14 +146,9 @@ export class EmailRegistryService extends EventEmitter {
             // Mining step
             this.emit("status", "mining", 80)
             
-            await retryTransactionWait(
-              async () => {
-                await tx.wait({
-                  timeout: TESTNET_TIMEOUT,
-                })
-              },
-              RETRY_TRANSACTION_WAIT_OPTIONS
-            )
+            await tx.wait({
+              timeout: TESTNET_TIMEOUT,
+            })
             
             this.emit("status", "success", 100, txHash)
             
@@ -240,14 +235,9 @@ export class EmailRegistryService extends EventEmitter {
             // Wait for transaction to be included in a block
             this.emit("status", "mining", 80)
             
-            await retryTransactionWait(
-              async () => {
-                await tx.wait({
-                  timeout: TESTNET_TIMEOUT,
-                })
-              },
-              RETRY_TRANSACTION_WAIT_OPTIONS
-            )
+            await tx.wait({
+              timeout: TESTNET_TIMEOUT,
+            })
             
             this.emit("status", "success", 100, txHash)
             
@@ -315,14 +305,9 @@ export class EmailRegistryService extends EventEmitter {
           try {
             this.emit("status", "mining", 80)
             
-            await retryTransactionWait(
-              async () => {
-                await tx.wait({
+            await tx.wait({
                   timeout: TESTNET_TIMEOUT,
-                })
-              },
-              RETRY_TRANSACTION_WAIT_OPTIONS
-            )
+            })
             
             this.emit("status", "success", 100, txHash)
             
@@ -357,17 +342,12 @@ export class EmailRegistryService extends EventEmitter {
       const functionSignature = "get_associated_address(Field)"
 
 
-      const associatedAddress = await retryTransactionWait(
-        async () => {
-          return await simulatePublicCall(
-            account, 
-            EmailRegistryContractArtifact, 
-            functionSignature, 
-            emailRegistry.address, 
-            args
-          )
-        },
-        RETRY_TRANSACTION_WAIT_OPTIONS
+      const associatedAddress = await simulatePublicCall(
+        account, 
+        EmailRegistryContractArtifact, 
+        functionSignature, 
+        emailRegistry.address, 
+        args
       )
 
       return associatedAddress ? associatedAddress.toString() : null
@@ -415,14 +395,10 @@ export class EmailRegistryService extends EventEmitter {
       if (!valid) {
         const tx = await emailRegistry.withWallet(this.admin).methods.add_jwk(hash).send()
         
-        await retryTransactionWait(
-          async () => {
-            await tx.wait({
-              timeout: TESTNET_TIMEOUT,
-            })
-          },
-          RETRY_TRANSACTION_WAIT_OPTIONS
-        )
+        await tx.wait({
+          timeout: TESTNET_TIMEOUT,
+        })
+
         await this.emailRegistryStoreClient.addJwtToBackend(hash.toString())
 
         console.log(`Added JWK ID: ${hash.toString()}`)
@@ -487,14 +463,9 @@ export class EmailRegistryService extends EventEmitter {
             .methods.remove_jwk(Fr.fromString(storedJwkId))
             .send()
 
-          await retryTransactionWait(
-            async () => {
-              await tx.wait({
-                timeout: TESTNET_TIMEOUT,
-              })
-            },
-            RETRY_TRANSACTION_WAIT_OPTIONS
-          )
+          await tx.wait({
+            timeout: TESTNET_TIMEOUT,
+          })
 
           await this.emailRegistryStoreClient.removeJwtFromBackend(storedJwkId)
         }
@@ -521,14 +492,9 @@ export class EmailRegistryService extends EventEmitter {
       }
 
       const tx = await emailRegistry.methods.add_aud(audHashFr).send()
-      await retryTransactionWait(
-        async () => {
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
+      await tx.wait({
+        timeout: TESTNET_TIMEOUT,
           })
-        },
-        RETRY_TRANSACTION_WAIT_OPTIONS
-      )
       console.log("Aud added to contract")
     } catch (error) {
       console.error("Error adding aud to contract:", error)
@@ -541,14 +507,9 @@ export class EmailRegistryService extends EventEmitter {
       const tx = await emailRegistry.methods
         .remove_aud(Fr.fromString(processAud(aud)))
         .send()
-      await retryTransactionWait(
-        async () => {
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
-        },
-        RETRY_TRANSACTION_WAIT_OPTIONS
-      )
+      await tx.wait({
+        timeout: TESTNET_TIMEOUT,
+      })
       console.log("Aud removed from contract")
     } catch (error) {
       console.error("Error removing aud from contract:", error)
@@ -603,12 +564,7 @@ export class EmailRegistryService extends EventEmitter {
 
   private async simulatePublicIsValidJwk(args: Fr[], account: KernelAccountWalletWithKey, contractAddress: AztecAddress): Promise<boolean> {
       const functionSignature = "is_valid_jwk(Field)"
-      const response = await retryTransactionWait(
-        async () => {
-          return await simulatePublicCall(account, EmailRegistryContractArtifact, functionSignature, contractAddress, args)
-        },
-        RETRY_TRANSACTION_WAIT_OPTIONS
-      )
+      const response = await simulatePublicCall(account, EmailRegistryContractArtifact, functionSignature, contractAddress, args)
       if (!response) {
         throw new Error("Failed to simulate public is_valid_jwk")
       }

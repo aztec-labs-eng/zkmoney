@@ -196,7 +196,7 @@ importers:
         version: 7.17.7(@mantine/core@7.17.7(@mantine/hooks@7.17.7(react@18.3.1))(@types/react@18.3.20)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mantine/hooks@7.17.7(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@nemi-fi/wallet-sdk':
         specifier: github:nemi-fi/wallet-sdk#pr/obsidion-iframe
-        version: https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/4d81c31e6ddfc559421a4dcc91b9b6d081e62f6d(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
+        version: https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/8d2e11316c4d4ae4f1b749ffbd6fcb344275e185(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
       '@tabler/icons-react':
         specifier: ^3.31.0
         version: 3.31.0(react@18.3.1)
@@ -1618,8 +1618,8 @@ packages:
       react:
         optional: true
 
-  '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/4d81c31e6ddfc559421a4dcc91b9b6d081e62f6d':
-    resolution: {tarball: https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/4d81c31e6ddfc559421a4dcc91b9b6d081e62f6d}
+  '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/8d2e11316c4d4ae4f1b749ffbd6fcb344275e185':
+    resolution: {tarball: https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/8d2e11316c4d4ae4f1b749ffbd6fcb344275e185}
     version: 0.85.0-next.5
     peerDependencies:
       react: '>=18.0.0'
@@ -2901,7 +2901,7 @@ packages:
 
   '@walletconnect/sign-client@2.10.0':
     resolution: {integrity: sha512-hbDljDS53kR/It3oXD91UkcOsT6diNnW5+Zzksm0YEfwww5dop/YfNlcdnc8+jKUhWOL/YDPNQCjzsCSNlVzbw==}
-    deprecated: Reliability and performance greatly improved - please see https://github.com/WalletConnect/walletconnect-monorepo/releases
+    deprecated: 'Reliability and performance improvements. See: https://github.com/WalletConnect/walletconnect-monorepo/releases'
 
   '@walletconnect/time@1.0.2':
     resolution: {integrity: sha512-uzdd9woDcJ1AaBZRhqy5rNC9laqWGErfc4dxA9a87mPdKOgWMD85mcFo9dIYIts/Jwocfwn07EC6EzclKubk/g==}
@@ -10266,7 +10266,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/4d81c31e6ddfc559421a4dcc91b9b6d081e62f6d(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)':
+  '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/8d2e11316c4d4ae4f1b749ffbd6fcb344275e185(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)':
     dependencies:
       '@aztec/aztec.js': 0.85.0-alpha-testnet.2(patch_hash=t7fcxxcjjydbdjblt4wdstjgwi)(typescript@5.7.3)(zod@3.24.3)
       '@aztec/constants': 0.85.0-alpha-testnet.2
