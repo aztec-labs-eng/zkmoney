@@ -236,4 +236,24 @@ export class AddressStorage {
     storedAddresses[networkName] = addresses
     localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(storedAddresses))
   }
+
+  public static async importExistingAddressesForNewNetwork(
+    networkName: string,
+    networkType: string,
+  ) {
+    const networks = await NetworkStorage.getAllNetworkConfigs()
+    const sameExistingNetwork = Object.values(networks).find(
+      (network: NetworkConfig) => network.type === networkType,
+    )
+    if (!sameExistingNetwork) {
+      console.log("No existing network found with type", networkType)
+      return
+    }
+
+    const addresses = await this.getStoredAddresses()
+    if (addresses[sameExistingNetwork.name]) {
+      const newAddresses = addresses[sameExistingNetwork.name]
+      await this.setAddressesByNetwork(networkName, newAddresses)
+    }
+  }
 }

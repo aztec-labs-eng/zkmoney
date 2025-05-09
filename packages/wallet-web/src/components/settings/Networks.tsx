@@ -37,10 +37,13 @@ export function Networks() {
           <h2 className="text-xl font-semibold text-gray-800 dark:text-gray-200 mb-4">
             Network Configurations
           </h2>
-          <p className="text-gray-600 dark:text-gray-400 mb-8">
+          {/* <p className="text-gray-600 dark:text-gray-400 mb-8">
             You can switch between different networks here and add custom networks.
-          </p>
+          </p> */}
 
+          <p className="text-gray-600 dark:text-gray-400 mb-8">
+            You can switch between different networks here.
+          </p>
           <div className="space-y-4">
             {sortedNetworks.map((network) => (
               <label
@@ -134,13 +137,13 @@ export function Networks() {
               </label>
             ))}
 
-            <button
+            {/* <button
               className="flex items-center justify-center w-full py-2 border border-gray-200 dark:border-gray-700 rounded-lg text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800"
               onClick={() => setIsAddModalOpen(true)}
             >
               <Plus className="h-4 w-4 mr-2" />
               Add Custom Network
-            </button>
+            </button> */}
           </div>
         </div>
 
@@ -163,11 +166,11 @@ export function Networks() {
       </div>
 
       {/* Add Network Modal */}
-      <NetworkModal
+      {/* <NetworkModal
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
         onSubmit={handleAddNetwork}
-      />
+      /> */}
 
       {/* Edit Network Modal */}
       <NetworkModal
