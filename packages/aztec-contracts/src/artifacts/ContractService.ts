@@ -752,46 +752,9 @@ export class ContractService {
 
 
   /**
-   * Register the obsidion deployer account for testnet
-   */
-  private async registerObsidionDeployer(): Promise<boolean> {
-    try {
-      console.log('Registering obsidion deployer')
-      
-      // Get the address for obsidionDeployerFPC
-      const address = await this.getContractAddress('obsidionDeployerFPC')
-      console.log(`Found obsidionDeployerFPC at ${address.toString()}`)
-      
-      // Get the contract instance
-      let instance = await this.node.getContract(address)
-      if (!instance) {
-        console.error(`Contract instance not found for obsidionDeployerFPC at ${address.toString()}`)
-        return false
-      }
-
-      const artifact = await this.getArtifact('obsidionDeployerFPC')
-      await this.pxe.registerContract({
-        instance: instance,
-        artifact: artifact
-      })
-
-      console.log(`Successfully registered obsidion deployer account`)
-      await this.pxe.registerAccount(
-        Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
-        await computePartialAddress(instance)
-      )
-      
-      return true
-    } catch (error: any) {
-      console.error(`Error registering obsidion deployer account:`, error)
-      throw error
-    }
-  }
-
-  /**
    * Register a contract with PXE
    */
-  public async registerContract(contract: string): Promise<AztecAddress> {
+  public async registerContractWithName(contract: string): Promise<AztecAddress> {
     try {
       // Get contract address
       const contractAddress = await this.getContractAddress(contract)
@@ -805,7 +768,7 @@ export class ContractService {
           
           // Special case for obsidionDeployerFPC
           if (contract === "obsidionDeployerFPC") {
-            await this.registerObsidionDeployerAccount(contractAddress)
+            await this.registerObsidionDeployerAccount()
           }
           
           return contractAddress
@@ -824,7 +787,7 @@ export class ContractService {
       if (this.network === 'testnet') {
         // For obsidionDeployerFPC, just register the account
         if (contract === "obsidionDeployerFPC") {
-          await this.registerObsidionDeployerAccount(contractAddress, contractInstance)
+          await this.registerObsidionDeployerAccountWithAddressAndInstance(contractAddress, contractInstance)
           return contractAddress
         }
         
@@ -849,7 +812,7 @@ export class ContractService {
         
         // For obsidionDeployerFPC, also register the account
         if (contract === "obsidionDeployerFPC") {
-          await this.registerObsidionDeployerAccount(contractAddress, contractInstance)
+          await this.registerObsidionDeployerAccountWithAddressAndInstance(contractAddress, contractInstance)
         }
       }
       
@@ -861,9 +824,20 @@ export class ContractService {
   }
 
   /**
+   * Register the obsidion deployer account
+   */
+  public async registerObsidionDeployerAccount(): Promise<void> {
+    const address = await this.getContractAddress("obsidionDeployerFPC")
+    console.log("address", address)
+    const instance = await this.node.getContract(address)
+    console.log("instance", instance)
+    await this.registerObsidionDeployerAccountWithAddressAndInstance(address, instance)
+  }
+
+  /**
    * Helper to register the obsidion deployer account
    */
-  private async registerObsidionDeployerAccount(
+  public async registerObsidionDeployerAccountWithAddressAndInstance(
     address: AztecAddress, 
     instance?: ContractInstanceWithAddress
   ): Promise<void> {
@@ -910,7 +884,7 @@ export class ContractService {
   /**
    * Register all contracts for the current network
    */
-  public async registerContracts(): Promise<void> {
+  public async registerAllContracts(): Promise<void> {
     console.log(`Starting contract registration for ${this.network} using node URL: ${this.nodeUrl}`)
     
     // Make sure we have the right node URL set
@@ -933,7 +907,7 @@ export class ContractService {
     for (const contract of mainContracts) {
       if (this.contractAddressMap.has(contract)) {
         try {
-          await this.registerContract(contract)
+          await this.registerContractWithName(contract)
           console.log(`Successfully registered ${contract}`)
         } catch (error) {
           console.error(`Error registering ${contract}:`, error)
@@ -983,6 +957,7 @@ export class ContractService {
     
     console.log(`Completed contract registration for ${this.network}`)
   }
+
 
   /**
    * Register a user account contract

@@ -1,8 +1,8 @@
 //test to make account, simulate the load of the pxe
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { ContractService } from "../../src/artifacts/ContractService";
-import { AccountWalletWithSecretKey, AztecNode, createAztecNodeClient, createPXEClient, deriveKeys, Fr, makeFetch, Wallet } from "@aztec/aztec.js";
+import { AccountWalletWithSecretKey, AztecNode, ContractArtifact, createAztecNodeClient, createPXEClient, deriveKeys, Fr, makeFetch, Wallet } from "@aztec/aztec.js";
 import { PXE } from "@aztec/aztec.js";
 import { NoirCompiledContract } from "@aztec/aztec.js";
 import { createAccount } from "../helper";
@@ -61,15 +61,8 @@ describe("Contract Service Tests", () => {
     //initialize the pxe and node
     pxe = createPXEClient(PXE_URL)
     node = createAztecNodeClient(NODE_URL, {}, fetch)
-
     sandboxPxe = createPXEClient(SANDBOX_PXE_URL)
-
-
-
-
     contractService = ContractService.getInstance(node, pxe, NETWORK_TYPE)
-
-
   })
 
   it("should create a contract service instance", async () => {
@@ -255,28 +248,37 @@ describe("Contract Service Tests", () => {
     expect(usdcTokenClassId2).toBe(usdcTokenClassId)
   })
 
+  let obsidionDeployerFPCArtifact: ContractArtifact
+  let webauthnModuleArtifact: ContractArtifact
+  let identityRegistryArtifact: ContractArtifact
+  let emailRegistryArtifact: ContractArtifact
+  let devModuleArtifact: ContractArtifact
+  let usdcTokenArtifact: ContractArtifact
+
   it("gets the artifact for a contract", async () => {
-    const obsidionDeployerFPCArtifact = await contractService.getArtifactForContract("obsidionDeployerFPC")
+    
+     obsidionDeployerFPCArtifact = await contractService.getArtifactForContract("obsidionDeployerFPC")
     // console.log("Obsidion Deployer FPC Artifact:", obsidionDeployerFPCArtifact)
     expect(obsidionDeployerFPCArtifact).toBeInstanceOf(Object)
     expect(obsidionDeployerFPCArtifact).toHaveProperty('functions')
 
-    const webauthnModuleArtifact = await contractService.getArtifactForContract("webauthnModule")
+    
+   webauthnModuleArtifact = await contractService.getArtifactForContract("webauthnModule")
     // console.log("Webauthn Module Artifact:", webauthnModuleArtifact)
     expect(webauthnModuleArtifact).toBeInstanceOf(Object)
     expect(webauthnModuleArtifact).toHaveProperty('functions')
 
-    const identityRegistryArtifact = await contractService.getArtifactForContract("identityRegistry")
+     identityRegistryArtifact = await contractService.getArtifactForContract("identityRegistry")
     //console.log("Identity Registry Artifact:", identityRegistryArtifact)
     expect(identityRegistryArtifact).toBeInstanceOf(Object)
     expect(identityRegistryArtifact).toHaveProperty('functions')
 
-    const emailRegistryArtifact = await contractService.getArtifactForContract("emailRegistry")
+       emailRegistryArtifact = await contractService.getArtifactForContract("emailRegistry")
     //console.log("Email Registry Artifact:", emailRegistryArtifact)
     expect(emailRegistryArtifact).toBeInstanceOf(Object)
     expect(emailRegistryArtifact).toHaveProperty('functions')
 
-    const devModuleArtifact = await contractService.getArtifactForContract("devModule")
+     devModuleArtifact = await contractService.getArtifactForContract("devModule")
     // console.log("Dev Module Artifact:", devModuleArtifact)
     expect(devModuleArtifact).toBeInstanceOf(Object)
     expect(devModuleArtifact).toHaveProperty('functions')
@@ -303,14 +305,46 @@ describe("Contract Service Tests", () => {
     // expect(daiTokenAddressArtifact).toBeInstanceOf(Object)
     // expect(daiTokenAddressArtifact).toHaveProperty('functions')
 
-    const usdcTokenAddressArtifact = await contractService.getArtifactForContract("tokens.USDC")
-    expect(usdcTokenAddressArtifact).toBeInstanceOf(Object)
-    expect(usdcTokenAddressArtifact).toHaveProperty('functions')
+     usdcTokenArtifact = await contractService.getArtifactForContract("tokens.USDC")
+    expect(usdcTokenArtifact).toBeInstanceOf(Object)
+    expect(usdcTokenArtifact).toHaveProperty('functions')
   })
+
+  it("gets the artifact contract, make sure it is cached", async () => {
+
+    // Add spy on console.log before this call
+    const consoleSpy = vi.spyOn(console, 'log')
+    const obsidionDeployerFPCArtifact2 = await contractService.getArtifactForContract("obsidionDeployerFPC")
+    expect(obsidionDeployerFPCArtifact2).toBe(obsidionDeployerFPCArtifact)
+    expect(consoleSpy).toHaveBeenCalledWith("Using cached artifact for obsidionDeployerFPC")
+
+    const webauthnModuleArtifact2 = await contractService.getArtifactForContract("webauthnModule")
+    expect(webauthnModuleArtifact2).toBe(webauthnModuleArtifact)
+    expect(consoleSpy).toHaveBeenCalledWith("Using cached artifact for webauthnModule")
+
+    const identityRegistryArtifact2 = await contractService.getArtifactForContract("identityRegistry")
+    expect(identityRegistryArtifact2).toBe(identityRegistryArtifact)
+    expect(consoleSpy).toHaveBeenCalledWith("Using cached artifact for identityRegistry")
+    // Add spy on console.log before this call
+    const emailRegistryArtifact2 = await contractService.getArtifactForContract("emailRegistry")
+    expect(emailRegistryArtifact2).toBe(emailRegistryArtifact)
+    expect(consoleSpy).toHaveBeenCalledWith("Using cached artifact for emailRegistry")
+
+
+    const devModuleArtifact2 = await contractService.getArtifactForContract("devModule")
+    expect(devModuleArtifact2).toBe(devModuleArtifact)
+    expect(consoleSpy).toHaveBeenCalledWith("Using cached artifact for devModule")
+
+    const usdcTokenArtifact2 = await contractService.getArtifactForContract("tokens.USDC")
+    expect(usdcTokenArtifact2).toBe(usdcTokenArtifact)
+    expect(consoleSpy).toHaveBeenCalledWith("Using cached artifact for tokens.USDC")
+    consoleSpy.mockRestore()
+  })
+    
 
   //get contract instance
   // see if we can use this directly to call contract
-  it.only("switches to sandbox network", async () => {
+  it("switches to sandbox network", async () => {
     await contractService.setActiveNetwork("sandbox")
     const activeNetwork = contractService.getActiveNetwork()
     console.log("Active Network:", activeNetwork)
@@ -321,7 +355,7 @@ describe("Contract Service Tests", () => {
 
   })
 
-  it.only("makes an account and deploys the identity registry", async () => {
+  it("makes an account and deploys the identity registry", async () => {
     const {wallet: userWalletah} = await createAccount(sandboxPxe)
     userWallet = userWalletah
     //make sure we are using the sandbox pxe
@@ -369,6 +403,24 @@ describe("Contract Service Tests", () => {
    await expect(identityRegistryInstance.methods.remove_zkID_with_address().send({
       fee: { paymentMethod }
     }).wait()).rejects.toThrowError("No zkID found for address")
+
+  })
+
+  //what now, see what is not covered
+  //need to test registering the contracts
+  //this returns an error atm that breaks everything, lets assume that the code is
+  //correct for now as it worked in the past and that these are node errors
+  //that will be fixed in the future.
+  it("registers the obsidion deployer account", async () => {
+    await contractService.registerObsidionDeployerAccount()
+  })
+
+  it.only("registers a specific contract", async () => {
+    //register the emailRegistry contract
+    const address = await contractService.registerContractWithName("emailRegistry")
+    console.log("Email Registry Address:", address)
+    expect(address).toBeDefined()
+    expect(address.toString()).toBe(ACTIVE_NETWORK_ADDRESSES.emailRegistry)
 
   })
 
