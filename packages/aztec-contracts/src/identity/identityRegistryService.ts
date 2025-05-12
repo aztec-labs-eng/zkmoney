@@ -1,5 +1,5 @@
 import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
-import { IdentityRegistryContract, IdentityRegistryContractArtifact } from "../artifacts/IdentityRegistry.js"
+import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FEE_MULTIPLIER, RETRY_TRANSACTION_WAIT_OPTIONS, TESTNET_TIMEOUT } from "../utils/constants.js"
 import { EventEmitter } from "eventemitter3"
@@ -45,14 +45,12 @@ export class IdentityRegistryService extends EventEmitter {
     try {
       this.contractService = ContractService.getInstance()
       
-      // Immediately try to register all contracts to avoid PXE registration issues later
       if (this.contractService) {
-        this.contractService.registerContract("identityRegistry").catch(error => {
+        this.contractService.registerContractWithName("identityRegistry").catch(error => {
           console.error("Failed to register contracts during initialization:", error)
         })
       }
     } catch (error) {
-      // It's okay if the ContractService hasn't been initialized yet
       console.log("ContractService not yet initialized, will try to fetch later if needed")
     }
   }
@@ -63,33 +61,6 @@ export class IdentityRegistryService extends EventEmitter {
    */
   public setContractService(contractService: ContractService): void {
     this.contractService = contractService
-  }
-
-  public async registerClass(): Promise<void> {
-    if (!this.identityRegistryAddress) {
-      console.log("Cannot register class: identity registry address not provided")
-      return
-    }
-    
-    // Try to get ContractService if we don't have it yet
-    if (!this.contractService) {
-      try {
-        this.contractService = ContractService.getInstance()
-      } catch (error) {
-        console.error("ContractService not available, cannot register class")
-        return
-      }
-    }
-    
-    try {
-      // Instead of directly calling the protected registerContract method,
-      // we use the getContract method which internally handles registration
-      await this.contractService.getContract("identityRegistry", this.admin)
-      console.log("Successfully registered Identity Registry class")
-    } catch (error) {
-      console.error("Error registering Identity Registry class:", error)
-      throw error
-    }
   }
 
   /**
@@ -108,7 +79,7 @@ export class IdentityRegistryService extends EventEmitter {
     
     try {
       // Fetch the contract instance from the ContractService
-      const contract = await this.contractService.getContract("identityRegistry", this.admin)
+      const contract = await this.contractService.getContractInstance("identityRegistry", this.admin)
       
       // Store the contract address
       this.identityRegistryAddress = contract.address
@@ -121,7 +92,7 @@ export class IdentityRegistryService extends EventEmitter {
     }
   }
 
-  public async getIdentityRegistry(): Promise<IdentityRegistryContract> {
+  public async getIdentityRegistry(): Promise<IdentityRegistryContract | undefined> {
     // If we have no address yet, try to fetch it from ContractService
     if (!this.identityRegistryAddress) {
       // Try to get ContractService if we don't have it yet
@@ -138,6 +109,9 @@ export class IdentityRegistryService extends EventEmitter {
           // Get address from ContractService
           this.identityRegistryAddress = await this.contractService.getContractAddress("identityRegistry")
           console.log(`Retrieved Identity Registry address: ${this.identityRegistryAddress.toString()}`)
+          const artifact = await this.contractService.getArtifactForContract("identityRegistry")
+          const identityRegistryInstance = this.contractService.getContractInstanceWithArtifactandAddress(this.identityRegistryAddress, this.admin, artifact)
+          return identityRegistryInstance
         } catch (error) {
           console.error("Error fetching Identity Registry address from ContractService:", error)
         }
@@ -148,66 +122,7 @@ export class IdentityRegistryService extends EventEmitter {
       throw new Error("Identity registry address not found")
     }
 
-    // Try to ensure contract is registered first
-    if (this.contractService) {
-      try {
-        await this.contractService.registerContract("identityRegistry")
-        console.log("Attempted to register Identity Registry contract")
-      } catch (error) {
-        console.error("Error registering Identity Registry:", error)
-        // Continue anyway - for testnet we're ignoring verification errors
-      }
-    }
-    
-    // Now instantiate the contract directly 
-    try {
-      console.log("Instantiating Identity Registry contract directly")
-      
-      // Force creation by directly calling the constructor with additional options
-      const contractClass = IdentityRegistryContract as any;
-      if (contractClass._createAndValidate) {
-        // Use private method if available to bypass validation
-        return contractClass._createAndValidate(this.identityRegistryAddress, this.admin, { skipValidation: true });
-      }
-      
-      // Fall back to normal instantiation
-      return await IdentityRegistryContract.at(this.identityRegistryAddress, this.admin)
-    } catch (error) {
-      console.error("Error creating Identity Registry contract instance:", error)
-      
-      // FALLBACK: Try the getContract method which may have its own bypass mechanism
-      if (this.contractService) {
-        try {
-          console.log("Trying fallback through ContractService.getContract")
-          const contract = await this.contractService.getContract("identityRegistry", this.admin)
-          return contract as IdentityRegistryContract
-        } catch (innerError) {
-          console.error("All approaches to get Identity Registry failed:", innerError)
-          
-          // Last-ditch effort: Try to create a mock contract that at least has the address
-          try {
-            console.log("Creating minimal mock contract as last resort")
-            const mockContract = {
-              address: this.identityRegistryAddress,
-              withWallet: (wallet: any) => {
-                return {
-                  methods: {
-                    // Add mock methods if needed
-                  }
-                }
-              }
-            } as unknown as IdentityRegistryContract
-            
-            return mockContract
-          } catch (mockError) {
-            console.error("Even mock creation failed:", mockError)
-            throw innerError
-          }
-        }
-      }
-      
-      throw error
-    }
+    return undefined
   }
 
   public async deployIdentityRegistry(): Promise<IdentityRegistryContract> {
@@ -215,10 +130,16 @@ export class IdentityRegistryService extends EventEmitter {
       const identityRegistrySecretKey = Fr.random()
       const identityRegistryPublicKeys = (await deriveKeys(identityRegistrySecretKey)).publicKeys
 
+      if (!this.contractService) {
+        this.contractService = ContractService.getInstance()
+      }
+      const artifact = await this.contractService.getArtifactForContract("identityRegistry")
+
       const contract = IdentityRegistryContract.deployWithPublicKeys(
         identityRegistryPublicKeys,
         this.admin,
         this.admin.getAddress(),
+        artifact
       )
 
       const deployed = await contract.send().deployed({
@@ -234,14 +155,20 @@ export class IdentityRegistryService extends EventEmitter {
 
   public async checkOtherUserZkID(account: KernelAccountWalletWithKey , address: AztecAddress): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry()
+    if (!identityRegistry) {
+      throw new Error("Identity registry not found")
+    }
     const args = [address.toField()]
     const valid = await this.simulateIsValidAddress(args, account, identityRegistry.address)
     return valid
   }
 
   public async checkExistingzkID(account: KernelAccountWalletWithKey): Promise<boolean> {
+    const identityRegistry = await this.getIdentityRegistry()
+    if (!identityRegistry) {
+      throw new Error("Identity registry not found")
+    }
     try {
-      const identityRegistry = await this.getIdentityRegistry()
       const args = [account.getAddress().toField()]
       const valid = await this.simulateIsValidAddress(args, account, identityRegistry.address)
       console.log("does zkid exist: ", valid)
@@ -260,6 +187,9 @@ export class IdentityRegistryService extends EventEmitter {
   ): Promise<IdentityTransactionResult> {
     this.emit("status", "initializing", 10)
     const identityRegistry = await this.getIdentityRegistry()
+    if (!identityRegistry) {
+      throw new Error("Identity registry not found")
+    }
 
     return createAsyncTransaction(
       // Initialize and send transaction
@@ -318,6 +248,9 @@ export class IdentityRegistryService extends EventEmitter {
   ): Promise<IdentityTransactionResult> {
     this.emit("status", "initializing", 10)
     const identityRegistry = await this.getIdentityRegistry()
+    if (!identityRegistry) {
+      throw new Error("Identity registry not found")
+    }
 
     return createAsyncTransaction(
       // Initialize and send transaction
@@ -369,6 +302,9 @@ export class IdentityRegistryService extends EventEmitter {
   ): Promise<IdentityTransactionResult> {
     this.emit("status", "initializing", 10)
     const identityRegistry = await this.getIdentityRegistry()
+    if (!identityRegistry) {
+      throw new Error("Identity registry not found")
+    }
 
     return createAsyncTransaction(
       // Initialize and send transaction
@@ -416,6 +352,9 @@ export class IdentityRegistryService extends EventEmitter {
 
   public async is_valid_zkID(account: KernelAccountWalletWithKey, zk_id: bigint): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry()
+    if (!identityRegistry) {
+      throw new Error("Identity registry not found")
+    }
     try {
       //turn zkid from string to 0x bigint
       const args = [Fr.fromString(zk_id.toString())]
@@ -431,6 +370,9 @@ export class IdentityRegistryService extends EventEmitter {
 
   public async get_address_from_zkID(account: AccountWallet, zk_id: bigint): Promise<AztecAddress> {
     const identityRegistry = await this.getIdentityRegistry()
+    if (!identityRegistry) {
+      throw new Error("Identity registry not found")
+    }
 
     try {
       const zkID = await identityRegistry
@@ -447,6 +389,9 @@ export class IdentityRegistryService extends EventEmitter {
 
   public async get_zkID_from_address(account: AccountWallet): Promise<bigint> {
     const identityRegistry = await this.getIdentityRegistry()
+    if (!identityRegistry) {
+      throw new Error("Identity registry not found")
+    }
 
     try {
       const address = account.getAddress()
@@ -463,8 +408,12 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   private async simulatePublicIsValidZkID(args: Fr[], account: KernelAccountWalletWithKey, contractAddress: AztecAddress): Promise<boolean> {
+    const identityRegistry = await this.getIdentityRegistry()
+    if (!identityRegistry) {
+      throw new Error("Identity registry not found")
+    }
     const functionSignature = "is_valid_zkID(Field)"
-    const response = await simulatePublicCall(account, IdentityRegistryContractArtifact, functionSignature, contractAddress, args)
+    const response = await simulatePublicCall(account, identityRegistry.artifact, functionSignature, contractAddress, args)
     if (!response) {
       throw new Error("Failed to simulate public is_valid_zkID")
     }
@@ -473,8 +422,12 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   private async simulateIsValidAddress(args: Fr[], account: KernelAccountWalletWithKey, contractAddress: AztecAddress): Promise<boolean> {
+    const identityRegistry = await this.getIdentityRegistry()
+    if (!identityRegistry) {
+      throw new Error("Identity registry not found")
+    }
     const functionSignature = "is_valid_address((Field))"
-    const response = await simulatePublicCall(account, IdentityRegistryContractArtifact, functionSignature, contractAddress, args)
+    const response = await simulatePublicCall(account, identityRegistry.artifact, functionSignature, contractAddress, args)
     if (!response) {
       throw new Error("Failed to simulate public is_valid_address")
     }

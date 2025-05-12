@@ -1,9 +1,10 @@
 import * as fs from 'fs'
 import * as path from 'path'
-import { getCommitmentFromDSCProof, getCommitmentInFromDisclosureProof, getCommitmentInFromIDDataProof, getCommitmentInFromIntegrityProof, getCommitmentOutFromIDDataProof, getCommitmentOutFromIntegrityProof, getMerkleRootFromDSCProof, getNullifierFromDisclosureProof, proofToFields, ultraVkToFields } from "@zkpassport/utils"
-import { ZKPassportHelper } from "../../../src/identity/ZkPassportHelper"
-import { ContractProofData } from "../../../src/identity/identityRegistryService"
-import type { ProofResult } from "@zkpassport/utils"
+import { fileURLToPath } from 'url'
+//@ts-ignore
+import { type ProofResult, getCommitmentFromDSCProof, getCommitmentInFromDisclosureProof, getCommitmentInFromIDDataProof, getCommitmentInFromIntegrityProof, getCommitmentOutFromIDDataProof, getCommitmentOutFromIntegrityProof, getMerkleRootFromDSCProof, getNullifierFromDisclosureProof, proofToFields, ultraVkToFields } from "@zkpassport/utils"
+import { ZKPassportHelper } from "../../../src/identity/ZkPassportHelper.js"
+import { ContractProofData } from "../../../src/identity/identityRegistryService.js"
 
 //public inputs
 //proof_a: [0] - certificate_registry_root
@@ -21,7 +22,7 @@ import type { ProofResult } from "@zkpassport/utils"
 //proof_d: [0] - comm_in
 //         [n-1] - scoped_nullifier
 
-//need to check to see if the inputs are jsut 2, or they are all of the public_inouts that are needed
+
 
 /**
  * Format proofs for contract without using ZKPassportHelper
@@ -61,7 +62,8 @@ export async function getContractProofDataFromFixture(): Promise<ContractProofDa
  */
 export async function getVkeysFromFixture() {
   // Define the paths to the fixture files
-  const fixtureDir = path.resolve(__dirname)
+  const __filename = fileURLToPath(import.meta.url)
+  const fixtureDir = path.dirname(__filename)
   const vkeyPaths = {
     vkey_a: path.join(fixtureDir, '1_vkey_sig_check_dsc_tbs_700_rsa_pkcs_4096_sha512.json'),
     vkey_b: path.join(fixtureDir, '2_vkey_sig_check_id_data_tbs_700_rsa_pkcs_2048_sha256.json'),
@@ -100,10 +102,10 @@ export async function getVkeysFromFixture() {
 
   // Convert to BigInt and ensure they match contract's expected size (128)
   const vkeys = {
-    vkey_a: vkeyFields.vkey_a.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)),
-    vkey_b: vkeyFields.vkey_b.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)),
-    vkey_c: vkeyFields.vkey_c.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)),
-    vkey_d: vkeyFields.vkey_d.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f))
+    vkey_a: vkeyFields.vkey_a.map((f: any) => BigInt(f.startsWith('0x') ? f : '0x' + f)),
+    vkey_b: vkeyFields.vkey_b.map((f: any) => BigInt(f.startsWith('0x') ? f : '0x' + f)),
+    vkey_c: vkeyFields.vkey_c.map((f: any) => BigInt(f.startsWith('0x') ? f : '0x' + f)),
+    vkey_d: vkeyFields.vkey_d.map((f: any) => BigInt(f.startsWith('0x') ? f : '0x' + f))
   }
 
   return vkeys
@@ -115,7 +117,8 @@ export async function getVkeysFromFixture() {
  */
 export async function getProofsFromFixture() {
   // Define the paths to the fixture files
-  const fixtureDir = path.resolve(__dirname)
+  const __filename = fileURLToPath(import.meta.url)
+  const fixtureDir = path.dirname(__filename)
   const proofPaths = {
     proof_a: path.join(fixtureDir, '1_sig_check_dsc_tbs_700_rsa_pkcs_4096_sha512_proof.json'),
     proof_b: path.join(fixtureDir, '2_sig_check_id_data_tbs_700_rsa_pkcs_2048_sha256_proof (1).json'),
@@ -133,23 +136,39 @@ export async function getProofsFromFixture() {
 
   // Extract the proofs
   // Process the hex strings with proofToFields
-  const fieldsA = proofToFields(proofData.proof_a.proof);
-  const fieldsB = proofToFields(proofData.proof_b.proof);
-  const fieldsC = proofToFields(proofData.proof_c.proof);
-  const fieldsD = proofToFields(proofData.proof_d.proof);
+  const fieldsA = proofToFields(proofData.proof_a.proof).map((f: string) => BigInt(f.startsWith('0x') ? f : '0x' + f));
+  const fieldsB = proofToFields(proofData.proof_b.proof).map((f: string) => BigInt(f.startsWith('0x') ? f : '0x' + f));
+  const fieldsC = proofToFields(proofData.proof_c.proof).map((f: string) => BigInt(f.startsWith('0x') ? f : '0x' + f));
+  const fieldsD = proofToFields(proofData.proof_d.proof).map((f: string) => BigInt(f.startsWith('0x') ? f : '0x' + f));
+  //pad to length 456
+  while (fieldsA.length < 456) {
+    fieldsA.push(BigInt(0));
+  }
+  while (fieldsB.length < 456) {
+    fieldsB.push(BigInt(0));
+  }
+  while (fieldsC.length < 456) {
+    fieldsC.push(BigInt(0));
+  }
+  while (fieldsD.length < 456) {
+    fieldsD.push(BigInt(0));
+  }
+  
   console.log("Fields A:", fieldsA.length);
   console.log("Fields B:", fieldsB.length);
   console.log("Fields C:", fieldsC.length);
   console.log("Fields D:", fieldsD.length);
 
+  
+
   // Extract proofs and public inputs
   // proofToFields already gives us field elements in hex format
   // We need to convert these to BigInt for the contract
   const proofs = {
-    proof_a: fieldsA.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)),
-    proof_b: fieldsB.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)),
-    proof_c: fieldsC.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f)),
-    proof_d: fieldsD.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f))
+    proof_a: fieldsA.map((f: any) => typeof f === 'string' ? BigInt(f.startsWith('0x') ? f : '0x' + f) : BigInt(f)),
+    proof_b: fieldsB.map((f: any) => typeof f === 'string' ? BigInt(f.startsWith('0x') ? f : '0x' + f) : BigInt(f)),
+    proof_c: fieldsC.map((f: any) => typeof f === 'string' ? BigInt(f.startsWith('0x') ? f : '0x' + f) : BigInt(f)),
+    proof_d: fieldsD.map((f: any) => typeof f === 'string' ? BigInt(f.startsWith('0x') ? f : '0x' + f) : BigInt(f))
   }
 
   // Log the raw public inputs data

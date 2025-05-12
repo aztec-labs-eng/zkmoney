@@ -406,6 +406,14 @@ describe("Contract Service Tests", () => {
 
   })
 
+  it("switched to testnet", async () => {
+    await contractService.setActiveNetwork("testnet")
+    const activeNetwork = contractService.getActiveNetwork()
+    console.log("Active Network:", activeNetwork)
+    expect(activeNetwork).toBe("testnet")
+    
+  })
+
   //what now, see what is not covered
   //need to test registering the contracts
   //this returns an error atm that breaks everything, lets assume that the code is
@@ -415,7 +423,7 @@ describe("Contract Service Tests", () => {
     await contractService.registerObsidionDeployerAccount()
   })
 
-  it.only("registers a specific contract", async () => {
+  it("registers a specific contract", async () => {
     //register the emailRegistry contract
     const address = await contractService.registerContractWithName("emailRegistry")
     console.log("Email Registry Address:", address)

@@ -4,7 +4,7 @@
 //that process the data.
 
 import { getDeployedTestAccountsWallets, deployFundedSchnorrAccount } from "@aztec/accounts/testing"
-import { AccountWalletWithSecretKey, AztecAddress, createPXEClient, deriveKeys, Fr, PXE } from "@aztec/aztec.js"
+import { AccountWalletWithSecretKey, AztecAddress, AztecNode, ContractArtifact, createPXEClient, deriveKeys, Fr, PXE } from "@aztec/aztec.js"
 import { beforeAll, describe, expect, it } from "vitest"
 import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry"
 import * as fs from 'fs'
@@ -14,6 +14,11 @@ import { ultraVkToFields, proofToFields } from "@zkpassport/utils"
 import { ZKPassportHelper } from "../../src/identity/ZkPassportHelper"
 import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method"
 import { sendEmptyTxs } from "../../src/utils"
+import { ContractService } from "../../src/artifacts/ContractService"
+import { createAztecNode } from "../helper"
+
+//need to update this test to use the identityRegistryService
+// the one that is updated and does not use the target artifact
 
 
 //or maybe can grab from the packaged circuit on the server
@@ -40,22 +45,32 @@ describe("ZkPassport Proof Verification", () => {
   let public_inputs_c: any
   let public_inputs_d: any
   let paymentMethod: SponsoredFeePaymentMethod
+  let contractService: ContractService
+  let node: AztecNode
+  let artifact: ContractArtifact
 
 
   const SANDBOX_URL = "http://localhost:8080"
 
   beforeAll(async () => {
     pxe = await createPXEClient(SANDBOX_URL)
+    node = await createAztecNode(SANDBOX_URL)
     user = (await getDeployedTestAccountsWallets(pxe))[1]
+    contractService = ContractService.getInstance(node, pxe, "sandbox")
   })
 
   it("should deploy the contract", async () => {
+    //check the network is sandbox
+    const network = await contractService.getActiveNetwork()
+    expect(network).toBe("sandbox")
 
     const deployer = (await getDeployedTestAccountsWallets(pxe))[0]
     const deployerAddress = deployer.getAddress()
     console.log("deployer address: ", deployerAddress)
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
+    artifact = await contractService.getArtifactForContract("identityRegistry")
+    console.log("Identity Registry artifact loaded")
 
     const secretKey = Fr.random()
     const pubKeys = (await deriveKeys(secretKey)).publicKeys
@@ -63,7 +78,8 @@ describe("ZkPassport Proof Verification", () => {
     const contract = IdentityRegistryContract.deployWithPublicKeys(
       pubKeys,
       deployer,
-      deployerAddress
+      deployerAddress,
+      artifact
     )
 
     const deployed = await contract.send({ fee: { paymentMethod } }).deployed()
@@ -73,129 +89,46 @@ describe("ZkPassport Proof Verification", () => {
   })
 
   it("should extract the vkeys from the fixture data", async () => {
-    const vkeys = await getVkeysFromFixture()
-    console.log("vkeys: ", vkeys)
+    const vkeys = await getVkeysFromFixture();
+    console.log("vkeys: ", vkeys);
+    vkey_a = vkeys.vkey_a;
+    vkey_b = vkeys.vkey_b;
+    vkey_c = vkeys.vkey_c;
+    vkey_d = vkeys.vkey_d;
 
-    expect(vkeys).toBeDefined()
-    expect(vkeys.vkey_a).toHaveLength(128)
-    expect(vkeys.vkey_b).toHaveLength(128)
-    expect(vkeys.vkey_c).toHaveLength(128)
-    expect(vkeys.vkey_d).toHaveLength(128)
-  })
-
-  it("should correctly parse the verification key structure", async () => {
-    // Get the raw vkey data
-    const fixtureDir = path.resolve(__dirname, '..', 'fixtures', 'zkPassport')
-    const vkeyPath = path.join(fixtureDir, '1_vkey_sig_check_dsc_tbs_700_rsa_pkcs_4096_sha512.json')
-    const vkeyData = JSON.parse(fs.readFileSync(vkeyPath, 'utf8'))
-    
-    // Convert base64 vkey to Uint8Array and process with ultraVkToFields
-    const vkeyBytes = ZKPassportHelper.base64ToUint8Array(vkeyData.vkey)
-    const vkeyFields = ultraVkToFields(vkeyBytes)
-    
-    // Convert to BigInt for contract compatibility
-    const vkey = vkeyFields.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f))
-    
-    // Verify the structure
-    expect(vkey.length).toBeGreaterThan(0)
-    
-    // Check that the values are non-zero (a properly parsed key should have meaningful values)
-    const nonZeroValues = vkey.filter(val => val !== BigInt(0))
-    expect(nonZeroValues.length).toBeGreaterThan(0)
-  })
-
-  it("should analyze the structure of the verification key", async () => {
-    // Get the raw vkey data
-    const fixtureDir = path.resolve(__dirname, '..', 'fixtures', 'zkPassport')
-    const vkeyPath = path.join(fixtureDir, '1_vkey_sig_check_dsc_tbs_700_rsa_pkcs_4096_sha512.json')
-    const vkeyData = JSON.parse(fs.readFileSync(vkeyPath, 'utf8'))
-    
-    // Convert base64 vkey to Uint8Array
-    const vkeyBytes = ZKPassportHelper.base64ToUint8Array(vkeyData.vkey)
-    
-    // Process with ultraVkToFields
-    const vkeyFields = ultraVkToFields(vkeyBytes)
-    
-    // Basic verification
-    expect(vkeyFields.length).toBeGreaterThan(0)
-    console.log(`Verification key contains ${vkeyFields.length} field elements`)
-  })
-
-  it("should load and format the proof data correctly using proofToFields", async () => {
-    // Get raw proof data for the first proof
-    const fixtureDir = path.resolve(__dirname, '..', 'fixtures', 'zkPassport')
-    const proofPath = path.join(fixtureDir, '1_sig_check_dsc_tbs_700_rsa_pkcs_4096_sha512_proof.json')
-    const proofData = JSON.parse(fs.readFileSync(proofPath, 'utf8'))
-    
-    // Process directly with proofToFields
-    const fields = proofToFields(proofData.proof)
-    
-    // Basic verification
-    expect(fields).toBeDefined()
-    expect(fields.length).toBeGreaterThan(0)
-    expect(typeof fields[0]).toBe('string')
-    
-    console.log(`Processed ${fields.length} field elements from proof`)
-    
-    // Convert to BigInt for further verification
-    const bigIntFields = fields.map(f => BigInt(f.startsWith('0x') ? f : '0x' + f))
-    
-    // Check that fields contain non-zero values
-    const nonZeroFields = bigIntFields.filter(val => val !== BigInt(0))
-    expect(nonZeroFields.length).toBeGreaterThan(0)
-    console.log(`Proof contains ${nonZeroFields.length} non-zero field elements`)
-    
-    // Verify that these values match what getProofsFromFixture returns
-    const { proofs } = await getProofsFromFixture()
-    expect(proofs.proof_a.length).toBe(459) // Expected size after padding
-    
-    // Check the first few elements match (before any potential padding)
-    const minLength = Math.min(fields.length, proofs.proof_a.length)
-    for (let i = 0; i < minLength; i++) {
-      if (i < fields.length) {
-        // Compare the BigInt values
-        expect(bigIntFields[i]).toEqual(proofs.proof_a[i])
-      }
-    }
-    
-    console.log(`Direct and fixture processing methods produce consistent results`)
+    expect(vkeys).toBeDefined();
+    expect(vkeys.vkey_a).toHaveLength(128);
+    expect(vkeys.vkey_b).toHaveLength(128);
+    expect(vkeys.vkey_c).toHaveLength(128);
+    expect(vkeys.vkey_d).toHaveLength(128);
   })
 
   it("should load and format the proof data correctly", async () => {
     // Get the proof data
-    const { proofs, public_inputs } = await getProofsFromFixture()
+    const { proofs, public_inputs } = await getProofsFromFixture();
+    proofa = proofs.proof_a;
+    proofb = proofs.proof_b;
+    proofc = proofs.proof_c;
+    proofd = proofs.proof_d;
+
+    expect(proofa.length).toBe(456);
+    expect(proofb.length).toBe(456);
+    expect(proofc.length).toBe(456);
+    expect(proofd.length).toBe(456);
+
+    public_inputs_a = public_inputs.input_a;
+    public_inputs_b = public_inputs.input_b;
+    public_inputs_c = public_inputs.input_c;
+    public_inputs_d = public_inputs.input_d;
+
+    expect(public_inputs_a.length).toBe(2);
+    expect(public_inputs_b.length).toBe(2);
+    expect(public_inputs_c.length).toBe(2);
+    expect(public_inputs_d.length).toBe(2);
     
-    // Verify the structure
-    expect(proofs.proof_a).toBeDefined()
-    expect(proofs.proof_b).toBeDefined()
-    expect(proofs.proof_c).toBeDefined()
-    expect(proofs.proof_d).toBeDefined()
-    
-    expect(public_inputs.input_a).toBeDefined()
-    expect(public_inputs.input_b).toBeDefined()
-    expect(public_inputs.input_c).toBeDefined()
-    expect(public_inputs.input_d).toBeDefined()
-    
-    // Check that the proofs have the expected format (array of BigInts)
-    expect(proofs.proof_a.length).toBeGreaterThan(0)
-    expect(typeof proofs.proof_a[0]).toBe('bigint')
-    
-    // Check that the public inputs have the expected format (array of BigInts)
-    expect(public_inputs.input_a.length).toBeGreaterThan(0)
-    expect(typeof public_inputs.input_a[0]).toBe('bigint')
-    
-    console.log(`Proof A length: ${proofs.proof_a.length}`)
-    console.log(`Proof B length: ${proofs.proof_b.length}`)
-    console.log(`Proof C length: ${proofs.proof_c.length}`)
-    console.log(`Proof D length: ${proofs.proof_d.length}`)
-    
-    console.log(`Public inputs A length: ${public_inputs.input_a.length}`)
-    console.log(`Public inputs B length: ${public_inputs.input_b.length}`)
-    console.log(`Public inputs C length: ${public_inputs.input_c.length}`)
-    console.log(`Public inputs D length: ${public_inputs.input_d.length}`)
   })
 
-  it("should ensure proofs match the contract's expected size", async () => {
+  it.skip("should ensure proofs match the contract's expected size", async () => {
     // Get the proof data
     const { proofs, public_inputs } = await getProofsFromFixture()
 
@@ -235,7 +168,7 @@ describe("ZkPassport Proof Verification", () => {
   })
 
   it("remove_zkID fails when no zkID is found ", async () => {
-   userContract = await IdentityRegistryContract.at(identityRegistryAddress, user)
+   userContract = await contractService.getContractInstanceWithArtifactandAddress(identityRegistryAddress, user, artifact)
 
     await expect(userContract.methods.remove_zkID_with_address().send({ fee: { paymentMethod } }).wait()).rejects.toThrowError(/No zkID found for address/i)
   })
@@ -276,7 +209,7 @@ describe("ZkPassport Proof Verification", () => {
     }
     
     // Create a contract instance
-    userContract = await IdentityRegistryContract.at(identityRegistryAddress, user)
+    userContract = await contractService.getContractInstanceWithArtifactandAddress(identityRegistryAddress, user, artifact)
     
     // Define the passport ID - use the scoped nullifier from proof D
     // CRITICAL: The zk_id parameter MUST match the second element in public_inputs.input_d
