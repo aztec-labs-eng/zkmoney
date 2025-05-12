@@ -75,6 +75,7 @@ export async function createKernelAccountWallet(
     salt: SALT?.toString(),
     emailParams: options.emailParams,
   })
+  console.log("deployer: ", deployer.getAddress().toString())
 
   const kernelAccountContractClass: KernelAccountContractClass = options.emailParams
     ? new KernelAccountContractClass(authWitnessProvider, options.emailParams)

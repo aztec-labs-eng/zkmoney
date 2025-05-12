@@ -77,12 +77,12 @@ beforeAll(async () => {
 
   // deploy Validators
   ecdsaAuthenticatorContract = (
-    await EcdsaK256ModuleContract.deploy(deployer)
+    await (await EcdsaK256ModuleContract.deploy(deployer))
       .send({ fee: { paymentMethod: feePaymentMethod } })
       .wait()
   ).contract
   ecdsaAuthenticatorContract = (
-    await EcdsaK256ModuleContract.deploy(deployer)
+    await (await EcdsaK256ModuleContract.deploy(deployer))
       .send({ fee: { paymentMethod: feePaymentMethod } })
       .wait()
   ).contract

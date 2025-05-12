@@ -19,6 +19,8 @@ import { KernelAccountWalletWithKey } from "../../src/kernel/KernelAccountWallet
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
 const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
+const ADDRESS_REGISTRY_ADDRESS = "0x16fd882c721c8219c17f6b4158801858e60627df488e808830e5697ad09b29bd"
+
 
 // pnpm test test/email/emailRegistry.test.ts
 
@@ -118,7 +120,6 @@ describe("EmailRegistryContract", () => {
     registryDeployer = wallets[0]
     console.log("registryDeployer", registryDeployer.getCompleteAddress().address)
     user = wallets[1]
-    console.log("user", user)
 
     // jwt = process.env.JWT!
     // jwt2 = process.env.JWT2!
@@ -133,6 +134,7 @@ describe("EmailRegistryContract", () => {
       BACKEND_URL,
       GOOGLE_CLIENT_ID,
       networkID.toString(),
+      AztecAddress.fromString(ADDRESS_REGISTRY_ADDRESS),
     )
     // await emailRegistryService.initialize()
     // emailRegistryContract = await emailRegistryService.getOrDeployContract()

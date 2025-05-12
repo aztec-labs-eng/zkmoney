@@ -93,12 +93,15 @@ export class AddressStorage {
     const addresses = await this.getStoredAddresses()
     // Check if the current network key exists in addresses
     if (!addresses[networkKey] && network.fetchContracts) {
+      console.log("fetching new addresses, is this being called")
       // If not, fetch and store addresses for this network
       // a condiiton: it should be the same devnet
       const newAddresses = await this.fetchDeployedAddresses(network)
+      console.log("newAddresses", newAddresses)
       addresses[networkKey] = newAddresses
       localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(addresses))
     }
+    console.log("addresses, is this being called 2", addresses)
 
     return addresses[networkKey]
   }
@@ -163,9 +166,11 @@ export class AddressStorage {
     { address: AztecAddress; key: string } | undefined
   > {
     const networkAddresses = await this.getCurrentNetworkAddresses()
+    console.log("networkAddresses", networkAddresses)
     if (!networkAddresses?.obsidionDeployerFPC) {
       return undefined
     }
+    console.log("networkAddresses.obsidionDeployerFPC", networkAddresses.obsidionDeployerFPC)
     return {
       address: AztecAddress.fromString(networkAddresses.obsidionDeployerFPC),
       key: networkAddresses.obsidionDeployerFPCSigningKey,

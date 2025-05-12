@@ -78,3 +78,20 @@ export function getObsidionDeployerFPCWallet(
   
   return getWallet(pxe, address, new ObsidionDeployerFPCContractClass(signingPrivateKey, aztecNode))
 }
+
+
+
+// export async function getObsidionDeployerFPCWallet(
+//   pxe: PXE,
+//   aztecNode: AztecNode,
+//   address: AztecAddress,
+//   signingPrivateKey: GrumpkinScalar,
+// ): Promise<AccountWallet> {
+//   // @ts-expect-error-next-line
+//   console.log("window.foobar", window.foobar)
+//   // @ts-expect-error-next-line
+//   const wallet = await window.foobar
+//   console.log("wallet", wallet)
+//   return wallet
+// }
+// // 

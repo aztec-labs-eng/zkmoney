@@ -1,4 +1,4 @@
-import { AccountManager, AztecNode, Fq, Fr, GrumpkinScalar, PXE } from "@aztec/aztec.js"
+import { AccountManager, AztecNode, Fq, Fr, GrumpkinScalar, loadContractArtifact, PXE } from "@aztec/aztec.js"
 import { computePartialAddress } from "@aztec/stdlib/contract"
 import {
   AddressStorage,
@@ -10,6 +10,7 @@ import {
 
 export const getObsidionDeployer = async (pxe: PXE, aztecNode: AztecNode) => {
   const obsidionDeployerFPC = await AddressStorage.getObsidionDeployerFPC()
+  console.log("obsidionDeployerFPC", obsidionDeployerFPC)
   if (!obsidionDeployerFPC) {
     throw new Error("obsidionDeployerFPC address not found")
   }
@@ -22,6 +23,7 @@ export const getObsidionDeployer = async (pxe: PXE, aztecNode: AztecNode) => {
       obsidionDeployerFPC.address,
       Fq.fromString(obsidionDeployerFPC.key),
     )
+    console.log("obsidionDeployerFPCWallet", obsidionDeployerFPCWallet)
   } catch (error) {
     console.error("getObsidionDeployer: error", error)
     try {
@@ -53,7 +55,7 @@ export const getObsidionDeployer = async (pxe: PXE, aztecNode: AztecNode) => {
       }
       await pxe.registerContract({
         instance: contract,
-        artifact: ObsidionDeployerFPCContractArtifact,
+        artifact: ObsidionDeployerFPCContractArtifact
       })
       // add slight delay to ensure the contract is registered
       await new Promise((resolve) => setTimeout(resolve, 500))

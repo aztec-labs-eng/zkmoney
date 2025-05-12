@@ -3,7 +3,7 @@ import { useState } from "react"
 import { AddressStorage } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import { getObsidionDeployer } from "src/utils/obsidionDeployer"
-import { IdentityRegistryService } from "@obsidion/kernel"
+import { ContractService, IdentityRegistryService } from "@obsidion/kernel"
 
 export const useIdentityRegistry = (wait?: boolean) => {
   const { pxe, isPXESynched, aztecNode } = useNetworkContext()

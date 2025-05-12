@@ -325,6 +325,7 @@ export const useAccount = () => {
           console.log("Creating account with email registry integration")
           console.log("Email registry address:", emailParams.emailRegistryAddr.toString())
         }
+        console.log("deployer: ", deployer.getAddress().toString())
 
         const result = await createKernelAccountWallet(
           pxe,
