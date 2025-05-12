@@ -56,6 +56,7 @@ const ARTIFACTS_URL = "https://artifacts.obsidion.xyz/contracts"
 export class ContractService {
   private artifactCache: Map<string, ContractArtifact> = new Map()
   private contractAddressMap: Map<string, AztecAddress> = new Map()
+  private classIdCache: Map<string, string> = new Map() // Cache for contract class IDs
   private registryData: ContractRegistry | null = null
   private node: AztecNode
   private pxe: PXE
@@ -132,7 +133,10 @@ export class ContractService {
     // Update the node with the correct URL
     await this.updateNodeUrlIfNeeded()
     
+    // Clear both address and artifact caches
     this.contractAddressMap.clear()
+    this.artifactCache.clear()
+    this.classIdCache.clear()
   }
 
   /**
@@ -149,8 +153,14 @@ export class ContractService {
   /**
    * Fetch registry data from the Obsidion registry
    */
-  public async fetchRegistry(): Promise<ContractRegistry> {
+  public async fetchRegistry(): Promise<any> {
     try {
+      // Check if we already have cached data for this network
+      if (this.registryData && this.registryData[this.network]) {
+        console.log(`Using cached registry data for ${this.network}`)
+        return this.registryData[this.network]
+      }
+      
       console.log(`Fetching registry data from ${REGISTRY_URL}`)
       const response = await fetch(REGISTRY_URL)
       
@@ -160,61 +170,190 @@ export class ContractService {
       
       const data = await response.json() as ContractRegistry
       this.registryData = data
-      return data
+      
+      // Return only the data for the active network
+      const networkData = data[this.network]
+      if (!networkData) {
+        throw new Error(`No data found for network ${this.network} in registry`)
+      }
+      
+      return networkData
     } catch (error) {
       console.error("Error fetching contract registry:", error)
       throw error
     }
   }
 
+  public async fetchSpecificContractAddress(contract: string): Promise<any> {
+    // Try to use cached data first
+    if (this.registryData && this.registryData[this.network]) {
+      const cachedData = this.registryData[this.network]
+      return this.extractPropertyFromData(cachedData, contract)
+    }
+    
+    // If no cache, fetch the data
+    const networkData = await this.fetchRegistry()
+    if (!networkData) {
+      throw new Error(`No data found for network ${this.network} in registry`)
+    }
+    
+    return this.extractPropertyFromData(networkData, contract)
+  }
+  
+  /**
+   * Helper method to extract a property from data using dot notation
+   */
+  private extractPropertyFromData(data: any, propertyPath: string): any {
+    // Handle dot notation for nested properties
+    if (propertyPath.includes('.')) {
+      const parts = propertyPath.split('.')
+      let result: any = data
+      for (const part of parts) {
+        if (result && typeof result === 'object') {
+          result = result[part]
+        } else {
+          return undefined
+        }
+      }
+      return result
+    }
+    
+    return data[propertyPath]
+  }
+
   /**
    * Load contract addresses from registry or localStorage
    */
-  public async loadContractAddresses(): Promise<void> {
+  public async loadContractAddresses(): Promise<any> {
     try {
+      // Check if we already have data in the registryData cache
+      if (this.registryData && this.registryData[this.network]) {
+        const cachedData = this.registryData[this.network];
+        console.log("Using cached network addresses");
+        
+        // Make sure the addresses are processed into the map
+        if (this.contractAddressMap.size === 0) {
+          await this.processAddressData(cachedData);
+        }
+        
+        return cachedData;
+      }
+
       // For sandbox, try to load from localStorage
       if (this.network === 'sandbox') {
-        const localAddresses = this.getLocalAddresses()
+        const localAddresses = this.getLocalAddresses();
         if (localAddresses && Object.keys(localAddresses).length > 0) {
-          await this.processAddressData(localAddresses)
-          console.log("Using addresses from localStorage")
-          return
+          await this.processAddressData(localAddresses);
+          console.log("Using addresses from localStorage");
+          
+          // Cache the data
+          if (!this.registryData) {
+            this.registryData = {} as ContractRegistry;
+          }
+          this.registryData[this.network] = localAddresses as any;
+          
+          return localAddresses;
         }
       }
       
       // Fetch from registry
-      console.log(`Fetching registry data from ${REGISTRY_URL}`)
-      const response = await fetch(REGISTRY_URL)
+      console.log(`Fetching registry data from ${REGISTRY_URL}`);
+      const response = await fetch(REGISTRY_URL);
       
       if (!response.ok) {
-        throw new Error(`Failed to fetch registry: ${response.statusText}`)
+        throw new Error(`Failed to fetch registry: ${response.statusText}`);
       }
       
-      const data = await response.json() as ContractRegistry
+      const data = await response.json() as ContractRegistry;
+      this.registryData = data;
       
       if (data[this.network]) {
-        await this.processAddressData(data[this.network])
-        console.log(`Loaded addresses from registry for ${this.network}`)
+        const networkData = data[this.network];
+        await this.processAddressData(networkData);
+        console.log(`Loaded addresses from registry for ${this.network}`);
+        return networkData;
       } else {
-        console.error(`No data found for network ${this.network} in registry`)
+        throw new Error(`No data found for network ${this.network} in registry`);
       }
     } catch (error) {
-      console.error('Error loading contract addresses:', error)
-      throw error
+      console.error('Error loading contract addresses:', error);
+      throw error;
     }
+  }
+
+  /**
+   * Helper method to get token address from symbol
+   * Used to help with TypeScript issues in other methods
+   */
+  private async getTokenAddressBySymbol(tokenSymbol: string): Promise<string | undefined> {
+    // Check the cache first
+    const tokenAddress = this.contractAddressMap.get(tokenSymbol);
+    if (tokenAddress) {
+      console.log(`Found token address in cache: ${tokenAddress.toString()}`);
+      return tokenAddress.toString();
+    }
+    
+    // Check registry
+    const networkData = await this.fetchRegistry();
+    const tokens = networkData.tokens as Record<string, string>;
+    
+    if (tokens && typeof tokens === 'object' && tokens[tokenSymbol]) {
+      const tokenAddressStr = tokens[tokenSymbol];
+      if (typeof tokenAddressStr === 'string') {
+        console.log(`Found token address in registry: ${tokenAddressStr}`);
+        // Cache for future use
+        const address = AztecAddress.fromString(tokenAddressStr);
+        this.contractAddressMap.set(tokenSymbol, address);
+        return tokenAddressStr;
+      }
+    }
+    
+    return undefined;
+  }
+
+  public async loadSpecificContractAddress(contract: string): Promise<any> {
+    // Handle dot notation for tokens (e.g., "tokens.ETH")
+    if (contract.startsWith("tokens.")) {
+      const parts = contract.split(".");
+      if (parts.length === 2) {
+        const tokenSymbol = parts[1];
+        if (!tokenSymbol) {
+          return undefined;
+        }
+        
+        // Make sure addresses are loaded
+        if (this.contractAddressMap.size === 0) {
+          await this.loadContractAddresses();
+        }
+        
+        return await this.getTokenAddressBySymbol(tokenSymbol);
+      }
+    }
+    
+    // For non-token addresses
+    const contractAddresses = await this.loadContractAddresses();
+    return contractAddresses[contract];
   }
 
   /**
    * Process address data into the address map
    */
   private async processAddressData(data: any): Promise<void> {
+    console.log("Processing address data:", JSON.stringify(data, null, 2));
+    
     // Clear existing addresses
-    this.contractAddressMap.clear()
+    this.contractAddressMap.clear();
     
     // Add non-token addresses
     for (const [key, value] of Object.entries(data)) {
       if (key !== 'tokens' && typeof value === 'string') {
-        this.contractAddressMap.set(key, AztecAddress.fromString(value))
+        try {
+          const address = AztecAddress.fromString(value);
+          this.contractAddressMap.set(key, address);
+          console.log(`Added address for ${key}: ${address.toString()}`);
+        } catch (error) {
+          console.error(`Error processing address for ${key}: ${error}`);
+        }
       }
     }
     
@@ -222,10 +361,18 @@ export class ContractService {
     if (data.tokens && typeof data.tokens === 'object') {
       for (const [symbol, address] of Object.entries(data.tokens)) {
         if (typeof address === 'string') {
-          this.contractAddressMap.set(symbol, AztecAddress.fromString(address))
+          try {
+            const aztecAddress = AztecAddress.fromString(address);
+            this.contractAddressMap.set(symbol, aztecAddress);
+            console.log(`Added token address for ${symbol}: ${aztecAddress.toString()}`);
+          } catch (error) {
+            console.error(`Error processing token address for ${symbol}: ${error}`);
+          }
         }
       }
     }
+    
+    console.log(`Processed ${this.contractAddressMap.size} addresses`);
   }
 
   /**
@@ -278,29 +425,78 @@ export class ContractService {
   public async getContractAddress(contract: string): Promise<AztecAddress> {
     // Make sure addresses are loaded
     if (this.contractAddressMap.size === 0) {
-      await this.loadContractAddresses()
+      console.log(`Contract address map is empty, loading addresses first...`);
+      await this.loadContractAddresses();
     }
 
-    // Handle token contracts
+    console.log(`Looking for contract ${contract} in map of size ${this.contractAddressMap.size}`);
+    
+    // Debug: Log all available contract names
+    console.log(`Available contracts: ${Array.from(this.contractAddressMap.keys()).join(', ')}`);
+
+    // Handle token contracts with dot notation (e.g., "tokens.ETH")
+    if (contract.startsWith("tokens.")) {
+      const parts = contract.split(".");
+      if (parts.length === 2) {
+        const tokenSymbol = parts[1];
+        if (!tokenSymbol) {
+          throw new Error(`Invalid token format: ${contract}`);
+        }
+        
+        // Try to get the token address
+        const tokenAddress = this.contractAddressMap.get(tokenSymbol);
+        if (tokenAddress) {
+          return tokenAddress;
+        }
+        
+        // Try registry
+        const addressStr = await this.getTokenAddressBySymbol(tokenSymbol);
+        if (addressStr) {
+          return AztecAddress.fromString(addressStr);
+        }
+        
+        throw new Error(`Token ${tokenSymbol} not found for network ${this.network}`);
+      }
+    }
+
+    // Rest of the method remains the same
     if (contract.startsWith("token:")) {
-      const tokenSymbol = contract.split(":")[1]
+      const tokenSymbol = contract.split(":")[1];
       if (!tokenSymbol) {
-        throw new Error(`Token symbol not found for contract ${contract}`)
+        throw new Error(`Token symbol not found for contract ${contract}`);
       }
-      const address = this.contractAddressMap.get(tokenSymbol)
+      const address = this.contractAddressMap.get(tokenSymbol);
       if (address) {
-        return address
+        return address;
       }
-      throw new Error(`Token ${tokenSymbol} not found for network ${this.network}`)
+      throw new Error(`Token ${tokenSymbol} not found for network ${this.network}`);
     }
 
     // Handle other contracts
-    const address = this.contractAddressMap.get(contract)
+    const address = this.contractAddressMap.get(contract);
     if (address) {
-      return address
+      console.log(`Found address for ${contract}: ${address.toString()}`);
+      return address;
     }
 
-    throw new Error(`Contract ${contract} not found for network ${this.network}`)
+    // Try fetching from registry directly as fallback
+    try {
+      console.log(`Address not found in map, trying to fetch from registry directly...`);
+      const networkData = await this.fetchRegistry();
+      const value = networkData[contract];
+      
+      if (value && typeof value === 'string') {
+        const aztecAddress = AztecAddress.fromString(value);
+        // Cache for future use
+        this.contractAddressMap.set(contract, aztecAddress);
+        console.log(`Found address in registry: ${aztecAddress.toString()}`);
+        return aztecAddress;
+      }
+    } catch (error) {
+      console.error(`Error fetching from registry: ${error}`);
+    }
+
+    throw new Error(`Contract ${contract} not found for network ${this.network}`);
   }
 
   /**
@@ -308,65 +504,155 @@ export class ContractService {
    */
   public async getArtifact(contract: string): Promise<ContractArtifact> {
     // Check cache first
-    const cachedArtifact = this.artifactCache.get(contract)
+    const cachedArtifact = this.artifactCache.get(contract);
     if (cachedArtifact) {
-      console.log(`Returning cached artifact for ${contract}`)
-      return cachedArtifact
+      console.log(`Returning cached artifact for ${contract}`);
+      return cachedArtifact;
     }
     
     try {
-      // Get the address for this contract
-      const address = await this.getContractAddress(contract)
-      
-      // Download the artifact for this address
-      const noirArtifact = await this.downloadArtifactForAddress(address.toString())
-      
-      // Convert and cache
-      const contractArtifact = loadContractArtifact(noirArtifact)
-      this.artifactCache.set(contract, contractArtifact)
-      
-      return contractArtifact
+      // Try the getArtifactForContract method which includes better handling
+      return await this.getArtifactForContract(contract);
     } catch (error) {
-      console.error(`Error fetching artifact for contract ${contract}:`, error)
-      throw error
+      console.error(`Error in getArtifact for contract ${contract}:`, error);
+      throw error;
+    }
+  }
+
+  public async getArtifactForContract(contract: string): Promise<ContractArtifact> {
+    try {
+      // Check if already cached
+      if (this.artifactCache.has(contract)) {
+        console.log(`Using cached artifact for ${contract}`);
+        return this.artifactCache.get(contract)!;
+      }
+      
+      // Save current network to restore later
+      const currentNetwork = this.network;
+      
+      try {
+        // Temporarily switch to testnet for artifact fetching
+        if (this.network !== 'testnet') {
+          console.log(`Temporarily using testnet to fetch artifact for ${contract}`);
+          // Only change network variable, don't clear caches or change node
+          this.network = 'testnet';
+        }
+        
+        // Make sure addresses are loaded for testnet
+        if (this.contractAddressMap.size === 0) {
+          await this.loadContractAddresses();
+        }
+        
+        // Get the address (from testnet)
+        const address = await this.getContractAddress(contract);
+        console.log(`Got testnet address for ${contract}: ${address.toString()}`);
+        
+        // Get the class ID and download artifact from testnet
+        const noirArtifact = await this.downloadArtifactForAddress(address.toString());
+        
+        // Convert and cache
+        const contractArtifact = loadContractArtifact(noirArtifact) as unknown as ContractArtifact;
+        this.artifactCache.set(contract, contractArtifact);
+        
+        return contractArtifact;
+      } finally {
+        // Restore original network
+        if (currentNetwork !== 'testnet') {
+          console.log(`Restoring network to ${currentNetwork}`);
+          this.network = currentNetwork;
+          
+          // Clear the contractAddressMap if we're in a different network
+          // but keep the artifact (which is now cached)
+          this.contractAddressMap.clear();
+        }
+      }
+    } catch (error) {
+      console.error(`Error getting artifact for contract ${contract}:`, error);
+      throw error;
     }
   }
 
   /**
    * Download the artifact for a specific address
+   * Always uses the common artifacts repository regardless of current network
    */
   private async downloadArtifactForAddress(address: string): Promise<NoirCompiledContract> {
     try {
-      console.log(`Getting class ID for contract at ${address}`)
+      console.log(`Getting class ID for contract at ${address}`);
+      
       // First get the class ID for the contract address
-      const classId = await this.getClassIdForContractAddress(address)
-      
-      console.log(`Downloading artifact for class ID ${classId} from ${ARTIFACTS_URL}/${classId}.json`)
-      const response = await fetch(`${ARTIFACTS_URL}/${classId}.json`)
-      
-      if (!response.ok) {
-        throw new Error(`Failed to fetch artifact for class ID ${classId}: ${response.statusText}`)
+      let classId;
+      try {
+        classId = await this.getClassIdForContractAddress(address);
+      } catch (error) {
+        console.error(`Error getting class ID: ${error}`);
+        // If we can't get the class ID from the standard method, try a direct RPC call
+        console.log(`Attempting direct RPC call to get contract...`);
+        classId = await this.getClassIdFromDirectRpc(address);
       }
       
-      const data = await response.json() as NoirCompiledContract  
-      console.log(`Successfully downloaded artifact for class ID ${classId}`)
+      if (!classId) {
+        throw new Error(`Could not get class ID for contract at ${address}`);
+      }
+      
+      // All artifacts for all networks are stored in the same repository
+      console.log(`Downloading artifact for class ID ${classId} from ${ARTIFACTS_URL}/${classId}.json`);
+      const response = await fetch(`${ARTIFACTS_URL}/${classId}.json`);
+      
+      if (!response.ok) {
+        throw new Error(`Failed to fetch artifact for class ID ${classId}: ${response.statusText}`);
+      }
+      
+      const data = await response.json() as NoirCompiledContract;
+      console.log(`Successfully downloaded artifact for class ID ${classId}`);
 
       // Convert to NoirCompiledContract
-      const noirArtifact = loadContractArtifact(data) as unknown as NoirCompiledContract
-      return noirArtifact
+      const noirArtifact = loadContractArtifact(data) as unknown as NoirCompiledContract;
+      return noirArtifact;
     } catch (error) {
-      console.error(`Error downloading artifact for address ${address}:`, error)
-      throw error
+      console.error(`Error downloading artifact for address ${address}:`, error);
+      throw error;
     }
   }
-
+  
+  /**
+   * Get the class ID for a contract
+   */
+  public async getClassIdForContract(contract: string): Promise<string> {
+    // First get the address
+    const address = await this.getContractAddress(contract)
+    const addressStr = address.toString()
+    
+    // Check if we have a cached class ID for this address
+    if (this.classIdCache.has(addressStr)) {
+      console.log(`Using cached class ID for ${contract} at ${addressStr}`)
+      return this.classIdCache.get(addressStr)!
+    }
+    
+    // Otherwise fetch the class ID
+    const classId = await this.getClassIdForContractAddress(addressStr)
+    
+    // Cache the result
+    this.classIdCache.set(addressStr, classId)
+    
+    return classId
+  }
+  
   /**
    * Get the class ID for a contract address
    */
   private async getClassIdForContractAddress(address: string): Promise<string> {
+    // Check if we have a cached class ID for this address
+    if (this.classIdCache.has(address)) {
+      console.log(`Using cached class ID for contract at ${address}`)
+      return this.classIdCache.get(address)!
+    }
+  
     try {
-      console.log(`Fetching class ID for contract at ${address} from node ${this.nodeUrl}`)
-      const response = await fetch(this.nodeUrl, {
+      // Always use testnet node URL for getting class IDs
+      const apiUrl = NODE_URL;
+      console.log(`Fetching class ID for contract at ${address} from node ${apiUrl}`)
+      const response = await fetch(apiUrl, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -387,6 +673,10 @@ export class ContractService {
       
       const classId = data.result.originalContractClassId
       console.log(`Found class ID for contract at ${address}: ${classId}`)
+      
+      // Cache the result
+      this.classIdCache.set(address, classId)
+      
       return classId
     } catch (error) {
       console.error(`Failed to get class ID for contract at ${address}:`, error)
@@ -395,9 +685,52 @@ export class ContractService {
   }
 
   /**
+   * Fallback method to get class ID directly via RPC
+   */
+  private async getClassIdFromDirectRpc(address: string): Promise<string> {
+    try {
+      // Always use testnet node URL for direct RPC calls
+      const apiUrl = NODE_URL;
+      console.log(`Making direct RPC call to get contract at ${address} using ${apiUrl}`)
+      const response = await fetch(apiUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: Math.floor(Math.random() * 10 ** 10),
+          method: "node_getContract",
+          params: [address],
+        }),
+      });
+      
+      const data = await response.json();
+      console.log(`RPC response:`, JSON.stringify(data, null, 2));
+      
+      if (data.error) {
+        throw new Error(`Failed to get contract: ${data.error.message}`);
+      }
+      
+      if (!data.result || !data.result.originalContractClassId) {
+        throw new Error(`No class ID found in RPC response`);
+      }
+      
+      const classId = data.result.originalContractClassId;
+      console.log(`Found class ID via direct RPC: ${classId}`);
+      
+      // Cache the result
+      this.classIdCache.set(address, classId);
+      
+      return classId;
+    } catch (error) {
+      console.error(`Failed to get class ID via direct RPC: ${error}`);
+      throw error;
+    }
+  }
+
+  /**
    * Get a contract instance for a specific contract by name
    */
-  public async getContract(contract: string, account: AccountWallet): Promise<ContractBase> {
+  public async getContractInstance(contract: string, account: AccountWallet): Promise<ContractBase> {
     try {
       // Get the contract address
       const contractAddress = await this.getContractAddress(contract)
@@ -412,6 +745,11 @@ export class ContractService {
       throw error
     }
   }
+
+  public async getContractInstanceWithArtifactandAddress(contractAddress: AztecAddress, account: AccountWallet, artifact: ContractArtifact): Promise<any> {
+    return await Contract.at(contractAddress, artifact, account) as unknown as ContractBase
+  }
+
 
   /**
    * Register the obsidion deployer account for testnet

@@ -1,6 +1,6 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { EmailRegistryContract, EscrowForSTSContractArtifact } from "../../src/artifacts/index.js"
-import { AccountWalletWithSecretKey, AztecAddress, createLogger, createPXEClient, deriveKeys, Fr, PXE, SponsoredFeePaymentMethod } from "@aztec/aztec.js"
+import { AccountWalletWithSecretKey, AztecAddress, createLogger, createPXEClient, deriveKeys, Fr, PXE } from "@aztec/aztec.js"
 import { SANDBOX_URL } from "../constants.js"
 
 import { PublicKeyRegistry, EmailRegistryService, stringToFixedByteArray, bytesToFields, processAud, prepareJwtFromGoogle } from "../../src/email"
@@ -11,7 +11,7 @@ import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { EscrowForSTSContract } from "../../src/artifacts"
 import { createAccount, deployToken } from "../helper.js"
-import { getSponsoredFeePaymentMethod } from "../../src/fee/index.js"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/index.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { setupFetchInterceptor } from "../utils/customizableFetchInterceptor.js"
 
