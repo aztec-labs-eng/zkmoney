@@ -116,15 +116,25 @@ export class IdentityRegistryService extends EventEmitter {
           console.error("Error fetching Identity Registry address from ContractService:", error)
         }
       }
-    }
-    
-    if (!this.identityRegistryAddress) {
-      throw new Error("Identity registry address not found")
-    }
 
-    return undefined
+      if (!this.identityRegistryAddress) {
+        throw new Error("Identity registry address not found")
+      }
+
+      return undefined
+    }
+    if(this.contractService){
+      try {
+        const artifact = await this.contractService.getArtifactForContract("identityRegistry")
+        return this.contractService.getContractInstanceWithArtifactandAddress(this.identityRegistryAddress, this.admin, artifact)
+      } catch (error) {
+        console.error("Error creating instance from existing address:", error)
+        throw error
+      }
+    } else {
+      throw new Error("Contract service not available to create instance from address")
+    }
   }
-
   public async deployIdentityRegistry(): Promise<IdentityRegistryContract> {
     try {
       const identityRegistrySecretKey = Fr.random()

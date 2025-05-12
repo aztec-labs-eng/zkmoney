@@ -1,7 +1,7 @@
-import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
+import { AccountWallet, AztecAddress, ContractArtifact, ContractBase, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { EventEmitter } from "eventemitter3"
-import { EmailRegistryContract, EmailRegistryContractArtifact } from "../artifacts/EmailRegistry.js"
+import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
 import { stringToFixedByteArray, bytesToFields, EMAIL_LEN, processAud, JwtInput } from "./utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { EmailRegistryStoreClient } from "./RegistryStoreClient.js"
@@ -11,6 +11,7 @@ import { createAsyncTransaction, isValidBool } from "../utils/helper.js"
 import { EmailTransactionResult, EmailRemoveTransactionResult } from "../utils/types.js"
 import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
+import { ContractService } from "../artifacts/ContractService.js"
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 
 export class EmailRegistryService extends EventEmitter {
@@ -18,6 +19,8 @@ export class EmailRegistryService extends EventEmitter {
   private emailRegistryStoreClient: EmailRegistryStoreClient
   private googleClientId: string
   private emailRegistryAddress: AztecAddress | undefined
+  private contractService: ContractService | undefined
+
   constructor(
     admin: AccountWallet,
     backendUrl: string,
@@ -30,14 +33,97 @@ export class EmailRegistryService extends EventEmitter {
     this.emailRegistryAddress = emailRegistryAddress
     this.emailRegistryStoreClient = new EmailRegistryStoreClient(backendUrl, networkId)
     this.googleClientId = googleClientId
+
+    //try to get ContractService singleton Instance
+    try{
+      this.contractService = ContractService.getInstance()
+
+      if(this.contractService){
+        this.contractService.registerContractWithName("emailRegistry").catch((error) => {
+          console.error("Error registering email registry contract:", error)
+        })
+      }
+    } catch (error) {
+      console.error("Error getting ContractService instance:", error)
+    }
   }
 
-  public async getEmailRegistry() {
-    if (!this.emailRegistryAddress) {
-      throw new Error("Email registry address not found")
-    }
-    return await EmailRegistryContract.at(this.emailRegistryAddress, this.admin)
+  public setContractService(contractService: ContractService) {
+    this.contractService = contractService
   }
+
+  public async fetchContractFromService(): Promise<ContractBase> {
+    // Try to get ContractService if we don't have it yet
+    if (!this.contractService) {
+      try {
+        this.contractService = ContractService.getInstance()
+      } catch (error) {
+        throw new Error("ContractService not available, cannot fetch contract")
+      }
+    }
+    
+    try {
+      // Fetch the contract instance from the ContractService
+      const contract = await this.contractService.getContractInstance("emailRegistry", this.admin)
+      
+      // Store the contract address
+      this.emailRegistryAddress = contract.address
+      
+      console.log(`Fetched Email Registry contract at ${this.emailRegistryAddress.toString()}`)
+      return contract
+    } catch (error) {
+      console.error("Error fetching Identity Registry contract from ContractService:", error)
+      throw error
+    }
+  }
+
+  public async getEmailRegistry(): Promise<EmailRegistryContract | undefined> {
+    if (!this.emailRegistryAddress) {
+      if(!this.contractService){
+        try{
+          this.contractService = ContractService.getInstance()
+        } catch (error) {
+          throw new Error("ContractService not available, cannot fetch contract")
+        }
+      }
+      if(this.contractService){
+        try {
+          //get address from contract service
+          this.emailRegistryAddress = await this.contractService.getContractAddress("emailRegistry")
+          console.log(`Fetched Email Registry contract at ${this.emailRegistryAddress.toString()}`)
+          const artifact = await this.contractService.getArtifactForContract("emailRegistry")
+          const emailRegistryInstance = this.contractService.getContractInstanceWithArtifactandAddress( this.emailRegistryAddress, this.admin, artifact)
+          return emailRegistryInstance
+        } catch (error) {
+          console.error("Error fetching Email Registry contract from ContractService:", error)
+          throw error
+        }
+      }
+
+      if(!this.emailRegistryAddress) {
+        throw new Error("Email registry address not found")
+      }
+      return undefined
+    }
+    
+    // This was the missing part - handling when emailRegistryAddress is already set
+    if(this.contractService){
+      try {
+        const artifact = await this.contractService.getArtifactForContract("emailRegistry")
+        return this.contractService.getContractInstanceWithArtifactandAddress(
+          this.emailRegistryAddress, 
+          this.admin, 
+          artifact
+        )
+      } catch (error) {
+        console.error("Error creating instance from existing address:", error)
+        throw error
+      }
+    } else {
+      throw new Error("Contract service not available to create instance from address")
+    }
+  }
+
 
   public async registerEmail(
     account: KernelAccountWalletWithKey | AccountWallet,
@@ -47,6 +133,9 @@ export class EmailRegistryService extends EventEmitter {
     options?: SendMethodOptions,
   ): Promise<EmailTransactionResult> {
     const emailRegistry = await this.getEmailRegistry()
+    if(!emailRegistry){
+      throw new Error("Email registry not found")
+    }
     
     this.emit("status", "initializing", 10)
 
@@ -64,10 +153,13 @@ export class EmailRegistryService extends EventEmitter {
       let isNowValid
       if (account instanceof KernelAccountWalletWithKey) {
         const args = [Fr.fromString(input.jwk_id)]
-        isNowValid = await this.simulatePublicIsValidJwk(args, account, this.emailRegistryAddress)
+        isNowValid = await this.simulatePublicIsValidJwk(args, account, this.emailRegistryAddress, emailRegistry.artifact)
         console.log("result", isNowValid)
       } else {
         const emailRegistry = await this.getEmailRegistry()
+        if(!emailRegistry){
+          throw new Error("Email registry not found")
+        }
         isNowValid = await emailRegistry
           .withWallet(account)
           .methods.is_valid_jwk(Fr.fromString(input.jwk_id))
@@ -178,6 +270,9 @@ export class EmailRegistryService extends EventEmitter {
     options?: SendMethodOptions,
   ): Promise<EmailTransactionResult> {
     const emailRegistry = await this.getEmailRegistry()
+    if(!emailRegistry){
+      throw new Error("Email registry not found")
+    }
     
     this.emit("status", "initializing", 10)
 
@@ -333,6 +428,7 @@ export class EmailRegistryService extends EventEmitter {
         throw new Error("Email registry not found")
       }
 
+
       // Hash the email using the same method as in the contract
       const emailHash : Fr = await this.getEmailHash(email) as unknown as Fr
       //TODO: This is gross and there is no way it works
@@ -344,7 +440,7 @@ export class EmailRegistryService extends EventEmitter {
 
       const associatedAddress = await simulatePublicCall(
         account, 
-        EmailRegistryContractArtifact, 
+        emailRegistry.artifact, 
         functionSignature, 
         emailRegistry.address, 
         args
@@ -376,6 +472,9 @@ export class EmailRegistryService extends EventEmitter {
   public async updateContractJWK_ID(init?: boolean, account?: KernelAccountWalletWithKey) {
     const hashFields = await this.fetchGooglePublicKeys()
     const emailRegistry = await this.getEmailRegistry()
+    if(!emailRegistry){
+      throw new Error("Email registry not found")
+    }
 
     // Check each hash and add if not already whitelisted
     for (const hash of hashFields) {
@@ -383,7 +482,7 @@ export class EmailRegistryService extends EventEmitter {
 
       if (account) {
         const args = [hash]
-        valid = await this.simulatePublicIsValidJwk(args, account, emailRegistry.address)
+        valid = await this.simulatePublicIsValidJwk(args, account, emailRegistry.address, emailRegistry.artifact)
       } else {
         // Fallback to direct contract simulation if no account provided
         valid = await emailRegistry
@@ -417,11 +516,13 @@ export class EmailRegistryService extends EventEmitter {
 
   public async is_valid_jwk(jwkId: Fr, account?: KernelAccountWalletWithKey): Promise<boolean> {
     const emailRegistry = await this.getEmailRegistry()
+    if(!emailRegistry){
+      throw new Error("Email registry not found")
+    }
     let valid
     if (account) {
       const args = [jwkId]
-      valid = await this.simulatePublicIsValidJwk(args, account, emailRegistry.address
-      )
+      valid = await this.simulatePublicIsValidJwk(args, account, emailRegistry.address, emailRegistry.artifact)
     } else {
       valid = await emailRegistry.methods.is_valid_jwk(jwkId).simulate()
     }
@@ -445,10 +546,13 @@ export class EmailRegistryService extends EventEmitter {
     for (const storedJwkId of storedJwkIds) {
       if (!convertedCurrentGoogleKeys.includes(storedJwkId)) {
         const emailRegistry = await this.getEmailRegistry()
+        if(!emailRegistry){
+          throw new Error("Email registry not found")
+        }
         let isStillValid : boolean
         if (account){
           const args = [Fr.fromString(storedJwkId)]
-          isStillValid = await this.simulatePublicIsValidJwk(args, account, emailRegistry.address)
+          isStillValid = await this.simulatePublicIsValidJwk(args, account, emailRegistry.address, emailRegistry.artifact)
         } else{
          isStillValid = await emailRegistry
           .withWallet(this.admin)
@@ -483,8 +587,12 @@ export class EmailRegistryService extends EventEmitter {
   public async addAudToContract() {
     //check if aud is already in the contract
     const audHashFr = Fr.fromString(processAud(this.googleClientId))
+    const emailRegistry = await this.getEmailRegistry()
+    if(!emailRegistry){
+      throw new Error("Email registry not found")
+    }
+
     try {
-      const emailRegistry = await this.getEmailRegistry()
       const isAudInContract = await emailRegistry.methods.is_aud_allowed(audHashFr).simulate()
       if (isAudInContract) {
         console.log("Aud already in contract")
@@ -502,8 +610,11 @@ export class EmailRegistryService extends EventEmitter {
   }
 
   public async removeAudFromContract(aud: string) {
+    const emailRegistry = await this.getEmailRegistry()
+    if(!emailRegistry){
+      throw new Error("Email registry not found")
+    }
     try {
-      const emailRegistry = await this.getEmailRegistry()
       const tx = await emailRegistry.methods
         .remove_aud(Fr.fromString(processAud(aud)))
         .send()
@@ -529,10 +640,18 @@ export class EmailRegistryService extends EventEmitter {
     const emailRegistrySecretKey = Fr.random()
     const emailRegistryPublicKeys = (await deriveKeys(emailRegistrySecretKey)).publicKeys
 
+    if(!this.contractService){
+      throw new Error("Contract service not found")
+    }
+
+    const artifact = await this.contractService.getArtifactForContract("emailRegistry")
+
+
     const contract = EmailRegistryContract.deployWithPublicKeys(
       emailRegistryPublicKeys,
       this.admin,
       this.admin.getAddress(),
+      artifact
     )
 
     const deployed = await contract.send().deployed({
@@ -544,11 +663,29 @@ export class EmailRegistryService extends EventEmitter {
   }
 
   async deployEmailRegistryAndInitialize() {
-    const emailRegistry = !this.emailRegistryAddress
-      ? await this.deployEmailRegistry()
-      : await EmailRegistryContract.at(this.emailRegistryAddress, this.admin)
+    if(!this.contractService){
+      throw new Error("Contract service not found")
+    }
+    
+    console.log("Deploying and initializing Email Registry contract...")
+    // Deploy the contract
+    const emailRegistry = await this.deployEmailRegistry()
+    this.emailRegistryAddress = emailRegistry.address
+    
+    // After deployment, get a contract instance 
+    const emailRegistryInstance = await this.getEmailRegistry()
+    if (!emailRegistryInstance) {
+      throw new Error("Failed to get email registry instance after deployment")
+    }
+    
+    // Initialize with Google keys
+    console.log("Adding JWT keys to contract...")
     await this.updateContractJWK_ID(true)
+    
+    // Add audience
+    console.log("Adding audience to contract...")
     await this.addAudToContract()
+    
     return emailRegistry
   }
 
@@ -562,9 +699,9 @@ export class EmailRegistryService extends EventEmitter {
     return emailHash
   }
 
-  private async simulatePublicIsValidJwk(args: Fr[], account: KernelAccountWalletWithKey, contractAddress: AztecAddress): Promise<boolean> {
+  private async simulatePublicIsValidJwk(args: Fr[], account: KernelAccountWalletWithKey, contractAddress: AztecAddress, artifact: ContractArtifact): Promise<boolean> {
       const functionSignature = "is_valid_jwk(Field)"
-      const response = await simulatePublicCall(account, EmailRegistryContractArtifact, functionSignature, contractAddress, args)
+      const response = await simulatePublicCall(account, artifact, functionSignature, contractAddress, args)
       if (!response) {
         throw new Error("Failed to simulate public is_valid_jwk")
       }

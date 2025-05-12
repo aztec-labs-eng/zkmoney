@@ -34,11 +34,6 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-// @ts-ignore
-import EmailRegistryContractArtifactJson from '../../contracts/email_registry/target/email_registry-EmailRegistry.json' assert { type: 'json' };
-export const EmailRegistryContractArtifact = loadContractArtifact(EmailRegistryContractArtifactJson as NoirCompiledContract);
-
-
 
 /**
  * Type-safe interface for contract EmailRegistry;
@@ -47,9 +42,10 @@ export class EmailRegistryContract extends ContractBase {
   
   private constructor(
     instance: ContractInstanceWithAddress,
+    artifact: ContractArtifact,
     wallet: Wallet,
   ) {
-    super(instance, EmailRegistryContractArtifact, wallet);
+    super(instance, artifact, wallet);
   }
   
 
@@ -63,37 +59,50 @@ export class EmailRegistryContract extends ContractBase {
   public static async at(
     address: AztecAddress,
     wallet: Wallet,
+    artifact: ContractArtifact,
   ) {
-    return Contract.at(address, EmailRegistryContract.artifact, wallet) as Promise<EmailRegistryContract>;
+    return Contract.at(address, artifact, wallet) as Promise<EmailRegistryContract>;
   }
 
   
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, admin: AztecAddressLike) {
-    return new DeployMethod<EmailRegistryContract>(PublicKeys.default(), wallet, EmailRegistryContractArtifact, EmailRegistryContract.at, Array.from(arguments).slice(1));
+  public static deploy(wallet: Wallet, admin: AztecAddressLike, artifact: ContractArtifact) {
+    return new DeployMethod<EmailRegistryContract>(
+      PublicKeys.default(), 
+      wallet, 
+      artifact, 
+      (address, w) => EmailRegistryContract.at(address, w, artifact), 
+      [admin]
+    );
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, admin: AztecAddressLike) {
-    return new DeployMethod<EmailRegistryContract>(publicKeys, wallet, EmailRegistryContractArtifact, EmailRegistryContract.at, Array.from(arguments).slice(2));
+  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, admin: AztecAddressLike, artifact: ContractArtifact) {
+    return new DeployMethod<EmailRegistryContract>(
+      publicKeys, 
+      wallet, 
+      artifact, 
+      (address, w) => EmailRegistryContract.at(address, w, artifact), 
+      [admin]
+    );
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
   public static deployWithOpts<M extends keyof EmailRegistryContract['methods']>(
-    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet },
+    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet, artifact: ContractArtifact },
     ...args: Parameters<EmailRegistryContract['methods'][M]>
   ) {
     return new DeployMethod<EmailRegistryContract>(
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
-      EmailRegistryContractArtifact,
-      EmailRegistryContract.at,
+      opts.artifact,
+      (address, w) => EmailRegistryContract.at(address, w, opts.artifact),
       Array.from(arguments).slice(1),
       opts.method ?? 'constructor',
     );
@@ -105,14 +114,14 @@ export class EmailRegistryContract extends ContractBase {
    * Returns this contract's artifact.
    */
   public static get artifact(): ContractArtifact {
-    return EmailRegistryContractArtifact;
+    return this.artifact;
   }
 
   /**
    * Returns this contract's artifact with public bytecode.
    */
   public static get artifactForPublic(): ContractArtifact {
-    return loadContractArtifactForPublic(EmailRegistryContractArtifactJson as NoirCompiledContract);
+    return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract);
   }
   
 
