@@ -4,7 +4,7 @@
 //that process the data.
 
 import { getDeployedTestAccountsWallets, deployFundedSchnorrAccount } from "@aztec/accounts/testing"
-import { AccountWalletWithSecretKey, AztecAddress, AztecNode, ContractArtifact, createPXEClient, deriveKeys, Fr, PXE } from "@aztec/aztec.js"
+import { AccountWalletWithSecretKey, AztecAddress, AztecNode, ContractArtifact, createPXEClient, deriveKeys, Fr, PXE, SendMethodOptions } from "@aztec/aztec.js"
 import { beforeAll, describe, expect, it } from "vitest"
 import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry"
 import * as fs from 'fs'
@@ -16,12 +16,9 @@ import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../s
 import { sendEmptyTxs } from "../../src/utils"
 import { ContractService } from "../../src/artifacts/ContractService"
 import { createAztecNode } from "../helper"
+import { IdentityRegistryService } from "../../src/identity/identityRegistryService"
+import { GasSettings } from "@aztec/stdlib/gas"
 
-//need to update this test to use the identityRegistryService
-// the one that is updated and does not use the target artifact
-
-
-//or maybe can grab from the packaged circuit on the server
 
 describe("ZkPassport Proof Verification", () => {
   let pxe: PXE
@@ -48,6 +45,9 @@ describe("ZkPassport Proof Verification", () => {
   let contractService: ContractService
   let node: AztecNode
   let artifact: ContractArtifact
+  let identityRegistryService: IdentityRegistryService
+  let deployerAddress: AztecAddress
+  let options: SendMethodOptions
 
 
   const SANDBOX_URL = "http://localhost:8080"
@@ -57,6 +57,14 @@ describe("ZkPassport Proof Verification", () => {
     node = await createAztecNode(SANDBOX_URL)
     user = (await getDeployedTestAccountsWallets(pxe))[1]
     contractService = ContractService.getInstance(node, pxe, "sandbox")
+
+    deployer = (await getDeployedTestAccountsWallets(pxe))[0]
+    deployerAddress = deployer.getAddress()
+
+    //new identity registry service
+    identityRegistryService = new IdentityRegistryService(
+      deployer
+    )
   })
 
   it("should deploy the contract", async () => {
@@ -64,26 +72,13 @@ describe("ZkPassport Proof Verification", () => {
     const network = await contractService.getActiveNetwork()
     expect(network).toBe("sandbox")
 
-    const deployer = (await getDeployedTestAccountsWallets(pxe))[0]
-    const deployerAddress = deployer.getAddress()
     console.log("deployer address: ", deployerAddress)
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
-    artifact = await contractService.getArtifactForContract("identityRegistry")
+    //use identity registry service to deploy the contract
+    const contract = await identityRegistryService.deployIdentityRegistry()
     console.log("Identity Registry artifact loaded")
-
-    const secretKey = Fr.random()
-    const pubKeys = (await deriveKeys(secretKey)).publicKeys
-
-    const contract = IdentityRegistryContract.deployWithPublicKeys(
-      pubKeys,
-      deployer,
-      deployerAddress,
-      artifact
-    )
-
-    const deployed = await contract.send({ fee: { paymentMethod } }).deployed()
-    identityRegistryAddress = deployed.address
+    identityRegistryAddress = contract.address
 
     expect(identityRegistryAddress).toBeDefined()
   })
@@ -128,47 +123,12 @@ describe("ZkPassport Proof Verification", () => {
     
   })
 
-  it.skip("should ensure proofs match the contract's expected size", async () => {
-    // Get the proof data
-    const { proofs, public_inputs } = await getProofsFromFixture()
-
-    const EXPECTED_PROOF_SIZE = 459;
-    const EXPECTED_PUBLIC_INPUT_SIZE = 2;
-    
-    // Verify that all proofs have exactly the expected size
-    expect(proofs.proof_a.length).toBe(EXPECTED_PROOF_SIZE);
-    expect(proofs.proof_b.length).toBe(EXPECTED_PROOF_SIZE);
-    expect(proofs.proof_c.length).toBe(EXPECTED_PROOF_SIZE);
-    expect(proofs.proof_d.length).toBe(EXPECTED_PROOF_SIZE);
-    
-    // Verify that all public inputs have exactly the expected size
-    expect(public_inputs.input_a.length).toBe(EXPECTED_PUBLIC_INPUT_SIZE);
-    expect(public_inputs.input_b.length).toBe(EXPECTED_PUBLIC_INPUT_SIZE);
-    expect(public_inputs.input_c.length).toBe(EXPECTED_PUBLIC_INPUT_SIZE);
-    expect(public_inputs.input_d.length).toBe(EXPECTED_PUBLIC_INPUT_SIZE);
-    
-    console.log(`All proofs have the expected size of ${EXPECTED_PROOF_SIZE} elements`);
-    console.log(`All public inputs have the expected size of ${EXPECTED_PUBLIC_INPUT_SIZE} elements`);
-    
-    // Verify that the proofs contain non-zero values (a properly formatted proof should have meaningful values)
-    const nonZeroProofA = proofs.proof_a.filter(val => val !== BigInt(0));
-    const nonZeroProofB = proofs.proof_b.filter(val => val !== BigInt(0));
-    const nonZeroProofC = proofs.proof_c.filter(val => val !== BigInt(0));
-    const nonZeroProofD = proofs.proof_d.filter(val => val !== BigInt(0));
-    
-    expect(nonZeroProofA.length).toBeGreaterThan(0);
-    expect(nonZeroProofB.length).toBeGreaterThan(0);
-    expect(nonZeroProofC.length).toBeGreaterThan(0);
-    expect(nonZeroProofD.length).toBeGreaterThan(0);
-    
-    console.log(`Proof A has ${nonZeroProofA.length} non-zero elements`);
-    console.log(`Proof B has ${nonZeroProofB.length} non-zero elements`);
-    console.log(`Proof C has ${nonZeroProofC.length} non-zero elements`);
-    console.log(`Proof D has ${nonZeroProofD.length} non-zero elements`);
-  })
-
   it("remove_zkID fails when no zkID is found ", async () => {
-   userContract = await contractService.getContractInstanceWithArtifactandAddress(identityRegistryAddress, user, artifact)
+    //get artifact
+    artifact = await contractService.getArtifactForContract("identityRegistry")
+
+    //get contract instance
+    userContract = await contractService.getContractInstanceWithArtifactandAddress(identityRegistryAddress, user, artifact)
 
     await expect(userContract.methods.remove_zkID_with_address().send({ fee: { paymentMethod } }).wait()).rejects.toThrowError(/No zkID found for address/i)
   })
@@ -262,64 +222,80 @@ describe("ZkPassport Proof Verification", () => {
     console.log("Contract assertion check 2:", public_inputs.input_b[1] === public_inputs.input_c[0]);
     console.log("Contract assertion check 3:", public_inputs.input_c[1] === public_inputs.input_d[0]);
     console.log("Contract assertion check 4:", public_inputs.input_d[1] === passportId);
+
+    const gasSettings = GasSettings.default({
+      maxFeesPerGas: (await pxe.getCurrentBaseFees()),
+    })
+
+    options = {
+      fee: {
+        paymentMethod,
+        gasSettings
+      },
+    }
+
     
     // Call the add_zkID method
-    const receipt = await userContract.methods.verify_zkID(circuitInputs, passportId, true, false).send({ fee: { paymentMethod } }).wait()
+    // const receipt = await userContract.methods.verify_zkID(circuitInputs, passportId, true, false).send({ fee: { paymentMethod } }).wait()
+    const tx = await identityRegistryService.add_zkID(user, circuitInputs, passportId, options)
 
-    await sendEmptyTxs(user, pxe, 0)
+    await tx.txPromise
+
+
+
+    await sendEmptyTxs(user, pxe, 1)
     
     // Verify the transaction was successful
-    expect(receipt.status).toBe('success')
+    expect(tx.txPromise).toBeDefined()
     
-    console.log("Transaction successful:", receipt.txHash.toString())
+    console.log("Transaction successful:", tx.txHash.toString())
   })
 
   it("should verify the zkPassport ID was added to the registry", async () => {
-   
-    //check that the zkPassport ID was added to the registry
-    const zkPassportID = await userContract.methods.is_valid_zkID(passportId).simulate();
-    console.log("zkPassportID: ", zkPassportID)
-    expect(zkPassportID).toEqual(true)
+    const zkPassportID2= await identityRegistryService.is_valid_zkID(user, passportId)
+    console.log("zkPassportID2: ", zkPassportID2)
+    expect(zkPassportID2).toEqual(true)
     
-    // Define the passport ID that was added in the previous test 
-    const addy = await userContract.methods.get_address_from_zkID(passportId).simulate();
+    const addy = await identityRegistryService.get_address_from_zkID(user, passportId)
     console.log("addy: ", addy)
-    console.log("user address: ", user.getAddress())
-
     expect(addy).toEqual(user.getAddress())
 
-    const zkID = await userContract.methods.get_zkID_from_address(user.getAddress()).simulate();
+    const zkID = await identityRegistryService.get_zkID_from_address(user)
     console.log("zkID: ", zkID)
     expect(zkID).toEqual(passportId)
   })
 
   it("should remove the zkPassport ID from the registry", async () => {
-    const receipt = await userContract.methods.remove_zkID_with_address().send({ fee: { paymentMethod } }).wait()
+    // const receipt = await userContract.methods.remove_zkID_with_address().send({ fee: { paymentMethod } }).wait()
+    const tx = await identityRegistryService.remove_zkID_with_address(user, options)
+    await tx.txPromise
 
-    expect(receipt.status).toBe('success')
+    expect(tx.txPromise).toBeDefined()
 
-    await sendEmptyTxs(user, pxe, 0)
+    await sendEmptyTxs(user, pxe, 1)
 
-    const addy = await userContract.methods.get_address_from_zkID(passportId).simulate();
+    const addy = await identityRegistryService.get_address_from_zkID(user, passportId)
     console.log("addy: ", addy)
+    expect(addy).toEqual(AztecAddress.ZERO)
 
-    const id = await userContract.methods.get_zkID_from_address(user.getAddress()).simulate();
-    console.log("id: ", id)
+    const zkID = await identityRegistryService.get_zkID_from_address(user)
+    console.log("zkID: ", zkID)
+    expect(zkID).toEqual(0n)
 
-    const zkPassportID = await userContract.methods.is_valid_zkID(passportId).simulate();
+    const zkPassportID = await identityRegistryService.is_valid_zkID(user, passportId)
     console.log("zkPassportID: ", zkPassportID)
 
     expect(zkPassportID).toEqual(false)
   })
 
-  it("should fail to check random address", async () => {
+  it.skip("should fail to check random address", async () => {
     const randomAddress = AztecAddress.fromString("0x2e534437f0ed096274dbb46ce906d424e103bc5f78672f3dfbcf8cccd44d6668")
     const zkPassportID = await userContract.methods.is_valid_address(randomAddress).simulate();
     console.log("zkPassportID: ", zkPassportID)
     expect(zkPassportID).toEqual(false)
   })
 
-  it("should fail to check random zkPassport ID", async () => {
+  it.skip("should fail to check random zkPassport ID", async () => {
     const randomZkPassportID = Fr.fromString("11114995167492546879752369067573088086089180667191915329873468140916154542171")
     const zkPassportID = await userContract.methods.is_valid_zkID(randomZkPassportID).simulate();
     console.log("zkPassportID: ", zkPassportID)

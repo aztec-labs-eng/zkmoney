@@ -216,6 +216,7 @@ export class IdentityRegistryService extends EventEmitter {
             .send(sendOptions)
           
           const txHash = (await tx.getTxHash()).toString()
+          console.log("txHash: ", txHash)
           
           return { tx, txHash }
         } catch (error: unknown) {
@@ -237,9 +238,10 @@ export class IdentityRegistryService extends EventEmitter {
           await tx.wait({
             timeout: TESTNET_TIMEOUT,
           })
+
           
           this.emit("status", "success", 100, txHash)
-          
+          console.log("success adding")
           return { txHash }
         } catch (error) {
           console.error("Error adding zkID to registry during wait:", error)
@@ -360,17 +362,21 @@ export class IdentityRegistryService extends EventEmitter {
     );
   }
 
-  public async is_valid_zkID(account: KernelAccountWalletWithKey, zk_id: bigint): Promise<boolean> {
+  public async is_valid_zkID(account: KernelAccountWalletWithKey | AccountWallet, zk_id: bigint): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry()
     if (!identityRegistry) {
       throw new Error("Identity registry not found")
     }
     try {
-      //turn zkid from string to 0x bigint
-      const args = [Fr.fromString(zk_id.toString())]
-      const isValid = await this.simulatePublicIsValidZkID(args, account, identityRegistry.address)
+      let isValid: boolean
+      if (account instanceof KernelAccountWalletWithKey){
+        //turn zkid from string to 0x bigint
+        const args = [Fr.fromString(zk_id.toString())]
+        isValid = await this.simulatePublicIsValidZkID(args, account, identityRegistry.address)
+      } else {
+        isValid = await identityRegistry.methods.is_valid_zkID(zk_id).simulate()
+      }
       console.log("isValid: ", isValid)
-
       return isValid
     } catch (error) {
       console.error("Error checking if zkID is valid:", error)
@@ -378,39 +384,61 @@ export class IdentityRegistryService extends EventEmitter {
     }
   }
 
-  public async get_address_from_zkID(account: AccountWallet, zk_id: bigint): Promise<AztecAddress> {
+  public async get_address_from_zkID(account: KernelAccountWalletWithKey | AccountWallet, zk_id: bigint): Promise<AztecAddress> {
     const identityRegistry = await this.getIdentityRegistry()
     if (!identityRegistry) {
       throw new Error("Identity registry not found")
     }
 
     try {
-      const zkID = await identityRegistry
-        .withWallet(account)
-        .methods.get_address_from_zkID(zk_id)
-        .simulate()
-      console.log("address: ", zkID)
-      return zkID
+      let address: AztecAddress
+      if (account instanceof KernelAccountWalletWithKey){
+        const args = [Fr.fromString(zk_id.toString())]
+        const response = await this.simulatePublicGetAddressFromZkID(args, account, identityRegistry.address)
+        if (!response) {
+          throw new Error("Failed to simulate public get_address_from_zkID")
+        }
+        const initResponse = response.toString()
+        address = AztecAddress.fromString(initResponse)
+      } else {
+        address = await identityRegistry
+          .withWallet(account)
+          .methods.get_address_from_zkID(zk_id)
+          .simulate()
+      }
+      console.log("address: ", address)
+      return address
     } catch (error) {
       console.error("Error getting address from zkID:", error)
       throw error
     }
   }
 
-  public async get_zkID_from_address(account: AccountWallet): Promise<bigint> {
+  public async get_zkID_from_address(account: KernelAccountWalletWithKey | AccountWallet): Promise<any> {
     const identityRegistry = await this.getIdentityRegistry()
     if (!identityRegistry) {
       throw new Error("Identity registry not found")
     }
 
     try {
+      let zkID: Fr
       const address = account.getAddress()
-      const zkID = await identityRegistry
-        .withWallet(account)
-        .methods.get_zkID_from_address(address)
-        .simulate()
+      if (account instanceof KernelAccountWalletWithKey){
+        const args = [address.toField()]
+       const response = await this.simulatePublicGetZkIDFromAddress(args, account, identityRegistry.address)
+       if (!response) {
+        throw new Error("Failed to simulate public get_zkID_from_address")
+       }
+       const initResponse = response.toString()
+       zkID = Fr.fromString(initResponse)
+      } else {
+        zkID = await identityRegistry
+          .withWallet(account)
+          .methods.get_zkID_from_address(address)
+          .simulate()
       console.log("zkID: ", zkID)
       return zkID
+      }
     } catch (error) {
       console.error("Error getting zkID from address:", error)
       throw error
@@ -429,6 +457,34 @@ export class IdentityRegistryService extends EventEmitter {
     }
     const valid = isValidBool(response)
     return valid
+  }
+
+  private async simulatePublicGetZkIDFromAddress(args: Fr[], account: KernelAccountWalletWithKey, contractAddress: AztecAddress): Promise<Fr[][]> {
+    const identityRegistry = await this.getIdentityRegistry()
+    if (!identityRegistry) {
+      throw new Error("Identity registry not found")
+    }
+    const functionSignature = "get_zkID_from_address((Field))"
+    const response = await simulatePublicCall(account, identityRegistry.artifact, functionSignature, contractAddress, args)
+    if (!response) {
+      throw new Error("Failed to simulate public get_zkID_from_address")
+    }
+    return response
+  }
+  
+
+  private async simulatePublicGetAddressFromZkID(args: Fr[], account: KernelAccountWalletWithKey, contractAddress: AztecAddress): Promise<Fr[][]> {
+    const identityRegistry = await this.getIdentityRegistry()
+    if (!identityRegistry) {
+      throw new Error("Identity registry not found")
+    }
+    const functionSignature = "get_address_from_zkID((Field))"
+    const response = await simulatePublicCall(account, identityRegistry.artifact, functionSignature, contractAddress, args)
+    if (!response) {
+      throw new Error("Failed to simulate public get_address_from_zkID")
+    }
+    console.log("response: ", response)
+    return response
   }
 
   private async simulateIsValidAddress(args: Fr[], account: KernelAccountWalletWithKey, contractAddress: AztecAddress): Promise<boolean> {
