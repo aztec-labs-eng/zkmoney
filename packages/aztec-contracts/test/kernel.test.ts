@@ -182,7 +182,7 @@ describe("E2E Batcher setup", () => {
     expect(contractMetadata.isContractInitialized).toBe(false)
   })
 
-  it.skip("should fail to re-initialize the kernel account", async () => {
+  it("should fail to re-initialize the kernel account", async () => {
     console.log("try re-initializing the kernel account..")
     await expect(
       kernelAccountContract.methods
@@ -194,7 +194,7 @@ describe("E2E Batcher setup", () => {
     )
   })
 
-  it.skip("transact with ecdsa authenticator", async () => {
+  it("transact with ecdsa authenticator", async () => {
     // 1. deployment tx
     // 1. deployment tx
     const counter = (
@@ -224,7 +224,7 @@ describe("E2E Batcher setup", () => {
     expect(countAfter).toBe(countBefore + 1n)
   })
 
-  it.skip("transact with private authwit", async () => {
+  it("transact with private authwit", async () => {
     const depositContract = (
       await DepositContract.deploy(deployer)
         .send({ fee: { paymentMethod: feePaymentMethod } })
@@ -311,7 +311,7 @@ describe("E2E Batcher setup", () => {
     expect(balanceAfter).toBe(kernel_balance - BigInt(1e18))
   })
 
-  it.skip("rotate key", async () => {
+  it("rotate key", async () => {
     const newSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
     await kernelAccount.rotateAuthKey(newSigningKey, { fee: { paymentMethod: feePaymentMethod } })
 
@@ -335,26 +335,6 @@ describe("E2E Batcher setup", () => {
     }
 
     expect(arePubkeysEqual(fetchedPubkey, newPubKeys)).toBe(true)
-  })
-
-  it.skip("uninstall", async () => {
-    await kernelAccount.uninstallAuthenticator({ fee: { paymentMethod: feePaymentMethod } })
-
-    await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
-
-    const zeroPubKeys = await ecdsaAuthenticatorContract
-      .withWallet(kernelAccount)
-      .methods.view_public_keys(kernelAccount.getAddress())
-      .simulate()
-    // should be empty key values
-    console.log("zeroPubKeys: ", zeroPubKeys)
-
-    const expectedZeroPubKeys = {
-      x: Array(32).fill(BigInt(0)),
-      y: Array(32).fill(BigInt(0)),
-    }
-
-    expect(arePubkeysEqual(expectedZeroPubKeys, zeroPubKeys)).toBe(true)
   })
 
   it("simulate public calls", async () => {
@@ -394,7 +374,25 @@ describe("E2E Batcher setup", () => {
     expect(BigInt(result.toString())).toBe(BigInt(MONEY))
   })
 
+  it("uninstall", async () => {
+    await kernelAccount.uninstallAuthenticator({ fee: { paymentMethod: feePaymentMethod } })
 
+    await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
+
+    const zeroPubKeys = await ecdsaAuthenticatorContract
+      .withWallet(kernelAccount)
+      .methods.view_public_keys(kernelAccount.getAddress())
+      .simulate()
+    // should be empty key values
+    console.log("zeroPubKeys: ", zeroPubKeys)
+
+    const expectedZeroPubKeys = {
+      x: Array(32).fill(BigInt(0)),
+      y: Array(32).fill(BigInt(0)),
+    }
+
+    expect(arePubkeysEqual(expectedZeroPubKeys, zeroPubKeys)).toBe(true)
+  })
 
   it.skip("install different authenticator", async () => {
     // await kernelAccount.installAuthenticator()

@@ -1,5 +1,5 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { EmailRegistryContract, EscrowForSTSContractArtifact } from "../../src/artifacts/index.js"
+import { EmailRegistryContract } from "../../src/artifacts/index.js"
 import { AccountWalletWithSecretKey, AztecAddress, createLogger, createPXEClient, deriveKeys, Fr, PXE } from "@aztec/aztec.js"
 import { SANDBOX_URL } from "../constants.js"
 
@@ -9,13 +9,13 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { EscrowForSTSContract } from "../../src/artifacts"
+import { EscrowForSTSContract, EscrowForSTSContractArtifact } from "../../src/artifacts/EscrowForSTS.js"
 import { createAccount, deployToken } from "../helper.js"
 import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/index.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { setupFetchInterceptor } from "../utils/customizableFetchInterceptor.js"
 
-const GOOGLE_CLIENT_ID =
+  const GOOGLE_CLIENT_ID =
       process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
 
   const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
@@ -349,7 +349,7 @@ describe("STS Escrow", () => {
 
 
     //receiver claims the deposit
-    const claimTx = await sts_escrow.withWallet(receiver).methods.claim(email3Hash).send({ fee: { paymentMethod } }).wait();
+    const claimTx = await sts_escrow.withWallet(receiver).methods.claim(email3Hash as any).send({ fee: { paymentMethod } }).wait();
     console.log("claimTx", claimTx)
 
     //check the balance of the receiver
