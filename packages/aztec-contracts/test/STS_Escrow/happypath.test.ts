@@ -1,6 +1,6 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { EmailRegistryContract } from "../../src/artifacts/index.js"
-import { AccountWalletWithSecretKey, AztecAddress, createLogger, createPXEClient, deriveKeys, Fr, PXE } from "@aztec/aztec.js"
+import { ContractService, EmailRegistryContract } from "../../src/artifacts/index.js"
+import { AccountWalletWithSecretKey, AztecAddress, AztecNode, createLogger, createPXEClient, deriveKeys, Fr, PXE } from "@aztec/aztec.js"
 import { SANDBOX_URL } from "../constants.js"
 
 import { PublicKeyRegistry, EmailRegistryService, stringToFixedByteArray, bytesToFields, processAud, prepareJwtFromGoogle } from "../../src/email"
@@ -10,7 +10,7 @@ import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { EscrowForSTSContract, EscrowForSTSContractArtifact } from "../../src/artifacts/EscrowForSTS.js"
-import { createAccount, deployToken } from "../helper.js"
+import { createAccount, createAztecNode, deployToken } from "../helper.js"
 import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/index.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { setupFetchInterceptor } from "../utils/customizableFetchInterceptor.js"
@@ -41,6 +41,8 @@ describe("STS Escrow", () => {
   let emailRegistryService: EmailRegistryService
   let publicKeyRegistry: PublicKeyRegistry
   let processedJwt: any
+  let contractService: ContractService
+  let node: AztecNode
 
   beforeAll(async () => {
 
@@ -79,7 +81,8 @@ describe("STS Escrow", () => {
       statusCode: 200,
     })
     pxe = await createPXEClient(SANDBOX_URL)
-
+    node = await createAztecNode(SANDBOX_URL)
+    contractService = await ContractService.getInstance(node, pxe, "sandbox")
 
     wallets = await getDeployedTestAccountsWallets(pxe)
     const escrowOwner = wallets[0]
@@ -136,7 +139,7 @@ describe("STS Escrow", () => {
     expect(token.address).toBeDefined()
 
     mint_amount = 1000000n
-    const mintToSenderTx = await token.withWallet(tokenOwner).methods.mint_to_private(tokenOwner.getAddress(), sender.getAddress(), mint_amount).send({ fee: { paymentMethod } }).wait();
+    await token.withWallet(tokenOwner).methods.mint_to_private(tokenOwner.getAddress(), sender.getAddress(), mint_amount).send({ fee: { paymentMethod } }).wait();
     
     //check the balance of the sender
     const senderBalance = await token.withWallet(tokenOwner).methods.balance_of_private(sender.getAddress()).simulate()

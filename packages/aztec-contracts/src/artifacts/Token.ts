@@ -34,10 +34,6 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-// @ts-ignore
-import TokenContractArtifactJson from '../../contracts/aztec_token/target/token-Token.json' assert { type: 'json' };
-export const TokenContractArtifact = loadContractArtifact(TokenContractArtifactJson as NoirCompiledContract);
-
 
       export type Transfer = {
         from: AztecAddressLike
@@ -53,9 +49,10 @@ export class TokenContract extends ContractBase {
   
   private constructor(
     instance: ContractInstanceWithAddress,
+    artifact: ContractArtifact,
     wallet: Wallet,
   ) {
-    super(instance, TokenContractArtifact, wallet);
+    super(instance, artifact, wallet);
   }
   
 
@@ -69,6 +66,7 @@ export class TokenContract extends ContractBase {
   public static async at(
     address: AztecAddress,
     wallet: Wallet,
+    artifact: ContractArtifact,
   ) {
     return Contract.at(address, TokenContract.artifact, wallet) as Promise<TokenContract>;
   }
@@ -77,29 +75,41 @@ export class TokenContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, admin: AztecAddressLike, name: string, symbol: string, decimals: (bigint | number)) {
-    return new DeployMethod<TokenContract>(PublicKeys.default(), wallet, TokenContractArtifact, TokenContract.at, Array.from(arguments).slice(1));
+  public static deploy(wallet: Wallet, admin: AztecAddressLike, name: string, symbol: string, decimals: (bigint | number), artifact: ContractArtifact) {
+    return new DeployMethod<TokenContract>(
+      PublicKeys.default(), 
+      wallet, 
+      artifact, 
+      (address, wallet) => TokenContract.at(address, wallet, artifact), 
+      Array.from(arguments).slice(1)
+    );
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, admin: AztecAddressLike, name: string, symbol: string, decimals: (bigint | number)) {
-    return new DeployMethod<TokenContract>(publicKeys, wallet, TokenContractArtifact, TokenContract.at, Array.from(arguments).slice(2));
+  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, admin: AztecAddressLike, name: string, symbol: string, decimals: (bigint | number), artifact: ContractArtifact) {
+    return new DeployMethod<TokenContract>(
+      publicKeys, 
+      wallet, 
+      artifact, 
+      (address, wallet) => TokenContract.at(address, wallet, artifact), 
+      Array.from(arguments).slice(2)
+    );
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
   public static deployWithOpts<M extends keyof TokenContract['methods']>(
-    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet },
+    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet; artifact: ContractArtifact },
     ...args: Parameters<TokenContract['methods'][M]>
   ) {
     return new DeployMethod<TokenContract>(
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
-      TokenContractArtifact,
-      TokenContract.at,
+      opts.artifact,
+      (address, wallet) => TokenContract.at(address, wallet, opts.artifact),
       Array.from(arguments).slice(1),
       opts.method ?? 'constructor',
     );
@@ -110,15 +120,24 @@ export class TokenContract extends ContractBase {
   /**
    * Returns this contract's artifact.
    */
+  private static _artifact: ContractArtifact | null = null;
+  
   public static get artifact(): ContractArtifact {
-    return TokenContractArtifact;
+    if (!this._artifact) {
+      throw new Error("Contract artifact not loaded. Please load the artifact first.");
+    }
+    return this._artifact;
+  }
+
+  public static set artifact(value: ContractArtifact) {
+    this._artifact = value;
   }
 
   /**
    * Returns this contract's artifact with public bytecode.
    */
   public static get artifactForPublic(): ContractArtifact {
-    return loadContractArtifactForPublic(TokenContractArtifactJson as NoirCompiledContract);
+    return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract);
   }
   
 

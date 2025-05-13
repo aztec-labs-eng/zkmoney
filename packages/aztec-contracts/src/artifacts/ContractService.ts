@@ -184,7 +184,7 @@ export class ContractService {
     }
   }
 
-  public async fetchSpecificContractAddress(contract: string): Promise<any> {
+  public async fetchSpecificContractAddress(contract: string): Promise<AztecAddress> {
     // Try to use cached data first
     if (this.registryData && this.registryData[this.network]) {
       const cachedData = this.registryData[this.network]
@@ -614,6 +614,12 @@ export class ContractService {
       throw error;
     }
   }
+
+  public async getArtifactForClassId(classId: string): Promise<ContractArtifact> {
+    const response = await fetch(`${ARTIFACTS_URL}/${classId}.json`);
+    const data = await response.json() 
+    return loadContractArtifact(data) as unknown as ContractArtifact;
+  }
   
   /**
    * Get the class ID for a contract
@@ -750,6 +756,70 @@ export class ContractService {
     return await Contract.at(contractAddress, artifact, account) as unknown as ContractBase
   }
 
+  public async registerContractWithAddress(contractAddress: AztecAddress): Promise<AztecAddress> {
+    try {
+      console.log(`Registering contract at address ${contractAddress.toString()}`)
+      
+      // Check if already registered
+      try {
+        const metadata = await this.pxe.getContractMetadata(contractAddress)
+        if (metadata && metadata.contractInstance) {
+          console.log(`Contract at ${contractAddress.toString()} is already registered`)
+          
+          // Special case for obsidionDeployerFPC - check if this is the deployer address
+          if (this.contractAddressMap.has('obsidionDeployerFPC') && 
+              this.contractAddressMap.get('obsidionDeployerFPC')?.equals(contractAddress)) {
+            await this.registerObsidionDeployerAccount()
+          }
+          
+          return contractAddress
+        }
+      } catch (e) {
+        // Contract not registered yet, continue
+      }
+      
+      // Get contract instance
+      const contractInstance = await this.node.getContract(contractAddress)
+      if (!contractInstance) {
+        throw new Error(`Contract instance not found for ${contractAddress.toString()}`)
+      }
+      
+      // Get the artifact for this address
+      try {
+        // Download the artifact for this address
+        const noirArtifact = await this.downloadArtifactForAddress(contractAddress.toString())
+        const artifact = loadContractArtifact(noirArtifact) as unknown as ContractArtifact
+        
+        // Register the contract with PXE
+        await this.pxe.registerContract({
+          instance: contractInstance,
+          artifact: artifact
+        })
+        
+        // Special case for obsidionDeployerFPC - check if this is the deployer address
+        if (this.contractAddressMap.has('obsidionDeployerFPC') && 
+            this.contractAddressMap.get('obsidionDeployerFPC')?.equals(contractAddress)) {
+          await this.registerObsidionDeployerAccountWithAddressAndInstance(contractAddress, contractInstance)
+        }
+        
+        console.log(`Successfully registered contract at ${contractAddress.toString()}`)
+      } catch (error) {
+        console.error(`Error registering contract at ${contractAddress.toString()}:`, error)
+        
+        // For testnet, don't fail if we can't get the artifact
+        if (this.network === 'testnet') {
+          console.warn(`Error registering contract on testnet, continuing despite error`)
+        } else {
+          throw error
+        }
+      }
+      
+      return contractAddress
+    } catch (error) {
+      console.error(`Error registering contract at ${contractAddress.toString()}:`, error)
+      throw error
+    }
+  }
 
   /**
    * Register a contract with PXE

@@ -32,3 +32,4 @@ export const L1_RPC_URL = {
   SEPOLIA: "https://eth-sepolia.public.blastapi.io",
   MAINNET: "https://eth-mainnet.public.blastapi.io",
 }
+
