@@ -2,7 +2,7 @@ import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { AccountWalletWithSecretKey, AztecAddress, createPXEClient, deriveKeys, Fr, PXE, SendMethodOptions } from "@aztec/aztec.js"
 import { beforeAll, describe, expect, it } from "vitest"
 import { getContractProofDataFromFixture, getProofsFromFixture, getVkeysFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
-import { IdentityRegistryService } from "../../src/identity/identityRegistryService"
+import { IdentityRegistryService } from "../../src/services"
 import { sendEmptyTxs } from "../../src/utils"
 import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method"
 

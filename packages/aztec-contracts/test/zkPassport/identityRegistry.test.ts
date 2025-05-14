@@ -10,13 +10,11 @@ import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry"
 import * as fs from 'fs'
 import * as path from 'path'
 import { getProofsFromFixture, getVkeysFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
-import { ultraVkToFields, proofToFields } from "@zkpassport/utils"
-import { ZKPassportHelper } from "../../src/identity/ZkPassportHelper"
 import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method"
 import { sendEmptyTxs } from "../../src/utils"
-import { ContractService } from "../../src/artifacts/ContractService"
+import { ContractService } from "../../src/services"
 import { createAztecNode } from "../helper"
-import { IdentityRegistryService } from "../../src/identity/identityRegistryService"
+import { IdentityRegistryService } from "../../src/services"
 import { GasSettings } from "@aztec/stdlib/gas"
 
 

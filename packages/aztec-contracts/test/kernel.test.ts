@@ -20,7 +20,6 @@ import { CounterContract } from "@aztec/noir-contracts.js/Counter"
 import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 import { SANDBOX_URL, TIMEOUT } from "./constants.js"
 import {
-  createKernelAccountWallet,
   EcdsaKAuthenticator,
   KernelAccountWalletWithKey,
   KernelAuthenticatorInterface,
@@ -43,6 +42,7 @@ import { createAztecNode, deployToken } from "./helper.js"
 import { createLogger, logger } from "@aztec/foundation/log"
 import { decodeFunctionSignature } from "@aztec/stdlib/abi"
 import { simulatePublicCall, extractMethodName } from "../src/utils/simulatePublic.js"
+import { KernelAccountService } from "../src/services/index.js"
 
 // pnpm test test/kernel.test.ts
 
@@ -58,7 +58,7 @@ let deployer: AccountWalletWithSecretKey
 let kernelAccount: KernelAccountWalletWithKey
 let kernelAccountContract: KernelAccountContract
 let aztecNode: AztecNode
-
+let kernelAccountService: KernelAccountService
 let ecdsaSigningKey: Buffer
 let secretKey: Fr
 
@@ -74,6 +74,8 @@ beforeAll(async () => {
   console.log("deployer address: ", deployer.getAddress().toString())
 
   feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
+
+  kernelAccountService = new KernelAccountService(pxe, aztecNode, deployer)
 
   // deploy Validators
   ecdsaAuthenticatorContract = (
@@ -96,12 +98,9 @@ beforeAll(async () => {
   console.log("SALT: ", SALT.toString())
 
   // instantiate and deploy KernelAccount contract
-  const { kernelAccount: kernelAccountWallet, txHash, txPromise } = await createKernelAccountWallet(
-    pxe,
-    aztecNode,
+  const { kernelAccount: kernelAccountWallet, txHash, txPromise } = await kernelAccountService.createKernelAccountWallet(
     secretKey,
     ecdsaAuthWitnessProvider,
-    deployer,
     {
       salt: SALT,
       feeOps: { fpcAddress: await getSponsoredFPCAddress() },

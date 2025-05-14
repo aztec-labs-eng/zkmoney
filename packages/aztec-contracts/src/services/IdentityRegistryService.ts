@@ -55,43 +55,6 @@ export class IdentityRegistryService extends EventEmitter {
     }
   }
 
-  /**
-   * Set the ContractService instance to use
-   * This is useful when ContractService is initialized after this service
-   */
-  public setContractService(contractService: ContractService): void {
-    this.contractService = contractService
-  }
-
-  /**
-   * Helper method to fetch and initialize a contract instance from the ContractService
-   * @returns Promise resolving to the initialized contract
-   */
-  public async fetchContractFromService(): Promise<ContractBase> {
-    // Try to get ContractService if we don't have it yet
-    if (!this.contractService) {
-      try {
-        this.contractService = ContractService.getInstance()
-      } catch (error) {
-        throw new Error("ContractService not available, cannot fetch contract")
-      }
-    }
-    
-    try {
-      // Fetch the contract instance from the ContractService
-      const contract = await this.contractService.getContractInstance("identityRegistry", this.admin)
-      
-      // Store the contract address
-      this.identityRegistryAddress = contract.address
-      
-      console.log(`Fetched Identity Registry contract at ${this.identityRegistryAddress.toString()}`)
-      return contract
-    } catch (error) {
-      console.error("Error fetching Identity Registry contract from ContractService:", error)
-      throw error
-    }
-  }
-
   public async getIdentityRegistry(): Promise<IdentityRegistryContract | undefined> {
     // If we have no address yet, try to fetch it from ContractService
     if (!this.identityRegistryAddress) {

@@ -4,14 +4,13 @@ import { KernelAccountWalletWithKey } from "../../src/kernel/KernelAccountWallet
 import { AccountWallet, AccountWalletWithSecretKey, AztecAddress, AztecNode, ContractArtifact, createPXEClient, PXE, readFieldCompressedString, SendMethodOptions } from "@aztec/aztec.js";
 import { TokenContract } from "../../src/artifacts/Token";
 import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method";
-import { ContractService } from "../../src/artifacts";
-import { createAccount, createAccountWithoutSecretKey, createAztecNode } from "../helper";
+import { ContractService, KernelAccountService } from "../../src/services";
+import { createAztecNode } from "../helper";
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing";
 import { GasSettings } from "@aztec/stdlib/gas";
 import { formatUnits, parseUnits } from "viem";
 import { EcdsaK256ModuleContract } from "../../src/artifacts";
 import { EcdsaKAuthenticator } from "../../src/kernel";
-import { createKernelAccountWallet } from "../../src/kernel";
 import { Fr } from "@aztec/aztec.js";
 import { getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc";
 
@@ -754,6 +753,7 @@ describe("TokenTransactionService", () => {
         let kernelTokenContract: TokenContract;
         let ecdsaAuthenticatorContract: EcdsaK256ModuleContract;
         let kernelPaymentMethod: SponsoredFeePaymentMethod;
+        let kernelAccountService: KernelAccountService;
         const tokenDecimalsnew = 9;
         
         beforeAll(async () => {
@@ -781,15 +781,13 @@ describe("TokenTransactionService", () => {
             // Create a random secret key and salt
             const secretKey = Fr.random();
             const salt = Fr.random();
+            kernelAccountService = new KernelAccountService(pxe, node, deployerWallet)
             
             // Create the kernel account wallet
             const fpcAddress = await getSponsoredFPCAddress();
-            const { kernelAccount: kernelAccountWallet, txHash, txPromise } = await createKernelAccountWallet(
-                pxe,
-                node,
+            const { kernelAccount: kernelAccountWallet, txHash, txPromise } = await kernelAccountService.createKernelAccountWallet(
                 secretKey,
                 ecdsaAuthWitnessProvider,
-                deployerWallet,
                 {
                     salt,
                     feeOps: { fpcAddress },

@@ -48,34 +48,6 @@ export class EmailRegistryService extends EventEmitter {
     }
   }
 
-  public setContractService(contractService: ContractService) {
-    this.contractService = contractService
-  }
-
-  public async fetchContractFromService(): Promise<ContractBase> {
-    // Try to get ContractService if we don't have it yet
-    if (!this.contractService) {
-      try {
-        this.contractService = ContractService.getInstance()
-      } catch (error) {
-        throw new Error("ContractService not available, cannot fetch contract")
-      }
-    }
-    
-    try {
-      // Fetch the contract instance from the ContractService
-      const contract = await this.contractService.getContractInstance("emailRegistry", this.admin)
-      
-      // Store the contract address
-      this.emailRegistryAddress = contract.address
-      
-      console.log(`Fetched Email Registry contract at ${this.emailRegistryAddress.toString()}`)
-      return contract
-    } catch (error) {
-      console.error("Error fetching Identity Registry contract from ContractService:", error)
-      throw error
-    }
-  }
 
   public async getEmailRegistry(): Promise<EmailRegistryContract | undefined> {
     if (!this.emailRegistryAddress) {

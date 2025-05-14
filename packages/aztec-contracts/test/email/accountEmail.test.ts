@@ -20,7 +20,7 @@ import {
   KernelAccountContract,
 } from "../../src/artifacts/KernelAccount.js"
 import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry.js"
-import { ContractService, EmailRegistryService } from "../../src/services"
+import { ContractService, EmailRegistryService, KernelAccountService } from "../../src/services"
 import { bytesToFields } from "../../src/email/index.js"
 import { restoreFetch } from "../utils/customizableFetchInterceptor.js"
 import { prepareJwtFromGoogle } from "../../src/email/utils.js"
@@ -34,7 +34,6 @@ import {
   SponsoredFeePaymentMethod,
 } from "../../src/fee/sponsored_feepayment_method.js"
 import {
-  createKernelAccountWallet,
   EcdsaKAuthenticator,
   KernelAccountWalletWithKey,
 } from "../../src/kernel/index.js"
@@ -92,7 +91,7 @@ describe("deploy email in account constructor", () => {
   let kernelAccount2: KernelAccountWalletWithKey
   let kernelAccountContract2: KernelAccountContract
   let contractService: ContractService
-
+  let kernelAccountService: KernelAccountService
 
   const GOOGLE_CLIENT_ID =
     process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -220,6 +219,8 @@ describe("deploy email in account constructor", () => {
 
     deployer = (await getDeployedTestAccountsWallets(pxe))[0]
 
+    kernelAccountService = new KernelAccountService(pxe, node, deployer)
+
     ecdsaAuthenticatorContract = (await EcdsaK256ModuleContract.deploy(deployer).send().wait())
       .contract
 
@@ -242,12 +243,9 @@ describe("deploy email in account constructor", () => {
     const SALT = Fr.random()
 
     // instantiate and deploy KernelAccount contract
-    const { kernelAccount: kernelAccountWallet, txHash, txPromise } = await createKernelAccountWallet(
-      pxe,
-      node,
+    const { kernelAccount: kernelAccountWallet, txHash, txPromise } = await kernelAccountService.createKernelAccountWallet(
       secretKey,
       ecdsaAuthWitnessProvider,
-      deployer,
       {
         salt: SALT,
         feeOps: { fpcAddress: await getSponsoredFPCAddress() },
@@ -288,12 +286,9 @@ describe("deploy email in account constructor", () => {
     const SALT2 = Fr.random()
 
      // instantiate and deploy KernelAccount contract with email
-     const { kernelAccount: kernelAccountWallet, txHash, txPromise } = await createKernelAccountWallet(
-      pxe,
-      node,
+     const { kernelAccount: kernelAccountWallet, txHash, txPromise } = await kernelAccountService.createKernelAccountWallet(
       secretKey2,
       ecdsaAuthWitnessProviderEmail,
-      deployer,
       {
         emailParams: emailParams,
         salt: SALT2,

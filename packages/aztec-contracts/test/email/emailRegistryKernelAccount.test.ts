@@ -21,14 +21,14 @@ import {
   JwtInput
 } from "../../src/email/utils.js"
 import { PublicKeyRegistry } from "../../src/email"
-import { EmailRegistryService, ContractService } from "../../src/services"
+import { EmailRegistryService, ContractService, KernelAccountService } from "../../src/services"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchInterceptor"
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { sendEmptyTxs } from "../../src/utils/helper.js"
-import { KernelAccountWalletWithKey, createKernelAccountWallet, EcdsaKAuthenticator } from "../../src/kernel/index.js"
+import { KernelAccountWalletWithKey, EcdsaKAuthenticator } from "../../src/kernel/index.js"
 import { createAztecNode } from "../helper.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
@@ -117,6 +117,7 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
   let options: SendMethodOptions
   let email1: string
   let email2: string
+  let kernelAccountService: KernelAccountService
   
   beforeAll(async () => {
     // JWT to sign
@@ -185,6 +186,8 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     wallets = await getDeployedTestAccountsWallets(pxe)
     registryDeployer = wallets[0]
     deployerWallet = wallets[1]
+
+    kernelAccountService = new KernelAccountService(pxe, node, deployerWallet)
     
     // Setup contract service
     contractService = ContractService.getInstance(node, pxe, "sandbox")
@@ -282,12 +285,9 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     // Create the kernel account wallet
     const fpcAddress = await getSponsoredFPCAddress()
     console.log("Creating kernel account...")
-    const { kernelAccount: newKernelAccount, txHash, txPromise } = await createKernelAccountWallet(
-      pxe,
-      node,
+    const { kernelAccount: newKernelAccount, txHash, txPromise } = await kernelAccountService.createKernelAccountWallet(
       secretKey,
       ecdsaAuthWitnessProvider,
-      deployerWallet,
       {
         salt,
         feeOps: { fpcAddress },
@@ -378,12 +378,9 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     
     // Create the second kernel account wallet
     const fpcAddress = await getSponsoredFPCAddress()
-    const { kernelAccount: kernelAccount2, txHash, txPromise } = await createKernelAccountWallet(
-      pxe,
-      node,
+    const { kernelAccount: kernelAccount2, txHash, txPromise } = await kernelAccountService.createKernelAccountWallet(
       secretKey2,
       ecdsaAuthWitnessProvider2,
-      deployerWallet,
       {
         salt: salt2,
         feeOps: { fpcAddress },

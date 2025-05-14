@@ -4,9 +4,25 @@ import { KernelAccountWalletWithKey } from "../KernelAccountWalletWithKey.js"
 import { assert } from "ts-essentials"
 import { AuthWitness, AztecAddress } from "@aztec/aztec.js"
 import { Fr } from "@aztec/foundation/fields"
+import { ContractService } from "../../services/ContractService.js"
 
 export class DevAuthenticator implements KernelAuthenticatorInterface {
-  constructor(private address: AztecAddress, private authKey: Buffer) {}
+  private contractService: ContractService | undefined
+  
+  constructor(private address: AztecAddress, private authKey: Buffer) {
+
+    try {
+      this.contractService = ContractService.getInstance()
+
+      if(this.contractService){
+        this.contractService.registerContractWithName("devModule").catch((error) => {
+          console.error("Error registering dev module contract:", error)
+        })
+      }
+    } catch (error) {
+      console.error("Error getting ContractService instance:", error)
+    }
+  }
 
   getAddress(): AztecAddress {
     return this.address
