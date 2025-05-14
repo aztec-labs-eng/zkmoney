@@ -28,7 +28,7 @@ import {
   KernelAccountContractArtifact,
 } from "../../src/artifacts/KernelAccount.js"
 import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry.js"
-import { EmailRegistryService } from "../../src/email/EmailRegistryService.js"
+import { EmailRegistryService } from "../../src/services"
 import { bytesToFields } from "../../src/email/index.js"
 import { restoreFetch } from "../utils/customizableFetchInterceptor.js"
 import { prepareJwtFromGoogle } from "../../src/email/utils.js"

@@ -1,7 +1,7 @@
 //test to make account, simulate the load of the pxe
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { ContractService } from "../../src/artifacts/ContractService";
+import { ContractService } from "../../src/services";
 import { AccountWalletWithSecretKey, AztecNode, ContractArtifact, createAztecNodeClient, createPXEClient, deriveKeys, Fr, makeFetch, Wallet } from "@aztec/aztec.js";
 import { PXE } from "@aztec/aztec.js";
 import { NoirCompiledContract } from "@aztec/aztec.js";

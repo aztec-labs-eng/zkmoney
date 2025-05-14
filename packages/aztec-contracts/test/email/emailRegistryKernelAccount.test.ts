@@ -1,6 +1,5 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { 
-  ContractService, 
   EmailRegistryContract, 
   EcdsaK256ModuleContract 
 } from "../../src/artifacts/index.js"
@@ -21,7 +20,8 @@ import {
   prepareJwtFromGoogle,
   JwtInput
 } from "../../src/email/utils.js"
-import { PublicKeyRegistry, EmailRegistryService } from "../../src/email"
+import { PublicKeyRegistry } from "../../src/email"
+import { EmailRegistryService, ContractService } from "../../src/services"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchInterceptor"
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
