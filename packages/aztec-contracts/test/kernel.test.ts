@@ -81,12 +81,7 @@ beforeAll(async () => {
       .send({ fee: { paymentMethod: feePaymentMethod } })
       .wait()
   ).contract
-  ecdsaAuthenticatorContract = (
-    await (await EcdsaK256ModuleContract.deploy(deployer))
-      .send({ fee: { paymentMethod: feePaymentMethod } })
-      .wait()
-  ).contract
-
+ 
   console.log("ecdsaAuthenticator: ", ecdsaAuthenticatorContract.address.toString())
 
   ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()

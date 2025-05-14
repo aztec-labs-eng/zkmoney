@@ -98,10 +98,8 @@ describe("EmailRegistryContract", () => {
   let wallets: AccountWalletWithSecretKey[]
   let contractService: ContractService
   let node: AztecNode
-  let artifact: ContractArtifact
   let email1: string
   let email2: string
-  let email3: string
 
 
   beforeAll(async () => {

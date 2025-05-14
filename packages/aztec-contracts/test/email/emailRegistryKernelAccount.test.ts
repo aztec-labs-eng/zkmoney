@@ -117,6 +117,7 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
   let options: SendMethodOptions
   let email1: string
   let email2: string
+  
   beforeAll(async () => {
     // JWT to sign
     const now = Math.floor(Date.now() / 1000)
