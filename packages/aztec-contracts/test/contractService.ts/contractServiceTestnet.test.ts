@@ -369,10 +369,6 @@ describe("Contract Service Tests", () => {
     paymentMethod = await getSponsoredFeePaymentMethod(sandboxPxe)
     expect(userWallet).toBeDefined()
     
-    // // Get the identity registry contract instance
-    // const identityRegistryContract = await contractService.getContractInstance("identityRegistry", userWallet)
-    // console.log("Identity Registry Contract:", identityRegistryContract)
-    
     // Get the artifact for the identity registry
     const artifact = await contractService.getArtifactForContract("identityRegistry")
     console.log("Identity Registry artifact loaded")
@@ -399,7 +395,7 @@ describe("Contract Service Tests", () => {
     const contractAddress = receipt.address
     expect(contractAddress).toBeDefined()
 
-    const identityRegistryInstance = await contractService.getContractInstanceWithArtifactandAddress(contractAddress, userWallet, artifact)
+    const identityRegistryInstance = await contractService.getContractWithArtifactandAddress(contractAddress, userWallet, artifact)
     expect(identityRegistryInstance).toBeDefined()
 
     //remove ZKID with address

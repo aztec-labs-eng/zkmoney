@@ -126,7 +126,7 @@ describe("ZkPassport Proof Verification", () => {
     artifact = await contractService.getArtifactForContract("identityRegistry")
 
     //get contract instance
-    userContract = await contractService.getContractInstanceWithArtifactandAddress(identityRegistryAddress, user, artifact)
+    userContract = await contractService.getContractWithArtifactandAddress(identityRegistryAddress, user, artifact)
 
     await expect(userContract.methods.remove_zkID_with_address().send({ fee: { paymentMethod } }).wait()).rejects.toThrowError(/No zkID found for address/i)
   })
@@ -167,7 +167,7 @@ describe("ZkPassport Proof Verification", () => {
     }
     
     // Create a contract instance
-    userContract = await contractService.getContractInstanceWithArtifactandAddress(identityRegistryAddress, user, artifact)
+    userContract = await contractService.getContractWithArtifactandAddress(identityRegistryAddress, user, artifact)
     
     // Define the passport ID - use the scoped nullifier from proof D
     // CRITICAL: The zk_id parameter MUST match the second element in public_inputs.input_d

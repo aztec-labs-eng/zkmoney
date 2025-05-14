@@ -34,9 +34,6 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-// @ts-ignore
-import ObsidionDeployerFPCContractArtifactJson from '../../contracts/obsidion_deployer_fpc/target/obsidion_deployer_fpc-ObsidionDeployerFPC.json' assert { type: 'json' };
-export const ObsidionDeployerFPCContractArtifact = loadContractArtifact(ObsidionDeployerFPCContractArtifactJson as NoirCompiledContract);
 
 
 
@@ -48,8 +45,9 @@ export class ObsidionDeployerFPCContract extends ContractBase {
   private constructor(
     instance: ContractInstanceWithAddress,
     wallet: Wallet,
+    artifact: ContractArtifact,
   ) {
-    super(instance, ObsidionDeployerFPCContractArtifact, wallet);
+    super(instance, artifact, wallet);
   }
   
 
@@ -63,37 +61,43 @@ export class ObsidionDeployerFPCContract extends ContractBase {
   public static async at(
     address: AztecAddress,
     wallet: Wallet,
+    artifact: ContractArtifact,
   ) {
-    return Contract.at(address, ObsidionDeployerFPCContract.artifact, wallet) as Promise<ObsidionDeployerFPCContract>;
+    return Contract.at(address, artifact, wallet) as Promise<ObsidionDeployerFPCContract>;
   }
 
   
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, signing_pub_key_x: FieldLike, signing_pub_key_y: FieldLike) {
-    return new DeployMethod<ObsidionDeployerFPCContract>(PublicKeys.default(), wallet, ObsidionDeployerFPCContractArtifact, ObsidionDeployerFPCContract.at, Array.from(arguments).slice(1));
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, signing_pub_key_x: FieldLike, signing_pub_key_y: FieldLike) {
+    return new DeployMethod<ObsidionDeployerFPCContract>(
+      PublicKeys.default(), 
+      wallet, 
+      artifact, 
+      (address, wallet) => ObsidionDeployerFPCContract.at(address, wallet, artifact),
+      Array.from(arguments).slice(1));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, signing_pub_key_x: FieldLike, signing_pub_key_y: FieldLike) {
-    return new DeployMethod<ObsidionDeployerFPCContract>(publicKeys, wallet, ObsidionDeployerFPCContractArtifact, ObsidionDeployerFPCContract.at, Array.from(arguments).slice(2));
+  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, artifact: ContractArtifact, signing_pub_key_x: FieldLike, signing_pub_key_y: FieldLike) {
+    return new DeployMethod<ObsidionDeployerFPCContract>(publicKeys, wallet, artifact, (address, wallet) => ObsidionDeployerFPCContract.at(address, wallet, artifact), Array.from(arguments).slice(2));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
   public static deployWithOpts<M extends keyof ObsidionDeployerFPCContract['methods']>(
-    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet },
+    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet; artifact: ContractArtifact },
     ...args: Parameters<ObsidionDeployerFPCContract['methods'][M]>
   ) {
     return new DeployMethod<ObsidionDeployerFPCContract>(
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
-      ObsidionDeployerFPCContractArtifact,
-      ObsidionDeployerFPCContract.at,
+      opts.artifact,
+      (address, wallet) => ObsidionDeployerFPCContract.at(address, wallet, opts.artifact),
       Array.from(arguments).slice(1),
       opts.method ?? 'constructor',
     );
@@ -105,14 +109,14 @@ export class ObsidionDeployerFPCContract extends ContractBase {
    * Returns this contract's artifact.
    */
   public static get artifact(): ContractArtifact {
-    return ObsidionDeployerFPCContractArtifact;
+    return this.artifact;
   }
 
   /**
    * Returns this contract's artifact with public bytecode.
    */
   public static get artifactForPublic(): ContractArtifact {
-    return loadContractArtifactForPublic(ObsidionDeployerFPCContractArtifactJson as NoirCompiledContract);
+    return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract);
   }
   
 

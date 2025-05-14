@@ -64,7 +64,7 @@ export class EmailRegistryService extends EventEmitter {
           this.emailRegistryAddress = await this.contractService.getContractAddress("emailRegistry")
           console.log(`Fetched Email Registry contract at ${this.emailRegistryAddress.toString()}`)
           const artifact = await this.contractService.getArtifactForContract("emailRegistry")
-          const emailRegistryInstance = this.contractService.getContractInstanceWithArtifactandAddress( this.emailRegistryAddress, this.admin, artifact)
+          const emailRegistryInstance = this.contractService.getContractWithArtifactandAddress( this.emailRegistryAddress, this.admin, artifact)
           return emailRegistryInstance
         } catch (error) {
           console.error("Error fetching Email Registry contract from ContractService:", error)
@@ -82,7 +82,7 @@ export class EmailRegistryService extends EventEmitter {
     if(this.contractService){
       try {
         const artifact = await this.contractService.getArtifactForContract("emailRegistry")
-        return this.contractService.getContractInstanceWithArtifactandAddress(
+        return this.contractService.getContractWithArtifactandAddress(
           this.emailRegistryAddress, 
           this.admin, 
           artifact

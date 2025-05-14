@@ -10,7 +10,7 @@ import {
   deriveKeys,
   AztecNode,
 } from "@aztec/aztec.js"
-import { TokenContract } from "@obsidion/kernel"
+import { ObsidionDeployerFPCContractClass, TokenContract } from "@obsidion/kernel"
 import { parseUnits } from "viem"
 import { readFileSync, writeFileSync } from "fs"
 import {
@@ -21,8 +21,7 @@ import {
   IdentityRegistryService,
   createFeeJuiceDeployer,
   OBSIDION_DEPLOYER_SECRET_KEY,
-  ObsidionDeployerFPCContractClass,
-  ObsidionDeployerFPCContractArtifact,
+  ObsidionDeployerFPCContractService,
   TESTNET_TIMEOUT,
   AccountEscrowContract,
   FEE_MULTIPLIER,
@@ -329,7 +328,7 @@ const getObsidionDeployerFPC = async (pxe: PXE, aztecNode: AztecNode, nodeUrl: s
       await AccountManager.create(
         pxe,
         Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
-        new ObsidionDeployerFPCContractClass(GrumpkinScalar.fromString(signingKey), aztecNode),
+        new ObsidionDeployerFPCContractService(GrumpkinScalar.fromString(signingKey), aztecNode),
         contract.salt,
       )
     ).getWallet()

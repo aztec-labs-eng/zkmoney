@@ -32,6 +32,7 @@ import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
 import { AztecNode, ContractMetadata } from "@aztec/stdlib/interfaces/client"
 import assert from "assert"
+import { TokenTransactionService } from "./TokenTransactionService.js"
 
 export type Asset = {
   name: string
@@ -52,6 +53,7 @@ export class PayToEmailService extends EventEmitter {
   private pxe: PXE
   private node: AztecNode
   private escrowContract?: AccountEscrowContract
+  private tokenService: TokenTransactionService
 
   private MAX_EMAIL_LENGTH = 64
 

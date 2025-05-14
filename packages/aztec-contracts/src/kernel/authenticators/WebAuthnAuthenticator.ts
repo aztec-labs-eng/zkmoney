@@ -126,7 +126,7 @@ export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
     )
 
     try {
-      const webauthnModule = await this.contractService.getContractInstance("webauthnModule", wallet)
+      const webauthnModule = await this.contractService.getContract("webauthnModule", wallet)
 
       if(!webauthnModule){
         throw new Error("Webauthn module contract not found")

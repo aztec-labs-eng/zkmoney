@@ -16,7 +16,7 @@ import {
   OBSIDION_DEPLOYER_SECRET_KEY,
   KernelAccountContractArtifact,
   ContractService,
-  ObsidionDeployerFPCContractClass
+  ObsidionDeployerFPCContractService
 } from "@obsidion/kernel"
 // Import ContractService directly from the artifact directory to ensure we get the latest version
 import { CompleteAddress, computePartialAddress } from "@aztec/stdlib/contract"
@@ -145,7 +145,7 @@ async function registerObsidionDeployerOnly(
         await AccountManager.create(
           pxe,
           Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
-          new ObsidionDeployerFPCContractClass(
+          new ObsidionDeployerFPCContractService(
             GrumpkinScalar.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
             node,
           ),

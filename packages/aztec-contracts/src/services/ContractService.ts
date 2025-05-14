@@ -5,7 +5,8 @@ import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { computePartialAddress, ContractInstanceWithAddress, getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { AztecAddress, ContractBase, AccountWallet, Contract } from "@aztec/aztec.js"
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/feeJuiceDeployer.js"
-import { ObsidionDeployerFPCContractClass } from "../fee/ObsidionDeployerFPCContract.js"
+import { ObsidionDeployerFPCContractService } from "./ObsidionDeployerFPCService.js"
+
 
 
 //interface for the contract service
@@ -581,15 +582,8 @@ export class ContractService {
       console.log(`Getting class ID for contract at ${address}`);
       
       // First get the class ID for the contract address
-      let classId;
-      try {
-        classId = await this.getClassIdForContractAddress(address);
-      } catch (error) {
-        console.error(`Error getting class ID: ${error}`);
-        // If we can't get the class ID from the standard method, try a direct RPC call
-        console.log(`Attempting direct RPC call to get contract...`);
-        classId = await this.getClassIdFromDirectRpc(address);
-      }
+      const classId = await this.getClassIdForContractAddress(address);
+      
       
       if (!classId) {
         throw new Error(`Could not get class ID for contract at ${address}`);
@@ -691,52 +685,9 @@ export class ContractService {
   }
 
   /**
-   * Fallback method to get class ID directly via RPC
-   */
-  private async getClassIdFromDirectRpc(address: string): Promise<string> {
-    try {
-      // Always use testnet node URL for direct RPC calls
-      const apiUrl = NODE_URL;
-      console.log(`Making direct RPC call to get contract at ${address} using ${apiUrl}`)
-      const response = await fetch(apiUrl, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: Math.floor(Math.random() * 10 ** 10),
-          method: "node_getContract",
-          params: [address],
-        }),
-      });
-      
-      const data = await response.json();
-      console.log(`RPC response:`, JSON.stringify(data, null, 2));
-      
-      if (data.error) {
-        throw new Error(`Failed to get contract: ${data.error.message}`);
-      }
-      
-      if (!data.result || !data.result.originalContractClassId) {
-        throw new Error(`No class ID found in RPC response`);
-      }
-      
-      const classId = data.result.originalContractClassId;
-      console.log(`Found class ID via direct RPC: ${classId}`);
-      
-      // Cache the result
-      this.classIdCache.set(address, classId);
-      
-      return classId;
-    } catch (error) {
-      console.error(`Failed to get class ID via direct RPC: ${error}`);
-      throw error;
-    }
-  }
-
-  /**
    * Get a contract instance for a specific contract by name
    */
-  public async getContractInstance(contract: string, account: AccountWallet): Promise<ContractBase> {
+  public async getContract(contract: string, account: AccountWallet): Promise<ContractBase> {
     try {
       // Get the contract address
       const contractAddress = await this.getContractAddress(contract)
@@ -752,7 +703,7 @@ export class ContractService {
     }
   }
 
-  public async getContractInstanceWithArtifactandAddress(contractAddress: AztecAddress, account: AccountWallet, artifact: ContractArtifact): Promise<any> {
+  public async getContractWithArtifactandAddress(contractAddress: AztecAddress, account: AccountWallet, artifact: ContractArtifact): Promise<any> {
     return await Contract.at(contractAddress, artifact, account) as unknown as ContractBase
   }
 
@@ -925,7 +876,7 @@ export class ContractService {
       await AccountManager.create(
         this.pxe,
         Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
-        new ObsidionDeployerFPCContractClass(
+        new ObsidionDeployerFPCContractService(
           GrumpkinScalar.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
           this.node,
         ),

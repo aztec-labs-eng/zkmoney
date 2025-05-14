@@ -5,7 +5,7 @@ import {
   getObsidionDeployerFPCWallet,
   OBSIDION_DEPLOYER_SECRET_KEY,
   ObsidionDeployerFPCContractArtifact,
-  ObsidionDeployerFPCContractClass,
+  ObsidionDeployerFPCContractService,
 } from "src/backend"
 
 export const getObsidionDeployer = async (pxe: PXE, aztecNode: AztecNode) => {
@@ -35,7 +35,7 @@ export const getObsidionDeployer = async (pxe: PXE, aztecNode: AztecNode) => {
         await AccountManager.create(
           pxe,
           Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
-          new ObsidionDeployerFPCContractClass(
+          new ObsidionDeployerFPCContractService(
             GrumpkinScalar.fromString(obsidionDeployerFPC.key),
             aztecNode,
           ),

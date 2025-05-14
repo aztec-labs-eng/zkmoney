@@ -73,7 +73,7 @@ export class IdentityRegistryService extends EventEmitter {
           this.identityRegistryAddress = await this.contractService.getContractAddress("identityRegistry")
           console.log(`Retrieved Identity Registry address: ${this.identityRegistryAddress.toString()}`)
           const artifact = await this.contractService.getArtifactForContract("identityRegistry")
-          const identityRegistryInstance = this.contractService.getContractInstanceWithArtifactandAddress(this.identityRegistryAddress, this.admin, artifact)
+          const identityRegistryInstance = this.contractService.getContractWithArtifactandAddress(this.identityRegistryAddress, this.admin, artifact)
           return identityRegistryInstance
         } catch (error) {
           console.error("Error fetching Identity Registry address from ContractService:", error)
@@ -89,7 +89,7 @@ export class IdentityRegistryService extends EventEmitter {
     if(this.contractService){
       try {
         const artifact = await this.contractService.getArtifactForContract("identityRegistry")
-        return this.contractService.getContractInstanceWithArtifactandAddress(this.identityRegistryAddress, this.admin, artifact)
+        return this.contractService.getContractWithArtifactandAddress(this.identityRegistryAddress, this.admin, artifact)
       } catch (error) {
         console.error("Error creating instance from existing address:", error)
         throw error

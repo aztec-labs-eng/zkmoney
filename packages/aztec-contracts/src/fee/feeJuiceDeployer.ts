@@ -20,7 +20,7 @@ import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { AccountManager } from "@aztec/aztec.js"
 import { mnemonicToAccount } from "viem/accounts"
 import { createL1Clients, createEthereumChain, L1Clients } from "@aztec/ethereum"
-import { ObsidionDeployerFPCContractClass } from "./ObsidionDeployerFPCContract.js"
+import { ObsidionDeployerFPCContractService } from "../services/ObsidionDeployerFPCService.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FEE_MULTIPLIER, L1_CHAIN_ID, sendEmptyTxs, TESTNET_TIMEOUT } from "../utils/index.js"
 import { getSponsoredFeePaymentMethod } from "./sponsored_feepayment_method.js"
@@ -33,8 +33,6 @@ const logger = createLogger("FeeJuice")
 
 export const OBSIDION_DEPLOYER_SECRET_KEY =
   "0x11b81fdfba64c70a6bd01c54c7939b7335d511eb4d848f48b1e0c7048849b8f0"
-// export const OBSIDION_DEPLOYER_SECRET_KEY =
-//   "0x0000000000000000000000000000000000000000000000000000000000000000"
 
 //When testing locally, this will auto deploy.
 //when testing on testnet/ our hosted pxe, this will be already deployed.
@@ -109,7 +107,7 @@ export class FeeJuiceDeployer {
     const secretKey = Fr.fromHexString(OBSIDION_DEPLOYER_SECRET_KEY)
     const signinigKey = Fq.random()
 
-    const accountContract = new ObsidionDeployerFPCContractClass(signinigKey, this.aztecNode)
+    const accountContract = new ObsidionDeployerFPCContractService(signinigKey, this.aztecNode)
     this.accountManager = await AccountManager.create(this.pxe, secretKey, accountContract)
 
     this.logger.info("Obsidion account created:", {

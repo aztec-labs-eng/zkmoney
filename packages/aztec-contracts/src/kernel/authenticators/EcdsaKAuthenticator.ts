@@ -1,5 +1,5 @@
 import { assert } from "ts-essentials"
-import { AuthWitness, AztecAddress, SendMethodOptions, TxStatus } from "@aztec/aztec.js"
+import { AuthWitness, AztecAddress, loadContractArtifact, NoirCompiledContract, SendMethodOptions, TxStatus } from "@aztec/aztec.js"
 import { Fr } from "@aztec/foundation/fields"
 import { padDeploymentArgs, padWitness, Witness, AUTH_TYPE } from "../../utils/index.js"
 import { KernelAuthenticatorInterface } from "./interfaces.js"
@@ -50,7 +50,12 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
     const signingPubKeysX = Array.from(signingPubKeys.subarray(0, 32), (byte) => BigInt(byte))
     const signingPubKeysY = Array.from(signingPubKeys.subarray(32, 64), (byte) => BigInt(byte))
 
-    const ecdsaK256Module = await EcdsaK256ModuleContract.at(this.address, wallet)
+    //this is just used for testing so can do direct import
+    const artifactfetch = await (await import("../../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json"))
+    const artifact = loadContractArtifact(artifactfetch as unknown as NoirCompiledContract)
+
+
+    const ecdsaK256Module = await EcdsaK256ModuleContract.at(this.address, wallet, artifact)
     try {
       const tx = await ecdsaK256Module.methods
         .rotate(signingPubKeysX, signingPubKeysY)

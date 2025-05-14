@@ -34,9 +34,6 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-// @ts-ignore
-import EcdsaK256ModuleContractArtifactJson from '../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json' assert { type: 'json' };
-export const EcdsaK256ModuleContractArtifact = loadContractArtifact(EcdsaK256ModuleContractArtifactJson as NoirCompiledContract);
 
 //IM NOT SURE IF WE CAN CHANGE THIS FOR NOW AS IT HAS NOT BEEN DEPLOYED YET
 
@@ -49,8 +46,9 @@ export class EcdsaK256ModuleContract extends ContractBase {
   private constructor(
     instance: ContractInstanceWithAddress,
     wallet: Wallet,
+    artifact: ContractArtifact,
   ) {
-    super(instance, EcdsaK256ModuleContractArtifact, wallet);
+    super(instance, artifact, wallet);
   }
   
 
@@ -64,37 +62,38 @@ export class EcdsaK256ModuleContract extends ContractBase {
   public static async at(
     address: AztecAddress,
     wallet: Wallet,
+    artifact: ContractArtifact,
   ) {
-    return Contract.at(address, EcdsaK256ModuleContract.artifact, wallet) as Promise<EcdsaK256ModuleContract>;
+    return Contract.at(address, artifact, wallet) as Promise<EcdsaK256ModuleContract>;
   }
 
   
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, ) {
-    return new DeployMethod<EcdsaK256ModuleContract>(PublicKeys.default(), wallet, EcdsaK256ModuleContractArtifact, EcdsaK256ModuleContract.at, Array.from(arguments).slice(1));
+  public static deploy(wallet: Wallet, artifact: ContractArtifact) {
+    return new DeployMethod<EcdsaK256ModuleContract>(PublicKeys.default(), wallet, artifact, (address, wallet) => EcdsaK256ModuleContract.at(address, wallet, artifact), Array.from(arguments).slice(1));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, ) {
-    return new DeployMethod<EcdsaK256ModuleContract>(publicKeys, wallet, EcdsaK256ModuleContractArtifact, EcdsaK256ModuleContract.at, Array.from(arguments).slice(2));
+  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, artifact: ContractArtifact) {
+    return new DeployMethod<EcdsaK256ModuleContract>(publicKeys, wallet, artifact, (address, wallet) => EcdsaK256ModuleContract.at(address, wallet, artifact), Array.from(arguments).slice(2));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
   public static deployWithOpts<M extends keyof EcdsaK256ModuleContract['methods']>(
-    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet },
+    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet; artifact: ContractArtifact },
     ...args: Parameters<EcdsaK256ModuleContract['methods'][M]>
   ) {
     return new DeployMethod<EcdsaK256ModuleContract>(
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
-      EcdsaK256ModuleContractArtifact,
-      EcdsaK256ModuleContract.at,
+      opts.artifact,
+      (address, wallet) => EcdsaK256ModuleContract.at(address, wallet, opts.artifact),
       Array.from(arguments).slice(1),
       opts.method ?? 'constructor',
     );
@@ -106,14 +105,14 @@ export class EcdsaK256ModuleContract extends ContractBase {
    * Returns this contract's artifact.
    */
   public static get artifact(): ContractArtifact {
-    return EcdsaK256ModuleContractArtifact;
+    return this.artifact;
   }
 
   /**
    * Returns this contract's artifact with public bytecode.
    */
   public static get artifactForPublic(): ContractArtifact {
-    return loadContractArtifactForPublic(EcdsaK256ModuleContractArtifactJson as NoirCompiledContract);
+    return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract);
   }
   
 

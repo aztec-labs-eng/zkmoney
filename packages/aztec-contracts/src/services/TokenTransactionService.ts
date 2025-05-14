@@ -58,33 +58,6 @@ export class TokenTransactionService extends EventEmitter {
     }
   }
 
-  public setContractService(contractService: ContractService){
-    this.contractService = contractService
-  }
-
-  public async fetchContractFromService(): Promise<ContractBase>{
-    // Try to get ContractService if we don't have it yet
-    if(!this.contractService){
-      try{
-        this.contractService = ContractService.getInstance()
-      } catch (error) {
-        throw new Error("ContractService not available, cannot fetch contract")
-      }
-    }
-
-    try{
-      const contract = await this.contractService.getContractInstance(this.tokenType, this.userWallet)
-
-        this.tokenAddress = contract.address
-
-        console.log(`Fetched ${this.tokenType} contract at ${this.tokenAddress.toString()}`)
-        return contract
-      } catch (error) {
-      console.error("Error fetching contract from ContractService:", error)
-      throw error
-    }
-  }
-
   public async getTokenInstance(): Promise<TokenContract | undefined>{
     if(!this.tokenAddress){
       if(!this.contractService){
@@ -99,7 +72,7 @@ export class TokenTransactionService extends EventEmitter {
           this.tokenAddress = await this.contractService.getContractAddress(this.tokenType)
           console.log(`Fetched ${this.tokenType} contract at ${this.tokenAddress.toString()}`)
           const artifact = await this.contractService.getArtifactForContract(this.tokenType)
-          const tokenInstance = this.contractService.getContractInstanceWithArtifactandAddress(this.tokenAddress, this.userWallet, artifact)
+          const tokenInstance = this.contractService.getContractWithArtifactandAddress(this.tokenAddress, this.userWallet, artifact)
           return tokenInstance
         } catch (error) {
           console.error("Error fetching token address from ContractService:", error)
@@ -115,7 +88,7 @@ export class TokenTransactionService extends EventEmitter {
     if(this.contractService){
       try{
         const artifact = await this.contractService.getArtifactForContract(this.tokenType)
-        return this.contractService.getContractInstanceWithArtifactandAddress(
+        return this.contractService.getContractWithArtifactandAddress(
           this.tokenAddress, 
           this.userWallet, 
           artifact
@@ -134,7 +107,7 @@ export class TokenTransactionService extends EventEmitter {
     if(!artifact){
       throw new Error("Artifact not found")
     }
-    return this.contractService?.getContractInstanceWithArtifactandAddress(address, this.userWallet, artifact)
+    return this.contractService?.getContractWithArtifactandAddress(address, this.userWallet, artifact)
   }
 
   public async getSupportedTokenClasses() {

@@ -2,20 +2,34 @@ import { type AuthWitnessProvider } from "@aztec/aztec.js/account"
 import { FunctionCall, type ContractArtifact } from "@aztec/stdlib/abi"
 import { GrumpkinScalar, type Fr } from "@aztec/foundation/fields"
 import { type AccountWallet, getWallet } from "@aztec/aztec.js/wallet"
-import { ObsidionDeployerFPCContractArtifact } from "../artifacts/ObsidionDeployerFPC.js"
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
 import { AuthWitness, AztecAddress, AztecNode, CompleteAddress, PXE, Schnorr } from "@aztec/aztec.js"
 import { Fr as RealFr } from "@aztec/aztec.js"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
+import { ContractService } from "../services/ContractService.js"
 
 /**
  * Account contract that authenticates transactions using Schnorr signatures
  * verified against a Grumpkin public key stored in an immutable encrypted note.
  */
-export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
+export class ObsidionDeployerFPCContractService extends DefaultAccountContract {
+  private contractService: ContractService;
+  
   constructor(private signingPrivateKey: GrumpkinScalar, private aztecNode: AztecNode) {
     super()
+
+    try{
+      this.contractService = ContractService.getInstance()
+
+      if(this.contractService){
+        this.contractService.registerContractWithName("obsidionDeployerFPC").catch((error) => {
+          console.error("Error registering obsidion deployer fpc contract:", error)
+        })
+      }
+    } catch (error) {
+      console.error("Error getting ContractService instance:", error)
+    }
   }
 
   async getDeploymentFunctionAndArgs() {
@@ -26,8 +40,8 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
     }
   }
 
-  getContractArtifact(): Promise<ContractArtifact> {
-    return Promise.resolve(ObsidionDeployerFPCContractArtifact)
+  async getContractArtifact(): Promise<ContractArtifact> {
+    return await this.contractService.getArtifact("obsidionDeployerFPC")
   }
 
   getAuthWitnessProvider(_address: CompleteAddress): AuthWitnessProvider {
@@ -76,7 +90,7 @@ export function getObsidionDeployerFPCWallet(
   signingPrivateKey: GrumpkinScalar,
 ): Promise<AccountWallet> {
   
-  return getWallet(pxe, address, new ObsidionDeployerFPCContractClass(signingPrivateKey, aztecNode))
+  return getWallet(pxe, address, new ObsidionDeployerFPCContractService(signingPrivateKey, aztecNode))
 }
 
 
