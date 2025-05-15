@@ -10,6 +10,8 @@ import {
   ContractArtifact, 
   createPXEClient, 
   Fr, 
+  loadContractArtifact, 
+  NoirCompiledContract, 
   PXE,
   SendMethodOptions 
 } from "@aztec/aztec.js"
@@ -64,7 +66,7 @@ const expectEmailRegistrationToFail = async (
       input,
       preEmailHash,
       subHash,
-      options
+      options,
     );
     return { success: true, result };
   } catch (error) {
@@ -118,6 +120,7 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
   let email1: string
   let email2: string
   let kernelAccountService: KernelAccountService
+  let ecdsaArtifact: ContractArtifact
   
   beforeAll(async () => {
     // JWT to sign
@@ -235,6 +238,11 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     // Send empty transactions to advance chain state
     await sendEmptyTxs(registryDeployer, pxe, 4)
 
+     ///lazy load artifact
+     let preartifact = await import("../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json")
+     ecdsaArtifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
+  
+
     // Store calculated hashes for later use
     calculatedSubHash = subHash.toString()
     subHashBigInt = BigInt(subHash)
@@ -264,7 +272,7 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     
     // Deploy the authenticator contract
     ecdsaAuthenticatorContract = (
-      await EcdsaK256ModuleContract.deploy(deployerWallet).send(options).wait()
+      await EcdsaK256ModuleContract.deploy(deployerWallet, ecdsaArtifact).send(options).wait()
     ).contract
     
     console.log("ECDSA Authenticator deployed at:", ecdsaAuthenticatorContract.address.toString())
@@ -337,7 +345,8 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
       processedJwt,
       preEmailHash1,
       subHash,
-      options
+      options,
+      emailRegistryAddress
     )
     await result.txPromise
 

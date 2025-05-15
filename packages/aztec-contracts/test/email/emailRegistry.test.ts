@@ -20,6 +20,8 @@ import { createAztecNode } from "../helper.js"
 import { SendMethodOptions } from "@aztec/aztec.js"
 import { JwtInput } from "../../src/email/utils.js"
 import { EmailTransactionResult } from "../../src/utils/types.js"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
 
 // Set up handlers for unhandled rejections
 process.on('unhandledRejection', (reason, promise) => {
@@ -100,7 +102,8 @@ describe("EmailRegistryContract", () => {
   let node: AztecNode
   let email1: string
   let email2: string
-
+  let paymentMethod: SponsoredFeePaymentMethod
+  let options: SendMethodOptions
 
   beforeAll(async () => {
     // JWT to sign
@@ -169,6 +172,17 @@ describe("EmailRegistryContract", () => {
 
     contractService = ContractService.getInstance(node, pxe, "sandbox")
 
+    const gasSettings = GasSettings.default({
+      maxFeesPerGas: (await pxe.getCurrentBaseFees()),
+    })
+    paymentMethod = await getSponsoredFeePaymentMethod(pxe)
+
+    options = {
+      fee: {
+        gasSettings,
+        paymentMethod,
+      },
+    }
 
     // jwt = process.env.JWT!
     // jwt2 = process.env.JWT2!
@@ -355,6 +369,8 @@ describe("EmailRegistryContract", () => {
       processedJwt,
       preEmailHash1,
       subHash1,
+      options,
+      emailRegistryAddress
     )
 
     await result.txPromise

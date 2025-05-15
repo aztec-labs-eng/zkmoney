@@ -11,6 +11,9 @@ import {
   PXE,
   SendMethodOptions,
   AztecNode,
+  loadContractArtifact,
+  NoirCompiledContract,
+  ContractArtifact,
 } from "@aztec/aztec.js"
 // import { DeployAccountMethod } from "@aztec/aztec.js/account_manager/deploy_account_method"
 import { SANDBOX_URL } from "../constants.js"
@@ -92,6 +95,7 @@ describe("deploy email in account constructor", () => {
   let kernelAccountContract2: KernelAccountContract
   let contractService: ContractService
   let kernelAccountService: KernelAccountService
+  let artifact: ContractArtifact
 
   const GOOGLE_CLIENT_ID =
     process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -217,11 +221,17 @@ describe("deploy email in account constructor", () => {
 
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
+
+      ///lazy load artifact
+      let preartifact = await import("../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json")
+     artifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
+  
+
     deployer = (await getDeployedTestAccountsWallets(pxe))[0]
 
     kernelAccountService = new KernelAccountService(pxe, node, deployer)
 
-    ecdsaAuthenticatorContract = (await EcdsaK256ModuleContract.deploy(deployer).send().wait())
+    ecdsaAuthenticatorContract = (await EcdsaK256ModuleContract.deploy(deployer, artifact).send().wait())
       .contract
 
     ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
@@ -266,8 +276,9 @@ describe("deploy email in account constructor", () => {
   it("should deploy the account and register the email in one transaction", async () => {
     let deployer = (await getDeployedTestAccountsWallets(pxe))[0]
 
+  
     // Deploy authenticator
-    let ecdsaAuthenticatorContract2 = (await EcdsaK256ModuleContract.deploy(deployer).send().wait())
+    let ecdsaAuthenticatorContract2 = (await EcdsaK256ModuleContract.deploy(deployer, artifact).send().wait())
       .contract
 
     emailParams = {
