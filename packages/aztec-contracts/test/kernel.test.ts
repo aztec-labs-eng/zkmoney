@@ -14,6 +14,7 @@ import {
   FunctionType,
   AztecNode,
   FieldLike,
+  NoirCompiledContract,
 } from "@aztec/aztec.js"
 import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
 import { CounterContract } from "@aztec/noir-contracts.js/Counter"
@@ -40,7 +41,7 @@ import {
 import { getSponsoredFPCAddress } from "../src/fee/sponsored_fpc.js"
 import { createAztecNode, deployToken } from "./helper.js"
 import { createLogger, logger } from "@aztec/foundation/log"
-import { decodeFunctionSignature } from "@aztec/stdlib/abi"
+import { decodeFunctionSignature, loadContractArtifact } from "@aztec/stdlib/abi"
 import { simulatePublicCall, extractMethodName } from "../src/utils/simulatePublic.js"
 import { KernelAccountService } from "../src/services/index.js"
 
@@ -77,9 +78,11 @@ beforeAll(async () => {
 
   kernelAccountService = new KernelAccountService(pxe, aztecNode, deployer)
 
+  const pre_artifact = await (import("../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json"))
+  const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
   // deploy Validators
   ecdsaAuthenticatorContract = (
-    await (await EcdsaK256ModuleContract.deploy(deployer))
+    await (await EcdsaK256ModuleContract.deploy(deployer, artifact))
       .send({ fee: { paymentMethod: feePaymentMethod } })
       .wait()
   ).contract

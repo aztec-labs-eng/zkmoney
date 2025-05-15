@@ -12,6 +12,7 @@ import { EmailTransactionResult, EmailRemoveTransactionResult } from "../utils/t
 import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
 import { ContractService } from "./ContractService.js"
+import assert from "assert"
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 
 export class EmailRegistryService extends EventEmitter {
@@ -96,6 +97,15 @@ export class EmailRegistryService extends EventEmitter {
     }
   }
 
+  public async getEmailRegistryWithAddress(emailRegistryAddress: AztecAddress): Promise<EmailRegistryContract | undefined> {
+    const artifact = await this.contractService?.getArtifactForContract("emailRegistry")
+    if(!artifact){
+      throw new Error("Email registry artifact not found")
+    }
+    const emailRegistryInstance = this.contractService?.getContractWithArtifactandAddress(emailRegistryAddress, this.admin, artifact)
+    return emailRegistryInstance
+  }
+
 
   public async registerEmail(
     account: KernelAccountWalletWithKey | AccountWallet,
@@ -103,11 +113,24 @@ export class EmailRegistryService extends EventEmitter {
     preEmailHash: bigint,
     subHash: bigint,
     options?: SendMethodOptions,
+    emailRegistryAddress?: AztecAddress,
   ): Promise<EmailTransactionResult> {
-    const emailRegistry = await this.getEmailRegistry()
-    if(!emailRegistry){
-      throw new Error("Email registry not found")
+
+    let emailRegistry: EmailRegistryContract | undefined
+    if(emailRegistryAddress){
+      emailRegistry = await this.getEmailRegistryWithAddress(emailRegistryAddress)
+      if(!emailRegistry){
+        throw new Error("Email registry not found")
+      }
+    } else {
+      const emailRegistry = await this.getEmailRegistry()
+      if(!emailRegistry){
+        throw new Error("Email registry not found")
+      }
     }
+    assert(emailRegistry, "Email registry not found")
+
+    console.log("emailRegistry", emailRegistry.address.toString())
     
     this.emit("status", "initializing", 10)
 

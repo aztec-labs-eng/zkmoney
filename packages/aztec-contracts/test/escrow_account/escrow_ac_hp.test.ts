@@ -2,26 +2,25 @@
 //for the happy path, i will need to deploy the email registry to get the jwk_id and aud_hash in there first.
 
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { AccountEscrowContract, AccountEscrowContractArtifact, EmailRegistryContract } from "../../src/artifacts/index.js"
-import { AccountWalletWithSecretKey, AztecAddress, BatchCall, createLogger, createPXEClient, DeployMethod, deriveKeys, Fr, PXE, SponsoredFeePaymentMethod } from "@aztec/aztec.js"
+import { AccountEscrowContract, EmailRegistryContract } from "../../src/artifacts/index.js"
+import { AccountWalletWithSecretKey, AztecAddress, AztecNode, BatchCall, createLogger, createPXEClient, DeployMethod, deriveKeys, Fr, loadContractArtifact, NoirCompiledContract, PXE } from "@aztec/aztec.js"
 import { SANDBOX_URL } from "../constants.js"
 import {
-  bytesToFields,
-  emailToFixedByteArray,
   prepareJwtFromGoogle,
 } from "../../src/email/utils.js"
-import { PublicKeyRegistry, EmailRegistryService } from "../../src/email"
+import { PublicKeyRegistry } from "../../src/email"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchInterceptor"
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { calculateTotalGates, createAccount, deployToken } from "../helper.js"
+import { calculateTotalGates, createAccount, createAztecNode, deployToken } from "../helper.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
-import { getSponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
-import { computePartialAddress } from "@aztec/stdlib/contract"
 import { sendEmptyTxs } from "../../src/utils/helper.js"
-import { simulatePublicCall } from "../../src/utils/simulatePublic.js"
+import { EmailRegistryService } from "../../src/services/EmailRegistryService.js"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
+import { ContractService } from "../../src/services/ContractService.js"
+import { TokenTransactionService } from "../../src/services/TokenTransactionService.js"
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -53,11 +52,15 @@ describe("Account Escrow Contract Happy Path", () => {
   let escrowContract: AccountEscrowContract
   let send_amount: bigint
   let wallets: AccountWalletWithSecretKey[]
+  let contractService: ContractService
+  let tokenService: TokenTransactionService
+  let node: AztecNode
 
 
 
   // let wallets: AccountWalletWithSecretKey[]
   const MONEY = 1000000000000000000000000000
+  const tokenType = "USDC"
 
 
   beforeAll(async () => {
@@ -98,9 +101,10 @@ describe("Account Escrow Contract Happy Path", () => {
     })
 
     pxe = createPXEClient(SANDBOX_URL)
-    // registryDeployer = await createAccount(pxe)
-    // user = await createAccount(pxe)
-    // wallets = await getDeployedTestAccountsWallets(pxe)
+    node = await createAztecNode(SANDBOX_URL)
+    contractService = ContractService.getInstance(node, pxe, "sandbox")
+    tokenService = new TokenTransactionService(pxe, node, registryDeployer, "USDC")
+
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
 
@@ -121,12 +125,9 @@ describe("Account Escrow Contract Happy Path", () => {
       networkID.toString(),
     )
     // await emailRegistryService.initialize()
-    // emailRegistryContract = await emailRegistryService.getOrDeployContract()
-    // emailRegistryAddress = emailRegistryContract.address
     emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
     emailRegistryAddress = emailRegistryContract.address
     // Update Google public keys using the service
-    // await emailRegistryService.updateContractJWK_ID(emailRegistryContract)
     await emailRegistryService.addAudToContract()
 
     // Setup for JWT processing
@@ -177,6 +178,10 @@ describe("Account Escrow Contract Happy Path", () => {
     const escrowSecret = Fr.random()
     const escrowPublicKeys = (await deriveKeys(escrowSecret)).publicKeys
 
+    let preartifact = await import("../../contracts/account_escrow/target/account_escrow-AccountEscrow.json")
+    const artifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
+    AccountEscrowContract.artifact = artifact
+
     console.log("deploying")
     // Initialize the deployment method
     const deployMethod = await AccountEscrowContract.deployWithPublicKeys(
@@ -184,7 +189,8 @@ describe("Account Escrow Contract Happy Path", () => {
       sender,
       send_amount,
       preEmailHash1,
-      token.address
+      token.address,
+      artifact
     )
 
     // Register the not-yet-deployed contract
@@ -207,10 +213,10 @@ describe("Account Escrow Contract Happy Path", () => {
     )
 
     //just deploy the contract
-    const deployTx = await deployMethod.profile({profileMode: "gates"})
-    console.log("deployTx", deployTx)
-    const deployTotalGates = calculateTotalGates(deployTx)
-    console.log("Deploy total gates:", deployTotalGates)
+    // const deployTx = await deployMethod.profile({profileMode: "gates"})
+    // console.log("deployTx", deployTx)
+    // const deployTotalGates = calculateTotalGates(deployTx)
+    // console.log("Deploy total gates:", deployTotalGates)
     
     // Batch the deployment and transfer together
     await new BatchCall(sender, [deployMethod, transferMethod])
@@ -232,10 +238,10 @@ describe("Account Escrow Contract Happy Path", () => {
 
 
     //claim profile
-    const claimProfile = await escrowContract.withWallet(receiver).methods.claim(processedJwt, emailRegistryAddress).profile({profileMode: "gates"})
-    console.log("claimProfile", claimProfile)
-    const claimTotalGates = calculateTotalGates(claimProfile)
-    console.log("Claim total gates:", claimTotalGates)
+    // const claimProfile = await escrowContract.withWallet(receiver).methods.claim(processedJwt, emailRegistryAddress).profile({profileMode: "gates"})
+    // console.log("claimProfile", claimProfile)
+    // const claimTotalGates = calculateTotalGates(claimProfile)
+    // console.log("Claim total gates:", claimTotalGates)
     
     //receiver calls the claim method
     const claimMethod = await escrowContract.withWallet(receiver).methods.claim(processedJwt, emailRegistryAddress).send({ fee: { paymentMethod } }).wait();
@@ -249,6 +255,8 @@ describe("Account Escrow Contract Happy Path", () => {
     expect(receiverBalance).toBe(send_amount)
 
     });
+
+
 
 })
 

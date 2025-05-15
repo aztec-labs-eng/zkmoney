@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { TokenTransactionService } from "../../src/services/TokenTransactionService";
 import { KernelAccountWalletWithKey } from "../../src/kernel/KernelAccountWalletWithKey";
-import { AccountWallet, AccountWalletWithSecretKey, AztecAddress, AztecNode, ContractArtifact, createPXEClient, PXE, readFieldCompressedString, SendMethodOptions } from "@aztec/aztec.js";
+import { AccountWallet, AccountWalletWithSecretKey, AztecAddress, AztecNode, ContractArtifact, createPXEClient, loadContractArtifact, NoirCompiledContract, PXE, readFieldCompressedString, SendMethodOptions } from "@aztec/aztec.js";
 import { TokenContract } from "../../src/artifacts/Token";
 import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method";
 import { ContractService, KernelAccountService } from "../../src/services";
@@ -550,9 +550,6 @@ describe("TokenTransactionService", () => {
                 "INVALID_TOKEN"
             );
             
-            // Force the service to use a specific contract address for testing error paths
-            tempService.setContractService(contractService);
-            
             // Test error handling in getBalances
             const nonExistentAddress = await AztecAddress.random();
             try {
@@ -575,10 +572,6 @@ describe("TokenTransactionService", () => {
                 userWallet,
                 tokenType
             );
-            
-            // Should have no contractService initially
-            // Set it explicitly
-            tempService.setContractService(contractService);
             
             // Now try to use a method that requires contractService
             const tokenInfo = await tempService.fetchTokenInformation(tokenContract.address);
@@ -759,10 +752,13 @@ describe("TokenTransactionService", () => {
         beforeAll(async () => {
             // Get the payment method for kernel tests
             kernelPaymentMethod = await getSponsoredFeePaymentMethod(pxe);
+
+            const preartifact = await (import("../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json"))
+            const artifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
             
             // Deploy the authenticator contract first
             ecdsaAuthenticatorContract = (
-                await (await EcdsaK256ModuleContract.deploy(deployerWallet))
+                await (await EcdsaK256ModuleContract.deploy(deployerWallet, artifact))
                 .send({ fee: { paymentMethod: kernelPaymentMethod } })
                 .wait()
             ).contract;

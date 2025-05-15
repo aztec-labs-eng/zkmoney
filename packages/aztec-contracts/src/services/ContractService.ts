@@ -421,6 +421,25 @@ export class ContractService {
   }
 
   /**
+   * Register a local contract address directly in the contract map
+   * This is useful during tests when contracts are deployed on-the-fly
+   * and need to be immediately available to other services
+   */
+  public registerLocalContract(name: string, address: AztecAddress): void {
+    console.log(`Registering local contract "${name}" at address ${address.toString()}`);
+    
+    // Store in the contract address map
+    this.contractAddressMap.set(name, address);
+    
+    // If this is a token contract, also add it to tokens map for convenience
+    if (name.startsWith("token:") || name === "ETH" || name === "DAI" || name === "USDC") {
+      const tokenSymbol = name.startsWith("token:") ? name.split(":")[1] : name;
+      this.contractAddressMap.set(tokenSymbol, address);
+      console.log(`Also registered as token "${tokenSymbol}"`);
+    }
+  }
+
+  /**
    * Get a contract address by name
    */
   public async getContractAddress(contract: string): Promise<AztecAddress> {

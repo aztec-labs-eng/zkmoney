@@ -34,9 +34,6 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-// @ts-ignore
-import AccountEscrowContractArtifactJson from '../../contracts/account_escrow/target/account_escrow-AccountEscrow.json' assert { type: 'json' };
-export const AccountEscrowContractArtifact = loadContractArtifact(AccountEscrowContractArtifactJson as NoirCompiledContract);
 
 
 
@@ -48,8 +45,9 @@ export class AccountEscrowContract extends ContractBase {
   private constructor(
     instance: ContractInstanceWithAddress,
     wallet: Wallet,
+    artifact: ContractArtifact,
   ) {
-    super(instance, AccountEscrowContractArtifact, wallet);
+    super(instance, artifact, wallet);
   }
   
 
@@ -63,37 +61,50 @@ export class AccountEscrowContract extends ContractBase {
   public static async at(
     address: AztecAddress,
     wallet: Wallet,
+    artifact: ContractArtifact,
   ) {
-    return Contract.at(address, AccountEscrowContract.artifact, wallet) as Promise<AccountEscrowContract>;
+    return Contract.at(address, artifact, wallet) as Promise<AccountEscrowContract>;
   }
 
   
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike) {
-    return new DeployMethod<AccountEscrowContract>(PublicKeys.default(), wallet, AccountEscrowContractArtifact, AccountEscrowContract.at, Array.from(arguments).slice(1));
+  public static deploy(wallet: Wallet, amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, artifact: ContractArtifact) {
+    return new DeployMethod<AccountEscrowContract>(
+      PublicKeys.default(), 
+      wallet, 
+      artifact, 
+      (address, wallet) => AccountEscrowContract.at(address, wallet, artifact), 
+      Array.from(arguments).slice(1)
+    );
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike) {
-    return new DeployMethod<AccountEscrowContract>(publicKeys, wallet, AccountEscrowContractArtifact, AccountEscrowContract.at, Array.from(arguments).slice(2));
+  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, artifact: ContractArtifact) {
+    return new DeployMethod<AccountEscrowContract>(
+      publicKeys, 
+      wallet, 
+      artifact, 
+      (address, wallet) => AccountEscrowContract.at(address, wallet, artifact), 
+      Array.from(arguments).slice(2)
+    );
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
   public static deployWithOpts<M extends keyof AccountEscrowContract['methods']>(
-    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet },
+    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet; artifact: ContractArtifact },
     ...args: Parameters<AccountEscrowContract['methods'][M]>
   ) {
     return new DeployMethod<AccountEscrowContract>(
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
-      AccountEscrowContractArtifact,
-      AccountEscrowContract.at,
+      opts.artifact,
+      (address, wallet) => AccountEscrowContract.at(address, wallet, opts.artifact), 
       Array.from(arguments).slice(1),
       opts.method ?? 'constructor',
     );
@@ -101,18 +112,27 @@ export class AccountEscrowContract extends ContractBase {
   
 
   
-  /**
+   /**
    * Returns this contract's artifact.
    */
-  public static get artifact(): ContractArtifact {
-    return AccountEscrowContractArtifact;
-  }
+   private static _artifact: ContractArtifact | null = null;
+  
+   public static get artifact(): ContractArtifact {
+     if (!this._artifact) {
+       throw new Error("Contract artifact not loaded. Please load the artifact first.");
+     }
+     return this._artifact;
+   }
+ 
+   public static set artifact(value: ContractArtifact) {
+     this._artifact = value;
+   }
 
   /**
    * Returns this contract's artifact with public bytecode.
    */
   public static get artifactForPublic(): ContractArtifact {
-    return loadContractArtifactForPublic(AccountEscrowContractArtifactJson as NoirCompiledContract);
+    return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract);
   }
   
 

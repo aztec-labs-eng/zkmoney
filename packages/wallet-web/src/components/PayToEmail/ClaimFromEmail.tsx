@@ -12,6 +12,7 @@ import { getPaymentOptions } from "src/utils"
 import { PayToEmailClaimTransactionResult } from "@obsidion/kernel"
 import { useAccountModal } from "src/contexts/useAccountModalContext"
 import { AztecAddress } from "@aztec/aztec.js"
+import assert from "assert"
 
 export function ClaimFromEmail() {
   const location = useLocation()
@@ -278,6 +279,7 @@ export function ClaimFromEmail() {
 
       // Get email registry contract address
       const emailRegistry = await emailRegistryService.getEmailRegistry()
+      assert(emailRegistry, "Email registry not found")
 
       // Call the claim method via service
       const result: PayToEmailClaimTransactionResult = await payToEmailService.claimPayment(

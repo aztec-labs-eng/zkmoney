@@ -61,6 +61,7 @@ export class TokenContract extends ContractBase {
    * Creates a contract instance.
    * @param address - The deployed contract's address.
    * @param wallet - The wallet to use when interacting with the contract.
+   * @param artifact - The artifact to use when interacting with the contract.
    * @returns A promise that resolves to a new Contract instance.
    */
   public static async at(
@@ -68,7 +69,7 @@ export class TokenContract extends ContractBase {
     wallet: Wallet,
     artifact: ContractArtifact,
   ) {
-    return Contract.at(address, TokenContract.artifact, wallet) as Promise<TokenContract>;
+    return Contract.at(address, artifact, wallet) as Promise<TokenContract>;
   }
 
   
