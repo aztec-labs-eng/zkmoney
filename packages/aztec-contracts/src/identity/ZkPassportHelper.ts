@@ -1,4 +1,4 @@
-import { ContractProofData } from "./identityRegistryService.js"
+import { ContractProofData } from "../services/IdentityRegistryService.js"
 // @ts-ignore - The @zkpassport/utils package lacks proper TypeScript declarations
 import {
   // @ts-ignore
@@ -35,7 +35,6 @@ type SubCircuitProof = {
   public_inputs: bigint[]
 }
 
-
 /**
  * ZKPassportHelper class provides methods for working with zkPassport proofs
  * and preparing them for use with Aztec contracts.
@@ -51,7 +50,9 @@ export class ZKPassportHelper {
    * @param proofResult - The proof result containing circuit information
    * @returns Promise resolving to an array of bigints representing the verification key or undefined
    */
-  public static async getCircuitVerificationKey(proofResult: ProofResult): Promise<bigint[] | undefined> {
+  public static async getCircuitVerificationKey(
+    proofResult: ProofResult,
+  ): Promise<bigint[] | undefined> {
     try {
       if (!proofResult.name || !proofResult.vkeyHash || !proofResult.version) {
         throw new Error("Missing required proof information (name, vkeyHash, or version)")
@@ -74,7 +75,7 @@ export class ZKPassportHelper {
           const vkeyUint8Array = this.base64ToUint8Array(fallbackCircuit.vkey)
           const vkeyFieldsString = ultraVkToFields(vkeyUint8Array)
 
-          const vkeyFields : bigint[] = vkeyFieldsString.map((f: string) =>
+          const vkeyFields: bigint[] = vkeyFieldsString.map((f: string) =>
             BigInt(f.startsWith("0x") ? f : "0x" + f),
           )
 
@@ -111,8 +112,10 @@ export class ZKPassportHelper {
       let proofData: any
       try {
         console.log("Getting proof data from:", typeof proofResult.proof)
-        proofData = getProofData(proofResult.proof as string, getNumberOfPublicInputs(proofResult.name!))
-        
+        proofData = getProofData(
+          proofResult.proof as string,
+          getNumberOfPublicInputs(proofResult.name!),
+        )
       } catch (proofError) {
         console.error("Error getting proof data:", proofError)
       }
@@ -199,7 +202,11 @@ export class ZKPassportHelper {
         )
       }
 
-      if (vkey.length !== this.VKEY_SIZE || formattedProofData.length !== this.PROOF_SIZE || publicInputs.length !== 2) {
+      if (
+        vkey.length !== this.VKEY_SIZE ||
+        formattedProofData.length !== this.PROOF_SIZE ||
+        publicInputs.length !== 2
+      ) {
         throw new Error(`Missing required data for SubCircuit${circuitType}`)
       }
       return {
@@ -348,7 +355,8 @@ export class ZKPassportHelper {
         // C output -> D input
         originalPublicInputs.input_c[1] === originalPublicInputs.input_d[0],
         // D output = nullifier
-        originalPublicInputs.input_d[1] === scopedNullifier, "D→ZkID match failed"
+        originalPublicInputs.input_d[1] === scopedNullifier,
+        "D→ZkID match failed",
       ]
 
       const isChainValid = chainConnections.every((check) => check)
@@ -413,5 +421,3 @@ export class ZKPassportHelper {
     }
   }
 }
-
-

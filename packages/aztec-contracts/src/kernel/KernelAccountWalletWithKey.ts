@@ -96,18 +96,18 @@ export class KernelAccountWalletWithKey extends AccountWallet {
     }
   }
 
-  public async rotateAuthKey(
-    newAuthKey: any,
-    options?: SendMethodOptions,
-  ): Promise<TxReceipt | undefined> {
-    try {
-      const authenticator = this.getAuthWitnessProvider().getAuthenticator()
-      await authenticator.rotate(this, newAuthKey, options)
-    } catch (error) {
-      console.error("Error rotating key in kernel account: ", error)
-      return undefined
-    }
-  }
+  // public async rotateAuthKey(
+  //   newAuthKey: any,
+  //   options?: SendMethodOptions,
+  // ): Promise<TxReceipt | undefined> {
+  //   try {
+  //     const authenticator = this.getAuthWitnessProvider().getAuthenticator()
+  //     await authenticator.rotate(this, newAuthKey, options)
+  //   } catch (error) {
+  //     console.error("Error rotating key in kernel account: ", error)
+  //     return undefined
+  //   }
+  // }
 
   public async uninstallAuthenticator(options?: SendMethodOptions): Promise<TxReceipt | undefined> {
     try {
@@ -132,11 +132,17 @@ export class KernelAccountWalletWithKey extends AccountWallet {
 
   public async isAuthenticatorEnabled(wallet: KernelAccountWalletWithKey) {
     try {
-        //TODO: Public simulation version
-        const args = [ this.getAuthenticator().getAddress().toField()]
-        const functionSignature = "is_authenticator_enabled()"
-        const response = await simulatePublicCall(wallet, KernelAccountContractArtifact, functionSignature, this.getAddress() , args)
-        const isEnabled = isValidBool(response)
+      //TODO: Public simulation version
+      const args = [this.getAuthenticator().getAddress().toField()]
+      const functionSignature = "is_authenticator_enabled()"
+      const response = await simulatePublicCall(
+        wallet,
+        KernelAccountContractArtifact,
+        functionSignature,
+        this.getAddress(),
+        args,
+      )
+      const isEnabled = isValidBool(response)
 
       return isEnabled
     } catch (error) {
@@ -148,18 +154,18 @@ export class KernelAccountWalletWithKey extends AccountWallet {
   async simulatePublicCalls(calls: FunctionCall[]): Promise<Fr[][]> {
     // avoid unnecessary calls to node
     if (calls.length === 0) {
-      return [];
+      return []
     }
-  
-    const tx = await createTxFromPublicCalls(await this._nodeInfo(), calls);
-    const result = await this.aztecNode.simulatePublicCalls(tx);
-    const returnValues = result.publicReturnValues.map((x) => x.values ?? []);
-    return returnValues;
+
+    const tx = await createTxFromPublicCalls(await this._nodeInfo(), calls)
+    const result = await this.aztecNode.simulatePublicCalls(tx)
+    const returnValues = result.publicReturnValues.map((x) => x.values ?? [])
+    return returnValues
   }
 
   private _nodeInfo = lazyValue(async () => {
-    const info = await this.aztecNode.getNodeInfo();
-    const blockHeader = (await this.aztecNode.getBlockHeader())!;
-    return { info, blockHeader };
-  });
+    const info = await this.aztecNode.getNodeInfo()
+    const blockHeader = (await this.aztecNode.getBlockHeader())!
+    return { info, blockHeader }
+  })
 }

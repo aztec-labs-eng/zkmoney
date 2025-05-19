@@ -1,42 +1,24 @@
-import { AuthWitness, AztecAddress, TxStatus, Fr, SendMethodOptions } from "@aztec/aztec.js"
+import { AuthWitness, AztecAddress, Fr } from "@aztec/aztec.js"
 import { padDeploymentArgs, padWitness, AUTH_TYPE, Witness } from "../../utils/index.js"
 import * as viem from "viem"
 import * as viemAa from "viem/account-abstraction"
 import { KernelAuthenticatorInterface } from "./interfaces.js"
-import { KernelAccountWalletWithKey } from "../index.js"
-import { WebauthnModuleContract } from "../../artifacts/WebauthnModule.js"
 import { assert } from "ts-essentials"
-import { ContractService } from "../../services/ContractService.js"
 
-type WebauthnData = {
+export type WebauthnData = {
   credentialId: string
   publicKey: Buffer
 }
 
 export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
   private authKey: WebauthnData | null = null
-  private contractService: ContractService | undefined
 
   constructor(private address: AztecAddress, credentialId: string, publicKey: Buffer) {
     this.authKey = {
       credentialId,
       publicKey,
     }
-
-    //try to get ContractService singleton Instance
-    try{
-      this.contractService = ContractService.getInstance()
-
-      if(this.contractService){
-        this.contractService.registerContractWithName("webauthnModule").catch((error) => {
-          console.error("Error registering webauthn module contract:", error)
-        })
-      }
-    } catch (error) {
-      console.error("Error getting ContractService instance:", error)
-    }
   }
-
 
   getAddress() {
     return this.address
@@ -111,42 +93,8 @@ export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
     return Promise.resolve(new AuthWitness(messageHash, witness))
   }
 
-  async rotate(
-    wallet: KernelAccountWalletWithKey,
-    newAuthKey: WebauthnData,
-    options?: SendMethodOptions,
-  ) {
-    if(!this.contractService){
-      throw new Error("ContractService not initialized")
-    }
-
-    const signingPubKeysX = Array.from(newAuthKey.publicKey.subarray(0, 32), (byte) => BigInt(byte))
-    const signingPubKeysY = Array.from(newAuthKey.publicKey.subarray(32, 64), (byte) =>
-      BigInt(byte),
-    )
-
-    try {
-      const webauthnModule = await this.contractService.getContract("webauthnModule", wallet)
-
-      if(!webauthnModule){
-        throw new Error("Webauthn module contract not found")
-      }
-
-      const module = webauthnModule as WebauthnModuleContract;
-      const result = await module.methods
-        .rotate(signingPubKeysX, signingPubKeysY)
-        .send(options)
-      const tx = await result.wait()
-      
-      console.log("Rotation tx: ", tx.txHash.toString())
-      if (tx.status === TxStatus.SUCCESS) {
-        this.authKey = newAuthKey
-      } else {
-        throw new Error("Rotation failed")
-      }
-    } catch (error) {
-      console.error("Error rotating auth key: ", error)
-    }
+  rotate(newAuthKey: WebauthnData) {
+    this.authKey = newAuthKey
   }
 
   uninstall() {

@@ -8,13 +8,12 @@ import { ContractService } from "../../services/ContractService.js"
 
 export class DevAuthenticator implements KernelAuthenticatorInterface {
   private contractService: ContractService | undefined
-  
-  constructor(private address: AztecAddress, private authKey: Buffer) {
 
+  constructor(private address: AztecAddress, private authKey: Buffer) {
     try {
       this.contractService = ContractService.getInstance()
 
-      if(this.contractService){
+      if (this.contractService) {
         this.contractService.registerContractWithName("devModule").catch((error) => {
           console.error("Error registering dev module contract:", error)
         })
@@ -49,7 +48,11 @@ export class DevAuthenticator implements KernelAuthenticatorInterface {
     return Promise.resolve(new AuthWitness(messageHash, padWitness([this.address.toField()])))
   }
 
-  async rotate(wallet: KernelAccountWalletWithKey, newAuthKey: Buffer) {
+  // async rotate(wallet: KernelAccountWalletWithKey, newAuthKey: Buffer) {
+  //   throw new Error("DevAuthenticator does not support rotation")
+  // }
+
+  rotate(newAuthKey: Buffer) {
     throw new Error("DevAuthenticator does not support rotation")
   }
 
