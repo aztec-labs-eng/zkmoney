@@ -68,6 +68,36 @@ export class EmailRegistryService extends EventEmitter {
   }
 
   public async getEmailRegistry(): Promise<EmailRegistryContract | undefined> {
+    // If we don't have the address yet, try to get it directly from localStorage
+    if (!this.emailRegistryAddress) {
+      try {
+        // Try to get the address from localStorage directly using the same pattern as AddressStorage
+        if (typeof window !== "undefined" && window.localStorage) {
+          const ADDRESS_STORAGE_KEY = "obsidion_addresses"
+          const storedAddressesStr = localStorage.getItem(ADDRESS_STORAGE_KEY)
+
+          if (storedAddressesStr) {
+            const network = localStorage.getItem("obsidion_network")
+              ? JSON.parse(localStorage.getItem("obsidion_network")!).name
+              : "testnet"
+
+            const addresses = JSON.parse(storedAddressesStr)
+            const networkAddresses = addresses[network]
+
+            if (networkAddresses && networkAddresses.emailRegistry) {
+              console.log(
+                `Retrieved Email Registry address from localStorage: ${networkAddresses.emailRegistry}`,
+              )
+              this.emailRegistryAddress = AztecAddress.fromString(networkAddresses.emailRegistry)
+            }
+          }
+        }
+      } catch (error) {
+        console.log("Could not get address from localStorage, will try ContractService")
+      }
+    }
+
+    // If we still don't have an address, try to get it from ContractService
     if (!this.emailRegistryAddress) {
       if (!this.contractService) {
         try {
@@ -81,13 +111,6 @@ export class EmailRegistryService extends EventEmitter {
           //get address from contract service
           this.emailRegistryAddress = await this.contractService.getContractAddress("emailRegistry")
           console.log(`Fetched Email Registry contract at ${this.emailRegistryAddress.toString()}`)
-          const artifact = await this.contractService.getArtifactForContract("emailRegistry")
-          const emailRegistryInstance = this.contractService.getContractWithArtifactandAddress(
-            this.emailRegistryAddress,
-            this.admin,
-            artifact,
-          )
-          return emailRegistryInstance
         } catch (error) {
           console.error("Error fetching Email Registry contract from ContractService:", error)
           throw error
@@ -97,10 +120,9 @@ export class EmailRegistryService extends EventEmitter {
       if (!this.emailRegistryAddress) {
         throw new Error("Email registry address not found")
       }
-      return undefined
     }
 
-    // This was the missing part - handling when emailRegistryAddress is already set
+    // At this point we should have an address, create and return the contract instance
     if (this.contractService) {
       try {
         const artifact = await this.contractService.getArtifactForContract("emailRegistry")
@@ -142,20 +164,28 @@ export class EmailRegistryService extends EventEmitter {
     emailRegistryAddress?: AztecAddress,
   ): Promise<EmailTransactionResult> {
     let emailRegistry: EmailRegistryContract | undefined
-    if (emailRegistryAddress) {
-      emailRegistry = await this.getEmailRegistryWithAddress(emailRegistryAddress)
-      if (!emailRegistry) {
-        throw new Error("Email registry not found")
-      }
-    } else {
-      const emailRegistry = await this.getEmailRegistry()
-      if (!emailRegistry) {
-        throw new Error("Email registry not found")
-      }
-    }
-    assert(emailRegistry, "Email registry not found")
 
-    console.log("emailRegistry", emailRegistry.address.toString())
+    try {
+      if (emailRegistryAddress) {
+        emailRegistry = await this.getEmailRegistryWithAddress(emailRegistryAddress)
+        if (!emailRegistry) {
+          console.error("Failed to get email registry with provided address")
+          throw new Error("Email registry not found with provided address")
+        }
+      } else {
+        emailRegistry = await this.getEmailRegistry()
+        if (!emailRegistry) {
+          console.error("Failed to retrieve email registry contract")
+          throw new Error("Email registry not found")
+        }
+      }
+    } catch (error) {
+      console.error("Error getting email registry:", error)
+      throw error
+    }
+
+    console.log("Email registry:", emailRegistry.address.toString())
+    assert(emailRegistry, "Email registry not found")
 
     this.emit("status", "initializing", 10)
 
@@ -184,10 +214,6 @@ export class EmailRegistryService extends EventEmitter {
         )
         console.log("result", isNowValid)
       } else {
-        const emailRegistry = await this.getEmailRegistry()
-        if (!emailRegistry) {
-          throw new Error("Email registry not found")
-        }
         isNowValid = await emailRegistry
           .withWallet(account)
           .methods.is_valid_jwk(Fr.fromString(input.jwk_id))

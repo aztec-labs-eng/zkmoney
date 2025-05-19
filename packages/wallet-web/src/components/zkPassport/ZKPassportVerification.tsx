@@ -95,8 +95,6 @@ export function ZKPassportVerification() {
           async ({
             uniqueIdentifier,
             verified,
-            result,
-            queryResultErrors,
           }: {
             uniqueIdentifier?: string
             verified: boolean
@@ -104,8 +102,6 @@ export function ZKPassportVerification() {
             queryResultErrors?: QueryResultErrors
           }) => {
             console.log("proofs are valid", verified)
-            //TODO: Remove, this is just for testing
-            verified = true
             console.log("unique identifier", uniqueIdentifier)
 
             // Set verification status
@@ -266,6 +262,7 @@ export function ZKPassportVerification() {
         contractProofData,
         verificationStatus.zkID,
         paymentOptions,
+        identityRegistryAddress,
       )
 
       const txHash1 = (await addZKID.txHash).toString()

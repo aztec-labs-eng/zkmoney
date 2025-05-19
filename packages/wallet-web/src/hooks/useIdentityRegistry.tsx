@@ -18,6 +18,7 @@ export const useIdentityRegistry = (wait?: boolean) => {
         const admin = await getObsidionDeployer(pxe, aztecNode)
 
         const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
+        console.log("identityRegistryAddress: ", identityRegistryAddress)
         let identityRegistryService
         if (!identityRegistryAddress) {
           identityRegistryService = new IdentityRegistryService(admin)

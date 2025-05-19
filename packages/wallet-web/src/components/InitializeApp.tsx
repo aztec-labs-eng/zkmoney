@@ -217,6 +217,15 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           await AddressStorage.setIdentityRegistryAddress(identityRegistryAddress)
           console.log("Identity Registry address saved to storage successfully")
 
+          // Register the address with ContractService
+          try {
+            const contractService = ContractService.getInstance()
+            contractService.registerLocalContract("identityRegistry", identityRegistry.address)
+            console.log("Identity Registry address registered with ContractService")
+          } catch (error) {
+            console.warn("Failed to register Identity Registry with ContractService:", error)
+          }
+
           setIsIdentityRegistryInitialized(true)
         } else {
           setIsIdentityRegistryInitialized(true)
@@ -251,6 +260,15 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           const emailRegistryAddress = emailRegistry.address.toString()
           console.log("Email Registry deployment complete:", emailRegistryAddress)
           await AddressStorage.setEmailRegistryAddress(emailRegistryAddress)
+
+          // Register the address with ContractService
+          try {
+            const contractService = ContractService.getInstance()
+            contractService.registerLocalContract("emailRegistry", emailRegistry.address)
+            console.log("Email Registry address registered with ContractService")
+          } catch (error) {
+            console.warn("Failed to register Email Registry with ContractService:", error)
+          }
 
           setIsEmailRegistryInitialized(true)
         } else {
