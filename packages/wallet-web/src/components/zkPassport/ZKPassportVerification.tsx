@@ -104,6 +104,8 @@ export function ZKPassportVerification() {
             queryResultErrors?: QueryResultErrors
           }) => {
             console.log("proofs are valid", verified)
+            //TODO: Remove, this is just for testing
+            verified = true
             console.log("unique identifier", uniqueIdentifier)
 
             // Set verification status

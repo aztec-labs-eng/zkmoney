@@ -3,17 +3,15 @@ import { CompleteAddress, Fr } from "@aztec/aztec.js"
 import { PXEService } from "@aztec/pxe/client/lazy"
 import {
   AccountStorage,
-  createKernelAccountWallet,
   KernelAccountWalletWithKey,
-  getKernelAccountWallet,
   AddressStorage,
   NetworkStorage,
-  precomputeAccountAddress,
   TESTNET_TIMEOUT,
   TransactionService,
   RpcQueueRequest,
   ExtraSimulateTxParams,
   ExtraParams,
+  KernelAccountService,
 } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useNetworkContext } from "src/contexts"
@@ -201,10 +199,10 @@ export const useAccount = () => {
 
     if (!isDefined(authenticator, "authenticator not found")) return
 
+    const kernelAccountService = new KernelAccountService(pxe, aztecNode)
+
     try {
-      const kernelAccount = await getKernelAccountWallet(
-        pxe,
-        aztecNode,
+      const kernelAccount = await kernelAccountService.getKernelAccountWallet(
         secretKey,
         authenticator,
         ACCOUNT_ADDRESS_SALT,
@@ -264,8 +262,8 @@ export const useAccount = () => {
     pendingSecretKeyRef.current = secretKey.toString()
     pendingSignKeyTypeRef.current = signKeyType
 
-    const precomputedAddress = await precomputeAccountAddress(
-      pxe,
+    const kernelAccountService = new KernelAccountService(pxe, aztecNode)
+    const precomputedAddress = await kernelAccountService.precomputeAccountAddress(
       secretKey,
       kernelAuthenticator,
       ACCOUNT_ADDRESS_SALT,
@@ -298,9 +296,8 @@ export const useAccount = () => {
 
     let kernelAccount
     if (isImport) {
-      kernelAccount = await getKernelAccountWallet(
-        pxe,
-        aztecNode,
+      const kernelAccountService = new KernelAccountService(pxe, aztecNode)
+      kernelAccount = await kernelAccountService.getKernelAccountWallet(
         Fr.fromString(secretKey),
         kernelAuthenticator,
         ACCOUNT_ADDRESS_SALT, // TODO: use secret key as salt?
@@ -319,6 +316,7 @@ export const useAccount = () => {
         const deployer = await getObsidionDeployer(pxe, aztecNode)
         const fpcAddress = await AddressStorage.getFpcAddress()
         const isProd = NetworkStorage.isProd()
+        const kernelAccountService = new KernelAccountService(pxe, aztecNode, deployer)
 
         // Log email registry info to help debug
         if (emailParams) {
@@ -327,12 +325,9 @@ export const useAccount = () => {
         }
         console.log("deployer: ", deployer.getAddress().toString())
 
-        const result = await createKernelAccountWallet(
-          pxe,
-          aztecNode,
+        const result = await kernelAccountService.createKernelAccountWallet(
           Fr.fromString(secretKey),
           kernelAuthenticator,
-          deployer,
           {
             emailParams,
             feeOps: fpcAddress ? { fpcAddress } : undefined,

@@ -3,7 +3,14 @@ import { FunctionCall, type ContractArtifact } from "@aztec/stdlib/abi"
 import { GrumpkinScalar, type Fr } from "@aztec/foundation/fields"
 import { type AccountWallet, getWallet } from "@aztec/aztec.js/wallet"
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
-import { AuthWitness, AztecAddress, AztecNode, CompleteAddress, PXE, Schnorr } from "@aztec/aztec.js"
+import {
+  AuthWitness,
+  AztecAddress,
+  AztecNode,
+  CompleteAddress,
+  PXE,
+  Schnorr,
+} from "@aztec/aztec.js"
 import { Fr as RealFr } from "@aztec/aztec.js"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
@@ -14,15 +21,13 @@ import { ContractService } from "../services/ContractService.js"
  * verified against a Grumpkin public key stored in an immutable encrypted note.
  */
 export class ObsidionDeployerFPCContractService extends DefaultAccountContract {
-  private contractService: ContractService;
-  
+  private contractService: ContractService = ContractService.getInstance()
+
   constructor(private signingPrivateKey: GrumpkinScalar, private aztecNode: AztecNode) {
     super()
 
-    try{
-      this.contractService = ContractService.getInstance()
-
-      if(this.contractService){
+    try {
+      if (this.contractService) {
         this.contractService.registerContractWithName("obsidionDeployerFPC").catch((error) => {
           console.error("Error registering obsidion deployer fpc contract:", error)
         })
@@ -51,22 +56,20 @@ export class ObsidionDeployerFPCContractService extends DefaultAccountContract {
   async simulatePublicCalls(calls: FunctionCall[]): Promise<Fr[][]> {
     // avoid unnecessary calls to node
     if (calls.length === 0) {
-      return [];
+      return []
     }
-  
-    const tx = await createTxFromPublicCalls(await this._nodeInfo(), calls);
-    const result = await this.aztecNode.simulatePublicCalls(tx);
-    const returnValues = result.publicReturnValues.map((x) => x.values ?? []);
-    return returnValues;
+
+    const tx = await createTxFromPublicCalls(await this._nodeInfo(), calls)
+    const result = await this.aztecNode.simulatePublicCalls(tx)
+    const returnValues = result.publicReturnValues.map((x) => x.values ?? [])
+    return returnValues
   }
 
   private _nodeInfo = lazyValue(async () => {
-    const info = await this.aztecNode.getNodeInfo();
-    const blockHeader = (await this.aztecNode.getBlockHeader())!;
-    return { info, blockHeader };
-  });
-
-
+    const info = await this.aztecNode.getNodeInfo()
+    const blockHeader = (await this.aztecNode.getBlockHeader())!
+    return { info, blockHeader }
+  })
 }
 
 /** Creates auth witnesses using Schnorr signatures. */
@@ -89,11 +92,12 @@ export function getObsidionDeployerFPCWallet(
   address: AztecAddress,
   signingPrivateKey: GrumpkinScalar,
 ): Promise<AccountWallet> {
-  
-  return getWallet(pxe, address, new ObsidionDeployerFPCContractService(signingPrivateKey, aztecNode))
+  return getWallet(
+    pxe,
+    address,
+    new ObsidionDeployerFPCContractService(signingPrivateKey, aztecNode),
+  )
 }
-
-
 
 // export async function getObsidionDeployerFPCWallet(
 //   pxe: PXE,
@@ -108,4 +112,4 @@ export function getObsidionDeployerFPCWallet(
 //   console.log("wallet", wallet)
 //   return wallet
 // }
-// // 
+// //

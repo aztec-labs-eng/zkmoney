@@ -20,8 +20,6 @@ import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/feeJuiceDeployer.js"
 import { ObsidionDeployerFPCContractService } from "./ObsidionDeployerFPCService.js"
 import assert from "assert"
 
-
-
 //interface for the contract service
 interface JsonRpcResponse {
   jsonrpc: string
@@ -361,12 +359,18 @@ export class ContractService {
     // Add non-token addresses
     for (const [key, value] of Object.entries(data)) {
       if (key !== "tokens" && typeof value === "string") {
+        // Skip empty addresses
+        if (!value || value.trim() === "") {
+          console.warn(`Skipping empty address for ${key}`)
+          continue
+        }
+
         try {
           const address = AztecAddress.fromString(value)
           this.contractAddressMap.set(key, address)
           console.log(`Added address for ${key}: ${address.toString()}`)
         } catch (error) {
-          console.error(`Error processing address for ${key}: ${error}`)
+          console.warn(`Skipping invalid address for ${key}: ${value} - ${error}`)
         }
       }
     }
@@ -375,18 +379,25 @@ export class ContractService {
     if (data.tokens && typeof data.tokens === "object") {
       for (const [symbol, address] of Object.entries(data.tokens)) {
         if (typeof address === "string") {
+          // Skip empty addresses
+          if (!address || address.trim() === "") {
+            console.warn(`Skipping empty token address for ${symbol}`)
+            continue
+          }
+
           try {
             const aztecAddress = AztecAddress.fromString(address)
             this.contractAddressMap.set(symbol, aztecAddress)
             console.log(`Added token address for ${symbol}: ${aztecAddress.toString()}`)
           } catch (error) {
-            console.error(`Error processing token address for ${symbol}: ${error}`)
+            console.warn(`Skipping invalid token address for ${symbol}: ${address} - ${error}`)
           }
         }
       }
     }
 
-    console.log(`Processed ${this.contractAddressMap.size} addresses`)
+    console.log(`Successfully processed ${this.contractAddressMap.size} valid addresses`)
+    console.log(`Available contracts: ${Array.from(this.contractAddressMap.keys()).join(", ")}`)
   }
 
   /**
@@ -446,10 +457,10 @@ export class ContractService {
 
     // If this is a token contract, also add it to tokens map for convenience
     if (name.startsWith("token:") || name === "ETH" || name === "DAI" || name === "USDC") {
-      const tokenSymbol = name.startsWith("token:") ? name.split(":")[1] : name;
-      assert(tokenSymbol, `Invalid token format: ${name}`);
-      this.contractAddressMap.set(tokenSymbol, address);
-      console.log(`Also registered as token "${tokenSymbol}"`);
+      const tokenSymbol = name.startsWith("token:") ? name.split(":")[1] : name
+      assert(tokenSymbol, `Invalid token format: ${name}`)
+      this.contractAddressMap.set(tokenSymbol, address)
+      console.log(`Also registered as token "${tokenSymbol}"`)
     }
   }
 
@@ -820,10 +831,15 @@ export class ContractService {
   /**
    * Register a contract with PXE
    */
-  public async registerContractWithName(contract: string): Promise<AztecAddress> {
+  public async registerContractWithName(contract: string): Promise<AztecAddress | undefined> {
     try {
       // Get contract address
       const contractAddress = await this.getContractAddress(contract)
+      if (!contractAddress) {
+        console.warn(`No address found for contract ${contract}, skipping registration`)
+        return undefined
+      }
+
       console.log(`Registering contract ${contract} at address ${contractAddress.toString()}`)
 
       // Check if already registered
@@ -841,12 +857,14 @@ export class ContractService {
         }
       } catch (e) {
         // Contract not registered yet, continue
+        console.log(`Contract ${contract} not yet registered, proceeding with registration`)
       }
 
       // Get contract instance
       const contractInstance = await this.node.getContract(contractAddress)
       if (!contractInstance) {
-        throw new Error(`Contract instance not found for ${contract}`)
+        console.warn(`Contract instance not found for ${contract}, skipping registration`)
+        return undefined
       }
 
       // Special handling for testnet
@@ -899,11 +917,34 @@ export class ContractService {
    * Register the obsidion deployer account
    */
   public async registerObsidionDeployerAccount(): Promise<void> {
-    const address = await this.getContractAddress("obsidionDeployerFPC")
-    console.log("address", address)
-    const instance = await this.node.getContract(address)
-    console.log("instance", instance)
-    await this.registerObsidionDeployerAccountWithAddressAndInstance(address, instance)
+    try {
+      // Check if we're in sandbox mode - don't register in sandbox
+      if (this.network === "sandbox") {
+        console.log("Skipping obsidion deployer registration in sandbox mode")
+        return
+      }
+
+      const address = await this.getContractAddress("obsidionDeployerFPC")
+      console.log("address", address)
+
+      // Check if the account is already registered
+      try {
+        const metadata = await this.pxe.getContractMetadata(address)
+        if (metadata && metadata.contractInstance) {
+          console.log("Obsidion deployer account is already registered")
+          return
+        }
+      } catch (e) {
+        // Contract not registered yet, continue
+      }
+
+      const instance = await this.node.getContract(address)
+      console.log("instance", instance)
+      await this.registerObsidionDeployerAccountWithAddressAndInstance(address, instance)
+    } catch (error) {
+      console.error("Error in registerObsidionDeployerAccount:", error)
+      // Don't throw - this is not critical for sandbox mode
+    }
   }
 
   /**
@@ -914,6 +955,23 @@ export class ContractService {
     instance?: ContractInstanceWithAddress,
   ): Promise<void> {
     try {
+      // Check if we're in sandbox mode - don't register in sandbox
+      if (this.network === "sandbox") {
+        console.log("Skipping obsidion deployer registration in sandbox mode")
+        return
+      }
+
+      // Check if the account is already registered
+      try {
+        const metadata = await this.pxe.getContractMetadata(address)
+        if (metadata && metadata.contractInstance) {
+          console.log("Obsidion deployer account is already registered")
+          return
+        }
+      } catch (e) {
+        // Contract not registered yet, continue
+      }
+
       // Get instance if not provided
       if (!instance) {
         const contractInstance = await this.node.getContract(address)
@@ -950,6 +1008,7 @@ export class ContractService {
       }
     } catch (error) {
       console.error(`Error registering obsidion deployer account:`, error)
+      // Don't throw - this is not critical for sandbox mode
     }
   }
 

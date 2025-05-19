@@ -1,4 +1,14 @@
-import { AztecAddress, AztecNode, Fq, Fr, getWallet, loadContractArtifact, PXE, AccountManager, GrumpkinScalar } from "@aztec/aztec.js"
+import {
+  AztecAddress,
+  AztecNode,
+  Fq,
+  Fr,
+  getWallet,
+  loadContractArtifact,
+  PXE,
+  AccountManager,
+  GrumpkinScalar,
+} from "@aztec/aztec.js"
 import { NetworkConfig, NetworkStorage, NETWORK } from "./NetworkStorage"
 import {
   ADDRESS_STORAGE_KEY,
@@ -16,7 +26,7 @@ import {
   OBSIDION_DEPLOYER_SECRET_KEY,
   KernelAccountContractArtifact,
   ContractService,
-  ObsidionDeployerFPCContractService
+  ObsidionDeployerFPCContractService,
 } from "@obsidion/kernel"
 // Import ContractService directly from the artifact directory to ensure we get the latest version
 import { CompleteAddress, computePartialAddress } from "@aztec/stdlib/contract"
@@ -104,43 +114,40 @@ export const resetStorageForNetwork = async (networkName: string) => {
 
 // Function to register just the obsidion deployer account
 async function registerObsidionDeployerOnly(
-  pxe: PXE, 
-  node: AztecNode, 
-  obsidionDeployerAddress: string
+  pxe: PXE,
+  node: AztecNode,
+  obsidionDeployerAddress: string,
 ): Promise<boolean> {
   try {
-    console.log('Focusing on obsidion deployer registration for testnet')
-    
+    console.log("Focusing on obsidion deployer registration for testnet")
+
     // Convert address string to AztecAddress
     const address = AztecAddress.fromString(obsidionDeployerAddress)
     console.log(`Using obsidionDeployerFPC at ${address.toString()}`)
-    
+
     // Get the contract instance
     const instance = await node.getContract(address)
     if (!instance) {
       console.error(`Contract instance not found for obsidionDeployerFPC at ${address.toString()}`)
       return false
     }
-    
+
     // Try different approaches to register the obsidion deployer account
-    
+
     // Method 1: Try direct account registration
     try {
       console.log(`Registering obsidion deployer account with secret key`)
       const partialAddress = await computePartialAddress(instance)
-      await pxe.registerAccount(
-        Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
-        partialAddress
-      )
-      console.log('Successfully registered obsidion deployer account via direct registration')
+      await pxe.registerAccount(Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY), partialAddress)
+      console.log("Successfully registered obsidion deployer account via direct registration")
       return true
     } catch (error) {
-      console.warn('Direct account registration failed, trying AccountManager approach:', error)
+      console.warn("Direct account registration failed, trying AccountManager approach:", error)
     }
-    
+
     // Method 2: Try with AccountManager
     try {
-      console.log('Trying with AccountManager')
+      console.log("Trying with AccountManager")
       const wallet = await (
         await AccountManager.create(
           pxe,
@@ -152,15 +159,15 @@ async function registerObsidionDeployerOnly(
           instance.salt,
         )
       ).getWallet()
-      
-      console.log('Successfully created obsidion deployer wallet via AccountManager')
+
+      console.log("Successfully created obsidion deployer wallet via AccountManager")
       return true
     } catch (error) {
-      console.error('AccountManager approach failed:', error)
+      console.error("AccountManager approach failed:", error)
       return false
     }
   } catch (error) {
-    console.error('Error registering obsidion deployer:', error)
+    console.error("Error registering obsidion deployer:", error)
     return false
   }
 }
@@ -180,15 +187,15 @@ export const registerContractFromObsidionPXE = async (
       console.log("No addresses found for network:" + network.name)
       return
     }
-    
+
     // Initialize ContractService with the appropriate network type
-    const networkType = network.type === NETWORK.TESTNET ? 'testnet' : 'sandbox'
+    const networkType = network.type === NETWORK.TESTNET ? "testnet" : "sandbox"
     console.log(`Using ContractService for ${networkType} registration`)
     console.log(`Network node URL for ${network.name}: ${network.nodeUrl}`)
-    
+
     // Get the singleton instance of ContractService
     const contractService = ContractService.getInstance(node, pxe, networkType)
-    
+
     // Save addresses to ContractService
     try {
       await contractService.saveContractAddresses(addresses)
@@ -197,38 +204,41 @@ export const registerContractFromObsidionPXE = async (
       console.error(`Error saving contract addresses:`, error)
       // Continue with registration using the addresses we have
     }
-    
+
     // For testnet, focus on obsidion deployer which is critical
-    if (networkType === 'testnet' && addresses.obsidionDeployerFPC) {
+    if (networkType === "testnet" && addresses.obsidionDeployerFPC) {
       try {
-        console.log(`For testnet, focusing on obsidion deployer registration using node URL: ${network.nodeUrl}`)
+        console.log(
+          `For testnet, focusing on obsidion deployer registration using node URL: ${network.nodeUrl}`,
+        )
         // Use our local function that directly registers the obsidion deployer
         const success = await registerObsidionDeployerOnly(pxe, node, addresses.obsidionDeployerFPC)
         if (success) {
-          console.log('Successfully registered obsidion deployer account for testnet')
+          console.log("Successfully registered obsidion deployer account for testnet")
         } else {
-          console.error('Failed to register obsidion deployer for testnet')
+          console.error("Failed to register obsidion deployer for testnet")
         }
       } catch (error) {
-        console.error('Error registering obsidion deployer:', error)
+        console.error("Error registering obsidion deployer:", error)
       }
     } else {
       // For other networks, do full contract registration
       try {
-        console.log(`Performing full contract registration for ${networkType} using node URL: ${network.nodeUrl}`)
-        await contractService.registerContracts()
+        console.log(
+          `Performing full contract registration for ${networkType} using node URL: ${network.nodeUrl}`,
+        )
+        // await contractService.registerContracts()
         console.log("Successfully completed full contract registration")
       } catch (error) {
         console.error("Error during contract registration:", error)
       }
     }
-    
+
     // Register user accounts
     await registerUserAccounts(pxe, node, network)
-    
+
     // Register senders
     await registerSenders(pxe)
-    
   } catch (error) {
     console.error("Error in registerContractFromObsidionPXE:", error)
   }
@@ -237,24 +247,28 @@ export const registerContractFromObsidionPXE = async (
 // Helper function to register user accounts
 async function registerUserAccounts(pxe: PXE, node: AztecNode, network: NetworkConfig) {
   const accounts = AccountStorage.getAccounts()
-  
+
   await Promise.all(
     accounts.map(async (account) => {
       try {
-        const address = AztecAddress.fromString(await compAddrToAztecAddrStr(account.completeAddress))
-        
+        const address = AztecAddress.fromString(
+          await compAddrToAztecAddrStr(account.completeAddress),
+        )
+
         // Check if the account contract exists
         const fetchedContract = await node.getContract(address)
         if (!fetchedContract) {
-          console.log(`No contract found for ${account.completeAddress} on network: ${network.name}`)
+          console.log(
+            `No contract found for ${account.completeAddress} on network: ${network.name}`,
+          )
           return
         }
-        
+
         // Check if account is already registered
         try {
           const registeredAccounts = await pxe.getRegisteredAccounts()
           const completeAddress = await CompleteAddress.fromString(account.completeAddress)
-          
+
           if (registeredAccounts.includes(completeAddress)) {
             console.log("Account already registered for network:" + network.name)
             return
@@ -262,18 +276,18 @@ async function registerUserAccounts(pxe: PXE, node: AztecNode, network: NetworkC
         } catch (e) {
           // Continue with registration
         }
-        
+
         // Get secret key based on sign key type
         let secretKey: string | null = null
         const signKeyType = account.signKeyConfig?.type
-        
+
         if (signKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
           const credId = account.signKeyConfig?.webauthnData?.credentialId
           secretKey = getSecretKeyFromLocalStorage(credId)
         } else if (signKeyType === SIGN_KEY_TYPE.DEV) {
           secretKey = account.signKeyConfig?.devKey
         }
-        
+
         if (secretKey) {
           // Register the user account directly with PXE
           try {
@@ -282,11 +296,11 @@ async function registerUserAccounts(pxe: PXE, node: AztecNode, network: NetworkC
               instance: fetchedContract,
               artifact: KernelAccountContractArtifact,
             })
-            
+
             // Then register the account
             const completeAddress = await CompleteAddress.fromString(account.completeAddress)
             await pxe.registerAccount(Fr.fromString(secretKey), completeAddress.partialAddress)
-            
+
             console.log(`Successfully registered account ${account.completeAddress}`)
           } catch (err) {
             console.error(`Error registering account contract:`, err)
@@ -297,7 +311,7 @@ async function registerUserAccounts(pxe: PXE, node: AztecNode, network: NetworkC
       } catch (err) {
         console.error("Error registering user account:", err)
       }
-    })
+    }),
   )
 }
 

@@ -8,7 +8,6 @@ import emailRegistryRouter from "./src/routes/emailRegistry.js"
 import priceRouter from "./src/routes/priceRouter.js"
 import { fetchPrices } from "./src/services/priceService.js"
 
-
 // rsync -av --exclude='.git' --exclude='node_modules'  --exclude='data' --exclude='*.log' -e "ssh -i ~/.ssh/aws_pixie" ./email-registry/ ubuntu@18.143.122.241:/home/ubuntu/email-registry/
 
 dotenv.config()
@@ -40,15 +39,15 @@ app.use("/email/api/email-registry", emailRegistryRouter)
 app.use("/email/api/prices", priceRouter)
 
 // Schedule cron job to update prices every 10 minutes
-cron.schedule('*/10 * * * *', async () => {
-  console.log('Running scheduled price update');
-  await fetchPrices();
-});
+cron.schedule("*/10 * * * *", async () => {
+  console.log("Running scheduled price update")
+  await fetchPrices()
+})
 
 // Initial price fetch on startup
-fetchPrices().catch(err => {
-  console.error('Error during initial price fetch:', err);
-});
+fetchPrices().catch((err) => {
+  console.error("Error during initial price fetch:", err)
+})
 
 app.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`)

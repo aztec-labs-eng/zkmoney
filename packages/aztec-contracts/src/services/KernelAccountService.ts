@@ -53,9 +53,9 @@ type GetKernelAccountWalletOptions = {
 export class KernelAccountService {
   private pxe: PXE
   private aztecNode: AztecNode
-  private deployer: AccountWallet
+  private deployer?: AccountWallet
 
-  constructor(pxe: PXE, aztecNode: AztecNode, deployer: AccountWallet,) {
+  constructor(pxe: PXE, aztecNode: AztecNode, deployer?: AccountWallet) {
     this.pxe = pxe
     this.aztecNode = aztecNode
     this.deployer = deployer
@@ -70,9 +70,12 @@ export class KernelAccountService {
     txHash: Promise<string>
     txPromise: Promise<any>
   }> {
+    if (!this.deployer) {
+      throw new Error("Deployer not set")
+    }
     options.updateStatus?.(`Crafting deployment transaction...`)
     const SALT = options.salt ? new Fr(options.salt) : Fr.random()
-  
+
     console.log("Creating kernel account with params:", {
       secretKey: secretKey.toString(),
       authWitnessProvider: {
@@ -82,23 +85,25 @@ export class KernelAccountService {
       salt: SALT?.toString(),
       emailParams: options.emailParams,
     })
-    console.log("deployer: ", this.deployer.getAddress().toString())
-  
+    if (this.deployer) {
+      console.log("deployer: ", this.deployer.getAddress().toString())
+    }
+
     const kernelAccountContractClass: KernelAccountContractClass = options.emailParams
       ? new KernelAccountContractClass(authWitnessProvider, options.emailParams)
       : new KernelAccountContractClass(authWitnessProvider)
-  
+
     const accountManager = await AccountManager.create(
       this.pxe,
       secretKey,
       kernelAccountContractClass,
       SALT,
     )
-  
+
     await accountManager.register()
-  
+
     console.log("accountManager: ", accountManager.getAddress().toString())
-  
+
     // Instanciate KernelAccountWalletWithKey
     const kernelAccount = new KernelAccountWalletWithKey(
       this.pxe,
@@ -111,15 +116,15 @@ export class KernelAccountService {
       this.aztecNode,
       SALT,
     )
-  
+
     // Make options undefined on devnet for now.
     // when FPC === deployer, we get a "Cannot overwrite non-empty fee_payer" error only on devnet.
     // skipEmptyTx === true means it's on Devnet and so in that case we don't define options
     // it's totally fine as obsidion deployer has Fee Juice, essentially paying for the deployment.
-  
+
     // TODO: now that deployer is always obsidion deployer regardless of the network, we don't pass feeOps
     // once we get rid of obsidion deployer, we can uncomment this again
-  
+
     try {
       const deployMethod = new DeployMethod(
         accountManager.getInstance().publicKeys,
@@ -127,16 +132,16 @@ export class KernelAccountService {
         KernelAccountContractArtifact,
         KernelAccountContract.at,
       )
-  
+
       const deployArgsResult = await kernelAccountContractClass.getSudoConstructorCall(
         kernelAccount.getAddress(),
         this.deployer,
       )
-  
+
       options.updateStatus?.(`Applying fee sponsorship...`)
       let feeOptions = await this.constructFeeOptions(options.feeOps)
       console.log("feeOptions: ", feeOptions)
-  
+
       const asyncTx = createAsyncTransaction(
         async () => {
           const txRequest = await deployMethod.create({
@@ -148,33 +153,35 @@ export class KernelAccountService {
             skipPublicSimulation: true,
             extraPayloads: [deployArgsResult],
           })
-  
+
           options.updateStatus?.(`Simulating transaction...`)
-          const simulatedTx = await this.deployer.simulateTx(txRequest, false)
-  
+          const simulatedTx = await this.deployer!.simulateTx(txRequest, false)
+
           options.updateStatus?.(`Proving transaction...`)
-          const provenTx = await this.deployer.proveTx(txRequest, simulatedTx.privateExecutionResult)
-  
+          const provenTx = await this.deployer!.proveTx(
+            txRequest,
+            simulatedTx.privateExecutionResult,
+          )
+
           options.updateStatus?.(`Sending transaction...`)
-          const sentTx = new SentTx(this.pxe, this.deployer.sendTx(provenTx.toTx()))
-  
+          const sentTx = new SentTx(this.pxe, this.deployer!.sendTx(provenTx.toTx()))
+
           const txHash = await sentTx.getTxHash()
           return { sentTx, txHash: txHash.toString() }
         },
         async ({ sentTx }) => {
-  
           console.time("waiting for tx to be mined")
-  
+
           const deployTx = await sentTx.wait({
             timeout: options.timeout,
           })
-  
+
           console.log("deployTx: ", deployTx.txHash.toString())
           console.timeEnd("waiting for tx to be mined")
           return deployTx
-        }
+        },
       )
-  
+
       return {
         kernelAccount,
         txHash: asyncTx.txHash,
@@ -202,11 +209,11 @@ export class KernelAccountService {
       salt,
     )
     const compAddress = options.completeAddress ?? (await accountManager.getCompleteAddress())
-  
+
     if (options.register) {
       await accountManager.register()
     }
-  
+
     return new KernelAccountWalletWithKey(
       this.pxe,
       new KernelAccount(authWitnessProvider, compAddress, await this.pxe.getNodeInfo()),
@@ -216,14 +223,14 @@ export class KernelAccountService {
     )
   }
 
-/**
- * Precomputes the account address for a given secret key and salt.
- * @param pxe - An PXE server instance.
- * @param secretKey - Secret key used to derive all the keystore keys.
- * @param authWitnessProvider - Auth witness provider instance.
- * @param salt - Deployment salt.
- */
-  public async  precomputeAccountAddress(
+  /**
+   * Precomputes the account address for a given secret key and salt.
+   * @param pxe - An PXE server instance.
+   * @param secretKey - Secret key used to derive all the keystore keys.
+   * @param authWitnessProvider - Auth witness provider instance.
+   * @param salt - Deployment salt.
+   */
+  public async precomputeAccountAddress(
     secretKey: Fr,
     authWitnessProvider: KernelAuthenticatorInterface,
     salt: Salt,
@@ -238,59 +245,50 @@ export class KernelAccountService {
   }
 
   /**
- * Constructs the options for the deploy transaction.
- * @param pxe - An PXE server instance.
- * @param deployer - The deployer account.
- * @param feeOps - The fee options.
- * @param skipEmptyTx - Whether to skip the empty transaction.
- */
+   * Constructs the options for the deploy transaction.
+   * @param pxe - An PXE server instance.
+   * @param deployer - The deployer account.
+   * @param feeOps - The fee options.
+   * @param skipEmptyTx - Whether to skip the empty transaction.
+   */
   public async constructFeeOptions(
     feeOps?: FeeOps,
     isDevnet?: boolean,
   ): Promise<FeeOptions | undefined> {
-  if (!feeOps) {
-    console.log("constructFeeOptions: No fee options provided, using default fee payment method")
-    return undefined
-  }
-
-  const gasSettings = GasSettings.default({
-    maxFeesPerGas: (await this.pxe.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
-  })
-
-  // if fpc address is the same as the deployer, use the fee juice payment method
-  // e.g. obsidion deployer fpc
-  if (feeOps.fpcAddress.equals(this.deployer.getAddress())) {
-    return {
-      gasSettings,
-      paymentMethod: new FeeJuicePaymentMethod(feeOps.fpcAddress),
+    if (!feeOps) {
+      console.log("constructFeeOptions: No fee options provided, using default fee payment method")
+      return undefined
     }
-    // if fpc address is the same as the deployed sponsored fpc, use the sponsored fee payment method
-  } else if (feeOps.fpcAddress.equals(await getDeployedSponsoredFPCAddress(this.pxe)) && !isDevnet) {
-    return {
-      gasSettings,
-      paymentMethod: await getSponsoredFeePaymentMethod(this.pxe),
-    }
-  }
 
-  // otherwise, use the private or public fee payment method
-  // as long as obsidion deployer == our fpc, we probably don't reach here
-  const fpcAddress = feeOps.fpcAddress
-  const paymentMethod = feeOps.privateFees
-    ? new PrivateFeePaymentMethod(fpcAddress, this.deployer)
-    : new PublicFeePaymentMethod(fpcAddress, this.deployer)
+    const gasSettings = GasSettings.default({
+      maxFeesPerGas: (await this.pxe.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
+    })
+
+    // if fpc address is the same as the deployer, use the fee juice payment method
+    // e.g. obsidion deployer fpc
+    if (feeOps.fpcAddress.equals(this.deployer!.getAddress())) {
+      return {
+        gasSettings,
+        paymentMethod: new FeeJuicePaymentMethod(feeOps.fpcAddress),
+      }
+      // if fpc address is the same as the deployed sponsored fpc, use the sponsored fee payment method
+    } else if (
+      feeOps.fpcAddress.equals(await getDeployedSponsoredFPCAddress(this.pxe)) &&
+      !isDevnet
+    ) {
+      return {
+        gasSettings,
+        paymentMethod: await getSponsoredFeePaymentMethod(this.pxe),
+      }
+    }
+
+    // otherwise, use the private or public fee payment method
+    // as long as obsidion deployer == our fpc, we probably don't reach here
+    const fpcAddress = feeOps.fpcAddress
+    const paymentMethod = feeOps.privateFees
+      ? new PrivateFeePaymentMethod(fpcAddress, this.deployer!)
+      : new PublicFeePaymentMethod(fpcAddress, this.deployer!)
 
     return { gasSettings, paymentMethod }
   }
-
-
 }
-
-
-
-
-
-
-
-
-
-

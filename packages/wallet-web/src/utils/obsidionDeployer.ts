@@ -1,9 +1,18 @@
-import { AccountManager, AztecNode, Fq, Fr, GrumpkinScalar, loadContractArtifact, PXE } from "@aztec/aztec.js"
+import {
+  AccountManager,
+  AztecNode,
+  Fq,
+  Fr,
+  GrumpkinScalar,
+  loadContractArtifact,
+  PXE,
+} from "@aztec/aztec.js"
 import { computePartialAddress } from "@aztec/stdlib/contract"
 import {
   AddressStorage,
   getObsidionDeployerFPCWallet,
   OBSIDION_DEPLOYER_SECRET_KEY,
+  ObsidionDeployerFPCContract,
   ObsidionDeployerFPCContractArtifact,
   ObsidionDeployerFPCContractService,
 } from "src/backend"
@@ -55,7 +64,7 @@ export const getObsidionDeployer = async (pxe: PXE, aztecNode: AztecNode) => {
       }
       await pxe.registerContract({
         instance: contract,
-        artifact: ObsidionDeployerFPCContractArtifact
+        artifact: ObsidionDeployerFPCContractArtifact,
       })
       // add slight delay to ensure the contract is registered
       await new Promise((resolve) => setTimeout(resolve, 500))
