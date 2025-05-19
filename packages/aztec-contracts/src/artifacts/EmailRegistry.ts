@@ -35,6 +35,8 @@ import {
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
 
+
+
 /**
  * Type-safe interface for contract EmailRegistry;
  */

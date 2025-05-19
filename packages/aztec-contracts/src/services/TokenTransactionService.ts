@@ -16,6 +16,7 @@ import { ContractService } from "./ContractService.js";
 import { TokenContract, } from "../artifacts/Token.js";
 import { TESTNET_TIMEOUT } from "../utils/constants.js";
 import { readFieldCompressedString } from "@aztec/aztec.js";
+import assert from "assert";
 
 
 // Constants for token class IDs
@@ -148,7 +149,7 @@ export class TokenTransactionService extends EventEmitter {
     //fetch artifact for the type of token
     console.log("tokenType: ", this.tokenType)
     const supportedTokens = await this.getSupportedTokenClasses()
-    const tokenClassID = supportedTokens[this.tokenType]?.CLASS_ID
+    const tokenClassID = supportedTokens[this.tokenType as keyof typeof supportedTokens]?.CLASS_ID
     if (!tokenClassID) {
       throw new Error(`Token type '${this.tokenType}' not supported or has no CLASS_ID defined`)
     }
@@ -665,9 +666,11 @@ export class TokenTransactionService extends EventEmitter {
         tokenAddress, 
         []
       )
-      if (!tokenNameFr) throw new Error("Failed to get token name")
+      if (!tokenNameFr || !tokenNameFr[0] || !tokenNameFr[0][0]) {
+        throw new Error("Failed to get token name")
+      }
       const pretokenName = tokenNameFr[0][0]
-      const tokenName = readFieldCompressedString(pretokenName)
+      const tokenName = readFieldCompressedString(pretokenName as Fr)
       
       // Convert hex encoded string to normal characters if it's a hex string
       return tokenName
@@ -710,9 +713,11 @@ export class TokenTransactionService extends EventEmitter {
         tokenAddress, 
         []
       )
-      if (!tokenSymbolFr) throw new Error("Failed to get token symbol")
+      if (!tokenSymbolFr || !tokenSymbolFr[0] || !tokenSymbolFr[0][0]) {
+        throw new Error("Failed to get token symbol")
+      }
       const pretokenSymbol = tokenSymbolFr[0][0]
-      const tokenSymbol = readFieldCompressedString(pretokenSymbol)
+      const tokenSymbol = readFieldCompressedString(pretokenSymbol as Fr)
       // Convert hex encoded string to normal characters if it's a hex string
       return tokenSymbol
     } else {

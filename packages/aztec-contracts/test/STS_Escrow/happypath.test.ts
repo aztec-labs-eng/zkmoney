@@ -1,9 +1,10 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { ContractService, EmailRegistryContract } from "../../src/artifacts/index.js"
+import { EmailRegistryContract } from "../../src/artifacts/index.js"
 import { AccountWalletWithSecretKey, AztecAddress, AztecNode, createLogger, createPXEClient, deriveKeys, Fr, PXE } from "@aztec/aztec.js"
 import { SANDBOX_URL } from "../constants.js"
+import { EmailRegistryService, ContractService } from "../../src/services"
 
-import { PublicKeyRegistry, EmailRegistryService, stringToFixedByteArray, bytesToFields, processAud, prepareJwtFromGoogle } from "../../src/email"
+import { PublicKeyRegistry, stringToFixedByteArray, bytesToFields, processAud, prepareJwtFromGoogle } from "../../src/email"
 import { sendEmptyTxs } from "../../src/utils/helper.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"

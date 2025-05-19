@@ -26,6 +26,7 @@ echo "Using version: $VERSION"
 #   2) Compile the contract with aztec-nargo compile
 #   3) Remove codegenCache.json if it exists
 #   4) Run aztec codegen to generate artifacts in .../src/artifacts
+#   5) Copy all target folders to a central target directory within the artifacts folder
 # -----------------------------------------------
 
 # Parse command line arguments - more flexible parsing
@@ -73,6 +74,15 @@ should_skip() {
   return 1  # Do not skip
 }
 
+# Construct the paths
+REPO_ROOT=$(git rev-parse --show-toplevel)
+ARTIFACTS_DIR="$REPO_ROOT/packages/aztec-contracts/src/artifacts"
+COMPILED_TARGET_DIR="$ARTIFACTS_DIR/target"
+
+# Create target directory in artifacts folder
+mkdir -p "$COMPILED_TARGET_DIR"
+echo "Compiled contract outputs will be copied to: $COMPILED_TARGET_DIR"
+
 # 1) Find each folder that has Nargo.toml
 for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/.git/*'); do
   CONTRACT_DIR=$(dirname "$NARGO_FILE")
@@ -89,14 +99,11 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   # 2) Move into the contract directory
   cd "$CONTRACT_DIR"
 
-   # Calculate the depth from packages/aztec-contracts/contracts to this folder
+  # Get contract name from directory path for organizing outputs
+  CONTRACT_NAME=$(basename "$CONTRACT_DIR")
+
+  # Calculate the depth from packages/aztec-contracts/contracts to this folder
   DEPTH=$(echo "$CONTRACT_DIR" | awk -F'/' '{print NF-5}')
-
-
-  # Construct the final paths
-  REPO_ROOT=$(git rev-parse --show-toplevel)
-  ARTIFACTS_DIR="$REPO_ROOT/packages/aztec-contracts/src/artifacts"
-
 
   # Compile the Noir contract with VERSION environment variable
   VERSION=$VERSION aztec-nargo compile --silence-warnings
@@ -112,9 +119,21 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   else
     # Run codegen with error handling - if it fails, log the error but continue
     echo "Running codegen for: $CONTRACT_DIR"
-    if ! aztec codegen ./ -o $ARTIFACTS_DIR; then
+    if ! noirnia codegen ./ -o $ARTIFACTS_DIR; then
       echo "WARNING: Codegen failed for $CONTRACT_DIR but continuing with other contracts"
     fi
+  fi
+
+  # 5) Copy target folder contents to the central target directory
+  if [ -d "./target" ]; then
+    # Create a contract-specific directory in the target folder
+    CONTRACT_OUTPUT_DIR="$COMPILED_TARGET_DIR/$CONTRACT_NAME"
+    mkdir -p "$CONTRACT_OUTPUT_DIR"
+    
+    echo "Copying compiled outputs from $CONTRACT_DIR/target to $CONTRACT_OUTPUT_DIR"
+    cp -r ./target/* "$CONTRACT_OUTPUT_DIR/"
+  else
+    echo "WARNING: No target directory found for $CONTRACT_DIR"
   fi
 
   cd - > /dev/null
@@ -125,3 +144,5 @@ if [[ -n "$TARGET_CONTRACT" ]]; then
 else
   echo "All contracts built successfully!"
 fi
+
+echo "Compiled contract outputs are available in: $COMPILED_TARGET_DIR"

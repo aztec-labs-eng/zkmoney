@@ -18,6 +18,9 @@ import {
 import { AztecAddress, ContractBase, AccountWallet, Contract } from "@aztec/aztec.js"
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/feeJuiceDeployer.js"
 import { ObsidionDeployerFPCContractService } from "./ObsidionDeployerFPCService.js"
+import assert from "assert"
+
+
 
 //interface for the contract service
 interface JsonRpcResponse {
@@ -443,9 +446,10 @@ export class ContractService {
 
     // If this is a token contract, also add it to tokens map for convenience
     if (name.startsWith("token:") || name === "ETH" || name === "DAI" || name === "USDC") {
-      const tokenSymbol = name.startsWith("token:") ? name.split(":")[1] : name
-      this.contractAddressMap.set(tokenSymbol, address)
-      console.log(`Also registered as token "${tokenSymbol}"`)
+      const tokenSymbol = name.startsWith("token:") ? name.split(":")[1] : name;
+      assert(tokenSymbol, `Invalid token format: ${name}`);
+      this.contractAddressMap.set(tokenSymbol, address);
+      console.log(`Also registered as token "${tokenSymbol}"`);
     }
   }
 

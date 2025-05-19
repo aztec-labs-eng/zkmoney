@@ -9,7 +9,7 @@ import {
   DEFAULT_TESTNET_NAME,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
-import { createFeeJuiceDeployer, getSponsoredFPCAddress, PayToEmailService, ContractService } from "@obsidion/kernel"
+import { createFeeJuiceDeployer, getSponsoredFPCAddress, PayToEmailService, ContractService, TokenTransactionService } from "@obsidion/kernel"
 import { useEmail, useIdentityRegistry } from "src/hooks"
 import { getObsidionDeployer, getPaymentOptions } from "src/utils"
 
@@ -29,6 +29,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
   // Purpose of this is to initialise the app for local development to deploy the fee juice and and associated accounts to the sandbox/ environment.
   // Check if we're in local development
+  const payToEmailTokenType = "USDC";
 
   // Initialize ContractService
   useEffect(() => {
@@ -98,6 +99,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             // @ts-expect-error-next-line
             window.foobarResolve = resolve
           })
+          //this promise version i will need to look into
 
           await registerContractFromObsidionPXE(pxe, aztecNode, network)
           setIsPXESynched(true)
@@ -170,6 +172,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         const network = NetworkStorage.getNetworkSync()
 
         if (!storedFpcAddress) {
+
+
+          //^will do this using the contract service
           console.log("Deploying new FeeJuice contract...")
           const sponsoredFPCAddress = await getSponsoredFPCAddress()
           console.log("sponsoredFPCAddress", sponsoredFPCAddress)
@@ -424,9 +429,10 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           const admin = obsidionDeployer
           const paymentMethod = await getPaymentOptions(pxe)
           console.log("paymentMethod: ", paymentMethod)
+          const tokenService = new TokenTransactionService(pxe, aztecNode, admin, payToEmailTokenType)
 
           // Use PayToEmailService to deploy the escrow contract
-          const payToEmailService = new PayToEmailService(admin, aztecNode, pxe)
+          const payToEmailService = new PayToEmailService(admin, aztecNode, pxe, payToEmailTokenType, tokenService)
           await payToEmailService.initializeBurnerAccount(admin, pxe, paymentMethod)
 
           // Save to ContractService manually
@@ -509,7 +515,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         }
         
         // Now register all contracts with PXE
-        await contractService.registerContracts();
+        await contractService.registerAllContracts();
         console.log("Contract registration complete");
       } catch (err) {
         console.error("Error registering contracts:", err);

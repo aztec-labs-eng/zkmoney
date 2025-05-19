@@ -1,4 +1,4 @@
-import { ContractProofData } from "./identityRegistryService.js"
+
 // @ts-ignore - The @zkpassport/utils package lacks proper TypeScript declarations
 import {
   // @ts-ignore
@@ -28,6 +28,7 @@ import {
   // @ts-ignore
   getNumberOfPublicInputs,
 } from "@zkpassport/utils"
+import { ContractProofData } from "../services/IdentityRegistryService.js"
 
 type SubCircuitProof = {
   vkey: bigint[]

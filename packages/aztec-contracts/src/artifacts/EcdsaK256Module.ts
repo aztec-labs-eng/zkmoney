@@ -35,7 +35,6 @@ import {
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
 
-//IM NOT SURE IF WE CAN CHANGE THIS FOR NOW AS IT HAS NOT BEEN DEPLOYED YET
 
 
 /**
@@ -45,8 +44,8 @@ export class EcdsaK256ModuleContract extends ContractBase {
   
   private constructor(
     instance: ContractInstanceWithAddress,
-    wallet: Wallet,
     artifact: ContractArtifact,
+    wallet: Wallet,
   ) {
     super(instance, artifact, wallet);
   }
@@ -72,28 +71,40 @@ export class EcdsaK256ModuleContract extends ContractBase {
    * Creates a tx to deploy a new instance of this contract.
    */
   public static deploy(wallet: Wallet, artifact: ContractArtifact) {
-    return new DeployMethod<EcdsaK256ModuleContract>(PublicKeys.default(), wallet, artifact, (address, wallet) => EcdsaK256ModuleContract.at(address, wallet, artifact), Array.from(arguments).slice(1));
+    return new DeployMethod<EcdsaK256ModuleContract>(
+      PublicKeys.default(), 
+      wallet, 
+      artifact, 
+      (address, w) => EcdsaK256ModuleContract.at(address, w, artifact), 
+      Array.from(arguments).slice(1, -1)
+    );
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
   public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, artifact: ContractArtifact) {
-    return new DeployMethod<EcdsaK256ModuleContract>(publicKeys, wallet, artifact, (address, wallet) => EcdsaK256ModuleContract.at(address, wallet, artifact), Array.from(arguments).slice(2));
+    return new DeployMethod<EcdsaK256ModuleContract>(
+      publicKeys, 
+      wallet, 
+      artifact, 
+      (address, w) => EcdsaK256ModuleContract.at(address, w, artifact), 
+      Array.from(arguments).slice(2, -1)
+    );
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
   public static deployWithOpts<M extends keyof EcdsaK256ModuleContract['methods']>(
-    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet; artifact: ContractArtifact },
+    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet, artifact: ContractArtifact },
     ...args: Parameters<EcdsaK256ModuleContract['methods'][M]>
   ) {
     return new DeployMethod<EcdsaK256ModuleContract>(
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       opts.artifact,
-      (address, wallet) => EcdsaK256ModuleContract.at(address, wallet, opts.artifact),
+      (address, w) => EcdsaK256ModuleContract.at(address, w, opts.artifact),
       Array.from(arguments).slice(1),
       opts.method ?? 'constructor',
     );
