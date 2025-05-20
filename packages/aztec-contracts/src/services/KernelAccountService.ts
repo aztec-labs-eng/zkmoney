@@ -53,9 +53,9 @@ type GetKernelAccountWalletOptions = {
 export class KernelAccountService {
   private pxe: PXE
   private aztecNode: AztecNode
-  private deployer: AccountWallet
+  private deployer?: AccountWallet
 
-  constructor(pxe: PXE, aztecNode: AztecNode, deployer: AccountWallet) {
+  constructor(pxe: PXE, aztecNode: AztecNode, deployer?: AccountWallet) {
     this.pxe = pxe
     this.aztecNode = aztecNode
     this.deployer = deployer
@@ -70,6 +70,9 @@ export class KernelAccountService {
     txHash: Promise<string>
     txPromise: Promise<any>
   }> {
+    if (!this.deployer) {
+      throw new Error("Deployer not set")
+    }
     options.updateStatus?.(`Crafting deployment transaction...`)
     const SALT = options.salt ? new Fr(options.salt) : Fr.random()
 
@@ -82,7 +85,9 @@ export class KernelAccountService {
       salt: SALT?.toString(),
       emailParams: options.emailParams,
     })
-    console.log("deployer: ", this.deployer.getAddress().toString())
+    if (this.deployer) {
+      console.log("deployer: ", this.deployer.getAddress().toString())
+    }
 
     const kernelAccountContractClass: KernelAccountContractClass = options.emailParams
       ? new KernelAccountContractClass(authWitnessProvider, options.emailParams)
@@ -150,16 +155,16 @@ export class KernelAccountService {
           })
 
           options.updateStatus?.(`Simulating transaction...`)
-          const simulatedTx = await this.deployer.simulateTx(txRequest, false)
+          const simulatedTx = await this.deployer!.simulateTx(txRequest, false)
 
           options.updateStatus?.(`Proving transaction...`)
-          const provenTx = await this.deployer.proveTx(
+          const provenTx = await this.deployer!.proveTx(
             txRequest,
             simulatedTx.privateExecutionResult,
           )
 
           options.updateStatus?.(`Sending transaction...`)
-          const sentTx = new SentTx(this.pxe, this.deployer.sendTx(provenTx.toTx()))
+          const sentTx = new SentTx(this.pxe, this.deployer!.sendTx(provenTx.toTx()))
 
           const txHash = await sentTx.getTxHash()
           return { sentTx, txHash: txHash.toString() }
@@ -261,7 +266,7 @@ export class KernelAccountService {
 
     // if fpc address is the same as the deployer, use the fee juice payment method
     // e.g. obsidion deployer fpc
-    if (feeOps.fpcAddress.equals(this.deployer.getAddress())) {
+    if (feeOps.fpcAddress.equals(this.deployer!.getAddress())) {
       return {
         gasSettings,
         paymentMethod: new FeeJuicePaymentMethod(feeOps.fpcAddress),
@@ -281,8 +286,8 @@ export class KernelAccountService {
     // as long as obsidion deployer == our fpc, we probably don't reach here
     const fpcAddress = feeOps.fpcAddress
     const paymentMethod = feeOps.privateFees
-      ? new PrivateFeePaymentMethod(fpcAddress, this.deployer)
-      : new PublicFeePaymentMethod(fpcAddress, this.deployer)
+      ? new PrivateFeePaymentMethod(fpcAddress, this.deployer!)
+      : new PublicFeePaymentMethod(fpcAddress, this.deployer!)
 
     return { gasSettings, paymentMethod }
   }

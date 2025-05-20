@@ -11,6 +11,7 @@ import {
   PXE,
   Schnorr,
 } from "@aztec/aztec.js"
+import { Fr as RealFr } from "@aztec/aztec.js"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
 import { ContractService } from "../services/ContractService.js"
@@ -20,14 +21,12 @@ import { ContractService } from "../services/ContractService.js"
  * verified against a Grumpkin public key stored in an immutable encrypted note.
  */
 export class ObsidionDeployerFPCContractService extends DefaultAccountContract {
-  private contractService: ContractService | undefined
+  private contractService: ContractService = ContractService.getInstance()
 
   constructor(private signingPrivateKey: GrumpkinScalar, private aztecNode: AztecNode) {
     super()
 
     try {
-      this.contractService = ContractService.getInstance()
-
       if (this.contractService) {
         this.contractService.registerContractWithName("obsidionDeployerFPC").catch((error) => {
           console.error("Error registering obsidion deployer fpc contract:", error)

@@ -3,7 +3,7 @@ import { useState } from "react"
 import { AddressStorage } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import { getObsidionDeployer } from "src/utils/obsidionDeployer"
-import { ContractService, IdentityRegistryService } from "@obsidion/kernel"
+import { IdentityRegistryService } from "@obsidion/kernel"
 
 export const useIdentityRegistry = (wait?: boolean) => {
   const { pxe, isPXESynched, aztecNode } = useNetworkContext()
@@ -18,6 +18,7 @@ export const useIdentityRegistry = (wait?: boolean) => {
         const admin = await getObsidionDeployer(pxe, aztecNode)
 
         const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
+        console.log("identityRegistryAddress: ", identityRegistryAddress)
         let identityRegistryService
         if (!identityRegistryAddress) {
           identityRegistryService = new IdentityRegistryService(admin)

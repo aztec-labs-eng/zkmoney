@@ -59,8 +59,46 @@ export class IdentityRegistryService extends EventEmitter {
     }
   }
 
-  public async getIdentityRegistry(): Promise<IdentityRegistryContract | undefined> {
-    // If we have no address yet, try to fetch it from ContractService
+  public async getIdentityRegistry(
+    identityRegistryAddress?: AztecAddress,
+  ): Promise<IdentityRegistryContract | undefined> {
+    // If address is provided in the params, use it
+    if (identityRegistryAddress) {
+      this.identityRegistryAddress = identityRegistryAddress
+    }
+
+    // If we don't have the address yet, try to get it directly from localStorage
+    if (!this.identityRegistryAddress) {
+      try {
+        // Try to get the address from localStorage directly using the same pattern as AddressStorage
+        if (typeof window !== "undefined" && window.localStorage) {
+          const ADDRESS_STORAGE_KEY = "obsidion_addresses"
+          const storedAddressesStr = localStorage.getItem(ADDRESS_STORAGE_KEY)
+
+          if (storedAddressesStr) {
+            const network = localStorage.getItem("obsidion_network")
+              ? JSON.parse(localStorage.getItem("obsidion_network")!).name
+              : "testnet"
+
+            const addresses = JSON.parse(storedAddressesStr)
+            const networkAddresses = addresses[network]
+
+            if (networkAddresses && networkAddresses.identityRegistry) {
+              console.log(
+                `Retrieved Identity Registry address from localStorage: ${networkAddresses.identityRegistry}`,
+              )
+              this.identityRegistryAddress = AztecAddress.fromString(
+                networkAddresses.identityRegistry,
+              )
+            }
+          }
+        }
+      } catch (error) {
+        console.log("Could not get address from localStorage, will try ContractService")
+      }
+    }
+
+    // If we still have no address, try ContractService as fallback
     if (!this.identityRegistryAddress) {
       // Try to get ContractService if we don't have it yet
       if (!this.contractService) {
@@ -78,15 +116,8 @@ export class IdentityRegistryService extends EventEmitter {
             "identityRegistry",
           )
           console.log(
-            `Retrieved Identity Registry address: ${this.identityRegistryAddress.toString()}`,
+            `Retrieved Identity Registry address from ContractService: ${this.identityRegistryAddress.toString()}`,
           )
-          const artifact = await this.contractService.getArtifactForContract("identityRegistry")
-          const identityRegistryInstance = this.contractService.getContractWithArtifactandAddress(
-            this.identityRegistryAddress,
-            this.admin,
-            artifact,
-          )
-          return identityRegistryInstance
         } catch (error) {
           console.error("Error fetching Identity Registry address from ContractService:", error)
         }
@@ -95,25 +126,55 @@ export class IdentityRegistryService extends EventEmitter {
       if (!this.identityRegistryAddress) {
         throw new Error("Identity registry address not found")
       }
-
-      return undefined
     }
-    if (this.contractService) {
+
+    // At this point we should have an address, try to create contract instance
+    if (!this.contractService) {
       try {
+        this.contractService = ContractService.getInstance()
+      } catch (error) {
+        console.error("Failed to get ContractService:", error)
+        return undefined
+      }
+    }
+
+    try {
+      // First check if the contract is already registered with PXE
+      try {
+        // Check if the contract is registered with ContractService
+        await this.contractService.registerContractWithName("identityRegistry")
+        console.log("Successfully registered Identity Registry contract")
+
+        // Now try to get the artifact and create instance
         const artifact = await this.contractService.getArtifactForContract("identityRegistry")
-        return this.contractService.getContractWithArtifactandAddress(
+        const identityRegistryInstance = this.contractService.getContractWithArtifactandAddress(
           this.identityRegistryAddress,
           this.admin,
           artifact,
         )
-      } catch (error) {
-        console.error("Error creating instance from existing address:", error)
-        throw error
+        return identityRegistryInstance
+      } catch (registrationError) {
+        console.error("Error registering contract:", registrationError)
+
+        // If registration fails, try to get a contract directly
+        try {
+          // Try to get contract directly using the ContractService
+          const identityRegistryInstance = await this.contractService.getContract(
+            "identityRegistry",
+            this.admin,
+          )
+          return identityRegistryInstance as IdentityRegistryContract
+        } catch (directError) {
+          console.error("Error getting contract directly:", directError)
+          throw new Error("Failed to create Identity Registry contract instance")
+        }
       }
-    } else {
-      throw new Error("Contract service not available to create instance from address")
+    } catch (error) {
+      console.error("Error creating Identity Registry contract instance:", error)
+      return undefined
     }
   }
+
   public async deployIdentityRegistry(): Promise<IdentityRegistryContract> {
     try {
       const identityRegistrySecretKey = Fr.random()
@@ -176,9 +237,15 @@ export class IdentityRegistryService extends EventEmitter {
     contractProofData: ContractProofData,
     zk_id: bigint,
     options?: SendMethodOptions,
+    identityRegistryAddress?: AztecAddress,
   ): Promise<IdentityTransactionResult> {
     this.emit("status", "initializing", 10)
-    const identityRegistry = await this.getIdentityRegistry()
+    let identityRegistry
+    if (identityRegistryAddress) {
+      identityRegistry = await this.getIdentityRegistry(identityRegistryAddress)
+    } else {
+      identityRegistry = await this.getIdentityRegistry()
+    }
     if (!identityRegistry) {
       throw new Error("Identity registry not found")
     }

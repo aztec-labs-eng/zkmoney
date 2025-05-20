@@ -6,7 +6,7 @@ import {
   useBroadCastChannel,
 } from "src/hooks"
 import {
-  getKernelAccountWallet,
+  KernelAccountService,
   KernelAccountWalletWithKey,
   AccountStorage,
   getSecretKeyFromLocalStorage,
@@ -78,9 +78,9 @@ export const popupAccountManager = () => {
       const kernelAuthenticator = await authenticatorService.getAuthenticator()
       assert(kernelAuthenticator, "kernelAuthenticator not found")
 
-      const account = await getKernelAccountWallet(
-        currentPXE,
-        aztecNode,
+      const kernelAccountService = new KernelAccountService(currentPXE, aztecNode)
+
+      const account = await kernelAccountService.getKernelAccountWallet(
         Fr.fromString(secretKey),
         kernelAuthenticator,
         ACCOUNT_ADDRESS_SALT,

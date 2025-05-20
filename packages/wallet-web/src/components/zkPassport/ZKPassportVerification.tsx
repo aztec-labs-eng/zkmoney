@@ -95,8 +95,6 @@ export function ZKPassportVerification() {
           async ({
             uniqueIdentifier,
             verified,
-            result,
-            queryResultErrors,
           }: {
             uniqueIdentifier?: string
             verified: boolean
@@ -264,6 +262,7 @@ export function ZKPassportVerification() {
         contractProofData,
         verificationStatus.zkID,
         paymentOptions,
+        identityRegistryAddress,
       )
 
       const txHash1 = (await addZKID.txHash).toString()

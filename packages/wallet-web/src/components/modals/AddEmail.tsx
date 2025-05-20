@@ -3,7 +3,7 @@ import { Loader2, Mail, Info, X } from "lucide-react"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/kernel"
 import { useAccountContext, useNetworkContext } from "src/contexts"
-import { EmailStorage, TransactionService } from "src/backend"
+import { EmailStorage, TransactionService, AddressStorage } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useEmail } from "src/hooks"
 import { useServiceStatus } from "src/hooks"
@@ -16,7 +16,6 @@ interface AddEmailProps {
   currentEmail?: string | null
   selectedAddress?: string
 }
-
 
 export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
   const { kernelAccount } = useAccountContext()
