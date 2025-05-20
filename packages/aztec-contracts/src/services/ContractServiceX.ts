@@ -15,6 +15,7 @@ import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { computePartialAddress, ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/feeJuiceDeployer.js"
 import { ObsidionDeployerFPCContractService } from "./ObsidionDeployerFPCService.js"
+import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../utils/constants.js"
 
 // Registry response interface
 interface ContractRegistry {
@@ -254,7 +255,9 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
       this.saveMap<ContractInstanceWithAddress>("INSTANCES", {})
       try {
         const raw = localStorage.getItem(this.STORAGE_KEYS.ADDRESSES)
-        const all = raw ? (JSON.parse(raw) as Record<NetworkType, ContractRegistry>) : {}
+        const all = raw
+          ? (JSON.parse(raw) as Record<NetworkType, ContractRegistry>)
+          : ({} as Record<NetworkType, ContractRegistry>)
         delete all[this.network]
         localStorage.setItem(this.STORAGE_KEYS.ADDRESSES, JSON.stringify(all))
       } catch (e) {
@@ -300,15 +303,20 @@ export class ContractService {
    * Get the singleton instance of ContractService
    */
   public static getInstance(
-    storage: IContractServiceStorage,
     node: AztecNode,
     pxe: PXE,
     network: NetworkType,
-    addressRegistryURL: string,
-    artifactRegistryURL: string,
+    addressRegistryURL: string = ADDRESS_REGISTRY_URL,
+    artifactRegistryURL: string = ARTIFACT_REGISTRY_URL,
     contracts: ContractName[] = [...DEFAULT_CONTRACTS_NAME],
   ): ContractService {
     if (!ContractService.instance) {
+      let storage: IContractServiceStorage
+      if (typeof window !== "undefined") {
+        storage = new BrowserContractServiceStorage(network)
+      } else {
+        storage = new NodeContractServiceStorage(network)
+      }
       ContractService.instance = new ContractService(
         storage,
         node,
@@ -393,7 +401,7 @@ export class ContractService {
   /**
    * Fetch registry data from the Obsidion registry
    */
-  private async fetchAddressesForRegistry(): Promise<ContractRegistry | null> {
+  public async fetchAddressesForRegistry(): Promise<ContractRegistry | null> {
     try {
       // Check if we already have cached data for this network
       const registryData = this.storage.getAddressesFromRegistry()
@@ -410,8 +418,6 @@ export class ContractService {
       }
 
       const data = (await response.json()) as ContractRegistry
-      await this.processAddressData(data[this.network])
-
       // Return only the data for the active network
       const networkData = data[this.network]
       if (!networkData) {
@@ -503,8 +509,9 @@ export class ContractService {
 
     // Try to use cached data first
     const registryData = this.storage.getAddressesFromRegistry()
-    if (registryData) {
-      const rawAddress = registryData[this.network][contract]
+    const registryDataMap = registryData?.[this.network]
+    if (registryDataMap) {
+      const rawAddress = registryDataMap[contract]
       if (rawAddress && typeof rawAddress === "string") {
         const address = AztecAddress.fromString(rawAddress)
         this.storage.setContractAddress(contract, address)
@@ -515,7 +522,7 @@ export class ContractService {
     // If no cache, fetch the data
     const networkData = await this.fetchAddressesForRegistry()
     if (networkData) {
-      const rawAddress = networkData[this.network][contract]
+      const rawAddress = networkData[contract]
       if (rawAddress && typeof rawAddress === "string") {
         const address = AztecAddress.fromString(rawAddress)
         this.storage.setContractAddress(contract, address)
