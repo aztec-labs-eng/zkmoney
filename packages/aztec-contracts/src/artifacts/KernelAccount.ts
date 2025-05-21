@@ -35,7 +35,7 @@ import {
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
 //@ts-ignore
-import KernelAccountContractArtifactJson from "../target/kernel_account/kernel_account-KernelAccount.json" assert { type: 'json' };
+import KernelAccountContractArtifactJson from "../target/account/kernel_account-KernelAccount.json" assert { type: 'json' };
 export const KernelAccountContractArtifact = loadContractArtifact(KernelAccountContractArtifactJson as NoirCompiledContract);
 
 

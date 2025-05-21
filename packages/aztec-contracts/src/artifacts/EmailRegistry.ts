@@ -35,7 +35,7 @@ import {
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
 //@ts-ignore
-import EmailRegistryContractArtifactJson from "../target/email_registry/email_registry-EmailRegistry.json" assert { type: 'json' };
+import EmailRegistryContractArtifactJson from '../target/email_registry/email_registry-EmailRegistry.json' assert { type: 'json' };
 export const EmailRegistryContractArtifact = loadContractArtifact(EmailRegistryContractArtifactJson as NoirCompiledContract);
 
 
@@ -174,6 +174,9 @@ aud_allowlist: {
 
     /** remove_email(email_hash: field) */
     remove_email: ((email_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** remove_email_with_proof(jwt: struct) */
+    remove_email_with_proof: ((jwt: { header_and_payload: { storage: (bigint | number)[], len: (bigint | number) }, payload_json: (bigint | number)[], signature_limbs: (bigint | number)[], jwt_iat: (bigint | number), public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** remove_jwk(jwk_id: field) */
     remove_jwk: ((jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

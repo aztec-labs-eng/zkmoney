@@ -12,9 +12,14 @@ set -e
 VERSION=$(grep -m 1 '"update-versions":' "$(git rev-parse --show-toplevel)/package.json" | grep -o -- "--newVersion [0-9.]*" | awk '{print $2}')
 echo "Using version: $VERSION"
 
-# Define the custom target directory
+# Define common paths
 REPO_ROOT=$(git rev-parse --show-toplevel)
-TARGET_OUTPUT_DIR="$REPO_ROOT/packages/aztec-contracts/src/target"
+ARTIFACTS_DIR="$REPO_ROOT/packages/aztec-contracts/src/artifacts"
+TARGET_OUTPUT_DIR_BASE="$REPO_ROOT/packages/aztec-contracts/src/target"
+
+# Ensure artifact and target output directories exist
+mkdir -p "$ARTIFACTS_DIR"
+mkdir -p "$TARGET_OUTPUT_DIR_BASE"
 
 # -----------------------------------------------
 # Example usage:
@@ -32,113 +37,122 @@ TARGET_OUTPUT_DIR="$REPO_ROOT/packages/aztec-contracts/src/target"
 #   4) Run aztec codegen to generate artifacts in .../src/artifacts
 # -----------------------------------------------
 
-# Parse command line arguments - more flexible parsing
-TARGET_CONTRACT=""
-
-# Process all arguments
+# Parse command line arguments
+TARGET_CONTRACT_FILTER=""
 i=1
 while [ $i -le $# ]; do
   arg="${!i}"
-  
-  # Look for any flag that might indicate a contract name
   if [[ "$arg" == "-contract_name" || "$arg" == "-contract" || "$arg" == "-c" ]]; then
-    # Get the next argument as the contract name
-    i=$((i+1))
-    if [ $i -le $# ]; then
-      TARGET_CONTRACT="${!i}"
-    fi
+    i=$((i+1)); if [ $i -le $# ]; then TARGET_CONTRACT_FILTER="${!i}"; fi
   elif [[ "$arg" == -* && "$arg" != "--" ]]; then
-    # Handle case where flag and value are combined (e.g. -identityRegistry)
-    TARGET_CONTRACT="${arg#-}"
+    TARGET_CONTRACT_FILTER="${arg#-}"
   fi
-  
   i=$((i+1))
 done
 
-if [[ -n "$TARGET_CONTRACT" ]]; then
-  echo "Building only contract containing: $TARGET_CONTRACT"
+if [[ -n "$TARGET_CONTRACT_FILTER" ]]; then
+  echo "Building only contract containing: $TARGET_CONTRACT_FILTER"
 fi
 
-# Clean up all codegenCache.json files first
-echo "Cleaning up all codegenCache.json files..."
-find packages/aztec-contracts -name "codegenCache.json" -type f -delete
+# Clean up all codegenCache.json files first from the broader contracts area
+echo "Cleaning up any existing codegenCache.json files..."
+find packages/aztec-contracts/contracts -name "codegenCache.json" -type f -delete # More targeted cleanup
 
-# Define directories to skip codegen
-SKIP_DIRS=("authenticators/interface")  # Replace with your specific paths
-
-# Function to check if CONTRACT_DIR is in SKIP_DIRS
+SKIP_DIRS=("authenticators/interface")
 should_skip() {
-  local dir="$1"
-  for skip_dir in "${SKIP_DIRS[@]}"; do
-    if [[ "$dir" == *"$skip_dir"* ]]; then
-      return 0  # Skip
-    fi
+  local dir_to_check="$1"
+  for skip_dir_pattern in "${SKIP_DIRS[@]}"; do
+    if [[ "$dir_to_check" == *"$skip_dir_pattern"* ]]; then return 0; fi
   done
-  return 1  # Do not skip
+  return 1
 }
 
-# 1) Find each folder that has Nargo.toml
-for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/.git/*'); do
-  CONTRACT_DIR=$(dirname "$NARGO_FILE")
-  
-  # Skip if we're targeting a specific contract and this isn't it
-  if [[ -n "$TARGET_CONTRACT" && ! "$CONTRACT_DIR" == *"$TARGET_CONTRACT"* ]]; then
+echo "=== Compiling Contracts, Generating TypeScript Artifacts, and Centralizing JSON Artifacts ==="
+for NARGO_FILE_PATH in $(find packages/aztec-contracts/contracts -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/.git/*'); do
+  CONTRACT_SOURCE_DIR=$(dirname "$NARGO_FILE_PATH")
+  CONTRACT_NAME=$(basename "$CONTRACT_SOURCE_DIR")
+
+  # Apply contract filter
+  if [[ -n "$TARGET_CONTRACT_FILTER" ]]; then
+    DIR_LOWER=$(echo "$CONTRACT_SOURCE_DIR" | tr '[:upper:]' '[:lower:]')
+    TARGET_LOWER=$(echo "$TARGET_CONTRACT_FILTER" | tr '[:upper:]' '[:lower:]')
+    if [[ ! "$DIR_LOWER" == *"$TARGET_LOWER"* ]]; then
       continue
+    fi
   fi
 
   echo "============================================================"
-  echo "Compiling contract in: $CONTRACT_DIR"
+  echo "Processing contract: $CONTRACT_SOURCE_DIR (as $CONTRACT_NAME)"
   echo "============================================================"
 
-  # 2) Move into the contract directory
-  cd "$CONTRACT_DIR"
+  cd "$CONTRACT_SOURCE_DIR"
 
-   # Calculate the depth from packages/aztec-contracts/contracts to this folder
-  DEPTH=$(echo "$CONTRACT_DIR" | awk -F'/' '{print NF-5}')
-
-
-  # Construct the final paths
-  REPO_ROOT=$(git rev-parse --show-toplevel)
-  ARTIFACTS_DIR="$REPO_ROOT/packages/aztec-contracts/src/artifacts"
-  TARGET_OUTPUT_DIR="$REPO_ROOT/packages/aztec-contracts/src/target"
-
-
-  # Compile the Noir contract with VERSION environment variable
-  VERSION=$VERSION aztec-nargo compile --silence-warnings
-
-  # Get the contract name from the directory path
-  CONTRACT_NAME=$(basename "$CONTRACT_DIR")
-  
-  # Move the target directory to the custom location
-  if [ -d "target" ]; then
-    # Create contract-specific target folder
-    mkdir -p "$TARGET_OUTPUT_DIR/$CONTRACT_NAME"
-    # Copy target contents to the custom location
-    cp -R target/* "$TARGET_OUTPUT_DIR/$CONTRACT_NAME/"
-    echo "Moved target files to: $TARGET_OUTPUT_DIR/$CONTRACT_NAME/"
+  echo "Compiling contract $CONTRACT_NAME..."
+  if ! VERSION="$VERSION" aztec-nargo compile --silence-warnings; then
+    echo "WARNING: Compilation failed for $CONTRACT_NAME. Skipping further processing for this contract."
+    cd "$REPO_ROOT" > /dev/null # Go back to repo root before next iteration
+    continue
   fi
 
-  # 3) Remove codegenCache.json if it exists, MIGHT BE BUGGIN
-  if [ -f codegenCache.json ]; then
+  if [ ! -d "target" ]; then
+    echo "WARNING: No target directory found after compile for $CONTRACT_SOURCE_DIR. Skipping further processing for this contract."
+    cd "$REPO_ROOT" > /dev/null # Go back to repo root
+    continue
+  fi
+
+  echo "Running codegen for $CONTRACT_NAME..."
+  if should_skip "$CONTRACT_SOURCE_DIR"; then
+    echo "Skipping aztec codegen for $CONTRACT_NAME (due to SKIP_DIRS configuration)"
+  else
+    if ! aztec codegen . -o "$ARTIFACTS_DIR"; then # Use '.' for current dir, output to shared artifacts
+        echo "WARNING: Codegen failed for $CONTRACT_NAME. Continuing."
+    else
+        echo "Successfully ran codegen for $CONTRACT_NAME to $ARTIFACTS_DIR"
+    fi
+  fi
+
+  # Centralize compiled JSON artifacts (contents of local target/)
+  # This step is to populate packages/aztec-contracts/src/target/$CONTRACT_NAME/
+  # with the JSON build artifacts like contract_name-ContractName.json
+  CENTRALIZED_CONTRACT_JSON_DIR="$TARGET_OUTPUT_DIR_BASE/$CONTRACT_NAME"
+  echo "Centralizing compiled JSON artifacts to $CENTRALIZED_CONTRACT_JSON_DIR/..."
+  mkdir -p "$CENTRALIZED_CONTRACT_JSON_DIR"
+  # Copy only the contents of target/ (JSON artifacts), not Nargo.toml,
+  # and without creating a nested 'target' folder in the destination.
+  cp -R target/* "$CENTRALIZED_CONTRACT_JSON_DIR/"
+  echo "Copied compiled JSON artifacts to $CENTRALIZED_CONTRACT_JSON_DIR/"
+
+  echo "Cleaning up local target directory from $CONTRACT_SOURCE_DIR..."
+  rm -rf target
+
+  # Clean up local codegenCache.json if it was created (aztec codegen might create this)
+  if [ -f "codegenCache.json" ]; then
+    echo "Removing local codegenCache.json from $CONTRACT_SOURCE_DIR"
     rm codegenCache.json
   fi
 
-  # 4) Generate artifacts using aztec codegen
-  if should_skip "$CONTRACT_DIR"; then
-    echo "Skipping aztec codegen for: $CONTRACT_DIR"
-  else
-    # Run codegen with error handling - if it fails, log the error but continue
-    echo "Running codegen for: $CONTRACT_DIR"
-    if ! aztec codegen ./ -o $ARTIFACTS_DIR; then
-      echo "WARNING: Codegen failed for $CONTRACT_DIR but continuing with other contracts"
-    fi
-  fi
+  cd "$REPO_ROOT" > /dev/null # Go back to repo root
+done
+echo "=== Contract Processing Complete ==="
 
-  cd "$REPO_ROOT" > /dev/null
-done  
-
-if [[ -n "$TARGET_CONTRACT" ]]; then
-  echo "Finished building contracts containing: $TARGET_CONTRACT"
+if [[ -n "$TARGET_CONTRACT_FILTER" ]]; then
+  echo "Finished building contracts containing: $TARGET_CONTRACT_FILTER"
 else
-  echo "All contracts built successfully!"
+  echo "All contracts processed."
 fi
+
+echo "=== Correcting import paths in generated TypeScript artifacts ==="
+# Clean up any previous sed backup files (ending with a quote)
+find "$ARTIFACTS_DIR" -type f -name "*.ts\"" -delete
+
+for ts_file in $(find "$ARTIFACTS_DIR" -type f -name "*.ts"); do
+  # Replace '../../contracts/CONTRACT_NAME/target/FILENAME.json'
+  # with    '../target/CONTRACT_NAME/FILENAME.json'
+  # This captures CONTRACT_NAME and uses it in the replacement.
+  if [[ "$(uname)" == "Darwin" ]]; then # macOS uses BSD sed
+    sed -i '' -e "s|'../../contracts/\([^/]*\)/target/|'../target/\1/|g" "$ts_file"
+  else # Assuming GNU sed otherwise
+    sed -i "s|'../../contracts/\([^/]*\)/target/|'../target/\1/|g" "$ts_file"
+  fi
+done
+echo "=== TypeScript artifact path correction complete ==="
