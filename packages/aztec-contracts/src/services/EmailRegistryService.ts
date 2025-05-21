@@ -126,7 +126,7 @@ export class EmailRegistryService extends EventEmitter {
     if (this.contractService) {
       try {
         const artifact = await this.contractService.getArtifactForContract("emailRegistry")
-        return this.contractService.getContractWithArtifactandAddress(
+        return this.contractService.getContractWithArtifactAndAddress(
           this.emailRegistryAddress,
           this.admin,
           artifact,
@@ -147,7 +147,7 @@ export class EmailRegistryService extends EventEmitter {
     if (!artifact) {
       throw new Error("Email registry artifact not found")
     }
-    const emailRegistryInstance = this.contractService?.getContractWithArtifactandAddress(
+    const emailRegistryInstance = this.contractService?.getContractWithArtifactAndAddress(
       emailRegistryAddress,
       this.admin,
       artifact,

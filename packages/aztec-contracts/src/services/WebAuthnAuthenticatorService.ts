@@ -21,7 +21,7 @@ import {
   KernelAuthenticatorInterface,
 } from "../kernel/authenticators/index.js"
 import { WebauthnModuleContract } from "../artifacts/WebauthnModule.js"
-import { ContractService } from "./ContractServiceX.js"
+import { ContractService } from "./ContractService.js"
 import { FeePaymentService } from "./FeePaymentService.js"
 import { WebauthnData } from "../kernel/authenticators/WebAuthnAuthenticator.js"
 
@@ -59,7 +59,7 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
       this.contractService = ContractService.getInstance()
 
       if (this.contractService) {
-        this.contractService.registerContractWithName("webauthnModule").catch((error) => {
+        this.contractService.registerContractWithName("webauthnModule").catch((error: any) => {
           console.error("Failed to register contracts during initialization:", error)
         })
       }

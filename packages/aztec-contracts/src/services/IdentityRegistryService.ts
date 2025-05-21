@@ -147,7 +147,7 @@ export class IdentityRegistryService extends EventEmitter {
 
         // Now try to get the artifact and create instance
         const artifact = await this.contractService.getArtifactForContract("identityRegistry")
-        const identityRegistryInstance = this.contractService.getContractWithArtifactandAddress(
+        const identityRegistryInstance = this.contractService.getContractWithArtifactAndAddress(
           this.identityRegistryAddress,
           this.admin,
           artifact,

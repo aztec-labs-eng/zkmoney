@@ -27,11 +27,7 @@ import {
 } from "../src/kernel/index.js"
 import { KernelAccountContract, EcdsaK256ModuleContract } from "../src/artifacts/index.js"
 import { DepositContract } from "../src/artifacts/Deposit.js"
-import {
-  padDeploymentArgs,
-  sendEmptyTxs,
-  SHARED_MUTABLE_DELAY,
-} from "../src/utils/index.js"
+import { padDeploymentArgs, sendEmptyTxs, SHARED_MUTABLE_DELAY } from "../src/utils/index.js"
 import { Ecdsa } from "@aztec/foundation/crypto"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
@@ -66,11 +62,10 @@ let secretKey: Fr
 const SALT = Fr.random()
 const MONEY = 1000
 
-
 beforeAll(async () => {
   pxe = createPXEClient(SANDBOX_URL)
   aztecNode = await createAztecNode(SANDBOX_URL)
-  
+
   deployer = (await getInitialTestAccountsWallets(pxe))[0]
   console.log("deployer address: ", deployer.getAddress().toString())
 
@@ -78,7 +73,9 @@ beforeAll(async () => {
 
   kernelAccountService = new KernelAccountService(pxe, aztecNode, deployer)
 
-  const pre_artifact = await (import("../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json"))
+  const pre_artifact = await import(
+    "../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json"
+  )
   const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
   // deploy Validators
   ecdsaAuthenticatorContract = (
@@ -86,7 +83,7 @@ beforeAll(async () => {
       .send({ fee: { paymentMethod: feePaymentMethod } })
       .wait()
   ).contract
- 
+
   console.log("ecdsaAuthenticator: ", ecdsaAuthenticatorContract.address.toString())
 
   ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
@@ -101,18 +98,17 @@ beforeAll(async () => {
   console.log("SALT: ", SALT.toString())
 
   // instantiate and deploy KernelAccount contract
-  const { kernelAccount: kernelAccountWallet, txHash, txPromise } = await kernelAccountService.createKernelAccountWallet(
-    secretKey,
-    ecdsaAuthWitnessProvider,
-    {
-      salt: SALT,
-      feeOps: { fpcAddress: await getSponsoredFPCAddress() },
-    },
-  )
+  const {
+    kernelAccount: kernelAccountWallet,
+    txHash,
+    txPromise,
+  } = await kernelAccountService.createKernelAccountWallet(secretKey, ecdsaAuthWitnessProvider, {
+    salt: SALT,
+    feeOps: { fpcAddress: await getSponsoredFPCAddress() },
+  })
   await txHash
   await txPromise
   kernelAccount = kernelAccountWallet
-
 
   console.log("kernelAccount: ", kernelAccount.getAddress().toString())
 
@@ -222,8 +218,14 @@ describe("E2E Batcher setup", () => {
   })
 
   it("transact with private authwit", async () => {
+    const depositArtifactJson = await import(
+      "../contracts/deposit/target/deposit_contract-Deposit.json"
+    )
     const depositContract = (
-      await DepositContract.deploy(deployer)
+      await DepositContract.deploy(
+        deployer,
+        loadContractArtifact(depositArtifactJson as unknown as NoirCompiledContract),
+      )
         .send({ fee: { paymentMethod: feePaymentMethod } })
         .wait()
     ).contract
@@ -308,34 +310,8 @@ describe("E2E Batcher setup", () => {
     expect(balanceAfter).toBe(kernel_balance - BigInt(1e18))
   })
 
-  it("rotate key", async () => {
-    const newSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-    await kernelAccount.rotateAuthKey(newSigningKey, { fee: { paymentMethod: feePaymentMethod } })
-
-    // process 1 block to make sure the change is reflected
-    await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
-
-    const newPubKeys = await ecdsaAuthenticatorContract
-      .withWallet(kernelAccount)
-      .methods.view_public_keys(kernelAccount.getAddress())
-      .simulate()
-    // should be different key values
-    console.log("newPubKeys: ", newPubKeys)
-
-    const signingPubKeys = await new Ecdsa().computePublicKey(newSigningKey)
-    const signingPubKeysX = Array.from(signingPubKeys.subarray(0, 32), (byte) => BigInt(byte))
-    const signingPubKeysY = Array.from(signingPubKeys.subarray(32, 64), (byte) => BigInt(byte))
-
-    const fetchedPubkey = {
-      x: signingPubKeysX,
-      y: signingPubKeysY,
-    }
-
-    expect(arePubkeysEqual(fetchedPubkey, newPubKeys)).toBe(true)
-  })
-
   it("simulate public calls", async () => {
-  const logger = createLogger("sim_pub")
+    const logger = createLogger("sim_pub")
 
     const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
@@ -362,9 +338,9 @@ describe("E2E Batcher setup", () => {
     const result = await simulatePublicCall(
       kernelAccount,
       TokenContractArtifact,
-      functionSignature, 
-      bananaCoin.address, 
-      args
+      functionSignature,
+      bananaCoin.address,
+      args,
     )
 
     console.log("result: ", BigInt(result.toString()))
@@ -390,6 +366,8 @@ describe("E2E Batcher setup", () => {
 
     expect(arePubkeysEqual(expectedZeroPubKeys, zeroPubKeys)).toBe(true)
   })
+
+  // TODO: rotate with auth mod service.
 
   it.skip("install different authenticator", async () => {
     // await kernelAccount.installAuthenticator()

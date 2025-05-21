@@ -15,7 +15,7 @@ import { KernelAccountWalletWithKey } from "../kernel/index.js"
 import { createAsyncTransaction } from "../utils/helper.js"
 import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { EventEmitter } from "eventemitter3"
-import { ContractService } from "./ContractService.js"
+import { ContractName, ContractService } from "./ContractService.js"
 import { TokenContract } from "../artifacts/Token.js"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { readFieldCompressedString } from "@aztec/aztec.js"
@@ -33,13 +33,13 @@ export class TokenTransactionService extends EventEmitter {
   private userWallet: KernelAccountWalletWithKey | AccountWallet
   private contractService: ContractService | undefined
   private tokenAddress: AztecAddress | undefined
-  private tokenType: string
+  private tokenType: ContractName
 
   constructor(
     public pxe: PXE,
     public node: AztecNode,
     userWallet: KernelAccountWalletWithKey | AccountWallet,
-    tokenType: string,
+    tokenType: ContractName,
   ) {
     super()
     this.userWallet = userWallet
@@ -74,7 +74,7 @@ export class TokenTransactionService extends EventEmitter {
           this.tokenAddress = await this.contractService.getContractAddress(this.tokenType)
           console.log(`Fetched ${this.tokenType} contract at ${this.tokenAddress.toString()}`)
           const artifact = await this.contractService.getArtifactForContract(this.tokenType)
-          const tokenInstance = this.contractService.getContractWithArtifactandAddress(
+          const tokenInstance = this.contractService.getContractWithArtifactAndAddress(
             this.tokenAddress,
             this.userWallet,
             artifact,
@@ -94,7 +94,7 @@ export class TokenTransactionService extends EventEmitter {
     if (this.contractService) {
       try {
         const artifact = await this.contractService.getArtifactForContract(this.tokenType)
-        return this.contractService.getContractWithArtifactandAddress(
+        return this.contractService.getContractWithArtifactAndAddress(
           this.tokenAddress,
           this.userWallet,
           artifact,
@@ -113,7 +113,7 @@ export class TokenTransactionService extends EventEmitter {
     if (!artifact) {
       throw new Error("Artifact not found")
     }
-    return this.contractService?.getContractWithArtifactandAddress(
+    return this.contractService?.getContractWithArtifactAndAddress(
       address,
       this.userWallet,
       artifact,
@@ -164,7 +164,7 @@ export class TokenTransactionService extends EventEmitter {
       throw new Error(`Token type '${this.tokenType}' not supported or has no CLASS_ID defined`)
     }
     console.log("tokenClassID: ", tokenClassID)
-    const artifact = await this.contractService.getArtifactForClassId(tokenClassID)
+    const artifact = await this.contractService.getArtifactForClassId(Fr.fromString(tokenClassID))
     console.log("artifact fetched")
 
     // Set the artifact on the TokenContract class before using it
@@ -846,7 +846,7 @@ export class TokenTransactionService extends EventEmitter {
       const supportedTokens = await this.getSupportedTokenClasses()
       // Use a default token type as fallback
       const artifact = await this.contractService.getArtifactForClassId(
-        supportedTokens.AZTEC_TOKEN.CLASS_ID,
+        Fr.fromString(supportedTokens.AZTEC_TOKEN.CLASS_ID),
       )
 
       // Create contract instance with the address and artifact

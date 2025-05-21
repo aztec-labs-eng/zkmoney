@@ -12,8 +12,6 @@ export class FeePaymentService {
   }
 
   public async getPaymentOptions(isObsidionDeployerSender = false) {
-    console.log("fpcAddress: ", this.fpcAddress.toString())
-
     // if the tx is sent by the obsidion deployer, use the fee juice payment method
     // otherwise, use the obsidion fee juice payment method
     const paymentMethod = isObsidionDeployerSender
