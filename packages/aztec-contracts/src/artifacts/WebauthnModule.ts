@@ -33,18 +33,17 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from "@aztec/aztec.js"
-// @ts-ignore
-import WebauthnModuleContractArtifactJson from "../../contracts/authenticators/webauthn/target/webauthn_authenticator-WebauthnModule.json" assert { type: "json" }
-export const WebauthnModuleContractArtifact = loadContractArtifact(
-  WebauthnModuleContractArtifactJson as NoirCompiledContract,
-)
 
 /**
  * Type-safe interface for contract WebauthnModule;
  */
 export class WebauthnModuleContract extends ContractBase {
-  private constructor(instance: ContractInstanceWithAddress, wallet: Wallet) {
-    super(instance, WebauthnModuleContractArtifact, wallet)
+  private constructor(
+    instance: ContractInstanceWithAddress,
+    wallet: Wallet,
+    artifact: ContractArtifact,
+  ) {
+    super(instance, artifact, wallet)
   }
 
   /**
@@ -53,23 +52,19 @@ export class WebauthnModuleContract extends ContractBase {
    * @param wallet - The wallet to use when interacting with the contract.
    * @returns A promise that resolves to a new Contract instance.
    */
-  public static async at(address: AztecAddress, wallet: Wallet) {
-    return Contract.at(
-      address,
-      WebauthnModuleContract.artifact,
-      wallet,
-    ) as Promise<WebauthnModuleContract>
+  public static async at(address: AztecAddress, wallet: Wallet, artifact: ContractArtifact) {
+    return Contract.at(address, artifact, wallet) as Promise<WebauthnModuleContract>
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact) {
     return new DeployMethod<WebauthnModuleContract>(
       PublicKeys.default(),
       wallet,
-      WebauthnModuleContractArtifact,
-      WebauthnModuleContract.at,
+      artifact,
+      (address, wallet) => WebauthnModuleContract.at(address, wallet, artifact),
       Array.from(arguments).slice(1),
     )
   }
@@ -77,12 +72,16 @@ export class WebauthnModuleContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet) {
+  public static deployWithPublicKeys(
+    publicKeys: PublicKeys,
+    wallet: Wallet,
+    artifact: ContractArtifact,
+  ) {
     return new DeployMethod<WebauthnModuleContract>(
       publicKeys,
       wallet,
-      WebauthnModuleContractArtifact,
-      WebauthnModuleContract.at,
+      artifact,
+      (address, wallet) => WebauthnModuleContract.at(address, wallet, artifact),
       Array.from(arguments).slice(2),
     )
   }
@@ -91,14 +90,14 @@ export class WebauthnModuleContract extends ContractBase {
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
   public static deployWithOpts<M extends keyof WebauthnModuleContract["methods"]>(
-    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet },
+    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet; artifact: ContractArtifact },
     ...args: Parameters<WebauthnModuleContract["methods"][M]>
   ) {
     return new DeployMethod<WebauthnModuleContract>(
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
-      WebauthnModuleContractArtifact,
-      WebauthnModuleContract.at,
+      opts.artifact,
+      (address, wallet) => WebauthnModuleContract.at(address, wallet, opts.artifact),
       Array.from(arguments).slice(1),
       opts.method ?? "constructor",
     )
@@ -108,14 +107,14 @@ export class WebauthnModuleContract extends ContractBase {
    * Returns this contract's artifact.
    */
   public static get artifact(): ContractArtifact {
-    return WebauthnModuleContractArtifact
+    return this.artifact
   }
 
   /**
    * Returns this contract's artifact with public bytecode.
    */
   public static get artifactForPublic(): ContractArtifact {
-    return loadContractArtifactForPublic(WebauthnModuleContractArtifactJson as NoirCompiledContract)
+    return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract)
   }
 
   public static get storage(): ContractStorageLayout<"public_keys" | "pubkey_index"> {

@@ -1,21 +1,20 @@
 //purpose of this class is to get all of the artifacts when they are needed within the app.
 
 import {
-  AccountManager,
   AztecNode,
   Fr,
-  GrumpkinScalar,
   PXE,
   AztecAddress,
   ContractBase,
   AccountWallet,
   Contract,
+  NoirCompiledContract,
 } from "@aztec/aztec.js"
 import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { computePartialAddress, ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/feeJuiceDeployer.js"
-import { ObsidionDeployerFPCContractService } from "./ObsidionDeployerFPCService.js"
 import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../utils/constants.js"
+import { assert } from "ts-essentials"
 
 // Registry response interface
 interface ContractRegistry {
@@ -35,6 +34,11 @@ interface ContractRegistry {
 }
 
 type NetworkType = "testnet" | "sandbox"
+type ArtifactType = "hardcoded" | "remote"
+type GetArtifactOptions = {
+  type: ArtifactType
+  hardcodeArtifactPath?: string
+}
 
 // IContractServiceStorage.ts
 export interface IContractServiceStorage {
@@ -60,7 +64,7 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
   private instanceCache = new Map<NetworkType, Map<AztecAddress, ContractInstanceWithAddress>>()
   private addressRegistryData = new Map<NetworkType, ContractRegistry>()
 
-  constructor(private network: NetworkType) {}
+  constructor(private network: NetworkType = "testnet") {}
 
   public switchNetwork(network: NetworkType) {
     this.network = network
@@ -120,9 +124,14 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
 
   //––– Registry data –––
   getAddressesFromRegistry(): ContractRegistry | null {
+    console.log(`getAddressesFromRegistry...`)
+    console.log(`this.addressRegistryData: ${this.addressRegistryData.get(this.network)}`)
     return this.addressRegistryData.get(this.network) ?? null
   }
   setAddressesToRegistry(data: ContractRegistry): void {
+    console.log(`setAddressesToRegistry...`)
+    console.log(`data: ${data}`)
+    console.log(`this.network: ${this.network}`)
     this.addressRegistryData.set(this.network, data)
   }
 
@@ -146,7 +155,7 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
     ADDRESSES: "obsidion_contracts_addresses",
   }
 
-  constructor(private network: NetworkType) {}
+  constructor(private network: NetworkType = "testnet") {}
 
   public switchNetwork(network: NetworkType) {
     this.network = network
@@ -248,11 +257,11 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
   setAddressesToRegistry(data: ContractRegistry): void {
     try {
       const raw = localStorage.getItem(this.STORAGE_KEYS.ADDRESSES)
-      const all = raw
-        ? (JSON.parse(raw) as Record<NetworkType, ContractRegistry>)
-        : ({} as Record<NetworkType, ContractRegistry>)
-      all[this.network] = data
-      localStorage.setItem(this.STORAGE_KEYS.ADDRESSES, JSON.stringify(all))
+      const all = raw ? (JSON.parse(raw) as Record<NetworkType, ContractRegistry>) : undefined
+      if (all) {
+        all[this.network] = data
+        localStorage.setItem(this.STORAGE_KEYS.ADDRESSES, JSON.stringify(all))
+      }
     } catch (e) {
       console.warn("Error saving addresses data:", e)
     }
@@ -292,6 +301,49 @@ const DEFAULT_CONTRACTS_NAME = [
 
 type ContractName = (typeof DEFAULT_CONTRACTS_NAME)[number]
 
+const getHardcodedArtifact = async (contract: ContractName, path?: string) => {
+  if (path) {
+    return loadContractArtifact(await import(path))
+  }
+
+  const dirPath = "../../contracts"
+  let artifactJson = null
+  if (contract === "obsidionDeployerFPC") {
+    artifactJson = await import(
+      `${dirPath}/obsidion_deployer_fpc/targts/obsidion_deployer_fpc-ObsidionDeployerFPC.json`
+    )
+  }
+  if (contract === "webauthnModule") {
+    artifactJson = await import(
+      `${dirPath}/authenticators/webauthn/target/webauthn_authenticator-WebauthnModule.json`
+    )
+  }
+  if (contract === "devModule") {
+    artifactJson = await import(
+      `${dirPath}/authenticators/dev/target/dev_authenticator-DevModule.json`
+    )
+  }
+  if (contract === "emailRegistry") {
+    artifactJson = await import(
+      `${dirPath}/email_registry/target/email_registry-EmailRegistry.json`
+    )
+  }
+  if (contract === "identityRegistry") {
+    artifactJson = await import(
+      `${dirPath}/identity_registry/target/identity_registry-IdentityRegistry.json`
+    )
+  }
+  if (contract === "USDC") {
+    artifactJson = await import(`${dirPath}/aztec_token/target/token-Token.json`)
+  }
+  if (contract === "ETH" || contract === "DAI") {
+    const artifact = (await import("@aztec/noir-contracts.js/Token")).TokenContractArtifact
+    return artifact
+  }
+
+  return loadContractArtifact(artifactJson as NoirCompiledContract)
+}
+
 /**
  * Simplified service for managing contract artifacts and instances
  */
@@ -310,15 +362,19 @@ export class ContractService {
    * Get the singleton instance of ContractService
    */
   public static getInstance(
-    node: AztecNode,
-    pxe: PXE,
-    network: NetworkType,
+    node?: AztecNode,
+    pxe?: PXE,
+    network?: NetworkType,
     addressRegistryURL: string = ADDRESS_REGISTRY_URL,
     artifactRegistryURL: string = ARTIFACT_REGISTRY_URL,
     contracts: ContractName[] = [...DEFAULT_CONTRACTS_NAME],
   ): ContractService {
     if (!ContractService.instance) {
       let storage: IContractServiceStorage
+      if (!node || !pxe) {
+        throw new Error("First call to getInstance requires node and pxe parameters")
+      }
+
       if (typeof window !== "undefined") {
         storage = new BrowserContractServiceStorage(network)
       } else {
@@ -350,7 +406,7 @@ export class ContractService {
     storage: IContractServiceStorage,
     node: AztecNode,
     pxe: PXE,
-    network: NetworkType,
+    network: NetworkType = "testnet",
     addressRegistryURL: string,
     artifactRegistryURL: string,
     contracts: ContractName[] = [...DEFAULT_CONTRACTS_NAME],
@@ -410,6 +466,12 @@ export class ContractService {
    * Fetch registry data from the Obsidion registry
    */
   public async fetchAddressesForRegistry(): Promise<ContractRegistry | null> {
+    console.log(`fetchAddressesForRegistry...`)
+    if (this.network !== "testnet") {
+      console.log(`Not fetching registry data for ${this.network}`)
+      return null
+    }
+
     try {
       // Check if we already have cached data for this network
       const registryData = this.storage.getAddressesFromRegistry()
@@ -431,6 +493,22 @@ export class ContractService {
         throw new Error(`No data found for network ${this.network} in registry`)
       }
 
+      // Set the contract addresses into map
+      for (const contract of this.contracts) {
+        const rawAddress = networkData[contract]
+        if (rawAddress && typeof rawAddress === "string") {
+          try {
+            const address = AztecAddress.fromString(rawAddress)
+            this.storage.setContractAddress(contract, address)
+          } catch (error) {
+            console.error(`Error parsing address for ${contract}:`, error)
+          }
+        }
+      }
+
+      // Set the registry data
+      this.storage.setAddressesToRegistry(networkData)
+
       return networkData
     } catch (error) {
       console.error("Error fetching contract registry:", error)
@@ -447,6 +525,16 @@ export class ContractService {
     console.log(`Registering local contract "${name}" at address ${address.toString()}`)
     // Store in the contract address map
     this.storage.setContractAddress(name, address)
+
+    // Store in the registry
+    const registryData = this.storage.getAddressesFromRegistry()
+    if (registryData) {
+      const networkData = registryData[this.network]
+      if (networkData) {
+        networkData[name] = address.toString()
+        this.storage.setAddressesToRegistry(registryData)
+      }
+    }
   }
 
   private async loadContractsIfNeeded(): Promise<void> {
@@ -456,24 +544,7 @@ export class ContractService {
     }
   }
 
-  /**
-   * Get a contract address by name
-   */
   public async getContractAddress(contract: ContractName): Promise<AztecAddress> {
-    // Make sure addresses are loaded
-    await this.loadContractsIfNeeded()
-
-    // Handle other contracts
-    const address = this.storage.getContractAddress(contract)
-    if (address) {
-      console.log(`Found address for ${contract}: ${address.toString()}`)
-      return address
-    }
-
-    throw new Error(`Contract ${contract} not found for network ${this.network}`)
-  }
-
-  public async fetchSpecificContractAddress(contract: ContractName): Promise<AztecAddress> {
     await this.loadContractsIfNeeded()
 
     // Try to use in-memorycached data first
@@ -537,6 +608,7 @@ export class ContractService {
     return (await Contract.at(contractAddress, artifact, account)) as unknown as ContractBase
   }
 
+  // maybe not needed
   public async getContractInstance(contract: ContractName): Promise<ContractInstanceWithAddress> {
     const address = await this.getContractAddress(contract)
     if (!address) {
@@ -598,7 +670,22 @@ export class ContractService {
     }
   }
 
-  public async getArtifactForContract(contract: ContractName): Promise<ContractArtifact> {
+  // TODO: how to optionally load hardcoded artifacts?
+  // also, in sandbox, you wanna load the artifact with the class id deployed on testnet.
+  // how to handle this?
+
+  public async getArtifactForContract(
+    contract: ContractName,
+    options?: GetArtifactOptions,
+  ): Promise<ContractArtifact> {
+    const { hardcodeArtifactPath } = options || {}
+
+    if (this.network === "sandbox") {
+      const artifact = await getHardcodedArtifact(contract, hardcodeArtifactPath)
+      this.storage.setArtifactCache(contract, artifact)
+      return artifact
+    }
+
     try {
       // Check if already cached
       const cachedArtifact = this.storage.getArtifactCache().get(contract)
@@ -623,6 +710,7 @@ export class ContractService {
     }
   }
 
+  // how to optionally load hardcoded artifacts?
   public async getArtifactForClassId(classId: Fr): Promise<ContractArtifact> {
     const classIdString = classId.toString()
     console.log(
@@ -630,7 +718,6 @@ export class ContractService {
     )
     try {
       const response = await fetch(`${this.artifactRegistryURL}/${classIdString}.json`)
-      console.log("response:", response === null || response === undefined)
       const data = await response.json()
       return loadContractArtifact(data) as unknown as ContractArtifact
     } catch (error) {
@@ -647,7 +734,9 @@ export class ContractService {
     await this.loadContractsIfNeeded()
 
     for (const contract of this.contracts) {
+      console.log(`contract: ${contract}`)
       const cachedAddress = this.storage.getContractAddress(contract)
+      console.log(`cachedAddress: ${cachedAddress}`)
       if (cachedAddress) {
         try {
           console.log(`Using cached address for ${contract}`)
@@ -663,74 +752,74 @@ export class ContractService {
   /**
    * Register a contract with PXE
    */
-  public async registerContractWithName(contract: ContractName): Promise<AztecAddress | undefined> {
+  public async registerContractWithName(contract: ContractName): Promise<void> {
     try {
       // Get contract address
       const contractAddress = await this.getContractAddress(contract)
       if (!contractAddress) {
         console.warn(`No address found for contract ${contract}, skipping registration`)
-        return undefined
+        return
       }
 
-      const artifact = await this.getArtifactForContract(contract)
-
-      return await this.registerContractWithAddress(contractAddress, artifact)
+      await this.registerContractWithAddress(contractAddress, contract)
     } catch (error) {
       console.error(`Error registering contract ${contract}:`, error)
       throw error
     }
   }
 
-  public async registerContractWithAddress(
+  // even in sandbox, artifact shouldnt be manually provided as it sucks.
+  //
+  private async registerContractWithAddress(
     contractAddress: AztecAddress,
-    contractArtifact?: ContractArtifact,
-  ): Promise<AztecAddress> {
+    contractName?: ContractName,
+  ): Promise<void> {
     try {
       const obsidionDeployerFPCAddress = this.storage.getContractAddress("obsidionDeployerFPC")
       console.log(`Registering contract at address ${contractAddress.toString()}`)
 
       // Check if already registered
-      let isObsidionDeployerFPCRegistered = false
-      try {
-        const metadata = await this.pxe.getContractMetadata(contractAddress)
-        if (metadata && metadata.contractInstance) {
-          if (obsidionDeployerFPCAddress && obsidionDeployerFPCAddress === contractAddress) {
-            isObsidionDeployerFPCRegistered = true
-          } else {
-            return contractAddress
-          }
+      let contractInstance: ContractInstanceWithAddress | null = null
+      const metadata = await this.pxe.getContractMetadata(contractAddress)
+      if (metadata && metadata.contractInstance) {
+        if (obsidionDeployerFPCAddress && obsidionDeployerFPCAddress.equals(contractAddress)) {
+          // Special case for obsidionDeployerFPC - perform accountManager.register()
+          await this.registerObsidionDeployerAccount(contractAddress, metadata.contractInstance)
         }
-      } catch (e) {
-        // Contract not registered yet, continue
-        console.log(`Contract not registered yet, continuing despite error`)
+        return
+      } else {
+        contractInstance = await this.getContractInstanceWithAddress(contractAddress)
       }
 
-      const contractInstance = await this.getContractInstanceWithAddress(contractAddress)
-
-      if (isObsidionDeployerFPCRegistered) {
-        // Special case for obsidionDeployerFPC - register account additionally
-        await this.registerObsidionDeployerAccount(contractAddress, contractInstance)
-        return contractAddress
+      if (!contractInstance) {
+        throw new Error(`Contract instance not found for contract at ${contractAddress.toString()}`)
       }
-
       // Get the artifact for this address
-      try {
-        const artifact =
-          contractArtifact ??
-          (await this.getArtifactForClassId(contractInstance.originalContractClassId))
-        // Register the contract with PXE
-        await this.pxe.registerContract({
-          instance: contractInstance,
-          artifact: artifact,
-        })
-
-        console.log(`Successfully registered contract at ${contractAddress.toString()}`)
-      } catch (error) {
-        console.error(`Error registering contract at ${contractAddress.toString()}:`, error)
-        throw error
+      let artifact: ContractArtifact
+      if (contractName) {
+        artifact = await this.getArtifactForContract(contractName)
+      } else {
+        assert(
+          this.network == "testnet",
+          `Fetching artifact for class id only for contracts on ${this.network}`,
+        )
+        artifact = await this.getArtifactForClassId(contractInstance.originalContractClassId)
       }
 
-      return contractAddress
+      if (obsidionDeployerFPCAddress && obsidionDeployerFPCAddress.equals(contractAddress)) {
+        await this.registerObsidionDeployerAccount(contractAddress, contractInstance)
+      }
+
+      // patch for class id mismatch
+      contractInstance.currentContractClassId = contractInstance.originalContractClassId
+
+      // Register the contract with PXE
+      await this.pxe.registerContract({
+        instance: contractInstance,
+        artifact: artifact,
+      })
+
+      console.log(`Successfully registered contract at ${contractAddress.toString()}`)
     } catch (error) {
       console.error(`Error registering contract at ${contractAddress.toString()}:`, error)
       throw error
@@ -741,10 +830,11 @@ export class ContractService {
    * Helper to register the obsidion deployer account
    */
   // if instance not provided, which means contract is registered.
-  public async registerObsidionDeployerAccount(
+  private async registerObsidionDeployerAccount(
     address: AztecAddress,
     instance: ContractInstanceWithAddress,
   ): Promise<void> {
+    console.log(`registerObsidionDeployerAccount...`)
     try {
       // Check if the account is already registered
       const registeredAccounts = await this.pxe.getRegisteredAccounts()
@@ -753,17 +843,11 @@ export class ContractService {
         return
       }
 
-      const accManager = await AccountManager.create(
-        this.pxe,
+      await this.pxe.registerAccount(
         Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
-        new ObsidionDeployerFPCContractService(
-          GrumpkinScalar.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
-          this.node,
-        ),
-        instance.salt,
+        await computePartialAddress(instance),
       )
-
-      await accManager.register()
+      console.log(`Successfully registered obsidion deployer account`)
     } catch (error) {
       console.error(`Error registering obsidion deployer account:`, error)
       // Don't throw - this is not critical for sandbox mode

@@ -32,7 +32,6 @@ let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
 export class WebAuthnServiceService implements KernelAuthenticatorService {
   private deployer: AccountWallet
   private webauthnModuleAddress: AztecAddress | undefined
-  //   private secretKey: Map<string, Fr> = new Map()
   private authenticator: WebAuthnAuthenticator | undefined
   private contractService: ContractService | undefined
   private storage: IWebAuthnAuthenticatorServiceStorage

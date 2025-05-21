@@ -4,29 +4,12 @@
     "obsidionDeployerFPCSigningKey": "0x2dbb89989632f9b6a06ab9569022947568dc9618056aab996b2c53f0295aaa83",
     "webauthnModule": "0x2e993924cdc5b9d1566f2669969fd07d7b8035eb2ab8ee6fe737df72d8b567ae",
     "devModule": "0x0763f606a2e3813914e0ee331b1ad6673e05216569c199b34e7c0549fb4a0e5f",
-    "tokens": {
-      "ETH": "0x032407348a0f9decb2d4c68b1e3eebe2a7b48a48c7d30ca68fd47c0a321f80b4",
-      "DAI": "0x180a61bb33285a4d63d4db78705ccb2d564606946607eefc8f8a93950f8bd9b6",
-      "USDC": "0x07611aaf9ff6f0c8195b1bcd22f769b942ab5b3bc746ab05acfc36e817241c8b"
-    },
+    "ETH": "0x032407348a0f9decb2d4c68b1e3eebe2a7b48a48c7d30ca68fd47c0a321f80b4",
+    "DAI": "0x180a61bb33285a4d63d4db78705ccb2d564606946607eefc8f8a93950f8bd9b6",
+    "USDC": "0x07611aaf9ff6f0c8195b1bcd22f769b942ab5b3bc746ab05acfc36e817241c8b",
     "fpcAddress": "0x19f8873315cad78e160bdcb686bcdc8bd3760ca215966b677b79ba2cfb68c1b5",
     "emailRegistry": "0x16fd882c721c8219c17f6b4158801858e60627df488e808830e5697ad09b29bd",
     "identityRegistry": "0x231bdeed811d5ac9dec82bf3fa1e6a8b813e2df26a9c5a8af61f277e4554d28f",
-    "burnerContract": true
-  },
-  "obsidion_devnet": {
-    "obsidionDeployerFPC": "0x0e2b3271a8df638b3d84ba2166fc334a44fb507311b83361e6d7f66cd7034525",
-    "obsidionDeployerFPCSigningKey": "0x26fbb41703573e4097e458571f526a0308941b2849ef63b613152c4c5e9c9a1e",
-    "webauthnModule": "0x15f7015d4a16f3011ed6249357bca9d97d3934e7b9fda9dee4468768180d2b44",
-    "devModule": "0x12b7a98536c9ed58273bd1ba86fa63cc02751d9945b64b06eab87d53182773ad",
-    "tokens": {
-      "ETH": "0x234894495af057bdb4648b691f078579f0218eed4bc1b36ec5a720850667e056",
-      "DAI": "0x016a599a60d946e3642f15556ea0945d5aebee10df187a1dd17d8f19ab7cb3e9",
-      "USDC": "0x030a191566fd0c50d0b724027b4919afb50c62c26b563c0d628bfa59ff844833"
-    },
-    "fpcAddress": "0x0e2b3271a8df638b3d84ba2166fc334a44fb507311b83361e6d7f66cd7034525",
-    "emailRegistry": "0x0862aacb91738f01fb2ac25183ef01ef4a2edd81f4ca595324a3ea72586b324c",
-    "identityRegistry": "0x06ec81529dee5cc8a55d2bf60c1791eb2cd82a6fba73807c4f9cd2af51755b50",
     "burnerContract": true
   }
 }

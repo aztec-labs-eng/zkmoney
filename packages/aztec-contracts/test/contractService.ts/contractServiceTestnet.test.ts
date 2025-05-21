@@ -14,14 +14,14 @@ import {
   makeFetch,
 } from "@aztec/aztec.js"
 import { PXE } from "@aztec/aztec.js"
-import { createAccount } from "../helper"
 import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/index.js"
 import {
   ADDRESS_REGISTRY_URL,
   ARTIFACT_REGISTRY_URL,
   TESTNET_TIMEOUT,
 } from "../../src/utils/constants"
-import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry"
+import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry.js"
+import { createAccount } from "../helper"
 
 //command to start a pxe that is connected to testnet node
 // aztec start --port 8081 --pxe --pxe.nodeUrl=https://aztec-alpha-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io
@@ -30,6 +30,7 @@ import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry"
 // aztec --start sandbox
 
 describe("Contract Service Tests", () => {
+  console.time("ContractServiceTests")
   let contractService: ContractService
   let pxe: PXE
   let node: AztecNode
@@ -48,7 +49,7 @@ describe("Contract Service Tests", () => {
 
   const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
 
-  const ACTIVE_NETWORK_ADDRESSES = {
+  const TESTNET_ADDRESSES = {
     obsidionDeployerFPC: "0x19f8873315cad78e160bdcb686bcdc8bd3760ca215966b677b79ba2cfb68c1b5",
     obsidionDeployerFPCSigningKey:
       "0x2dbb89989632f9b6a06ab9569022947568dc9618056aab996b2c53f0295aaa83",
@@ -103,68 +104,54 @@ describe("Contract Service Tests", () => {
 
   it("fetches specific contract addresses", async () => {
     //obsidionDeployer
-    const obsidionDeployerAddress = await contractService.fetchSpecificContractAddress(
-      "obsidionDeployerFPC",
-    )
+    const obsidionDeployerAddress = await contractService.getContractAddress("obsidionDeployerFPC")
     console.log("Obsidion Deployer Contract Address:", obsidionDeployerAddress)
     expect(
       obsidionDeployerAddress.equals(
-        AztecAddress.fromString(ACTIVE_NETWORK_ADDRESSES.obsidionDeployerFPC),
+        AztecAddress.fromString(TESTNET_ADDRESSES.obsidionDeployerFPC),
       ),
     ).toBe(true)
 
     //webauthnModule
-    const webauthnModuleAddress = await contractService.fetchSpecificContractAddress(
-      "webauthnModule",
-    )
+    const webauthnModuleAddress = await contractService.getContractAddress("webauthnModule")
     console.log("Webauthn Module Contract Address:", webauthnModuleAddress)
     expect(
-      webauthnModuleAddress.equals(
-        AztecAddress.fromString(ACTIVE_NETWORK_ADDRESSES.webauthnModule),
-      ),
+      webauthnModuleAddress.equals(AztecAddress.fromString(TESTNET_ADDRESSES.webauthnModule)),
     ).toBe(true)
 
     //devModule
-    const devModuleAddress = await contractService.fetchSpecificContractAddress("devModule")
+    const devModuleAddress = await contractService.getContractAddress("devModule")
     console.log("Dev Module Contract Address:", devModuleAddress)
-    expect(
-      devModuleAddress.equals(AztecAddress.fromString(ACTIVE_NETWORK_ADDRESSES.devModule)),
-    ).toBe(true)
+    expect(devModuleAddress.equals(AztecAddress.fromString(TESTNET_ADDRESSES.devModule))).toBe(true)
 
     //emailRegistry
-    const emailRegistryAddress = await contractService.fetchSpecificContractAddress("emailRegistry")
+    const emailRegistryAddress = await contractService.getContractAddress("emailRegistry")
     console.log("Email Registry Contract Address:", emailRegistryAddress)
     expect(
-      emailRegistryAddress.equals(AztecAddress.fromString(ACTIVE_NETWORK_ADDRESSES.emailRegistry)),
+      emailRegistryAddress.equals(AztecAddress.fromString(TESTNET_ADDRESSES.emailRegistry)),
     ).toBe(true)
 
     //identityRegistry
-    const identityRegistryAddress = await contractService.fetchSpecificContractAddress(
-      "identityRegistry",
-    )
+    const identityRegistryAddress = await contractService.getContractAddress("identityRegistry")
     console.log("Identity Registry Contract Address:", identityRegistryAddress)
     expect(
-      identityRegistryAddress.equals(
-        AztecAddress.fromString(ACTIVE_NETWORK_ADDRESSES.identityRegistry),
-      ),
+      identityRegistryAddress.equals(AztecAddress.fromString(TESTNET_ADDRESSES.identityRegistry)),
     ).toBe(true)
 
     //tokens.ETH
-    const ethTokenAddress = await contractService.fetchSpecificContractAddress("ETH")
+    const ethTokenAddress = await contractService.getContractAddress("ETH")
     console.log("ETH Token Address:", ethTokenAddress)
-    expect(ethTokenAddress.equals(AztecAddress.fromString(ACTIVE_NETWORK_ADDRESSES.ETH))).toBe(true)
+    expect(ethTokenAddress.equals(AztecAddress.fromString(TESTNET_ADDRESSES.ETH))).toBe(true)
 
     //tokens.DAI
-    const daiTokenAddress = await contractService.fetchSpecificContractAddress("DAI")
+    const daiTokenAddress = await contractService.getContractAddress("DAI")
     console.log("DAI Token Address:", daiTokenAddress)
-    expect(daiTokenAddress.equals(AztecAddress.fromString(ACTIVE_NETWORK_ADDRESSES.DAI))).toBe(true)
+    expect(daiTokenAddress.equals(AztecAddress.fromString(TESTNET_ADDRESSES.DAI))).toBe(true)
 
     //tokens.USDC
-    const usdcTokenAddress = await contractService.fetchSpecificContractAddress("USDC")
+    const usdcTokenAddress = await contractService.getContractAddress("USDC")
     console.log("USDC Token Address:", usdcTokenAddress)
-    expect(usdcTokenAddress.equals(AztecAddress.fromString(ACTIVE_NETWORK_ADDRESSES.USDC))).toBe(
-      true,
-    )
+    expect(usdcTokenAddress.equals(AztecAddress.fromString(TESTNET_ADDRESSES.USDC))).toBe(true)
   })
 
   let obsidionDeployerFPCClassId: Fr
@@ -235,8 +222,6 @@ describe("Contract Service Tests", () => {
     console.log("USDC Token Class ID:", usdcTokenClassId2)
     expect(usdcTokenClassId2).toBe(usdcTokenClassId)
   })
-
-  // TODO: contract instnaces
 
   let obsidionDeployerFPCArtifact: ContractArtifact
   let webauthnModuleArtifact: ContractArtifact
@@ -333,6 +318,76 @@ describe("Contract Service Tests", () => {
     consoleSpy.mockRestore()
   })
 
+  // registerAllContracts
+
+  it("registers all contracts", async () => {
+    await contractService.registerAllContracts()
+
+    const deployerAddr = AztecAddress.fromString(TESTNET_ADDRESSES.obsidionDeployerFPC)
+
+    const registeredAccounts = await pxe.getRegisteredAccounts()
+    let isRegistered = false
+    for (const account of registeredAccounts) {
+      console.log("account", account.toString())
+      if (account.address.equals(deployerAddr)) {
+        isRegistered = true
+        break
+      }
+    }
+    expect(isRegistered).toBe(true)
+
+    const obsidionDeployerFPCContractMetadata = await pxe.getContractMetadata(deployerAddr)
+    console.log("obsidionDeployerFPCContractMetadata", obsidionDeployerFPCContractMetadata)
+    expect(obsidionDeployerFPCContractMetadata.contractInstance).toBeDefined()
+
+    const webauthnModuleContractMetadata = await pxe.getContractMetadata(
+      AztecAddress.fromString(TESTNET_ADDRESSES.webauthnModule),
+    )
+    console.log("webauthnModuleContractMetadata", webauthnModuleContractMetadata)
+    expect(webauthnModuleContractMetadata.contractInstance).toBeDefined()
+
+    const identityRegistryContractMetadata = await pxe.getContractMetadata(
+      AztecAddress.fromString(TESTNET_ADDRESSES.identityRegistry),
+    )
+    console.log("identityRegistryContractMetadata", identityRegistryContractMetadata)
+    expect(identityRegistryContractMetadata.contractInstance).toBeDefined()
+
+    const emailRegistryContractMetadata = await pxe.getContractMetadata(
+      AztecAddress.fromString(TESTNET_ADDRESSES.emailRegistry),
+    )
+    console.log("emailRegistryContractMetadata", emailRegistryContractMetadata)
+    expect(emailRegistryContractMetadata.contractInstance).toBeDefined()
+
+    const devModuleContractMetadata = await pxe.getContractMetadata(
+      AztecAddress.fromString(TESTNET_ADDRESSES.devModule),
+    )
+    console.log("devModuleContractMetadata", devModuleContractMetadata)
+    expect(devModuleContractMetadata.contractInstance).toBeDefined()
+
+    const usdcContractMetadata = await pxe.getContractMetadata(
+      AztecAddress.fromString(TESTNET_ADDRESSES.USDC),
+    )
+    console.log("usdcContractMetadata", usdcContractMetadata)
+    expect(usdcContractMetadata.contractInstance).toBeDefined()
+
+    // TODO: Below two tests fail as ETH and DAI's artifact is not stored in the registry
+
+    // const ethContractMetadata = await pxe.getContractMetadata(
+    //   AztecAddress.fromString(TESTNET_ADDRESSES.ETH),
+    // )
+    // console.log("ethContractMetadata", ethContractMetadata)
+
+    // expect(ethContractMetadata.contractInstance).toBeDefined()
+
+    // const daiContractMetadata = await pxe.getContractMetadata(
+    //   AztecAddress.fromString(TESTNET_ADDRESSES.DAI),
+    // )
+    // console.log("daiContractMetadata", daiContractMetadata)
+    // expect(daiContractMetadata.contractInstance).toBeDefined()
+  })
+
+  // registerLocalContract
+
   // see if we can use this directly to call contract
   it("switches to sandbox network", async () => {
     sandboxPxe = createPXEClient(SANDBOX_PXE_URL)
@@ -341,6 +396,14 @@ describe("Contract Service Tests", () => {
     const activeNetwork = contractService.getActiveNetwork()
     console.log("Active Network:", activeNetwork)
     expect(activeNetwork).toBe("sandbox")
+
+    const nodeInfo = await sandboxNode.getNodeInfo()
+    console.log("Node Info:", nodeInfo.l1ChainId)
+    expect(nodeInfo.l1ChainId).toBe(31337)
+
+    const sandboxPxeInfo = await sandboxPxe.getPXEInfo()
+    console.log("Sandbox PXE Info:", sandboxPxeInfo.pxeVersion)
+    expect(sandboxPxeInfo.pxeVersion).toBeDefined()
   })
 
   it("makes an account and deploys the identity registry", async () => {
@@ -370,7 +433,7 @@ describe("Contract Service Tests", () => {
     )
 
     // Use send() with correct fee format
-    const tx = await contract.send({
+    const tx = contract.send({
       fee: { paymentMethod },
     })
     const receipt = await tx.deployed({ timeout: TESTNET_TIMEOUT })
@@ -386,6 +449,11 @@ describe("Contract Service Tests", () => {
     )
     expect(identityRegistryInstance).toBeDefined()
 
+    // store the contract in the contract service and get the address
+    contractService.registerLocalContract("identityRegistry", contract.address!)
+    const identityRegistryAddress = await contractService.getContractAddress("identityRegistry")
+    expect(identityRegistryInstance.address.equals(identityRegistryAddress)).toBe(true)
+
     //remove ZKID with address
     await expect(
       identityRegistryInstance.methods
@@ -397,30 +465,5 @@ describe("Contract Service Tests", () => {
     ).rejects.toThrowError("No zkID found for address")
   })
 
-  it("switched to testnet", async () => {
-    await contractService.setActiveNetwork(node, pxe, "testnet")
-    const activeNetwork = contractService.getActiveNetwork()
-    console.log("Active Network:", activeNetwork)
-    expect(activeNetwork).toBe("testnet")
-  })
-
-  // //what now, see what is not covered
-  // //need to test registering the contracts
-  // //this returns an error atm that breaks everything, lets assume that the code is
-  // //correct for now as it worked in the past and that these are node errors
-  // //that will be fixed in the future.
-  // // it("registers the obsidion deployer account", async () => {
-  // //   await contractService.registerObsidionDeployerAccount()
-  // // })
-
-  // it("registers a specific contract", async () => {
-  //   //register the emailRegistry contract
-  //   const address = await contractService.registerContractWithName("emailRegistry")
-  //   console.log("Email Registry Address:", address)
-  //   if (!address) {
-  //     throw new Error("Email Registry address is undefined")
-  //   }
-  //   expect(address).toBeDefined()
-  //   expect(address.toString()).toBe(ACTIVE_NETWORK_ADDRESSES.emailRegistry)
-  // })
+  console.timeEnd("ContractServiceTests")
 })

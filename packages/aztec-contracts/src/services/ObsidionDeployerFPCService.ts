@@ -14,7 +14,8 @@ import {
 import { Fr as RealFr } from "@aztec/aztec.js"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
-import { ContractService } from "../services/ContractService.js"
+// import { ContractService } from "../services/ContractService.js"
+import { ContractService } from "./ContractServiceX.js"
 
 /**
  * Account contract that authenticates transactions using Schnorr signatures
@@ -49,7 +50,7 @@ export class ObsidionDeployerFPCContractService extends DefaultAccountContract {
     if (!this.contractService) {
       throw new Error("ContractService not available")
     }
-    return await this.contractService.getArtifact("obsidionDeployerFPC")
+    return await this.contractService.getArtifactForContract("obsidionDeployerFPC")
   }
 
   getAuthWitnessProvider(_address: CompleteAddress): AuthWitnessProvider {
@@ -101,18 +102,3 @@ export function getObsidionDeployerFPCWallet(
     new ObsidionDeployerFPCContractService(signingPrivateKey, aztecNode),
   )
 }
-
-// export async function getObsidionDeployerFPCWallet(
-//   pxe: PXE,
-//   aztecNode: AztecNode,
-//   address: AztecAddress,
-//   signingPrivateKey: GrumpkinScalar,
-// ): Promise<AccountWallet> {
-//   // @ts-expect-error-next-line
-//   console.log("window.foobar", window.foobar)
-//   // @ts-expect-error-next-line
-//   const wallet = await window.foobar
-//   console.log("wallet", wallet)
-//   return wallet
-// }
-// //

@@ -33,18 +33,17 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from "@aztec/aztec.js"
-// @ts-ignore
-import DevModuleContractArtifactJson from "../../contracts/authenticators/dev/target/dev_authenticator-DevModule.json" assert { type: "json" }
-export const DevModuleContractArtifact = loadContractArtifact(
-  DevModuleContractArtifactJson as NoirCompiledContract,
-)
 
 /**
  * Type-safe interface for contract DevModule;
  */
 export class DevModuleContract extends ContractBase {
-  private constructor(instance: ContractInstanceWithAddress, wallet: Wallet) {
-    super(instance, DevModuleContractArtifact, wallet)
+  private constructor(
+    instance: ContractInstanceWithAddress,
+    artifact: ContractArtifact,
+    wallet: Wallet,
+  ) {
+    super(instance, artifact, wallet)
   }
 
   /**
@@ -53,19 +52,19 @@ export class DevModuleContract extends ContractBase {
    * @param wallet - The wallet to use when interacting with the contract.
    * @returns A promise that resolves to a new Contract instance.
    */
-  public static async at(address: AztecAddress, wallet: Wallet) {
-    return Contract.at(address, DevModuleContract.artifact, wallet) as Promise<DevModuleContract>
+  public static async at(address: AztecAddress, wallet: Wallet, artifact: ContractArtifact) {
+    return Contract.at(address, artifact, wallet) as Promise<DevModuleContract>
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact) {
     return new DeployMethod<DevModuleContract>(
       PublicKeys.default(),
       wallet,
-      DevModuleContractArtifact,
-      DevModuleContract.at,
+      artifact,
+      (address, wallet) => DevModuleContract.at(address, wallet, artifact),
       Array.from(arguments).slice(1),
     )
   }
@@ -73,12 +72,16 @@ export class DevModuleContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet) {
+  public static deployWithPublicKeys(
+    publicKeys: PublicKeys,
+    wallet: Wallet,
+    artifact: ContractArtifact,
+  ) {
     return new DeployMethod<DevModuleContract>(
       publicKeys,
       wallet,
-      DevModuleContractArtifact,
-      DevModuleContract.at,
+      artifact,
+      (address, wallet) => DevModuleContract.at(address, wallet, artifact),
       Array.from(arguments).slice(2),
     )
   }
@@ -87,14 +90,14 @@ export class DevModuleContract extends ContractBase {
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
   public static deployWithOpts<M extends keyof DevModuleContract["methods"]>(
-    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet },
+    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet; artifact: ContractArtifact },
     ...args: Parameters<DevModuleContract["methods"][M]>
   ) {
     return new DeployMethod<DevModuleContract>(
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
-      DevModuleContractArtifact,
-      DevModuleContract.at,
+      opts.artifact,
+      (address, wallet) => DevModuleContract.at(address, wallet, opts.artifact),
       Array.from(arguments).slice(1),
       opts.method ?? "constructor",
     )
@@ -104,14 +107,14 @@ export class DevModuleContract extends ContractBase {
    * Returns this contract's artifact.
    */
   public static get artifact(): ContractArtifact {
-    return DevModuleContractArtifact
+    return this.artifact
   }
 
   /**
    * Returns this contract's artifact with public bytecode.
    */
   public static get artifactForPublic(): ContractArtifact {
-    return loadContractArtifactForPublic(DevModuleContractArtifactJson as NoirCompiledContract)
+    return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract)
   }
 
   public static get notes(): ContractNotes<"EcdsaPublicKeyNote"> {

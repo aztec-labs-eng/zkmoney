@@ -137,7 +137,7 @@ describe("ZkPassport Proof Verification", () => {
     artifact = await contractService.getArtifactForContract("identityRegistry")
 
     //get contract instance
-    userContract = await contractService.getContractWithArtifactandAddress(
+    userContract = await contractService.getContractWithArtifactAndAddress(
       identityRegistryAddress,
       user,
       artifact,
@@ -187,7 +187,7 @@ describe("ZkPassport Proof Verification", () => {
     }
 
     // Create a contract instance
-    userContract = await contractService.getContractWithArtifactandAddress(
+    userContract = await contractService.getContractWithArtifactAndAddress(
       identityRegistryAddress,
       user,
       artifact,
