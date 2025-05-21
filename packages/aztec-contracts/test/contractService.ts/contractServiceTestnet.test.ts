@@ -1,7 +1,7 @@
 //test to make account, simulate the load of the pxe
 
 import { beforeAll, describe, expect, it, vi } from "vitest"
-import { ContractService } from "../../src/services"
+import { ContractService, NodeContractServiceStorage } from "../../src/services"
 import {
   AccountWalletWithSecretKey,
   AztecNode,
@@ -35,6 +35,7 @@ describe("Contract Service Tests", () => {
   let sandboxNode: AztecNode
   let userWallet: AccountWalletWithSecretKey
   let paymentMethod: SponsoredFeePaymentMethod
+  let storage: NodeContractServiceStorage
 
   const NODE_URL = "https://aztec-alpha-testnet-fullnode.zkv.xyz"
   const REGISTRY_URL = "https://registry.obsidion.xyz/addresses"
@@ -68,7 +69,8 @@ describe("Contract Service Tests", () => {
     pxe = createPXEClient(PXE_URL)
     node = createAztecNodeClient(NODE_URL, {}, fetch)
     sandboxPxe = createPXEClient(SANDBOX_PXE_URL)
-    contractService = ContractService.getInstance(node, pxe, NETWORK_TYPE)
+    storage = new NodeContractServiceStorage("sandbox")
+    contractService = ContractService.getInstance(storage, node, pxe)
   })
 
   it("should create a contract service instance", async () => {

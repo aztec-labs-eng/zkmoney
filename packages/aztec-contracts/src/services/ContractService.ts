@@ -62,19 +62,270 @@ const SANDBOX_NODE_URL = "http://localhost:8080"
 const REGISTRY_URL = "https://registry.obsidion.xyz/addresses"
 const ARTIFACTS_URL = "https://artifacts.obsidion.xyz/contracts"
 
+// IContractServiceStorage.ts
+export interface IContractServiceStorage {
+  getArtifactCache(): Map<string, ContractArtifact>
+  getContractAddressMap(): Map<string, AztecAddress>
+  getContractAddress(name: string): AztecAddress | null
+  getInstanceCache(): Map<string, ContractInstanceWithAddress>
+  getClassIdCache(): Map<string, string>
+  setArtifactCache(contract: string, artifact: ContractArtifact): void
+  setContractAddress(name: string, address: AztecAddress): void
+  setInstanceCache(name: string, instance: ContractInstanceWithAddress): void
+  setClassIdCache(address: string, classId: string): void
+  getRegistryData(network: NetworkType): ContractRegistry | null
+  setRegistryData(network: NetworkType, data: ContractRegistry): void
+  // getLocalAddresses(network: NetworkType): Record<string, any> | null
+  // saveLocalAddresses(network: NetworkType, data: Record<string, any>): void
+  clearContractAddressMap(): void
+  clear(): void
+}
+
+// NodeContractServiceStorage.ts
+export class NodeContractServiceStorage implements IContractServiceStorage {
+  private artifactCache = new Map<string, ContractArtifact>()
+  private contractAddressMap = new Map<string, AztecAddress>()
+  private classIdCache = new Map<string, string>()
+  private instanceCache = new Map<string, ContractInstanceWithAddress>()
+  private registryData: Partial<Record<NetworkType, ContractRegistry>> = {}
+
+  constructor(private network: NetworkType) {}
+
+  getArtifactCache() {
+    return this.artifactCache
+  }
+  getContractAddressMap() {
+    return this.contractAddressMap
+  }
+  getContractAddress(name: string) {
+    return this.contractAddressMap.get(name) ?? null
+  }
+  getInstanceCache() {
+    return this.instanceCache
+  }
+  getClassIdCache() {
+    return this.classIdCache
+  }
+  setArtifactCache(contract: string, artifact: ContractArtifact): void {
+    this.artifactCache.set(contract, artifact)
+  }
+  setContractAddress(name: string, address: AztecAddress) {
+    this.contractAddressMap.set(name, address)
+  }
+  setInstanceCache(name: string, instance: ContractInstanceWithAddress) {
+    this.instanceCache.set(name, instance)
+  }
+  setClassIdCache(address: string, classId: string): void {
+    this.classIdCache.set(address, classId)
+  }
+  getRegistryData(network: NetworkType) {
+    return this.registryData[network] ?? null
+  }
+  setRegistryData(network: NetworkType, data: ContractRegistry) {
+    this.registryData[network] = data
+  }
+
+  // getLocalAddresses(_network: NetworkType) {
+  //   // Node has no persistent storage
+  //   return null
+  // }
+  // saveLocalAddresses(_network: NetworkType, _data: Record<string, any>) {
+  //   // No-op in node
+  // }
+
+  clearContractAddressMap() {
+    this.contractAddressMap.clear()
+  }
+  clear() {
+    this.artifactCache.clear()
+    this.contractAddressMap.clear()
+    this.classIdCache.clear()
+    this.registryData = {}
+  }
+}
+
+// BrowserContractServiceStorage.ts
+export class BrowserContractServiceStorage implements IContractServiceStorage {
+  private contractAddressMap: Map<string, AztecAddress> = new Map()
+  private readonly STORAGE_KEY_BASE = "obsidion_contracts_"
+  private readonly STORAGE_KEYS = {
+    ADDRESSES: this.STORAGE_KEY_BASE + "addresses",
+    REGISTRY: this.STORAGE_KEY_BASE + "registry",
+    ARTIFACTS: this.STORAGE_KEY_BASE + "artifacts",
+    CLASS_IDS: this.STORAGE_KEY_BASE + "class_ids",
+    INSTANCES: this.STORAGE_KEY_BASE + "instances",
+  }
+
+  constructor(private network: NetworkType) {}
+
+  getContractAddressMap() {
+    return this.contractAddressMap
+  }
+
+  getArtifactCache() {
+    const artifactCache = new Map<string, ContractArtifact>()
+    try {
+      const raw = localStorage.getItem(this.STORAGE_KEYS.ARTIFACTS)
+      if (raw) {
+        const serializedArtifacts = JSON.parse(raw)
+        for (const [key, value] of Object.entries(serializedArtifacts)) {
+          artifactCache.set(key, value as ContractArtifact)
+        }
+      }
+    } catch (error) {
+      console.warn("Error loading artifacts from localStorage:", error)
+    }
+    return artifactCache
+  }
+
+  setArtifactCache(contract: string, artifact: ContractArtifact): void {
+    try {
+      const serializableArtifacts: Record<string, any> = {}
+      serializableArtifacts[contract] = artifact
+      localStorage.setItem(this.STORAGE_KEYS.ARTIFACTS, JSON.stringify(serializableArtifacts))
+    } catch (error) {
+      console.warn("Error saving artifacts to localStorage:", error)
+    }
+  }
+
+  getContractAddress(name: string) {
+    return this.contractAddressMap.get(name) ?? null
+  }
+
+  setContractAddress(name: string, address: AztecAddress) {
+    this.contractAddressMap.set(name, address)
+  }
+
+  getInstanceCache() {
+    const instanceCache = new Map<string, ContractInstanceWithAddress>()
+    try {
+      const raw = localStorage.getItem(this.STORAGE_KEYS.INSTANCES)
+      if (raw) {
+        const serializedInstances = JSON.parse(raw)
+        for (const [key, value] of Object.entries(serializedInstances)) {
+          instanceCache.set(key, value as ContractInstanceWithAddress)
+        }
+      }
+    } catch (error) {
+      console.warn("Error loading instances from localStorage:", error)
+    }
+    return instanceCache
+  }
+
+  setInstanceCache(name: string, instance: ContractInstanceWithAddress) {
+    try {
+      const serializableInstances: Record<string, any> = {}
+      serializableInstances[name] = instance
+      localStorage.setItem(this.STORAGE_KEYS.INSTANCES, JSON.stringify(serializableInstances))
+    } catch (error) {
+      console.warn("Error saving instances to localStorage:", error)
+    }
+  }
+
+  getClassIdCache() {
+    const classIdCache = new Map<string, string>()
+    try {
+      const raw = localStorage.getItem(this.STORAGE_KEYS.CLASS_IDS)
+      if (raw) {
+        const serializedClassIds = JSON.parse(raw)
+        for (const [key, value] of Object.entries(serializedClassIds)) {
+          if (typeof value === "string") {
+            classIdCache.set(key, value)
+          }
+        }
+      }
+    } catch (error) {
+      console.warn("Error loading class IDs from localStorage:", error)
+    }
+    return classIdCache
+  }
+
+  setClassIdCache(address: string, classId: string): void {
+    try {
+      const serializableClassIds: Record<string, string> = {}
+      serializableClassIds[address] = classId
+      localStorage.setItem(this.STORAGE_KEYS.CLASS_IDS, JSON.stringify(serializableClassIds))
+    } catch (error) {
+      console.warn("Error saving class IDs to localStorage:", error)
+    }
+  }
+
+  getRegistryData(network: NetworkType) {
+    try {
+      const raw = localStorage.getItem(this.STORAGE_KEYS.REGISTRY)
+      if (!raw) return null
+      const all = JSON.parse(raw) as Record<NetworkType, ContractRegistry>
+      return all[network] ?? null
+    } catch (error) {
+      console.warn("Error loading registry data from localStorage:", error)
+      return null
+    }
+  }
+
+  setRegistryData(network: NetworkType, data: ContractRegistry) {
+    try {
+      const raw = localStorage.getItem(this.STORAGE_KEYS.REGISTRY)
+      const all = raw ? JSON.parse(raw) : {}
+      all[network] = data
+      localStorage.setItem(this.STORAGE_KEYS.REGISTRY, JSON.stringify(all))
+    } catch (error) {
+      console.warn("Error saving registry data to localStorage:", error)
+    }
+  }
+
+  // getLocalAddresses(network: NetworkType) {
+  //   try {
+  //     const raw = localStorage.getItem(this.STORAGE_KEYS.ADDRESSES)
+  //     if (!raw) return null
+  //     const all = JSON.parse(raw) as Record<NetworkType, Record<string, any>>
+  //     return all[network] ?? null
+  //   } catch (error) {
+  //     console.warn("Error loading local addresses from localStorage:", error)
+  //     return null
+  //   }
+  // }
+
+  // saveLocalAddresses(network: NetworkType, data: Record<string, any>) {
+  //   try {
+  //     const raw = localStorage.getItem(this.STORAGE_KEYS.ADDRESSES)
+  //     const all = raw ? JSON.parse(raw) : {}
+  //     all[network] = data
+  //     localStorage.setItem(this.STORAGE_KEYS.ADDRESSES, JSON.stringify(all))
+  //   } catch (error) {
+  //     console.warn("Error saving local addresses to localStorage:", error)
+  //   }
+  // }
+
+  clearContractAddressMap() {
+    this.contractAddressMap.clear()
+  }
+
+  clear() {
+    try {
+      localStorage.removeItem(this.STORAGE_KEYS.ARTIFACTS)
+      localStorage.removeItem(this.STORAGE_KEYS.REGISTRY)
+      localStorage.removeItem(this.STORAGE_KEYS.CLASS_IDS)
+      localStorage.removeItem(this.STORAGE_KEYS.INSTANCES)
+    } catch (error) {
+      console.warn("Error clearing localStorage:", error)
+    }
+  }
+}
+
 /**
  * Simplified service for managing contract artifacts and instances
  */
 export class ContractService {
-  private artifactCache: Map<string, ContractArtifact> = new Map()
-  private contractAddressMap: Map<string, AztecAddress> = new Map()
-  private classIdCache: Map<string, string> = new Map() // Cache for contract class IDs
-  private registryData: ContractRegistry | null = null
+  // private artifactCache: Map<string, ContractArtifact> = new Map()
+  // private contractAddressMap: Map<string, AztecAddress> = new Map()
+  // private classIdCache: Map<string, string> = new Map() // Cache for contract class IDs
+  // private registryData: ContractRegistry | null = null
   private node: AztecNode
   private pxe: PXE
   private network: NetworkType
   private nodeUrl: string
-  private readonly LOCAL_STORAGE_KEY = "obsidion_addresses"
+  // private readonly LOCAL_STORAGE_KEY = "obsidion_addresses"
+  private storage: IContractServiceStorage
 
   // Singleton instance
   private static instance: ContractService | null = null
@@ -82,12 +333,17 @@ export class ContractService {
   /**
    * Get the singleton instance of ContractService
    */
-  public static getInstance(node?: AztecNode, pxe?: PXE, network?: NetworkType): ContractService {
+  public static getInstance(
+    storage: IContractServiceStorage,
+    node?: AztecNode,
+    pxe?: PXE,
+    network?: NetworkType,
+  ): ContractService {
     if (!ContractService.instance) {
       if (!node || !pxe) {
         throw new Error("First call to getInstance requires node and pxe parameters")
       }
-      ContractService.instance = new ContractService(node, pxe, network)
+      ContractService.instance = new ContractService(storage, node, pxe, network)
       console.log("ContractService instance created")
     }
     return ContractService.instance
@@ -100,10 +356,16 @@ export class ContractService {
     ContractService.instance = null
   }
 
-  private constructor(node: AztecNode, pxe: PXE, network: NetworkType = "testnet") {
+  private constructor(
+    storage: IContractServiceStorage,
+    node: AztecNode,
+    pxe: PXE,
+    network: NetworkType = "testnet",
+  ) {
     this.node = node
     this.pxe = pxe
     this.network = network
+    this.storage = storage
 
     // Set node URL based on network
     this.nodeUrl = network === "sandbox" ? SANDBOX_NODE_URL : NODE_URL
@@ -146,9 +408,10 @@ export class ContractService {
     await this.updateNodeUrlIfNeeded()
 
     // Clear both address and artifact caches
-    this.contractAddressMap.clear()
-    this.artifactCache.clear()
-    this.classIdCache.clear()
+    // this.contractAddressMap.clear()
+    // this.artifactCache.clear()
+    // this.classIdCache.clear()
+    this.storage.clear()
   }
 
   /**
@@ -168,9 +431,14 @@ export class ContractService {
   public async fetchRegistry(): Promise<any> {
     try {
       // Check if we already have cached data for this network
-      if (this.registryData && this.registryData[this.network]) {
+      // if (this.registryData && this.registryData[this.network]) {
+      //   console.log(`Using cached registry data for ${this.network}`)
+      //   return this.registryData[this.network]
+      // }
+      const registryData = this.storage.getRegistryData(this.network)
+      if (registryData) {
         console.log(`Using cached registry data for ${this.network}`)
-        return this.registryData[this.network]
+        return registryData
       }
 
       console.log(`Fetching registry data from ${REGISTRY_URL}`)
@@ -181,7 +449,8 @@ export class ContractService {
       }
 
       const data = (await response.json()) as ContractRegistry
-      this.registryData = data
+      // this.registryData = data
+      this.storage.setRegistryData(this.network, data)
 
       // Return only the data for the active network
       const networkData = data[this.network]
@@ -198,9 +467,13 @@ export class ContractService {
 
   public async fetchSpecificContractAddress(contract: string): Promise<AztecAddress> {
     // Try to use cached data first
-    if (this.registryData && this.registryData[this.network]) {
-      const cachedData = this.registryData[this.network]
-      return this.extractPropertyFromData(cachedData, contract)
+    // if (this.registryData && this.registryData[this.network]) {
+    //   const cachedData = this.registryData[this.network]
+    //   return this.extractPropertyFromData(cachedData, contract)
+    // }
+    const registryData = this.storage.getRegistryData(this.network)
+    if (registryData) {
+      return this.extractPropertyFromData(registryData, contract)
     }
 
     // If no cache, fetch the data
@@ -239,53 +512,67 @@ export class ContractService {
   public async loadContractAddresses(): Promise<any> {
     try {
       // Check if we already have data in the registryData cache
-      if (this.registryData && this.registryData[this.network]) {
-        const cachedData = this.registryData[this.network]
+      // if (this.registryData && this.registryData[this.network]) {
+      //   const cachedData = this.registryData[this.network]
+      //   console.log("Using cached network addresses")
+
+      //   // Make sure the addresses are processed into the map
+      //   if (this.contractAddressMap.size === 0) {
+      //     await this.processAddressData(cachedData)
+      //   }
+
+      //   return cachedData
+      // }
+      const registryData = this.storage.getRegistryData(this.network)
+      if (registryData) {
         console.log("Using cached network addresses")
-
-        // Make sure the addresses are processed into the map
-        if (this.contractAddressMap.size === 0) {
-          await this.processAddressData(cachedData)
-        }
-
-        return cachedData
+        // if (this.contractAddressMap.size === 0) {
+        //   await this.processAddressData(registryData)
+        // }
+        return registryData
       }
 
       // For sandbox, try to load from localStorage
       if (this.network === "sandbox") {
-        const localAddresses = this.getLocalAddresses()
-        if (localAddresses && Object.keys(localAddresses).length > 0) {
-          await this.processAddressData(localAddresses)
-          console.log("Using addresses from localStorage")
+        // const localAddresses = this.getLocalAddresses()
+        // const localAddresses = this.storage.getLocalAddresses(this.network)
+        // if (localAddresses && Object.keys(localAddresses).length > 0) {
+        //   await this.processAddressData(localAddresses)
+        //   console.log("Using addresses from localStorage")
 
-          // Cache the data
-          if (!this.registryData) {
-            this.registryData = {} as ContractRegistry
-          }
-          this.registryData[this.network] = localAddresses as any
+        // Cache the data
+        // if (!this.registryData) {
+        //   this.registryData = {} as ContractRegistry
+        // }
+        // this.registryData[this.network] = localAddresses as any
+        // this.storage.setRegistryData(this.network, localAddresses as any)
 
-          return localAddresses
+        // return localAddresses
+        // }
+        return null
+      } else if (this.network === "testnet") {
+        // Fetch from registry
+        console.log(`Fetching registry data from ${REGISTRY_URL}`)
+        const response = await fetch(REGISTRY_URL)
+
+        if (!response.ok) {
+          throw new Error(`Failed to fetch registry: ${response.statusText}`)
         }
-      }
 
-      // Fetch from registry
-      console.log(`Fetching registry data from ${REGISTRY_URL}`)
-      const response = await fetch(REGISTRY_URL)
+        const data = (await response.json()) as ContractRegistry
+        // this.registryData = data
 
-      if (!response.ok) {
-        throw new Error(`Failed to fetch registry: ${response.statusText}`)
-      }
-
-      const data = (await response.json()) as ContractRegistry
-      this.registryData = data
-
-      if (data[this.network]) {
-        const networkData = data[this.network]
-        await this.processAddressData(networkData)
-        console.log(`Loaded addresses from registry for ${this.network}`)
-        return networkData
+        if (data[this.network]) {
+          const networkData = data[this.network]
+          await this.processAddressData(networkData)
+          console.log(`Loaded addresses from registry for ${this.network}`)
+          this.storage.setRegistryData(this.network, data)
+          return networkData
+        } else {
+          throw new Error(`No data found for network ${this.network} in registry`)
+        }
       } else {
-        throw new Error(`No data found for network ${this.network} in registry`)
+        throw new Error(`Unsupported network ${this.network}`)
       }
     } catch (error) {
       console.error("Error loading contract addresses:", error)
@@ -299,10 +586,14 @@ export class ContractService {
    */
   private async getTokenAddressBySymbol(tokenSymbol: string): Promise<string | undefined> {
     // Check the cache first
-    const tokenAddress = this.contractAddressMap.get(tokenSymbol)
-    if (tokenAddress) {
-      console.log(`Found token address in cache: ${tokenAddress.toString()}`)
-      return tokenAddress.toString()
+    // const tokenAddress = this.contractAddressMap.get(tokenSymbol)
+    // if (tokenAddress) {
+    //   console.log(`Found token address in cache: ${tokenAddress.toString()}`)
+    //   return tokenAddress.toString()
+    // }
+    const registryData = this.storage.getRegistryData(this.network)
+    if (registryData) {
+      return this.extractPropertyFromData(registryData, `tokens.${tokenSymbol}`)
     }
 
     // Check registry
@@ -315,7 +606,8 @@ export class ContractService {
         console.log(`Found token address in registry: ${tokenAddressStr}`)
         // Cache for future use
         const address = AztecAddress.fromString(tokenAddressStr)
-        this.contractAddressMap.set(tokenSymbol, address)
+        // this.contractAddressMap.set(tokenSymbol, address)
+        this.storage.setContractAddress(tokenSymbol, address)
         return tokenAddressStr
       }
     }
@@ -334,7 +626,10 @@ export class ContractService {
         }
 
         // Make sure addresses are loaded
-        if (this.contractAddressMap.size === 0) {
+        // if (this.contractAddressMap.size === 0) {
+        //   await this.loadContractAddresses()
+        // }
+        if (this.storage.getContractAddressMap().size === 0) {
           await this.loadContractAddresses()
         }
 
@@ -354,7 +649,8 @@ export class ContractService {
     console.log("Processing address data:", JSON.stringify(data, null, 2))
 
     // Clear existing addresses
-    this.contractAddressMap.clear()
+    // this.contractAddressMap.clear()
+    this.storage.clearContractAddressMap()
 
     // Add non-token addresses
     for (const [key, value] of Object.entries(data)) {
@@ -367,7 +663,8 @@ export class ContractService {
 
         try {
           const address = AztecAddress.fromString(value)
-          this.contractAddressMap.set(key, address)
+          // this.contractAddressMap.set(key, address)
+          this.storage.setContractAddress(key, address)
           console.log(`Added address for ${key}: ${address.toString()}`)
         } catch (error) {
           console.warn(`Skipping invalid address for ${key}: ${value} - ${error}`)
@@ -387,7 +684,8 @@ export class ContractService {
 
           try {
             const aztecAddress = AztecAddress.fromString(address)
-            this.contractAddressMap.set(symbol, aztecAddress)
+            // this.contractAddressMap.set(symbol, aztecAddress)
+            this.storage.setContractAddress(symbol, aztecAddress)
             console.log(`Added token address for ${symbol}: ${aztecAddress.toString()}`)
           } catch (error) {
             console.warn(`Skipping invalid token address for ${symbol}: ${address} - ${error}`)
@@ -396,53 +694,56 @@ export class ContractService {
       }
     }
 
-    console.log(`Successfully processed ${this.contractAddressMap.size} valid addresses`)
-    console.log(`Available contracts: ${Array.from(this.contractAddressMap.keys()).join(", ")}`)
+    // console.log(`Successfully processed ${this.contractAddressMap.size} valid addresses`)
+    // console.log(`Available contracts: ${Array.from(this.contractAddressMap.keys()).join(", ")}`)
+    const contractAddressMap = this.storage.getContractAddressMap()
+    console.log(`Successfully processed ${contractAddressMap.size} valid addresses`)
+    console.log(`Available contracts: ${Array.from(contractAddressMap.keys()).join(", ")}`)
   }
 
   /**
    * Get addresses from localStorage for sandbox environment
    */
-  private getLocalAddresses(): Record<string, any> | null {
-    try {
-      const storedData = localStorage.getItem(this.LOCAL_STORAGE_KEY)
-      if (!storedData) return null
+  // private getLocalAddresses(): Record<string, any> | null {
+  //   try {
+  //     const storedData = localStorage.getItem(this.LOCAL_STORAGE_KEY)
+  //     if (!storedData) return null
 
-      const parsedData = JSON.parse(storedData)
-      return parsedData[this.network] || null
-    } catch (error) {
-      console.warn("Error reading from localStorage:", error)
-      return null
-    }
-  }
+  //     const parsedData = JSON.parse(storedData)
+  //     return parsedData[this.network] || null
+  //   } catch (error) {
+  //     console.warn("Error reading from localStorage:", error)
+  //     return null
+  //   }
+  // }
 
   /**
    * Store contract addresses
    */
-  public async saveContractAddresses(
-    addressData: Record<string, any>,
-    persist: boolean = false,
-  ): Promise<void> {
-    try {
-      await this.processAddressData(addressData)
+  // public async saveContractAddresses(
+  //   addressData: Record<string, any>,
+  //   persist: boolean = false,
+  // ): Promise<void> {
+  //   try {
+  //     await this.processAddressData(addressData)
 
-      // Optionally persist to localStorage (only for sandbox)
-      if (persist && this.network === "sandbox") {
-        let storedData = localStorage.getItem(this.LOCAL_STORAGE_KEY)
-        let parsedData = storedData ? JSON.parse(storedData) : {}
+  //     // Optionally persist to localStorage (only for sandbox)
+  //     if (persist && this.network === "sandbox") {
+  //       let storedData = localStorage.getItem(this.LOCAL_STORAGE_KEY)
+  //       let parsedData = storedData ? JSON.parse(storedData) : {}
 
-        parsedData[this.network] = {
-          ...(parsedData[this.network] || {}),
-          ...addressData,
-        }
+  //       parsedData[this.network] = {
+  //         ...(parsedData[this.network] || {}),
+  //         ...addressData,
+  //       }
 
-        localStorage.setItem(this.LOCAL_STORAGE_KEY, JSON.stringify(parsedData))
-      }
-    } catch (error: any) {
-      console.error("Error saving contract addresses:", error)
-      throw error
-    }
-  }
+  //       localStorage.setItem(this.LOCAL_STORAGE_KEY, JSON.stringify(parsedData))
+  //     }
+  //   } catch (error: any) {
+  //     console.error("Error saving contract addresses:", error)
+  //     throw error
+  //   }
+  // }
 
   /**
    * Register a local contract address directly in the contract map
@@ -453,13 +754,15 @@ export class ContractService {
     console.log(`Registering local contract "${name}" at address ${address.toString()}`)
 
     // Store in the contract address map
-    this.contractAddressMap.set(name, address)
+    // this.contractAddressMap.set(name, address)
+    this.storage.setContractAddress(name, address)
 
     // If this is a token contract, also add it to tokens map for convenience
     if (name.startsWith("token:") || name === "ETH" || name === "DAI" || name === "USDC") {
       const tokenSymbol = name.startsWith("token:") ? name.split(":")[1] : name
       assert(tokenSymbol, `Invalid token format: ${name}`)
-      this.contractAddressMap.set(tokenSymbol, address)
+      // this.contractAddressMap.set(tokenSymbol, address)
+      this.storage.setContractAddress(tokenSymbol, address)
       console.log(`Also registered as token "${tokenSymbol}"`)
     }
   }
@@ -469,15 +772,21 @@ export class ContractService {
    */
   public async getContractAddress(contract: string): Promise<AztecAddress> {
     // Make sure addresses are loaded
-    if (this.contractAddressMap.size === 0) {
+    // if (this.contractAddressMap.size === 0) {
+    //   console.log(`Contract address map is empty, loading addresses first...`)
+    //   await this.loadContractAddresses()
+    // }
+    if (this.storage.getContractAddressMap().size === 0) {
       console.log(`Contract address map is empty, loading addresses first...`)
       await this.loadContractAddresses()
     }
 
-    console.log(`Looking for contract ${contract} in map of size ${this.contractAddressMap.size}`)
+    // console.log(`Looking for contract ${contract} in map of size ${this.contractAddressMap.size}`)
+    const contractAddressMap = this.storage.getContractAddressMap()
+    console.log(`Looking for contract ${contract} in map of size ${contractAddressMap.size}`)
 
     // Debug: Log all available contract names
-    console.log(`Available contracts: ${Array.from(this.contractAddressMap.keys()).join(", ")}`)
+    console.log(`Available contracts: ${Array.from(contractAddressMap.keys()).join(", ")}`)
 
     // Handle token contracts with dot notation (e.g., "tokens.ETH")
     if (contract.startsWith("tokens.")) {
@@ -489,7 +798,8 @@ export class ContractService {
         }
 
         // Try to get the token address
-        const tokenAddress = this.contractAddressMap.get(tokenSymbol)
+        // const tokenAddress = this.contractAddressMap.get(tokenSymbol)
+        const tokenAddress = this.storage.getContractAddress(tokenSymbol)
         if (tokenAddress) {
           return tokenAddress
         }
@@ -510,7 +820,11 @@ export class ContractService {
       if (!tokenSymbol) {
         throw new Error(`Token symbol not found for contract ${contract}`)
       }
-      const address = this.contractAddressMap.get(tokenSymbol)
+      // const address = this.contractAddressMap.get(tokenSymbol)
+      // if (address) {
+      //   return address
+      // }
+      const address = this.storage.getContractAddress(tokenSymbol)
       if (address) {
         return address
       }
@@ -518,28 +832,35 @@ export class ContractService {
     }
 
     // Handle other contracts
-    const address = this.contractAddressMap.get(contract)
+    // const address = this.contractAddressMap.get(contract)
+    // if (address) {
+    //   console.log(`Found address for ${contract}: ${address.toString()}`)
+    //   return address
+    // }
+    const address = this.storage.getContractAddress(contract)
     if (address) {
       console.log(`Found address for ${contract}: ${address.toString()}`)
       return address
     }
 
     // Try fetching from registry directly as fallback
-    try {
-      console.log(`Address not found in map, trying to fetch from registry directly...`)
-      const networkData = await this.fetchRegistry()
-      const value = networkData[contract]
+    // Probably no need.
+    // try {
+    //   console.log(`Address not found in map, trying to fetch from registry directly...`)
+    //   const networkData = await this.fetchRegistry()
+    //   const value = networkData[contract]
 
-      if (value && typeof value === "string") {
-        const aztecAddress = AztecAddress.fromString(value)
-        // Cache for future use
-        this.contractAddressMap.set(contract, aztecAddress)
-        console.log(`Found address in registry: ${aztecAddress.toString()}`)
-        return aztecAddress
-      }
-    } catch (error) {
-      console.error(`Error fetching from registry: ${error}`)
-    }
+    //   if (value && typeof value === "string") {
+    //     const aztecAddress = AztecAddress.fromString(value)
+    //     // Cache for future use
+    //     // this.contractAddressMap.set(contract, aztecAddress)
+    //     this.storage.setContractAddress(contract, aztecAddress)
+    //     console.log(`Found address in registry: ${aztecAddress.toString()}`)
+    //     return aztecAddress
+    //   }
+    // } catch (error) {
+    //   console.error(`Error fetching from registry: ${error}`)
+    // }
 
     throw new Error(`Contract ${contract} not found for network ${this.network}`)
   }
@@ -549,7 +870,12 @@ export class ContractService {
    */
   public async getArtifact(contract: string): Promise<ContractArtifact> {
     // Check cache first
-    const cachedArtifact = this.artifactCache.get(contract)
+    // const cachedArtifact = this.artifactCache.get(contract)
+    // if (cachedArtifact) {
+    //   console.log(`Returning cached artifact for ${contract}`)
+    //   return cachedArtifact
+    // }
+    const cachedArtifact = this.storage.getArtifactCache().get(contract)
     if (cachedArtifact) {
       console.log(`Returning cached artifact for ${contract}`)
       return cachedArtifact
@@ -567,9 +893,14 @@ export class ContractService {
   public async getArtifactForContract(contract: string): Promise<ContractArtifact> {
     try {
       // Check if already cached
-      if (this.artifactCache.has(contract)) {
+      // if (this.artifactCache.has(contract)) {
+      //   console.log(`Using cached artifact for ${contract}`)
+      //   return this.artifactCache.get(contract)!
+      // }
+      const cachedArtifact = this.storage.getArtifactCache().get(contract)
+      if (cachedArtifact) {
         console.log(`Using cached artifact for ${contract}`)
-        return this.artifactCache.get(contract)!
+        return cachedArtifact
       }
 
       // Save current network to restore later
@@ -584,7 +915,10 @@ export class ContractService {
         }
 
         // Make sure addresses are loaded for testnet
-        if (this.contractAddressMap.size === 0) {
+        // if (this.contractAddressMap.size === 0) {
+        //   await this.loadContractAddresses()
+        // }
+        if (this.storage.getContractAddressMap().size === 0) {
           await this.loadContractAddresses()
         }
 
@@ -597,7 +931,8 @@ export class ContractService {
 
         // Convert and cache
         const contractArtifact = loadContractArtifact(noirArtifact) as unknown as ContractArtifact
-        this.artifactCache.set(contract, contractArtifact)
+        // this.artifactCache.set(contract, contractArtifact)
+        this.storage.setArtifactCache(contract, contractArtifact)
 
         return contractArtifact
       } finally {
@@ -608,7 +943,8 @@ export class ContractService {
 
           // Clear the contractAddressMap if we're in a different network
           // but keep the artifact (which is now cached)
-          this.contractAddressMap.clear()
+          // this.contractAddressMap.clear()
+          this.storage.clearContractAddressMap()
         }
       }
     } catch (error) {
@@ -669,16 +1005,22 @@ export class ContractService {
     const addressStr = address.toString()
 
     // Check if we have a cached class ID for this address
-    if (this.classIdCache.has(addressStr)) {
+    // if (this.classIdCache.has(addressStr)) {
+    //   console.log(`Using cached class ID for ${contract} at ${addressStr}`)
+    //   return this.classIdCache.get(addressStr)!
+    // }
+    const cachedClassId = this.storage.getClassIdCache().get(addressStr)
+    if (cachedClassId) {
       console.log(`Using cached class ID for ${contract} at ${addressStr}`)
-      return this.classIdCache.get(addressStr)!
+      return cachedClassId
     }
 
     // Otherwise fetch the class ID
     const classId = await this.getClassIdForContractAddress(addressStr)
 
     // Cache the result
-    this.classIdCache.set(addressStr, classId)
+    // this.classIdCache.set(addressStr, classId)
+    this.storage.setClassIdCache(addressStr, classId)
 
     return classId
   }
@@ -688,9 +1030,14 @@ export class ContractService {
    */
   private async getClassIdForContractAddress(address: string): Promise<string> {
     // Check if we have a cached class ID for this address
-    if (this.classIdCache.has(address)) {
+    // if (this.classIdCache.has(address)) {
+    //   console.log(`Using cached class ID for contract at ${address}`)
+    //   return this.classIdCache.get(address)!
+    // }
+    const cachedClassId = this.storage.getClassIdCache().get(address)
+    if (cachedClassId) {
       console.log(`Using cached class ID for contract at ${address}`)
-      return this.classIdCache.get(address)!
+      return cachedClassId
     }
 
     try {
@@ -720,7 +1067,8 @@ export class ContractService {
       console.log(`Found class ID for contract at ${address}: ${classId}`)
 
       // Cache the result
-      this.classIdCache.set(address, classId)
+      // this.classIdCache.set(address, classId)
+      this.storage.setClassIdCache(address, classId)
 
       return classId
     } catch (error) {
@@ -767,13 +1115,17 @@ export class ContractService {
           console.log(`Contract at ${contractAddress.toString()} is already registered`)
 
           // Special case for obsidionDeployerFPC - check if this is the deployer address
-          if (
-            this.contractAddressMap.has("obsidionDeployerFPC") &&
-            this.contractAddressMap.get("obsidionDeployerFPC")?.equals(contractAddress)
-          ) {
+          // if (
+          //   this.contractAddressMap.has("obsidionDeployerFPC") &&
+          //   this.contractAddressMap.get("obsidionDeployerFPC")?.equals(contractAddress)
+          // ) {
+          //   await this.registerObsidionDeployerAccount()
+          // }
+
+          const cachedAddress = this.storage.getContractAddress("obsidionDeployerFPC")
+          if (cachedAddress && cachedAddress.equals(contractAddress)) {
             await this.registerObsidionDeployerAccount()
           }
-
           return contractAddress
         }
       } catch (e) {
@@ -799,16 +1151,23 @@ export class ContractService {
         })
 
         // Special case for obsidionDeployerFPC - check if this is the deployer address
-        if (
-          this.contractAddressMap.has("obsidionDeployerFPC") &&
-          this.contractAddressMap.get("obsidionDeployerFPC")?.equals(contractAddress)
-        ) {
+        // if (
+        //   this.contractAddressMap.has("obsidionDeployerFPC") &&
+        //   this.contractAddressMap.get("obsidionDeployerFPC")?.equals(contractAddress)
+        // ) {
+        //   await this.registerObsidionDeployerAccountWithAddressAndInstance(
+        //     contractAddress,
+        //     contractInstance,
+        //   )
+        // }
+
+        const cachedAddress = this.storage.getContractAddress("obsidionDeployerFPC")
+        if (cachedAddress && cachedAddress.equals(contractAddress)) {
           await this.registerObsidionDeployerAccountWithAddressAndInstance(
             contractAddress,
             contractInstance,
           )
         }
-
         console.log(`Successfully registered contract at ${contractAddress.toString()}`)
       } catch (error) {
         console.error(`Error registering contract at ${contractAddress.toString()}:`, error)
@@ -861,7 +1220,19 @@ export class ContractService {
       }
 
       // Get contract instance
-      const contractInstance = await this.node.getContract(contractAddress)
+      let contractInstance: ContractInstanceWithAddress | undefined
+      if (this.storage.getInstanceCache().has(contract)) {
+        contractInstance = this.storage.getInstanceCache().get(contract)
+      }
+
+      if (!contractInstance) {
+        contractInstance = await this.node.getContract(contractAddress)
+
+        if (contractInstance) {
+          this.storage.setInstanceCache(contract, contractInstance)
+        }
+      }
+
       if (!contractInstance) {
         console.warn(`Contract instance not found for ${contract}, skipping registration`)
         return undefined
@@ -938,7 +1309,20 @@ export class ContractService {
         // Contract not registered yet, continue
       }
 
-      const instance = await this.node.getContract(address)
+      let instance: ContractInstanceWithAddress | undefined
+      if (this.storage.getInstanceCache().has("obsidionDeployerFPC")) {
+        instance = this.storage.getInstanceCache().get("obsidionDeployerFPC")
+      } else {
+        instance = await this.node.getContract(address)
+        if (instance) {
+          this.storage.setInstanceCache("obsidionDeployerFPC", instance)
+        }
+      }
+
+      if (!instance) {
+        throw new Error(`Contract instance not found for ${address.toString()}`)
+      }
+
       console.log("instance", instance)
       await this.registerObsidionDeployerAccountWithAddressAndInstance(address, instance)
     } catch (error) {
@@ -1024,7 +1408,12 @@ export class ContractService {
     await this.updateNodeUrlIfNeeded()
 
     // Make sure addresses are loaded
-    if (this.contractAddressMap.size === 0) {
+    // if (this.contractAddressMap.size === 0) {
+    //   await this.loadContractAddresses()
+    // }
+
+    const cachedAddresses = this.storage.getContractAddressMap()
+    if (cachedAddresses.size === 0) {
       await this.loadContractAddresses()
     }
 
@@ -1038,23 +1427,35 @@ export class ContractService {
     ]
 
     for (const contract of mainContracts) {
-      if (this.contractAddressMap.has(contract)) {
-        try {
-          await this.registerContractWithName(contract)
-          console.log(`Successfully registered ${contract}`)
-        } catch (error) {
-          console.error(`Error registering ${contract}:`, error)
-        }
+      // if (this.contractAddressMap.has(contract)) {
+      //   try {
+      //     await this.registerContractWithName(contract)
+      //     console.log(`Successfully registered ${contract}`)
+      //   } catch (error) {
+      //     console.error(`Error registering ${contract}:`, error)
+      //   }
+      // }
+      const cachedAddress = this.storage.getContractAddress(contract)
+      if (cachedAddress) {
+        console.log(`Using cached address for ${contract}`)
+        await this.registerContractWithName(contract)
+        console.log(`Successfully registered ${contract}`)
       }
     }
 
     // Register tokens
     const tokenSymbols = ["ETH", "DAI", "USDC"]
     for (const symbol of tokenSymbols) {
-      if (this.contractAddressMap.has(symbol)) {
+      // if (this.contractAddressMap.has(symbol)) {
+      if (this.storage.getContractAddress(symbol)) {
         try {
           // For tokens, we need to get the address and register directly
-          const tokenAddress = this.contractAddressMap.get(symbol)!
+          // const tokenAddress = this.contractAddressMap.get(symbol)!
+          const tokenAddress = this.storage.getContractAddress(symbol)
+          if (!tokenAddress) {
+            console.warn(`Token address not found for ${symbol}`)
+            continue
+          }
 
           // Get contract instance
           const tokenInstance = await this.node.getContract(tokenAddress)
@@ -1123,27 +1524,28 @@ export class ContractService {
     }
   }
 
-  /**
-   * Import contract addresses from localStorage
-   * Used primarily for sandbox environment
-   */
-  public async importLocalContractAddresses(persist: boolean = false): Promise<boolean> {
-    try {
-      // Check if we have addresses in localStorage
-      const localAddresses = this.getLocalAddresses()
-      if (localAddresses && Object.keys(localAddresses).length > 0) {
-        // Process the addresses
-        await this.processAddressData(localAddresses)
-        console.log(
-          `Imported ${Object.keys(localAddresses).length} contract addresses from localStorage`,
-        )
-        return true
-      }
-      console.log("No addresses found in localStorage to import")
-      return false
-    } catch (error) {
-      console.error("Error importing contract addresses from localStorage:", error)
-      return false
-    }
-  }
+  // /**
+  //  * Import contract addresses from localStorage
+  //  * Used primarily for sandbox environment
+  //  */
+  // public async importLocalContractAddresses(persist: boolean = false): Promise<boolean> {
+  //   try {
+  //     // Check if we have addresses in localStorage
+  //     // const localAddresses = this.getLocalAddresses()
+  //     const localAddresses = this.storage.getLocalAddresses(this.network)
+  //     if (localAddresses && Object.keys(localAddresses).length > 0) {
+  //       // Process the addresses
+  //       await this.processAddressData(localAddresses)
+  //       console.log(
+  //         `Imported ${Object.keys(localAddresses).length} contract addresses from localStorage`,
+  //       )
+  //       return true
+  //     }
+  //     console.log("No addresses found in localStorage to import")
+  //     return false
+  //   } catch (error) {
+  //     console.error("Error importing contract addresses from localStorage:", error)
+  //     return false
+  //   }
+  // }
 }
