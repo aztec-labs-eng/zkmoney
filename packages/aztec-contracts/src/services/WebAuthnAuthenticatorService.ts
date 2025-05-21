@@ -21,28 +21,27 @@ import {
   KernelAuthenticatorInterface,
 } from "../kernel/authenticators/index.js"
 import { WebauthnModuleContract } from "../artifacts/WebauthnModule.js"
-import { ContractService } from "./ContractService.js"
+import { ContractService } from "./ContractServiceX.js"
 import { FeePaymentService } from "./FeePaymentService.js"
-import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
 import { WebauthnData } from "../kernel/authenticators/WebAuthnAuthenticator.js"
 
 let webAuthnInProgress = false
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
 
-export class WebAuthnServiceService implements KernelAuthenticatorService {
+export class WebAuthnAuthenticatorService implements KernelAuthenticatorService {
   private deployer: AccountWallet
   private webauthnModuleAddress: AztecAddress | undefined
   private authenticator: WebAuthnAuthenticator | undefined
   private contractService: ContractService | undefined
   private storage: IWebAuthnAuthenticatorServiceStorage
   private feeService: FeePaymentService
-  private userWallet: KernelAccountWalletWithKey
+  private userWallet: AccountWallet
   private webauthnAPI: IWebAuthnAPI
   private eventHandler: IEventHandler
 
   constructor(
     deployer: AccountWallet,
-    userWallet: KernelAccountWalletWithKey,
+    userWallet: AccountWallet,
     storage: IWebAuthnAuthenticatorServiceStorage,
     feeService: FeePaymentService,
     webauthnAPI: IWebAuthnAPI,
@@ -60,7 +59,7 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
       this.contractService = ContractService.getInstance()
 
       if (this.contractService) {
-        this.contractService.registerContractWithName("identityRegistry").catch((error) => {
+        this.contractService.registerContractWithName("webauthnModule").catch((error) => {
           console.error("Failed to register contracts during initialization:", error)
         })
       }
@@ -104,7 +103,7 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
     }
   }
 
-  private async deployModule(): Promise<AztecAddress | undefined> {
+  public async deployModule(): Promise<AztecAddress | undefined> {
     console.debug("deployWebAuthnModule...")
 
     try {
@@ -120,7 +119,6 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
       ).contract.address
 
       this.webauthnModuleAddress = webauthnModuleAddress // store in memory
-      //   await this.storage.setWebAuthnModuleAddress(webauthnModuleAddress)
 
       return webauthnModuleAddress
     } catch (error) {
@@ -154,14 +152,8 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
     const webauthnCredential = this.storage.getWebAuthnCredentialForCurrentAccount()
     assert(webauthnCredential, "No webauthn data found for current account")
 
-    // if (this.secretKey.has(webauthnCredential.credentialId)) {
-    //   return this.secretKey.get(webauthnCredential.credentialId)
-    // }
-
     let secretKeyString
-    // if (isStoreSecretKeyToLocalStorage()) {
     if (this.storage.getIsSecretKeyStoredToLocalStorage()) {
-      //   secretKeyString = getSecretKeyFromLocalStorage(webauthnCredential.credentialId)
       secretKeyString = this.storage.getSecretKeyForWebAuthn(webauthnCredential.credentialId)
     } else {
       // Check if WebAuthn is already in progress
@@ -217,9 +209,6 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
 
     if (webauthnCredential.userId === "") return
 
-    // if (isStoreSecretKeyToLocalStorage()) {
-    //   storeSecretKeyToLocalStorage(webauthnCredential.credentialId, secretKey)
-    // }
     if (this.storage.getIsSecretKeyStoredToLocalStorage()) {
       this.storage.setSecretKeyForWebAuthn(webauthnCredential.credentialId, secretKey)
     }
@@ -250,9 +239,6 @@ export class WebAuthnServiceService implements KernelAuthenticatorService {
       Buffer.from(hexToBytes(credential.publicKey as `0x${string}`)),
     )
 
-    // if (isStoreSecretKeyToLocalStorage()) {
-    // storeSecretKeyToLocalStorage(credential.id, credential.userHandle)
-    // }
     if (this.storage.getIsSecretKeyStoredToLocalStorage()) {
       this.storage.setSecretKeyForWebAuthn(credential.id, credential.userHandle)
     }
@@ -308,49 +294,6 @@ function getFormattedDate(): string {
 
   return `${year}/${month}/${day}`
 }
-
-// export function isStoreSecretKeyToLocalStorage() {
-//   return import.meta.env.VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE === "true"
-// }
-
-// export const SECRET_KEY_STORAGE_KEY = "obsidion_secret_keys_in_passkey"
-
-// function storeSecretKeyToLocalStorage(credentialId: string, secretKey: string) {
-//   const existingKeys = localStorage.getItem(SECRET_KEY_STORAGE_KEY)
-//   const secretKeys = existingKeys ? JSON.parse(existingKeys) : {}
-//   secretKeys[credentialId] = secretKey
-//   localStorage.setItem(SECRET_KEY_STORAGE_KEY, JSON.stringify(secretKeys))
-// }
-
-// export function getSecretKeyFromLocalStorage(credentialId: string): string | null {
-//   const secretKeys = localStorage.getItem(SECRET_KEY_STORAGE_KEY)
-//   if (!secretKeys) return null
-//   const parsedKeys = JSON.parse(secretKeys)
-//   return parsedKeys[credentialId] || null
-// }
-
-// export class WebAuthnAuthenticatorServiceStorageNode
-//   implements WebAuthnAuthenticatorServiceStorage
-// {
-//   private webauthnModuleAddress: AztecAddress | undefined
-//   private webauthnSecretKey: string | undefined
-
-//   getWebAuthnModuleAddress(): AztecAddress | undefined {
-//     return this.webauthnModuleAddress
-//   }
-
-//   setWebAuthnModuleAddress(address: AztecAddress) {
-//     this.webauthnModuleAddress = address
-//   }
-
-//   getWebAuthnSecretKeyForCurrentAccount(): string | undefined {
-//     return this.webauthnSecretKey
-//   }
-
-//   setWebAuthnSecretKeyForCurrentAccount(key: string) {
-//     this.webauthnSecretKey = key
-//   }
-// }
 
 export interface IWebAuthnAPI {
   createNewWebauthnCredential(
@@ -545,7 +488,7 @@ export class WebAuthnAPIBrowser implements IWebAuthnAPI {
   }
 }
 
-interface IEventHandler {
+export interface IEventHandler {
   showModal: (show: boolean) => void
 }
 
@@ -555,7 +498,7 @@ class EventHandlerBrowser implements IEventHandler {
   }
 }
 
-class EventHandlerNode implements IEventHandler {
+export class EventHandlerNode implements IEventHandler {
   showModal(show: boolean) {
     console.log("not implemented")
   }
@@ -600,7 +543,7 @@ export class WebAuthnAuthenticatorServiceStorageNode
 
 export const createWebAuthnAuthenticatorService = (
   deployer: AccountWallet,
-  userWallet: KernelAccountWalletWithKey,
+  userWallet: AccountWallet,
   feeService: FeePaymentService,
   webauthnAPI: IWebAuthnAPI,
   eventHandler: IEventHandler,
@@ -610,7 +553,7 @@ export const createWebAuthnAuthenticatorService = (
   },
 ) => {
   if (typeof window !== "undefined" && options.browserStorage) {
-    return new WebAuthnServiceService(
+    return new WebAuthnAuthenticatorService(
       deployer,
       userWallet,
       options.browserStorage,
@@ -619,7 +562,7 @@ export const createWebAuthnAuthenticatorService = (
       eventHandler,
     )
   } else if (typeof window === "undefined" && options.webauthnData) {
-    return new WebAuthnServiceService(
+    return new WebAuthnAuthenticatorService(
       deployer,
       userWallet,
       new WebAuthnAuthenticatorServiceStorageNode(options.webauthnData),
