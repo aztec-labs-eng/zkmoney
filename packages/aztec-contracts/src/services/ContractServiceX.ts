@@ -43,11 +43,11 @@ type GetArtifactOptions = {
 // IContractServiceStorage.ts
 export interface IContractServiceStorage {
   switchNetwork(network: NetworkType): void
-  getArtifactCache(): Map<ContractName, ContractArtifact>
+  getArtifactCache(): Map<ContractName, Promise<ContractArtifact>>
+  setArtifactCache(contract: ContractName, artifactPromise: Promise<ContractArtifact>): void
   getContractAddressMap(): Map<ContractName, AztecAddress>
   getContractAddress(name: ContractName): AztecAddress | null
   getInstanceCache(): Map<AztecAddress, ContractInstanceWithAddress>
-  setArtifactCache(contract: ContractName, artifact: ContractArtifact): void
   setContractAddress(name: ContractName, address: AztecAddress): void
   setInstanceCache(address: AztecAddress, instance: ContractInstanceWithAddress): void
   getAddressesFromRegistry(): ContractRegistry | null
@@ -59,9 +59,9 @@ export interface IContractServiceStorage {
 // NodeContractServiceStorage.ts
 export class NodeContractServiceStorage implements IContractServiceStorage {
   // top‐level maps, keyed by network
-  private artifactCache = new Map<NetworkType, Map<ContractName, ContractArtifact>>()
-  private contractAddressMap = new Map<NetworkType, Map<ContractName, AztecAddress>>()
   private instanceCache = new Map<NetworkType, Map<AztecAddress, ContractInstanceWithAddress>>()
+  private contractAddressMap = new Map<NetworkType, Map<ContractName, AztecAddress>>()
+  private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()
   private addressRegistryData = new Map<NetworkType, ContractRegistry>()
 
   constructor(private network: NetworkType = "testnet") {}
@@ -71,7 +71,7 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
   }
 
   //––– Helpers to lazily initialize per-network maps –––
-  private ensureArtifactCache(): Map<ContractName, ContractArtifact> {
+  private ensureArtifactCache(): Map<ContractName, Promise<ContractArtifact>> {
     if (!this.artifactCache.has(this.network)) {
       this.artifactCache.set(this.network, new Map())
     }
@@ -93,11 +93,11 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
   }
 
   //––– Artifact cache –––
-  getArtifactCache(): Map<ContractName, ContractArtifact> {
+  getArtifactCache(): Map<ContractName, Promise<ContractArtifact>> {
     return this.ensureArtifactCache()
   }
-  setArtifactCache(name: ContractName, artifact: ContractArtifact): void {
-    this.ensureArtifactCache().set(name, artifact)
+  setArtifactCache(name: ContractName, artifactPromise: Promise<ContractArtifact>): void {
+    this.ensureArtifactCache().set(name, artifactPromise)
   }
 
   //––– Address map –––
@@ -121,7 +121,6 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
   setInstanceCache(address: AztecAddress, instance: ContractInstanceWithAddress): void {
     this.ensureInstanceCache().set(address, instance)
   }
-
   //––– Registry data –––
   getAddressesFromRegistry(): ContractRegistry | null {
     console.log(`getAddressesFromRegistry...`)
@@ -149,7 +148,7 @@ type NetworkMap<T> = Record<NetworkType, Record<string, T>>
 
 export class BrowserContractServiceStorage implements IContractServiceStorage {
   private contractAddressMap: Map<NetworkType, Map<ContractName, AztecAddress>> = new Map()
-  private artifactCache = new Map<NetworkType, Map<ContractName, ContractArtifact>>()
+  private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()
   private readonly STORAGE_KEYS = {
     INSTANCES: "obsidion_contracts_instances",
     ADDRESSES: "obsidion_contracts_addresses",
@@ -195,7 +194,7 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
     return this.contractAddressMap.get(this.network)!
   }
 
-  private ensureArtifactCache(): Map<ContractName, ContractArtifact> {
+  private ensureArtifactCache(): Map<ContractName, Promise<ContractArtifact>> {
     if (!this.artifactCache.has(this.network)) {
       this.artifactCache.set(this.network, new Map())
     }
@@ -203,11 +202,11 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
   }
 
   //––– Artifact cache –––
-  getArtifactCache(): Map<ContractName, ContractArtifact> {
+  getArtifactCache(): Map<ContractName, Promise<ContractArtifact>> {
     return this.ensureArtifactCache()
   }
-  setArtifactCache(name: ContractName, artifact: ContractArtifact): void {
-    this.ensureArtifactCache().set(name, artifact)
+  setArtifactCache(name: ContractName, artifactPromise: Promise<ContractArtifact>): void {
+    this.ensureArtifactCache().set(name, artifactPromise)
   }
 
   //––– Address map –––
@@ -681,29 +680,33 @@ export class ContractService {
     const { hardcodeArtifactPath } = options || {}
 
     if (this.network === "sandbox") {
-      const artifact = await getHardcodedArtifact(contract, hardcodeArtifactPath)
+      const artifact = getHardcodedArtifact(contract, hardcodeArtifactPath)
       this.storage.setArtifactCache(contract, artifact)
       return artifact
     }
 
     try {
       // Check if already cached
-      const cachedArtifact = this.storage.getArtifactCache().get(contract)
-      if (cachedArtifact) {
+      const cachedArtifactPromise = this.storage.getArtifactCache().get(contract)
+      if (cachedArtifactPromise) {
         console.log(`Using cached artifact for ${contract}`)
-        return cachedArtifact
+        return cachedArtifactPromise
       }
 
       // Make sure addresses are loaded for testnet
       await this.loadContractsIfNeeded()
 
-      // // Get the class ID and download artifact from testnet
-      const classId = await this.getClassIdForContract(contract)
-      const contractArtifact = await this.getArtifactForClassId(classId)
+      // Create a new promise for fetching the artifact
+      const artifactPromise = (async () => {
+        // Get the class ID and download artifact from testnet
+        const classId = await this.getClassIdForContract(contract)
+        // Get the artifact for the class ID
+        return this.getArtifactForClassId(classId)
+      })()
 
-      this.storage.setArtifactCache(contract, contractArtifact)
+      this.storage.setArtifactCache(contract, artifactPromise)
 
-      return contractArtifact
+      return artifactPromise
     } catch (error) {
       console.error(`Error getting artifact for contract ${contract}:`, error)
       throw error
