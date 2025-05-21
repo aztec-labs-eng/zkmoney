@@ -34,8 +34,8 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-// @ts-ignore
-import DevModuleContractArtifactJson from '../../contracts/authenticators/dev/target/dev_authenticator-DevModule.json' assert { type: 'json' };
+//@ts-ignore
+import DevModuleContractArtifactJson from "../target/dev_authenticator/dev_authenticator-DevModule.json" assert { type: 'json' };
 export const DevModuleContractArtifact = loadContractArtifact(DevModuleContractArtifactJson as NoirCompiledContract);
 
 

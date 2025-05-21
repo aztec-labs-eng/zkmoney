@@ -34,8 +34,8 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-// @ts-ignore
-import TokenContractArtifactJson from '../../contracts/aztec_token/target/token-Token.json' assert { type: 'json' };
+//@ts-ignore
+import TokenContractArtifactJson from "../target/token/token-Token.json" assert { type: 'json' };
 export const TokenContractArtifact = loadContractArtifact(TokenContractArtifactJson as NoirCompiledContract);
 
 

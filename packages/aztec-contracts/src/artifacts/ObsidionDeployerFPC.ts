@@ -34,8 +34,8 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-// @ts-ignore
-import ObsidionDeployerFPCContractArtifactJson from '../../contracts/obsidion_deployer_fpc/target/obsidion_deployer_fpc-ObsidionDeployerFPC.json' assert { type: 'json' };
+//@ts-ignore
+import ObsidionDeployerFPCContractArtifactJson from "../target/obsidion_deployer_fpc/obsidion_deployer_fpc-ObsidionDeployerFPC.json" assert { type: 'json' };
 export const ObsidionDeployerFPCContractArtifact = loadContractArtifact(ObsidionDeployerFPCContractArtifactJson as NoirCompiledContract);
 
 

@@ -12,6 +12,10 @@ set -e
 VERSION=$(grep -m 1 '"update-versions":' "$(git rev-parse --show-toplevel)/package.json" | grep -o -- "--newVersion [0-9.]*" | awk '{print $2}')
 echo "Using version: $VERSION"
 
+# Define the custom target directory
+REPO_ROOT=$(git rev-parse --show-toplevel)
+TARGET_OUTPUT_DIR="$REPO_ROOT/packages/aztec-contracts/src/target"
+
 # -----------------------------------------------
 # Example usage:
 #   ./scripts/build_contracts.sh                         # Build all contracts
@@ -79,7 +83,7 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   
   # Skip if we're targeting a specific contract and this isn't it
   if [[ -n "$TARGET_CONTRACT" && ! "$CONTRACT_DIR" == *"$TARGET_CONTRACT"* ]]; then
-    continue
+      continue
   fi
 
   echo "============================================================"
@@ -96,10 +100,23 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   # Construct the final paths
   REPO_ROOT=$(git rev-parse --show-toplevel)
   ARTIFACTS_DIR="$REPO_ROOT/packages/aztec-contracts/src/artifacts"
+  TARGET_OUTPUT_DIR="$REPO_ROOT/packages/aztec-contracts/src/target"
 
 
   # Compile the Noir contract with VERSION environment variable
   VERSION=$VERSION aztec-nargo compile --silence-warnings
+
+  # Get the contract name from the directory path
+  CONTRACT_NAME=$(basename "$CONTRACT_DIR")
+  
+  # Move the target directory to the custom location
+  if [ -d "target" ]; then
+    # Create contract-specific target folder
+    mkdir -p "$TARGET_OUTPUT_DIR/$CONTRACT_NAME"
+    # Copy target contents to the custom location
+    cp -R target/* "$TARGET_OUTPUT_DIR/$CONTRACT_NAME/"
+    echo "Moved target files to: $TARGET_OUTPUT_DIR/$CONTRACT_NAME/"
+  fi
 
   # 3) Remove codegenCache.json if it exists, MIGHT BE BUGGIN
   if [ -f codegenCache.json ]; then
@@ -117,7 +134,7 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
     fi
   fi
 
-  cd - > /dev/null
+  cd "$REPO_ROOT" > /dev/null
 done  
 
 if [[ -n "$TARGET_CONTRACT" ]]; then
