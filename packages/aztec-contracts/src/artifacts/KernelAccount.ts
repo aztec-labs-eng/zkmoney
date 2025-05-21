@@ -34,8 +34,7 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-//@ts-ignore
-import KernelAccountContractArtifactJson from "../target/account/kernel_account-KernelAccount.json" assert { type: 'json' };
+import KernelAccountContractArtifactJson from '../target/account/kernel_account-KernelAccount.json' with { type: 'json' };
 export const KernelAccountContractArtifact = loadContractArtifact(KernelAccountContractArtifactJson as NoirCompiledContract);
 
 
@@ -167,8 +166,8 @@ initialized: {
     /** reinstall_authenticator(authenticator_address: struct, signing_pubkeys: array) */
     reinstall_authenticator: ((authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** sync_notes() */
-    sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** sync_private_state() */
+    sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** uninstall_authenticator(authenticator_address: struct) */
     uninstall_authenticator: ((authenticator_address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

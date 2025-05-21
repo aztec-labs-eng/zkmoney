@@ -1,20 +1,17 @@
 import {
   Fr,
   PXE,
-  AccountManager,
   AztecAddress,
   PrivateFeePaymentMethod,
   PublicFeePaymentMethod,
-  AccountWallet,
   FeeJuicePaymentMethod,
   DeployMethod,
   CompleteAddress,
   SentTx,
   AztecNode,
 } from "@aztec/aztec.js"
-import { GasSettings } from "@aztec/stdlib/gas"
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
-import { type Salt } from "@aztec/aztec.js/account"
+import { AccountManager, type Salt } from "@aztec/aztec.js/account"
 import { KernelAccountContractClass } from "./KernelAccountContractClass.js"
 import { KernelAccountWalletWithKey } from "./KernelAccountWalletWithKey.js"
 import { KernelAccount } from "./KernelAccount.js"
@@ -23,6 +20,8 @@ import { KernelAuthenticatorInterface } from "./authenticators/index.js"
 import { EmailParams, FEE_MULTIPLIER } from "../utils/index.js"
 import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "../fee/index.js"
 import { createAsyncTransaction } from "../utils/helper.js"
+import { AccountWallet } from "@aztec/aztec.js/wallet"
+import { GasSettings } from "@aztec/stdlib/gas"
 export * from "./authenticators/index.js"
 export {
   KernelAccountContractArtifact,
@@ -137,7 +136,7 @@ export async function createKernelAccountWallet(
           universalDeploy: true,
           skipPublicDeployment: false,
           skipClassRegistration: false,
-          skipPublicSimulation: true,
+          skipInitialization: true,
           extraPayloads: [deployArgsResult],
         })
 

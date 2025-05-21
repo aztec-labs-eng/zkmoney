@@ -34,8 +34,7 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-//@ts-ignore
-import EmailRegistryContractArtifactJson from '../target/email_registry/email_registry-EmailRegistry.json' assert { type: 'json' };
+import EmailRegistryContractArtifactJson from '../target/email_registry/email_registry-EmailRegistry.json' with { type: 'json' };
 export const EmailRegistryContractArtifact = loadContractArtifact(EmailRegistryContractArtifactJson as NoirCompiledContract);
 
 
@@ -181,8 +180,8 @@ aud_allowlist: {
     /** remove_jwk(jwk_id: field) */
     remove_jwk: ((jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** sync_notes() */
-    sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** sync_private_state() */
+    sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
   };
 
   
