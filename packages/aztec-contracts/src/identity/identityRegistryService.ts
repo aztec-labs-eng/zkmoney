@@ -22,10 +22,11 @@ export interface ContractProofData {
     proof_d: bigint[]
   }
   public_inputs: {
-    input_a: bigint[]
-    input_b: bigint[]
-    input_c: bigint[]
-    input_d: bigint[]
+    // Match the exact sizes from the Noir contract, but keep as mutable arrays
+    input_a: bigint[]  // PUBLIC_INPUT_A_SIZE = 2
+    input_b: bigint[]  // PUBLIC_INPUT_B_SIZE = 2
+    input_c: bigint[]  // PUBLIC_INPUT_C_SIZE = 10
+    input_d: bigint[]  // PUBLIC_INPUT_D_SIZE = 5
   }
 }
 

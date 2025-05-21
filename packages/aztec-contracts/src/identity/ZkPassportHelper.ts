@@ -44,7 +44,7 @@ export class ZKPassportHelper {
   // Add a constant for the proof size
   private static readonly PROOF_SIZE = 456 // Match the contract's PROOF_SIZE constant
   private static readonly VKEY_SIZE = 128
-  private static readonly PUBLIC_INPUTS_SIZE = 2
+  private static readonly TARGET_PUBLIC_INPUTS_LENGTH = 10 // Target length for public inputs
 
   /**
    * Get verification key for a circuit using name and hash
@@ -212,7 +212,6 @@ export class ZKPassportHelper {
           extractionError,
         )
       }
-
       if (
         vkey.length !== this.VKEY_SIZE ||
         formattedProofData.length !== this.PROOF_SIZE ||
@@ -393,6 +392,45 @@ export class ZKPassportHelper {
 
       // Structure the data to match the Noir contract
       console.log("Returning formatted proof data with original public inputs")
+      
+      // Ensure public inputs have the correct sizes for the Noir contract
+      // input_a and input_b should have exactly 2 elements
+      // input_c should have exactly 10 elements
+      // input_d should have exactly 5 elements
+      
+      // Create properly sized arrays with default values
+      const createSizedArray = (size: number): bigint[] => {
+        return Array(size).fill(BigInt(0));
+      };
+      
+      // Copy source values to target array, ensuring proper size
+      const padArray = (source: bigint[], size: number): bigint[] => {
+        const target = createSizedArray(size);
+        
+        // Safely copy values from source to target
+        source.forEach((value, index) => {
+          if (index < size) {
+            target[index] = value;
+          }
+        });
+        
+        return target;
+      };
+      
+      // Create the properly sized arrays with data from original inputs
+      const input_a = padArray(originalPublicInputs.input_a, 2);
+      const input_b = padArray(originalPublicInputs.input_b, 2);
+      const input_c = padArray(originalPublicInputs.input_c, 10);
+      const input_d = padArray(originalPublicInputs.input_d, 5);
+      
+      // Log the final sizes
+      console.log("Final input sizes:", {
+        input_a: input_a.length,
+        input_b: input_b.length,
+        input_c: input_c.length,
+        input_d: input_d.length
+      });
+      
       return {
         vkeys: {
           vkey_a: formattedProofA.vkey,
@@ -407,10 +445,10 @@ export class ZKPassportHelper {
           proof_d: formattedProofD.proof,
         },
         public_inputs: {
-          input_a: originalPublicInputs.input_a,
-          input_b: originalPublicInputs.input_b,
-          input_c: originalPublicInputs.input_c,
-          input_d: originalPublicInputs.input_d,
+          input_a,
+          input_b,
+          input_c,
+          input_d,
         },
       }
     } catch (error) {

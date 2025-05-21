@@ -78,40 +78,42 @@ contract IdentityRegistry {
         add_zkID: bool,
         remove_zkID: bool,
     ) {
-        assert(circuitInputs.public_inputs.input_a[1] == circuitInputs.public_inputs.input_b[0], "comm_out of proof_a does not match comm_in of proof_b");
-        assert(circuitInputs.public_inputs.input_b[1] == circuitInputs.public_inputs.input_c[0], "comm_out of proof_c does not match comm_in of proof_d");
-        // assert(circuitInputs.public_inputs.input_c[1] == circuitInputs.public_inputs.input_d[0], "comm_out of proof_d does not match comm_in of proof_c");
-        assert(circuitInputs.public_inputs.input_d[1] == zk_id, "scoped nullifier of proof_d does not match zk_id");
-        // Verify all proofs
-        // verify_proof_with_type(
-        //     circuitInputs.vkeys.vkey_a,
-        //     circuitInputs.proofs.proof_a,
-        //     circuitInputs.public_inputs.input_a,
-        //     KEY_HASH,
-        //     HONK_IDENTIFIER,
-        // );
+        //will need to add root certificate registry here
 
-        // verify_proof_with_type(
-        //     circuitInputs.vkeys.vkey_b,
-        //     circuitInputs.proofs.proof_b,
-        //     circuitInputs.public_inputs.input_b,
-        //     KEY_HASH,
-        //     HONK_IDENTIFIER,
-        // );
-        // std::verify_proof_with_type(
-        //     circuitInputs.vkeys.vkey_c,
-        //     circuitInputs.proofs.proof_c,
-        //     circuitInputs.public_inputs.input_c,
-        //     KEY_HASH,
-        //     HONK_IDENTIFIER,
-        // );
-        // verify_proof_with_type(
-        //     circuitInputs.vkeys.vkey_d,
-        //     circuitInputs.proofs.proof_d,
-        //     circuitInputs.public_inputs.input_d,
-        //     KEY_HASH,
-        //     HONK_IDENTIFIER,
-        // );
+        assert(circuitInputs.public_inputs.input_a[1] == circuitInputs.public_inputs.input_b[0], "comm_out of proof_a does not match comm_in of proof_b");
+        assert(circuitInputs.public_inputs.input_b[1] == circuitInputs.public_inputs.input_c[8], "comm_out of proof_b does not match comm_in of proof_c");
+        assert(circuitInputs.public_inputs.input_c[9] == circuitInputs.public_inputs.input_d[0], "comm_out of proof_c does not match comm_in of proof_d");
+        assert(circuitInputs.public_inputs.input_d[4] == zk_id, "scoped nullifier of proof_d does not match zk_id");
+        // Verify all proofs
+        verify_proof_with_type(
+            circuitInputs.vkeys.vkey_a,
+            circuitInputs.proofs.proof_a,
+            circuitInputs.public_inputs.input_a,
+            KEY_HASH,
+            HONK_IDENTIFIER,
+        );
+
+        verify_proof_with_type(
+            circuitInputs.vkeys.vkey_b,
+            circuitInputs.proofs.proof_b,
+            circuitInputs.public_inputs.input_b,
+            KEY_HASH,
+            HONK_IDENTIFIER,
+        );
+        verify_proof_with_type(
+            circuitInputs.vkeys.vkey_c,
+            circuitInputs.proofs.proof_c,
+            circuitInputs.public_inputs.input_c,
+            KEY_HASH,
+            HONK_IDENTIFIER,
+        );
+        verify_proof_with_type(
+            circuitInputs.vkeys.vkey_d,
+            circuitInputs.proofs.proof_d,
+            circuitInputs.public_inputs.input_d,
+            KEY_HASH,
+            HONK_IDENTIFIER,
+        );
         
         // Add the zkID to storage
         let address = context.msg_sender();
