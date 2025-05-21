@@ -1,16 +1,17 @@
 diff --git a/src/contract/deploy_method.ts b/src/contract/deploy_method.ts
-index cda427bc8a4c2d0d85122f7ff8fa44e3131cb536..e92618130ae14c7809d06d1da1824c2e35ba646d 100644
+index 2af5cd87f3c858048e3af6fd467f26bd00331bc7..f1dda7535e41bd75927fce45fc0300513f5af387 100644
 --- a/src/contract/deploy_method.ts
 +++ b/src/contract/deploy_method.ts
-@@ -41,6 +41,7 @@ export type DeployOptions = {
+@@ -40,6 +40,8 @@ export type DeployOptions = {
    skipPublicDeployment?: boolean;
    /** Skip contract initialization. */
    skipInitialization?: boolean;
++  /** Extra payloads to include in the deployment. */
 +  extraPayloads?: ExecutionPayload[];
  } & SendMethodOptions;
  // docs:end:deploy_options
  // TODO(@spalladino): Add unit tests for this class!
-@@ -109,7 +110,7 @@ export class DeployMethod<TContract extends ContractBase = Contract> extends Bas
+@@ -106,7 +108,7 @@ export class DeployMethod<TContract extends ContractBase = Contract> extends Bas
      await this.wallet.registerContract({ artifact: this.artifact, instance: await this.getInstance(options) });
  
      const bootstrap = await this.getInitializeExecutionPayload(options);
