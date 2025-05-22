@@ -6,10 +6,9 @@ import {
   AccountStorage,
   NetworkStorage,
   AddressStorage,
-  NETWORK,
   TokenStorage,
   ASSET_CONSTANTS,
-} from "./index"
+} from "../index"
 import { AccountState, Token, TokenInTxService } from "src/types"
 import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/kernel"
 

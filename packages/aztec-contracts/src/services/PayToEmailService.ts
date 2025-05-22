@@ -42,7 +42,6 @@ export type Asset = {
   symbol: string
   address: string
   decimals: number
-  tokenType: string
   balance?: number
   publicBalance?: number
   privateBalance?: number
@@ -107,9 +106,7 @@ export class PayToEmailService extends EventEmitter {
       throw new Error("Invalid amount format")
     }
 
-    const artifact = await this.contractService.getArtifactForContract(
-      asset.tokenType as ContractName,
-    )
+    const artifact = await this.contractService.getArtifactForContract(asset.symbol as ContractName)
     const tokenContract = await this.contractService.getContractWithArtifactAndAddress(
       AztecAddress.fromString(asset.address),
       this.sender,
@@ -299,9 +296,9 @@ export class PayToEmailService extends EventEmitter {
           await this.pxe.registerAccount(secret, escrowPartialAddress)
 
           // Initialize token contract
-          console.log("asset.tokenType: ", asset.tokenType)
+          console.log("asset.tokenType: ", asset.symbol)
           const artifact = await this.contractService.getArtifactForContract(
-            asset.tokenType as ContractName,
+            asset.symbol as ContractName,
           )
           const tokenInstance = await this.contractService.getContractWithArtifactAndAddress(
             AztecAddress.fromString(asset.address),

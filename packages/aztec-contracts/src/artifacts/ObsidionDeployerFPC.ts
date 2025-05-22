@@ -34,17 +34,21 @@ import {
   type WrappedFieldLike,
 } from "@aztec/aztec.js"
 // @ts-ignore
-import ObsidionDeployerFPCContractArtifactJson from "../../contracts/obsidion_deployer_fpc/target/obsidion_deployer_fpc-ObsidionDeployerFPC.json" assert { type: "json" }
-export const ObsidionDeployerFPCContractArtifact = loadContractArtifact(
-  ObsidionDeployerFPCContractArtifactJson as NoirCompiledContract,
-)
+// import ObsidionDeployerFPCContractArtifactJson from "../../contracts/obsidion_deployer_fpc/target/obsidion_deployer_fpc-ObsidionDeployerFPC.json" assert { type: "json" }
+// export const ObsidionDeployerFPCContractArtifact = loadContractArtifact(
+//   ObsidionDeployerFPCContractArtifactJson as NoirCompiledContract,
+// )
 
 /**
  * Type-safe interface for contract ObsidionDeployerFPC;
  */
 export class ObsidionDeployerFPCContract extends ContractBase {
-  private constructor(instance: ContractInstanceWithAddress, wallet: Wallet) {
-    super(instance, ObsidionDeployerFPCContractArtifact, wallet)
+  private constructor(
+    instance: ContractInstanceWithAddress,
+    artifact: ContractArtifact,
+    wallet: Wallet,
+  ) {
+    super(instance, artifact, wallet)
   }
 
   /**
@@ -64,11 +68,16 @@ export class ObsidionDeployerFPCContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, signing_pub_key_x: FieldLike, signing_pub_key_y: FieldLike) {
+  public static deploy(
+    wallet: Wallet,
+    artifact: ContractArtifact,
+    signing_pub_key_x: FieldLike,
+    signing_pub_key_y: FieldLike,
+  ) {
     return new DeployMethod<ObsidionDeployerFPCContract>(
       PublicKeys.default(),
       wallet,
-      ObsidionDeployerFPCContractArtifact,
+      artifact,
       ObsidionDeployerFPCContract.at,
       Array.from(arguments).slice(1),
     )
@@ -80,13 +89,14 @@ export class ObsidionDeployerFPCContract extends ContractBase {
   public static deployWithPublicKeys(
     publicKeys: PublicKeys,
     wallet: Wallet,
+    artifact: ContractArtifact,
     signing_pub_key_x: FieldLike,
     signing_pub_key_y: FieldLike,
   ) {
     return new DeployMethod<ObsidionDeployerFPCContract>(
       publicKeys,
       wallet,
-      ObsidionDeployerFPCContractArtifact,
+      artifact,
       ObsidionDeployerFPCContract.at,
       Array.from(arguments).slice(2),
     )
@@ -96,13 +106,13 @@ export class ObsidionDeployerFPCContract extends ContractBase {
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
   public static deployWithOpts<M extends keyof ObsidionDeployerFPCContract["methods"]>(
-    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet },
+    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet; artifact: ContractArtifact },
     ...args: Parameters<ObsidionDeployerFPCContract["methods"][M]>
   ) {
     return new DeployMethod<ObsidionDeployerFPCContract>(
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
-      ObsidionDeployerFPCContractArtifact,
+      opts.artifact,
       ObsidionDeployerFPCContract.at,
       Array.from(arguments).slice(1),
       opts.method ?? "constructor",
@@ -113,16 +123,14 @@ export class ObsidionDeployerFPCContract extends ContractBase {
    * Returns this contract's artifact.
    */
   public static get artifact(): ContractArtifact {
-    return ObsidionDeployerFPCContractArtifact
+    return this.artifact
   }
 
   /**
    * Returns this contract's artifact with public bytecode.
    */
   public static get artifactForPublic(): ContractArtifact {
-    return loadContractArtifactForPublic(
-      ObsidionDeployerFPCContractArtifactJson as NoirCompiledContract,
-    )
+    return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract)
   }
 
   public static get storage(): ContractStorageLayout<"signing_public_key"> {

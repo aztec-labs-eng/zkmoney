@@ -9,28 +9,26 @@ import { FeePaymentService } from "./FeePaymentService.js"
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
 
 export class DevModeAuthenticatorService implements KernelAuthenticatorService {
-  private deployer: AccountWallet
+  private contractService: ContractService = ContractService.getInstance()
+  private deployer: AccountWallet | undefined
   private devModuleAddress: AztecAddress | undefined
   private authenticator: DevAuthenticator | undefined
-  private contractService: ContractService | undefined
   private storage: IDevModeAuthenticatorServiceStorage
   private feeService: FeePaymentService
 
   constructor(
-    deployer: AccountWallet,
     storage: IDevModeAuthenticatorServiceStorage,
     feeService: FeePaymentService,
+    deployer?: AccountWallet,
   ) {
-    this.deployer = deployer
     this.storage = storage
     this.feeService = feeService
+    this.deployer = deployer
 
     // Try to get ContractService singleton instance
     try {
-      this.contractService = ContractService.getInstance()
-
       if (this.contractService) {
-        this.contractService.registerContractWithName("identityRegistry").catch((error) => {
+        this.contractService.registerContractWithName("devModule").catch((error) => {
           console.error("Failed to register contracts during initialization:", error)
         })
       }
@@ -47,13 +45,10 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
       return this.devModuleAddress
     }
 
-    // const storedAddress = this.storage.getDevModuleAddress()
-    if (this.contractService) {
-      const storedAddress = await this.contractService.getContractAddress("devModule")
-      if (storedAddress) {
-        this.devModuleAddress = storedAddress
-        return storedAddress
-      }
+    const storedAddress = await this.contractService.getContractAddress("devModule")
+    if (storedAddress) {
+      this.devModuleAddress = storedAddress
+      return storedAddress
     }
 
     if (deploymentInProgress) {
@@ -69,6 +64,8 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
       if (!moduleAddress) return undefined
 
       this.devModuleAddress = moduleAddress
+      this.contractService.setContractAddress("devModule", moduleAddress)
+
       return moduleAddress
     } finally {
       // Clear the global deployment promise when done
@@ -79,14 +76,11 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
   private async deployModule(): Promise<AztecAddress | undefined> {
     console.debug("deployDevModule...")
 
-    if (!deploymentInProgress) {
-      return undefined
+    if (!this.deployer) {
+      throw new Error("Deployer not initialized")
     }
 
     try {
-      if (!this.contractService) {
-        throw new Error("ContractService not initialized")
-      }
       const artifact = await this.contractService.getArtifactForContract("devModule")
       const options = await this.feeService.getPaymentOptions(true)
       const devModuleAddress = (
@@ -94,7 +88,6 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
       ).contract.address
 
       this.devModuleAddress = devModuleAddress // store in memory
-      // this.storage.setDevModuleAddress(devModuleAddress)
 
       return devModuleAddress
     } catch (error) {
@@ -178,45 +171,25 @@ export class DevModeAuthenticatorServiceStorageNode implements IDevModeAuthentic
   }
 }
 
-export class DevModeAuthenticatorServiceStorageBrowser
-  implements IDevModeAuthenticatorServiceStorage
-{
-  private devModuleAddress: AztecAddress | undefined
-
-  getDevModuleAddress(): AztecAddress | undefined {
-    return this.devModuleAddress
-  }
-
-  setDevModuleAddress(address: AztecAddress): void {
-    this.devModuleAddress = address
-  }
-
-  getDevKeyForCurrentAccount(): string | undefined {
-    return undefined
-  }
-
-  setDevKeyForCurrentAccount(key: string) {
-    throw new Error("Not implemented")
-  }
-}
-
 export const createDevModeAuthenticatorService = (
-  deployer: AccountWallet,
   feeService: FeePaymentService,
-  browserStorage?: DevModeAuthenticatorServiceStorageBrowser,
+  options: {
+    browserStorage?: IDevModeAuthenticatorServiceStorage
+    deployer?: AccountWallet
+  },
 ) => {
   const hasWindow = typeof window !== "undefined"
-  if (hasWindow && browserStorage) {
-    return new DevModeAuthenticatorService(deployer, browserStorage, feeService)
-  } else if (hasWindow && !browserStorage) {
+  if (hasWindow && options.browserStorage) {
+    return new DevModeAuthenticatorService(options.browserStorage, feeService, options.deployer)
+  } else if (hasWindow && !options.browserStorage) {
     throw new Error("DevModeAuthenticatorServiceStorageBrowser not provided")
-  } else if (!hasWindow && browserStorage) {
+  } else if (!hasWindow && options.browserStorage) {
     throw new Error("DevModeAuthenticatorServiceStorageBrowser can't be used in node environment")
   } else {
     return new DevModeAuthenticatorService(
-      deployer,
       new DevModeAuthenticatorServiceStorageNode(),
       feeService,
+      options.deployer,
     )
   }
 }

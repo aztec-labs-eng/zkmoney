@@ -6,12 +6,15 @@ import { JwtInput, PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/ker
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { useEmail, usePayToEmail, useServiceStatus } from "src/hooks"
 import { useLocation, useNavigate } from "react-router-dom"
-import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { TokenService, TokenStorage, TransactionService } from "src/backend/services"
+import {
+  TokenService,
+  TokenStorage,
+  TransactionService,
+  TransactionQueueService,
+} from "src/backend"
 import { getPaymentOptions } from "src/utils"
 import { PayToEmailClaimTransactionResult } from "@obsidion/kernel"
 import { useAccountModal } from "src/contexts/useAccountModalContext"
-import { AztecAddress } from "@aztec/aztec.js"
 import assert from "assert"
 
 export function ClaimFromEmail() {

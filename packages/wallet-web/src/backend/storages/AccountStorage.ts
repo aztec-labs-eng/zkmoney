@@ -1,6 +1,7 @@
-import { AccountState, SIGN_KEY_TYPE, WebAuthnData } from "src/types"
+import { AccountState, WebAuthnData } from "src/types"
 import { assert } from "ts-essentials"
 import { NetworkStorage } from "./NetworkStorage"
+import { AUTH_TYPE } from "@obsidion/kernel"
 
 export const ACCOUNT_STORAGE_KEY = "obsidion_accounts"
 
@@ -101,7 +102,7 @@ export class AccountStorage {
       name,
       completeAddress,
       signKeyConfig: {
-        type: SIGN_KEY_TYPE.WEB_AUTHN,
+        type: AUTH_TYPE.WEB_AUTHN,
         webauthnData,
         ecdsaKey: "",
         schnorrKey: "",
@@ -118,7 +119,7 @@ export class AccountStorage {
       name,
       completeAddress,
       signKeyConfig: {
-        type: SIGN_KEY_TYPE.DEV,
+        type: AUTH_TYPE.DEV,
         webauthnData: {
           credentialId: "",
           pubkey: "",
@@ -236,7 +237,7 @@ export class AccountStorage {
     return accountMap.size
   }
 
-  public static getSignKeyTypeForCurrentAccount(): SIGN_KEY_TYPE {
+  public static getSignKeyTypeForCurrentAccount(): AUTH_TYPE {
     const currentAccount = this.getCurrentAccount()
     assert(currentAccount, "No account selected")
     return currentAccount.signKeyConfig.type

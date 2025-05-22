@@ -20,6 +20,7 @@ import {
   SponsoredFeePaymentMethod,
 } from "../../src/fee/sponsored_feepayment_method"
 import {
+  ContractName,
   ContractService,
   KernelAccountService,
   NodeContractServiceStorage,
@@ -572,7 +573,12 @@ describe("TokenTransactionService", () => {
   describe("Additional coverage tests", () => {
     it("should handle error when getting balances for invalid token", async () => {
       // Create a new TokenTransactionService without initializing contractService
-      const tempService = new TokenTransactionService(pxe, node, userWallet, "INVALID_TOKEN")
+      const tempService = new TokenTransactionService(
+        pxe,
+        node,
+        userWallet,
+        "INVALID_TOKEN" as ContractName,
+      )
 
       // Test error handling in getBalances
       const nonExistentAddress = await AztecAddress.random()

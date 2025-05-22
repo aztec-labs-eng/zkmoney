@@ -8,6 +8,7 @@ import {
   UIConfigProvider,
   AccountModalProvider,
   // ServiceMonitoringProvider,
+  ObsidionDeployerProvider,
 } from "src/contexts"
 import { PaymentLinkProvider } from "src/contexts/PaymentLinkContext"
 import { GoogleOAuthProvider } from "@react-oauth/google"
@@ -35,7 +36,6 @@ const App = () => {
     <>
       <UIConfigProvider>
         <NetworkProvider>
-          {/* <ServiceMonitoringProvider> */}
           <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <Routes>
               <Route path="/sign" element={<WalletPopup />} />
@@ -43,34 +43,35 @@ const App = () => {
                 path="*"
                 element={
                   <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID}>
-                    <AccountProvider>
-                      <AssetProvider>
-                        <AccountModalProvider>
-                          <PaymentLinkProvider>
-                            <Routes>
-                              <Route path="/" element={<Main />}>
-                                <Route index element={null} />
-                                <Route path="transactions" element={null} />
-                                <Route path="apps" element={null} />
-                                <Route path="addressbook" element={null} />
-                                <Route path="email_payments" element={null} />
-                                <Route path="identity" element={null} />
-                                <Route path="note_discovery" element={null} />
-                                <Route path="getinfo" element={null} />
-                                <Route path="settings" element={null} />
-                              </Route>
-                              <Route path="*" element={<NotFound />} />
-                            </Routes>
-                          </PaymentLinkProvider>
-                        </AccountModalProvider>
-                      </AssetProvider>
-                    </AccountProvider>
+                    <ObsidionDeployerProvider>
+                      <AccountProvider>
+                        <AssetProvider>
+                          <AccountModalProvider>
+                            <PaymentLinkProvider>
+                              <Routes>
+                                <Route path="/" element={<Main />}>
+                                  <Route index element={null} />
+                                  <Route path="transactions" element={null} />
+                                  <Route path="apps" element={null} />
+                                  <Route path="addressbook" element={null} />
+                                  <Route path="email_payments" element={null} />
+                                  <Route path="identity" element={null} />
+                                  <Route path="note_discovery" element={null} />
+                                  <Route path="getinfo" element={null} />
+                                  <Route path="settings" element={null} />
+                                </Route>
+                                <Route path="*" element={<NotFound />} />
+                              </Routes>
+                            </PaymentLinkProvider>
+                          </AccountModalProvider>
+                        </AssetProvider>
+                      </AccountProvider>
+                    </ObsidionDeployerProvider>
                   </GoogleOAuthProvider>
                 }
               />
             </Routes>
           </BrowserRouter>
-          {/* </ServiceMonitoringProvider> */}
         </NetworkProvider>
       </UIConfigProvider>
     </>

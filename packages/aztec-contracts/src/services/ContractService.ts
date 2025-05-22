@@ -17,7 +17,7 @@ import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/feeJuiceDeployer.js"
 import {
   ADDRESS_REGISTRY_URL,
   ARTIFACT_REGISTRY_URL,
-  DEFAULT_TESTNET_NODE_URL,
+  TESTNET_NODE_URL,
 } from "../utils/constants.js"
 import { assert } from "ts-essentials"
 
@@ -25,7 +25,6 @@ import { assert } from "ts-essentials"
 interface ContractRegistry {
   [network: string]: {
     obsidionDeployerFPC: string
-    obsidionDeployerFPCSigningKey: string
     webauthnModule: string
     devModule: string
     ETH: string
@@ -34,8 +33,13 @@ interface ContractRegistry {
     fpcAddress: string
     emailRegistry: string
     identityRegistry: string
-    [key: string]: any
+    [key: string]: string
   }
+}
+
+interface MyscContractData {
+  obsidionDeployerFPCSigningKey: string
+  burnerContract: boolean
 }
 
 type NetworkType = "testnet" | "sandbox"
@@ -57,6 +61,8 @@ export interface IContractServiceStorage {
   setInstanceCache(address: AztecAddress, instance: ContractInstanceWithAddress): void
   getAddressesFromRegistry(): ContractRegistry | null
   setAddressesToRegistry(data: ContractRegistry): void
+  getMyscContractData(): MyscContractData | null
+  setMyscContractData(data: MyscContractData): void
   clearContractAddressMap(): void
   clear(): void
 }
@@ -68,6 +74,7 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
   private contractAddressMap = new Map<NetworkType, Map<ContractName, AztecAddress>>()
   private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()
   private addressRegistryData = new Map<NetworkType, ContractRegistry>()
+  private myscContractData = new Map<NetworkType, MyscContractData>()
 
   constructor(private network: NetworkType = "testnet") {}
 
@@ -134,12 +141,20 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
     this.addressRegistryData.set(this.network, data)
   }
 
+  getMyscContractData(): MyscContractData | null {
+    return this.myscContractData.get(this.network) ?? null
+  }
+  setMyscContractData(data: MyscContractData): void {
+    this.myscContractData.set(this.network, data)
+  }
+
   //––– Clear everything for *this* network –––
   clear(): void {
     this.ensureArtifactCache().clear()
     this.ensureAddressMap().clear()
     this.ensureInstanceCache().clear()
     this.addressRegistryData.delete(this.network)
+    this.myscContractData.delete(this.network)
   }
 }
 
@@ -152,6 +167,7 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
   private readonly STORAGE_KEYS = {
     INSTANCES: "obsidion_contracts_instances",
     ADDRESSES: "obsidion_contracts_addresses",
+    MYSC: "obsidion_contracts_mysc",
   }
 
   constructor(private network: NetworkType = "testnet") {}
@@ -245,8 +261,8 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
     try {
       const raw = localStorage.getItem(this.STORAGE_KEYS.ADDRESSES)
       if (!raw) return null
-      const all = JSON.parse(raw) as Record<NetworkType, ContractRegistry>
-      return all[this.network] ?? null
+      const all = JSON.parse(raw) as ContractRegistry
+      return all ?? null
     } catch (e) {
       console.warn("Error loading addresses data:", e)
       return null
@@ -254,18 +270,22 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
   }
 
   setAddressesToRegistry(data: ContractRegistry): void {
-    try {
-      const raw = localStorage.getItem(this.STORAGE_KEYS.ADDRESSES)
-      const all = raw ? (JSON.parse(raw) as Record<NetworkType, ContractRegistry>) : undefined
-      if (all) {
-        all[this.network] = data
-        localStorage.setItem(this.STORAGE_KEYS.ADDRESSES, JSON.stringify(all))
-      }
-    } catch (e) {
-      console.warn("Error saving addresses data:", e)
-    }
+    console.log("store →", data)
+    const serialized = JSON.stringify(data)
+    localStorage.setItem(this.STORAGE_KEYS.ADDRESSES, serialized)
+    console.log("saved registry:", serialized)
   }
 
+  getMyscContractData(): MyscContractData | null {
+    const obj = this.loadMap<MyscContractData>("MYSC")
+    return obj[this.network] ?? null
+  }
+
+  setMyscContractData(data: MyscContractData): void {
+    const obj = this.loadMap<MyscContractData>("MYSC")
+    obj[this.network] = data
+    this.saveMap("MYSC", obj)
+  }
   clear() {
     try {
       this.saveMap<ContractInstanceWithAddress>("INSTANCES", {})
@@ -302,45 +322,49 @@ export type ContractName = (typeof DEFAULT_CONTRACTS_NAME)[number]
 
 const getHardcodedArtifact = async (contract: ContractName, path?: string) => {
   if (path) {
-    return loadContractArtifact(await import(path))
+    return loadContractArtifact(await dynamicImport(path))
   }
 
   const dirPath = "../../contracts"
   let artifactJson = null
   if (contract === "obsidionDeployerFPC") {
-    artifactJson = await import(
-      `${dirPath}/obsidion_deployer_fpc/target/obsidion_deployer_fpc-ObsidionDeployerFPC.json`
+    artifactJson = await dynamicImport(
+      `${dirPath}/obsidion_deployer_fpc/target/obsidion_deployer_fpc-ObsidionDeployerFPC.json`,
     )
   }
   if (contract === "webauthnModule") {
-    artifactJson = await import(
-      `${dirPath}/authenticators/webauthn/target/webauthn_authenticator-WebauthnModule.json`
+    artifactJson = await dynamicImport(
+      `${dirPath}/authenticators/webauthn/target/webauthn_authenticator-WebauthnModule.json`,
     )
   }
   if (contract === "devModule") {
-    artifactJson = await import(
-      `${dirPath}/authenticators/dev/target/dev_authenticator-DevModule.json`
+    artifactJson = await dynamicImport(
+      `${dirPath}/authenticators/dev/target/dev_authenticator-DevModule.json`,
     )
   }
   if (contract === "emailRegistry") {
-    artifactJson = await import(
-      `${dirPath}/email_registry/target/email_registry-EmailRegistry.json`
+    artifactJson = await dynamicImport(
+      `${dirPath}/email_registry/target/email_registry-EmailRegistry.json`,
     )
   }
   if (contract === "identityRegistry") {
-    artifactJson = await import(
-      `${dirPath}/identity_registry/target/identity_registry-IdentityRegistry.json`
+    artifactJson = await dynamicImport(
+      `${dirPath}/identity_registry/target/identity_registry-IdentityRegistry.json`,
     )
   }
   if (contract === "USDC") {
-    artifactJson = await import(`${dirPath}/aztec_token/target/token-Token.json`)
+    artifactJson = await dynamicImport(`${dirPath}/aztec_token/target/token-Token.json`)
   }
   if (contract === "ETH" || contract === "DAI") {
-    const artifact = (await import("@aztec/noir-contracts.js/Token")).TokenContractArtifact
+    const artifact = (await dynamicImport("@aztec/noir-contracts.js/Token")).TokenContractArtifact
     return artifact
   }
 
   return loadContractArtifact(artifactJson as NoirCompiledContract)
+}
+
+const dynamicImport = async (path: string) => {
+  return await import(/* @vite-ignore */ path)
 }
 
 /**
@@ -506,9 +530,9 @@ export class ContractService {
       }
 
       // Set the registry data
-      this.storage.setAddressesToRegistry(networkData)
+      this.storage.setAddressesToRegistry(data)
 
-      return networkData
+      return data
     } catch (error) {
       console.error("Error fetching contract registry:", error)
       throw error
@@ -520,20 +544,31 @@ export class ContractService {
    * This is useful during tests when contracts are deployed on-the-fly
    * and need to be immediately available to other services
    */
-  public registerLocalContract(name: ContractName, address: AztecAddress): void {
+  public setContractAddress(name: ContractName, address: AztecAddress): void {
     console.log(`Registering local contract "${name}" at address ${address.toString()}`)
     // Store in the contract address map
     this.storage.setContractAddress(name, address)
 
-    // Store in the registry
-    const registryData = this.storage.getAddressesFromRegistry()
-    if (registryData) {
-      const networkData = registryData[this.network]
-      if (networkData) {
-        networkData[name] = address.toString()
-        this.storage.setAddressesToRegistry(registryData)
-      }
+    // 2) fetch (or default) the whole registry
+    const registryData = this.storage.getAddressesFromRegistry() || ({} as ContractRegistry)
+    console.log(`registryData: ${JSON.stringify(registryData)}`)
+
+    // 3) ensure there is _some_ object for this.network (even if it’s “empty”)
+    if (!registryData[this.network]) {
+      // cast so TS will let us assign into it
+      registryData[this.network] = {} as ContractRegistry[typeof this.network]
     }
+
+    console.log(`registryData[this.network]: ${JSON.stringify(registryData[this.network])}`)
+
+    // 4) now we can assert it’s non-null and write the new field
+    registryData[this.network]![name] = address.toString()
+
+    console.log(
+      `registryData[this.network][name]: ${JSON.stringify(registryData[this.network]![name])}`,
+    )
+    // 5) Persist back to storage
+    this.storage.setAddressesToRegistry(registryData)
   }
 
   private async loadContractsIfNeeded(): Promise<void> {
@@ -543,7 +578,7 @@ export class ContractService {
     }
   }
 
-  public async getContractAddress(contract: ContractName): Promise<AztecAddress> {
+  public async getContractAddress(contract: ContractName): Promise<AztecAddress | undefined> {
     await this.loadContractsIfNeeded()
 
     // Try to use in-memorycached data first
@@ -576,8 +611,7 @@ export class ContractService {
       }
     }
 
-    console.error(`No address found for contract ${contract}`)
-    throw new Error(`No address found for contract ${contract}`)
+    return undefined
   }
 
   /**
@@ -587,6 +621,10 @@ export class ContractService {
     try {
       // Get the contract address
       const contractAddress = await this.getContractAddress(contract)
+
+      if (!contractAddress) {
+        throw new Error(`No address found for contract ${contract}`)
+      }
 
       // Get the artifact
       const artifact = await this.getArtifactForContract(contract)
@@ -647,6 +685,9 @@ export class ContractService {
   public async getClassIdForContract(contract: ContractName): Promise<Fr> {
     // First get the address
     const address = await this.getContractAddress(contract)
+    if (!address) {
+      throw new Error(`No address found for contract ${contract}`)
+    }
     return await this.getClassIdForContractAddress(address)
   }
 
@@ -700,7 +741,7 @@ export class ContractService {
       let sandboxNode: AztecNode | null = null
       if (isSandbox) {
         sandboxNode = this.node
-        const node = createAztecNodeClient(DEFAULT_TESTNET_NODE_URL)
+        const node = createAztecNodeClient(TESTNET_NODE_URL)
         // no need to change pxe as the following flow doesn't use pxe
         await this.setActiveNetwork(node, this.pxe, "testnet")
       }
@@ -902,6 +943,39 @@ export class ContractService {
     } catch (error) {
       console.error(`Error registering user account:`, error)
       throw error
+    }
+  }
+
+  public getMyscContractData(key: string): string | boolean | null {
+    const data = this.storage.getMyscContractData()
+
+    if (key === "obsidionDeployerFPCSigningKey" && data) {
+      return data.obsidionDeployerFPCSigningKey
+    } else if (key === "burnerContract" && data) {
+      return data.burnerContract
+    }
+
+    return null
+  }
+
+  public setMyscContractData(key: string, data: string | boolean): void {
+    let myscContractData = this.storage.getMyscContractData()
+
+    if (!myscContractData) {
+      myscContractData = {
+        obsidionDeployerFPCSigningKey: "",
+        burnerContract: false,
+      }
+    }
+
+    if (key === "obsidionDeployerFPCSigningKey" && myscContractData) {
+      myscContractData.obsidionDeployerFPCSigningKey = data as string
+    } else if (key === "burnerContract" && myscContractData) {
+      myscContractData.burnerContract = data as boolean
+    }
+
+    if (myscContractData) {
+      this.storage.setMyscContractData(myscContractData)
     }
   }
 

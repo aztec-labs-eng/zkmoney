@@ -1,18 +1,5 @@
-import { p256, secp256r1 } from "@noble/curves/p256"
-import { createWebAuthnCredential, type P256Credential } from "viem/account-abstraction"
-import { bytesToHex, concatBytes, hexToBytes, sha256, stringToBytes } from "viem"
-import { intersection, range } from "lodash-es"
-import {
-  serializePublicKey,
-  type SignReturnType,
-  PublicKeyCredential,
-  CreateCredentialParameters,
-  serializeSignature,
-  base64UrlToBytes,
-  bytesToBase64Url,
-  getCredentialSignRequestOptions,
-  SignParameters,
-} from "webauthn-p256"
+import { hexToBytes } from "viem"
+import { type SignReturnType, SignParameters } from "webauthn-p256"
 import { assert } from "ts-essentials"
 import { AccountWallet, AztecAddress, Fr, SendMethodOptions, TxStatus } from "@aztec/aztec.js"
 import { KernelAuthenticatorService, IWebAuthnAuthenticatorServiceStorage } from "./interfaces.js"
@@ -29,35 +16,36 @@ let webAuthnInProgress = false
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
 
 export class WebAuthnAuthenticatorService implements KernelAuthenticatorService {
-  private deployer: AccountWallet
   private webauthnModuleAddress: AztecAddress | undefined
   private authenticator: WebAuthnAuthenticator | undefined
-  private contractService: ContractService | undefined
   private storage: IWebAuthnAuthenticatorServiceStorage
+  private contractService: ContractService = ContractService.getInstance()
   private feeService: FeePaymentService
-  private userWallet: AccountWallet
+  private deployer: AccountWallet | undefined
+  private userWallet: AccountWallet | undefined
   private webauthnAPI: IWebAuthnAPI
   private eventHandler: IEventHandler
 
   constructor(
-    deployer: AccountWallet,
-    userWallet: AccountWallet,
     storage: IWebAuthnAuthenticatorServiceStorage,
     feeService: FeePaymentService,
     webauthnAPI: IWebAuthnAPI,
     eventHandler: IEventHandler,
+    options: {
+      deployer?: AccountWallet
+      userWallet?: AccountWallet
+    },
   ) {
-    this.deployer = deployer
-    this.userWallet = userWallet
     this.storage = storage
     this.feeService = feeService
     this.webauthnAPI = webauthnAPI
     this.eventHandler = eventHandler
 
+    this.deployer = options.deployer
+    this.userWallet = options.userWallet
+
     // Try to get ContractService singleton instance
     try {
-      this.contractService = ContractService.getInstance()
-
       if (this.contractService) {
         this.contractService.registerContractWithName("webauthnModule").catch((error: any) => {
           console.error("Failed to register contracts during initialization:", error)
@@ -73,14 +61,10 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
       return this.webauthnModuleAddress
     }
 
-    // const storedAddress = await this.storage.getWebAuthnModuleAddress()
-
-    if (this.contractService) {
-      const storedAddress = await this.contractService.getContractAddress("webauthnModule")
-      if (storedAddress) {
-        this.webauthnModuleAddress = storedAddress
-        return storedAddress
-      }
+    const storedAddress = await this.contractService.getContractAddress("webauthnModule")
+    if (storedAddress) {
+      this.webauthnModuleAddress = storedAddress
+      return storedAddress
     }
 
     // If deployment is already in progress, wait for it instead of starting a new one
@@ -96,6 +80,9 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
       if (!moduleAddress) return undefined
 
       this.webauthnModuleAddress = moduleAddress
+
+      this.contractService.setContractAddress("webauthnModule", moduleAddress)
+
       return moduleAddress
     } finally {
       // Clear the global deployment promise when done
@@ -106,11 +93,11 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
   public async deployModule(): Promise<AztecAddress | undefined> {
     console.debug("deployWebAuthnModule...")
 
-    try {
-      if (!this.contractService) {
-        throw new Error("ContractService not initialized")
-      }
+    if (!this.deployer) {
+      throw new Error("Deployer not initialized")
+    }
 
+    try {
       const artifact = await this.contractService.getArtifactForContract("webauthnModule")
       const options = await this.feeService.getPaymentOptions(true)
 
@@ -194,14 +181,13 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
 
   // only used in create flow
   public async createAuthenticator(
-    addressIndex: string,
     secretKey: string,
+    address: string,
   ): Promise<KernelAuthenticatorInterface | undefined> {
     // Create new WebAuthn account
     const webauthnCredential = await this.webauthnAPI.createNewWebauthnCredential(
       secretKey,
-      addressIndex,
-      "",
+      address,
     )
 
     const webauthnModuleAddress = await this.getModuleAddress()
@@ -249,7 +235,13 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
     }
   }
 
-  async rotate(newAuthKey: WebauthnData, options?: SendMethodOptions) {
+  async rotate(newAuthKey: WebauthnData, options?: SendMethodOptions, wallet?: AccountWallet) {
+    wallet = wallet ?? this.userWallet
+
+    if (!wallet) {
+      throw new Error("User wallet not initialized")
+    }
+
     if (!this.contractService) {
       throw new Error("ContractService not initialized")
     }
@@ -260,10 +252,7 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
     )
 
     try {
-      const webauthnModule = await this.contractService.getContract(
-        "webauthnModule",
-        this.userWallet,
-      )
+      const webauthnModule = await this.contractService.getContract("webauthnModule", wallet)
 
       if (!webauthnModule) {
         throw new Error("Webauthn module contract not found")
@@ -298,8 +287,7 @@ function getFormattedDate(): string {
 export interface IWebAuthnAPI {
   createNewWebauthnCredential(
     secretKey: string,
-    addressIndex: string,
-    username: string,
+    address: string,
   ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }>
   recoverWebauthnCredential(
     credentialId?: string,
@@ -309,190 +297,11 @@ export interface IWebAuthnAPI {
   ): Promise<{ signature: SignReturnType; publicKeys: string[]; userHandle: string }>
 }
 
-export class WebAuthnAPIBrowser implements IWebAuthnAPI {
-  async createNewWebauthnCredential(
-    secretKey: string,
-    addressIndex: string,
-    username: string,
-  ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }> {
-    console.log("createNewWebauthnCredential...: ")
-
-    //   const network = NetworkStorage.getNetworkSync().type.toUpperCase()
-    //   const username = "Obsidion Wallet:" + network + ":" + getFormattedDate() + ":" + addressIndex
-    // const username = "test"
-
-    const credential: P256Credential = await createWebAuthnCredential({
-      user: {
-        name: username, // ≒ display name if displayName field is not specified
-        id: hexToBytes(secretKey as `0x${string}`),
-      },
-      authenticatorSelection: {
-        // With authenticatorAttachment set to "platform",
-        // Users will not see options for Browser-Profile Storage,
-        // Hardware security keys like YubiKey, SoloKey, or Titan.
-        // Cloud-based passkey managers like 1Password or Dashlane
-
-        // *Brave is an execption as you still see "browser profile"
-        // but it's actually storing credential in platform-level storgae.
-        authenticatorAttachment: "platform",
-
-        // To never allow even this app to get credential w/o authnetication, e.g. touch id.
-        userVerification: "required",
-
-        // To force passkey credential to be discoverable in selector popup.
-        residentKey: "required",
-        requireResidentKey: true,
-      },
-
-      // To Make sure passkeys created on this domain are only used on this domain
-      // TODO: change to the actual domain in prod
-      rp: {
-        name: "Obsidion Wallet",
-        id: window.location.hostname,
-      },
-      // this helps verify that the authenticator being used is a genuine platform-level authenticator
-      attestation: "direct",
-      pubKeyCredParams: [
-        { type: "public-key", alg: -257 },
-        { type: "public-key", alg: -7 },
-      ],
-      // extensions: {
-      // TODO 1: RPF extension
-      // WebAuthn uses the same structure for registration
-      // as authentication.
-      // While it looks like we are asking the authenticator
-      // to evaluate a PRF over the salt, this is more
-      // of a not equals null, not empty check that sets
-      // the authenticator up for future PRF use.
-      // prf: {
-      // 	eval: {
-      // 		first: new Uint8Array([]),
-      // 	},
-      // },
-      // TODO2: Large blob
-      // e.g. https://github.com/Sednaoui/eth-berlin-2024/blob/main/src/logic/passkeys.ts
-      // largeBlob: {
-      // 	support: "required", // Or "required".
-      // },
-      // },
-    } as CreateCredentialParameters)
-
-    return {
-      userId: username,
-      credentialId: credential.id,
-      pubkey: Buffer.from(hexToBytes(credential.publicKey)),
-    }
-  }
-
-  async recoverWebauthnCredential(credentialId?: string) {
-    // doesn't always have acc right
-
-    const firstPair = await this.guessPublicKeys(credentialId)
-    credentialId = credentialId ?? firstPair.signature.raw.id
-    const secondPair = await this.guessPublicKeys(credentialId)
-    const inter = intersection(firstPair.publicKeys, secondPair.publicKeys)
-
-    assert(inter.length === 1, `Failed to recover public key: length ${inter.length}`)
-
-    const publicKey = inter[0]
-    return {
-      publicKey: publicKey as string,
-      id: credentialId,
-      userHandle: firstPair.userHandle,
-    }
-  }
-
-  async guessPublicKeys(credentialId?: string) {
-    const random = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
-    const signature = await this.sign({
-      hash: random,
-      credentialId,
-    })
-
-    return {
-      signature,
-      publicKeys: await this.recoverSecp256r1PublicKeys(signature),
-      userHandle: signature.userHandle,
-    }
-  }
-
-  private async recoverSecp256r1PublicKeys(
-    signature: Pick<SignReturnType, "signature" | "webauthn">,
-  ) {
-    const clientDataJSONHash = hexToBytes(sha256(stringToBytes(signature.webauthn.clientDataJSON)))
-    const messageHash = hexToBytes(
-      sha256(concatBytes([hexToBytes(signature.webauthn.authenticatorData), clientDataJSONHash])),
-    )
-    const sig = secp256r1.Signature.fromCompact(hexToBytes(signature.signature))
-    return range(2).map((i: number) => {
-      const publicKey = sig.addRecoveryBit(i).recoverPublicKey(messageHash)
-      return serializePublicKey(publicKey)
-    })
-  }
-
-  private async sign(parameters: SignParameters): Promise<SignReturnType & { userHandle: string }> {
-    const { getFn = window.navigator.credentials.get.bind(window.navigator.credentials), ...rest } =
-      parameters
-    const options = getCredentialSignRequestOptions(rest)
-    try {
-      const credential = (await getFn(options)) as PublicKeyCredential
-      assert(credential, "credential request failed.")
-      const response = credential.response as AuthenticatorAssertionResponse
-
-      const clientDataJSON = String.fromCharCode(...new Uint8Array(response.clientDataJSON))
-      const challengeIndex = clientDataJSON.indexOf('"challenge"')
-      const typeIndex = clientDataJSON.indexOf('"type"')
-
-      const signature = this.parseAsn1Signature(
-        base64UrlToBytes(bytesToBase64Url(new Uint8Array(response.signature))),
-      )
-
-      return {
-        signature: serializeSignature(signature),
-        webauthn: {
-          authenticatorData: bytesToHex(new Uint8Array(response.authenticatorData)),
-          clientDataJSON,
-          challengeIndex,
-          typeIndex,
-          userVerificationRequired: options.publicKey!.userVerification === "required",
-        },
-        raw: credential as globalThis.PublicKeyCredential,
-        userHandle: "0x" + this.arrayBufferToHex(response.userHandle!),
-      }
-    } catch (error) {
-      throw new Error("credential request failed.", { cause: error })
-    }
-  }
-
-  private parseAsn1Signature(bytes: Uint8Array) {
-    const r_start = bytes[4] === 0 ? 5 : 4
-    const r_end = r_start + 32
-    const s_start = bytes[r_end + 2] === 0 ? r_end + 3 : r_end + 2
-
-    const r = BigInt(bytesToHex(bytes.slice(r_start, r_end)))
-    const s = BigInt(bytesToHex(bytes.slice(s_start)))
-    const n = p256.CURVE.n
-
-    return {
-      r,
-      s: s > n / 2n ? n - s : s,
-    }
-  }
-
-  private arrayBufferToHex(buffer: ArrayBuffer): string {
-    const byteArray = new Uint8Array(buffer)
-    const hexString = Array.from(byteArray)
-      .map((byte) => byte.toString(16).padStart(2, "0"))
-      .join("")
-    return hexString
-  }
-}
-
 export interface IEventHandler {
   showModal: (show: boolean) => void
 }
 
-class EventHandlerBrowser implements IEventHandler {
+export class EventHandlerBrowser implements IEventHandler {
   showModal(show: boolean) {
     window.dispatchEvent(new CustomEvent("webauthn:showModal", { detail: show }))
   }
@@ -542,35 +351,77 @@ export class WebAuthnAuthenticatorServiceStorageNode
 }
 
 export const createWebAuthnAuthenticatorService = (
-  deployer: AccountWallet,
-  userWallet: AccountWallet,
   feeService: FeePaymentService,
-  webauthnAPI: IWebAuthnAPI,
-  eventHandler: IEventHandler,
   options: {
     webauthnData?: { credentialId: string; pubkey: string }
     browserStorage?: IWebAuthnAuthenticatorServiceStorage
+    webauthnAPI?: IWebAuthnAPI
   },
+  deployer?: AccountWallet,
+  userWallet?: AccountWallet,
 ) => {
-  if (typeof window !== "undefined" && options.browserStorage) {
+  if (typeof window !== "undefined" && options.browserStorage && options.webauthnAPI) {
     return new WebAuthnAuthenticatorService(
-      deployer,
-      userWallet,
       options.browserStorage,
       feeService,
-      webauthnAPI,
-      eventHandler,
+      options.webauthnAPI,
+      new EventHandlerBrowser(),
+      {
+        deployer,
+        userWallet,
+      },
     )
   } else if (typeof window === "undefined" && options.webauthnData) {
     return new WebAuthnAuthenticatorService(
-      deployer,
-      userWallet,
       new WebAuthnAuthenticatorServiceStorageNode(options.webauthnData),
       feeService,
-      webauthnAPI,
-      eventHandler,
+      new WebAuthnAPINode(),
+      new EventHandlerNode(),
+      {
+        deployer,
+        userWallet,
+      },
     )
   } else {
     throw new Error("Invalid options")
+  }
+}
+
+export class WebAuthnAPINode implements IWebAuthnAPI {
+  async createNewWebauthnCredential(
+    secretKey: string,
+    address: string,
+  ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }> {
+    throw new Error("Not implemented")
+  }
+
+  async recoverWebauthnCredential(
+    credentialId?: string,
+  ): Promise<{ publicKey: string; id: string; userHandle: string }> {
+    throw new Error("Not implemented")
+  }
+
+  async guessPublicKeys(
+    credentialId?: string,
+  ): Promise<{ signature: SignReturnType; publicKeys: string[]; userHandle: string }> {
+    throw new Error("Not implemented")
+  }
+
+  private async recoverSecp256r1PublicKeys(
+    signature: Pick<SignReturnType, "signature" | "webauthn">,
+  ) {
+    throw new Error("Not implemented")
+  }
+
+  private async sign(parameters: SignParameters): Promise<SignReturnType & { userHandle: string }> {
+    throw new Error("Not implemented")
+  }
+
+  private parseAsn1Signature(bytes: Uint8Array) {
+    throw new Error("Not implemented")
+  }
+
+  private arrayBufferToHex(buffer: ArrayBuffer): string {
+    throw new Error("Not implemented")
   }
 }

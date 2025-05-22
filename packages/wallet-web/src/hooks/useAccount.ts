@@ -12,9 +12,10 @@ import {
   ExtraSimulateTxParams,
   ExtraParams,
   KernelAccountService,
+  AUTH_TYPE,
 } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { useNetworkContext } from "src/contexts"
+import { useNetworkContext, useObsidionDeployerContext } from "src/contexts"
 import {
   useAuthenticator,
   POPUP_MESSAGE_TYPES,
@@ -23,14 +24,16 @@ import {
   PopupMessage,
   PopupMessageIndex,
   useObsidionBridge,
+  useObsidionDeployer,
 } from "./index"
 import { getObsidionDeployer, isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
-import { EmailParams, SIGN_KEY_TYPE } from "src/types"
+import { EmailParams } from "src/types"
 import { assert } from "ts-essentials"
 
 export const useAccount = () => {
   // states
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
+  // const { obsidionDeployer } = useObsidionDeployer()
   const [masterSecretKey, setMasterSecretKey] = useState<Fr | undefined>(undefined)
   const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
   const [queueId, setQueueId] = useState<string | undefined>()
@@ -49,7 +52,7 @@ export const useAccount = () => {
     useObsidionBridge(false)
 
   const pendingSecretKeyRef = useRef<string | null>(null)
-  const pendingSignKeyTypeRef = useRef<SIGN_KEY_TYPE | 0>(0)
+  const pendingAuthTypeRef = useRef<AUTH_TYPE | 0>(0)
 
   useEffect(() => {
     if (!obsidionRpcService || !bridge || !kernelAccount || !pxe) return
@@ -144,7 +147,7 @@ export const useAccount = () => {
   useEffect(() => {
     if (!pxe) return
     loadAccountOrKey()
-  }, [pxe, masterSecretKey])
+  }, [pxe, masterSecretKey, authenticatorService])
 
   // keep calling loadKernelAccountOrKey when kernelAccount is undefined and accountExists is true
   useEffect(() => {
@@ -199,6 +202,11 @@ export const useAccount = () => {
 
     if (!isDefined(authenticator, "authenticator not found")) return
 
+    if (authenticator.getAuthType() !== currentAccount.signKeyConfig.type) {
+      console.log("authenticator authType does not match currentAccount authType")
+      return
+    }
+
     const kernelAccountService = new KernelAccountService(pxe, aztecNode)
 
     try {
@@ -227,7 +235,7 @@ export const useAccount = () => {
   }
 
   //// External functions ////
-  const createSecretKey = async (signKeyType: SIGN_KEY_TYPE, isImport: boolean) => {
+  const createSecretKey = async (authType: AUTH_TYPE, isImport: boolean) => {
     const latestIndex = AccountStorage.getTotalAccountLen()
     console.log("latestIndex in createSecretKey: ", latestIndex)
 
@@ -235,9 +243,11 @@ export const useAccount = () => {
     assert(aztecNode, "aztecNode not found")
     // type for not-yet-created account. so u should pass the type
     // instead of using the current account's type
-    const authenticatorService = await getAuthenticatorService(signKeyType, pxe, aztecNode)
+    const authenticatorService = await getAuthenticatorService(authType, pxe, aztecNode)
     assert(authenticatorService, "authenticatorService not found")
     console.log("authenticatorService in createSecretKey: ", authenticatorService)
+
+    const kernelAccountService = new KernelAccountService(pxe, aztecNode)
 
     let secretKey
     let kernelAuthenticator
@@ -250,9 +260,15 @@ export const useAccount = () => {
       secretKey = Fr.random()
       console.log("secretKey in createSecretKey: ", secretKey.toString())
 
+      const precomputedAddress = await kernelAccountService.precomputeAccountAddress(
+        pxe,
+        secretKey,
+        ACCOUNT_ADDRESS_SALT,
+      )
+
       kernelAuthenticator = await authenticatorService.createAuthenticator(
-        latestIndex.toString(),
         secretKey.toString(),
+        precomputedAddress.toString(),
       )
     }
     assert(kernelAuthenticator, "kernelAuthenticator not found")
@@ -260,16 +276,7 @@ export const useAccount = () => {
     // Store the authenticator in the ref
     authenticatorServiceRef.current = authenticatorService
     pendingSecretKeyRef.current = secretKey.toString()
-    pendingSignKeyTypeRef.current = signKeyType
-
-    const kernelAccountService = new KernelAccountService(pxe, aztecNode)
-    const precomputedAddress = await kernelAccountService.precomputeAccountAddress(
-      secretKey,
-      kernelAuthenticator,
-      ACCOUNT_ADDRESS_SALT,
-    )
-
-    return precomputedAddress.toString()
+    pendingAuthTypeRef.current = authType
   }
 
   const createAccount = async (isImport: boolean, emailParams?: EmailParams) => {
@@ -313,7 +320,11 @@ export const useAccount = () => {
       return kernelAccount.getAddress().toString()
     } else {
       try {
+        // TODO: create acc buttton should be disabled if deployer is not found
         const deployer = await getObsidionDeployer(pxe, aztecNode)
+        if (!deployer) {
+          throw new Error("Deployer not found")
+        }
         const fpcAddress = await AddressStorage.getFpcAddress()
         const isProd = NetworkStorage.isProd()
         const kernelAccountService = new KernelAccountService(pxe, aztecNode, deployer)
@@ -378,7 +389,7 @@ export const useAccount = () => {
             "pending",
             txQueueId,
             kernelAccount.getAddress().toString(),
-            pendingSignKeyTypeRef.current === SIGN_KEY_TYPE.DEV,
+            pendingAuthTypeRef.current === AUTH_TYPE.DEV,
             !!emailParams,
             "mining",
             80,
@@ -457,10 +468,10 @@ export const useAccount = () => {
   ) => {
     const authKey = kernelAccount.getAuthenticator().getAuthKey()
     console.log("authKey in createAccount: ", authKey)
-    const signKeyType = pendingSignKeyTypeRef.current
-    console.log("signingkeytype in createAccount: ", signKeyType)
+    const authType = pendingAuthTypeRef.current
+    console.log("authType in createAccount: ", authType)
 
-    if (signKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
+    if (authType === AUTH_TYPE.WEB_AUTHN) {
       console.log("addWebauthnAccount...")
       AccountStorage.addWebauthnAccount(
         accountName,
@@ -470,7 +481,7 @@ export const useAccount = () => {
           pubkey: authKey.publicKey.toString("hex"),
         },
       )
-    } else if (signKeyType === SIGN_KEY_TYPE.DEV) {
+    } else if (authType === AUTH_TYPE.DEV) {
       console.log("addDevAccount...")
 
       AccountStorage.addDevAccount(

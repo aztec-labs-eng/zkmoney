@@ -35,4 +35,4 @@ export const L1_RPC_URL = {
 export const ADDRESS_REGISTRY_URL = "https://registry.obsidion.xyz/addresses"
 export const ARTIFACT_REGISTRY_URL = "https://artifacts.obsidion.xyz/contracts"
 
-export const DEFAULT_TESTNET_NODE_URL = "https://aztec-alpha-testnet-fullnode.zkv.xyz"
+export const TESTNET_NODE_URL = "https://aztec-alpha-testnet-fullnode.zkv.xyz"

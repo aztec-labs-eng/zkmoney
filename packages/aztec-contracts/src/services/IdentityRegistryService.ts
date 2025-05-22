@@ -115,6 +115,9 @@ export class IdentityRegistryService extends EventEmitter {
           this.identityRegistryAddress = await this.contractService.getContractAddress(
             "identityRegistry",
           )
+          if (!this.identityRegistryAddress) {
+            throw new Error("Identity registry address not found")
+          }
           console.log(
             `Retrieved Identity Registry address from ContractService: ${this.identityRegistryAddress.toString()}`,
           )

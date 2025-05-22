@@ -1,14 +1,4 @@
-import {
-  AztecAddress,
-  AztecNode,
-  Fq,
-  Fr,
-  getWallet,
-  loadContractArtifact,
-  PXE,
-  AccountManager,
-  GrumpkinScalar,
-} from "@aztec/aztec.js"
+import { AztecAddress, AztecNode, Fr, PXE, AccountManager, GrumpkinScalar } from "@aztec/aztec.js"
 import { NetworkConfig, NetworkStorage, NETWORK } from "./NetworkStorage"
 import {
   ADDRESS_STORAGE_KEY,
@@ -19,20 +9,21 @@ import {
   AddressStorage,
   LAST_JWK_ID_UPDATE_CHECK_KEY,
   EmailStorage,
-  SECRET_KEY_STORAGE_KEY,
-  getSecretKeyFromLocalStorage,
-} from "src/backend/services"
+} from "src/backend"
 import {
   OBSIDION_DEPLOYER_SECRET_KEY,
   KernelAccountContractArtifact,
   ContractService,
   ObsidionDeployerFPCContractService,
+  AUTH_TYPE,
 } from "@obsidion/kernel"
 // Import ContractService directly from the artifact directory to ensure we get the latest version
 import { CompleteAddress, computePartialAddress } from "@aztec/stdlib/contract"
 import { compAddrToAztecAddrStr } from "src/utils"
-import { AddressEntry, SIGN_KEY_TYPE } from "src/types"
+import { AccountState, AddressEntry } from "src/types"
+import { SECRET_KEY_STORAGE_KEY } from "../services/storages/WebAuthnAuthenticatorServiceStorage"
 
+// TODO: don't directly rm local storage but use storage classes
 export const resetStorageForNetwork = async (networkName: string) => {
   const network = NetworkStorage.getNetworkSync()
   // set isInitialized to false
@@ -44,7 +35,7 @@ export const resetStorageForNetwork = async (networkName: string) => {
 
   // Process accounts asynchronously to collect credential IDs and clear balances
   await Promise.all(
-    accounts.map(async (account) => {
+    accounts.map(async (account: AccountState) => {
       // Check if account has WebAuthn credential ID
       const credentialId = account.signKeyConfig?.webauthnData?.credentialId
       if (credentialId) {
@@ -194,11 +185,11 @@ export const registerContractFromObsidionPXE = async (
     console.log(`Network node URL for ${network.name}: ${network.nodeUrl}`)
 
     // Get the singleton instance of ContractService
-    const contractService = ContractService.getInstance(node, pxe, networkType)
+    // const contractService = ContractService.getInstance(node, pxe, networkType)
 
     // Save addresses to ContractService
     try {
-      await contractService.saveContractAddresses(addresses)
+      // await contractService.saveContractAddresses(addresses)
       console.log("Successfully saved addresses to ContractService")
     } catch (error) {
       console.error(`Error saving contract addresses:`, error)
@@ -281,10 +272,10 @@ async function registerUserAccounts(pxe: PXE, node: AztecNode, network: NetworkC
         let secretKey: string | null = null
         const signKeyType = account.signKeyConfig?.type
 
-        if (signKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
+        if (signKeyType === AUTH_TYPE.WEB_AUTHN) {
           const credId = account.signKeyConfig?.webauthnData?.credentialId
-          secretKey = getSecretKeyFromLocalStorage(credId)
-        } else if (signKeyType === SIGN_KEY_TYPE.DEV) {
+          // secretKey = getSecretKeyFromLocalStorage(credId)
+        } else if (signKeyType === AUTH_TYPE.DEV) {
           secretKey = account.signKeyConfig?.devKey
         }
 

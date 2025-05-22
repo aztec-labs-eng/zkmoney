@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react"
-import { shortenAddress, getSignKeyTypeIdToName, compAddrToAztecAddrStr } from "src/utils"
+import { shortenAddress, getAuthTypeIdToName, compAddrToAztecAddrStr } from "src/utils"
 import {
   X,
   Trash2,
@@ -60,7 +60,7 @@ export function AccountsManager({
         loadedAccounts.map(async (acc) => ({
           address: await compAddrToAztecAddrStr(acc.completeAddress),
           name: acc.name,
-          type: getSignKeyTypeIdToName(acc.signKeyConfig.type),
+          type: getAuthTypeIdToName(acc.signKeyConfig.type),
         })),
       )
       setAccounts(accounts)
@@ -101,7 +101,7 @@ export function AccountsManager({
             loadedAccounts.map(async (acc) => ({
               address: await compAddrToAztecAddrStr(acc.completeAddress),
               name: acc.name,
-              type: getSignKeyTypeIdToName(acc.signKeyConfig.type),
+              type: getAuthTypeIdToName(acc.signKeyConfig.type),
             })),
           )
         ).filter((x) => x.address !== address)

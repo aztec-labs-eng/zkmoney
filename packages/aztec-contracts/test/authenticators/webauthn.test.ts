@@ -21,6 +21,7 @@ import {
   IEventHandler,
   IWebAuthnAPI,
   KernelAccountService,
+  WebAuthnAPINode,
   WebAuthnAuthenticatorService,
 } from "../../src/services"
 import { SignReturnType } from "webauthn-p256"
@@ -57,23 +58,21 @@ describe("WebAuthn Authenticator", () => {
     contractService = ContractService.getInstance(node, pxe, "sandbox")
     kernelAccountService = new KernelAccountService(pxe, node, deployer)
     deployerAddress = deployer.getAddress()
-    webauthnAPI = new WebAuthnAPINode()
     eventHandler = new EventHandlerNode()
     feeService = new FeePaymentService(pxe, deployerAddress)
 
     //new identity registry service
     webauthnAuthenticatorService = createWebAuthnAuthenticatorService(
-      deployer,
-      user,
       feeService,
-      webauthnAPI,
-      eventHandler,
       {
         webauthnData: {
           credentialId,
           pubkey,
         },
+        webauthnAPI: new WebAuthnAPINode(),
       },
+      deployer,
+      user,
     )
   })
 
@@ -90,7 +89,7 @@ describe("WebAuthn Authenticator", () => {
       throw new Error("Authenticator address is not defined")
     }
 
-    contractService.registerLocalContract("webauthnModule", authenticatorAddress)
+    contractService.setContractAddress("webauthnModule", authenticatorAddress)
   })
 
   it("install the authenticator", async () => {
@@ -670,44 +669,4 @@ async function getMockAuthWitness(): Promise<AuthWitness> {
     messageHash,
     rawAuthwit.map((a) => Fr.fromHexString(a)),
   )
-}
-
-export class WebAuthnAPINode implements IWebAuthnAPI {
-  async createNewWebauthnCredential(
-    secretKey: string,
-    addressIndex: string,
-    username: string,
-  ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }> {
-    throw new Error("Not implemented")
-  }
-
-  async recoverWebauthnCredential(
-    credentialId?: string,
-  ): Promise<{ publicKey: string; id: string; userHandle: string }> {
-    throw new Error("Not implemented")
-  }
-
-  async guessPublicKeys(
-    credentialId?: string,
-  ): Promise<{ signature: SignReturnType; publicKeys: string[]; userHandle: string }> {
-    throw new Error("Not implemented")
-  }
-
-  private async recoverSecp256r1PublicKeys(
-    signature: Pick<SignReturnType, "signature" | "webauthn">,
-  ) {
-    throw new Error("Not implemented")
-  }
-
-  private async sign(parameters: SignParameters): Promise<SignReturnType & { userHandle: string }> {
-    throw new Error("Not implemented")
-  }
-
-  private parseAsn1Signature(bytes: Uint8Array) {
-    throw new Error("Not implemented")
-  }
-
-  private arrayBufferToHex(buffer: ArrayBuffer): string {
-    throw new Error("Not implemented")
-  }
 }

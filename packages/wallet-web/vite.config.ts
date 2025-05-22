@@ -55,7 +55,7 @@ const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "account_escrow-AccountEscrow.json", chunkName: "account-escrow-artifact" },
 ]
 
-export default defineConfig(({}) => {
+export default defineConfig(() => {
   console.log("process.env.NODE_ENV", process.env.NODE_ENV)
   const isDev = process.env.NODE_ENV === "development"
 

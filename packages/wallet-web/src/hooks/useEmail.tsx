@@ -1,14 +1,14 @@
 import { useState, useEffect } from "react"
 import { AddressStorage, LastJwkIdUpdateStorage } from "src/backend"
-import { useAccountContext, useNetworkContext } from "src/contexts"
-import { getObsidionDeployer } from "src/utils/obsidionDeployer"
+import { useAccountContext, useNetworkContext, useObsidionDeployerContext } from "src/contexts"
 import { EmailRegistryService, JWK_UPDATE_INTERVAL } from "@obsidion/kernel"
 
 const backendUrl = import.meta.env.VITE_BACKEND_URL || "https://registry.obsidion.xyz/email"
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
 
-export const useEmail = (wait?: boolean) => {
+export const useEmail = () => {
   const { pxe, currentNetwork, isPXESynched, aztecNode } = useNetworkContext()
+  const { obsidionDeployer } = useObsidionDeployerContext()
   const [emailRegistryService, setEmailRegistryService] = useState<EmailRegistryService | null>(
     null,
   )
@@ -16,10 +16,12 @@ export const useEmail = (wait?: boolean) => {
 
   useEffect(() => {
     const initEmailService = async () => {
-      if (!pxe || !currentNetwork || !isPXESynched || wait || !aztecNode) return
+      if (!pxe || !currentNetwork || !isPXESynched || !aztecNode || !obsidionDeployer) return
 
       try {
-        const admin = await getObsidionDeployer(pxe, aztecNode)
+        const admin = obsidionDeployer
+        if (!admin) return
+
         const networkId = currentNetwork.id
 
         const emailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
@@ -47,7 +49,7 @@ export const useEmail = (wait?: boolean) => {
       }
     }
     initEmailService()
-  }, [pxe, aztecNode, isPXESynched, wait, currentNetwork])
+  }, [pxe, aztecNode, isPXESynched, currentNetwork, obsidionDeployer])
 
   // periodical check if jwik isn't expired and update jwk if expired
   useEffect(() => {

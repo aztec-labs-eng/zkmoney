@@ -1,19 +1,26 @@
-import { useEffect, useState } from "react"
-import { useNetworkContext } from "src/contexts"
+import { useEffect, useState, useRef } from "react"
+import { useNetworkContext, useObsidionDeployerContext } from "src/contexts"
 import {
   AccountStorage,
-  WebAuthnServiceService,
+  WebAuthnAuthenticatorService,
   KernelAuthenticatorService,
   DevModeAuthenticatorService,
+  createWebAuthnAuthenticatorService,
+  FeePaymentService,
+  createDevModeAuthenticatorService,
+  DevModeAuthenticatorServiceStorageBrowser,
+  WebAuthnAPIBrowser,
+  WebAuthnAuthenticatorServiceStorageWeb,
+  AUTH_TYPE,
 } from "src/backend"
-import { SIGN_KEY_TYPE } from "src/types"
-import { AztecNode, PXE } from "@aztec/aztec.js"
-import { useRef } from "react"
+import { AccountWallet, AztecNode, PXE } from "@aztec/aztec.js"
+import { getObsidionDeployer } from "src/utils/obsidionDeployer"
 
 export const useAuthenticator = () => {
-  const { pxe, aztecNode } = useNetworkContext()
+  const { pxe, aztecNode, currentNetwork } = useNetworkContext()
+  const { obsidionDeployer } = useObsidionDeployerContext()
   const [webAuthnAuthenticatorService, setWebAuthnService] =
-    useState<WebAuthnServiceService | null>(null)
+    useState<WebAuthnAuthenticatorService | null>(null)
   const [devModeAuthenticatorService, setDevModeAuthenticatorService] =
     useState<DevModeAuthenticatorService | null>(null)
   const [showUnlockModal, setShowUnlockModal] = useState<boolean>(false)
@@ -24,37 +31,82 @@ export const useAuthenticator = () => {
   const authenticatorServiceRef = useRef<KernelAuthenticatorService | undefined>(undefined)
 
   useEffect(() => {
-    const initiWebAuthnService = () => {
-      if (!pxe || !aztecNode) return
+    console.log("currentNetwork in useAuthenticator", currentNetwork)
+    if (!currentNetwork?.isInitialized) return
+    const initWebAuthnService = async () => {
+      console.log("initWebAuthnService in useAuthenticator]: ", obsidionDeployer)
+      if (!pxe || !aztecNode || !obsidionDeployer) return
 
-      const service = new WebAuthnServiceService(pxe, aztecNode)
+      const feeService = new FeePaymentService(pxe, obsidionDeployer.getAddress())
+      const service = createWebAuthnAuthenticatorService(
+        feeService,
+        {
+          browserStorage: new WebAuthnAuthenticatorServiceStorageWeb(),
+          webauthnAPI: new WebAuthnAPIBrowser(),
+        },
+        obsidionDeployer,
+      )
       setWebAuthnService(service)
     }
 
-    const initDevModeAuthenticatorService = () => {
-      if (!pxe || !aztecNode) return
-      const service = new DevModeAuthenticatorService(pxe, aztecNode)
+    const initDevModeAuthenticatorService = async () => {
+      if (!pxe || !aztecNode || !obsidionDeployer) return
+
+      const feeService = new FeePaymentService(pxe, obsidionDeployer.getAddress())
+      const service = createDevModeAuthenticatorService(feeService, {
+        deployer: obsidionDeployer,
+        browserStorage: new DevModeAuthenticatorServiceStorageBrowser(),
+      })
       setDevModeAuthenticatorService(service)
     }
 
-    initiWebAuthnService()
+    initWebAuthnService()
     initDevModeAuthenticatorService()
-  }, [pxe])
+  }, [pxe, aztecNode, currentNetwork, obsidionDeployer])
 
   useEffect(() => {
-    if (!pxe || !aztecNode) return
+    if (!pxe || !aztecNode || !obsidionDeployer) return
     const currentAccount = AccountStorage.getCurrentAccount()
     if (!currentAccount) return
 
-    getAuthenticatorService(currentAccount.signKeyConfig.type, pxe, aztecNode)
-  }, [webAuthnAuthenticatorService, devModeAuthenticatorService, pxe, aztecNode])
+    getAuthenticatorService(currentAccount.signKeyConfig.type, pxe, aztecNode, obsidionDeployer)
+  }, [webAuthnAuthenticatorService, devModeAuthenticatorService, pxe, aztecNode, obsidionDeployer])
 
-  async function getAuthenticatorService(signKeyType: SIGN_KEY_TYPE, pxe: PXE, aztecNode: AztecNode) {
+  async function getAuthenticatorService(
+    authType: AUTH_TYPE,
+    pxe: PXE,
+    aztecNode: AztecNode,
+    obsidionDeployer?: AccountWallet,
+  ) {
+    console.log("getAuthenticatorService in useAuthenticator", authType)
     let service
-    if (signKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
-      service = webAuthnAuthenticatorService ?? new WebAuthnServiceService(pxe, aztecNode)
-    } else if (signKeyType === SIGN_KEY_TYPE.DEV) {
-      service = devModeAuthenticatorService ?? new DevModeAuthenticatorService(pxe, aztecNode)
+
+    if (!obsidionDeployer) {
+      obsidionDeployer = await getObsidionDeployer(pxe, aztecNode)
+    }
+    if (!obsidionDeployer) {
+      throw new Error("Obsidion deployer not found")
+    }
+    const feeService = new FeePaymentService(pxe, obsidionDeployer.getAddress())
+
+    if (authType === AUTH_TYPE.WEB_AUTHN) {
+      service =
+        webAuthnAuthenticatorService ??
+        createWebAuthnAuthenticatorService(
+          feeService,
+          {
+            browserStorage: new WebAuthnAuthenticatorServiceStorageWeb(),
+            webauthnAPI: new WebAuthnAPIBrowser(),
+          },
+          obsidionDeployer,
+        )
+    } else if (authType === AUTH_TYPE.DEV) {
+      service =
+        devModeAuthenticatorService ??
+        createDevModeAuthenticatorService(feeService, {
+          deployer: obsidionDeployer,
+          browserStorage: new DevModeAuthenticatorServiceStorageBrowser(),
+        })
     }
     setAuthenticatorService(service)
     return service

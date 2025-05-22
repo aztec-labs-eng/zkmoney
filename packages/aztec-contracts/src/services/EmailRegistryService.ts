@@ -110,6 +110,9 @@ export class EmailRegistryService extends EventEmitter {
         try {
           //get address from contract service
           this.emailRegistryAddress = await this.contractService.getContractAddress("emailRegistry")
+          if (!this.emailRegistryAddress) {
+            throw new Error("Email registry address not found")
+          }
           console.log(`Fetched Email Registry contract at ${this.emailRegistryAddress.toString()}`)
         } catch (error) {
           console.error("Error fetching Email Registry contract from ContractService:", error)

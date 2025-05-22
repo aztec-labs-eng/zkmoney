@@ -1,8 +1,7 @@
-import { AztecAddress } from "@aztec/aztec.js"
 import { IWebAuthnAuthenticatorServiceStorage } from "@obsidion/kernel"
-import { AccountStorage, AddressStorage } from "../storages"
+import { AccountStorage } from "../../storages"
 
-const SECRET_KEY_STORAGE_KEY = "obsidion_secret_keys_in_passkey"
+export const SECRET_KEY_STORAGE_KEY = "obsidion_secret_keys_in_passkey"
 
 export class WebAuthnAuthenticatorServiceStorageWeb
   implements IWebAuthnAuthenticatorServiceStorage

@@ -72,6 +72,9 @@ export class TokenTransactionService extends EventEmitter {
       if (this.contractService) {
         try {
           this.tokenAddress = await this.contractService.getContractAddress(this.tokenType)
+          if (!this.tokenAddress) {
+            throw new Error("Token address not found")
+          }
           console.log(`Fetched ${this.tokenType} contract at ${this.tokenAddress.toString()}`)
           const artifact = await this.contractService.getArtifactForContract(this.tokenType)
           const tokenInstance = this.contractService.getContractWithArtifactAndAddress(

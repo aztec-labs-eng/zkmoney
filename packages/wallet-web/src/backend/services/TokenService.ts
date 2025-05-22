@@ -3,13 +3,12 @@ import { formatUnits, parseUnits } from "viem"
 import { compAddrToAztecAddr, getEmailRegistryURL, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
-import { AccountStorage, BalanceStorage } from "./storages"
+import { AccountStorage, BalanceStorage, TokenStorage } from "../storages"
 import {
   KernelAccountWalletWithKey,
   RETRY_TRANSACTION_WAIT_OPTIONS,
   simulatePublicCall,
 } from "@obsidion/kernel"
-import { TokenStorage } from "./storages/TokenStorage"
 import { EventEmitter } from "eventemitter3"
 import { createAsyncTransaction, TokenTransactionResult, TESTNET_TIMEOUT } from "@obsidion/kernel"
 import { ASSET_CONSTANTS } from "./AssetConstants"
@@ -22,12 +21,12 @@ const SIMPLE_TOKEN_CLASS_ID = "0x24ebbf58b999aad0b15a44b1f0f0cb394bf3e3e2fcdd27c
 
 export class TokenService extends EventEmitter {
   private isLoadingBalances = false
+  private tokenTransactionService: TokenTransactionService
 
   constructor(
     public pxe: PXE,
     public node: AztecNode,
     private currentWallet: KernelAccountWalletWithKey,
-    private tokenTransactionService: TokenTransactionService,
     private timeout?: number,
   ) {
     super()

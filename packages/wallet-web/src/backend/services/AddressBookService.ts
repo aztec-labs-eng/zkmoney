@@ -1,5 +1,5 @@
 import { AddressEntry } from "src/types"
-import { NetworkStorage } from "./storages"
+import { NetworkStorage } from "../storages"
 
 export const ADDRESS_BOOK_STORAGE_KEY = "obsidion_addressbook"
 export const GLOBAL_ADDRESS_BOOK_STORAGE_KEY = "obsidion_global_addressbook"
@@ -17,14 +17,14 @@ export class AddressBookService {
   private loadFromStorage(): void {
     // Check if global address book already exists
     const globalStored = localStorage.getItem(GLOBAL_ADDRESS_BOOK_STORAGE_KEY)
-    
+
     if (globalStored) {
       // If global address book exists, use it
       this.networkEntriesMap = JSON.parse(globalStored)
     } else {
       // If not, check for legacy data and migrate if needed
       const legacyStored = localStorage.getItem(ADDRESS_BOOK_STORAGE_KEY)
-      
+
       if (legacyStored) {
         // Migrate from legacy format
         this.networkAddressMap = JSON.parse(legacyStored)
@@ -39,40 +39,40 @@ export class AddressBookService {
   private migrateFromLegacyFormat(): void {
     // Create the new structure
     this.networkEntriesMap = {}
-    
+
     // For each network in the old structure
-    Object.keys(this.networkAddressMap).forEach(network => {
+    Object.keys(this.networkAddressMap).forEach((network) => {
       const networkMap = this.networkAddressMap[network]
       const allEntries: AddressEntry[] = []
-      
+
       // For each wallet address in this network
-      Object.keys(networkMap).forEach(walletAddress => {
+      Object.keys(networkMap).forEach((walletAddress) => {
         const entries = networkMap[walletAddress]
-        
+
         // Add all entries, avoiding duplicates
-        entries.forEach(entry => {
+        entries.forEach((entry) => {
           // Check if this entry is already in allEntries (checking by address)
           const isDuplicate = allEntries.some(
-            existing => 
+            (existing) =>
               existing.address === entry.address ||
-              existing.email === entry.email || 
-              existing.name.trim().replace(/\s+/g, "").toLowerCase() === 
-              entry.name.trim().replace(/\s+/g, "").toLowerCase()
+              existing.email === entry.email ||
+              existing.name.trim().replace(/\s+/g, "").toLowerCase() ===
+                entry.name.trim().replace(/\s+/g, "").toLowerCase(),
           )
-          
+
           if (!isDuplicate) {
             allEntries.push(entry)
           }
         })
       })
-      
+
       // Store combined entries for this network
       this.networkEntriesMap[network] = allEntries
     })
-    
+
     // Save the new structure
     this.saveToStorage()
-    
+
     // Clean up the old structure
     this.networkAddressMap = {}
     localStorage.removeItem(ADDRESS_BOOK_STORAGE_KEY)
@@ -103,7 +103,7 @@ export class AddressBookService {
 
   public addEntries(entries: AddressEntry[]): void {
     const networkEntries = this.getCurrentNetworkEntries()
-    
+
     entries.forEach((entry) => {
       this.validateDuplicateEntry(entry)
     })
@@ -114,7 +114,7 @@ export class AddressBookService {
 
   public modifyEntry(entry: AddressEntry, originalAddress: string): void {
     const networkEntries = this.getCurrentNetworkEntries()
-    
+
     // If address is being changed, validate the new one
     if (originalAddress !== entry.address) {
       this.validateDuplicateEntry(entry)
@@ -125,9 +125,9 @@ export class AddressBookService {
         this.validateDuplicateEmail(entry.email)
       }
     }
-    
+
     // Find and update the entry
-    const index = networkEntries.findIndex(e => e.address === originalAddress)
+    const index = networkEntries.findIndex((e) => e.address === originalAddress)
     if (index !== -1) {
       networkEntries[index] = entry
       this.saveToStorage()
@@ -136,36 +136,36 @@ export class AddressBookService {
 
   private validateDuplicateEntry(entry: AddressEntry) {
     const networkEntries = this.getCurrentNetworkEntries()
-    
+
     // Validate address
-    if (networkEntries.some(e => e.address === entry.address)) {
+    if (networkEntries.some((e) => e.address === entry.address)) {
       throw new Error("Duplicate entry - address")
     }
-    
+
     // Validate email if provided
-    if (entry.email && networkEntries.some(e => e.email === entry.email)) {
+    if (entry.email && networkEntries.some((e) => e.email === entry.email)) {
       throw new Error("Duplicate entry - email")
     }
-    
+
     // Validate name
     this.validateDuplicateName(entry.name)
   }
-  
+
   private validateDuplicateName(name: string) {
     const networkEntries = this.getCurrentNetworkEntries()
     const normalizedName = name.trim().replace(/\s+/g, "").toLowerCase()
-    
-    if (networkEntries.some(e => 
-      e.name.trim().replace(/\s+/g, "").toLowerCase() === normalizedName
-    )) {
+
+    if (
+      networkEntries.some((e) => e.name.trim().replace(/\s+/g, "").toLowerCase() === normalizedName)
+    ) {
       throw new Error("Duplicate entry - name")
     }
   }
-  
+
   private validateDuplicateEmail(email: string) {
     const networkEntries = this.getCurrentNetworkEntries()
-    
-    if (networkEntries.some(e => e.email === email)) {
+
+    if (networkEntries.some((e) => e.email === email)) {
       throw new Error("Duplicate entry - email")
     }
   }
@@ -173,7 +173,7 @@ export class AddressBookService {
   public removeEntry(address: string): void {
     const networkEntries = this.getCurrentNetworkEntries()
     this.networkEntriesMap[NetworkStorage.getNetworkSync().name] = networkEntries.filter(
-      entry => entry.address !== address
+      (entry) => entry.address !== address,
     )
     this.saveToStorage()
   }

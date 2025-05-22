@@ -11,6 +11,7 @@ import {
   CompleteAddress,
   SentTx,
   AztecNode,
+  AuthWitness,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
@@ -20,7 +21,7 @@ import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey
 import { KernelAccount } from "../kernel/KernelAccount.js"
 import { KernelAccountContract, KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
 import { KernelAuthenticatorInterface } from "../kernel/authenticators/index.js"
-import { EmailParams, FEE_MULTIPLIER } from "../utils/index.js"
+import { AUTH_TYPE, EmailParams, FEE_MULTIPLIER } from "../utils/index.js"
 import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "../fee/index.js"
 import { createAsyncTransaction } from "../utils/helper.js"
 type FeeOps = {
@@ -224,27 +225,6 @@ export class KernelAccountService {
   }
 
   /**
-   * Precomputes the account address for a given secret key and salt.
-   * @param pxe - An PXE server instance.
-   * @param secretKey - Secret key used to derive all the keystore keys.
-   * @param authWitnessProvider - Auth witness provider instance.
-   * @param salt - Deployment salt.
-   */
-  public async precomputeAccountAddress(
-    secretKey: Fr,
-    authWitnessProvider: KernelAuthenticatorInterface,
-    salt: Salt,
-  ): Promise<AztecAddress> {
-    const accountManager = await AccountManager.create(
-      this.pxe,
-      secretKey,
-      new KernelAccountContractClass(authWitnessProvider),
-      salt,
-    )
-    return accountManager.getAddress()
-  }
-
-  /**
    * Constructs the options for the deploy transaction.
    * @param pxe - An PXE server instance.
    * @param deployer - The deployer account.
@@ -291,4 +271,52 @@ export class KernelAccountService {
 
     return { gasSettings, paymentMethod }
   }
+
+  /**
+   * Precomputes the account address for a given secret key and salt.
+   * @param pxe - An PXE server instance.
+   * @param secretKey - Secret key used to derive all the keystore keys.
+   * @param authWitnessProvider - Auth witness provider instance.
+   * @param salt - Deployment salt.
+   */
+  public async precomputeAccountAddress(
+    pxe: PXE,
+    secretKey: Fr,
+    salt: Salt,
+  ): Promise<AztecAddress> {
+    const accountManager = await AccountManager.create(
+      pxe,
+      secretKey,
+      new KernelAccountContractClass(mockKernelAuthenticator),
+      salt,
+    )
+    return accountManager.getAddress()
+  }
+}
+
+export const mockKernelAuthenticator: KernelAuthenticatorInterface = {
+  getAddress(): AztecAddress {
+    return AztecAddress.ZERO
+  },
+  getAuthKey() {
+    return Fr.random()
+  },
+  getAuthType() {
+    return AUTH_TYPE.WEB_AUTHN
+  },
+  getDeploymentFunctionAndArgs() {
+    return Promise.resolve({
+      constructorName: "KernelAccount",
+      constructorArgs: [],
+    })
+  },
+  rotate() {
+    return Promise.resolve()
+  },
+  uninstall() {
+    return Promise.resolve()
+  },
+  createAuthWit(messageHash: Fr) {
+    return Promise.resolve(new AuthWitness(messageHash, [Fr.ZERO]))
+  },
 }
