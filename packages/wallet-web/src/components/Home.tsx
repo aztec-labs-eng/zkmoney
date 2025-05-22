@@ -41,7 +41,7 @@ export function Home() {
 
   return (
     <>
-      <Banner message="The Aztec Testnet is congested right now. Your transactions may take longer or may be dropped." />
+      <Banner message="Obsidion is undergoing maintenance. Please check back soon." />
       <AccountDisplay />
       <Balance />
     </>
