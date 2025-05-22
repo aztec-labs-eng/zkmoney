@@ -9,11 +9,16 @@ import {
   AccountWallet,
   Contract,
   NoirCompiledContract,
+  createAztecNodeClient,
 } from "@aztec/aztec.js"
 import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { computePartialAddress, ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/feeJuiceDeployer.js"
-import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../utils/constants.js"
+import {
+  ADDRESS_REGISTRY_URL,
+  ARTIFACT_REGISTRY_URL,
+  DEFAULT_TESTNET_NODE_URL,
+} from "../utils/constants.js"
 import { assert } from "ts-essentials"
 
 // Registry response interface
@@ -123,14 +128,9 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
   }
   //––– Registry data –––
   getAddressesFromRegistry(): ContractRegistry | null {
-    console.log(`getAddressesFromRegistry...`)
-    console.log(`this.addressRegistryData: ${this.addressRegistryData.get(this.network)}`)
     return this.addressRegistryData.get(this.network) ?? null
   }
   setAddressesToRegistry(data: ContractRegistry): void {
-    console.log(`setAddressesToRegistry...`)
-    console.log(`data: ${data}`)
-    console.log(`this.network: ${this.network}`)
     this.addressRegistryData.set(this.network, data)
   }
 
@@ -309,7 +309,7 @@ const getHardcodedArtifact = async (contract: ContractName, path?: string) => {
   let artifactJson = null
   if (contract === "obsidionDeployerFPC") {
     artifactJson = await import(
-      `${dirPath}/obsidion_deployer_fpc/targts/obsidion_deployer_fpc-ObsidionDeployerFPC.json`
+      `${dirPath}/obsidion_deployer_fpc/target/obsidion_deployer_fpc-ObsidionDeployerFPC.json`
     )
   }
   if (contract === "webauthnModule") {
@@ -677,20 +677,32 @@ export class ContractService {
     contract: ContractName,
     options?: GetArtifactOptions,
   ): Promise<ContractArtifact> {
-    const { hardcodeArtifactPath } = options || {}
+    console.log("getting artifact for contract", contract)
+    // Check if already cached
+    const cachedArtifactPromise = this.storage.getArtifactCache().get(contract)
+    if (cachedArtifactPromise) {
+      console.log(`Using cached artifact for ${contract}`)
+      return cachedArtifactPromise
+    }
 
-    if (this.network === "sandbox") {
+    const { type, hardcodeArtifactPath } = options || {}
+
+    // if its node env, e.g. testing, we load the artifact from the local path
+    if (this.storage instanceof NodeContractServiceStorage && type === "hardcoded") {
       const artifact = getHardcodedArtifact(contract, hardcodeArtifactPath)
       this.storage.setArtifactCache(contract, artifact)
       return artifact
     }
 
     try {
-      // Check if already cached
-      const cachedArtifactPromise = this.storage.getArtifactCache().get(contract)
-      if (cachedArtifactPromise) {
-        console.log(`Using cached artifact for ${contract}`)
-        return cachedArtifactPromise
+      // uglyyyy
+      let isSandbox = this.network === "sandbox"
+      let sandboxNode: AztecNode | null = null
+      if (isSandbox) {
+        sandboxNode = this.node
+        const node = createAztecNodeClient(DEFAULT_TESTNET_NODE_URL)
+        // no need to change pxe as the following flow doesn't use pxe
+        await this.setActiveNetwork(node, this.pxe, "testnet")
       }
 
       // Make sure addresses are loaded for testnet
@@ -700,6 +712,15 @@ export class ContractService {
       const artifactPromise = (async () => {
         // Get the class ID and download artifact from testnet
         const classId = await this.getClassIdForContract(contract)
+
+        // This has to be inside this promise instead of outside e.g. below this promise
+        // so that network won't change in the middle of getClassIdForContract()
+        if (isSandbox && sandboxNode) {
+          // reset to sandbox
+          console.log("resetting to sandbox")
+          await this.setActiveNetwork(sandboxNode, this.pxe, "sandbox")
+        }
+
         // Get the artifact for the class ID
         return this.getArtifactForClassId(classId)
       })()
@@ -882,5 +903,21 @@ export class ContractService {
       console.error(`Error registering user account:`, error)
       throw error
     }
+  }
+
+  public clearCache() {
+    this.storage.clear()
+  }
+
+  public clearArtifactCache() {
+    this.storage.getArtifactCache().clear()
+  }
+
+  public clearContractAddressMap() {
+    this.storage.clearContractAddressMap()
+  }
+
+  public clearInstanceCache() {
+    this.storage.getInstanceCache().clear()
   }
 }

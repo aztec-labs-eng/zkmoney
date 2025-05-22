@@ -223,6 +223,74 @@ describe("Contract Service Tests", () => {
     expect(usdcTokenClassId2).toBe(usdcTokenClassId)
   })
 
+  it("gets the artifact for a contract by reading hardcoded artifacts", async () => {
+    // clear
+    contractService.clearArtifactCache()
+
+    const options = {
+      type: "hardcoded" as const,
+    }
+    const obsidionDeployerFPCArtifact = await contractService.getArtifactForContract(
+      "obsidionDeployerFPC",
+      options,
+    )
+    // console.log("Obsidion Deployer FPC Artifact:", obsidionDeployerFPCArtifact)
+    expect(obsidionDeployerFPCArtifact).toBeInstanceOf(Object)
+    expect(obsidionDeployerFPCArtifact).toHaveProperty("functions")
+
+    const webauthnModuleArtifact = await contractService.getArtifactForContract(
+      "webauthnModule",
+      options,
+    )
+    // console.log("Webauthn Module Artifact:", webauthnModuleArtifact)
+    expect(webauthnModuleArtifact).toBeInstanceOf(Object)
+    expect(webauthnModuleArtifact).toHaveProperty("functions")
+
+    const identityRegistryArtifact = await contractService.getArtifactForContract(
+      "identityRegistry",
+      options,
+    )
+    //console.log("Identity Registry Artifact:", identityRegistryArtifact)
+    expect(identityRegistryArtifact).toBeInstanceOf(Object)
+    expect(identityRegistryArtifact).toHaveProperty("functions")
+
+    const emailRegistryArtifact = await contractService.getArtifactForContract(
+      "emailRegistry",
+      options,
+    )
+    //console.log("Email Registry Artifact:", emailRegistryArtifact)
+    expect(emailRegistryArtifact).toBeInstanceOf(Object)
+    expect(emailRegistryArtifact).toHaveProperty("functions")
+
+    const devModuleArtifact = await contractService.getArtifactForContract("devModule", options)
+    // console.log("Dev Module Artifact:", devModuleArtifact)
+    expect(devModuleArtifact).toBeInstanceOf(Object)
+    expect(devModuleArtifact).toHaveProperty("functions")
+
+    //this artifact is not stored, this is ok
+    // const burnerContractArtifact = await contractService.getArtifactForContract("burnerContract")
+    // console.log("Burner Contract Artifact:", burnerContractArtifact)
+    // expect(burnerContractArtifact).toBeInstanceOf(Object)
+    // expect(burnerContractArtifact).toHaveProperty('functions')
+
+    // const fpcAddressArtifact = await contractService.getArtifactForContract("fpcAddress")
+    // //console.log("FPC Address Artifact:", fpcAddressArtifact)
+    // expect(fpcAddressArtifact).toBeInstanceOf(Object)
+    // expect(fpcAddressArtifact).toHaveProperty('functions')
+
+    const ethTokenAddressArtifact = await contractService.getArtifactForContract("ETH", options)
+    expect(ethTokenAddressArtifact).toBeInstanceOf(Object)
+    expect(ethTokenAddressArtifact).toHaveProperty("functions")
+
+    const daiTokenAddressArtifact = await contractService.getArtifactForContract("DAI", options)
+    expect(daiTokenAddressArtifact).toBeInstanceOf(Object)
+    expect(daiTokenAddressArtifact).toHaveProperty("functions")
+
+    const usdcTokenArtifact = await contractService.getArtifactForContract("USDC", options)
+    expect(usdcTokenArtifact).toBeInstanceOf(Object)
+    expect(usdcTokenArtifact).toHaveProperty("functions")
+  })
+
   let obsidionDeployerFPCArtifact: ContractArtifact
   let webauthnModuleArtifact: ContractArtifact
   let identityRegistryArtifact: ContractArtifact
@@ -230,7 +298,7 @@ describe("Contract Service Tests", () => {
   let devModuleArtifact: ContractArtifact
   let usdcTokenArtifact: ContractArtifact
 
-  it("gets the artifact for a contract", async () => {
+  it("gets the artifact for a contract by fetching from the registry", async () => {
     obsidionDeployerFPCArtifact = await contractService.getArtifactForContract(
       "obsidionDeployerFPC",
     )
@@ -257,28 +325,6 @@ describe("Contract Service Tests", () => {
     // console.log("Dev Module Artifact:", devModuleArtifact)
     expect(devModuleArtifact).toBeInstanceOf(Object)
     expect(devModuleArtifact).toHaveProperty("functions")
-
-    //this artifact is not stored, this is ok
-    // const burnerContractArtifact = await contractService.getArtifactForContract("burnerContract")
-    // console.log("Burner Contract Artifact:", burnerContractArtifact)
-    // expect(burnerContractArtifact).toBeInstanceOf(Object)
-    // expect(burnerContractArtifact).toHaveProperty('functions')
-
-    // const fpcAddressArtifact = await contractService.getArtifactForContract("fpcAddress")
-    // //console.log("FPC Address Artifact:", fpcAddressArtifact)
-    // expect(fpcAddressArtifact).toBeInstanceOf(Object)
-    // expect(fpcAddressArtifact).toHaveProperty('functions')
-
-    //we only have the USDC artifact stored
-    // const ethTokenAddressArtifact = await contractService.getArtifactForContract("tokens.ETH")
-    // console.log("ETH Token Address Artifact:", ethTokenAddressArtifact)
-    // expect(ethTokenAddressArtifact).toBeInstanceOf(Object)
-    // expect(ethTokenAddressArtifact).toHaveProperty('functions')
-
-    //this is not stored, we only have the USDC artifact stored
-    // const daiTokenAddressArtifact = await contractService.getArtifactForContract("tokens.DAI")
-    // expect(daiTokenAddressArtifact).toBeInstanceOf(Object)
-    // expect(daiTokenAddressArtifact).toHaveProperty('functions')
 
     usdcTokenArtifact = await contractService.getArtifactForContract("USDC")
     expect(usdcTokenArtifact).toBeInstanceOf(Object)
@@ -441,6 +487,7 @@ describe("Contract Service Tests", () => {
 
     const contractAddress = receipt.address
     expect(contractAddress).toBeDefined()
+    console.log("Contract Address:", contractAddress.toString())
 
     const identityRegistryInstance = await contractService.getContractWithArtifactAndAddress(
       contractAddress,
