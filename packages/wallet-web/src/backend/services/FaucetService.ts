@@ -201,12 +201,8 @@ export class FaucetService {
 }
 
 const getFaucetAssets = () => {
-  const networkType = NetworkStorage.getNetworkSync().type
-  if (networkType === NETWORK.TESTNET) {
-    return [faucetAssets[2]]
-  } else {
-    return [faucetAssets[0]]
-  }
+  // Always use USDC regardless of network type
+  return [faucetAssets[2]] // USDC is at index 2
 }
 
 const faucetAssets = [

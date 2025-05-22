@@ -35,6 +35,10 @@ export class TokenService extends EventEmitter {
     this.node = node
     this.currentWallet = currentWallet
     this.timeout = timeout || TESTNET_TIMEOUT
+
+    //hardcoding usdc for now. I should not do this.
+
+    this.tokenTransactionService = new TokenTransactionService(pxe, node, currentWallet, "USDC")
   }
 
   public async getAccountBalances(signal: AbortSignal) {
