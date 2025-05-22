@@ -6,7 +6,6 @@ import {
   KernelAuthenticatorService,
   DevModeAuthenticatorService,
   createWebAuthnAuthenticatorService,
-  FeePaymentService,
   createDevModeAuthenticatorService,
   DevModeAuthenticatorServiceStorageBrowser,
   WebAuthnAPIBrowser,
@@ -37,9 +36,7 @@ export const useAuthenticator = () => {
       console.log("initWebAuthnService in useAuthenticator]: ", obsidionDeployer)
       if (!pxe || !aztecNode || !obsidionDeployer) return
 
-      const feeService = new FeePaymentService(pxe, obsidionDeployer.getAddress())
       const service = createWebAuthnAuthenticatorService(
-        feeService,
         {
           browserStorage: new WebAuthnAuthenticatorServiceStorageWeb(),
           webauthnAPI: new WebAuthnAPIBrowser(),
@@ -52,8 +49,7 @@ export const useAuthenticator = () => {
     const initDevModeAuthenticatorService = async () => {
       if (!pxe || !aztecNode || !obsidionDeployer) return
 
-      const feeService = new FeePaymentService(pxe, obsidionDeployer.getAddress())
-      const service = createDevModeAuthenticatorService(feeService, {
+      const service = createDevModeAuthenticatorService({
         deployer: obsidionDeployer,
         browserStorage: new DevModeAuthenticatorServiceStorageBrowser(),
       })
@@ -87,13 +83,11 @@ export const useAuthenticator = () => {
     if (!obsidionDeployer) {
       throw new Error("Obsidion deployer not found")
     }
-    const feeService = new FeePaymentService(pxe, obsidionDeployer.getAddress())
 
     if (authType === AUTH_TYPE.WEB_AUTHN) {
       service =
         webAuthnAuthenticatorService ??
         createWebAuthnAuthenticatorService(
-          feeService,
           {
             browserStorage: new WebAuthnAuthenticatorServiceStorageWeb(),
             webauthnAPI: new WebAuthnAPIBrowser(),
@@ -103,7 +97,7 @@ export const useAuthenticator = () => {
     } else if (authType === AUTH_TYPE.DEV) {
       service =
         devModeAuthenticatorService ??
-        createDevModeAuthenticatorService(feeService, {
+        createDevModeAuthenticatorService({
           deployer: obsidionDeployer,
           browserStorage: new DevModeAuthenticatorServiceStorageBrowser(),
         })

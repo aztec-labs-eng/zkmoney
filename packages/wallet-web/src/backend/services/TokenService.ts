@@ -1,6 +1,6 @@
 import { AccountWallet, Fr, AztecAddress, Contract, PXE, type AztecNode } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
-import { compAddrToAztecAddr, getEmailRegistryURL, getPaymentOptions } from "src/utils"
+import { compAddrToAztecAddr, getEmailRegistryURL } from "src/utils"
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
 import { AccountStorage, BalanceStorage, TokenStorage } from "../storages"
@@ -8,9 +8,11 @@ import {
   KernelAccountWalletWithKey,
   RETRY_TRANSACTION_WAIT_OPTIONS,
   simulatePublicCall,
+  getPaymentOptions,
+  TokenTransactionResult,
+  TESTNET_TIMEOUT,
 } from "@obsidion/kernel"
 import { EventEmitter } from "eventemitter3"
-import { createAsyncTransaction, TokenTransactionResult, TESTNET_TIMEOUT } from "@obsidion/kernel"
 import { ASSET_CONSTANTS } from "./AssetConstants"
 import { TokenTransactionService } from "@obsidion/kernel"
 
@@ -123,7 +125,7 @@ export class TokenService extends EventEmitter {
       "token: ",
       token.name,
     )
-    const options = await getPaymentOptions(this.pxe, true)
+    const options = await getPaymentOptions(true)
 
     try {
       const deploy = await this.tokenTransactionService.deployToken(
@@ -284,7 +286,7 @@ export class TokenService extends EventEmitter {
 
     try {
       const tokenAddress = AztecAddress.fromString(token.address)
-      const options = await getPaymentOptions(this.pxe, true)
+      const options = await getPaymentOptions(true)
 
       if (isPublic) {
         return this.tokenTransactionService.mintTokensPublic(wallet, tokenAddress, amount, options)
@@ -320,7 +322,7 @@ export class TokenService extends EventEmitter {
 
     try {
       const tokenAddress = AztecAddress.fromString(token.address)
-      const options = await getPaymentOptions(this.pxe, sender !== undefined)
+      const options = await getPaymentOptions(sender !== undefined)
 
       return this.tokenTransactionService.sendToken(
         wallet,

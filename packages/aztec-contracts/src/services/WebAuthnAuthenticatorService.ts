@@ -9,8 +9,9 @@ import {
 } from "../kernel/authenticators/index.js"
 import { WebauthnModuleContract } from "../artifacts/WebauthnModule.js"
 import { ContractService } from "./ContractService.js"
-import { FeePaymentService } from "./FeePaymentService.js"
 import { WebauthnData } from "../kernel/authenticators/WebAuthnAuthenticator.js"
+import { getPaymentOptions } from "../fee/getPaymentOptions.js"
+// import { getPaymentOptions } from "./FeePaymentService.js"
 
 let webAuthnInProgress = false
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
@@ -20,7 +21,6 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
   private authenticator: WebAuthnAuthenticator | undefined
   private storage: IWebAuthnAuthenticatorServiceStorage
   private contractService: ContractService = ContractService.getInstance()
-  private feeService: FeePaymentService
   private deployer: AccountWallet | undefined
   private userWallet: AccountWallet | undefined
   private webauthnAPI: IWebAuthnAPI
@@ -28,7 +28,6 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
 
   constructor(
     storage: IWebAuthnAuthenticatorServiceStorage,
-    feeService: FeePaymentService,
     webauthnAPI: IWebAuthnAPI,
     eventHandler: IEventHandler,
     options: {
@@ -37,7 +36,6 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
     },
   ) {
     this.storage = storage
-    this.feeService = feeService
     this.webauthnAPI = webauthnAPI
     this.eventHandler = eventHandler
 
@@ -99,7 +97,7 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
 
     try {
       const artifact = await this.contractService.getArtifactForContract("webauthnModule")
-      const options = await this.feeService.getPaymentOptions(true)
+      const options = await getPaymentOptions(true)
 
       const webauthnModuleAddress = (
         await WebauthnModuleContract.deploy(this.deployer, artifact).send(options).wait()
@@ -351,7 +349,6 @@ export class WebAuthnAuthenticatorServiceStorageNode
 }
 
 export const createWebAuthnAuthenticatorService = (
-  feeService: FeePaymentService,
   options: {
     webauthnData?: { credentialId: string; pubkey: string }
     browserStorage?: IWebAuthnAuthenticatorServiceStorage
@@ -363,7 +360,6 @@ export const createWebAuthnAuthenticatorService = (
   if (typeof window !== "undefined" && options.browserStorage && options.webauthnAPI) {
     return new WebAuthnAuthenticatorService(
       options.browserStorage,
-      feeService,
       options.webauthnAPI,
       new EventHandlerBrowser(),
       {
@@ -374,7 +370,6 @@ export const createWebAuthnAuthenticatorService = (
   } else if (typeof window === "undefined" && options.webauthnData) {
     return new WebAuthnAuthenticatorService(
       new WebAuthnAuthenticatorServiceStorageNode(options.webauthnData),
-      feeService,
       new WebAuthnAPINode(),
       new EventHandlerNode(),
       {

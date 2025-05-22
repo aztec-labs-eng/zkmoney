@@ -17,15 +17,12 @@ import {
   ContractService,
   createWebAuthnAuthenticatorService,
   EventHandlerNode,
-  FeePaymentService,
   IEventHandler,
   IWebAuthnAPI,
   KernelAccountService,
   WebAuthnAPINode,
   WebAuthnAuthenticatorService,
 } from "../../src/services"
-import { SignReturnType } from "webauthn-p256"
-import { SignParameters } from "viem/accounts"
 import { padDeploymentArgs, SHARED_MUTABLE_DELAY } from "../../src/utils/index.js"
 import { sendEmptyTxs } from "../../src/utils/helper.js"
 
@@ -39,7 +36,6 @@ describe("WebAuthn Authenticator", () => {
   let webauthnAuthenticatorService: WebAuthnAuthenticatorService
   let authenticatorAddress: AztecAddress | undefined
   let deployerAddress: AztecAddress
-  let feeService: FeePaymentService
   let webauthnAPI: IWebAuthnAPI
   let eventHandler: IEventHandler
 
@@ -59,11 +55,9 @@ describe("WebAuthn Authenticator", () => {
     kernelAccountService = new KernelAccountService(pxe, node, deployer)
     deployerAddress = deployer.getAddress()
     eventHandler = new EventHandlerNode()
-    feeService = new FeePaymentService(pxe, deployerAddress)
 
     //new identity registry service
     webauthnAuthenticatorService = createWebAuthnAuthenticatorService(
-      feeService,
       {
         webauthnData: {
           credentialId,

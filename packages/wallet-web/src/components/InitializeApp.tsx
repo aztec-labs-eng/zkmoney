@@ -14,7 +14,7 @@ import {
   PayToEmailService,
   TokenTransactionService,
   ContractService,
-  FeePaymentService,
+  getPaymentOptions,
 } from "@obsidion/kernel"
 import { useEmail, useIdentityRegistry } from "src/hooks"
 
@@ -301,8 +301,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           // Use PayToEmailService to create a dummy/burner email payment
           // This is just to have the contract class initialized
 
-          const feeService = new FeePaymentService(pxe, obsidionDeployer.getAddress())
-          const paymentMethod = await feeService.getPaymentOptions()
+          const paymentMethod = await getPaymentOptions(true)
           console.log("paymentMethod: ", paymentMethod)
 
           //need new tokenServiec for this

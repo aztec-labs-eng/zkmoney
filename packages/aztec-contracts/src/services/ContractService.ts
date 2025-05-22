@@ -450,6 +450,14 @@ export class ContractService {
     return this.network
   }
 
+  public getPXE(): PXE {
+    return this.pxe
+  }
+
+  public getNode(): AztecNode {
+    return this.node
+  }
+
   public getAddressRegistryURL(): string {
     return this.addressRegistryURL
   }

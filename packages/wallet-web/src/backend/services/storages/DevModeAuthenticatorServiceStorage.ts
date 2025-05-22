@@ -1,5 +1,6 @@
 import { AztecAddress } from "@aztec/aztec.js"
 import { IDevModeAuthenticatorServiceStorage } from "@obsidion/kernel"
+import { AccountStorage } from "src/backend/storages"
 
 export class DevModeAuthenticatorServiceStorageBrowser
   implements IDevModeAuthenticatorServiceStorage
@@ -15,7 +16,7 @@ export class DevModeAuthenticatorServiceStorageBrowser
   }
 
   getDevKeyForCurrentAccount(): string | undefined {
-    return undefined
+    return AccountStorage.getDevKeyForCurrentAccount()
   }
 
   setDevKeyForCurrentAccount(key: string) {

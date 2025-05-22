@@ -12,8 +12,7 @@ import {
   TransactionService,
   TransactionQueueService,
 } from "src/backend"
-import { getPaymentOptions } from "src/utils"
-import { PayToEmailClaimTransactionResult } from "@obsidion/kernel"
+import { PayToEmailClaimTransactionResult, getPaymentOptions } from "@obsidion/kernel"
 import { useAccountModal } from "src/contexts/useAccountModalContext"
 import assert from "assert"
 
@@ -278,7 +277,7 @@ export function ClaimFromEmail() {
       setQueueId(claimQueueId)
 
       // Get fee payment options
-      const paymentOptions = await getPaymentOptions(pxe)
+      const paymentOptions = await getPaymentOptions()
 
       // Get email registry contract address
       const emailRegistry = await emailRegistryService.getEmailRegistry()

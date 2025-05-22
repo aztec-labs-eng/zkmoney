@@ -4,7 +4,7 @@ import { IDevModeAuthenticatorServiceStorage, KernelAuthenticatorService } from 
 import { DevAuthenticator, KernelAuthenticatorInterface } from "../kernel/authenticators/index.js"
 import { ContractService } from "./ContractService.js"
 import { DevModuleContract } from "../artifacts/DevModule.js"
-import { FeePaymentService } from "./FeePaymentService.js"
+import { getPaymentOptions } from "../fee/getPaymentOptions.js"
 
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
 
@@ -14,15 +14,9 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
   private devModuleAddress: AztecAddress | undefined
   private authenticator: DevAuthenticator | undefined
   private storage: IDevModeAuthenticatorServiceStorage
-  private feeService: FeePaymentService
 
-  constructor(
-    storage: IDevModeAuthenticatorServiceStorage,
-    feeService: FeePaymentService,
-    deployer?: AccountWallet,
-  ) {
+  constructor(storage: IDevModeAuthenticatorServiceStorage, deployer?: AccountWallet) {
     this.storage = storage
-    this.feeService = feeService
     this.deployer = deployer
 
     // Try to get ContractService singleton instance
@@ -82,7 +76,7 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
 
     try {
       const artifact = await this.contractService.getArtifactForContract("devModule")
-      const options = await this.feeService.getPaymentOptions(true)
+      const options = await getPaymentOptions(true)
       const devModuleAddress = (
         await DevModuleContract.deploy(this.deployer, artifact).send(options).wait()
       ).contract.address
@@ -171,16 +165,13 @@ export class DevModeAuthenticatorServiceStorageNode implements IDevModeAuthentic
   }
 }
 
-export const createDevModeAuthenticatorService = (
-  feeService: FeePaymentService,
-  options: {
-    browserStorage?: IDevModeAuthenticatorServiceStorage
-    deployer?: AccountWallet
-  },
-) => {
+export const createDevModeAuthenticatorService = (options: {
+  browserStorage?: IDevModeAuthenticatorServiceStorage
+  deployer?: AccountWallet
+}) => {
   const hasWindow = typeof window !== "undefined"
   if (hasWindow && options.browserStorage) {
-    return new DevModeAuthenticatorService(options.browserStorage, feeService, options.deployer)
+    return new DevModeAuthenticatorService(options.browserStorage, options.deployer)
   } else if (hasWindow && !options.browserStorage) {
     throw new Error("DevModeAuthenticatorServiceStorageBrowser not provided")
   } else if (!hasWindow && options.browserStorage) {
@@ -188,7 +179,6 @@ export const createDevModeAuthenticatorService = (
   } else {
     return new DevModeAuthenticatorService(
       new DevModeAuthenticatorServiceStorageNode(),
-      feeService,
       options.deployer,
     )
   }

@@ -1,13 +1,12 @@
 import { useState, useEffect } from "react"
 import { Loader2, Mail, Info, X } from "lucide-react"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
-import { PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/kernel"
+import { PublicKeyRegistry, getPaymentOptions, prepareJwtFromGoogle } from "@obsidion/kernel"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { EmailStorage, TransactionService, AddressStorage } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useEmail } from "src/hooks"
 import { useServiceStatus } from "src/hooks"
-import { getPaymentOptions } from "src/utils"
 import { EmailTransactionResult } from "@obsidion/kernel"
 
 interface AddEmailProps {
@@ -89,7 +88,7 @@ export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
       // Queue is now updated via the useServiceStatus hook events
 
       let result: EmailTransactionResult
-      const paymentOptions = await getPaymentOptions(pxe)
+      const paymentOptions = await getPaymentOptions()
 
       try {
         if (isChangingEmail && currentEmail) {

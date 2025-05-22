@@ -4,14 +4,13 @@ import { QRCodeSVG } from "qrcode.react"
 import { ZKPassportHelper, ContractProofData } from "@obsidion/kernel"
 import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
 import { useAccountContext, useNetworkContext } from "src/contexts"
-import { getPaymentOptions } from "src/utils/paymentOptions"
 import { AccountStorage, AddressStorage, IdentityStorage, TransactionService } from "src/backend"
 import { ChevronDown, RefreshCw, Shield, Trash2, QrCode, X, Check } from "lucide-react"
 import { ZKPassportInfo, ZKPassportInfoButton } from "./Info"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useServiceStatus } from "src/hooks"
 import { EventEmitter } from "eventemitter3"
-import { IdentityTransactionResult } from "@obsidion/kernel"
+import { IdentityTransactionResult, getPaymentOptions } from "@obsidion/kernel"
 
 export function ZKPassportVerification() {
   const { kernelAccount } = useAccountContext()
@@ -255,7 +254,7 @@ export function ZKPassportVerification() {
         }
         return
       }
-      const paymentOptions = await getPaymentOptions(pxe)
+      const paymentOptions = await getPaymentOptions()
 
       const addZKID: IdentityTransactionResult = await identityRegistryService.add_zkID(
         kernelAccount,
@@ -357,7 +356,7 @@ export function ZKPassportVerification() {
       }
 
       console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
-      const paymentOptions = await getPaymentOptions(pxe)
+      const paymentOptions = await getPaymentOptions()
 
       const removeZKID: IdentityTransactionResult =
         await identityRegistryService.remove_zkID_with_address(kernelAccount, paymentOptions)
@@ -457,7 +456,7 @@ export function ZKPassportVerification() {
       }
 
       console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
-      const paymentOptions = await getPaymentOptions(pxe)
+      const paymentOptions = await getPaymentOptions()
 
       // Call the actual removal function with proof
       const removeZKID: IdentityTransactionResult =

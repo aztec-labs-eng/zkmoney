@@ -16,7 +16,7 @@ import { TransactionQueueService } from "src/backend/services/TransactionQueueSe
 import { TransactionService } from "src/backend/services"
 import { useEmail, usePayToEmail, useServiceStatus } from "src/hooks"
 import { lookupEmailAddress, EMAIL_REGEX } from "src/utils/emailUtils"
-import { getPaymentOptions } from "src/utils"
+import { getPaymentOptions } from "@obsidion/kernel"
 
 export function PayToEmail() {
   const [email, setEmail] = useState("")
@@ -131,7 +131,7 @@ export function PayToEmail() {
       setQueueId(newQueueId)
 
       // Get payment options
-      const paymentOptions = await getPaymentOptions(pxe)
+      const paymentOptions = await getPaymentOptions()
 
       // Check if email is registered and we should send directly
       if (emailLookupStatus?.success && emailLookupStatus.address) {

@@ -12,7 +12,7 @@ import {
   NetworkStorage,
   AUTH_TYPE,
 } from "src/backend"
-import { ACCOUNT_ADDRESS_SALT, getObsidionDeployer } from "src/utils"
+import { ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { useNetworkContext } from "src/contexts"
 import { assert } from "ts-essentials"
 import { CompleteAddress, createAztecNodeClient, Fr, type PXE } from "@aztec/aztec.js"

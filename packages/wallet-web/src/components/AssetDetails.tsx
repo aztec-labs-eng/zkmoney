@@ -36,9 +36,8 @@ import { AddressInput, CopyIconButton } from "."
 import { AssetDropdown } from "./AssetDropdown"
 import { lookupEmailAddress, EmailLookupResult, EMAIL_REGEX } from "src/utils/emailUtils"
 import { useServiceStatus } from "src/hooks"
-import { TokenTransactionResult } from "@obsidion/kernel"
+import { getPaymentOptions, TokenTransactionResult } from "@obsidion/kernel"
 import { useTokenAction } from "src/hooks/useTokenAction"
-import { getPaymentOptions } from "src/utils"
 import { usePaymentLinkContext } from "src/contexts/PaymentLinkContext"
 
 const DEBOUNCE_TIME = 2500
@@ -699,7 +698,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           setError("PXE not initialized")
           return
         }
-        const paymentOptions = await getPaymentOptions(pxe)
+        const paymentOptions = await getPaymentOptions()
 
         // Check if email is registered and we should send directly
         if (emailLookupStatus?.success && emailLookupStatus.address) {

@@ -5,8 +5,7 @@ import cn from "classnames"
 import { TransactionService, AccountStorage, TransactionQueueService } from "src/backend"
 import { EmailPaymentTransaction } from "src/types"
 import { usePayToEmail, useServiceStatus } from "src/hooks"
-import { getPaymentOptions } from "src/utils"
-import { PayToEmailRefundTransactionResult } from "@obsidion/kernel"
+import { PayToEmailRefundTransactionResult, getPaymentOptions } from "@obsidion/kernel"
 
 interface RefundDepositProps {
   emailHash: string
@@ -134,7 +133,7 @@ export function RefundDeposit({
       setQueueId(refundQueueId)
 
       // Get payment options
-      const paymentOptions = await getPaymentOptions(pxe)
+      const paymentOptions = await getPaymentOptions()
 
       try {
         // Call refund method via the PayToEmailService

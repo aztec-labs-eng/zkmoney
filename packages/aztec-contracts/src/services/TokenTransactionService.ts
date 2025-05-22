@@ -717,6 +717,8 @@ export class TokenTransactionService extends EventEmitter {
     if (!this.contractService) {
       throw new Error("ContractService not available")
     }
+    console.log("tokenAddress: ", tokenAddress.toString())
+    console.log("this.tokenType: ", this.tokenType)
 
     const artifact = await this.contractService.getArtifactForContract(this.tokenType)
 
@@ -731,6 +733,7 @@ export class TokenTransactionService extends EventEmitter {
         tokenAddress,
         [],
       )
+      console.log("tokenSymbolFr: ", tokenSymbolFr)
       if (!tokenSymbolFr || !tokenSymbolFr[0] || !tokenSymbolFr[0][0]) {
         throw new Error("Failed to get token symbol")
       }

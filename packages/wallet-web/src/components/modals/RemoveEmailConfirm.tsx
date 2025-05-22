@@ -1,11 +1,10 @@
 import { useState } from "react"
 import { Loader2, AlertTriangle } from "lucide-react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
-import { EmailStorage, TransactionService, AccountStorage } from "src/backend"
+import { EmailStorage, TransactionService } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useEmail, useServiceStatus } from "src/hooks"
-import { getPaymentOptions } from "src/utils"
-import { EmailRemoveTransactionResult } from "@obsidion/kernel"
+import { EmailRemoveTransactionResult, getPaymentOptions } from "@obsidion/kernel"
 
 interface RemoveEmailConfirmProps {
   opened: boolean
@@ -23,9 +22,7 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
   const [error, setError] = useState<string | null>(null)
   const [queueId, setQueueId] = useState<string | null>(null)
 
-
   useServiceStatus(emailRegistryService, queueId)
-
 
   const handleRemoveEmail = async () => {
     if (!emailRegistryService || !kernelAccount || !pxe) {
@@ -43,19 +40,18 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
     setQueueId(queueId)
 
     try {
-      const paymentOptions = await getPaymentOptions(pxe)
-      
+      const paymentOptions = await getPaymentOptions()
+
       // Perform the email removal
       // Note: emailRegistryService.removeEmail only takes account and email parameters
-      const result : EmailRemoveTransactionResult = await emailRegistryService.removeEmail(kernelAccount, email, paymentOptions)
+      const result: EmailRemoveTransactionResult = await emailRegistryService.removeEmail(
+        kernelAccount,
+        email,
+        paymentOptions,
+      )
       // Create transaction record
       const txHash = (await result.txHash).toString()
-      TransactionService.createEmailRegistryTransaction(
-        queueId,
-        txHash,
-        "Remove Email",
-        email
-      )
+      TransactionService.createEmailRegistryTransaction(queueId, txHash, "Remove Email", email)
 
       //wait for the transaction to be mined
       const txResult = await result.txPromise
@@ -64,14 +60,14 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
         throw new Error("Failed to remove email")
       }
       // Get current time for successful completion
-      const completionTime = Date.now();
+      const completionTime = Date.now()
 
       // Update status to completed
       queueService.updateStatus(queueId, "success", 100, undefined, txResult.txHash)
-      
+
       // Update transaction with completion information
       TransactionService.updateTransactionCompletion(queueId, "success", completionTime)
-      
+
       // Remove from local storage
       EmailStorage.removeEmailFromRegistry(kernelAccount.getAddress().toString())
       console.log("Email removed successfully from local storage")
@@ -81,10 +77,10 @@ export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfir
       console.error("Failed to remove email:", err)
       // Update queue status to failed with error message
       queueService.updateStatus(
-        queueId, 
-        "failed", 
-        100, 
-        err instanceof Error ? err.message : "Failed to remove email"
+        queueId,
+        "failed",
+        100,
+        err instanceof Error ? err.message : "Failed to remove email",
       )
       setError("Failed to remove email. Please try again.")
     } finally {
