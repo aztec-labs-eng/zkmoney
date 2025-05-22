@@ -194,6 +194,7 @@ export class TokenService extends EventEmitter {
                 tokenAddress,
                 userAddress,
               )
+              console.log("rawPrivateBalance: ", rawPrivateBalance)
               return Number(formatUnits(rawPrivateBalance, token.decimals))
             } catch (error) {
               console.error(`Error fetching private balance for token ${token.address}:`, error)
@@ -212,6 +213,7 @@ export class TokenService extends EventEmitter {
                 tokenAddress,
                 userAddress,
               )
+              console.log("rawPublicBalance: ", rawPublicBalance)
               return Number(formatUnits(rawPublicBalance, token.decimals))
             } catch (error) {
               console.log(`Error fetching public balance for token ${token.address}:`, error)
@@ -289,9 +291,21 @@ export class TokenService extends EventEmitter {
       const options = await getPaymentOptions(true)
 
       if (isPublic) {
-        return this.tokenTransactionService.mintTokensPublic(wallet, tokenAddress, amount, options)
+        return this.tokenTransactionService.mintTokensPublic(
+          wallet,
+          tokenAddress,
+          amount,
+          recipient,
+          options,
+        )
       } else {
-        return this.tokenTransactionService.mintTokensPrivate(wallet, tokenAddress, amount, options)
+        return this.tokenTransactionService.mintTokensPrivate(
+          wallet,
+          tokenAddress,
+          amount,
+          recipient,
+          options,
+        )
       }
     } catch (error) {
       console.error("Error minting tokens:", error)
