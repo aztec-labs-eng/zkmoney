@@ -29,7 +29,7 @@ import {
 } from "@obsidion/kernel"
 import dotenv from "dotenv"
 import { computePartialAddress } from "@aztec/stdlib/contract"
-import { type L1Clients } from "@aztec/ethereum"
+import { type ExtendedViemWalletClient } from "@aztec/ethereum"
 dotenv.config()
 
 type DEPLOYED_ADDRESS = Record<string, DeployedContractAddresses>
@@ -78,7 +78,7 @@ export async function deployContracts(
   l1RpcUrl: string,
   networkName: string,
   deployer?: AccountWallet,
-  l1Clients?: L1Clients,
+  l1Clients?: ExtendedViemWalletClient,
 ) {
   const pxeInfo = await pxe.getPXEInfo()
   console.log("PXE info:", pxeInfo)

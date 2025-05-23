@@ -26,14 +26,20 @@ import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/T
 import {
   FeeJuicePortalTestingHarnessFactory,
   GasBridgingTestHarness,
-} from "./aztec/gas_portal_test_harness"
+} from "./aztec/gas_portal_test_harness.js"
+import { mnemonicToAccount } from "viem/accounts"
 import { waitForPXE } from "@aztec/aztec.js"
-import { createL1Clients, L1Clients } from "@aztec/ethereum"
+import { createEthereumChain, createExtendedL1Client } from "@aztec/ethereum"
 import { getSchnorrAccount } from "@aztec/accounts/schnorr"
 import { computePartialAddress } from "@aztec/stdlib/contract"
-import { ViemPublicClient, ViemWalletClient } from "@aztec/ethereum"
+import { ViemPublicClient, type ExtendedViemWalletClient } from "@aztec/ethereum"
 import { SponsoredFPCContract } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { getSponsoredFeePaymentMethod } from "../src/fee/sponsored_feepayment_method.js"
+import type {
+  AztecNodeAdmin,
+  GetContractClassLogsResponse,
+  GetPublicLogsResponse,
+} from '@aztec/stdlib/interfaces/client';
 const SPONSORED_FPC_SALT = new Fr(0)
 
 const MNEMONIC = "test test test test test test test test test test test junk"
@@ -221,8 +227,7 @@ export class FeesTest {
   public logger: Logger
   public coinbase!: EthAddress
   public pxe!: PXE
-  public publicClient!: ViemPublicClient
-  public walletClient!: ViemWalletClient
+  public l1Client!: ExtendedViemWalletClient
   public feeJuiceAddress!: AztecAddress
   public aliceWallet!: AccountWallet
   public aztecNode!: AztecNode
@@ -243,9 +248,11 @@ export class FeesTest {
     this.pxe = pxe
     this.aliceWallet = aliceWallet
     // Create L1 clients
-    const { publicClient, walletClient } = createL1Clients([l1RpcUrl], MNEMONIC)
-    this.publicClient = publicClient
-    this.walletClient = walletClient
+    const l1Clients = createExtendedL1Client(
+      [l1RpcUrl],
+      mnemonicToAccount(MNEMONIC, { addressIndex: 0 }),
+      createEthereumChain([l1RpcUrl], _chainId).chainInfo,
+    )
 
     // Get protocol contract addresses from PXE
     const { protocolContractAddresses } = await this.pxe.getPXEInfo()
@@ -253,12 +260,12 @@ export class FeesTest {
 
     this.feeJuiceBridgeTestHarness = await FeeJuicePortalTestingHarnessFactory.create({
       aztecNode: this.aztecNode,
+      aztecNodeAdmin: this.aztecNode as unknown as AztecNodeAdmin,
       pxeService: pxe,
-      publicClient: publicClient,
-      walletClient: walletClient,
+      l1Client: l1Clients,
       wallet: this.aliceWallet,
       logger: this.logger,
-    })
+    });
 
     // Initialize FeeJuice contract instance with the wallet
     this.feeJuiceContract = await FeeJuiceContract.at(this.feeJuiceAddress, this.aliceWallet)
@@ -274,8 +281,7 @@ export class FeesTest {
     // Create portal manager for L1 interactions
     const portal = await L1FeeJuicePortalManager.new(
       this.pxe,
-      this.publicClient,
-      this.walletClient,
+      this.l1Client,
       this.logger,
     )
 

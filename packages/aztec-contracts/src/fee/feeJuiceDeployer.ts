@@ -25,6 +25,7 @@ import { ObsidionDeployerFPCContractClass } from "./ObsidionDeployerFPCContract.
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FEE_MULTIPLIER, L1_CHAIN_ID, sendEmptyTxs, TESTNET_TIMEOUT } from "../utils/index.js"
 import { getSponsoredFeePaymentMethod } from "./sponsored_feepayment_method.js"
+import { deployToken } from "../../test/helper.js"
 //everything is done on one pxe for now.
 
 const MONEYMONEY = 1000000000000000000000n
@@ -209,7 +210,9 @@ export class FeeJuiceDeployer {
       if (!this.obsidionDeployerFPC) {
         throw new Error("Obsidion account not initialized")
       }
-      await sendEmptyTxs(this.obsidionDeployerFPC, this.pxe, 2)
+      // await sendEmptyTxs(this.obsidionDeployerFPC, this.pxe, 2)
+      await deployToken(this.obsidionDeployerFPC, this.feeJuiceAmount, this.logger, "blah", "blah", 18, this.pxe)
+      await deployToken(this.obsidionDeployerFPC, this.feeJuiceAmount, this.logger, "blahh", "blahh", 18, this.pxe)
     }
   }
 
