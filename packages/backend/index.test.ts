@@ -1,14 +1,18 @@
-import { describe, it } from "vitest"
+import { describe, it, expect } from "vitest"
 import { deployContracts } from "./index.js"
 import { AccountManager, createAztecNodeClient, createPXEClient, Fr } from "@aztec/aztec.js"
 import { SchnorrAccountContract, SchnorrAccountContractArtifact } from "@aztec/accounts/schnorr"
 import { deriveSigningKey } from "@aztec/stdlib/keys"
 import { createEthereumChain, createExtendedL1Client } from "@aztec/ethereum"
 import { sepolia } from "viem/chains"
+import { privateKeyToAccount } from "viem/accounts"
 // pnpm test index.test.ts
 
 // Why using test to deploy?: cuz zkpassport/utils didn't work with "node ts-node/esm...."" script
 // const PXE_URL = "https://pxe.obsidion.xyz"
+
+// aztec start --port 8081 --pxe --pxe.nodeUrl=https://full-node.alpha-testnet.aztec.network --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io
+//for the pxe running for the deployment
 
 describe("Backend", async () => {
   it.skip("should be able to deploy contracts with cli wallet", async () => {
@@ -46,10 +50,11 @@ describe("Backend", async () => {
     if (!privateKey) {
       throw new Error("L1_PRIVATE_KEY is not set")
     }
+    const account = privateKeyToAccount(`0x${privateKey}`)
 
     const l1Clients = createExtendedL1Client(
       [L1_RPC_URL],
-      privateKey,
+      account,
       createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
     )
 
@@ -66,7 +71,7 @@ describe("Backend", async () => {
 })
 
 it("should be able to deploy contracts on testnet", async () => {
-  const PXE_URL = "http://localhost:8080"
+  const PXE_URL = "http://localhost:8081"
   const pxe = createPXEClient(PXE_URL)
   const NODE_URL = "https://full-node.alpha-testnet.aztec.network/"
   const node = createAztecNodeClient(NODE_URL)
@@ -78,13 +83,15 @@ it("should be able to deploy contracts on testnet", async () => {
     throw new Error("L1_PRIVATE_KEY is not set")
   }
 
+  const account = privateKeyToAccount(`0x${privateKey}`)
+
   const l1Clients = createExtendedL1Client(
     [L1_RPC_URL],
-    privateKey,
+    account,
     createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
   )
 
-  await deployContracts(pxe, node, NODE_URL, L1_RPC_URL, NETWORK_NAME)
+  await deployContracts(pxe, node, NODE_URL, L1_RPC_URL, NETWORK_NAME, undefined, l1Clients)
 })
 
 it.skip("should be able to deploy contracts on remote sandbox", async () => {
@@ -92,9 +99,10 @@ it.skip("should be able to deploy contracts on remote sandbox", async () => {
   const pxe = createPXEClient(PXE_URL)
 
   const NODE_URL = "https://pxe.obsidion.xyz/sandbox"
+  const node = createAztecNodeClient(NODE_URL)
   const L1_RPC_URL = "https://pxe.obsidion.xyz/sandbox-l1"
   const NETWORK_NAME = "obsidion_devnet"
-  await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME)
+  await deployContracts(pxe, node, NODE_URL, L1_RPC_URL, NETWORK_NAME)
 })
 
 it.skip("should be able to deploy contracts on local sandbox", async () => {

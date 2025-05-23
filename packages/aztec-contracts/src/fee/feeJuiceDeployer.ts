@@ -19,8 +19,7 @@ import {
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { AccountManager } from "@aztec/aztec.js"
 import { mnemonicToAccount } from "viem/accounts"
-
-import { createExtendedL1Client, createEthereumChain, type ExtendedViemWalletClient } from "@aztec/ethereum"
+import { createEthereumChain, createExtendedL1Client, ExtendedViemWalletClient } from "@aztec/ethereum"
 import { ObsidionDeployerFPCContractClass } from "./ObsidionDeployerFPCContract.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FEE_MULTIPLIER, L1_CHAIN_ID, sendEmptyTxs, TESTNET_TIMEOUT } from "../utils/index.js"
@@ -233,8 +232,8 @@ export class FeeJuiceDeployer {
 
     const portalManager = await L1FeeJuicePortalManager.new(
       this.pxe,
-      l1Clients,
-      this.logger
+      this.l1Clients!,
+      this.logger,
     )
 
     const fpcAddress = this.obsidionDeployerFPC.getAddress()
@@ -372,7 +371,7 @@ export class FeeJuiceDeployer {
     }
     console.log("address: ", l1Clients2.account.address.toString())
 
-    return l1Clients2 as ExtendedViemWalletClient
+    return l1Clients2
   }
 }
 
