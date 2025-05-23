@@ -309,10 +309,9 @@ export class TokenService extends EventEmitter {
             // temp measure to skip public token balance fetching on devnet
             try {
               const args = [userAddress.toField()]
-              // functionSignature = SIMPLE_TOKEN_CLASS_ID
-              //   ? "public_balance_of((Field))"
-              //   : "balance_of_public((Field))"
-              functionSignature = "balance_of_public((Field))"
+              functionSignature = SIMPLE_TOKEN_CLASS_ID
+                ? "public_balance_of((Field))"
+                : "balance_of_public((Field))"
 
               const rawPublicBalance = BigInt(
                 (await simulatePublicCall(
@@ -328,21 +327,21 @@ export class TokenService extends EventEmitter {
               console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
               return Number(formatUnits(rawPublicBalance, token.decimals))
             } catch (error) {
-              
-              if (functionSignature === "balance_of_public((Field))") { 
-                //try to get the balance from the normal way
-                const balance = await tokenContract.methods.balance_of_public(userAddress.toField()).simulate()
-                console.log("[tokenService.getBalances] balance: ", balance)
-                return Number(formatUnits(balance, token.decimals))
-              } else if (functionSignature === "public_balance_of((Field))") {
-                //try to get the balance from the normal way
-                const balance = await tokenContract.methods.public_balance_of(userAddress.toField()).simulate()
-                console.log("[tokenService.getBalances] balance: ", balance)
-                return Number(formatUnits(balance, token.decimals))
-              } else {
+              console.log("[tokenService.getBalances] error: ", error)
+              // if (functionSignature === "balance_of_public((Field))") { 
+              //   //try to get the balance from the normal way
+              //   const balance = await tokenContract.methods.balance_of_public(userAddress.toField()).simulate()
+              //   console.log("[tokenService.getBalances] balance: ", balance)
+              //   return Number(formatUnits(balance, token.decimals))
+              // } else if (functionSignature === "public_balance_of((Field))") {
+              //   //try to get the balance from the normal way
+              //   const balance = await tokenContract.methods.public_balance_of(userAddress.toField()).simulate()
+              //   console.log("[tokenService.getBalances] balance: ", balance)
+              //   return Number(formatUnits(balance, token.decimals))
+              // } else {
                 console.log("[tokenService.getBalances] Could not extract balance from result")
                 return 0
-              }
+              // }
             }
           })(),
         ])
