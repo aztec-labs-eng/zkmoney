@@ -310,9 +310,7 @@ export class TokenService extends EventEmitter {
             // temp measure to skip public token balance fetching on devnet
             try {
               const args = [userAddress.toField()]
-              functionSignature = SIMPLE_TOKEN_CLASS_ID
-                ? "public_balance_of((Field))"
-                : "balance_of_public((Field))"
+              functionSignature = "balance_of_public((Field))"
 
               const rawPublicBalance = BigInt(
                 (await simulatePublicCall(
