@@ -13,14 +13,14 @@ Run PXE For Devnet in the server
 via https://pxe.obsidion.xyz
 
 ```shell
-VERSION=0.85.0-alpha-testnet.2 aztec start --pxe --pxe.nodeUrl=http://localhost:8003 --l1-rpc-urls=[https://eth-sepolia.public.blastapi.io] --l1-chain-id=11155111
+VERSION=0.87.2 aztec start --pxe --pxe.nodeUrl=http://localhost:8003 --l1-rpc-urls=[https://eth-sepolia.public.blastapi.io] --l1-chain-id=11155111
 # PXE_PROVER_ENABLED=none
 ```
 
 local
 
 ```shell
-VERSION=0.85.0-alpha-testnet.2 aztec start --pxe --pxe.nodeUrl=https://registry.obsidion.xyz/node --l1-rpc-urls=[https://eth-sepolia.public.blastapi.io] --l1-chain-id=11155111
+VERSION=0.87.2 aztec start --pxe --pxe.nodeUrl=https://registry.obsidion.xyz/node --l1-rpc-urls=[https://eth-sepolia.public.blastapi.io] --l1-chain-id=11155111
 # PXE_PROVER_ENABLED=none
 ```
 
