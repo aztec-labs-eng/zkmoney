@@ -11,9 +11,10 @@ import { createAsyncTransaction, TokenTransactionResult, TESTNET_TIMEOUT } from 
 import { ASSET_CONSTANTS } from "./AssetConstants"
 
 const AZTEC_TOKEN_CLASS_ID = "0x07cec63fc8993153bfd64b5a9005af4e80414788c5d25763474db5f516f97d06"
-const NEMI_TOKEN_CLASS_ID = "0x0999624595ba735f3e76065cbf159c81ba6896933ffdc1c91568350000df810d"
+const NEMI_TOKEN_CLASS_ID = "0x22553ab26deb9bf9dfaaf6d976c13122324ed2ee475813f9759a9624f33a5dd6"
 const SIMPLE_TOKEN_CLASS_ID = "0x24ebbf58b999aad0b15a44b1f0f0cb394bf3e3e2fcdd27cdd3debd1f5ebfb2ea"
 
+//hopefully can get rid of this soon
 export const getSupportedTokenClasses = async () => {
   return {
     AZTEC_TOKEN: {
@@ -625,6 +626,7 @@ export class TokenService extends EventEmitter {
 
   public async importTokenContract(address: AztecAddress) {
     let tokenContractMetadata = await this.pxe.getContractMetadata(address)
+    console.log("tokenContractMetadata: ", tokenContractMetadata)
     const instanceNotFound = !tokenContractMetadata.contractInstance
     if (instanceNotFound) {
       tokenContractMetadata.contractInstance = await this.node.getContract(address)

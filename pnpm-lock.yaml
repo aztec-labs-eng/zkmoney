@@ -355,8 +355,8 @@ importers:
         specifier: ^0.6.1
         version: 0.6.1
       '@zkpassport/sdk':
-        specifier: ^0.4.2
-        version: 0.4.2(typescript@5.7.3)(zod@3.25.17)
+        specifier: ^0.4.3
+        version: 0.4.3(typescript@5.7.3)(zod@3.25.17)
       '@zkpassport/utils':
         specifier: 0.11.0
         version: 0.11.0(typescript@5.7.3)
@@ -2938,8 +2938,8 @@ packages:
     peerDependencies:
       typescript: ^5.0.0
 
-  '@zkpassport/sdk@0.4.2':
-    resolution: {integrity: sha512-J/V/DJ/b5MBjhnNLMs/x7lrPnVNdsBjOui9Lbm4264/QnMj4+vzzhVfuNx9PByLRFyMTFC+8TsNXYRmLtPjekA==}
+  '@zkpassport/sdk@0.4.3':
+    resolution: {integrity: sha512-gWTtPYx0GGaqyzucc64gAKjVNLM5GHh3gv9ejpvTN2nNLq5MMmh37zlgf8d0o2OQW32D6bX0QBQtxE+mMjgHXw==}
 
   '@zkpassport/utils@0.10.1':
     resolution: {integrity: sha512-O8RpRqE+V561LC+wyZzXpHVLPRBCmxtLD3m7C1KLYlFoGekOQ3Wzl2Ztxz9Ei0zntPKTY0QG8/KfhpkZYKJNTg==}
@@ -12109,7 +12109,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@zkpassport/sdk@0.4.2(typescript@5.7.3)(zod@3.25.17)':
+  '@zkpassport/sdk@0.4.3(typescript@5.7.3)(zod@3.25.17)':
     dependencies:
       '@aztec/bb.js': 0.82.3
       '@noble/ciphers': 1.3.0

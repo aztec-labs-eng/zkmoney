@@ -98,7 +98,7 @@ export class KernelAccountEntrypoint implements EntrypointInterface {
       ],
       authWitnesses: [...authWitnesses, ...feeAuthwitnesses, combinedPayloadAuthWitness],
       capsules,
-      salt: Fr.ZERO,
+      salt: Fr.random(),
     })
 
     return txRequest
