@@ -59,8 +59,8 @@ export class FaucetService {
             const tokenPromises = Object.entries(fetchedTokenAddresses).map(
               async ([symbol, address]) => {
                 console.log("symbol in deployAndFaucet: ", symbol, "address: ", address)
-                // temp measure to skip non USDC tokens
-                if (symbol !== "USDC") {
+                // Only process tokens that have valid addresses (non-empty)
+                if (!address || address.trim() === '') {
                   return
                 }
 
