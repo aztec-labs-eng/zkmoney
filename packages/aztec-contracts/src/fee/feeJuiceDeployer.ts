@@ -108,7 +108,10 @@ export class FeeJuiceDeployer {
     const signinigKey = Fq.random()
 
     const accountContract = new ObsidionDeployerFPCContractService(signinigKey, this.aztecNode)
+    console.log("accountContract:", accountContract)
+    console.log("secretKey:", secretKey.toString())
     this.accountManager = await AccountManager.create(this.pxe, secretKey, accountContract)
+    console.log("accountManager:", this.accountManager)
 
     this.logger.info("Obsidion account created:", {
       address: this.accountManager.getAddress().toString(),
@@ -116,6 +119,7 @@ export class FeeJuiceDeployer {
 
     // register the contract. not sure if this is needed given deploy() below might do the same.
     await this.accountManager.register()
+    console.log("registered")
 
     if (!this.isTestnet || this.deployer) {
       this.logger.info("sandbox: deploying obsidion deployer fpc...")

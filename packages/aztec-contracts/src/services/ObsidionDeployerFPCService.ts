@@ -14,6 +14,7 @@ import {
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
 import { ContractService } from "../services/ContractService.js"
+import { computeArtifactHash } from "@aztec/stdlib/contract"
 
 /**
  * Account contract that authenticates transactions using Schnorr signatures
@@ -48,7 +49,12 @@ export class ObsidionDeployerFPCContractService extends DefaultAccountContract {
     if (!this.contractService) {
       throw new Error("ContractService not available")
     }
-    return await this.contractService.getArtifactForContract("obsidionDeployerFPC")
+    console.log("getContractArtifact...")
+    const artifact = await this.contractService.getArtifactForContract("obsidionDeployerFPC")
+    const arrtifactHash = await computeArtifactHash(artifact)
+    console.log("artifact:", artifact)
+    console.log("artifactHash:", arrtifactHash.toString())
+    return artifact
   }
 
   getAuthWitnessProvider(_address: CompleteAddress): AuthWitnessProvider {
