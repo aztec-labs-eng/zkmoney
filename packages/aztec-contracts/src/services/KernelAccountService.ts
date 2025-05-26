@@ -151,7 +151,6 @@ export class KernelAccountService {
             universalDeploy: true,
             skipPublicDeployment: false,
             skipClassRegistration: false,
-            skipPublicSimulation: true,
             extraPayloads: [deployArgsResult],
           })
 

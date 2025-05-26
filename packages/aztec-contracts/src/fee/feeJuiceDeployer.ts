@@ -19,7 +19,11 @@ import {
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { AccountManager } from "@aztec/aztec.js"
 import { mnemonicToAccount } from "viem/accounts"
-import { createL1Clients, createEthereumChain, L1Clients } from "@aztec/ethereum"
+import {
+  createExtendedL1Client,
+  createEthereumChain,
+  ExtendedViemWalletClient,
+} from "@aztec/ethereum"
 import { ObsidionDeployerFPCContractService } from "../services/ObsidionDeployerFPCService.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FEE_MULTIPLIER, L1_CHAIN_ID, sendEmptyTxs, TESTNET_TIMEOUT } from "../utils/index.js"
@@ -48,7 +52,7 @@ export class FeeJuiceDeployer {
   private l1RpcUrl: string
   private chainId: number
   private isTestnet: boolean
-  private l1Clients: L1Clients | undefined
+  private l1Clients: ExtendedViemWalletClient | undefined
   private deployer: AccountWallet | undefined
   private feeJuiceAmount: bigint
 
@@ -58,7 +62,7 @@ export class FeeJuiceDeployer {
     l1RpcUrl: string,
     isTestnet: boolean,
     options: {
-      l1Clients?: L1Clients
+      l1Clients?: ExtendedViemWalletClient
       deployer?: AccountWallet
     },
   ) {
@@ -229,12 +233,7 @@ export class FeeJuiceDeployer {
     // Setup L1 client
     const l1Clients = await this.setupL1Clients()
 
-    const portalManager = await L1FeeJuicePortalManager.new(
-      this.pxe,
-      l1Clients.publicClient,
-      l1Clients.walletClient,
-      this.logger,
-    )
+    const portalManager = await L1FeeJuicePortalManager.new(this.pxe, l1Clients, this.logger)
 
     const fpcAddress = this.obsidionDeployerFPC.getAddress()
 
@@ -322,7 +321,7 @@ export class FeeJuiceDeployer {
     }
   }
 
-  private async setupL1Clients(): Promise<L1Clients> {
+  private async setupL1Clients(): Promise<ExtendedViemWalletClient> {
     if (this.l1Clients) {
       return this.l1Clients
     }
@@ -330,7 +329,7 @@ export class FeeJuiceDeployer {
     const hdAccount1 = mnemonicToAccount(MNEMONIC, { addressIndex: 0 })
     const hdAccount2 = mnemonicToAccount(MNEMONIC, { addressIndex: 1 })
 
-    const l1Clients1 = createL1Clients(
+    const l1Clients1 = createExtendedL1Client(
       [this.l1RpcUrl],
       hdAccount1,
       createEthereumChain([this.l1RpcUrl], this.chainId).chainInfo,
@@ -340,38 +339,38 @@ export class FeeJuiceDeployer {
     if (this.chainId === L1_CHAIN_ID.LOCAL) return l1Clients1
 
     // if devnet, return client with index 1 acc funded by index 0 acc
-    const l1Clients2 = createL1Clients(
+    const l1Clients2 = createExtendedL1Client(
       [this.l1RpcUrl],
       hdAccount2,
       createEthereumChain([this.l1RpcUrl], this.chainId).chainInfo,
     )
 
-    const balanceInWei = await l1Clients2.publicClient.getBalance({
-      address: l1Clients2.walletClient.account.address,
+    const balanceInWei = await l1Clients2.getBalance({
+      address: l1Clients2.account.address,
     })
 
     const balanceInEth = Number(balanceInWei) / 1e18
     console.log("balanceInEth: ", balanceInEth)
 
     if (balanceInEth < 1) {
-      const txHash = await l1Clients1.walletClient.sendTransaction({
-        to: l1Clients2.walletClient.account.address,
+      const txHash = await l1Clients1.sendTransaction({
+        to: l1Clients2.account.address,
         value: BigInt(1e18),
       })
       console.log("txHash: ", txHash)
       // wait 10 seconds
       await new Promise((resolve) => setTimeout(resolve, 5000))
 
-      const balanceInWei = await l1Clients2.publicClient.getBalance({
-        address: l1Clients2.walletClient.account.address,
+      const balanceInWei = await l1Clients2.getBalance({
+        address: l1Clients2.account.address,
       })
 
       const balanceInEth = Number(balanceInWei) / 1e18
       console.log("ETG balance after faucet: ", balanceInEth)
     }
-    console.log("address: ", l1Clients2.walletClient.account.address.toString())
+    console.log("address: ", l1Clients2.account.address.toString())
 
-    return l1Clients2 as L1Clients
+    return l1Clients2 as ExtendedViemWalletClient
   }
 }
 
@@ -381,7 +380,7 @@ export async function createFeeJuiceDeployer(
   l1RpcUrl: string,
   isTestnet: boolean,
   options: {
-    l1Clients?: L1Clients
+    l1Clients?: ExtendedViemWalletClient
     deployer?: AccountWallet
   },
 ) {
