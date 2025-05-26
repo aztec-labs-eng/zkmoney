@@ -223,7 +223,8 @@ export class FaucetService {
 
 const getFaucetAssets = () => {
   // Always use USDC regardless of network type
-  return [faucetAssets[2]] // USDC is at index 2
+  // return [faucetAssets[2]] // USDC is at index 2
+  return [faucetAssets[0]] // USDC is at index 2
 }
 
 const faucetAssets = [

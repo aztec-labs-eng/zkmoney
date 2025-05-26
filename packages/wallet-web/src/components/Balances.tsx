@@ -57,6 +57,8 @@ export function Balance() {
   }, [tokenService])
 
   useEffect(() => {
+    console.log("obsidionDeployer in Balances.tsx", obsidionDeployer)
+    console.log("tokenService in Balances.tsx", tokenService)
     if (!tokenService || !obsidionDeployer) return
 
     const faucetService = new FaucetService(tokenService, obsidionDeployer)
@@ -191,7 +193,7 @@ export function Balance() {
                 <div className="group relative">
                   {/* TODO: Add an error displayed if faucetService is not ready */}
                   <button
-                    disabled={faucetService !== null}
+                    disabled={!faucetService}
                     onClick={handleFaucet}
                     className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
                   >

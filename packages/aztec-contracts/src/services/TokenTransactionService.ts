@@ -131,7 +131,8 @@ export class TokenTransactionService extends EventEmitter {
       throw new Error(`Token type '${this.tokenType}' not supported or has no CLASS_ID defined`)
     }
     console.log("tokenClassID: ", tokenClassID)
-    const artifact = await this.contractService.getArtifactForClassId(Fr.fromString(tokenClassID))
+    // const artifact = await this.contractService.getArtifactForClassId(Fr.fromString(tokenClassID))
+    const artifact = await this.contractService.getArtifactForContract(symbol as ContractName)
     console.log("artifact fetched")
 
     // Set the artifact on the TokenContract class before using it

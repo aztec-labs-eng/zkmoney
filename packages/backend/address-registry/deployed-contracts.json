@@ -43,14 +43,14 @@
     },
     "USDC": {
       "address": {
-        "testnet": "0x07611aaf9ff6f0c8195b1bcd22f769b942ab5b3bc746ab05acfc36e817241c8b",
+        "testnet": "",
         "mainnet": ""
       },
       "artifactHash": "0x1af780edbf00764e36f82e2db91dd0e75728821822ece8e24679bda9552c5a15"
     },
     "DAI": {
       "address": {
-        "testnet": "0x180a61bb33285a4d63d4db78705ccb2d564606946607eefc8f8a93950f8bd9b6",
+        "testnet": "",
         "mainnet": ""
       },
       "artifactHash": "0x2bffa0b2819ede0110f847a21af2687e626c3fa71f6d1f84f8fd364628878cd8"

@@ -46,7 +46,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         console.log("contract service: ", contractService)
 
         if (network.fetchContracts && !network.isInitialized) {
-          await registerContractFromObsidionPXE(pxe, aztecNode, network)
+          // await registerContractFromObsidionPXE(pxe, aztecNode, network)
           setIsPXESynched(true)
 
           network.isInitialized = true

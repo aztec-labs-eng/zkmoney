@@ -20,6 +20,9 @@ import {
 } from "../utils/constants.js"
 import { assert } from "ts-essentials"
 
+// TODOO: fallback to fetch artifact hash from on-chain in case server doesnt work
+// tho this assumes that address is stored in local storage... mb not really usefull
+
 // Registry response interface
 interface ContractRegistry {
   [network: string]: {

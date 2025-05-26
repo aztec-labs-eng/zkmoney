@@ -52,9 +52,9 @@ app.post("/artifacts", async (req: Request, res: Response) => {
   console.log("")
   console.log("POST endpoint to store contract artifact: ", req.body.name)
   try {
-    // const artifact = ContractArtifactSchema.parse(JSON.parse(JSON.stringify(req.body)))
+    const artifact = ContractArtifactSchema.parse(JSON.parse(JSON.stringify(req.body)))
     console.log("parsing artifact...")
-    const artifact = ContractArtifactSchema.parse(req.body)
+    //   const artifact = ContractArtifactSchema.parse(req.body)
 
     const artifactHash = (await computeArtifactHash(artifact)).toString()
     console.log("artifactHash: ", artifactHash)
