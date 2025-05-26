@@ -16,7 +16,7 @@ import {
   FieldLike,
 } from "@aztec/aztec.js"
 import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
-import { CounterContract } from "@aztec/noir-contracts.js/Counter"
+import { EasyPrivateVotingContract } from "@aztec/noir-contracts.js/EasyPrivateVoting"
 import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 import { SANDBOX_URL, TIMEOUT } from "./constants.js"
 import {
@@ -197,31 +197,31 @@ describe("E2E Batcher setup", () => {
   it.skip("transact with ecdsa authenticator", async () => {
     // 1. deployment tx
     // 1. deployment tx
-    const counter = (
-      await CounterContract.deploy(kernelAccount, 0, kernelAccount.getAddress())
+    const voting = (
+      await EasyPrivateVotingContract.deploy(kernelAccount, kernelAccount.getAddress())
         .send({ fee: { paymentMethod: feePaymentMethod } })
         .wait()
     ).contract
 
-    console.log("counter: ", counter.address)
+    console.log("voting: ", voting.address)
 
-    const countBefore = await counter.methods.get_counter(kernelAccount.getAddress()).simulate()
-    console.log("countBefore: ", countBefore)
+    const voteBefore = await voting.methods.get_vote(kernelAccount.getAddress()).simulate()
+    console.log("voteBefore: ", voteBefore)
 
     // 2. normal tx
     // 2. normal tx
-    const tx = await counter
+    const tx = await voting
       .withWallet(kernelAccount)
-      .methods.increment(kernelAccount.getAddress(), kernelAccount.getAddress())
+      .methods.cast_vote(kernelAccount.getAddress())
       .send({ fee: { paymentMethod: feePaymentMethod } })
       .wait()
 
     expect(tx.status).toBe(TxStatus.SUCCESS)
 
-    const countAfter = await counter.methods.get_counter(kernelAccount.getAddress()).simulate()
-    console.log("countAfter: ", countAfter)
+    const voteAfter = await voting  .methods.get_vote(kernelAccount.getAddress()).simulate()
+    console.log("voteAfter: ", voteAfter)
 
-    expect(countAfter).toBe(countBefore + 1n)
+    expect(voteAfter).toBe(voteBefore + 1n)
   })
 
   it.skip("transact with private authwit", async () => {

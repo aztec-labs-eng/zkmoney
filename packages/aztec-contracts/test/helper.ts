@@ -26,6 +26,7 @@ import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/T
 import {
   FeeJuicePortalTestingHarnessFactory,
   GasBridgingTestHarness,
+
 } from "./aztec/gas_portal_test_harness.js"
 import { mnemonicToAccount } from "viem/accounts"
 import { waitForPXE } from "@aztec/aztec.js"

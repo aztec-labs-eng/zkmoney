@@ -61,8 +61,8 @@ importers:
         specifier: ^0.6.1
         version: 0.6.1
       '@zkpassport/utils':
-        specifier: 0.3.3
-        version: 0.3.3
+        specifier: 0.11.0
+        version: 0.11.0(typescript@5.7.3)
       dotenv:
         specifier: ^16.4.7
         version: 16.5.0
@@ -95,7 +95,7 @@ importers:
         version: 2.23.7(typescript@5.7.3)(zod@3.25.17)
       vite-plugin-wasm:
         specifier: ^3.3.0
-        version: 3.4.1(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0))
+        version: 3.4.1(vite@5.4.19(@types/node@18.19.103)(sugarss@4.0.1(postcss@8.5.3)))
       vitest:
         specifier: ^2.1.5
         version: 2.1.9(@types/node@18.19.103)(sugarss@4.0.1(postcss@8.5.3))
@@ -165,10 +165,10 @@ importers:
         version: 2.23.7(typescript@5.7.3)(zod@3.25.17)
       vite:
         specifier: ^6.3.0
-        version: 6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0)
+        version: 6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0)
       vite-node:
         specifier: ^3.1.1
-        version: 3.1.4(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0)
+        version: 3.1.4(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0)
       vitest:
         specifier: ^2.1.5
         version: 2.1.9(@types/node@18.19.103)(sugarss@4.0.1(postcss@8.5.3))
@@ -355,11 +355,11 @@ importers:
         specifier: ^0.6.1
         version: 0.6.1
       '@zkpassport/sdk':
-        specifier: ^0.4.1
-        version: 0.4.1(typescript@5.7.3)(zod@3.25.17)
+        specifier: ^0.4.2
+        version: 0.4.2(typescript@5.7.3)(zod@3.25.17)
       '@zkpassport/utils':
-        specifier: 0.3.3
-        version: 0.3.3
+        specifier: 0.11.0
+        version: 0.11.0(typescript@5.7.3)
       autoprefixer:
         specifier: ^10.4.20
         version: 10.4.21(postcss@8.5.3)
@@ -453,7 +453,7 @@ importers:
         version: 8.6.14(@storybook/test@8.6.14(storybook@8.6.14(prettier@2.8.8)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(storybook@8.6.14(prettier@2.8.8))(typescript@5.7.3)
       '@storybook/react-vite':
         specifier: ^8.5.0
-        version: 8.6.14(@storybook/test@8.6.14(storybook@8.6.14(prettier@2.8.8)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(rollup@4.41.0)(storybook@8.6.14(prettier@2.8.8))(typescript@5.7.3)(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0))
+        version: 8.6.14(@storybook/test@8.6.14(storybook@8.6.14(prettier@2.8.8)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(rollup@4.41.0)(storybook@8.6.14(prettier@2.8.8))(typescript@5.7.3)(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0))
       '@storybook/test':
         specifier: ^8.5.0
         version: 8.6.14(storybook@8.6.14(prettier@2.8.8))
@@ -477,7 +477,7 @@ importers:
         version: 5.62.0(eslint@8.57.1)(typescript@5.7.3)
       '@vitejs/plugin-react-swc':
         specifier: ^3.7.2
-        version: 3.9.0(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0))
+        version: 3.9.0(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0))
       eslint:
         specifier: ^8.57.1
         version: 8.57.1
@@ -528,10 +528,10 @@ importers:
         version: 8.32.1(eslint@8.57.1)(typescript@5.7.3)
       vite:
         specifier: ^6.0.11
-        version: 6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0)
+        version: 6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0)
       vite-plugin-node-polyfills:
         specifier: ^0.23.0
-        version: 0.23.0(rollup@4.41.0)(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0))
+        version: 0.23.0(rollup@4.41.0)(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0))
       vite-plugin-resolve:
         specifier: ^2.5.2
         version: 2.5.2
@@ -1704,16 +1704,16 @@ packages:
     resolution: {integrity: sha512-nn5ozdjYQpUCZlWGuxcJY/KpxkWQs4DcbMCmKojjyrYDEAGy4Ce19NN4v5MduafTwJlbKc99UA8YhSVqq9yPZA==}
     engines: {node: '>=12.4.0'}
 
+  '@obsidion/bridge@0.10.1':
+    resolution: {integrity: sha512-W2xLQKmDCecfjEAuroD/oNLMPI6nJyyzKxJacvzNASWaF2T4mdd4FUthpiaPrFVp7g1hpLZtXi9641KUL74lkA==}
+    peerDependencies:
+      typescript: ^5.0.0
+
   '@obsidion/bridge@0.5.0':
     resolution: {integrity: sha512-27EJKgyRFOhE1HOzvRVksAa0tQXZe9kd0nBTEkRwogcbvDVE8wdCtMK5s3kicNpzf+9u0g+suyJZQJOn9iQZtg==}
 
   '@obsidion/bridge@0.6.0':
     resolution: {integrity: sha512-eYIi4bOD5RAJNUgzIfsJZRhXhEzwqwWHfCI2lTo7wNOpAxRJYF7sGhNtbJeBB9P6bHjmPN7irW/VjkFEmMtvHg==}
-    peerDependencies:
-      typescript: ^5.0.0
-
-  '@obsidion/bridge@0.9.0':
-    resolution: {integrity: sha512-gQVY4uspWy/lbD7APWTUE1XSLQwrlEzkgrDpc/cv6ExC+6IrxC1D4efN1q1s0DRxOt4ozyFk/CU4m1RTfUVsxQ==}
     peerDependencies:
       typescript: ^5.0.0
 
@@ -2933,16 +2933,23 @@ packages:
   '@zkpassport/poseidon2@0.6.1':
     resolution: {integrity: sha512-9jDOgCvZvrfZAoobPjDVKnBmcjE9HP2HwlCc/dpwAr87ERzGyV0WqY6y0AkomtlYEJIaAtAEjLeRgmKKNIqFCg==}
 
-  '@zkpassport/registry@0.1.12':
-    resolution: {integrity: sha512-mUUKE/PFJo9SJ1ODKHqW1FrGwkQiiGBhAHi6mMTqT/ViOSb40BRU06HprN0hUK9vV9A+jLcENs3h8Ot60p2HSQ==}
+  '@zkpassport/registry@0.2.1':
+    resolution: {integrity: sha512-nWL27MvrVg0RBAb8uB+iAc6dLtcRoyoomkrw+Sxx5jYzgIABoUQDmYEsFd57zB3mIrywW09ciQat5/iVKgUfiA==}
     peerDependencies:
       typescript: ^5.0.0
 
-  '@zkpassport/sdk@0.4.1':
-    resolution: {integrity: sha512-shUhBOPJ56/d4pscRS5IHDWpr8WWu5ar1DaUqoerQ1cgRp2ja9BMhY8TcxkLW+ac0BAmpiQAJWenwny/Vr5SOg==}
+  '@zkpassport/sdk@0.4.2':
+    resolution: {integrity: sha512-J/V/DJ/b5MBjhnNLMs/x7lrPnVNdsBjOui9Lbm4264/QnMj4+vzzhVfuNx9PByLRFyMTFC+8TsNXYRmLtPjekA==}
 
-  '@zkpassport/utils@0.3.3':
-    resolution: {integrity: sha512-WVjNUGz3aGfuIvxsV7xeBWONQ8KorElJPFcpIlcQduflZeyK77qMFDy2lEytpWOwmSbUKLiZKxp7JZtT3j2qTQ==}
+  '@zkpassport/utils@0.10.1':
+    resolution: {integrity: sha512-O8RpRqE+V561LC+wyZzXpHVLPRBCmxtLD3m7C1KLYlFoGekOQ3Wzl2Ztxz9Ei0zntPKTY0QG8/KfhpkZYKJNTg==}
+    peerDependencies:
+      typescript: ^5.0.0
+
+  '@zkpassport/utils@0.11.0':
+    resolution: {integrity: sha512-ojyH0fzjut+SKTAHKrBkhnNj55983RMJx2ilTj8kh0LlH9Y6I/Ic5Mvqms8HnOBDsMWgRROc5En8+YKHwkpafQ==}
+    peerDependencies:
+      typescript: ^5.0.0
 
   '@zkpassport/utils@0.9.6':
     resolution: {integrity: sha512-6k17UQp2yLP+gsw9Av/b4QuSoRMVZYkfhWnTwmrI+fCiE4+zZNNA6xA9juDezYzHKjIFI1cE1ZmYdp9MTxYMqA==}
@@ -7893,6 +7900,11 @@ packages:
     peerDependencies:
       typescript: '>=2.8.0 || >= 3.2.0-dev || >= 3.3.0-dev || >= 3.4.0-dev || >= 3.5.0-dev || >= 3.6.0-dev || >= 3.6.0-beta || >= 3.7.0-dev || >= 3.7.0-beta'
 
+  tsx@4.19.4:
+    resolution: {integrity: sha512-gK5GVzDkJK1SI1zwHf32Mqxf2tSJkNx+eYcNly5+nHvWqXUJYUkWBQtKauoESz3ymezAI++ZwT855x5p5eop+Q==}
+    engines: {node: '>=18.0.0'}
+    hasBin: true
+
   tsyringe@4.10.0:
     resolution: {integrity: sha512-axr3IdNuVIxnaK5XGEUFTu3YmAQ6lllgrvqfEoR16g/HGnYY/6We4oWENtAnzK6/LpJ2ur9PAb80RBt7/U4ugw==}
     engines: {node: '>= 6.0.0'}
@@ -10091,12 +10103,12 @@ snapshots:
       wrap-ansi: 8.1.0
       wrap-ansi-cjs: wrap-ansi@7.0.0
 
-  '@joshwooding/vite-plugin-react-docgen-typescript@0.5.0(typescript@5.7.3)(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0))':
+  '@joshwooding/vite-plugin-react-docgen-typescript@0.5.0(typescript@5.7.3)(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0))':
     dependencies:
       glob: 10.4.5
       magic-string: 0.27.0
       react-docgen-typescript: 2.2.2(typescript@5.7.3)
-      vite: 6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0)
+      vite: 6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0)
     optionalDependencies:
       typescript: 5.7.3
 
@@ -10387,6 +10399,22 @@ snapshots:
 
   '@nolyfill/is-core-module@1.0.39': {}
 
+  '@obsidion/bridge@0.10.1(typescript@5.7.3)':
+    dependencies:
+      '@noble/ciphers': 1.3.0
+      '@noble/hashes': 1.8.0
+      '@noble/secp256k1': 2.2.3
+      '@types/pako': 2.0.3
+      debug: 4.4.1
+      pako: 2.1.0
+      tsc-alias: 1.8.16
+      typescript: 5.7.3
+      ws: 8.18.2
+    transitivePeerDependencies:
+      - bufferutil
+      - supports-color
+      - utf-8-validate
+
   '@obsidion/bridge@0.5.0':
     dependencies:
       '@noble/ciphers': 1.3.0
@@ -10403,22 +10431,6 @@ snapshots:
       '@noble/ciphers': 1.3.0
       '@noble/secp256k1': 2.2.3
       debug: 4.4.1
-      typescript: 5.7.3
-      ws: 8.18.2
-    transitivePeerDependencies:
-      - bufferutil
-      - supports-color
-      - utf-8-validate
-
-  '@obsidion/bridge@0.9.0(typescript@5.7.3)':
-    dependencies:
-      '@noble/ciphers': 1.3.0
-      '@noble/hashes': 1.8.0
-      '@noble/secp256k1': 2.2.3
-      '@types/pako': 2.0.3
-      debug: 4.4.1
-      pako: 2.1.0
-      tsc-alias: 1.8.16
       typescript: 5.7.3
       ws: 8.18.2
     transitivePeerDependencies:
@@ -11026,13 +11038,13 @@ snapshots:
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
 
-  '@storybook/builder-vite@8.6.14(storybook@8.6.14(prettier@2.8.8))(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0))':
+  '@storybook/builder-vite@8.6.14(storybook@8.6.14(prettier@2.8.8))(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0))':
     dependencies:
       '@storybook/csf-plugin': 8.6.14(storybook@8.6.14(prettier@2.8.8))
       browser-assert: 1.2.1
       storybook: 8.6.14(prettier@2.8.8)
       ts-dedent: 2.2.0
-      vite: 6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0)
+      vite: 6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0)
 
   '@storybook/components@8.6.14(storybook@8.6.14(prettier@2.8.8))':
     dependencies:
@@ -11095,11 +11107,11 @@ snapshots:
       react-dom: 18.3.1(react@18.3.1)
       storybook: 8.6.14(prettier@2.8.8)
 
-  '@storybook/react-vite@8.6.14(@storybook/test@8.6.14(storybook@8.6.14(prettier@2.8.8)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(rollup@4.41.0)(storybook@8.6.14(prettier@2.8.8))(typescript@5.7.3)(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0))':
+  '@storybook/react-vite@8.6.14(@storybook/test@8.6.14(storybook@8.6.14(prettier@2.8.8)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(rollup@4.41.0)(storybook@8.6.14(prettier@2.8.8))(typescript@5.7.3)(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0))':
     dependencies:
-      '@joshwooding/vite-plugin-react-docgen-typescript': 0.5.0(typescript@5.7.3)(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0))
+      '@joshwooding/vite-plugin-react-docgen-typescript': 0.5.0(typescript@5.7.3)(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0))
       '@rollup/pluginutils': 5.1.4(rollup@4.41.0)
-      '@storybook/builder-vite': 8.6.14(storybook@8.6.14(prettier@2.8.8))(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0))
+      '@storybook/builder-vite': 8.6.14(storybook@8.6.14(prettier@2.8.8))(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0))
       '@storybook/react': 8.6.14(@storybook/test@8.6.14(storybook@8.6.14(prettier@2.8.8)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(storybook@8.6.14(prettier@2.8.8))(typescript@5.7.3)
       find-up: 5.0.0
       magic-string: 0.30.17
@@ -11109,7 +11121,7 @@ snapshots:
       resolve: 1.22.10
       storybook: 8.6.14(prettier@2.8.8)
       tsconfig-paths: 4.2.0
-      vite: 6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0)
+      vite: 6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0)
     optionalDependencies:
       '@storybook/test': 8.6.14(storybook@8.6.14(prettier@2.8.8))
     transitivePeerDependencies:
@@ -11295,17 +11307,17 @@ snapshots:
   '@types/body-parser@1.19.5':
     dependencies:
       '@types/connect': 3.4.38
-      '@types/node': 18.19.103
+      '@types/node': 22.15.21
 
   '@types/caseless@0.12.5': {}
 
   '@types/connect@3.4.38':
     dependencies:
-      '@types/node': 18.19.103
+      '@types/node': 22.15.21
 
   '@types/cors@2.8.18':
     dependencies:
-      '@types/node': 18.19.103
+      '@types/node': 22.15.21
 
   '@types/doctrine@0.0.9': {}
 
@@ -11313,7 +11325,7 @@ snapshots:
 
   '@types/express-serve-static-core@5.0.6':
     dependencies:
-      '@types/node': 18.19.103
+      '@types/node': 22.15.21
       '@types/qs': 6.14.0
       '@types/range-parser': 1.2.7
       '@types/send': 0.17.4
@@ -11387,12 +11399,12 @@ snapshots:
   '@types/send@0.17.4':
     dependencies:
       '@types/mime': 1.3.5
-      '@types/node': 18.19.103
+      '@types/node': 22.15.21
 
   '@types/serve-static@1.15.7':
     dependencies:
       '@types/http-errors': 2.0.4
-      '@types/node': 18.19.103
+      '@types/node': 22.15.21
       '@types/send': 0.17.4
 
   '@types/tough-cookie@4.0.5': {}
@@ -11635,10 +11647,10 @@ snapshots:
     transitivePeerDependencies:
       - '@swc/helpers'
 
-  '@vitejs/plugin-react-swc@3.9.0(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0))':
+  '@vitejs/plugin-react-swc@3.9.0(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0))':
     dependencies:
       '@swc/core': 1.11.24
-      vite: 6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0)
+      vite: 6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0)
     transitivePeerDependencies:
       - '@swc/helpers'
 
@@ -12087,9 +12099,9 @@ snapshots:
 
   '@zkpassport/poseidon2@0.6.1': {}
 
-  '@zkpassport/registry@0.1.12(typescript@5.7.3)':
+  '@zkpassport/registry@0.2.1(typescript@5.7.3)':
     dependencies:
-      '@zkpassport/utils': 0.9.6(typescript@5.7.3)
+      '@zkpassport/utils': 0.10.1(typescript@5.7.3)
       debug: 4.4.1
       typescript: 5.7.3
     transitivePeerDependencies:
@@ -12097,14 +12109,14 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@zkpassport/sdk@0.4.1(typescript@5.7.3)(zod@3.25.17)':
+  '@zkpassport/sdk@0.4.2(typescript@5.7.3)(zod@3.25.17)':
     dependencies:
       '@aztec/bb.js': 0.82.3
       '@noble/ciphers': 1.3.0
       '@noble/hashes': 1.8.0
       '@noble/secp256k1': 2.2.3
-      '@obsidion/bridge': 0.9.0(typescript@5.7.3)
-      '@zkpassport/registry': 0.1.12(typescript@5.7.3)
+      '@obsidion/bridge': 0.10.1(typescript@5.7.3)
+      '@zkpassport/registry': 0.2.1(typescript@5.7.3)
       '@zkpassport/utils': 0.9.6(typescript@5.7.3)
       buffer: 6.0.3
       i18n-iso-countries: 7.14.0
@@ -12118,7 +12130,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@zkpassport/utils@0.3.3':
+  '@zkpassport/utils@0.10.1(typescript@5.7.3)':
     dependencies:
       '@lapo/asn1js': 2.0.5
       '@noble/ciphers': 1.3.0
@@ -12135,6 +12147,29 @@ snapshots:
       '@zkpassport/poseidon2': 0.6.1
       date-fns: 4.1.0
       i18n-iso-countries: 7.14.0
+      typescript: 5.7.3
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
+  '@zkpassport/utils@0.11.0(typescript@5.7.3)':
+    dependencies:
+      '@lapo/asn1js': 2.0.5
+      '@noble/ciphers': 1.3.0
+      '@noble/curves': 1.9.1
+      '@noble/hashes': 1.8.0
+      '@noble/secp256k1': 2.2.3
+      '@peculiar/asn1-cms': 2.3.15
+      '@peculiar/asn1-ecc': 2.3.15
+      '@peculiar/asn1-rsa': 2.3.15
+      '@peculiar/asn1-schema': 2.3.15
+      '@peculiar/asn1-x509': 2.3.15
+      '@peculiar/x509': 1.12.3
+      '@zk-kit/utils': 1.4.1
+      '@zkpassport/poseidon2': 0.6.1
+      date-fns: 4.1.0
+      i18n-iso-countries: 7.14.0
+      typescript: 5.7.3
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -18263,6 +18298,14 @@ snapshots:
       tslib: 1.14.1
       typescript: 5.7.3
 
+  tsx@4.19.4:
+    dependencies:
+      esbuild: 0.25.4
+      get-tsconfig: 4.10.1
+    optionalDependencies:
+      fsevents: 2.3.3
+    optional: true
+
   tsyringe@4.10.0:
     dependencies:
       tslib: 1.14.1
@@ -18724,13 +18767,13 @@ snapshots:
       - supports-color
       - terser
 
-  vite-node@3.1.4(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0):
+  vite-node@3.1.4(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0):
     dependencies:
       cac: 6.7.14
       debug: 4.4.1
       es-module-lexer: 1.7.0
       pathe: 2.0.3
-      vite: 6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0)
+      vite: 6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0)
     transitivePeerDependencies:
       - '@types/node'
       - jiti
@@ -18753,11 +18796,11 @@ snapshots:
     transitivePeerDependencies:
       - rollup
 
-  vite-plugin-node-polyfills@0.23.0(rollup@4.41.0)(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0)):
+  vite-plugin-node-polyfills@0.23.0(rollup@4.41.0)(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0)):
     dependencies:
       '@rollup/plugin-inject': 5.0.5(rollup@4.41.0)
       node-stdlib-browser: 1.3.1
-      vite: 6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0)
+      vite: 6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0)
     transitivePeerDependencies:
       - rollup
 
@@ -18765,9 +18808,9 @@ snapshots:
     dependencies:
       lib-esm: 0.4.2
 
-  vite-plugin-wasm@3.4.1(vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0)):
+  vite-plugin-wasm@3.4.1(vite@5.4.19(@types/node@18.19.103)(sugarss@4.0.1(postcss@8.5.3))):
     dependencies:
-      vite: 6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0)
+      vite: 5.4.19(@types/node@18.19.103)(sugarss@4.0.1(postcss@8.5.3))
 
   vite@5.4.19(@types/node@18.19.103)(sugarss@4.0.1(postcss@8.5.3)):
     dependencies:
@@ -18789,7 +18832,7 @@ snapshots:
       fsevents: 2.3.3
       sugarss: 4.0.1(postcss@8.5.3)
 
-  vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(yaml@2.8.0):
+  vite@6.3.5(@types/node@18.19.103)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.19.4)(yaml@2.8.0):
     dependencies:
       esbuild: 0.25.4
       fdir: 6.4.4(picomatch@4.0.2)
@@ -18802,6 +18845,7 @@ snapshots:
       fsevents: 2.3.3
       jiti: 1.21.7
       sugarss: 4.0.1(postcss@8.5.3)
+      tsx: 4.19.4
       yaml: 2.8.0
 
   vitest@2.1.9(@types/node@18.19.103)(sugarss@4.0.1(postcss@8.5.3)):

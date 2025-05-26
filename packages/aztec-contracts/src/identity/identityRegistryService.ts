@@ -251,15 +251,22 @@ export class IdentityRegistryService extends EventEmitter {
     );
   }
 
-  public async is_valid_zkID(account: KernelAccountWalletWithKey, zk_id: bigint): Promise<boolean> {
+  public async is_valid_zkID(account: AccountWallet | KernelAccountWalletWithKey, zk_id: bigint): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry()
+    let isValid = false
     try {
       //turn zkid from string to 0x bigint
+      if (account instanceof KernelAccountWalletWithKey) {
       const args = [Fr.fromString(zk_id.toString())]
-      const isValid = await this.simulatePublicIsValidZkID(args, account, identityRegistry.address)
+      isValid = await this.simulatePublicIsValidZkID(args, account, identityRegistry.address)
       console.log("isValid: ", isValid)
 
       return isValid
+      } else {
+        isValid = await identityRegistry.methods.is_valid_zkID(zk_id).simulate()
+        console.log("isValid: ", isValid)
+        return isValid
+      }
     } catch (error) {
       console.error("Error checking if zkID is valid:", error)
       throw error
