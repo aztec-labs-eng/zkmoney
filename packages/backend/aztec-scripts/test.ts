@@ -12,14 +12,20 @@ import {
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 import { TokenBlacklistContractArtifact } from "@aztec/noir-contracts.js/TokenBlacklist"
-import { getObsidionDeployerFPCWallet } from "@obsidion/kernel"
+import { computeArtifactHash } from "@aztec/stdlib/contract"
+import {
+  EmailRegistryContract,
+  getObsidionDeployerFPCWallet,
+  WebauthnModuleContract,
+  KernelAccountContractArtifact,
+} from "@obsidion/kernel"
 // node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./aztec-scripts/test.ts
 
 const PXE_URL = "http://localhost:8080"
 // const PXE_URL = "https://pxe.obsidion.xyz"
 const client = createPXEClient(PXE_URL)
 
-const node = createAztecNodeClient("https://full-node.alpha-testnet.aztec.network")
+const node = createAztecNodeClient("http://localhost:8080")
 
 async function getFirstBlock() {
   console.log("Waiting for PXE...")
@@ -32,6 +38,69 @@ async function getFirstBlock() {
   }
 
   console.log("hash: ", (await firstBlock.hash()).toString())
+}
+
+export async function uploadArtifacts() {
+  const artifactRegistryURL = "https://registry.obsidion.xyz/artifacts"
+  const artifacts = [
+    KernelAccountContractArtifact,
+    WebauthnModuleContractArtifact,
+    DevModuleContractArtifact,
+    EmailRegistryContractArtifact,
+    IdentityRegistryContractArtifact,
+  ]
+  const artifactHash = await computeArtifactHash(artifact)
+  console.log("artifactHash: ", artifactHash.toString())
+
+  const response = await request({
+    method: "POST",
+    url: artifactRegistryURL,
+    body: artifact,
+  })
+  console.log("response: ", response)
+}
+
+async function request({ url, method, body }: { url: string; method: string; body?: unknown }) {
+  const response = await fetch(url, {
+    method,
+    body: body ? JSON.stringify(body) : undefined,
+    headers: {
+      "Content-Type": "application/json",
+    },
+  })
+  if (!response.ok) {
+    throw new Error(
+      `Failed to fetch ${url}: ${response.status} ${
+        response.statusText
+      } | ${await response.text()}`,
+    )
+  }
+  return await response.json()
+}
+
+export async function getArtifactHashByAddress() {
+  const instance = await node.getContract(
+    AztecAddress.fromString("0x25d7f3c7521eee31fabc40f2f8ac0266846ff4b6a050091802f4faaa9abb2000"),
+  )
+  if (!instance) {
+    throw new Error("Contract not found")
+  }
+
+  const classId = instance.currentContractClassId
+
+  const contractClass = await node.getContractClass(classId)
+  if (!contractClass) {
+    throw new Error("Contract class not found")
+  }
+
+  console.log("contractClass.artifactHash: ", contractClass.artifactHash)
+
+  const artifact = TokenContractArtifact
+  const artifactHash = await computeArtifactHash(artifact)
+
+  if (artifactHash.toString() !== contractClass.artifactHash.toString()) {
+    throw new Error("Artifact hash mismatch")
+  }
 }
 
 // getFirstBlock()

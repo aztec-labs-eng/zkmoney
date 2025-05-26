@@ -1,6 +1,6 @@
 import { AccountWallet, AztecAddress } from "@aztec/aztec.js"
 import { assert } from "ts-essentials"
-import { compAddrToAztecAddr, getObsidionDeployer } from "src/utils"
+import { compAddrToAztecAddr } from "src/utils"
 import {
   TokenService,
   AccountStorage,
@@ -22,13 +22,25 @@ export type FaucetResult = {
 
 export class FaucetService {
   private tokenService: TokenService
+  private obsidionDeployer: AccountWallet
 
-  constructor(tokenService: TokenService) {
+  constructor(tokenService: TokenService, obsidionDeployer: AccountWallet) {
     this.tokenService = tokenService
+    this.obsidionDeployer = obsidionDeployer
   }
 
   public async deployAndFaucet(): Promise<FaucetResult> {
     console.log("deployAndFaucet...")
+
+    if (!this.obsidionDeployer) {
+      console.error("Obsidion deployer not found")
+      return {
+        success: false,
+        tokens: [],
+        error: "Obsidion deployer not found",
+      }
+    }
+
     try {
       const currentAccount = AccountStorage.getCurrentAccount()
       assert(currentAccount, "No account selected")
@@ -43,7 +55,6 @@ export class FaucetService {
       const tokens = TokenStorage.getTokens()
       console.log("tokens in deployAndFaucet: ", tokens)
 
-      const testAcc = await getObsidionDeployer(this.tokenService.pxe, this.tokenService.node)
       const receivedTokens: TokenInTxService[] = []
 
       // Store the last transaction hash for the faucet operations
@@ -76,7 +87,7 @@ export class FaucetService {
                     currentAccount,
                     token,
                     asset.amount,
-                    testAcc,
+                    this.obsidionDeployer,
                   )
                   if (txResult && txResult.txHash) {
                     lastTxHash = txResult.txHash
@@ -108,10 +119,15 @@ export class FaucetService {
               decimals: asset.decimals,
             }
 
-            const address = await this.tokenService.deployToken(testAcc, token)
+            const address = await this.tokenService.deployToken(this.obsidionDeployer, token)
             token.address = address.toString()
 
-            const txResult = await this.getFaucet(currentAccount, token, asset.amount, testAcc)
+            const txResult = await this.getFaucet(
+              currentAccount,
+              token,
+              asset.amount,
+              this.obsidionDeployer,
+            )
             if (txResult && txResult.txHash) {
               lastTxHash = txResult.txHash
             }
@@ -135,7 +151,12 @@ export class FaucetService {
           console.log("token in deployAndFaucet: ", token)
           const asset = i < faucetAssets.length ? faucetAssets[i] : faucetAssets[0]
           const amount = asset.amount ? asset.amount : "1000"
-          const txResult = await this.getFaucet(currentAccount, token, amount, testAcc)
+          const txResult = await this.getFaucet(
+            currentAccount,
+            token,
+            amount,
+            this.obsidionDeployer,
+          )
           if (txResult && txResult.txHash) {
             lastTxHash = txResult.txHash
           }
@@ -180,13 +201,13 @@ export class FaucetService {
 
     // patch: minting nemi's token instead of anything else
     // some ppl still have the old USDC address in their local storage
-    if (
-      NetworkStorage.isProd() &&
-      token.symbol === "USDC" &&
-      token.address !== "0x07611aaf9ff6f0c8195b1bcd22f769b942ab5b3bc746ab05acfc36e817241c8b"
-    ) {
-      token.address = "0x07611aaf9ff6f0c8195b1bcd22f769b942ab5b3bc746ab05acfc36e817241c8b"
-    }
+    // if (
+    //   NetworkStorage.isProd() &&
+    //   token.symbol === "USDC" &&
+    //   token.address !== "0x07611aaf9ff6f0c8195b1bcd22f769b942ab5b3bc746ab05acfc36e817241c8b"
+    // ) {
+    //   token.address = "0x07611aaf9ff6f0c8195b1bcd22f769b942ab5b3bc746ab05acfc36e817241c8b"
+    // }
 
     const result = await this.tokenService.mintToken(token, amount, accAddress, false, wallet)
     const txHash = (await result.txPromise).txHash

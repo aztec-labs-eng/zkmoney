@@ -6,18 +6,22 @@ import {
   send_in_private,
   getTokenInfo,
   getAccountInfo,
+  getArtifactHashByAddress,
   getContracts,
+  uploadArtifacts,
 } from "./test.js"
 import { Fr } from "@aztec/aztec.js"
 
-// pnpm test ./aztec-scripts/index.test.ts
+// pnpm test ./aztec-scripts/test.test.ts
 
 describe("Backend", async () => {
   it("should be able to deploy contracts", async () => {
     // await fetchETHBalance()
     // await send_in_private()
     // await fetchETHBalance()
-    await getContracts()
+    // await getContracts()
+    // await getArtifactHashByAddress()
+    await uploadArtifacts()
     // await getBlock()
     // await send_in_private()
 

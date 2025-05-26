@@ -9,7 +9,6 @@ import {
   AccountWallet,
   Contract,
   NoirCompiledContract,
-  createAztecNodeClient,
 } from "@aztec/aztec.js"
 import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { computePartialAddress, ContractInstanceWithAddress } from "@aztec/stdlib/contract"
@@ -59,10 +58,12 @@ export interface IContractServiceStorage {
   getInstanceCache(): Map<AztecAddress, ContractInstanceWithAddress>
   setContractAddress(name: ContractName, address: AztecAddress): void
   setInstanceCache(address: AztecAddress, instance: ContractInstanceWithAddress): void
-  getAddressesFromRegistry(): ContractRegistry | null
-  setAddressesToRegistry(data: ContractRegistry): void
+  // getAddressesFromRegistry(): ContractRegistry | null
+  // setAddressesToRegistry(data: ContractRegistry): void
   getMyscContractData(): MyscContractData | null
   setMyscContractData(data: MyscContractData): void
+  getArtifactHashCache(): Map<ContractName, string>
+  setArtifactHashCache(name: ContractName, hash: string): void
   clearContractAddressMap(): void
   clear(): void
 }
@@ -70,10 +71,11 @@ export interface IContractServiceStorage {
 // NodeContractServiceStorage.ts
 export class NodeContractServiceStorage implements IContractServiceStorage {
   // top‐level maps, keyed by network
+  private artifactHashCache = new Map<ContractName, string>()
   private instanceCache = new Map<NetworkType, Map<AztecAddress, ContractInstanceWithAddress>>()
   private contractAddressMap = new Map<NetworkType, Map<ContractName, AztecAddress>>()
   private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()
-  private addressRegistryData = new Map<NetworkType, ContractRegistry>()
+  // private addressRegistryData = new Map<NetworkType, ContractRegistry>()
   private myscContractData = new Map<NetworkType, MyscContractData>()
 
   constructor(private network: NetworkType = "testnet") {}
@@ -102,6 +104,14 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
       this.instanceCache.set(this.network, new Map())
     }
     return this.instanceCache.get(this.network)!
+  }
+
+  //--- Artifact Hash Cache –––
+  getArtifactHashCache(): Map<ContractName, string> {
+    return this.artifactHashCache
+  }
+  setArtifactHashCache(name: ContractName, hash: string): void {
+    this.artifactHashCache.set(name, hash)
   }
 
   //––– Artifact cache –––
@@ -133,13 +143,13 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
   setInstanceCache(address: AztecAddress, instance: ContractInstanceWithAddress): void {
     this.ensureInstanceCache().set(address, instance)
   }
-  //––– Registry data –––
-  getAddressesFromRegistry(): ContractRegistry | null {
-    return this.addressRegistryData.get(this.network) ?? null
-  }
-  setAddressesToRegistry(data: ContractRegistry): void {
-    this.addressRegistryData.set(this.network, data)
-  }
+  // //––– Registry data –––
+  // getAddressesFromRegistry(): ContractRegistry | null {
+  //   return this.addressRegistryData.get(this.network) ?? null
+  // }
+  // setAddressesToRegistry(data: ContractRegistry): void {
+  //   this.addressRegistryData.set(this.network, data)
+  // }
 
   getMyscContractData(): MyscContractData | null {
     return this.myscContractData.get(this.network) ?? null
@@ -150,10 +160,11 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
 
   //––– Clear everything for *this* network –––
   clear(): void {
+    this.artifactHashCache.clear()
     this.ensureArtifactCache().clear()
     this.ensureAddressMap().clear()
     this.ensureInstanceCache().clear()
-    this.addressRegistryData.delete(this.network)
+    // this.addressRegistryData.delete(this.network)
     this.myscContractData.delete(this.network)
   }
 }
@@ -162,9 +173,10 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
 type NetworkMap<T> = Record<NetworkType, Record<string, T>>
 
 export class BrowserContractServiceStorage implements IContractServiceStorage {
-  private contractAddressMap: Map<NetworkType, Map<ContractName, AztecAddress>> = new Map()
+  // private contractAddressMap: Map<NetworkType, Map<ContractName, AztecAddress>> = new Map()
   private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()
   private readonly STORAGE_KEYS = {
+    ARTIFACT_HASH: "obsidion_contracts_artifact_hash",
     INSTANCES: "obsidion_contracts_instances",
     ADDRESSES: "obsidion_contracts_addresses",
     MYSC: "obsidion_contracts_mysc",
@@ -203,12 +215,12 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
     }
   }
 
-  private ensureAddressMap(): Map<ContractName, AztecAddress> {
-    if (!this.contractAddressMap.has(this.network)) {
-      this.contractAddressMap.set(this.network, new Map())
-    }
-    return this.contractAddressMap.get(this.network)!
-  }
+  // private ensureAddressMap(): Map<ContractName, AztecAddress> {
+  //   if (!this.contractAddressMap.has(this.network)) {
+  //     this.contractAddressMap.set(this.network, new Map())
+  //   }
+  //   return this.contractAddressMap.get(this.network)!
+  // }
 
   private ensureArtifactCache(): Map<ContractName, Promise<ContractArtifact>> {
     if (!this.artifactCache.has(this.network)) {
@@ -256,26 +268,40 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
     this.saveMap("INSTANCES", obj)
   }
 
-  //––– Registry Data –––
-  getAddressesFromRegistry(): ContractRegistry | null {
-    try {
-      const raw = localStorage.getItem(this.STORAGE_KEYS.ADDRESSES)
-      if (!raw) return null
-      const all = JSON.parse(raw) as ContractRegistry
-      return all ?? null
-    } catch (e) {
-      console.warn("Error loading addresses data:", e)
-      return null
-    }
+  // //––– Registry Data –––
+  // getAddressesFromRegistry(): ContractRegistry | null {
+  //   try {
+  //     const raw = localStorage.getItem(this.STORAGE_KEYS.ADDRESSES)
+  //     if (!raw) return null
+  //     const all = JSON.parse(raw) as ContractRegistry
+  //     return all ?? null
+  //   } catch (e) {
+  //     console.warn("Error loading addresses data:", e)
+  //     return null
+  //   }
+  // }
+
+  // setAddressesToRegistry(data: ContractRegistry): void {
+  //   console.log("store →", data)
+  //   const serialized = JSON.stringify(data)
+  //   localStorage.setItem(this.STORAGE_KEYS.ADDRESSES, serialized)
+  //   console.log("saved registry:", serialized)
+  // }
+
+  //---Artifact Hash Cache –––
+  getArtifactHashCache(): Map<ContractName, string> {
+    return new Map(Object.entries(this.loadMap<string>("ARTIFACT_HASH"))) as Map<
+      ContractName,
+      string
+    >
+  }
+  setArtifactHashCache(name: ContractName, hash: string): void {
+    const obj = this.loadMap<string>("ARTIFACT_HASH")
+    obj[name] = hash
+    this.saveMap("ARTIFACT_HASH", obj)
   }
 
-  setAddressesToRegistry(data: ContractRegistry): void {
-    console.log("store →", data)
-    const serialized = JSON.stringify(data)
-    localStorage.setItem(this.STORAGE_KEYS.ADDRESSES, serialized)
-    console.log("saved registry:", serialized)
-  }
-
+  //––– Mysc Contract Data –––
   getMyscContractData(): MyscContractData | null {
     const obj = this.loadMap<MyscContractData>("MYSC")
     return obj[this.network] ?? null
@@ -371,6 +397,7 @@ const dynamicImport = async (path: string) => {
  * Simplified service for managing contract artifacts and instances
  */
 export class ContractService {
+  private version: string = "0.0.1"
   private node: AztecNode
   private pxe: PXE
   private network: NetworkType
@@ -504,12 +531,12 @@ export class ContractService {
     }
 
     try {
-      // Check if we already have cached data for this network
-      const registryData = this.storage.getAddressesFromRegistry()
-      if (registryData) {
-        console.log(`Using cached registry data for ${this.network}`)
-        return registryData
-      }
+      // // Check if we already have cached data for this network
+      // const registryData = this.storage.getAddressesFromRegistry()
+      // if (registryData) {
+      //   console.log(`Using cached registry data for ${this.network}`)
+      //   return registryData
+      // }
 
       const response = await fetch(this.addressRegistryURL)
 
@@ -517,16 +544,35 @@ export class ContractService {
         throw new Error(`Failed to fetch registry: ${response.statusText}`)
       }
 
-      const data = (await response.json()) as ContractRegistry
+      const data = await response.json()
       // Return only the data for the active network
-      const networkData = data[this.network]
-      if (!networkData) {
-        throw new Error(`No data found for network ${this.network} in registry`)
+      // const networkData = data[this.network]
+      // if (!networkData) {
+      //   throw new Error(`No data found for network ${this.network} in registry`)
+      // }
+      const contractsData = data[this.version]
+      if (!contractsData) {
+        throw new Error(`No data found for version ${this.version} in registry`)
       }
+
+      // // Set the contract addresses into map
+      // for (const contract of this.contracts) {
+      //   const rawAddress = networkData[contract]
+      //   if (rawAddress && typeof rawAddress === "string") {
+      //     try {
+      //       const address = AztecAddress.fromString(rawAddress)
+      //       this.storage.setContractAddress(contract, address)
+      //     } catch (error) {
+      //       console.error(`Error parsing address for ${contract}:`, error)
+      //     }
+      //   }
+      // }
 
       // Set the contract addresses into map
       for (const contract of this.contracts) {
-        const rawAddress = networkData[contract]
+        const contractData = contractsData[contract]
+        // address is a nested object in the registry
+        const rawAddress = contractData.address[this.network]
         if (rawAddress && typeof rawAddress === "string") {
           try {
             const address = AztecAddress.fromString(rawAddress)
@@ -535,10 +581,17 @@ export class ContractService {
             console.error(`Error parsing address for ${contract}:`, error)
           }
         }
-      }
+        const artifactHash = contractData.artifactHash
+        if (artifactHash) {
+          this.storage.setArtifactHashCache(contract, artifactHash)
+        }
 
-      // Set the registry data
-      this.storage.setAddressesToRegistry(data)
+        // special cases
+        const obsidionDeployerFPCSigningKey = contractData.signingKey[this.network]
+        if (obsidionDeployerFPCSigningKey) {
+          this.setMyscContractData("obsidionDeployerFPCSigningKey", obsidionDeployerFPCSigningKey)
+        }
+      }
 
       return data
     } catch (error) {
@@ -557,26 +610,26 @@ export class ContractService {
     // Store in the contract address map
     this.storage.setContractAddress(name, address)
 
-    // 2) fetch (or default) the whole registry
-    const registryData = this.storage.getAddressesFromRegistry() || ({} as ContractRegistry)
-    console.log(`registryData: ${JSON.stringify(registryData)}`)
+    // // 2) fetch (or default) the whole registry
+    // const registryData = this.storage.getAddressesFromRegistry() || ({} as ContractRegistry)
+    // console.log(`registryData: ${JSON.stringify(registryData)}`)
 
-    // 3) ensure there is _some_ object for this.network (even if it’s “empty”)
-    if (!registryData[this.network]) {
-      // cast so TS will let us assign into it
-      registryData[this.network] = {} as ContractRegistry[typeof this.network]
-    }
+    // // 3) ensure there is _some_ object for this.network (even if it’s “empty”)
+    // if (!registryData[this.network]) {
+    //   // cast so TS will let us assign into it
+    //   registryData[this.network] = {} as ContractRegistry[typeof this.network]
+    // }
 
-    console.log(`registryData[this.network]: ${JSON.stringify(registryData[this.network])}`)
+    // console.log(`registryData[this.network]: ${JSON.stringify(registryData[this.network])}`)
 
-    // 4) now we can assert it’s non-null and write the new field
-    registryData[this.network]![name] = address.toString()
+    // // 4) now we can assert it’s non-null and write the new field
+    // registryData[this.network]![name] = address.toString()
 
-    console.log(
-      `registryData[this.network][name]: ${JSON.stringify(registryData[this.network]![name])}`,
-    )
-    // 5) Persist back to storage
-    this.storage.setAddressesToRegistry(registryData)
+    // console.log(
+    //   `registryData[this.network][name]: ${JSON.stringify(registryData[this.network]![name])}`,
+    // )
+    // // 5) Persist back to storage
+    // this.storage.setAddressesToRegistry(registryData)
   }
 
   private async loadContractsIfNeeded(): Promise<void> {
@@ -596,17 +649,17 @@ export class ContractService {
       return contractAddress
     }
 
-    // Try to use registry data stored in local storage if browser
-    const registryData = this.storage.getAddressesFromRegistry()
-    const registryDataMap = registryData?.[this.network]
-    if (registryDataMap) {
-      const rawAddress = registryDataMap[contract]
-      if (rawAddress && typeof rawAddress === "string") {
-        const address = AztecAddress.fromString(rawAddress)
-        this.storage.setContractAddress(contract, address)
-        return address
-      }
-    }
+    // // Try to use registry data stored in local storage if browser
+    // const registryData = this.storage.getAddressesFromRegistry()
+    // const registryDataMap = registryData?.[this.network]
+    // if (registryDataMap) {
+    //   const rawAddress = registryDataMap[contract]
+    //   if (rawAddress && typeof rawAddress === "string") {
+    //     const address = AztecAddress.fromString(rawAddress)
+    //     this.storage.setContractAddress(contract, address)
+    //     return address
+    //   }
+    // }
 
     // If no cache, fetch the data
     const networkData = await this.fetchAddressesForRegistry()
@@ -692,11 +745,16 @@ export class ContractService {
    */
   public async getClassIdForContract(contract: ContractName): Promise<Fr> {
     // First get the address
-    const address = await this.getContractAddress(contract)
-    if (!address) {
-      throw new Error(`No address found for contract ${contract}`)
+    try {
+      const address = await this.getContractAddress(contract)
+      if (!address) {
+        throw new Error(`No address found for contract ${contract}`)
+      }
+      return await this.getClassIdForContractAddress(address)
+    } catch (error) {
+      console.error(`Failed to get class ID for contract ${contract}:`, error)
+      throw error
     }
-    return await this.getClassIdForContractAddress(address)
   }
 
   /**
@@ -726,7 +784,7 @@ export class ContractService {
     contract: ContractName,
     options?: GetArtifactOptions,
   ): Promise<ContractArtifact> {
-    console.log("getting artifact for contract", contract)
+    console.log("getting artifact for contract", contract, "on netwrok", this.network)
     // Check if already cached
     const cachedArtifactPromise = this.storage.getArtifactCache().get(contract)
     if (cachedArtifactPromise) {
@@ -745,33 +803,37 @@ export class ContractService {
 
     try {
       // uglyyyy
-      let isSandbox = this.network === "sandbox"
-      let sandboxNode: AztecNode | null = null
-      if (isSandbox) {
-        sandboxNode = this.node
-        const node = createAztecNodeClient(TESTNET_NODE_URL)
-        // no need to change pxe as the following flow doesn't use pxe
-        await this.setActiveNetwork(node, this.pxe, "testnet")
-      }
+      // let isSandbox = this.network === "sandbox"
+      // let sandboxNode: AztecNode | null = null
+      // if (isSandbox) {
+      //   sandboxNode = this.node
+      //   const node = createAztecNodeClient(TESTNET_NODE_URL)
+      //   // no need to change pxe as the following flow doesn't use pxe
+      //   await this.setActiveNetwork(node, this.pxe, "testnet")
+      // }
 
       // Make sure addresses are loaded for testnet
       await this.loadContractsIfNeeded()
 
       // Create a new promise for fetching the artifact
       const artifactPromise = (async () => {
-        // Get the class ID and download artifact from testnet
-        const classId = await this.getClassIdForContract(contract)
-
         // This has to be inside this promise instead of outside e.g. below this promise
         // so that network won't change in the middle of getClassIdForContract()
-        if (isSandbox && sandboxNode) {
-          // reset to sandbox
-          console.log("resetting to sandbox")
-          await this.setActiveNetwork(sandboxNode, this.pxe, "sandbox")
-        }
+        // if (isSandbox && sandboxNode) {
+        //   // reset to sandbox
+        //   console.log("resetting to sandbox")
+        //   await this.setActiveNetwork(sandboxNode, this.pxe, "sandbox")
+        // }
 
-        // Get the artifact for the class ID
-        return this.getArtifactForClassId(classId)
+        try {
+          // Get the class ID and download artifact from testnet
+          const classId = await this.getClassIdForContract(contract)
+          // Get the artifact for the class ID
+          return this.getArtifactForClassId(classId)
+        } catch (error) {
+          console.error(`Error getting artifact for contract ${contract}:`, error)
+          throw error
+        }
       })()
 
       this.storage.setArtifactCache(contract, artifactPromise)
@@ -790,11 +852,28 @@ export class ContractService {
       `Downloading artifact for class ID ${classIdString} from ${this.artifactRegistryURL}/${classIdString}.json`,
     )
     try {
-      const response = await fetch(`${this.artifactRegistryURL}/${classIdString}.json`)
+      const artifactHash = await this.getArtifactHashByClassId(classId)
+      const response = await fetch(`${this.artifactRegistryURL}/${artifactHash}.json`)
       const data = await response.json()
       return loadContractArtifact(data) as unknown as ContractArtifact
     } catch (error) {
-      console.error(`Error getting artifact for class ID ${classIdString}:`, error)
+      console.error(`Error getting artifact for class ID ${classId}:`, error)
+      throw error
+    }
+  }
+
+  // patch: to use old artifact registry and fetch artifact by artifact hash instead of class id.
+  private async getArtifactHashByClassId(classId: Fr): Promise<string> {
+    try {
+      // TODO: artifact hash should be cached too. so that we don't have to fetch it from the node every time.
+      const contractClass = await this.node.getContractClass(classId)
+      if (!contractClass || !contractClass.artifactHash) {
+        throw new Error(`Could not get contract class or artifact hash for class ID ${classId}`)
+      }
+      const artifactHash = contractClass.artifactHash
+      return artifactHash.toString()
+    } catch (error) {
+      console.error(`Error getting artifact hash for class ID ${classId}:`, error)
       throw error
     }
   }

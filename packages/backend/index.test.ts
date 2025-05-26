@@ -5,18 +5,19 @@ import { SchnorrAccountContract, SchnorrAccountContractArtifact } from "@aztec/a
 import { deriveSigningKey } from "@aztec/stdlib/keys"
 import { createEthereumChain, createL1Clients } from "@aztec/ethereum"
 import { sepolia } from "viem/chains"
+import { ObsidionDeployerFPCContract } from "@obsidion/kernel"
 // pnpm test index.test.ts
 
 // Why using test to deploy?: cuz zkpassport/utils didn't work with "node ts-node/esm...."" script
 // const PXE_URL = "https://pxe.obsidion.xyz"
 
 describe("Backend", async () => {
-  it.skip("should be able to deploy contracts with cli wallet", async () => {
+  it("should be able to deploy contracts with cli wallet", async () => {
     const PXE_URL = "http://localhost:8080"
     const pxe = createPXEClient(PXE_URL)
 
     // const NODE_URL = "https://registry.obsidion.xyz/node"
-    const NODE_URL = "http://34.107.66.170"
+    const NODE_URL = "https://full-node.alpha-testnet.aztec.network"
     const L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
     const NETWORK_NAME = "testnet"
 
@@ -87,7 +88,7 @@ it.skip("should be able to deploy contracts on testnet", async () => {
   await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME)
 })
 
-it("should be able to deploy contracts on remote sandbox", async () => {
+it.skip("should be able to deploy contracts on remote sandbox", async () => {
   const PXE_URL = "https://pxe.obsidion.xyz/sandbox"
   const pxe = createPXEClient(PXE_URL)
 
@@ -97,13 +98,26 @@ it("should be able to deploy contracts on remote sandbox", async () => {
   await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME)
 })
 
+it("gen artifact hash", async () => {
+  const contracts = [
+    ObsidionDeployerFPCContract.artifact,
+    WebauthnModuleContract.artifact,
+    DevModuleContract.artifact,
+    TokenContract.artifact,
+    EmailRegistryService.artifact,
+    IdentityRegistryService.artifact,
+    ObsidionDeployerFPCContract.artifact,
+  ]
+  console.log("artifactHash: ", artifactHash)
+})
+
 const cliWallet = {
-  Address: "0x06b546bd7f135c838cbe17e04acb0bcce291f6f39300f8bf5cbed6922ca372c5",
+  Address: "0x04ceb26e9d2539afd6d3bea99150623678beb6cd640afbe0f5b937ee645a6c5f",
   PublicKey:
-    "0x1b60854a3f8b3f47aacc4b1fff358e1103afdb63c3b9f6e84947e0c9e1ad11191ee47b302df3f70d963958bef7ad56cf4aabf127c0acad87ab64063c075ebfe92ec4346fc1b9f156212eadd3ec59e1183e29df1fac650fe524eb191ae40889f128d4fe9c5e607a8d801166ef048a0295935129c2ad60a5decfeeedd332eaa32613409513d43445a913b4bfef733a9fe657450c2f7bbcfb42832d2e69ea1f03c22010f43f26bc659879a32c43a33f48862bd2c0e7f99b8991f06d055fd35ffd1101ea11fb6a2e448b1ef8b4b0947fbdcd420e1342c13d1f983e97b115131eaccc0361e1a8bf5ad09d7499dc4dffb1d16c2b8869bb97906484bafc798d16b2b028",
-  SecretKey: "0x29bcc43d231d51de0c91c2e94223d3ae85eaacbe114996b2fa8794b41d2e1e8e",
-  PartialAddress: "0x223ba0eb6271948b50a1c596c649cdba7ca5e803105a34051f3aa18010e9dac7",
+    "0x046c986636a81964293d781986a66b397c89a79554eed3a1f52231919f0707db2c50bb0fef30c8bad3a1ce9493e9e79e8a5c64992789e363076e3482bc023dca28b31a2008274b2d19fa0616ff65591a6e00acb2158691d22f0854f73dcff1b10d171c69550ae096c7585f5625e92222c04fbfc42c06598247988ae9aa9841d5025bc7d80e15d00e62064fed35a50d33172d4aa1d052671147800051877ea565178fb34f7b8df3ffc866c17ccdf65ed990b865a8beae65cc780358765cca49d11f93682561955ec172183b1f3444a04dd0a7d28c4148a2891dc77f8964ad1df22862bc17fbb0a2437f2eb7fee2cb48385bd68d2f3023e5635d830b4d99baccc8",
+  SecretKey: "0x0bc43b79cdd5ca07588958af2ee0f936b72421588ddc002b92e47e0f89b4d376",
+  PartialAddress: "0x2e04fe706ce36116f31e7a19ea29a4c64b034387b90f1518afa344ac30cc5314",
   Salt: "0x0000000000000000000000000000000000000000000000000000000000000000",
-  InitHash: "0x283a09ca271c0f61d257dbca9dbb86f5406ff044565e523730249ad565df94c5",
+  InitHash: "0x16623adce1764d521abf1342162b2b508019043b7625344e7e422e5dc18c674d",
   Deployer: "0x0000000000000000000000000000000000000000000000000000000000000000",
 }

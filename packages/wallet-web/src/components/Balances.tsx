@@ -18,6 +18,7 @@ import {
   useUIConfigContext,
   useNetworkContext,
   useAccountContext,
+  useObsidionDeployerContext,
 } from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { useCopyText, useServiceStatus } from "src/hooks"
@@ -36,6 +37,7 @@ export function Balance() {
   const { assets, loadAssets, assetsLoading, saveSelectedAsset, tokenService } = useAssetContext()
   const { updateSelectedAction } = useUIConfigContext()
   const { kernelAccount, accountExists } = useAccountContext()
+  const { obsidionDeployer } = useObsidionDeployerContext()
 
   const [faucetService, setFaucetService] = useState<FaucetService | null>(null)
 
@@ -55,11 +57,11 @@ export function Balance() {
   }, [tokenService])
 
   useEffect(() => {
-    if (!tokenService) return
+    if (!tokenService || !obsidionDeployer) return
 
-    const faucetService = new FaucetService(tokenService)
+    const faucetService = new FaucetService(tokenService, obsidionDeployer)
     setFaucetService(faucetService)
-  }, [tokenService])
+  }, [tokenService, obsidionDeployer])
 
   const handleFaucet = async () => {
     console.log("handleFaucet...")
@@ -95,15 +97,6 @@ export function Balance() {
               TransactionService.addFaucetTransaction(token, "success", result.txHash, queueId)
             }
           })
-          // } else {
-          //   // If no tokens were received but operation was successful, create a generic transaction
-          //   TransactionService.createQueueLinkedTransaction(
-          //     queueId,
-          //     result.txHash, // Pass the real tx hash if available
-          //     "mint",
-          //     null,
-          //     undefined,
-          //   )
         }
 
         // Update transaction timestamp and endTime in account storage
@@ -196,7 +189,9 @@ export function Balance() {
               <p className="text-xl font-semibold text-gray-800 dark:text-white">Assets</p>
               <div className="flex items-center gap-2">
                 <div className="group relative">
+                  {/* TODO: Add an error displayed if faucetService is not ready */}
                   <button
+                    disabled={faucetService !== null}
                     onClick={handleFaucet}
                     className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
                   >

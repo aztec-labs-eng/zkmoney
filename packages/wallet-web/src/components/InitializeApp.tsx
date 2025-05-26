@@ -41,7 +41,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       try {
         let network = await NetworkStorage.getNetwork()
 
+        console.log("initializing contract service: ", network)
         setContractService(ContractService.getInstance(aztecNode, pxe, network.type as any))
+        console.log("contract service: ", contractService)
 
         if (network.fetchContracts && !network.isInitialized) {
           await registerContractFromObsidionPXE(pxe, aztecNode, network)
