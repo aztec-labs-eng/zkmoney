@@ -34,18 +34,6 @@ function addCorsHeaders(): Plugin {
   }
 }
 
-// Plugin to exclude Storybook files from dev build
-function excludeStorybookFiles(): Plugin {
-  return {
-    name: "exclude-storybook",
-    resolveId(id) {
-      if (id.includes('.stories.') || id.includes('/stories/')) {
-        return { id, external: true }
-      }
-    },
-  }
-}
-
 const chunkMappings: { pattern: string; chunkName: string }[] = [
   { pattern: "kernel_account-KernelAccount.json", chunkName: "kernel-account-artifact" },
   { pattern: "webauthn_authenticator-WebauthnModule.json", chunkName: "webauthn-module-artifact" },
@@ -81,7 +69,6 @@ export default defineConfig(() => {
         brotliSize: true,
       }),
       addCorsHeaders(),
-      excludeStorybookFiles(),
       //dynamicAppCors(),
     ].filter(Boolean),
     resolve: {
