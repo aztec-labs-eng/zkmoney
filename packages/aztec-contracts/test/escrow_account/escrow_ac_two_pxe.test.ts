@@ -17,9 +17,9 @@ import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { createAccount, deployToken } from "../helper.js"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
 import { computePartialAddress, ContractInstanceWithAddress, PartialAddress } from "@aztec/stdlib/contract"
+import { TokenContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -167,7 +167,7 @@ describe("Account Escrow Contract Happy Path", () => {
     tokenOwner = tokenOwnerwallet
 
     const { contract: TokenContract, instance: tokenInstanceInstance, artifact: tokenArtifactInstance } = await deployToken(tokenOwner, BigInt(MONEY), logger, "Banana", "BAN", 18, pxe1)
-    token = TokenContract
+    token = TokenContract as unknown as TokenContract
     tokenInstance = tokenInstanceInstance
     tokenArtifact = tokenArtifactInstance
 
@@ -212,7 +212,7 @@ describe("Account Escrow Contract Happy Path", () => {
     await pxe1.registerAccount(escrowSecret, escrowPartialAddress)
     
     // Create the transfer call
-    const transferMethod = token.methods.transfer_in_private(
+    const transferMethod = token.methods.transfer_private_to_private(
       sender.getAddress(), 
       escrowAddress, 
       send_amount, 

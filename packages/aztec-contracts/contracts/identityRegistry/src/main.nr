@@ -14,12 +14,11 @@ contract IdentityRegistry {
         protocol_types::{abis::function_selector::FunctionSelector, traits::{Deserialize, Serialize, FromField, ToField}},
     };
     use std::{verify_proof_with_type};
-    use crate::types::{SubProofInputs};
+    use crate::types::{SubProofInputs, HONK_IDENTIFIER, KEY_HASH};
     global ZERO_ADDRESS: AztecAddress = AztecAddress::from_field(
         0x0000000000000000000000000000000000000000000000000000000000000000,
     );
-    global HONK_IDENTIFIER: u32 = 1;
-    global KEY_HASH: Field = 0;
+   
 
    
 
@@ -89,7 +88,7 @@ contract IdentityRegistry {
             circuitInputs.vkeys.vkey_a,
             circuitInputs.proofs.proof_a,
             circuitInputs.public_inputs.input_a,
-            KEY_HASH,
+            circuitInputs.vkey_hashes.vkey_hash_a,
             HONK_IDENTIFIER,
         );
 
@@ -97,21 +96,21 @@ contract IdentityRegistry {
             circuitInputs.vkeys.vkey_b,
             circuitInputs.proofs.proof_b,
             circuitInputs.public_inputs.input_b,
-            KEY_HASH,
+            circuitInputs.vkey_hashes.vkey_hash_b,
             HONK_IDENTIFIER,
         );
         verify_proof_with_type(
             circuitInputs.vkeys.vkey_c,
             circuitInputs.proofs.proof_c,
             circuitInputs.public_inputs.input_c,
-            KEY_HASH,
+            circuitInputs.vkey_hashes.vkey_hash_c,
             HONK_IDENTIFIER,
         );
         verify_proof_with_type(
             circuitInputs.vkeys.vkey_d,
             circuitInputs.proofs.proof_d,
             circuitInputs.public_inputs.input_d,
-            KEY_HASH,
+            circuitInputs.vkey_hashes.vkey_hash_d,
             HONK_IDENTIFIER,
         );
         

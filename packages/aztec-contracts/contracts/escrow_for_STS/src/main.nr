@@ -154,7 +154,7 @@ contract EscrowForSTS {
 
       //and this should be before the note is emitted. 
       //am authwit for this is needed
-      Token::at(token).transfer_in_private(sender, context.this_address(), amount, 0).call(&mut context);
+      Token::at(token).transfer_private_to_private(context.this_address(), sender, amount, 0).call(&mut context);
     }
 
     #[private]
@@ -199,9 +199,11 @@ contract EscrowForSTS {
             let amount = current_note.amount;
             
             // Transfer tokens to the sender
-            Token::at(token_address).transfer(
+            Token::at(token_address).transfer_private_to_private(
+                context.this_address(), 
                 sender, 
                 amount, 
+                0
             ).call(&mut context);
           }
         }
@@ -238,7 +240,7 @@ contract EscrowForSTS {
           let amount = current_note.amount;
               
           // Transfer tokens back to the sender
-          Token::at(token_address).transfer(sender, amount).call(&mut context); 
+          Token::at(token_address).transfer_private_to_private(context.this_address(), sender, amount, 0).call(&mut context); 
         }
       }
       storage.sts_notes.at(emailhash).pop_notes(options);

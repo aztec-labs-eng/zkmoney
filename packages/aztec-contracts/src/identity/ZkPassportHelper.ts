@@ -33,6 +33,7 @@ type SubCircuitProof = {
   vkey: bigint[]
   proof: bigint[]
   public_inputs: bigint[]
+  vkey_hash: bigint
   commitments: bigint[]
 }
 
@@ -53,12 +54,14 @@ export class ZKPassportHelper {
    */
   public static async getCircuitVerificationKey(
     proofResult: ProofResult,
-  ): Promise<bigint[] | undefined> {
+  ): Promise<{vkeyFields: bigint[], vkeyHash: string} | undefined> {
     try {
       if (!proofResult.name || !proofResult.vkeyHash || !proofResult.version) {
         throw new Error("Missing required proof information (name, vkeyHash, or version)")
       }
       console.log("proofResult:", proofResult)
+      let vkeyHash: string = proofResult.vkeyHash
+      console.log("vkeyHash:", vkeyHash)
 
       // Fetch the packaged circuit data using vkeyHash
       console.log("Fetching packaged circuit with vkeyHash:", proofResult.vkeyHash)
@@ -80,7 +83,7 @@ export class ZKPassportHelper {
             BigInt(f.startsWith("0x") ? f : "0x" + f),
           )
 
-          return vkeyFields
+          return {vkeyFields, vkeyHash}
         }
       } catch (fallbackError) {
         console.error("Error fetching circuit by name:", fallbackError)
@@ -127,13 +130,15 @@ export class ZKPassportHelper {
 
       // Get verification key using name and hash
       let vkey: bigint[] = []
+      let vkeyHash: string = ""
       try {
         // Get the verification key directly as BigInt array
         const fetchedVkey = await this.getCircuitVerificationKey(proofResult)
         if (!fetchedVkey) {
           throw new Error(`Failed to get verification key for circuit ${circuitType}`)
         }
-        vkey = fetchedVkey
+        vkey = fetchedVkey.vkeyFields
+        vkeyHash = fetchedVkey.vkeyHash
         console.log("Got vkey array:", vkey.length, "elements")
       } catch (vkeyError) {
         console.error(`Error getting verification key for circuit ${circuitType}:`, vkeyError)
@@ -224,6 +229,7 @@ export class ZKPassportHelper {
         vkey: vkey,
         proof: formattedProofData,
         public_inputs: publicInputs,
+        vkey_hash: BigInt(vkeyHash),
         commitments: commitments,
       }
     } catch (error) {
@@ -443,6 +449,12 @@ export class ZKPassportHelper {
           proof_b: formattedProofB.proof,
           proof_c: formattedProofC.proof,
           proof_d: formattedProofD.proof,
+        },
+        vkey_hashes: {
+          vkey_hash_a: formattedProofA.vkey_hash,
+          vkey_hash_b: formattedProofB.vkey_hash,
+          vkey_hash_c: formattedProofC.vkey_hash,
+          vkey_hash_d: formattedProofD.vkey_hash,
         },
         public_inputs: {
           input_a,

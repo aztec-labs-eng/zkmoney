@@ -141,9 +141,23 @@ export async function createKernelAccountWallet(
         })
 
         options.updateStatus?.(`Simulating transaction...`)
-        const simulatedTx = await deployer.simulateTx(txRequest, false)
+        const simulatedTx = await deployer.simulateTx(txRequest, true)
 
         options.updateStatus?.(`Proving transaction...`)
+        if (!simulatedTx.privateExecutionResult) {
+          throw new Error("Simulation failed: missing privateExecutionResult")
+        }
+        
+        const privateResult = simulatedTx.privateExecutionResult as any
+        console.log("Before adding timings:", "timings" in privateResult, privateResult.timings)
+        if (!privateResult.timings) {
+          privateResult.timings = {
+            sync: 0
+          }
+          console.log("Added timings:", privateResult.timings)
+        }
+        console.log("Final timings check:", privateResult.timings, typeof privateResult.timings?.sync)
+        
         const provenTx = await deployer.proveTx(txRequest, simulatedTx.privateExecutionResult)
 
         options.updateStatus?.(`Sending transaction...`)

@@ -1,6 +1,6 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { EmailRegistryContract, EscrowForSTSContractArtifact } from "../../src/artifacts/index.js"
-import { AccountWalletWithSecretKey, AztecAddress, createLogger, createPXEClient, deriveKeys, Fr, PXE, SponsoredFeePaymentMethod } from "@aztec/aztec.js"
+import { EmailRegistryContract } from "../../src/artifacts/index.js"
+import { AccountWalletWithSecretKey, AztecAddress, createLogger, createPXEClient, deriveKeys, Fr, PXE } from "@aztec/aztec.js"
 import { SANDBOX_URL } from "../constants.js"
 
 import { PublicKeyRegistry, EmailRegistryService, stringToFixedByteArray, bytesToFields, processAud, prepareJwtFromGoogle } from "../../src/email"
@@ -9,11 +9,11 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { EscrowForSTSContract } from "../../src/artifacts"
+import { EscrowForSTSContract, EscrowForSTSContractArtifact } from "../../src/artifacts/EscrowForSTS.js"
 import { createAccount, deployToken } from "../helper.js"
-import { getSponsoredFeePaymentMethod } from "../../src/fee/index.js"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { setupFetchInterceptor } from "../utils/customizableFetchInterceptor.js"
+import { TokenContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
 
 const GOOGLE_CLIENT_ID =
       process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -130,7 +130,7 @@ describe("STS Escrow", () => {
 
     //deploy the token
     const { contract: TokenContract, instance: tokenInstance, artifact: tokenArtifact } = await deployToken(tokenOwner, BigInt(MONEY), logger, "Banana", "BAN", 18, pxe)
-    token = TokenContract
+    token = TokenContract as unknown as TokenContract
 
     expect(sts_escrow.address).toBeDefined()
     expect(token.address).toBeDefined()
@@ -188,7 +188,7 @@ describe("STS Escrow", () => {
 
     const senderAuthwit = await sender.createAuthWit({
       caller: sts_escrow.address,
-      action: token.methods.transfer_in_private(sender.getAddress(), sts_escrow.address, depositAmount, 0)
+      action: token.methods.transfer_private_to_private(sender.getAddress(), sts_escrow.address, depositAmount, 0)
     })
 
     const depositTx = await sts_escrow.withWallet(sender).methods.deposit(depositAmount, emailHash, token.address).with({ authWitnesses: [senderAuthwit] }).send({ fee: { paymentMethod } }).wait();
@@ -243,7 +243,7 @@ describe("STS Escrow", () => {
     // Create auth witness for deposit
     const refunderAuthwit = await refunder.createAuthWit({
       caller: sts_escrow.address,
-      action: token.methods.transfer_in_private(refunder.getAddress(), sts_escrow.address, refundAmount, 0)
+      action: token.methods.transfer_private_to_private(refunder.getAddress(), sts_escrow.address, refundAmount, 0)
     })
 
     // Deposit tokens
@@ -309,7 +309,7 @@ describe("STS Escrow", () => {
     //create auth witness for the deposit
     const sender2Authwit = await sender2.createAuthWit({
       caller: sts_escrow.address,
-      action: token.methods.transfer_in_private(sender2.getAddress(), sts_escrow.address, depositAmount, 0)
+      action: token.methods.transfer_private_to_private(sender2.getAddress(), sts_escrow.address, depositAmount, 0)
     })
 
     console.log("sender2Authwit")
@@ -333,7 +333,7 @@ describe("STS Escrow", () => {
     //create auth witness for the deposit
     const sender3Authwit = await sender3.createAuthWit({
       caller: sts_escrow.address,
-      action: token.methods.transfer_in_private(sender3.getAddress(), sts_escrow.address, depositAmount, 0n)
+      action: token.methods.transfer_private_to_private(sender3.getAddress(), sts_escrow.address, depositAmount, 0)
     })
 
     console.log("sender3Authwit")
@@ -349,7 +349,7 @@ describe("STS Escrow", () => {
 
 
     //receiver claims the deposit
-    const claimTx = await sts_escrow.withWallet(receiver).methods.claim(email3Hash).send({ fee: { paymentMethod } }).wait();
+    const claimTx = await sts_escrow.withWallet(receiver).methods.claim(processedJwt).send({ fee: { paymentMethod } }).wait();
     console.log("claimTx", claimTx)
 
     //check the balance of the receiver

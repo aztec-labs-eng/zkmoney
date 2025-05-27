@@ -17,10 +17,10 @@ import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { calculateTotalGates, createAccount, deployToken } from "../helper.js"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
-import { computePartialAddress } from "@aztec/stdlib/contract"
-import { simulatePublicCall } from "../../src/utils/simulatePublic.js"
+
+//@ts-ignore
+import { TokenContract } from "@defi-wonderland/aztec-standards"
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -194,7 +194,7 @@ describe("Account Escrow Contract Happy Path", () => {
     await pxe.registerAccount(escrowSecret, partialAddress)
     
     // Create the transfer call
-    const transferMethod = token.methods.transfer_in_private(
+    const transferMethod = token.methods.transfer_private_to_private(
       sender.getAddress(), 
       escrowAddress, 
       send_amount, 

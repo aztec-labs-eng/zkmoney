@@ -20,7 +20,6 @@ import {
   EthAddress,
 } from "@aztec/aztec.js"
 import { KernelAccountContract } from "../src/artifacts/KernelAccount.js"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { FPCContract } from "@aztec/noir-contracts.js/FPC"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import {
@@ -38,6 +37,7 @@ import {
 } from "./aztec/gas_portal_test_harness.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../src/fee/sponsored_feepayment_method.js"
+import { TokenContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
 //test for the fee paying contract, will be similar to the tests in the main repo.
 const LITTLEMONEY = 1000
 const MONEY = 1000000000000000000000000000
@@ -126,7 +126,7 @@ describe("FeePay", () => {
       18,
       pxe,
     )
-    bananaCoin = contract
+    bananaCoin = contract as TokenContract
     console.log("deployed banana coin x")
 
     //mint bob a bunch of the tokens to pay the fee with.
@@ -226,7 +226,7 @@ describe("FeePay", () => {
       fee: { paymentMethod },
     }
     const tx = await aliceBananaInstance.methods
-      .transfer(bobAddress, LITTLEMONEY)
+      .transfer_private_to_private(aliceAddress, bobAddress, LITTLEMONEY, 0)
       .send(options)
       .wait()
     const fee = tx.transactionFee
@@ -283,7 +283,7 @@ describe("FeePay", () => {
     }
     console.log("sendOptions", sendOptions)
 
-    const call = aliceBananaInstance.methods.transfer(bobAddress, LITTLEMONEY)
+    const call = aliceBananaInstance.methods.transfer_private_to_private(aliceAddress, bobAddress, LITTLEMONEY, 0)
     const gasLimits = await call.estimateGas(sendOptions)
     console.log("gasLimits", gasLimits)
 

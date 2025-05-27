@@ -17,7 +17,6 @@ import {
 } from "@aztec/aztec.js"
 import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
 import { EasyPrivateVotingContract } from "@aztec/noir-contracts.js/EasyPrivateVoting"
-import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 import { SANDBOX_URL, TIMEOUT } from "./constants.js"
 import {
   createKernelAccountWallet,
@@ -43,6 +42,7 @@ import { createAztecNode, deployToken } from "./helper.js"
 import { createLogger, logger } from "@aztec/foundation/log"
 import { decodeFunctionSignature } from "@aztec/stdlib/abi"
 import { simulatePublicCall, extractMethodName } from "../src/utils/simulatePublic.js"
+import { TokenContract, TokenContractArtifact } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
 
 // pnpm test test/kernel.test.ts
 
@@ -232,11 +232,7 @@ describe("E2E Batcher setup", () => {
     ).contract
     console.log("depositContract: ", depositContract.address)
 
-    const tokenContract = (
-      await TokenContract.deploy(kernelAccount, kernelAccount.getAddress(), "Token", "TKN", 18)
-        .send({ fee: { paymentMethod: feePaymentMethod } })
-        .wait()
-    ).contract
+    const { contract: tokenContract } = await deployToken(kernelAccount, BigInt(MONEY), undefined, "Token", "TKN", 18, pxe)
 
     console.log("token: ", tokenContract.address)
 
@@ -377,7 +373,7 @@ describe("E2E Batcher setup", () => {
       .send({ fee: { paymentMethod } })
       .wait()
 
-    await sendEmptyTxs(deployer, pxe, 3)
+    // await sendEmptyTxs(deployer, pxe, 3)
 
     const args = [kernelAccount.getAddress().toField()]
     const functionSignature = "balance_of_public((Field))"
@@ -414,7 +410,7 @@ describe("E2E Batcher setup", () => {
     await kernelAccount.installAuthenticator(ecdsaAuthWitnessProvider)
 
     // process 1 block to make sure the change is reflected
-    await sendEmptyTxs(deployer, pxe, 3)
+    // await sendEmptyTxs(deployer, pxe, 3)
 
     const signingPubKeys = await ecdsaAuthenticatorContract
       .withWallet(kernelAccount)

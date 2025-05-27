@@ -321,7 +321,7 @@ export const registerContractFromObsidionPXE = async (
         if (addresses.tokens) {
           // const TokenContractArtifact = (await import("@aztec/noir-contracts.js/Token"))
           //   .TokenContractArtifact
-          const TokenContractArtifact = (await import("@obsidion/kernel")).TokenContractArtifact
+          const TokenContractArtifact = (await import("@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js")).TokenContractArtifact
           await Promise.all(
             Object.entries(addresses.tokens).map(async ([symbol, address]) => {
               // temp fix: skip tokens other than holonym

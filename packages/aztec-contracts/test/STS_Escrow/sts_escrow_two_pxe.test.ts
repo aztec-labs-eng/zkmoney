@@ -1,20 +1,20 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { AccountEscrowContract, EmailRegistryContract, EscrowForSTSContractArtifact } from "../../src/artifacts/index.js"
-import { AccountWalletWithSecretKey, AztecAddress, ContractArtifact, ContractInstanceWithAddress, createLogger, createPXEClient, deriveKeys, Fr, PartialAddress, PXE, SponsoredFeePaymentMethod } from "@aztec/aztec.js"
+import { AccountEscrowContract, EmailRegistryContract } from "../../src/artifacts/index.js"
+import { AccountWalletWithSecretKey, AztecAddress, ContractArtifact, ContractInstanceWithAddress, createLogger, createPXEClient, deriveKeys, Fr, PartialAddress, PXE } from "@aztec/aztec.js"
 import { SANDBOX_URL } from "../constants.js"
 
 import { PublicKeyRegistry, EmailRegistryService, stringToFixedByteArray, bytesToFields, processAud, prepareJwtFromGoogle } from "../../src/email"
-import { sendEmptyTxs } from "../../src/kernel/utils/helper.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { EscrowForSTSContract } from "../../src/artifacts"
+import { EscrowForSTSContract, EscrowForSTSContractArtifact } from "../../src/artifacts/EscrowForSTS.js"
 import { createAccount, deployToken } from "../helper.js"
-import { getSponsoredFeePaymentMethod } from "../../src/fee/index.js"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/index.js"
 import { setupFetchInterceptor } from "../utils/customizableFetchInterceptor.js"
 import { NotesFilter, UniqueNote } from "@aztec/stdlib/note"
+import { sendEmptyTxs } from "../../src/utils/index.js"
+import { TokenContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
 
 const GOOGLE_CLIENT_ID =
       process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -112,7 +112,6 @@ describe("STS Escrow", () => {
       GOOGLE_CLIENT_ID,
       networkID.toString(),
       undefined,
-      paymentMethod1,
     )
 
     // wallets = await getDeployedTestAccountsWallets(pxe)
@@ -152,7 +151,7 @@ describe("STS Escrow", () => {
 
     //deploy the token
     const { contract: TokenContract, instance: tokenInstanceInstance, artifact: tokenArtifactInstance } = await deployToken(tokenOwner, BigInt(MONEY), logger, "Banana", "BAN", 18, pxe1)
-    token = TokenContract
+    token = TokenContract as TokenContract
     tokenInstance = tokenInstanceInstance
     tokenArtifact = tokenArtifactInstance
 
@@ -213,7 +212,7 @@ describe("STS Escrow", () => {
 
     const senderAuthwit = await sender.createAuthWit({
       caller: sts_escrow.address,
-      action: token.methods.transfer_in_private(sender.getAddress(), sts_escrow.address, depositAmount, 0)
+      action: token.methods.transfer_private_to_private(sender.getAddress(), sts_escrow.address, depositAmount, 0)
     })
 
     const depositTx = await sts_escrow.withWallet(sender).methods.deposit(depositAmount, emailHash, token.address).with({ authWitnesses: [senderAuthwit] }).send({ fee: { paymentMethod: paymentMethod1 } }).wait();
@@ -389,7 +388,7 @@ describe("STS Escrow", () => {
     // Create auth witness for deposit
     const refunderAuthwit = await refunder.createAuthWit({
       caller: sts_escrow.address,
-      action: token.methods.transfer_in_private(refunder.getAddress(), sts_escrow.address, refundAmount, 0)
+      action: token.methods.transfer_private_to_private(refunder.getAddress(), sts_escrow.address, refundAmount, 0)
     })
 
     // Deposit tokens

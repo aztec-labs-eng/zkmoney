@@ -6,6 +6,7 @@ type DeployedContractAddresses = {
   obsidionDeployerFPCSigningKey: string
   webauthnModule: string
   devModule: string
+  dripper: string
   tokens: {
     ETH: string
     DAI: string
@@ -22,6 +23,7 @@ const emptyDeployedAddresses: DeployedContractAddresses = {
   obsidionDeployerFPCSigningKey: "",
   webauthnModule: "",
   devModule: "",
+  dripper: "",
   tokens: {
     ETH: "",
     DAI: "",
@@ -172,6 +174,14 @@ export class AddressStorage {
     }
   }
 
+  static async getDripperAddress(): Promise<AztecAddress | undefined> {
+    const networkAddresses = await this.getCurrentNetworkAddresses()
+    if (!networkAddresses?.dripper) {
+      return undefined
+    }
+    return AztecAddress.fromString(networkAddresses.dripper)
+  }
+
   static async isBurnerInitialized(): Promise<boolean> {
     const networkAddresses = await this.getCurrentNetworkAddresses()
     if (networkAddresses.burnerContract == false) {
@@ -202,6 +212,10 @@ export class AddressStorage {
 
   static async setIdentityRegistryAddress(address: string) {
     await this.setNetworkAddresses({ identityRegistry: address })
+  }
+
+  static async setDripperAddress(address: string) {
+    await this.setNetworkAddresses({ dripper: address })
   }
 
   static async setObsidionAccount(address: string, key: string) {

@@ -21,6 +21,12 @@ export interface ContractProofData {
     proof_c: bigint[]
     proof_d: bigint[]
   }
+  vkey_hashes: {
+    vkey_hash_a: bigint
+    vkey_hash_b: bigint
+    vkey_hash_c: bigint
+    vkey_hash_d: bigint
+  }
   public_inputs: {
     // Match the exact sizes from the Noir contract, but keep as mutable arrays
     input_a: bigint[]  // PUBLIC_INPUT_A_SIZE = 2
