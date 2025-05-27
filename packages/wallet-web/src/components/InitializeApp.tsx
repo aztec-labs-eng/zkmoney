@@ -329,6 +329,44 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     obsidionDeployer,
   ])
 
+  useEffect(() => {
+    const initializeDripper = async () => {
+      if (!pxe || !aztecNode || !isNetworkChecked || !isFeeJuiceInitialized) return
+
+      try {
+        const storedDripperAddress = await AddressStorage.getDripperAddress()
+
+        if (!storedDripperAddress) {
+          console.log("Deploying new Dripper contract...")
+          const admin = await getObsidionDeployer(pxe, aztecNode)
+          const options = await getPaymentOptions(pxe)
+          const deployOptions: SendMethodOptions = {
+            nonce: options?.nonce,
+            fee: options?.fee
+              ? {
+                  gasSettings: options.fee.gasSettings,
+                }
+              : undefined,
+          }
+
+          const dripper = await DripperContract.deploy(admin).send(deployOptions).deployed()
+
+          await AddressStorage.setDripperAddress(dripper.address.toString())
+          setIsDripperInitialized(true)
+        } else {
+          setIsDripperInitialized(true)
+        }
+      } catch (err) {
+        console.error("Dripper initialization failed:", err)
+        setError(err instanceof Error ? err.message : "Failed to initialize app")
+      }
+    }
+
+    if (!isDripperInitialized) {
+      initializeDripper()
+    }
+  }, [pxe, aztecNode, isNetworkChecked, isFeeJuiceInitialized, isDripperInitialized])
+
   const handleSwitchNetwork = async () => {
     const network = await NetworkStorage.getNetwork()
     if (network.type === NETWORK.TESTNET) {

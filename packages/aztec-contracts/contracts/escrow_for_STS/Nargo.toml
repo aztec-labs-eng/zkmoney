@@ -8,5 +8,5 @@ compiler_version = ">=0.25.0"
 aztec = { git = "https://github.com/AztecProtocol/aztec-packages/", tag = "v0.87.2", directory = "noir-projects/aztec-nr/aztec" }
 authwit = { git = "https://github.com/AztecProtocol/aztec-packages/", tag = "v0.87.2", directory = "noir-projects/aztec-nr/authwit" }
 address_note = { git = "https://github.com/AztecProtocol/aztec-packages/", tag = "v0.87.2", directory = "noir-projects/aztec-nr/address-note" }
-token = { git = "https://github.com/AztecProtocol/aztec-packages/", tag = "v0.87.2", directory = "noir-projects/noir-contracts/contracts/app/token_contract" }
+token = { git = "https://github.com/defi-wonderland/aztec-standards", tag = "0.0.0-73e84dc", directory = "src/token_contract" }
 email_registry = { path = '../email_registry' }

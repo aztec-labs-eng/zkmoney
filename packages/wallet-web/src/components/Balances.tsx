@@ -357,7 +357,7 @@ export function Balance() {
                                 {numeral(asset.publicBalance * asset.price).format("$0,0.00")}
                               </p>
                               <p className="text-[10px] text-primary/50 dark:text-white/50">
-                                {numeral(asset.publicBalance).format("0,0")} {asset.symbol}
+                                {numeral(asset.publicBalance).format("0,0.[00]")} {asset.symbol}
                               </p>
                             </div>
                           </div>

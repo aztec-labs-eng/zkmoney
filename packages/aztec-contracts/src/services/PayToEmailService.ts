@@ -126,9 +126,11 @@ export class PayToEmailService extends EventEmitter {
           this.emit("status", "simulating", 20)
 
           // Create transfer method
-          const transferMethod = tokenInstance.methods.transfer(
+          const transferMethod = tokenInstance.methods.transfer_private_to_private(
+            this.sender.getAddress(),
             AztecAddress.fromString(recipientAddress),
             sendAmount,
+            0,
           )
 
           this.emit("status", "proving and sending", 50)
@@ -314,7 +316,12 @@ export class PayToEmailService extends EventEmitter {
           // Create the transfer call
           const transferMethod = tokenInstance
             .withWallet(this.sender)
-            .methods.transfer(escrowAddress, sendAmount)
+            .methods.transfer_private_to_private(
+              this.sender.getAddress(),
+              escrowAddress,
+              sendAmount,
+              0,
+            )
 
           // Batch the deployment and transfer together
           try {

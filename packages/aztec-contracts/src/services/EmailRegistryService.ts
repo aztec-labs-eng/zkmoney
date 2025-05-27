@@ -249,15 +249,7 @@ export class EmailRegistryService extends EventEmitter {
       const email = decoder.decode(cleanBytes)
 
       // Send transaction to register email in contract
-      const sendOptions: SendMethodOptions = options ?? {
-        fee: {
-          gasSettings: GasSettings.default({
-            maxFeesPerGas: (await account.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
-          }),
-        },
-        nonce: Fr.random(),
-        cancellable: true,
-      }
+      const sendOptions = await this._getDefaultSendOptions(account, options)
       console.log("sendOptions", sendOptions)
 
       return createAsyncTransaction(
@@ -339,15 +331,7 @@ export class EmailRegistryService extends EventEmitter {
 
       this.emit("status", "simulating", 20)
 
-      const sendOptions: SendMethodOptions = options ?? {
-        fee: {
-          gasSettings: GasSettings.default({
-            maxFeesPerGas: (await account.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
-          }),
-        },
-        nonce: Fr.random(),
-        cancellable: true,
-      }
+      const sendOptions = await this._getDefaultSendOptions(account, options)
 
       // Decode the new email being registered
       const decoder = new TextDecoder()
@@ -424,6 +408,8 @@ export class EmailRegistryService extends EventEmitter {
 
       const emailHash = await this.getEmailHash(email)
 
+      const sendOptions = await this._getDefaultSendOptions(account, options)
+
       this.emit("status", "simulating", 20)
 
       return createAsyncTransaction(
@@ -438,7 +424,7 @@ export class EmailRegistryService extends EventEmitter {
 
             this.emit("status", "proving and sending", 60)
 
-            const txResponse = removeEmailCall.send({ ...options })
+            const txResponse = removeEmailCall.send({ ...sendOptions })
 
             // Get transaction hash immediately
             const txHash = (await txResponse.getTxHash()).toString()
@@ -476,9 +462,68 @@ export class EmailRegistryService extends EventEmitter {
     }
   }
 
+  public async removeEmailWithProof(
+    account: AccountWallet,
+    input: JwtInput,
+    options?: SendMethodOptions,
+  ): Promise<EmailRemoveTransactionResult> {
+    const emailRegistry = await this.getEmailRegistry()
+    if (!emailRegistry) {
+      throw new Error("Email registry not found")
+    }
+
+    const sendOptions = await this._getDefaultSendOptions(account, options)
+    console.log("sendOptions", sendOptions)
+
+    return createAsyncTransaction(
+      async () => {
+        try {
+          this.emit("status", "constructing", 20)
+          const call = emailRegistry
+            .withWallet(account)
+            .methods.remove_email_with_proof(input as any)
+          // Emit proving status
+          this.emit("status", "proving and sending", 60)
+
+          const txResponse = call.send({ ...sendOptions })
+
+          // Get transaction hash immediately
+          const txHash = (await txResponse.getTxHash()).toString()
+
+          return { tx: txResponse, txHash }
+        } catch (error) {
+          console.error("Failed to remove email with proof initialization:", error)
+          this.emit("status", "failed", 100, undefined)
+          throw new Error(
+            error instanceof Error ? error.message : "Failed to remove email with proof",
+          )
+        }
+      },
+      // Wait for transaction completion
+      async ({ tx, txHash }) => {
+        try {
+          // Mining step
+          this.emit("status", "mining", 80)
+
+          await tx.wait({
+            timeout: TESTNET_TIMEOUT,
+          })
+
+          this.emit("status", "success", 100, txHash)
+
+          return { txHash }
+        } catch (error) {
+          console.error("Email registration failed during wait:", error)
+          this.emit("status", "failed", 100, txHash)
+          throw new Error(error instanceof Error ? error.message : "Email registration failed")
+        }
+      },
+    )
+  }
+
   public async getRegisteredAddress(
     email: string,
-    account: KernelAccountWalletWithKey | AccountWallet,
+    account: KernelAccountWalletWithKey,
   ): Promise<string | null> {
     try {
       const emailRegistry = await this.getEmailRegistry()
@@ -798,5 +843,23 @@ export class EmailRegistryService extends EventEmitter {
     }
     const valid = isValidBool(response)
     return valid
+  }
+
+  private async _getDefaultSendOptions(
+    account: AccountWallet | KernelAccountWalletWithKey, // AccountWallet should cover KernelAccountWalletWithKey if it extends it
+    existingOptions?: SendMethodOptions,
+  ): Promise<SendMethodOptions> {
+    if (existingOptions) {
+      return existingOptions
+    }
+    return {
+      fee: {
+        gasSettings: GasSettings.default({
+          maxFeesPerGas: (await account.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
+        }),
+      },
+      nonce: Fr.random(),
+      cancellable: true,
+    }
   }
 }

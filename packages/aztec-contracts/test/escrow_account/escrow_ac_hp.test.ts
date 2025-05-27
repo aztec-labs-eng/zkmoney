@@ -26,7 +26,6 @@ import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { calculateTotalGates, createAccount, createAztecNode, deployToken } from "../helper.js"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { sendEmptyTxs } from "../../src/utils/helper.js"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService.js"
 import {
@@ -35,6 +34,9 @@ import {
 } from "../../src/fee/sponsored_feepayment_method.js"
 import { ContractName, ContractService } from "../../src/services/ContractService.js"
 import { TokenTransactionService } from "../../src/services/TokenTransactionService.js"
+
+//@ts-ignore
+import { TokenContract } from "@defi-wonderland/aztec-standards"
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -151,8 +153,6 @@ describe("Account Escrow Contract Happy Path", () => {
     calculatedSubHash = subHash.toString()
     subHashBigInt = BigInt(subHash)
 
-    await sendEmptyTxs(registryDeployer!, pxe, 4)
-
     const { wallet: deployedAccountwallet, secretKey: deployedAccountSecretKey } =
       await createAccount(pxe)
     sender = deployedAccountwallet
@@ -226,14 +226,14 @@ describe("Account Escrow Contract Happy Path", () => {
     await pxe.registerAccount(escrowSecret, partialAddress)
 
     // Create the transfer call
-    const transferMethod = token.methods.transfer_in_private(
+    const transferMethod = token.methods.transfer_private_to_private(
       sender.getAddress(),
       escrowAddress,
       send_amount,
       0,
     )
 
-    //just deploy the contract
+    // //just deploy the contract
     // const deployTx = await deployMethod.profile({profileMode: "gates"})
     // console.log("deployTx", deployTx)
     // const deployTotalGates = calculateTotalGates(deployTx)
@@ -258,6 +258,8 @@ describe("Account Escrow Contract Happy Path", () => {
     //this is all in the same pxe so we do not need to register the contract again
 
     //claim profile
+
+    // //claim profile
     // const claimProfile = await escrowContract.withWallet(receiver).methods.claim(processedJwt, emailRegistryAddress).profile({profileMode: "gates"})
     // console.log("claimProfile", claimProfile)
     // const claimTotalGates = calculateTotalGates(claimProfile)

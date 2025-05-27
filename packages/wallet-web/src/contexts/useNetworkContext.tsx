@@ -9,13 +9,13 @@ import {
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 import { assert } from "ts-essentials"
 import { NETWORK, NetworkConfig, NetworkStorage } from "src/backend"
-import type { L1Clients } from "@aztec/ethereum"
+import type { ExtendedViemWalletClient } from "@aztec/ethereum"
 import { createPXEService, getPXEServiceConfig } from "@aztec/pxe/client/lazy"
 import { L1_CHAIN_ID } from "@obsidion/kernel"
 interface NetworkContextProps {
   pxe: PXE | null
   aztecNode: AztecNode | null
-  l1Client: L1Clients | null
+  l1Client: ExtendedViemWalletClient | null
   networkStatus: NetworkStatus | null
   currentNetwork: NetworkConfig | null
   setCurrentNetwork: (network: NetworkConfig) => void
@@ -34,7 +34,7 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
   const [isPXESynched, setIsPXESynched] = useState(false)
   const [pxe, setPXE] = useState<PXE | null>(null)
   const [aztecNode, setAztecNode] = useState<AztecNode | null>(null)
-  const [l1Client, setL1Client] = useState<L1Clients | null>(null)
+  const [l1Client, setL1Client] = useState<ExtendedViemWalletClient | null>(null)
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus | null>(null)
 
   const [networks, setNetworks] = useState<NetworkConfig[]>([])

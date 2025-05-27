@@ -19,9 +19,7 @@ import {
 import { SANDBOX_URL } from "../constants.js"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import {
-  KernelAccountContract,
-} from "../../src/artifacts/KernelAccount.js"
+import { KernelAccountContract } from "../../src/artifacts/KernelAccount.js"
 import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry.js"
 import { ContractService, EmailRegistryService, KernelAccountService } from "../../src/services"
 import { bytesToFields } from "../../src/email/index.js"
@@ -36,16 +34,15 @@ import {
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
 } from "../../src/fee/sponsored_feepayment_method.js"
-import {
-  EcdsaKAuthenticator,
-  KernelAccountWalletWithKey,
-} from "../../src/kernel/index.js"
+import { EcdsaKAuthenticator, KernelAccountWalletWithKey } from "../../src/kernel/index.js"
 import dotenv from "dotenv"
 import { EmailParams } from "../../src/utils/types.js"
 import { getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc.js"
 import { createAztecNode } from "../helper.js"
-import { sendEmptyTxs } from "../../src/utils/helper.js"
+import { sendEmptyTxs } from "../../src/utils/index.js"
 dotenv.config()
+
+//there is new version of this test coming
 
 describe("deploy email in account constructor", () => {
   let pxe: PXE
@@ -221,21 +218,21 @@ describe("deploy email in account constructor", () => {
 
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
-
-      ///lazy load artifact
-      let preartifact = await import("../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json")
-     artifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
-  
+    ///lazy load artifact
+    let preartifact = await import(
+      "../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json"
+    )
+    artifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
 
     deployer = (await getDeployedTestAccountsWallets(pxe))[0]
 
     kernelAccountService = new KernelAccountService(pxe, node, deployer)
 
-    ecdsaAuthenticatorContract = (await EcdsaK256ModuleContract.deploy(deployer, artifact).send().wait())
-      .contract
+    ecdsaAuthenticatorContract = (
+      await EcdsaK256ModuleContract.deploy(deployer, artifact).send().wait()
+    ).contract
 
     ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-    
   })
 
   // Restore the original fetch after all tests
@@ -253,21 +250,22 @@ describe("deploy email in account constructor", () => {
     const SALT = Fr.random()
 
     // instantiate and deploy KernelAccount contract
-    const { kernelAccount: kernelAccountWallet, txHash, txPromise } = await kernelAccountService.createKernelAccountWallet(
-      secretKey,
-      ecdsaAuthWitnessProvider,
-      {
-        salt: SALT,
-        feeOps: { fpcAddress: await getSponsoredFPCAddress() },
-      },
-    )
+    const {
+      kernelAccount: kernelAccountWallet,
+      txHash,
+      txPromise,
+    } = await kernelAccountService.createKernelAccountWallet(secretKey, ecdsaAuthWitnessProvider, {
+      salt: SALT,
+      feeOps: { fpcAddress: await getSponsoredFPCAddress() },
+    })
     await txHash
     await txPromise
     kernelAccount = kernelAccountWallet
 
-
-
-    kernelAccountContract = await KernelAccountContract.at(kernelAccount.getAddress(), kernelAccount)
+    kernelAccountContract = await KernelAccountContract.at(
+      kernelAccount.getAddress(),
+      kernelAccount,
+    )
     console.log("kernelAccountContract: ", kernelAccountContract.address.toString())
     expect(kernelAccountContract).toBeDefined()
     console.log("=== Account Deployment Without Email Completed ===\n")
@@ -276,10 +274,10 @@ describe("deploy email in account constructor", () => {
   it("should deploy the account and register the email in one transaction", async () => {
     let deployer = (await getDeployedTestAccountsWallets(pxe))[0]
 
-  
     // Deploy authenticator
-    let ecdsaAuthenticatorContract2 = (await EcdsaK256ModuleContract.deploy(deployer, artifact).send().wait())
-      .contract
+    let ecdsaAuthenticatorContract2 = (
+      await EcdsaK256ModuleContract.deploy(deployer, artifact).send().wait()
+    ).contract
 
     emailParams = {
       emailRegistryAddr: emailRegistryAddress,
@@ -296,8 +294,12 @@ describe("deploy email in account constructor", () => {
     let secretKey2 = Fr.random()
     const SALT2 = Fr.random()
 
-     // instantiate and deploy KernelAccount contract with email
-     const { kernelAccount: kernelAccountWallet, txHash, txPromise } = await kernelAccountService.createKernelAccountWallet(
+    // instantiate and deploy KernelAccount contract with email
+    const {
+      kernelAccount: kernelAccountWallet,
+      txHash,
+      txPromise,
+    } = await kernelAccountService.createKernelAccountWallet(
       secretKey2,
       ecdsaAuthWitnessProviderEmail,
       {
@@ -310,9 +312,10 @@ describe("deploy email in account constructor", () => {
     await txPromise
     kernelAccount2 = kernelAccountWallet
 
-    kernelAccountContract2 = await KernelAccountContract.at(kernelAccount2.getAddress(), kernelAccount2)
-
-    
+    kernelAccountContract2 = await KernelAccountContract.at(
+      kernelAccount2.getAddress(),
+      kernelAccount2,
+    )
 
     console.log("Deployed account address:", kernelAccount2.getAddress().toString())
     expect(kernelAccount2).toBeDefined()
@@ -340,7 +343,11 @@ describe("deploy email in account constructor", () => {
 
     // Get the associated address from the registry
     const registryWallet = await getDeployedTestAccountsWallets(pxe)
-    const registryContract = await EmailRegistryContract.at(emailRegistryAddress, registryWallet[0], emailRegistryContract.artifact)
+    const registryContract = await EmailRegistryContract.at(
+      emailRegistryAddress,
+      registryWallet[0],
+      emailRegistryContract.artifact,
+    )
 
     const associatedAddress = await registryContract.methods
       .get_associated_address(emailHash1)

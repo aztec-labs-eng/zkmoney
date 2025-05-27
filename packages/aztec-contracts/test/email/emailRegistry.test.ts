@@ -1,6 +1,14 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { EmailRegistryContract } from "../../src/artifacts/index.js"
-import { AccountWalletWithSecretKey, AztecAddress, AztecNode, ContractArtifact, createPXEClient, Fr, PXE } from "@aztec/aztec.js"
+import {
+  AccountWalletWithSecretKey,
+  AztecAddress,
+  AztecNode,
+  ContractArtifact,
+  createPXEClient,
+  Fr,
+  PXE,
+} from "@aztec/aztec.js"
 import { SANDBOX_URL } from "../constants.js"
 import {
   bytesToFields,
@@ -21,17 +29,22 @@ import { SendMethodOptions } from "@aztec/aztec.js"
 import { JwtInput } from "../../src/email/utils.js"
 import { EmailTransactionResult } from "../../src/utils/types.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
+import {
+  getSponsoredFeePaymentMethod,
+  SponsoredFeePaymentMethod,
+} from "../../src/fee/sponsored_feepayment_method.js"
 
 // Set up handlers for unhandled rejections
-process.on('unhandledRejection', (reason, promise) => {
+process.on("unhandledRejection", (reason, promise) => {
   // This will catch unhandled rejections but allow the tests to continue
-  console.log('Unhandled Rejection detected in test. This is probably expected in failing tests.');
-  console.log('Reason:', reason);
-});
+  console.log("Unhandled Rejection detected in test. This is probably expected in failing tests.")
+  console.log("Reason:", reason)
+})
 
 // Define the return type for our safe registration helper
-type SafeRegistrationResult = { success: false, error: any } | { success: true, result: EmailTransactionResult };
+type SafeRegistrationResult =
+  | { success: false; error: any }
+  | { success: true; result: EmailTransactionResult }
 
 /**
  * Special test helper for safely making email registration calls that are expected to fail
@@ -42,7 +55,7 @@ const expectEmailRegistrationToFail = async (
   input: JwtInput,
   preEmailHash: bigint,
   subHash: bigint,
-  options?: SendMethodOptions
+  options?: SendMethodOptions,
 ): Promise<SafeRegistrationResult> => {
   try {
     // Directly call the method but ensure we catch any errors immediately
@@ -51,21 +64,21 @@ const expectEmailRegistrationToFail = async (
       input,
       preEmailHash,
       subHash,
-      options
-    );
-    return { success: true, result };
+      options,
+    )
+    return { success: true, result }
   } catch (error) {
     // Log the error but don't re-throw - this is expected to fail in test
-    console.log("Email registration failed as expected:", error.message);
-    return { success: false, error };
+    console.log("Email registration failed as expected:", error.message)
+    return { success: false, error }
   }
 }
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
 const BACKEND_URL = "http://localhost:5010/email"
-const ADDRESS_REGISTRY_ADDRESS = "0x16fd882c721c8219c17f6b4158801858e60627df488e808830e5697ad09b29bd"
-
+const ADDRESS_REGISTRY_ADDRESS =
+  "0x16fd882c721c8219c17f6b4158801858e60627df488e808830e5697ad09b29bd"
 
 // pnpm test test/email/emailRegistry.test.ts
 
@@ -173,7 +186,7 @@ describe("EmailRegistryContract", () => {
     contractService = ContractService.getInstance(node, pxe, "sandbox")
 
     const gasSettings = GasSettings.default({
-      maxFeesPerGas: (await pxe.getCurrentBaseFees()),
+      maxFeesPerGas: await pxe.getCurrentBaseFees(),
     })
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
@@ -224,7 +237,7 @@ describe("EmailRegistryContract", () => {
     subHash2 = processedJwt2Result.subHash
     subHash3 = processedJwt3Result.subHash
 
-    await sendEmptyTxs(registryDeployer!, pxe, 4)
+    // await sendEmptyTxs(registryDeployer!, pxe, 4)
 
     deployedAccount = wallets[2]
     deployedAddress = deployedAccount.getAddress()
@@ -247,19 +260,19 @@ describe("EmailRegistryContract", () => {
     const myEmailBytes = emailToFixedByteArray(myEmail)
 
     const updatedProcessedJwt = { ...processedJwt, email_bytes: myEmailBytes }
-    
+
     // Use safe registration helper - expected to fail with email mismatch
     const result = await expectEmailRegistrationToFail(
-      emailRegistryService, 
-      user, 
-      updatedProcessedJwt, 
-      preEmailHash1, 
-      subHash1
+      emailRegistryService,
+      user,
+      updatedProcessedJwt,
+      preEmailHash1,
+      subHash1,
     )
-    
+
     expect(result.success).toBe(false)
     if (!result.success) {
-      expect(result.error.message).toContain('email mismatch')
+      expect(result.error.message).toContain("email mismatch")
     }
   })
 
@@ -271,13 +284,13 @@ describe("EmailRegistryContract", () => {
 
     // Use safe registration helper - expected to fail
     const result = await expectEmailRegistrationToFail(
-      emailRegistryService, 
-      registryDeployer, 
-      updatedProcessedJwt, 
-      preEmailHash1, 
-      subHash1
+      emailRegistryService,
+      registryDeployer,
+      updatedProcessedJwt,
+      preEmailHash1,
+      subHash1,
     )
-    
+
     expect(result.success).toBe(false)
   })
 
@@ -289,16 +302,16 @@ describe("EmailRegistryContract", () => {
 
     // Use safe registration helper - expected to fail with padded_sha256_hash error
     const result = await expectEmailRegistrationToFail(
-      emailRegistryService, 
-      registryDeployer, 
-      updatedProcessedJwt, 
-      preEmailHash1, 
-      subHash1
+      emailRegistryService,
+      registryDeployer,
+      updatedProcessedJwt,
+      preEmailHash1,
+      subHash1,
     )
-    
+
     expect(result.success).toBe(false)
     if (!result.success) {
-      expect(result.error.message).toContain('padded_sha256_hash')
+      expect(result.error.message).toContain("padded_sha256_hash")
     }
   })
 
@@ -310,16 +323,16 @@ describe("EmailRegistryContract", () => {
 
     // Use safe registration helper - expected to fail with jwt.nonce mismatch error
     const result = await expectEmailRegistrationToFail(
-      emailRegistryService, 
-      registryDeployer, 
-      updatedProcessedJwt, 
-      preEmailHash1, 
-      subHash1
+      emailRegistryService,
+      registryDeployer,
+      updatedProcessedJwt,
+      preEmailHash1,
+      subHash1,
     )
-    
+
     expect(result.success).toBe(false)
     if (!result.success) {
-      expect(result.error.message).toContain('jwt.nonce mismatch')
+      expect(result.error.message).toContain("jwt.nonce mismatch")
     }
   })
 
@@ -331,16 +344,16 @@ describe("EmailRegistryContract", () => {
 
     // Use safe registration helper - expected to fail with jwt.iat mismatch error
     const result = await expectEmailRegistrationToFail(
-      emailRegistryService, 
-      registryDeployer, 
-      updatedProcessedJwt, 
-      preEmailHash1, 
-      subHash1
+      emailRegistryService,
+      registryDeployer,
+      updatedProcessedJwt,
+      preEmailHash1,
+      subHash1,
     )
-    
+
     expect(result.success).toBe(false)
     if (!result.success) {
-      expect(result.error.message).toContain('jwt.iat')
+      expect(result.error.message).toContain("jwt.iat")
     }
   })
 
@@ -352,25 +365,24 @@ describe("EmailRegistryContract", () => {
 
     // Use safe registration helper - expected to fail
     const result = await expectEmailRegistrationToFail(
-      emailRegistryService, 
-      registryDeployer, 
-      updatedProcessedJwt, 
-      preEmailHash1, 
-      subHash1
+      emailRegistryService,
+      registryDeployer,
+      updatedProcessedJwt,
+      preEmailHash1,
+      subHash1,
     )
-    
+
     expect(result.success).toBe(false)
   })
 
   it.only("it works", async () => {
-
     const result = await emailRegistryService.registerEmail(
       deployedAccount,
       processedJwt,
       preEmailHash1,
       subHash1,
       options,
-      emailRegistryAddress
+      emailRegistryAddress,
     )
 
     await result.txPromise
@@ -378,11 +390,7 @@ describe("EmailRegistryContract", () => {
 
     expect(result).toBeDefined()
 
-
-    const address = await emailRegistryService.getRegisteredAddress(
-      email1,
-      deployedAccount
-    )
+    const address = await emailRegistryService.getRegisteredAddress(email1, deployedAccount)
 
     expect(address?.toString()).toBe(deployedAddress.toString())
   })
@@ -393,27 +401,24 @@ describe("EmailRegistryContract", () => {
 
     // Use safe registration helper - expected to fail with Email already exists
     const result = await expectEmailRegistrationToFail(
-      emailRegistryService, 
-      new_account, 
-      processedJwt, 
-      preEmailHash1, 
-      subHash1
+      emailRegistryService,
+      new_account,
+      processedJwt,
+      preEmailHash1,
+      subHash1,
     )
     expect(result.success).toBe(false)
     if (!result.success) {
-      expect(result.error.message).toContain('Email already exists')
+      expect(result.error.message).toContain("Email already exists")
     }
   })
 
   it.only("changes the email", async () => {
     // First calculate the old email hash correctly using the same subHash we used for registration
     console.log("Sending empty transactions...")
-    await sendEmptyTxs(deployedAccount, pxe, 1)
+    // await sendEmptyTxs(deployedAccount, pxe, 1)
 
-    const oldAddress = await emailRegistryService.getRegisteredAddress(
-      email1,
-      deployedAccount
-    )
+    const oldAddress = await emailRegistryService.getRegisteredAddress(email1, deployedAccount)
     expect(oldAddress?.toString()).toBe(deployedAddress.toString())
 
     // Change the email
@@ -422,41 +427,90 @@ describe("EmailRegistryContract", () => {
       email1,
       processedJwt3,
       preEmailHash3,
-      subHash3
+      subHash3,
     )
     await change.txPromise
     email2 = (await change.txPromise).email
 
     await sendEmptyTxs(deployedAccount, pxe, 1)
 
-    const newAddress = await emailRegistryService.getRegisteredAddress(
-      email2,
-      deployedAccount
-    )
+    const newAddress = await emailRegistryService.getRegisteredAddress(email2, deployedAccount)
 
     expect(newAddress?.toString()).toBe(deployedAddress.toString())
   })
 
   it.only("removes the email", async () => {
-    const address = await emailRegistryService.getRegisteredAddress(
-      email2,
-      deployedAccount
-    )
+    const address = await emailRegistryService.getRegisteredAddress(email2, deployedAccount)
     expect(address?.toString()).toBe(deployedAddress.toString())
 
-    const remove = await emailRegistryService.removeEmail(
-      deployedAccount,
-      email2,
-    )
+    const remove = await emailRegistryService.removeEmail(deployedAccount, email2)
     await remove.txPromise
 
-
     // Check the email is removed
-    const address2 = await emailRegistryService.getRegisteredAddress(
-      email2,
-      deployedAccount
-    )
+    const address2 = await emailRegistryService.getRegisteredAddress(email2, deployedAccount)
     expect(address2).toBe(null)
+  })
+
+  it("it works 2", async () => {
+    const block2 = await pxe.getBlockNumber()
+    console.log("block2", block2)
+
+    const result = await emailRegistryService.registerEmail(
+      deployedAccount,
+      processedJwt,
+      preEmailHash1,
+      subHash,
+    )
+    console.log("result", result)
+    expect(result).toBeDefined()
+
+    // Check the email is registered - using consistent hash calculation
+    const emailFields = bytesToFields(processedJwt.email_bytes)
+    const preEmailHash = poseidon2Hash(emailFields)
+
+    // Calculate final hash using the same subHashBigInt
+    const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash), preEmailHash])
+
+    const address = await emailRegistryContract!
+      .withWallet(deployedAccount)
+      .methods.get_associated_address(finalEmailHash)
+      .simulate()
+    console.log("address", address.toString())
+    expect(address.toString()).toBe(deployedAddress.toString())
+  })
+
+  it("new account can remove the email with proof", async () => {
+    const new_account = wallets[2]
+    //check the email in the registry to advance the block
+
+    // Check the email is registered - using consistent hash calculation
+    const emailFields = bytesToFields(processedJwt.email_bytes)
+    const preEmailHash = poseidon2Hash(emailFields)
+
+    // Calculate final hash using the same subHashBigInt
+    const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash), preEmailHash])
+
+    //check first if the email is registered
+    const address = await emailRegistryContract!
+      .withWallet(new_account)
+      .methods.get_associated_address(finalEmailHash)
+      .simulate()
+    console.log("address", address.toString())
+    expect(address.toString()).toBe(deployedAddress.toString())
+
+    const remove = await emailRegistryService.removeEmailWithProof(new_account, processedJwt)
+    await remove.txPromise
+
+    //check the email is removed
+    await expect(
+      emailRegistryContract!
+        .withWallet(new_account)
+        .methods.get_associated_address(finalEmailHash)
+        .simulate(),
+    ).rejects.toThrow()
+    console.log("email removed successfully")
+
+    console.log("Email removed successfully")
   })
 
   // Add tests to verify Google public key management

@@ -27,7 +27,6 @@
       }
     },
     "patchedDependencies": {
-      "@aztec/aztec.js": "patches/@aztec__aztec.js.patch",
       "@aztec/aztec.js@0.87.2": "patches/@aztec__aztec.js@0.87.2.patch"
     }
   }

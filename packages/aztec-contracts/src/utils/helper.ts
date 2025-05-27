@@ -37,7 +37,6 @@ export const isValidBool = (response: Fr[][]): boolean => {
   }
 }
 
-
 export const sendEmptyTx = async (wallet: AccountWallet, pxe: PXE): Promise<TxReceipt> => {
   console.log("sendEmptyTx...")
 

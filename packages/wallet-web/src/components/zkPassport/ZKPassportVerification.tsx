@@ -72,6 +72,7 @@ export function ZKPassportVerification() {
 
         onRequestReceived(() => {
           console.log("Request received")
+          console.log("Request ID:", requestId)
         })
 
         onGeneratingProof(() => {

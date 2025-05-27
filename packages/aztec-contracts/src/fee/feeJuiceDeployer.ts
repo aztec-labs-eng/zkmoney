@@ -28,6 +28,7 @@ import { ObsidionDeployerFPCContractService } from "../services/ObsidionDeployer
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FEE_MULTIPLIER, L1_CHAIN_ID, sendEmptyTxs, TESTNET_TIMEOUT } from "../utils/index.js"
 import { getSponsoredFeePaymentMethod } from "./sponsored_feepayment_method.js"
+import { deployToken } from "../../test/helper.js"
 //everything is done on one pxe for now.
 
 const MONEYMONEY = 1000000000000000000000n
@@ -214,7 +215,25 @@ export class FeeJuiceDeployer {
       if (!this.obsidionDeployerFPC) {
         throw new Error("Obsidion account not initialized")
       }
-      await sendEmptyTxs(this.obsidionDeployerFPC, this.pxe, 2)
+      // await sendEmptyTxs(this.obsidionDeployerFPC, this.pxe, 2)
+      await deployToken(
+        this.obsidionDeployerFPC,
+        this.feeJuiceAmount,
+        this.logger,
+        "blah",
+        "blah",
+        18,
+        this.pxe,
+      )
+      await deployToken(
+        this.obsidionDeployerFPC,
+        this.feeJuiceAmount,
+        this.logger,
+        "blahh",
+        "blahh",
+        18,
+        this.pxe,
+      )
     }
   }
 
@@ -225,28 +244,42 @@ export class FeeJuiceDeployer {
     }
 
     // Get contract addresses
+    console.log("Getting contract addresses...")
     const { protocolContractAddresses, l1ContractAddresses } = await this.pxe.getNodeInfo()
 
     const feeJuiceAddress = protocolContractAddresses.feeJuice
     const feeJuicePortalAddress = l1ContractAddresses.feeJuicePortalAddress
+    console.log("Contract addresses retrieved:", {
+      feeJuiceAddress: feeJuiceAddress.toString(),
+      feeJuicePortalAddress: feeJuicePortalAddress.toString(),
+    })
 
     // Setup L1 client
+    console.log("Setting up L1 clients...")
     const l1Clients = await this.setupL1Clients()
+    console.log("L1 clients setup complete")
 
     const portalManager = await L1FeeJuicePortalManager.new(this.pxe, l1Clients, this.logger)
 
     const fpcAddress = this.obsidionDeployerFPC.getAddress()
+    console.log("FPC Address:", fpcAddress.toString())
 
     // Bridge tokens from L1 to L2
+    console.log("Starting bridgeTokensPublic call...")
     const { claimAmount, claimSecret, messageHash, messageLeafIndex } =
       await portalManager.bridgeTokensPublic(fpcAddress, this.feeJuiceAmount, true)
+    console.log("bridgeTokensPublic completed")
 
     this.logger.info("Waiting for L1->L2 message inclusion...")
+    console.log("Waiting for L1->L2 message inclusion...")
     await this.waitForMessageInclusion(feeJuiceAddress, messageHash, claimSecret)
     this.logger.info("Message inclusion confirmed")
+    console.log("Message inclusion confirmed")
 
     this.logger.info("waiting for state root change...")
+    console.log("waiting for state root change...")
     await this.waitForStateRootChange()
+    console.log("state root change completed")
 
     this.logger.info("deploying account along with claim...")
 

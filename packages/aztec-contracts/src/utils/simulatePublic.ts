@@ -59,7 +59,7 @@ export async function createTxFromPublicCalls(
   const { protocolContractTreeRoot } = await import("@aztec/protocol-contracts")
   const { PublicCallRequest } = await import("@aztec/stdlib/kernel")
   const { ClientIvcProof } = await import("@aztec/stdlib/proofs")
-  const { ContractClassLog } = await import("@aztec/stdlib/logs")
+  const { ContractClassLogFields } = await import("@aztec/stdlib/logs")
   const { RollupValidationRequests } = await import("@aztec/stdlib/kernel")
   const { Gas, GasFees, GasSettings } = await import("@aztec/stdlib/gas")
   const { TxConstantData, TxContext } = await import("@aztec/stdlib/tx")

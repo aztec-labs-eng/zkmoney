@@ -1,50 +1,6 @@
 {
-  "deposit_contract-Deposit.json": {
-    "contractName": "Deposit",
-    "hash": "bf26de82b37c3a29509e88def90ac64f05a07e4e21faa1c5b36a83397c0aa6b4"
-  },
   "email_registry-EmailRegistry.json": {
     "contractName": "EmailRegistry",
-    "hash": "9d7c1ee188f406fb8563017da5bd1bbb1f67f447d90f9cc90cb413a3f6e0a093"
-  },
-  "token-Token.json": {
-    "contractName": "Token",
-    "hash": "a9b1171e26bffbef287bd6ad8577b59abb0f03ac3c0cfcf003ff07538635e63e"
-  },
-  "obsidion_deployer_fpc-ObsidionDeployerFPC.json": {
-    "contractName": "ObsidionDeployerFPC",
-    "hash": "88e6aa8dbe051d1eaec274bc9edd0418a73a2e7bf6ff28e34560f7cdd5398651"
-  },
-  "identity_registry-IdentityRegistry.json": {
-    "contractName": "IdentityRegistry",
-    "hash": "00e4f64ec1487b16d7e6fa47993c3fdf36c796401fb50dd299b9c3b00be42649"
-  },
-  "obsidion_sponsor-ObsidionSponsor.json": {
-    "contractName": "ObsidionSponsor",
-    "hash": "4ffb594fcf13f09bf909ec90016339ac056b4e075ce31f85d317517335c24e36"
-  },
-  "escrow_for_STS-EscrowForSTS.json": {
-    "contractName": "EscrowForSTS",
-    "hash": "b8649a7fc6188e0fff334a722d6a359b340242485a60f3041d752fd7183616d4"
-  },
-  "account_escrow-AccountEscrow.json": {
-    "contractName": "AccountEscrow",
-    "hash": "e1ce0e95e1f84e2e8c6fbe9cb57f6ec24d8ba0122461f063c5b3c01522bfba67"
-  },
-  "kernel_account-KernelAccount.json": {
-    "contractName": "KernelAccount",
-    "hash": "4d7f8dbf882eaf077d1ee5f46c0a35a055a5a2a74aa81ffe414471b0ddff998c"
-  },
-  "ecdsa_k256_authenticator-EcdsaK256Module.json": {
-    "contractName": "EcdsaK256Module",
-    "hash": "0229bc9195900fb3eb6e3b71fc2d0d9df0609aa36962a78a93f033752fc4b2c5"
-  },
-  "webauthn_authenticator-WebauthnModule.json": {
-    "contractName": "WebauthnModule",
-    "hash": "69479a1367c5042ccef7b992d78affd27f224b0b37f0566368f2953cab75b52c"
-  },
-  "dev_authenticator-DevModule.json": {
-    "contractName": "DevModule",
-    "hash": "a0afd09d7ebfc50ec230e50e0255275e2c88f59094466e8ef017481fabd21fe3"
+    "hash": "77ef15f99b91ff83a3779177934e2f05bb21106f5fe8e63a4ff66cb07f326811"
   }
 }

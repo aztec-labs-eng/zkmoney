@@ -13,6 +13,7 @@
   "dependencies": {
     "@aztec/aztec.js": "0.87.2",
     "@aztec/noir-contracts.js": "0.87.2",
+    "@defi-wonderland/aztec-standards": "0.0.0-73e84dcc",
     "@mantine/core": "^7.17.2",
     "@mantine/hooks": "^7.17.2",
     "@mantine/notifications": "^7.17.2",

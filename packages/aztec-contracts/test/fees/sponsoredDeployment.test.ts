@@ -30,7 +30,6 @@ import {
   EcdsaK256ModuleContract,
   EcdsaK256ModuleContractArtifact,
 } from "../../src/artifacts/EcdsaK256Module.js"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { setupSandbox, createAccount, FeesTest, createAztecNode, getAccount } from "../helper.js"
 import { GasBridgingTestHarness } from "../aztec/gas_portal_test_harness.js"
@@ -38,6 +37,7 @@ import { createKernelAccountWallet } from "../../src/kernel/index.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { computePartialAddress } from "@aztec/stdlib/contract"
 import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
+import { TokenContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
 
 const LITTLEMONEY = 1000
 const MONEYMONEY = 1000000000000000000

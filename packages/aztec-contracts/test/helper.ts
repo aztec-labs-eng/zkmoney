@@ -17,23 +17,32 @@ import {
   deriveKeys,
   FeeJuicePaymentMethod,
   AccountManager,
+  Contract,
 } from "@aztec/aztec.js"
 import { beforeAll, it, describe, expect } from "vitest"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
+import { TokenContract, TokenContractArtifact } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
+
 import {
   FeeJuicePortalTestingHarnessFactory,
   GasBridgingTestHarness,
-} from "./aztec/gas_portal_test_harness"
+
+} from "./aztec/gas_portal_test_harness.js"
+import { mnemonicToAccount } from "viem/accounts"
 import { waitForPXE } from "@aztec/aztec.js"
-import { createL1Clients, L1Clients } from "@aztec/ethereum"
+import { createEthereumChain, createExtendedL1Client } from "@aztec/ethereum"
 import { getSchnorrAccount } from "@aztec/accounts/schnorr"
 import { computePartialAddress } from "@aztec/stdlib/contract"
-import { ViemPublicClient, ViemWalletClient } from "@aztec/ethereum"
-import { SponsoredFPCContract } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { getSponsoredFeePaymentMethod } from "../src/fee/sponsored_feepayment_method.js"
+import { ViemPublicClient, type ExtendedViemWalletClient } from "@aztec/ethereum"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../src/fee/sponsored_feepayment_method.js"
+import type {
+  AztecNodeAdmin,
+  GetContractClassLogsResponse,
+  GetPublicLogsResponse,
+} from '@aztec/stdlib/interfaces/client';
+import assert from "assert"
 const SPONSORED_FPC_SALT = new Fr(0)
 
 const MNEMONIC = "test test test test test test test test test test test junk"
@@ -127,26 +136,23 @@ export const createSchnorrAccount = async (pxe: PXE) => {
 export async function deployToken(
   adminWallet: Wallet,
   initialAdminBalance: bigint,
-  logger: Logger,
+  logger: Logger | undefined,
   name: string,
   symbol: string,
   decimals: number,
   pxe: PXE,
 ) {
-  logger.info(`Deploying Token contract...`)
-  const secretKey = Fr.random()
-  const publicKeys = (await deriveKeys(secretKey)).publicKeys
-  const deployment = TokenContract.deployWithPublicKeys(
-    publicKeys,
+  if (logger) {
+    logger.info(`Deploying Token contract...`)
+  }
+  const deployment = Contract.deploy(
     adminWallet,
-    adminWallet.getAddress(),
-    name,
-    symbol,
-    decimals,
+    TokenContractArtifact,
+    [name, symbol, decimals, adminWallet.getAddress(), adminWallet.getAddress(), adminWallet.getAddress()],
+    'constructor_with_minter',
   )
-  const artifact = TokenContractArtifact
   const tokenInstance = await deployment.getInstance()
-  await pxe.registerAccount(secretKey, await computePartialAddress(tokenInstance))
+  const artifact = TokenContractArtifact
 
   // Create payment method using feeMan parameter
   const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
@@ -164,22 +170,28 @@ export async function deployToken(
     )
   }
 
-  logger.info("L2 contract deployed")
+  if (logger) {
+    logger.info("L2 contract deployed")
+  }
 
   return { contract, instance: tokenInstance, artifact }
 }
 
 export async function mintTokensToPrivate(
-  token: TokenContract,
+  token: Contract,
   minterWallet: Wallet,
   recipient: AztecAddress,
   amount: bigint,
   pxe: PXE,
 ) {
-  const tokenAsMinter = await TokenContract.at(token.address, minterWallet)
+  const tokenAsMinter = await Contract.at(token.address, TokenContractArtifact, minterWallet)
+  assert(tokenAsMinter, "Token contract not found")
+  if (!tokenAsMinter.methods) {
+    throw new Error("Token contract methods not available")
+  }
   const from = minterWallet.getAddress() // we are setting from to minter here because of TODO(#9887)
   const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
-  await tokenAsMinter.methods
+  const mintTx = await (tokenAsMinter.methods as any)
     .mint_to_private(from, recipient, amount)
     .send({ fee: { paymentMethod } })
     .wait()
@@ -221,8 +233,7 @@ export class FeesTest {
   public logger: Logger
   public coinbase!: EthAddress
   public pxe!: PXE
-  public publicClient!: ViemPublicClient
-  public walletClient!: ViemWalletClient
+  public l1Client!: ExtendedViemWalletClient
   public feeJuiceAddress!: AztecAddress
   public aliceWallet!: AccountWallet
   public aztecNode!: AztecNode
@@ -243,9 +254,11 @@ export class FeesTest {
     this.pxe = pxe
     this.aliceWallet = aliceWallet
     // Create L1 clients
-    const { publicClient, walletClient } = createL1Clients([l1RpcUrl], MNEMONIC)
-    this.publicClient = publicClient
-    this.walletClient = walletClient
+    const l1Clients = createExtendedL1Client(
+      [l1RpcUrl],
+      mnemonicToAccount(MNEMONIC, { addressIndex: 0 }),
+      createEthereumChain([l1RpcUrl], _chainId).chainInfo,
+    )
 
     // Get protocol contract addresses from PXE
     const { protocolContractAddresses } = await this.pxe.getPXEInfo()
@@ -253,12 +266,12 @@ export class FeesTest {
 
     this.feeJuiceBridgeTestHarness = await FeeJuicePortalTestingHarnessFactory.create({
       aztecNode: this.aztecNode,
+      aztecNodeAdmin: this.aztecNode as unknown as AztecNodeAdmin,
       pxeService: pxe,
-      publicClient: publicClient,
-      walletClient: walletClient,
+      l1Client: l1Clients,
       wallet: this.aliceWallet,
       logger: this.logger,
-    })
+    });
 
     // Initialize FeeJuice contract instance with the wallet
     this.feeJuiceContract = await FeeJuiceContract.at(this.feeJuiceAddress, this.aliceWallet)
@@ -274,8 +287,7 @@ export class FeesTest {
     // Create portal manager for L1 interactions
     const portal = await L1FeeJuicePortalManager.new(
       this.pxe,
-      this.publicClient,
-      this.walletClient,
+      this.l1Client,
       this.logger,
     )
 

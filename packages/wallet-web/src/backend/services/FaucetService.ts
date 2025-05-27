@@ -1,6 +1,5 @@
 import { AccountWallet, AztecAddress } from "@aztec/aztec.js"
 import { assert } from "ts-essentials"
-import { compAddrToAztecAddr } from "src/utils"
 import {
   TokenService,
   AccountStorage,
@@ -76,7 +75,8 @@ export class FaucetService {
                 // if (symbol !== "USDC") {
                 //   return
                 // }
-                if (symbol !== "ETH") {
+                // Only process tokens that have valid addresses (non-empty)
+                if (!address || address.trim() === "") {
                   return
                 }
 
@@ -203,8 +203,6 @@ export class FaucetService {
     amount: string,
     wallet: AccountWallet,
   ): Promise<{ txHash?: string }> {
-    const accAddress = await compAddrToAztecAddr(account.completeAddress)
-
     // patch: minting nemi's token instead of anything else
     // some ppl still have the old USDC address in their local storage
     // if (
@@ -214,8 +212,10 @@ export class FaucetService {
     // ) {
     //   token.address = "0x07611aaf9ff6f0c8195b1bcd22f769b942ab5b3bc746ab05acfc36e817241c8b"
     // }
+    //import the token
+    await this.tokenService.importTokenContract(AztecAddress.fromString(token.address))
 
-    const result = await this.tokenService.mintToken(token, amount, accAddress, false, wallet)
+    const result = await this.tokenService.dripToken(token, amount, false)
     const txHash = (await result.txPromise).txHash
 
     // Just add the token globally, no longer to the account specifically
