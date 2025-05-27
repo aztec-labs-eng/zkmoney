@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { deployContracts } from "./index.js"
+import { deployContracts, deployEscrow } from "./index.js"
 import { AccountManager, AztecAddress, createAztecNodeClient, createPXEClient, FeeJuicePaymentMethod, Fr, makeFetch } from "@aztec/aztec.js"
 import { SchnorrAccountContract, SchnorrAccountContractArtifact } from "@aztec/accounts/schnorr"
 import { deriveSigningKey } from "@aztec/stdlib/keys"

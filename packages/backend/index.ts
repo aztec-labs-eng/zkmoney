@@ -11,7 +11,8 @@ import {
   AztecNode,
 } from "@aztec/aztec.js"
 import { parseUnits } from "viem"
-import { TokenContract, TokenContractArtifact } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
+// import { TokenContract, TokenContractArtifact } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
+import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { readFileSync, writeFileSync } from "fs"
 import {
   WebauthnModuleContract,
@@ -116,88 +117,88 @@ export async function deployContracts(
     }
 
     // Deploy the contract
-    // console.log("Deploying WebauthnModule...")
-    // const webauthnModule = await WebauthnModuleContract.deploy(obsidionDeployerFPC)
-    //   .send({ fee })
-    //   .wait({
-    //     timeout,
-    //   })
-    // const webauthnModuleAddress = webauthnModule.contract.address.toString() as string
-    // console.log("WebauthnModule deployed at:", webauthnModuleAddress)
+    console.log("Deploying WebauthnModule...")
+    const webauthnModule = await WebauthnModuleContract.deploy(obsidionDeployerFPC)
+      .send({ fee })
+      .wait({
+        timeout,
+      }) 
+    const webauthnModuleAddress = webauthnModule.contract.address.toString() as string
+    console.log("WebauthnModule deployed at:", webauthnModuleAddress)
 
-    // console.log("Deploying DevModule...")
-    // const devModule = await DevModuleContract.deploy(obsidionDeployerFPC).send({ fee }).wait({
-    //   timeout,
-    // })
-    // const devModuleAddress = devModule.contract.address.toString() as string
-    // console.log("DevModule deployed at:", devModuleAddress)
+    console.log("Deploying DevModule...")
+    const devModule = await DevModuleContract.deploy(obsidionDeployerFPC).send({ fee }).wait({
+      timeout,
+    })
+    const devModuleAddress = devModule.contract.address.toString() as string
+    console.log("DevModule deployed at:", devModuleAddress)
 
     console.log("Deploying tokens...")
-    // const tokenDeployPromises = faucetAssets.map(async (asset) => {
-    //   console.log("Deploying token:", asset.symbol)
-    //   const token = await TokenContract.deploy(
-    //     obsidionDeployerFPC,
-    //     obsidionDeployerFPC.getAddress(),
-    //     asset.name,
-    //     asset.symbol,
-    //     asset.decimals,
-    //   )
-    //     .send({ fee })
-    //     .wait({
-    //       timeout,
-    //     })
+    const tokenDeployPromises = faucetAssets.map(async (asset) => {
+      console.log("Deploying token:", asset.symbol)
+      const token = await TokenContract.deploy(
+        obsidionDeployerFPC,
+        obsidionDeployerFPC.getAddress(),
+        asset.name,
+        asset.symbol,
+        asset.decimals,
+      )
+        .send({ fee })
+        .wait({
+          timeout,
+        })
 
-    //   console.log("token address: ", token.contract.address.toString())
+      console.log("token address: ", token.contract.address.toString())
 
-    //   const tokenContract: TokenContract = token.contract
-    //   const amount = parseUnits(asset.amount, asset.decimals)
-    //   console.log("amount: ", amount)
+      const tokenContract: TokenContract = token.contract
+      const amount = parseUnits(asset.amount, asset.decimals)
+      console.log("amount: ", amount)
 
-    //   console.log(`Minting ${asset.symbol} to public...`)
-    //   await tokenContract.methods
-    //     .mint_to_public(obsidionDeployerFPC.getAddress(), amount)
-    //     .send({ fee })
-    //     .wait({
-    //       timeout,
-    //     })
+      console.log(`Minting ${asset.symbol} to public...`)
+      await tokenContract.methods
+        .mint_to_public(obsidionDeployerFPC.getAddress(), amount)
+        .send({ fee })
+        .wait({
+          timeout,
+        })
 
-    //   console.log(`Minting ${asset.symbol} to private...`)
-    //   await tokenContract.methods
-    //     .mint_to_private(obsidionDeployerFPC.getAddress(), obsidionDeployerFPC.getAddress(), amount)
-    //     .send({ fee })
-    //     .wait({
-    //       timeout,
-    //     })
+      console.log(`Minting ${asset.symbol} to private...`)
+      await tokenContract.methods
+        .mint_to_private(obsidionDeployerFPC.getAddress(), obsidionDeployerFPC.getAddress(), amount)
+        .send({ fee })
+        .wait({
+          timeout,
+        })
 
-    //   console.log(
-    //     `${asset.symbol} Private balance:`,
-    //     await tokenContract.methods.balance_of_private(obsidionDeployerFPC.getAddress()).simulate(),
-    //   )
-    //   console.log(
-    //     `${asset.symbol} Public balance:`,
-    //     await tokenContract.methods.balance_of_public(obsidionDeployerFPC.getAddress()).simulate(),
-    //   )
+      console.log(
+        `${asset.symbol} Private balance:`,
+        await tokenContract.methods.balance_of_private(obsidionDeployerFPC.getAddress()).simulate(),
+      )
+      console.log(
+        `${asset.symbol} Public balance:`,
+        await tokenContract.methods.balance_of_public(obsidionDeployerFPC.getAddress()).simulate(),
+      )
 
-    //   const key = asset.symbol
-    //   return {
-    //     symbol: key,
-    //     address: tokenContract.address.toString(),
-    //   }
-    // })
+      const key = asset.symbol
+      return {
+        symbol: key,
+        address: tokenContract.address.toString(),
+      }
+    })
 
-    // const tokenResults = await Promise.all(tokenDeployPromises)
+    const tokenResults = await Promise.all(tokenDeployPromises)
 
-    // console.log("Tokens deployed")
+    console.log("Tokens deployed")
 
-    // const formattedTokens = tokenResults.reduce(
-    //   (acc, token) => {
-    //     if (token.symbol === "ETH") acc.ETH = token.address
-    //     else if (token.symbol === "DAI") acc.DAI = token.address
-    //     else if (token.symbol === "USDC") acc.USDC = token.address
-    //     return acc
-    //   },
-    //   { ETH: "", DAI: "", USDC: "" } as DeployedContractAddresses["tokens"],
-    // )
+    const formattedTokens = tokenResults.reduce(
+      (acc, token) => {
+        if (token.symbol === "ETH") acc.ETH = token.address
+        else if (token.symbol === "DAI") acc.DAI = token.address
+        else if (token.symbol === "USDC") acc.USDC = token.address
+        return acc
+      },
+      { ETH: "", DAI: "", USDC: "" } as DeployedContractAddresses["tokens"],
+    )
 
     // const obsidionDeployerFPC = await getObsidionDeployerFPC(pxe)
 
@@ -217,15 +218,15 @@ export async function deployContracts(
     const networkId = (await (await pxe.getBlock(1))?.hash())?.toString() || ""
     console.log("Network ID:", networkId)
 
-    // const emailRegistryService = new EmailRegistryService(
-    //   obsidionDeployerFPC,
-    //   process.env.BACKEND_URL || "https://registry.obsidion.xyz/email",
-    //   process.env.GOOGLE_CLIENT_ID,
-    //   networkId,
-    // )
+    const emailRegistryService = new EmailRegistryService(
+      obsidionDeployerFPC,
+      process.env.BACKEND_URL || "https://registry.obsidion.xyz/email",
+      process.env.GOOGLE_CLIENT_ID,
+      networkId,
+    )
 
-    // const emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
-    // console.log("EmailRegistryContract deployed at:", emailRegistryContract.address.toString())
+    const emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
+    console.log("EmailRegistryContract deployed at:", emailRegistryContract.address.toString())
 
     // Deploy the burner contract
     const secret = Fr.random()
@@ -345,4 +346,96 @@ const getObsidionDeployerFPC = async (pxe: PXE, aztecNode: AztecNode, nodeUrl: s
   }
   console.log("obsidionDeployerFPC", obsidionDeployerFPC.getAddress().toString())
   return obsidionDeployerFPC
+}
+
+//
+export async function deployEscrow(
+  pxe: PXE,
+  aztecNode: AztecNode,
+  nodeUrl: string,
+  l1RpcUrl: string,
+  networkName: string,
+  deployer?: AccountWallet,
+  l1Clients?: ExtendedViemWalletClient,
+) {
+  const obsidionDeployerFPC = await getObsidionDeployerFPC(pxe, aztecNode, nodeUrl, networkName)
+  const timeout = networkName.includes("testnet") ? TESTNET_TIMEOUT : undefined
+  const fee = {
+    paymentMethod: new FeeJuicePaymentMethod(obsidionDeployerFPC.getAddress()),
+    gasSettings: {
+      maxFeesPerGas: (await pxe.getCurrentBaseFees()),
+    },
+  }
+  // Deploy the burner contract
+  const secret = Fr.random()
+  const pubKeys = (await deriveKeys(secret)).publicKeys
+  const emailHash = Fr.random()
+  let amount = 0
+
+  const escrow = AccountEscrowContract.deployWithPublicKeys(
+    pubKeys,
+    obsidionDeployerFPC,
+    amount,
+    emailHash,
+    obsidionDeployerFPC.getAddress(),
+  )
+
+  console.log("checking escrow registration")
+  await escrow.register({ skipClassRegistration: false })
+  const instance = await escrow.getInstance()
+  const partialAddress = await escrow.partialAddress
+  if (!partialAddress) {
+    throw new Error("Partial address is undefined")
+  }
+  await pxe.registerContract({ instance: instance, artifact: AccountEscrowContract.artifact })
+  await pxe.registerAccount(secret, partialAddress)
+  console.log("checking escrow send")
+  await escrow.send({ fee: { paymentMethod: fee.paymentMethod } }).wait({
+    timeout,
+  })
+
+
+  // Read existing deployed contracts
+  let existingDeployedAddress: DEPLOYED_ADDRESS = {}
+  try {
+    const existingContent = readFileSync("./address-registry/deployed-contracts.json", "utf8")
+    existingDeployedAddress = JSON.parse(existingContent)
+  } catch (error) {
+    console.log(
+      "No existing deployed-contracts.json found or error reading it. Creating new file.",
+    )
+  }
+
+  // Get existing contracts for this network or create default structure
+  const existingContracts = existingDeployedAddress[networkName] || {
+    obsidionDeployerFPC: obsidionDeployerFPC.getAddress().toString(),
+    obsidionDeployerFPCSigningKey: "", // This will need to be filled if missing
+    webauthnModule: "",
+    devModule: "",
+    tokens: { ETH: "", DAI: "", USDC: "" },
+    fpcAddress: obsidionDeployerFPC.getAddress().toString(),
+    emailRegistry: "",
+    identityRegistry: "",
+    burnerContract: false,
+  }
+
+  // Update only the identity registry and burner contract
+  const updatedContracts: DeployedContractAddresses = {
+    ...existingContracts,
+    burnerContract: true,
+  }
+
+  // Merge with existing data
+  const DEPLOYED_ADDRESS: DEPLOYED_ADDRESS = {
+    ...existingDeployedAddress,
+    [networkName]: updatedContracts,
+  }
+  
+  console.log("Updated DEPLOYED_ADDRESS:", DEPLOYED_ADDRESS)
+  writeFileSync(
+    "./address-registry/deployed-contracts.json",
+    JSON.stringify(DEPLOYED_ADDRESS, null, 2),
+  )
+
+  console.log("Identity registry and burner contract addresses updated in deployed-contracts.json")
 }
