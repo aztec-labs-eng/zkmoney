@@ -112,9 +112,9 @@ export class NetworkStorage {
       network.nodeUrl = DEFAULT_TESTNET_NODE_URL
     }
 
-    if (network.type === NETWORK.TESTNET) {
-      await AddressStorage.importExistingAddressesForNewNetwork(network.name, network.type)
-    }
+    // if (network.type === NETWORK.TESTNET) {
+    //   await AddressStorage.importExistingAddressesForNewNetwork(network.name, network.type)
+    // }
 
     // if network id is not found, get the network id
     if (!network.id) {

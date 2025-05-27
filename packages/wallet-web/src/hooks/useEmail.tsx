@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react"
 import { AddressStorage, LastJwkIdUpdateStorage } from "src/backend"
 import { useAccountContext, useNetworkContext, useObsidionDeployerContext } from "src/contexts"
-import { EmailRegistryService, JWK_UPDATE_INTERVAL } from "@obsidion/kernel"
+import { ContractService, EmailRegistryService, JWK_UPDATE_INTERVAL } from "@obsidion/kernel"
 
 const backendUrl = import.meta.env.VITE_BACKEND_URL || "https://registry.obsidion.xyz/email"
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
@@ -24,7 +24,11 @@ export const useEmail = () => {
 
         const networkId = currentNetwork.id
 
-        const emailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
+        // const emailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
+        const emailRegistryAddress = await ContractService.getInstance().getContractAddress(
+          "emailRegistry",
+        )
+        console.log("emailRegistryAddress: ", emailRegistryAddress)
         let emailRegistryService
         if (!emailRegistryAddress) {
           emailRegistryService = new EmailRegistryService(

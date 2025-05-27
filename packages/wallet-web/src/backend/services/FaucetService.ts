@@ -10,7 +10,7 @@ import {
   ASSET_CONSTANTS,
 } from "../index"
 import { AccountState, Token, TokenInTxService } from "src/types"
-import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/kernel"
+import { ContractService, DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/kernel"
 
 // Define a type for the result of faucet operations
 export type FaucetResult = {
@@ -63,14 +63,22 @@ export class FaucetService {
       if (tokens.length === 0) {
         if (NetworkStorage.isProd()) {
           // Fetch the address from the server
-          const fetchedTokenAddresses = await AddressStorage.getTokenAddresses()
+          // const fetchedTokenAddresses = await AddressStorage.getTokenAddresses()
+          const fetchedTokenAddresses = {
+            ETH: await ContractService.getInstance().getContractAddress("ETH"),
+            // DAI: await ContractService.getInstance().getContractAddress("DAI"),
+            // USDC: await ContractService.getInstance().getContractAddress("USDC"),
+          }
           console.log("fetchedTokenAddresses in deployAndFaucet: ", fetchedTokenAddresses)
           if (fetchedTokenAddresses) {
             const tokenPromises = Object.entries(fetchedTokenAddresses).map(
               async ([symbol, address]) => {
                 console.log("symbol in deployAndFaucet: ", symbol, "address: ", address)
                 // temp measure to skip non USDC tokens
-                if (symbol !== "USDC") {
+                // if (symbol !== "USDC") {
+                //   return
+                // }
+                if (symbol !== "ETH") {
                   return
                 }
 
@@ -78,7 +86,7 @@ export class FaucetService {
                 console.log("asset in deployAndFaucet: ", asset)
                 if (asset) {
                   const token = {
-                    address: address,
+                    address: address?.toString() ?? "",
                     name: asset.name,
                     symbol: asset.symbol,
                     decimals: asset.decimals,

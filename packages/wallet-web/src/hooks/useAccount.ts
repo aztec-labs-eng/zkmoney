@@ -13,6 +13,7 @@ import {
   ExtraParams,
   KernelAccountService,
   AUTH_TYPE,
+  ContractService,
 } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useNetworkContext, useObsidionDeployerContext } from "src/contexts"
@@ -325,7 +326,10 @@ export const useAccount = () => {
         if (!deployer) {
           throw new Error("Deployer not found")
         }
-        const fpcAddress = await AddressStorage.getFpcAddress()
+        // const fpcAddress = await AddressStorage.getFpcAddress()
+        const fpcAddress = await ContractService.getInstance().getContractAddress(
+          "obsidionDeployerFPC",
+        )
         const isProd = NetworkStorage.isProd()
         const kernelAccountService = new KernelAccountService(pxe, aztecNode, deployer)
 

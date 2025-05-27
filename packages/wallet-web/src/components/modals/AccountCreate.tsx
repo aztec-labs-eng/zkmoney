@@ -4,7 +4,7 @@ import { GoogleLogin } from "@react-oauth/google"
 import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { obsidionLogoDark3 } from "src/assets"
-import { PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/kernel"
+import { ContractService, PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/kernel"
 import { useEmail } from "src/hooks"
 import { CopyIconButton } from ".."
 import { AddressStorage, EmailStorage, TransactionService } from "src/backend"
@@ -188,7 +188,10 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       )
 
       // Get the email registry address from storage
-      const registryAddress = await AddressStorage.getEmailRegistryAddress()
+      // const registryAddress = await AddressStorage.getEmailRegistryAddress()
+      const registryAddress = await ContractService.getInstance().getContractAddress(
+        "emailRegistry",
+      )
       if (!registryAddress) {
         throw new Error("Email registry address not found")
       }

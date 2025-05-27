@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react"
 import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpassport/sdk"
 import { QRCodeSVG } from "qrcode.react"
-import { ZKPassportHelper, ContractProofData } from "@obsidion/kernel"
+import { ZKPassportHelper, ContractProofData, ContractService } from "@obsidion/kernel"
 import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { AccountStorage, AddressStorage, IdentityStorage, TransactionService } from "src/backend"
@@ -242,7 +242,10 @@ export function ZKPassportVerification() {
       setQueueId(newQueueId)
 
       // Verify that the Identity Registry address exists
-      const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
+      // const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
+      const identityRegistryAddress = await ContractService.getInstance().getContractAddress(
+        "identityRegistry",
+      )
       if (!identityRegistryAddress) {
         console.error("Identity registry address not found in storage")
         setError(
@@ -342,7 +345,10 @@ export function ZKPassportVerification() {
       setQueueId(newQueueId)
 
       // Verify that the Identity Registry address exists
-      const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
+      // const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
+      const identityRegistryAddress = await ContractService.getInstance().getContractAddress(
+        "identityRegistry",
+      )
       if (!identityRegistryAddress) {
         console.error("Identity registry address not found in storage")
         setError(
@@ -442,7 +448,10 @@ export function ZKPassportVerification() {
       // Set the queueId in state so useServiceStatus can track it
       setQueueId(newQueueId)
 
-      const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
+      // const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
+      const identityRegistryAddress = await ContractService.getInstance().getContractAddress(
+        "identityRegistry",
+      )
       if (!identityRegistryAddress) {
         console.error("Identity registry address not found in storage")
         setError(
