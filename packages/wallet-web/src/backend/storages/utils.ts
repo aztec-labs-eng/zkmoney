@@ -1,18 +1,15 @@
 import { AztecAddress, AztecNode, Fr, PXE, AccountManager, GrumpkinScalar } from "@aztec/aztec.js"
 import { NetworkConfig, NetworkStorage, NETWORK } from "./NetworkStorage"
 import {
-  ADDRESS_STORAGE_KEY,
   TOKENS_LOCAL_STORAGE_KEY,
   ADDRESS_BOOK_STORAGE_KEY,
   AccountStorage,
   BalanceStorage,
-  AddressStorage,
   LAST_JWK_ID_UPDATE_CHECK_KEY,
   EmailStorage,
 } from "src/backend"
 import {
   OBSIDION_DEPLOYER_SECRET_KEY,
-  KernelAccountContractArtifact,
   ContractService,
   ObsidionDeployerFPCContractService,
   AUTH_TYPE,
@@ -59,14 +56,6 @@ export const resetStorageForNetwork = async (networkName: string) => {
 
   // Clear all accounts for the current network
   AccountStorage.clearAllAccountsForCurrentNetwork(networkName)
-
-  // Clear AddressStorage for current network
-  const addressData = localStorage.getItem(ADDRESS_STORAGE_KEY)
-  if (addressData) {
-    const parsedData = JSON.parse(addressData)
-    delete parsedData[networkName]
-    localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(parsedData))
-  }
 
   // Clear TokenService data for current network
   const tokenData = localStorage.getItem(TOKENS_LOCAL_STORAGE_KEY)
@@ -163,148 +152,148 @@ async function registerObsidionDeployerOnly(
   }
 }
 
-// Register contracts and accounts for any network type
-export const registerContractFromObsidionPXE = async (
-  pxe: PXE,
-  node: AztecNode,
-  network: NetworkConfig,
-) => {
-  try {
-    // Get addresses from AddressStorage
-    const addresses = await AddressStorage.getCurrentNetworkAddresses()
-    console.log("Addresses from AddressStorage:", addresses)
+// // Register contracts and accounts for any network type
+// export const registerContractFromObsidionPXE = async (
+//   pxe: PXE,
+//   node: AztecNode,
+//   network: NetworkConfig,
+// ) => {
+//   try {
+//     // Get addresses from AddressStorage
+//     const addresses = await AddressStorage.getCurrentNetworkAddresses()
+//     console.log("Addresses from AddressStorage:", addresses)
 
-    if (!addresses) {
-      console.log("No addresses found for network:" + network.name)
-      return
-    }
+//     if (!addresses) {
+//       console.log("No addresses found for network:" + network.name)
+//       return
+//     }
 
-    // Initialize ContractService with the appropriate network type
-    const networkType = network.type === NETWORK.TESTNET ? "testnet" : "sandbox"
-    console.log(`Using ContractService for ${networkType} registration`)
-    console.log(`Network node URL for ${network.name}: ${network.nodeUrl}`)
+//     // Initialize ContractService with the appropriate network type
+//     const networkType = network.type === NETWORK.TESTNET ? "testnet" : "sandbox"
+//     console.log(`Using ContractService for ${networkType} registration`)
+//     console.log(`Network node URL for ${network.name}: ${network.nodeUrl}`)
 
-    // Get the singleton instance of ContractService
-    // const contractService = ContractService.getInstance(node, pxe, networkType)
+//     // Get the singleton instance of ContractService
+//     // const contractService = ContractService.getInstance(node, pxe, networkType)
 
-    // Save addresses to ContractService
-    try {
-      // await contractService.saveContractAddresses(addresses)
-      console.log("Successfully saved addresses to ContractService")
-    } catch (error) {
-      console.error(`Error saving contract addresses:`, error)
-      // Continue with registration using the addresses we have
-    }
+//     // Save addresses to ContractService
+//     try {
+//       // await contractService.saveContractAddresses(addresses)
+//       console.log("Successfully saved addresses to ContractService")
+//     } catch (error) {
+//       console.error(`Error saving contract addresses:`, error)
+//       // Continue with registration using the addresses we have
+//     }
 
-    // For testnet, focus on obsidion deployer which is critical
-    if (networkType === "testnet" && addresses.obsidionDeployerFPC) {
-      try {
-        console.log(
-          `For testnet, focusing on obsidion deployer registration using node URL: ${network.nodeUrl}`,
-        )
-        // Use our local function that directly registers the obsidion deployer
-        const success = await registerObsidionDeployerOnly(pxe, node, addresses.obsidionDeployerFPC)
-        if (success) {
-          console.log("Successfully registered obsidion deployer account for testnet")
-        } else {
-          console.error("Failed to register obsidion deployer for testnet")
-        }
-      } catch (error) {
-        console.error("Error registering obsidion deployer:", error)
-      }
-    } else {
-      // For other networks, do full contract registration
-      try {
-        console.log(
-          `Performing full contract registration for ${networkType} using node URL: ${network.nodeUrl}`,
-        )
-        // await contractService.registerContracts()
-        console.log("Successfully completed full contract registration")
-      } catch (error) {
-        console.error("Error during contract registration:", error)
-      }
-    }
+//     // For testnet, focus on obsidion deployer which is critical
+//     if (networkType === "testnet" && addresses.obsidionDeployerFPC) {
+//       try {
+//         console.log(
+//           `For testnet, focusing on obsidion deployer registration using node URL: ${network.nodeUrl}`,
+//         )
+//         // Use our local function that directly registers the obsidion deployer
+//         const success = await registerObsidionDeployerOnly(pxe, node, addresses.obsidionDeployerFPC)
+//         if (success) {
+//           console.log("Successfully registered obsidion deployer account for testnet")
+//         } else {
+//           console.error("Failed to register obsidion deployer for testnet")
+//         }
+//       } catch (error) {
+//         console.error("Error registering obsidion deployer:", error)
+//       }
+//     } else {
+//       // For other networks, do full contract registration
+//       try {
+//         console.log(
+//           `Performing full contract registration for ${networkType} using node URL: ${network.nodeUrl}`,
+//         )
+//         // await contractService.registerContracts()
+//         console.log("Successfully completed full contract registration")
+//       } catch (error) {
+//         console.error("Error during contract registration:", error)
+//       }
+//     }
 
-    // Register user accounts
-    await registerUserAccounts(pxe, node, network)
+//     // Register user accounts
+//     await registerUserAccounts(pxe, node, network)
 
-    // Register senders
-    await registerSenders(pxe)
-  } catch (error) {
-    console.error("Error in registerContractFromObsidionPXE:", error)
-  }
-}
+//     // Register senders
+//     await registerSenders(pxe)
+//   } catch (error) {
+//     console.error("Error in registerContractFromObsidionPXE:", error)
+//   }
+// }
 
 // Helper function to register user accounts
-async function registerUserAccounts(pxe: PXE, node: AztecNode, network: NetworkConfig) {
-  const accounts = AccountStorage.getAccounts()
+// async function registerUserAccounts(pxe: PXE, node: AztecNode, network: NetworkConfig) {
+//   const accounts = AccountStorage.getAccounts()
 
-  await Promise.all(
-    accounts.map(async (account) => {
-      try {
-        const address = AztecAddress.fromString(
-          await compAddrToAztecAddrStr(account.completeAddress),
-        )
+//   await Promise.all(
+//     accounts.map(async (account) => {
+//       try {
+//         const address = AztecAddress.fromString(
+//           await compAddrToAztecAddrStr(account.completeAddress),
+//         )
 
-        // Check if the account contract exists
-        const fetchedContract = await node.getContract(address)
-        if (!fetchedContract) {
-          console.log(
-            `No contract found for ${account.completeAddress} on network: ${network.name}`,
-          )
-          return
-        }
+//         // Check if the account contract exists
+//         const fetchedContract = await node.getContract(address)
+//         if (!fetchedContract) {
+//           console.log(
+//             `No contract found for ${account.completeAddress} on network: ${network.name}`,
+//           )
+//           return
+//         }
 
-        // Check if account is already registered
-        try {
-          const registeredAccounts = await pxe.getRegisteredAccounts()
-          const completeAddress = await CompleteAddress.fromString(account.completeAddress)
+//         // Check if account is already registered
+//         try {
+//           const registeredAccounts = await pxe.getRegisteredAccounts()
+//           const completeAddress = await CompleteAddress.fromString(account.completeAddress)
 
-          if (registeredAccounts.includes(completeAddress)) {
-            console.log("Account already registered for network:" + network.name)
-            return
-          }
-        } catch (e) {
-          // Continue with registration
-        }
+//           if (registeredAccounts.includes(completeAddress)) {
+//             console.log("Account already registered for network:" + network.name)
+//             return
+//           }
+//         } catch (e) {
+//           // Continue with registration
+//         }
 
-        // Get secret key based on sign key type
-        let secretKey: string | null = null
-        const signKeyType = account.signKeyConfig?.type
+//         // Get secret key based on sign key type
+//         let secretKey: string | null = null
+//         const signKeyType = account.signKeyConfig?.type
 
-        if (signKeyType === AUTH_TYPE.WEB_AUTHN) {
-          const credId = account.signKeyConfig?.webauthnData?.credentialId
-          // secretKey = getSecretKeyFromLocalStorage(credId)
-        } else if (signKeyType === AUTH_TYPE.DEV) {
-          secretKey = account.signKeyConfig?.devKey
-        }
+//         if (signKeyType === AUTH_TYPE.WEB_AUTHN) {
+//           const credId = account.signKeyConfig?.webauthnData?.credentialId
+//           // secretKey = getSecretKeyFromLocalStorage(credId)
+//         } else if (signKeyType === AUTH_TYPE.DEV) {
+//           secretKey = account.signKeyConfig?.devKey
+//         }
 
-        if (secretKey) {
-          // Register the user account directly with PXE
-          try {
-            // Register the contract first
-            await pxe.registerContract({
-              instance: fetchedContract,
-              artifact: KernelAccountContractArtifact,
-            })
+//         if (secretKey) {
+//           // Register the user account directly with PXE
+//           try {
+//             // Register the contract first
+//             await pxe.registerContract({
+//               instance: fetchedContract,
+//               artifact: KernelAccountContractArtifact,
+//             })
 
-            // Then register the account
-            const completeAddress = await CompleteAddress.fromString(account.completeAddress)
-            await pxe.registerAccount(Fr.fromString(secretKey), completeAddress.partialAddress)
+//             // Then register the account
+//             const completeAddress = await CompleteAddress.fromString(account.completeAddress)
+//             await pxe.registerAccount(Fr.fromString(secretKey), completeAddress.partialAddress)
 
-            console.log(`Successfully registered account ${account.completeAddress}`)
-          } catch (err) {
-            console.error(`Error registering account contract:`, err)
-          }
-        } else {
-          console.log("No secret key found for account:", account.completeAddress)
-        }
-      } catch (err) {
-        console.error("Error registering user account:", err)
-      }
-    }),
-  )
-}
+//             console.log(`Successfully registered account ${account.completeAddress}`)
+//           } catch (err) {
+//             console.error(`Error registering account contract:`, err)
+//           }
+//         } else {
+//           console.log("No secret key found for account:", account.completeAddress)
+//         }
+//       } catch (err) {
+//         console.error("Error registering user account:", err)
+//       }
+//     }),
+//   )
+// }
 
 // Helper function to register senders
 async function registerSenders(pxe: PXE) {

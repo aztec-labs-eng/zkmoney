@@ -4,7 +4,7 @@ import { QRCodeSVG } from "qrcode.react"
 import { ZKPassportHelper, ContractProofData, ContractService } from "@obsidion/kernel"
 import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
 import { useAccountContext, useNetworkContext } from "src/contexts"
-import { AccountStorage, AddressStorage, IdentityStorage, TransactionService } from "src/backend"
+import { AccountStorage, IdentityStorage, TransactionService } from "src/backend"
 import { ChevronDown, RefreshCw, Shield, Trash2, QrCode, X, Check } from "lucide-react"
 import { ZKPassportInfo, ZKPassportInfoButton } from "./Info"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
@@ -242,7 +242,6 @@ export function ZKPassportVerification() {
       setQueueId(newQueueId)
 
       // Verify that the Identity Registry address exists
-      // const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
       const identityRegistryAddress = await ContractService.getInstance().getContractAddress(
         "identityRegistry",
       )
@@ -345,7 +344,6 @@ export function ZKPassportVerification() {
       setQueueId(newQueueId)
 
       // Verify that the Identity Registry address exists
-      // const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
       const identityRegistryAddress = await ContractService.getInstance().getContractAddress(
         "identityRegistry",
       )
@@ -448,7 +446,6 @@ export function ZKPassportVerification() {
       // Set the queueId in state so useServiceStatus can track it
       setQueueId(newQueueId)
 
-      // const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
       const identityRegistryAddress = await ContractService.getInstance().getContractAddress(
         "identityRegistry",
       )

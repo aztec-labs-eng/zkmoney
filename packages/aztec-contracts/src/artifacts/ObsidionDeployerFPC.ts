@@ -57,12 +57,8 @@ export class ObsidionDeployerFPCContract extends ContractBase {
    * @param wallet - The wallet to use when interacting with the contract.
    * @returns A promise that resolves to a new Contract instance.
    */
-  public static async at(address: AztecAddress, wallet: Wallet) {
-    return Contract.at(
-      address,
-      ObsidionDeployerFPCContract.artifact,
-      wallet,
-    ) as Promise<ObsidionDeployerFPCContract>
+  public static async at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
+    return Contract.at(address, artifact, wallet) as Promise<ObsidionDeployerFPCContract>
   }
 
   /**
@@ -78,7 +74,8 @@ export class ObsidionDeployerFPCContract extends ContractBase {
       PublicKeys.default(),
       wallet,
       artifact,
-      ObsidionDeployerFPCContract.at,
+      // ObsidionDeployerFPCContract.at,
+      (address) => ObsidionDeployerFPCContract.at(address, artifact, wallet),
       Array.from(arguments).slice(1),
     )
   }
@@ -97,7 +94,8 @@ export class ObsidionDeployerFPCContract extends ContractBase {
       publicKeys,
       wallet,
       artifact,
-      ObsidionDeployerFPCContract.at,
+      // ObsidionDeployerFPCContract.at,
+      (address) => ObsidionDeployerFPCContract.at(address, artifact, wallet),
       Array.from(arguments).slice(2),
     )
   }
@@ -113,7 +111,8 @@ export class ObsidionDeployerFPCContract extends ContractBase {
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       opts.artifact,
-      ObsidionDeployerFPCContract.at,
+      // ObsidionDeployerFPCContract.at,
+      (address) => ObsidionDeployerFPCContract.at(address, opts.artifact, opts.wallet),
       Array.from(arguments).slice(1),
       opts.method ?? "constructor",
     )

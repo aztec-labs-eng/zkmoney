@@ -1,7 +1,6 @@
 export * from "./AccountStorage"
 export * from "./BalanceStorage"
 export * from "./NetworkStorage"
-export * from "./AddressStorage"
 export * from "./EmailStorage"
 export * from "./ConnectionStorage"
 export * from "./utils"

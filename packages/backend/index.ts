@@ -10,7 +10,7 @@ import {
   deriveKeys,
   AztecNode,
 } from "@aztec/aztec.js"
-import { ObsidionDeployerFPCContractClass, TokenContract } from "@obsidion/kernel"
+import { TokenContract } from "@obsidion/kernel"
 import { parseUnits } from "viem"
 import { readFileSync, writeFileSync } from "fs"
 import {
@@ -294,7 +294,12 @@ export async function deployContracts(
 
 // deployContracts(pxe, L1_RPC_URL, NETWORK_NAME)
 
-const getObsidionDeployerFPC = async (pxe: PXE, aztecNode: AztecNode, nodeUrl: string, networkName: string) => {
+const getObsidionDeployerFPC = async (
+  pxe: PXE,
+  aztecNode: AztecNode,
+  nodeUrl: string,
+  networkName: string,
+) => {
   // read from deployed-contracts.json
   const deployedContracts = JSON.parse(
     readFileSync("./address-registry/deployed-contracts.json", "utf8"),

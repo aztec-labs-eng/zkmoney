@@ -11,9 +11,9 @@ import {
   WebAuthnAPIBrowser,
   WebAuthnAuthenticatorServiceStorageWeb,
   AUTH_TYPE,
+  getObsidionDeployerFPCWallet,
 } from "src/backend"
 import { AccountWallet, AztecNode, PXE } from "@aztec/aztec.js"
-import { getObsidionDeployer } from "src/utils/obsidionDeployer"
 
 export const useAuthenticator = () => {
   const { pxe, aztecNode, currentNetwork } = useNetworkContext()
@@ -27,7 +27,6 @@ export const useAuthenticator = () => {
   const [authenticatorService, setAuthenticatorService] = useState<
     KernelAuthenticatorService | undefined
   >(undefined)
-  const authenticatorServiceRef = useRef<KernelAuthenticatorService | undefined>(undefined)
 
   useEffect(() => {
     console.log("currentNetwork in useAuthenticator", currentNetwork)
@@ -78,7 +77,7 @@ export const useAuthenticator = () => {
     let service
 
     if (!obsidionDeployer) {
-      obsidionDeployer = await getObsidionDeployer(pxe, aztecNode)
+      obsidionDeployer = await getObsidionDeployerFPCWallet(pxe, aztecNode)
     }
     if (!obsidionDeployer) {
       throw new Error("Obsidion deployer not found")
@@ -122,7 +121,6 @@ export const useAuthenticator = () => {
   return {
     showUnlockModal,
     authenticatorService,
-    authenticatorServiceRef,
     getAuthenticatorService,
   }
 }

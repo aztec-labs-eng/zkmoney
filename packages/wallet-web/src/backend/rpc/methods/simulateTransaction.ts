@@ -15,8 +15,11 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { TxSimulationResult } from "@aztec/stdlib/tx"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { decodeFunctionCall, getContractFunctionAbiFromPxe } from "@nemi-fi/wallet-sdk/internal"
-import { KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
-import { getObsidionDeployer } from "src/utils"
+import {
+  getObsidionDeployerFPCWallet,
+  KernelAccountWalletWithKey,
+  NetworkStorage,
+} from "src/backend"
 import { registerContracts } from "./registerContract"
 
 export const simulateTransaction = z
@@ -138,7 +141,7 @@ export const simulateTransaction = z
       if (indexedCalls.length !== 0) {
         // temp solution: use obsidion deployer fpc to simulate tx
         // so as to avoid invoking passkey popup.
-        const simulationAccount = await getObsidionDeployer(pxe, aztecNode)
+        const simulationAccount = await getObsidionDeployerFPCWallet(pxe, aztecNode)
         if (!simulationAccount) {
           throw new Error("simulationAccount not found")
         }

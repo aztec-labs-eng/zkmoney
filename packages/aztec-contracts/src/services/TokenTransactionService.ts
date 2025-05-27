@@ -19,7 +19,12 @@ import { ContractName, ContractService } from "./ContractService.js"
 import { TokenContract } from "../artifacts/Token.js"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { readFieldCompressedString } from "@aztec/aztec.js"
-import assert from "assert"
+
+// @ts-ignore
+import {
+  DripperContract,
+  DripperContractArtifact,
+} from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js"
 
 // Constants for token class IDs
 const AZTEC_TOKEN_CLASS_ID = "0x07cec63fc8993153bfd64b5a9005af4e80414788c5d25763474db5f516f97d06"

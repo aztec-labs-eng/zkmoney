@@ -4,18 +4,22 @@ import { GoogleLogin } from "@react-oauth/google"
 import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { obsidionLogoDark3 } from "src/assets"
-import { ContractService, PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/kernel"
+import {
+  AUTH_TYPE,
+  ContractService,
+  PublicKeyRegistry,
+  prepareJwtFromGoogle,
+} from "@obsidion/kernel"
 import { useEmail } from "src/hooks"
 import { CopyIconButton } from ".."
-import { AddressStorage, EmailStorage, TransactionService } from "src/backend"
+import { EmailStorage, TransactionService } from "src/backend"
 import { EmailParams, HashParams } from "src/types/account"
 
 // TODO: add option "use existing passkey" in account create flow...?
 // then ppl can use their yubikey or face id or something for a new obsidion account.
 
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
-  const { accountExists, createAccount, createSecretKey, queueId, deploymentStatus } =
-    useAccountContext()
+  const { accountExists, createAccount, queueId, deploymentStatus } = useAccountContext()
   const { loadAssets } = useAssetContext()
   const { pxe } = useNetworkContext()
   const { emailRegistryService } = useEmail()
@@ -96,15 +100,11 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       // Enable transaction monitoring to ensure we capture account creation transactions
       TransactionService.enableMonitoring()
 
-      // 1. Create passkey
-      setStatus(`Creating ${devMode ? "signer" : "passkey"}...`)
-
-      await createSecretKey(devMode ? 5 : 1, isImportAccount)
-
       // 2. Create account
-      setStatus(`Creating ${isImportAccount ? "imported" : "new"} account...`)
       const address = await createAccount(
         isImportAccount,
+        devMode ? AUTH_TYPE.DEV : AUTH_TYPE.WEB_AUTHN,
+        setStatus,
         currentEmailParams, // Use ref value
       )
 
@@ -188,7 +188,6 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       )
 
       // Get the email registry address from storage
-      // const registryAddress = await AddressStorage.getEmailRegistryAddress()
       const registryAddress = await ContractService.getInstance().getContractAddress(
         "emailRegistry",
       )

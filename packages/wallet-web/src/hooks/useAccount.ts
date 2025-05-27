@@ -4,7 +4,6 @@ import { PXEService } from "@aztec/pxe/client/lazy"
 import {
   AccountStorage,
   KernelAccountWalletWithKey,
-  AddressStorage,
   NetworkStorage,
   TESTNET_TIMEOUT,
   TransactionService,
@@ -25,16 +24,14 @@ import {
   PopupMessage,
   PopupMessageIndex,
   useObsidionBridge,
-  useObsidionDeployer,
 } from "./index"
-import { getObsidionDeployer, isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
+import { isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { EmailParams } from "src/types"
 import { assert } from "ts-essentials"
 
 export const useAccount = () => {
   // states
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
-  // const { obsidionDeployer } = useObsidionDeployer()
   const [masterSecretKey, setMasterSecretKey] = useState<Fr | undefined>(undefined)
   const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
   const [queueId, setQueueId] = useState<string | undefined>()
@@ -42,18 +39,11 @@ export const useAccount = () => {
 
   // hooks
   const { pxe, aztecNode } = useNetworkContext()
-  const {
-    showUnlockModal,
-    authenticatorService,
-    getAuthenticatorService,
-    authenticatorServiceRef,
-  } = useAuthenticator()
+  const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
+  const { obsidionDeployer } = useObsidionDeployerContext()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
   const { bridge, loadBridge, obsidionRpcService, handleSendResponseToHost } =
     useObsidionBridge(false)
-
-  const pendingSecretKeyRef = useRef<string | null>(null)
-  const pendingAuthTypeRef = useRef<AUTH_TYPE | 0>(0)
 
   useEffect(() => {
     if (!obsidionRpcService || !bridge || !kernelAccount || !pxe) return
@@ -191,16 +181,19 @@ export const useAccount = () => {
   }
 
   const getAccountContract = async (secretKey: Fr, pxe: PXEService) => {
-    if (!aztecNode) return
     console.log("getAccountContract...")
     const currentAccount = AccountStorage.getCurrentAccount()
-    if (!isDefined(currentAccount, "currentAccount") || !isDefined(pxe, "pxe")) {
+
+    if (
+      !isDefined(currentAccount, "currentAccount") ||
+      !isDefined(pxe, "pxe") ||
+      !isDefined(aztecNode, "aztecNode") ||
+      !isDefined(authenticatorService, "authenticatorService")
+    ) {
       return
     }
 
-    if (!isDefined(authenticatorService, "authenticatorService")) return
     const authenticator = await authenticatorService.getAuthenticator()
-
     if (!isDefined(authenticator, "authenticator not found")) return
 
     if (authenticator.getAuthType() !== currentAccount.signKeyConfig.type) {
@@ -235,52 +228,14 @@ export const useAccount = () => {
     }
   }
 
-  //// External functions ////
-  const createSecretKey = async (authType: AUTH_TYPE, isImport: boolean) => {
-    const latestIndex = AccountStorage.getTotalAccountLen()
-    console.log("latestIndex in createSecretKey: ", latestIndex)
+  const createAccount = async (
+    isImport: boolean,
+    authType: AUTH_TYPE,
+    updateStatus: (status: string) => void,
+    emailParams?: EmailParams,
+  ) => {
+    updateStatus(`Creating ${authType === AUTH_TYPE.DEV ? "signer" : "passkey"}...`)
 
-    assert(pxe, "pxe not found")
-    assert(aztecNode, "aztecNode not found")
-    // type for not-yet-created account. so u should pass the type
-    // instead of using the current account's type
-    const authenticatorService = await getAuthenticatorService(authType, pxe, aztecNode)
-    assert(authenticatorService, "authenticatorService not found")
-    console.log("authenticatorService in createSecretKey: ", authenticatorService)
-
-    const kernelAccountService = new KernelAccountService(pxe, aztecNode)
-
-    let secretKey
-    let kernelAuthenticator
-    if (isImport) {
-      const recoveredAuthenticator = await authenticatorService.recoverAuthenticator()
-      assert(recoveredAuthenticator?.secretkey, "recoveredAuthenticator failed")
-      secretKey = Fr.fromString(recoveredAuthenticator.secretkey)
-      kernelAuthenticator = recoveredAuthenticator.authenticator
-    } else {
-      secretKey = Fr.random()
-      console.log("secretKey in createSecretKey: ", secretKey.toString())
-
-      const precomputedAddress = await kernelAccountService.precomputeAccountAddress(
-        pxe,
-        secretKey,
-        ACCOUNT_ADDRESS_SALT,
-      )
-
-      kernelAuthenticator = await authenticatorService.createAuthenticator(
-        secretKey.toString(),
-        precomputedAddress.toString(),
-      )
-    }
-    assert(kernelAuthenticator, "kernelAuthenticator not found")
-
-    // Store the authenticator in the ref
-    authenticatorServiceRef.current = authenticatorService
-    pendingSecretKeyRef.current = secretKey.toString()
-    pendingAuthTypeRef.current = authType
-  }
-
-  const createAccount = async (isImport: boolean, emailParams?: EmailParams) => {
     console.log("createAccount...")
     const latestIndex = AccountStorage.getTotalAccountLen()
     console.log("latestIndex in createAccount: ", latestIndex)
@@ -294,19 +249,24 @@ export const useAccount = () => {
 
     assert(pxe, "pxe not found")
     assert(aztecNode, "aztecNode not found")
-    const secretKey = pendingSecretKeyRef.current
-    assert(secretKey, "pendingMasterSecretKey not found")
-    const authenticatorService = authenticatorServiceRef.current
+    const authenticatorService = await getAuthenticatorService(authType, pxe, aztecNode)
     assert(authenticatorService, "authenticatorService not found")
 
-    const kernelAuthenticator = await authenticatorService.getAuthenticator()
-    assert(kernelAuthenticator, "kernelAuthenticator not found")
+    const kernelAccountService = new KernelAccountService(pxe, aztecNode)
 
     let kernelAccount
     if (isImport) {
-      const kernelAccountService = new KernelAccountService(pxe, aztecNode)
+      const recoveredAuthenticator = await authenticatorService.recoverAuthenticator()
+      assert(recoveredAuthenticator?.secretkey, "recoveredAuthenticator failed")
+      const secretKey = Fr.fromString(recoveredAuthenticator.secretkey)
+
+      updateStatus(`Creating imported account...`)
+
+      const kernelAuthenticator = await authenticatorService.getAuthenticator()
+      assert(kernelAuthenticator, "kernelAuthenticator not found")
+
       kernelAccount = await kernelAccountService.getKernelAccountWallet(
-        Fr.fromString(secretKey),
+        secretKey,
         kernelAuthenticator,
         ACCOUNT_ADDRESS_SALT, // TODO: use secret key as salt?
         {
@@ -315,37 +275,47 @@ export const useAccount = () => {
         },
       )
 
-      await storeAccount(kernelAccount, accountName, latestIndex)
-      setMasterSecretKey(Fr.fromString(secretKey))
+      await storeAccount(kernelAccount, accountName, authType, latestIndex)
+      setMasterSecretKey(secretKey)
       setKernelAccount(kernelAccount)
       return kernelAccount.getAddress().toString()
     } else {
+      updateStatus(`Creating new account...`)
+
       try {
-        // TODO: create acc buttton should be disabled if deployer is not found
-        const deployer = await getObsidionDeployer(pxe, aztecNode)
-        if (!deployer) {
-          throw new Error("Deployer not found")
-        }
-        // const fpcAddress = await AddressStorage.getFpcAddress()
-        const fpcAddress = await ContractService.getInstance().getContractAddress(
-          "obsidionDeployerFPC",
+        assert(obsidionDeployer, "obsidionDeployer not found")
+
+        const secretKey = Fr.random()
+        console.log("secretKey in createSecretKey: ", secretKey.toString())
+
+        const precomputedAddress = await kernelAccountService.precomputeAccountAddress(
+          pxe,
+          secretKey,
+          ACCOUNT_ADDRESS_SALT,
         )
+
+        const kernelAuthenticator = await authenticatorService.createAuthenticator(
+          secretKey.toString(),
+          precomputedAddress.toString(),
+        )
+
+        assert(kernelAuthenticator, "kernelAuthenticator not found")
+
         const isProd = NetworkStorage.isProd()
-        const kernelAccountService = new KernelAccountService(pxe, aztecNode, deployer)
 
         // Log email registry info to help debug
         if (emailParams) {
           console.log("Creating account with email registry integration")
           console.log("Email registry address:", emailParams.emailRegistryAddr.toString())
         }
-        console.log("deployer: ", deployer.getAddress().toString())
 
         const result = await kernelAccountService.createKernelAccountWallet(
-          Fr.fromString(secretKey),
+          secretKey,
           kernelAuthenticator,
+          obsidionDeployer,
           {
             emailParams,
-            feeOps: fpcAddress ? { fpcAddress } : undefined,
+            feeOps: obsidionDeployer ? { fpcAddress: obsidionDeployer.getAddress() } : undefined,
             salt: ACCOUNT_ADDRESS_SALT,
             timeout: isProd ? TESTNET_TIMEOUT : undefined,
             updateStatus: (status: string) => {
@@ -384,7 +354,7 @@ export const useAccount = () => {
 
         // Now, create and set up the account
         if (kernelAccount) {
-          await storeAccount(kernelAccount, accountName, latestIndex)
+          await storeAccount(kernelAccount, accountName, authType, latestIndex)
           // Now the transaction will be added to the new account
           // Create an entry in transaction history with the new specialized method
           TransactionService.addAccountCreationTransaction(
@@ -393,7 +363,7 @@ export const useAccount = () => {
             "pending",
             txQueueId,
             kernelAccount.getAddress().toString(),
-            pendingAuthTypeRef.current === AUTH_TYPE.DEV,
+            authType === AUTH_TYPE.DEV,
             !!emailParams,
             "mining",
             80,
@@ -432,7 +402,7 @@ export const useAccount = () => {
               setMasterSecretKey(undefined)
             })
 
-          setMasterSecretKey(Fr.fromString(secretKey))
+          setMasterSecretKey(secretKey)
           setKernelAccount(kernelAccount)
           return kernelAccount.getAddress().toString()
         }
@@ -468,11 +438,11 @@ export const useAccount = () => {
   const storeAccount = async (
     kernelAccount: KernelAccountWalletWithKey,
     accountName: string,
+    authType: AUTH_TYPE,
     latestIndex: number,
   ) => {
     const authKey = kernelAccount.getAuthenticator().getAuthKey()
     console.log("authKey in createAccount: ", authKey)
-    const authType = pendingAuthTypeRef.current
     console.log("authType in createAccount: ", authType)
 
     if (authType === AUTH_TYPE.WEB_AUTHN) {
@@ -636,7 +606,6 @@ export const useAccount = () => {
     createAccount,
     removeAccount,
     switchAccount,
-    createSecretKey,
     queueId,
   }
 }

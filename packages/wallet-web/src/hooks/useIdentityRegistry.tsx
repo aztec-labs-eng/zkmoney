@@ -1,6 +1,5 @@
 import { useEffect } from "react"
 import { useState } from "react"
-import { AddressStorage } from "src/backend"
 import { useNetworkContext, useObsidionDeployerContext } from "src/contexts"
 import { ContractService, IdentityRegistryService } from "@obsidion/kernel"
 
@@ -19,7 +18,6 @@ export const useIdentityRegistry = () => {
 
         if (!admin) return
 
-        // const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
         const identityRegistryAddress = await ContractService.getInstance().getContractAddress(
           "identityRegistry",
         )

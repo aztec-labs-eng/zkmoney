@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react"
 import { useNetworkContext } from "src/contexts"
 import { AccountWallet } from "@aztec/aztec.js"
-import { getObsidionDeployer } from "src/utils"
+import { getObsidionDeployerFPCWallet } from "@obsidion/kernel"
 
 export const useObsidionDeployer = () => {
   const { pxe, currentNetwork, isPXESynched, aztecNode } = useNetworkContext()
@@ -12,7 +12,7 @@ export const useObsidionDeployer = () => {
       if (!pxe || !currentNetwork || !isPXESynched || !aztecNode) return
 
       try {
-        const obsidionDeployer = await getObsidionDeployer(pxe, aztecNode)
+        const obsidionDeployer = await getObsidionDeployerFPCWallet(pxe, aztecNode)
         setObsidionDeployer(obsidionDeployer)
       } catch (error) {
         console.log("Error initializing obsidion deployer", error)

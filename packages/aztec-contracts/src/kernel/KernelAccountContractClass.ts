@@ -1,5 +1,5 @@
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
-import { KernelAccountContract, KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
+import { KernelAccountContract } from "../artifacts/KernelAccount.js"
 import {
   Fr,
   AuthWitness,
@@ -11,6 +11,7 @@ import {
 import { AuthWitnessProvider } from "@aztec/aztec.js"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { EmailParams } from "../utils/types.js"
+import { ContractService } from "../services/ContractService.js"
 
 export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
@@ -27,15 +28,28 @@ export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider 
 }
 
 export class KernelAccountContractClass extends DefaultAccountContract {
+  private contractService: ContractService = ContractService.getInstance()
+
   constructor(
     private authWitnessProvider: KernelAuthenticatorInterface,
     private emailParams?: EmailParams,
   ) {
     super()
+
+    try {
+      if (this.contractService) {
+        this.contractService.registerContractWithName("kernelAccount").catch((error: any) => {
+          console.error("Error registering kernel account contract:", error)
+        })
+      }
+    } catch (error) {
+      console.error("Error getting ContractService instance:", error)
+    }
   }
 
   getContractArtifact(): Promise<ContractArtifact> {
-    return Promise.resolve(KernelAccountContractArtifact)
+    return this.contractService.getArtifactForContract("kernelAccount")
+    // return Promise.resolve(this.artifact)
   }
 
   async getDeploymentFunctionAndArgs() {
@@ -45,7 +59,8 @@ export class KernelAccountContractClass extends DefaultAccountContract {
   async getSudoConstructorCall(address: AztecAddress, wallet: AccountWallet) {
     const args = await this.authWitnessProvider.getDeploymentFunctionAndArgs()
 
-    const kernelAccounctContract = await KernelAccountContract.at(address, wallet)
+    const artifact = await this.getContractArtifact()
+    const kernelAccounctContract = await KernelAccountContract.at(address, artifact, wallet)
 
     let sudoContractorCall
     if (this.emailParams) {

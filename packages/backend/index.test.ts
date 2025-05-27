@@ -98,19 +98,6 @@ it.skip("should be able to deploy contracts on remote sandbox", async () => {
   await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME)
 })
 
-it("gen artifact hash", async () => {
-  const contracts = [
-    ObsidionDeployerFPCContract.artifact,
-    WebauthnModuleContract.artifact,
-    DevModuleContract.artifact,
-    TokenContract.artifact,
-    EmailRegistryService.artifact,
-    IdentityRegistryService.artifact,
-    ObsidionDeployerFPCContract.artifact,
-  ]
-  console.log("artifactHash: ", artifactHash)
-})
-
 const cliWallet = {
   Address: "0x04ceb26e9d2539afd6d3bea99150623678beb6cd640afbe0f5b937ee645a6c5f",
   PublicKey:

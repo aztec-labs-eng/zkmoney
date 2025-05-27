@@ -2,7 +2,6 @@ import { useEffect, useState } from "react"
 import {
   NetworkStorage,
   LastJwkIdUpdateStorage,
-  registerContractFromObsidionPXE,
   NETWORK,
   DEFAULT_SANDBOX_NAME,
   DEFAULT_TESTNET_NAME,
@@ -81,7 +80,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         let network = currentNetwork
         if (network.type === NETWORK.SANDBOX && !network.isInitialized) {
           // double check
-          // const obsidionDeployerFPC = await AddressStorage.getObsidionDeployerFPC()
           const obsidionDeployerFPC = await contractService.getContractAddress(
             "obsidionDeployerFPC",
           )
@@ -114,7 +112,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       try {
         // fetch address regardless of whether we're in prod or not
         // if undefined, initialize everything
-        // const storedFpcAddress = await AddressStorage.getFpcAddress()
         const storedFpcAddress = await contractService.getContractAddress("obsidionDeployerFPC")
         console.log("storedFpcAddress: ", storedFpcAddress)
 
@@ -150,11 +147,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           const { feeJuiceContract, obsidionDeployerFPC, obsidionDeployerFPCSigningKey } =
             await feeJuicedeployer.setup()
 
-          // await AddressStorage.setFpcAddress(obsidionDeployerFPC.getAddress().toString())
-          // await AddressStorage.setObsidionAccount(
-          //   obsidionDeployerFPC.getAddress().toString(),
-          //   obsidionDeployerFPCSigningKey,
-          // )
           contractService.setContractAddress(
             "obsidionDeployerFPC",
             obsidionDeployerFPC.getAddress(),
@@ -191,7 +183,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       if (!isNetworkChecked || !contractService || !identityRegistryService) return
 
       try {
-        // const storedIdentityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
         const storedIdentityRegistryAddress = await contractService.getContractAddress(
           "identityRegistry",
         )
@@ -208,7 +199,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           // Save the newly deployed address to storage
           const identityRegistryAddress = identityRegistry.address.toString()
           console.log("Identity Registry deployment complete. Address:", identityRegistryAddress)
-          // await AddressStorage.setIdentityRegistryAddress(identityRegistryAddress)
           contractService.setContractAddress("identityRegistry", identityRegistry.address)
           console.log("Identity Registry address saved to storage successfully")
 
@@ -242,7 +232,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         return
 
       try {
-        // const storedEmailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
         const storedEmailRegistryAddress = await contractService.getContractAddress("emailRegistry")
         console.log("storedEmailRegistryAddress: ", storedEmailRegistryAddress?.toString())
 
@@ -254,7 +243,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
           const emailRegistryAddress = emailRegistry.address.toString()
           console.log("Email Registry deployment complete:", emailRegistryAddress)
-          // await AddressStorage.setEmailRegistryAddress(emailRegistryAddress)
           contractService.setContractAddress("emailRegistry", emailRegistry.address)
 
           // Register the address with ContractService
@@ -294,7 +282,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         return
 
       try {
-        // const storedBurnerInitialization = await AddressStorage.isBurnerInitialized()
         const myscContractData = contractService.getMyscContractData("burnerContract")
 
         if (myscContractData === false) {
@@ -319,7 +306,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           )
           await payToEmailService.initializeBurnerAccount(obsidionDeployer, pxe, paymentMethod)
 
-          // await AddressStorage.setBurnerInitialized()
           contractService.setMyscContractData("burnerContract", true)
           setIsBurnerContractInitialized(true)
         } else {

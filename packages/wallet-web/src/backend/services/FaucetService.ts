@@ -5,7 +5,6 @@ import {
   TokenService,
   AccountStorage,
   NetworkStorage,
-  AddressStorage,
   TokenStorage,
   ASSET_CONSTANTS,
 } from "../index"
@@ -63,7 +62,6 @@ export class FaucetService {
       if (tokens.length === 0) {
         if (NetworkStorage.isProd()) {
           // Fetch the address from the server
-          // const fetchedTokenAddresses = await AddressStorage.getTokenAddresses()
           const fetchedTokenAddresses = {
             ETH: await ContractService.getInstance().getContractAddress("ETH"),
             // DAI: await ContractService.getInstance().getContractAddress("DAI"),

@@ -1,5 +1,4 @@
 import { createAztecNodeClient } from "@aztec/aztec.js"
-import { AddressStorage } from "./AddressStorage"
 
 // this is the old testnet node url. shouldn't be used anymore
 const OLD_TESTNET_NODE_URL1 = "https://registry.obsidion.xyz/node"
@@ -111,10 +110,6 @@ export class NetworkStorage {
     if (network.name === DEFAULT_TESTNET_NAME && network.nodeUrl !== DEFAULT_TESTNET_NODE_URL) {
       network.nodeUrl = DEFAULT_TESTNET_NODE_URL
     }
-
-    // if (network.type === NETWORK.TESTNET) {
-    //   await AddressStorage.importExistingAddressesForNewNetwork(network.name, network.type)
-    // }
 
     // if network id is not found, get the network id
     if (!network.id) {

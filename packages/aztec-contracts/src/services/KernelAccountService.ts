@@ -19,11 +19,12 @@ import { type Salt } from "@aztec/aztec.js/account"
 import { KernelAccountContractClass } from "../kernel/KernelAccountContractClass.js"
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
 import { KernelAccount } from "../kernel/KernelAccount.js"
-import { KernelAccountContract, KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
+import { KernelAccountContract } from "../artifacts/KernelAccount.js"
 import { KernelAuthenticatorInterface } from "../kernel/authenticators/index.js"
 import { AUTH_TYPE, EmailParams, FEE_MULTIPLIER } from "../utils/index.js"
 import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "../fee/index.js"
 import { createAsyncTransaction } from "../utils/helper.js"
+
 type FeeOps = {
   fpcAddress: AztecAddress
   privateFees?: boolean
@@ -54,26 +55,22 @@ type GetKernelAccountWalletOptions = {
 export class KernelAccountService {
   private pxe: PXE
   private aztecNode: AztecNode
-  private deployer?: AccountWallet
 
-  constructor(pxe: PXE, aztecNode: AztecNode, deployer?: AccountWallet) {
+  constructor(pxe: PXE, aztecNode: AztecNode) {
     this.pxe = pxe
     this.aztecNode = aztecNode
-    this.deployer = deployer
   }
 
   public async createKernelAccountWallet(
     secretKey: Fr,
     authWitnessProvider: KernelAuthenticatorInterface,
+    deployer: AccountWallet,
     options: CreateKernelAccountWalletOptions,
   ): Promise<{
     kernelAccount: KernelAccountWalletWithKey
     txHash: Promise<string>
     txPromise: Promise<any>
   }> {
-    if (!this.deployer) {
-      throw new Error("Deployer not set")
-    }
     options.updateStatus?.(`Crafting deployment transaction...`)
     const SALT = options.salt ? new Fr(options.salt) : Fr.random()
 
@@ -82,17 +79,16 @@ export class KernelAccountService {
       authWitnessProvider: {
         type: authWitnessProvider.constructor.name,
       },
+      deployer: deployer.getAddress().toString(),
       fpcAddress: options.feeOps?.fpcAddress?.toString(),
       salt: SALT?.toString(),
       emailParams: options.emailParams,
     })
-    if (this.deployer) {
-      console.log("deployer: ", this.deployer.getAddress().toString())
-    }
 
-    const kernelAccountContractClass: KernelAccountContractClass = options.emailParams
-      ? new KernelAccountContractClass(authWitnessProvider, options.emailParams)
-      : new KernelAccountContractClass(authWitnessProvider)
+    const kernelAccountContractClass: KernelAccountContractClass = new KernelAccountContractClass(
+      authWitnessProvider,
+      options.emailParams,
+    )
 
     const accountManager = await AccountManager.create(
       this.pxe,
@@ -115,6 +111,7 @@ export class KernelAccountService {
       ),
       secretKey,
       this.aztecNode,
+      await kernelAccountContractClass.getContractArtifact(),
       SALT,
     )
 
@@ -127,20 +124,21 @@ export class KernelAccountService {
     // once we get rid of obsidion deployer, we can uncomment this again
 
     try {
+      const artifact = await kernelAccountContractClass.getContractArtifact()
       const deployMethod = new DeployMethod(
         accountManager.getInstance().publicKeys,
-        this.deployer,
-        KernelAccountContractArtifact,
-        KernelAccountContract.at,
+        deployer,
+        artifact,
+        (address) => KernelAccountContract.at(address, artifact, deployer),
       )
 
       const deployArgsResult = await kernelAccountContractClass.getSudoConstructorCall(
         kernelAccount.getAddress(),
-        this.deployer,
+        deployer,
       )
 
       options.updateStatus?.(`Applying fee sponsorship...`)
-      let feeOptions = await this.constructFeeOptions(options.feeOps)
+      let feeOptions = await this.constructFeeOptions(deployer, options.feeOps)
       console.log("feeOptions: ", feeOptions)
 
       const asyncTx = createAsyncTransaction(
@@ -155,16 +153,13 @@ export class KernelAccountService {
           })
 
           options.updateStatus?.(`Simulating transaction...`)
-          const simulatedTx = await this.deployer!.simulateTx(txRequest, false)
+          const simulatedTx = await deployer.simulateTx(txRequest, false)
 
           options.updateStatus?.(`Proving transaction...`)
-          const provenTx = await this.deployer!.proveTx(
-            txRequest,
-            simulatedTx.privateExecutionResult,
-          )
+          const provenTx = await deployer.proveTx(txRequest, simulatedTx.privateExecutionResult)
 
           options.updateStatus?.(`Sending transaction...`)
-          const sentTx = new SentTx(this.pxe, this.deployer!.sendTx(provenTx.toTx()))
+          const sentTx = new SentTx(this.pxe, deployer.sendTx(provenTx.toTx()))
 
           const txHash = await sentTx.getTxHash()
           return { sentTx, txHash: txHash.toString() }
@@ -202,10 +197,15 @@ export class KernelAccountService {
     salt: Salt,
     options: GetKernelAccountWalletOptions,
   ): Promise<KernelAccountWalletWithKey> {
+    const kernelAccountContractClass: KernelAccountContractClass = new KernelAccountContractClass(
+      authWitnessProvider,
+      options.emailParams,
+    )
+
     const accountManager = await AccountManager.create(
       this.pxe,
       secretKey,
-      new KernelAccountContractClass(authWitnessProvider, options.emailParams),
+      kernelAccountContractClass,
       salt,
     )
     const compAddress = options.completeAddress ?? (await accountManager.getCompleteAddress())
@@ -219,6 +219,7 @@ export class KernelAccountService {
       new KernelAccount(authWitnessProvider, compAddress, await this.pxe.getNodeInfo()),
       secretKey,
       this.aztecNode,
+      await kernelAccountContractClass.getContractArtifact(),
       salt,
     )
   }
@@ -231,6 +232,7 @@ export class KernelAccountService {
    * @param skipEmptyTx - Whether to skip the empty transaction.
    */
   public async constructFeeOptions(
+    deployer: AccountWallet,
     feeOps?: FeeOps,
     isDevnet?: boolean,
   ): Promise<FeeOptions | undefined> {
@@ -245,7 +247,7 @@ export class KernelAccountService {
 
     // if fpc address is the same as the deployer, use the fee juice payment method
     // e.g. obsidion deployer fpc
-    if (feeOps.fpcAddress.equals(this.deployer!.getAddress())) {
+    if (feeOps.fpcAddress.equals(deployer.getAddress())) {
       return {
         gasSettings,
         paymentMethod: new FeeJuicePaymentMethod(feeOps.fpcAddress),
@@ -265,8 +267,8 @@ export class KernelAccountService {
     // as long as obsidion deployer == our fpc, we probably don't reach here
     const fpcAddress = feeOps.fpcAddress
     const paymentMethod = feeOps.privateFees
-      ? new PrivateFeePaymentMethod(fpcAddress, this.deployer!)
-      : new PublicFeePaymentMethod(fpcAddress, this.deployer!)
+      ? new PrivateFeePaymentMethod(fpcAddress, deployer)
+      : new PublicFeePaymentMethod(fpcAddress, deployer)
 
     return { gasSettings, paymentMethod }
   }

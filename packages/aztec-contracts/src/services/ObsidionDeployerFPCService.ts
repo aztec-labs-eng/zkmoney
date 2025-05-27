@@ -49,12 +49,8 @@ export class ObsidionDeployerFPCContractService extends DefaultAccountContract {
     if (!this.contractService) {
       throw new Error("ContractService not available")
     }
-    console.log("getContractArtifact...")
-    const artifact = await this.contractService.getArtifactForContract("obsidionDeployerFPC")
-    const arrtifactHash = await computeArtifactHash(artifact)
-    console.log("artifact:", artifact)
-    console.log("artifactHash:", arrtifactHash.toString())
-    return artifact
+
+    return await this.contractService.getArtifactForContract("obsidionDeployerFPC")
   }
 
   getAuthWitnessProvider(_address: CompleteAddress): AuthWitnessProvider {
@@ -94,12 +90,26 @@ class SchnorrAuthWitnessProvider implements AuthWitnessProvider {
   }
 }
 
-export function getObsidionDeployerFPCWallet(
+export async function getObsidionDeployerFPCWallet(
   pxe: PXE,
   aztecNode: AztecNode,
-  address: AztecAddress,
-  signingPrivateKey: GrumpkinScalar,
+  address?: AztecAddress,
+  signingPrivateKey?: GrumpkinScalar,
 ): Promise<AccountWallet> {
+  if (!address || !signingPrivateKey) {
+    const instance = ContractService.getInstance()
+    address = address ?? (await instance.getContractAddress("obsidionDeployerFPC"))
+    signingPrivateKey =
+      signingPrivateKey ??
+      GrumpkinScalar.fromString(
+        instance.getMyscContractData("obsidionDeployerFPCSigningKey") as string,
+      )
+  }
+
+  if (!address || !signingPrivateKey) {
+    throw new Error("Address or signing private key not found")
+  }
+
   return getWallet(
     pxe,
     address,

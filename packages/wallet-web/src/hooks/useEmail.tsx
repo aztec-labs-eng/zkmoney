@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react"
-import { AddressStorage, LastJwkIdUpdateStorage } from "src/backend"
+import { LastJwkIdUpdateStorage } from "src/backend"
 import { useAccountContext, useNetworkContext, useObsidionDeployerContext } from "src/contexts"
 import { ContractService, EmailRegistryService, JWK_UPDATE_INTERVAL } from "@obsidion/kernel"
 
@@ -24,7 +24,6 @@ export const useEmail = () => {
 
         const networkId = currentNetwork.id
 
-        // const emailRegistryAddress = await AddressStorage.getEmailRegistryAddress()
         const emailRegistryAddress = await ContractService.getInstance().getContractAddress(
           "emailRegistry",
         )
