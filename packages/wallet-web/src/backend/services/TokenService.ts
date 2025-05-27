@@ -3,17 +3,22 @@ import { formatUnits, parseUnits } from "viem"
 import { compAddrToAztecAddr, getEmailRegistryURL, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"
 import { assert } from "ts-essentials"
-import { AccountStorage, BalanceStorage } from "./storages"
-import { KernelAccountWalletWithKey, RETRY_TRANSACTION_WAIT_OPTIONS, simulatePublicCall, TokenContractArtifact } from "@obsidion/kernel"
+import { AccountStorage, AddressStorage, BalanceStorage } from "./storages"
+import { KernelAccountWalletWithKey, RETRY_TRANSACTION_WAIT_OPTIONS, simulatePublicCall } from "@obsidion/kernel"
 import { TokenStorage } from "./storages/TokenStorage"
 import { EventEmitter } from "eventemitter3"
 import { createAsyncTransaction, TokenTransactionResult, TESTNET_TIMEOUT } from "@obsidion/kernel"
 import { ASSET_CONSTANTS } from "./AssetConstants"
+import { TokenContractArtifact, TokenContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token"
+import { DripperContractArtifact, DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper"
+
 
 const AZTEC_TOKEN_CLASS_ID = "0x07cec63fc8993153bfd64b5a9005af4e80414788c5d25763474db5f516f97d06"
-const NEMI_TOKEN_CLASS_ID = "0x0999624595ba735f3e76065cbf159c81ba6896933ffdc1c91568350000df810d"
+const NEMI_TOKEN_CLASS_ID = "0x22553ab26deb9bf9dfaaf6d976c13122324ed2ee475813f9759a9624f33a5dd6"
 const SIMPLE_TOKEN_CLASS_ID = "0x24ebbf58b999aad0b15a44b1f0f0cb394bf3e3e2fcdd27cdd3debd1f5ebfb2ea"
+const DEFI_WONDERLAND_TOKEN_CLASS_ID = "0x1d7e0214484f375fd04f15478f20c9274d7ac7d9c3e6ce4efa690743e31cf258"
 
+//hopefully can get rid of this soon
 export const getSupportedTokenClasses = async () => {
   return {
     AZTEC_TOKEN: {
@@ -27,6 +32,10 @@ export const getSupportedTokenClasses = async () => {
     SIMPLE_TOKEN: {
       CLASS_ID: SIMPLE_TOKEN_CLASS_ID,
       ARTIFACT: (await import("@aztec/noir-contracts.js/SimpleToken")).SimpleTokenContractArtifact,
+    },
+    DEFI_WONDERLAND_TOKEN: {
+      CLASS_ID: DEFI_WONDERLAND_TOKEN_CLASS_ID,
+      ARTIFACT: TokenContractArtifact,
     },
   }
 }
@@ -205,16 +214,18 @@ export class TokenService extends EventEmitter {
       "token: ",
       token.name,
     )
-    const TokenContract = (await import("@obsidion/kernel")).TokenContract
     const options = await getPaymentOptions(this.pxe, true)
 
+    //get the drip contract address as the minter
+    const dripperAddress = await AddressStorage.getDripperAddress()
+    console.log("dripperAddress: ", dripperAddress)
+
     try {
-      const deploy = await TokenContract.deploy(
+      const deploy = await Contract.deploy(
         wallet,
-        wallet.getAddress(),
-        token.name,
-        token.symbol,
-        token.decimals,
+        TokenContractArtifact,
+        [token.name, token.symbol, token.decimals, dripperAddress, wallet.getAddress()],
+        "constructor_with_minter"
       )
         .send({
           contractAddressSalt: Fr.random(),
@@ -305,12 +316,11 @@ export class TokenService extends EventEmitter {
               throw new Error("Operation aborted")
             }
 
+            let functionSignature = ""
             // temp measure to skip public token balance fetching on devnet
             try {
               const args = [userAddress.toField()]
-              const functionSignature = SIMPLE_TOKEN_CLASS_ID
-                ? "public_balance_of((Field))"
-                : "balance_of_public((Field))"
+              functionSignature = "balance_of_public((Field))"
 
               const rawPublicBalance = BigInt(
                 (await simulatePublicCall(
@@ -326,8 +336,21 @@ export class TokenService extends EventEmitter {
               console.log("[tokenService.getBalances] rawPublicBalance: ", rawPublicBalance)
               return Number(formatUnits(rawPublicBalance, token.decimals))
             } catch (error) {
-              console.log(`Error fetching public balance for token ${token.address}:`, error)
-              return 0
+              console.log("[tokenService.getBalances] error: ", error)
+              // if (functionSignature === "balance_of_public((Field))") { 
+              //   //try to get the balance from the normal way
+              //   const balance = await tokenContract.methods.balance_of_public(userAddress.toField()).simulate()
+              //   console.log("[tokenService.getBalances] balance: ", balance)
+              //   return Number(formatUnits(balance, token.decimals))
+              // } else if (functionSignature === "public_balance_of((Field))") {
+              //   //try to get the balance from the normal way
+              //   const balance = await tokenContract.methods.public_balance_of(userAddress.toField()).simulate()
+              //   console.log("[tokenService.getBalances] balance: ", balance)
+              //   return Number(formatUnits(balance, token.decimals))
+              // } else {
+                console.log("[tokenService.getBalances] Could not extract balance from result")
+                return 0
+              // }
             }
           })(),
         ])
@@ -367,6 +390,69 @@ export class TokenService extends EventEmitter {
     }
   }
 
+  async dripToken(
+    token: Token,
+    amount: string,
+    isPublic: boolean,
+  ): Promise<TokenTransactionResult> {
+    if (amount === "0") {
+      throw new Error("Drip amount cannot be zero")
+    }
+    
+    try {
+    const user = this.currentWallet
+    const dripperContract = await this.getDripperContract(user)
+    this.emit("status", "initializing", 10)
+    const amountToDrip = this.parseAmount(amount, token.address, token.decimals)
+    console.log("amountToDrip: ", amountToDrip)
+
+    console.log(
+      "[tokenService.dripToken]...",
+      "token: ",
+      token,
+      "amount: ",
+      amount,
+      "recipient: ",
+      user.getAddress().toString(),
+      "isPublic: ",
+      isPublic,
+    )
+
+    //need to add the tracking too
+
+    return createAsyncTransaction(
+      async () => {
+      const options = await getPaymentOptions(this.pxe)
+        console.log("options: ", options)
+        this.emit("status", "proving and sending", 40)
+
+        let dripTx
+        if (isPublic) {
+           dripTx = dripperContract.methods.drip_to_public(token.address, amountToDrip).send(options)
+        } else {
+           dripTx = dripperContract.methods.drip_to_private(token.address, amountToDrip).send(options)
+        }
+        const txHash = (await dripTx.getTxHash()).toString()
+
+
+        return { tx: dripTx, txHash }
+      },
+      async ({ tx, txHash }) => {
+        this.emit("status", "mining", 80)
+        await tx.wait({
+          timeout: this.timeout,
+        })
+        this.emit("status", "success", 100, txHash)
+        return { txHash }
+      },
+    )
+  } catch (error) {
+    console.error("Error dripping tokens:", error)
+    this.emit("status", "failed", 100, undefined)
+    throw error
+  }
+  }
+
   async mintToken(
     token: Token,
     amount: string,
@@ -399,7 +485,7 @@ export class TokenService extends EventEmitter {
     try {
       const contract = await this.getTokenContract(AztecAddress.fromString(token.address), wallet)
       const mintAmount = this.parseAmount(amount, token.address, token.decimals)
-      const options = await getPaymentOptions(this.pxe, true)
+      const options = await getPaymentOptions(this.pxe)
       const isSimpleToken =
         contract.instance.currentContractClassId.toString() === SIMPLE_TOKEN_CLASS_ID
 
@@ -482,9 +568,6 @@ export class TokenService extends EventEmitter {
       const sendAmount = this.parseAmount(amount, token.address, token.decimals)
       const options = await getPaymentOptions(this.pxe, sender !== undefined)
 
-      const isSimpleToken =
-        tokenContract.instance.currentContractClassId.toString() === SIMPLE_TOKEN_CLASS_ID
-
       return createAsyncTransaction(
         // Initialize and send transaction
         async () => {
@@ -504,8 +587,7 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              const method = isSimpleToken ? "public_transfer" : "transfer_in_public"
-              sendTx = tokenContract.methods[method](
+              sendTx = tokenContract.methods.transfer_public_to_public(
                 wallet.getAddress(),
                 recipient,
                 sendAmount,
@@ -523,8 +605,7 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              const method = isSimpleToken ? "private_transfer" : "transfer"
-              sendTx = tokenContract.methods[method](recipient, sendAmount).send(options)
+              sendTx = tokenContract.methods.transfer_private_to_private(wallet.getAddress(), recipient, sendAmount, 0).send(options)
             } else if (sourceView === "private" && destinationView === "public") {
               console.log(
                 "send private to public:",
@@ -536,10 +617,7 @@ export class TokenService extends EventEmitter {
                 "sendAmount: ",
                 sendAmount,
               )
-              const method = isSimpleToken
-                ? "transfer_from_private_to_public"
-                : "transfer_to_public"
-              sendTx = tokenContract.methods[method](
+              sendTx = tokenContract.methods.transfer_private_to_public(
                 wallet.getAddress(),
                 recipient,
                 sendAmount,
@@ -557,10 +635,8 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              const method = isSimpleToken
-                ? "transfer_from_public_to_private"
-                : "transfer_to_private"
-              sendTx = tokenContract.methods[method](recipient, sendAmount).send(options)
+
+              sendTx = tokenContract.methods.transfer_public_to_private(wallet.getAddress(), recipient, sendAmount, 0).send(options)
             } else {
               throw new Error("Invalid send type")
             }
@@ -611,6 +687,7 @@ export class TokenService extends EventEmitter {
 
   public async importTokenContract(address: AztecAddress) {
     let tokenContractMetadata = await this.pxe.getContractMetadata(address)
+    console.log("tokenContractMetadata: ", tokenContractMetadata)
     const instanceNotFound = !tokenContractMetadata.contractInstance
     if (instanceNotFound) {
       tokenContractMetadata.contractInstance = await this.node.getContract(address)
@@ -653,6 +730,14 @@ export class TokenService extends EventEmitter {
   private async getTokenContract(address: AztecAddress, wallet: AccountWallet) {
     const { instance, artifact } = await this.importTokenContract(address)
     return await Contract.at(instance.address, artifact, wallet)
+  }
+
+  private async getDripperContract(wallet: AccountWallet) {
+    const dripperAddress = await AddressStorage.getDripperAddress()
+    if (!dripperAddress) {
+      throw new Error("Dripper contract not found")
+    }
+    return Contract.at(dripperAddress, DripperContractArtifact, wallet)
   }
 
   public async updateAssetPrices() {

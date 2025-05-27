@@ -10,7 +10,7 @@ import {
   waitForPXE,
 } from "@aztec/aztec.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
+import { TokenContract, TokenContractArtifact } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
 import { TokenBlacklistContractArtifact } from "@aztec/noir-contracts.js/TokenBlacklist"
 import { getObsidionDeployerFPCWallet } from "@obsidion/kernel"
 // node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./aztec-scripts/test.ts

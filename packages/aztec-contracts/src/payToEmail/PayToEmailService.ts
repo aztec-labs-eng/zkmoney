@@ -17,7 +17,6 @@ import { CompleteAddress, PartialAddress } from "@aztec/stdlib/contract"
 import { computeAddress } from "@aztec/stdlib/keys"
 import { EventEmitter } from "eventemitter3"
 import { AccountEscrowContract, AccountEscrowContractArtifact } from "../artifacts/AccountEscrow.js"
-import { TokenContract, TokenContractArtifact } from "../artifacts/Token.js"
 import { bytesToFields, EMAIL_LEN, stringToFixedByteArray, JwtInput } from "../email/utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
@@ -32,6 +31,7 @@ import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
 import { AztecNode, ContractMetadata } from "@aztec/stdlib/interfaces/client"
 import assert from "assert"
+import { TokenContract, TokenContractArtifact } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
 
 export type Asset = {
   name: string
@@ -102,9 +102,11 @@ export class PayToEmailService extends EventEmitter {
           this.emit("status", "simulating", 20)
 
           // Create transfer method
-          const transferMethod = tokenInstance.methods.transfer(
+          const transferMethod = tokenInstance.methods.transfer_private_to_private(
+            this.sender.getAddress(),
             AztecAddress.fromString(recipientAddress),
             sendAmount,
+            0
           )
 
           this.emit("status", "proving and sending", 50)
@@ -274,7 +276,7 @@ export class PayToEmailService extends EventEmitter {
           // Create the transfer call
           const transferMethod = tokenInstance
             .withWallet(this.sender)
-            .methods.transfer(escrowAddress, sendAmount)
+            .methods.transfer_private_to_private(this.sender.getAddress(), escrowAddress, sendAmount, 0)
 
           // Batch the deployment and transfer together
           try {

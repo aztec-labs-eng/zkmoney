@@ -1,22 +1,27 @@
-import { describe, it } from "vitest"
-import { deployContracts } from "./index.js"
-import { AccountManager, createAztecNodeClient, createPXEClient, Fr } from "@aztec/aztec.js"
+import { describe, it, expect } from "vitest"
+import { deployContracts, deployIdentity } from "./index.js"
+import { AccountManager, AztecAddress, createAztecNodeClient, createPXEClient, FeeJuicePaymentMethod, Fr, makeFetch } from "@aztec/aztec.js"
 import { SchnorrAccountContract, SchnorrAccountContractArtifact } from "@aztec/accounts/schnorr"
 import { deriveSigningKey } from "@aztec/stdlib/keys"
-import { createEthereumChain, createL1Clients } from "@aztec/ethereum"
+import { createEthereumChain, createExtendedL1Client } from "@aztec/ethereum"
 import { sepolia } from "viem/chains"
+import { privateKeyToAccount } from "viem/accounts"
+
 // pnpm test index.test.ts
 
 // Why using test to deploy?: cuz zkpassport/utils didn't work with "node ts-node/esm...."" script
 // const PXE_URL = "https://pxe.obsidion.xyz"
 
+// aztec start --port 8081 --pxe --pxe.nodeUrl=https://full-node.alpha-testnet.aztec.network --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io
+//for the pxe running for the deployment
+
 describe("Backend", async () => {
-  it.skip("should be able to deploy contracts with cli wallet", async () => {
+  it("should be able to deploy contracts with cli wallet", async () => {
     const PXE_URL = "http://localhost:8080"
     const pxe = createPXEClient(PXE_URL)
 
     // const NODE_URL = "https://registry.obsidion.xyz/node"
-    const NODE_URL = "http://34.107.66.170"
+    const NODE_URL = "https://full-node.alpha-testnet.aztec.network"
     const L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
     const NETWORK_NAME = "testnet"
 
@@ -32,7 +37,8 @@ describe("Backend", async () => {
       Fr.fromString(cliWallet.PartialAddress),
     )
     const node = createAztecNodeClient(NODE_URL)
-    const contract = await node.getContract((await deployerWallet.getWallet()).getAddress())
+
+    const contract = await node.getContract(AztecAddress.fromString(cliWallet.Address))
     if (!contract) {
       throw new Error("Contract not found")
     }
@@ -46,15 +52,17 @@ describe("Backend", async () => {
     if (!privateKey) {
       throw new Error("L1_PRIVATE_KEY is not set")
     }
+    const account = privateKeyToAccount(`0x${privateKey}`)
 
-    const l1Clients = createL1Clients(
+    const l1Clients = createExtendedL1Client(
       [L1_RPC_URL],
-      privateKey,
+      account,
       createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
     )
 
-    await deployContracts(
+    await deployIdentity(
       pxe,
+      node,
       NODE_URL,
       L1_RPC_URL,
       NETWORK_NAME,
@@ -66,10 +74,10 @@ describe("Backend", async () => {
 
 it.skip("should be able to deploy contracts on testnet", async () => {
   const PXE_URL = "http://localhost:8080"
+  const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
   const pxe = createPXEClient(PXE_URL)
-
-  // const NODE_URL = "https://registry.obsidion.xyz/node"
-  const NODE_URL = "http://34.107.66.170"
+  const NODE_URL = "https://full-node.alpha-testnet.aztec.network"
+  const node = createAztecNodeClient(NODE_URL, {}, fetch)
   const L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
   const NETWORK_NAME = "testnet"
 
@@ -78,32 +86,45 @@ it.skip("should be able to deploy contracts on testnet", async () => {
     throw new Error("L1_PRIVATE_KEY is not set")
   }
 
-  const l1Clients = createL1Clients(
+  const account = privateKeyToAccount(`0x${privateKey}`)
+
+  const l1Clients = createExtendedL1Client(
     [L1_RPC_URL],
-    privateKey,
+    account,
     createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
   )
 
-  await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME)
+  await deployContracts(pxe, node, NODE_URL, L1_RPC_URL, NETWORK_NAME, undefined, l1Clients)
 })
 
-it("should be able to deploy contracts on remote sandbox", async () => {
+it.skip("should be able to deploy contracts on remote sandbox", async () => {
   const PXE_URL = "https://pxe.obsidion.xyz/sandbox"
   const pxe = createPXEClient(PXE_URL)
 
   const NODE_URL = "https://pxe.obsidion.xyz/sandbox"
+  const node = createAztecNodeClient(NODE_URL)
   const L1_RPC_URL = "https://pxe.obsidion.xyz/sandbox-l1"
   const NETWORK_NAME = "obsidion_devnet"
-  await deployContracts(pxe, NODE_URL, L1_RPC_URL, NETWORK_NAME)
+  await deployContracts(pxe, node, NODE_URL, L1_RPC_URL, NETWORK_NAME)
+})
+
+it.skip("should be able to deploy contracts on local sandbox", async () => {
+  const PXE_URL = "http://localhost:8080"
+  const pxe = createPXEClient(PXE_URL)
+  const NODE_URL = "http://localhost:8080"
+  const node = createAztecNodeClient(NODE_URL)
+  const L1_RPC_URL = "http://localhost:8545"
+  const NETWORK_NAME = "sandbox"
+  await deployContracts(pxe, node, NODE_URL, L1_RPC_URL, NETWORK_NAME)
 })
 
 const cliWallet = {
-  Address: "0x06b546bd7f135c838cbe17e04acb0bcce291f6f39300f8bf5cbed6922ca372c5",
+  Address: "0x25ec44e96f71c70cab00daf06bd09d9b6e8ad3491566b6b77e2f68ca1b219155",
   PublicKey:
-    "0x1b60854a3f8b3f47aacc4b1fff358e1103afdb63c3b9f6e84947e0c9e1ad11191ee47b302df3f70d963958bef7ad56cf4aabf127c0acad87ab64063c075ebfe92ec4346fc1b9f156212eadd3ec59e1183e29df1fac650fe524eb191ae40889f128d4fe9c5e607a8d801166ef048a0295935129c2ad60a5decfeeedd332eaa32613409513d43445a913b4bfef733a9fe657450c2f7bbcfb42832d2e69ea1f03c22010f43f26bc659879a32c43a33f48862bd2c0e7f99b8991f06d055fd35ffd1101ea11fb6a2e448b1ef8b4b0947fbdcd420e1342c13d1f983e97b115131eaccc0361e1a8bf5ad09d7499dc4dffb1d16c2b8869bb97906484bafc798d16b2b028",
-  SecretKey: "0x29bcc43d231d51de0c91c2e94223d3ae85eaacbe114996b2fa8794b41d2e1e8e",
-  PartialAddress: "0x223ba0eb6271948b50a1c596c649cdba7ca5e803105a34051f3aa18010e9dac7",
+    "0x0c569375f026072b5d37db6ddbedb5d3e37e666b2e87ae29edc8b38535e8c0c01956d4550e33b21a1431a92cea7a1612933591fcb38b40f63e9fffb7f575536f1970e399864c957e0bb9b694f25cbd2ac10ca9aed9d73426ee5e5aad1cdcad71170556700555a5bc0194e5888da67db3f48c04c64c7ad91646d558df02e8481a1b9a4bf9b58a67ca0f8596a33cf53f0a483424632682b0c44c16d1f319e7dc17166db3925bd2c342a30853a26c6b00c6a03f3aefcd873cc4c5fffa9d0a26273a0ce0ffe72ba034f75f3b2363b83de4ee35c3255c138c463927143b465dddd47e0a5eabef532e86db3ec81beb9cc5f78cb84fc11c5e1b29c75b2a3869af4155ee",
+  SecretKey: "0x10190618caf0ea9688773bd8f3d497cf20c09793f57b495f00ab1fa963d083fc",
+  PartialAddress: "0x1fe50c4e6a58ac615947bef2892f9a519416edbb94fa60acc7b1cbdcb3391e2e",
   Salt: "0x0000000000000000000000000000000000000000000000000000000000000000",
-  InitHash: "0x283a09ca271c0f61d257dbca9dbb86f5406ff044565e523730249ad565df94c5",
+  InitHash: "0x2f71e9e275ba88e567dcad2fe4380656f2d3c798b0b0a5eda8d4a53e3415a1a4",
   Deployer: "0x0000000000000000000000000000000000000000000000000000000000000000",
 }

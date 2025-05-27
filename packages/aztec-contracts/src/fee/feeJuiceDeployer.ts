@@ -19,11 +19,12 @@ import {
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { AccountManager } from "@aztec/aztec.js"
 import { mnemonicToAccount } from "viem/accounts"
-import { createL1Clients, createEthereumChain, L1Clients } from "@aztec/ethereum"
+import { createEthereumChain, createExtendedL1Client, ExtendedViemWalletClient } from "@aztec/ethereum"
 import { ObsidionDeployerFPCContractClass } from "./ObsidionDeployerFPCContract.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FEE_MULTIPLIER, L1_CHAIN_ID, sendEmptyTxs, TESTNET_TIMEOUT } from "../utils/index.js"
 import { getSponsoredFeePaymentMethod } from "./sponsored_feepayment_method.js"
+import { deployToken } from "../../test/helper.js"
 //everything is done on one pxe for now.
 
 const MONEYMONEY = 1000000000000000000000n
@@ -50,7 +51,7 @@ export class FeeJuiceDeployer {
   private l1RpcUrl: string
   private chainId: number
   private isTestnet: boolean
-  private l1Clients: L1Clients | undefined
+  private l1Clients: ExtendedViemWalletClient | undefined
   private deployer: AccountWallet | undefined
   private feeJuiceAmount: bigint
 
@@ -60,7 +61,7 @@ export class FeeJuiceDeployer {
     l1RpcUrl: string,
     isTestnet: boolean,
     options: {
-      l1Clients?: L1Clients
+      l1Clients?: ExtendedViemWalletClient
       deployer?: AccountWallet
     },
   ) {
@@ -208,7 +209,9 @@ export class FeeJuiceDeployer {
       if (!this.obsidionDeployerFPC) {
         throw new Error("Obsidion account not initialized")
       }
-      await sendEmptyTxs(this.obsidionDeployerFPC, this.pxe, 2)
+      // await sendEmptyTxs(this.obsidionDeployerFPC, this.pxe, 2)
+      await deployToken(this.obsidionDeployerFPC, this.feeJuiceAmount, this.logger, "blah", "blah", 18, this.pxe)
+      await deployToken(this.obsidionDeployerFPC, this.feeJuiceAmount, this.logger, "blahh", "blahh", 18, this.pxe)
     }
   }
 
@@ -219,33 +222,45 @@ export class FeeJuiceDeployer {
     }
 
     // Get contract addresses
+    console.log("Getting contract addresses...")
     const { protocolContractAddresses, l1ContractAddresses } = await this.pxe.getNodeInfo()
 
     const feeJuiceAddress = protocolContractAddresses.feeJuice
     const feeJuicePortalAddress = l1ContractAddresses.feeJuicePortalAddress
+    console.log("Contract addresses retrieved:", { feeJuiceAddress: feeJuiceAddress.toString(), feeJuicePortalAddress: feeJuicePortalAddress.toString() })
 
     // Setup L1 client
+    console.log("Setting up L1 clients...")
     const l1Clients = await this.setupL1Clients()
+    console.log("L1 clients setup complete")
 
+    console.log("Creating portal manager...")
     const portalManager = await L1FeeJuicePortalManager.new(
       this.pxe,
-      l1Clients.publicClient,
-      l1Clients.walletClient,
+      l1Clients,
       this.logger,
     )
+    console.log("Portal manager created")
 
     const fpcAddress = this.obsidionDeployerFPC.getAddress()
+    console.log("FPC Address:", fpcAddress.toString())
 
     // Bridge tokens from L1 to L2
+    console.log("Starting bridgeTokensPublic call...")
     const { claimAmount, claimSecret, messageHash, messageLeafIndex } =
       await portalManager.bridgeTokensPublic(fpcAddress, this.feeJuiceAmount, true)
+    console.log("bridgeTokensPublic completed")
 
     this.logger.info("Waiting for L1->L2 message inclusion...")
+    console.log("Waiting for L1->L2 message inclusion...")
     await this.waitForMessageInclusion(feeJuiceAddress, messageHash, claimSecret)
     this.logger.info("Message inclusion confirmed")
+    console.log("Message inclusion confirmed")
 
     this.logger.info("waiting for state root change...")
+    console.log("waiting for state root change...")
     await this.waitForStateRootChange()
+    console.log("state root change completed")
 
     this.logger.info("deploying account along with claim...")
 
@@ -320,7 +335,7 @@ export class FeeJuiceDeployer {
     }
   }
 
-  private async setupL1Clients(): Promise<L1Clients> {
+  private async setupL1Clients(): Promise<ExtendedViemWalletClient> {
     if (this.l1Clients) {
       return this.l1Clients
     }
@@ -328,7 +343,7 @@ export class FeeJuiceDeployer {
     const hdAccount1 = mnemonicToAccount(MNEMONIC, { addressIndex: 0 })
     const hdAccount2 = mnemonicToAccount(MNEMONIC, { addressIndex: 1 })
 
-    const l1Clients1 = createL1Clients(
+    const l1Clients1 = createExtendedL1Client(
       [this.l1RpcUrl],
       hdAccount1,
       createEthereumChain([this.l1RpcUrl], this.chainId).chainInfo,
@@ -338,38 +353,38 @@ export class FeeJuiceDeployer {
     if (this.chainId === L1_CHAIN_ID.LOCAL) return l1Clients1
 
     // if devnet, return client with index 1 acc funded by index 0 acc
-    const l1Clients2 = createL1Clients(
+    const l1Clients2 = createExtendedL1Client(
       [this.l1RpcUrl],
       hdAccount2,
       createEthereumChain([this.l1RpcUrl], this.chainId).chainInfo,
     )
 
-    const balanceInWei = await l1Clients2.publicClient.getBalance({
-      address: l1Clients2.walletClient.account.address,
+    const balanceInWei = await l1Clients2.getBalance({
+      address: l1Clients2.account.address,
     })
 
     const balanceInEth = Number(balanceInWei) / 1e18
     console.log("balanceInEth: ", balanceInEth)
 
     if (balanceInEth < 1) {
-      const txHash = await l1Clients1.walletClient.sendTransaction({
-        to: l1Clients2.walletClient.account.address,
+      const txHash = await l1Clients1.sendTransaction({
+        to: l1Clients2.account.address,
         value: BigInt(1e18),
       })
       console.log("txHash: ", txHash)
       // wait 10 seconds
       await new Promise((resolve) => setTimeout(resolve, 5000))
 
-      const balanceInWei = await l1Clients2.publicClient.getBalance({
-        address: l1Clients2.walletClient.account.address,
+      const balanceInWei = await l1Clients2.getBalance({
+        address: l1Clients2.account.address,
       })
 
       const balanceInEth = Number(balanceInWei) / 1e18
       console.log("ETG balance after faucet: ", balanceInEth)
     }
-    console.log("address: ", l1Clients2.walletClient.account.address.toString())
+    console.log("address: ", l1Clients2.account.address.toString())
 
-    return l1Clients2 as L1Clients
+    return l1Clients2
   }
 }
 
@@ -379,7 +394,7 @@ export async function createFeeJuiceDeployer(
   l1RpcUrl: string,
   isTestnet: boolean,
   options: {
-    l1Clients?: L1Clients
+    l1Clients?: ExtendedViemWalletClient
     deployer?: AccountWallet
   },
 ) {

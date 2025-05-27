@@ -236,6 +236,51 @@ contract EmailRegistry {
         storage.emails.at(email_hash).write(ZERO_ADDRESS);
     }
 
+    //this allows a user to remove an email link from a different address
+    #[private]
+    fn remove_email_with_proof(jwt: JWTInput) {
+
+        //get the google public key hash from storage
+        verify_public_key(
+            jwt.jwk_id,
+            jwt.public_key_limbs,
+            jwt.public_key_redc_limbs,
+            jwt.public_key_e,
+        );
+
+        let aud_hash = compute_aud_hash(jwt.payload_json);
+
+        verify_jwt(jwt);
+        let sub_hash = get_sub_hash(jwt.payload_json);
+        let pre_email_hash = emailHashFromBytes(jwt.email_bytes);
+        let email_hash = poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
+
+        EmailRegistry::at(context.this_address())
+            ._remove_email_with_proof_pub(email_hash, jwt.jwk_id, aud_hash, jwt.jwt_iat)
+            .enqueue(&mut context);
+    }
+
+    #[public]
+    #[internal]
+    fn _remove_email_with_proof_pub(email_hash: Field, jwk_id: Field, aud_hash: Field, iat: u64) {
+
+        let jwk_allowed = storage.jwks_allowlist.at(jwk_id).read();
+        assert(jwk_allowed, "jwk not found");
+
+        let aud_allowed = storage.aud_allowlist.at(aud_hash).read();
+        assert(aud_allowed, "aud not found");
+
+        let existing_address: AztecAddress = storage.emails.at(email_hash).read();
+
+        assert(existing_address != ZERO_ADDRESS, "email not found");
+
+         let timestamp = context.timestamp();
+        //timestamp can be within a few minutes of the iat
+        assert(iat < timestamp & timestamp <= (iat + ALLOWED_DELAY), "Timestamp mismatch");
+
+        storage.emails.at(email_hash).write(ZERO_ADDRESS);
+    }
+
     //--------------------------GET_ASSOCIATED_ADDRESS--------------------------
 
     #[view]

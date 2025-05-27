@@ -34,8 +34,7 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-// @ts-ignore
-import DevModuleContractArtifactJson from '../../contracts/authenticators/dev/target/dev_authenticator-DevModule.json' assert { type: 'json' };
+import DevModuleContractArtifactJson from '../target/dev/dev_authenticator-DevModule.json' assert { type: 'json' };
 export const DevModuleContractArtifact = loadContractArtifact(DevModuleContractArtifactJson as NoirCompiledContract);
 
 
@@ -142,8 +141,8 @@ export class DevModuleContract extends ContractBase {
     /** rotate(pub_key_x: array, pub_key_y: array) */
     rotate: ((pub_key_x: (bigint | number)[], pub_key_y: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** sync_notes() */
-    sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** sync_private_state() */
+    sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** uninstall() */
     uninstall: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

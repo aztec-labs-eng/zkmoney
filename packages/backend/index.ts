@@ -10,8 +10,9 @@ import {
   deriveKeys,
   AztecNode,
 } from "@aztec/aztec.js"
-import { TokenContract } from "@obsidion/kernel"
 import { parseUnits } from "viem"
+// import { TokenContract, TokenContractArtifact } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
+import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { readFileSync, writeFileSync } from "fs"
 import {
   WebauthnModuleContract,
@@ -29,7 +30,7 @@ import {
 } from "@obsidion/kernel"
 import dotenv from "dotenv"
 import { computePartialAddress } from "@aztec/stdlib/contract"
-import { type L1Clients } from "@aztec/ethereum"
+import { type ExtendedViemWalletClient } from "@aztec/ethereum"
 dotenv.config()
 
 type DEPLOYED_ADDRESS = Record<string, DeployedContractAddresses>
@@ -78,7 +79,7 @@ export async function deployContracts(
   l1RpcUrl: string,
   networkName: string,
   deployer?: AccountWallet,
-  l1Clients?: L1Clients,
+  l1Clients?: ExtendedViemWalletClient,
 ) {
   const pxeInfo = await pxe.getPXEInfo()
   console.log("PXE info:", pxeInfo)
@@ -121,7 +122,7 @@ export async function deployContracts(
       .send({ fee })
       .wait({
         timeout,
-      })
+      }) 
     const webauthnModuleAddress = webauthnModule.contract.address.toString() as string
     console.log("WebauthnModule deployed at:", webauthnModuleAddress)
 
@@ -258,9 +259,9 @@ export async function deployContracts(
     const deployedContracts: DeployedContractAddresses = {
       obsidionDeployerFPC: obsidionDeployerFPC.getAddress().toString(),
       obsidionDeployerFPCSigningKey: obsidionDeployerFPCSigningKey,
-      webauthnModule: webauthnModuleAddress,
-      devModule: devModuleAddress,
-      tokens: formattedTokens as DeployedContractAddresses["tokens"],
+        webauthnModule: webauthnModuleAddress,
+        devModule: devModuleAddress,
+        tokens: formattedTokens as DeployedContractAddresses["tokens"],
       fpcAddress: obsidionDeployerFPC.getAddress().toString(),
       emailRegistry: emailRegistryContract.address.toString(),
       identityRegistry: identityRegistryAddress.toString(),
@@ -345,4 +346,76 @@ const getObsidionDeployerFPC = async (pxe: PXE, aztecNode: AztecNode, nodeUrl: s
   }
   console.log("obsidionDeployerFPC", obsidionDeployerFPC.getAddress().toString())
   return obsidionDeployerFPC
+}
+
+//
+export async function deployIdentity(
+  pxe: PXE,
+  aztecNode: AztecNode,
+  nodeUrl: string,
+  l1RpcUrl: string,
+  networkName: string,
+  deployer?: AccountWallet,
+  l1Clients?: ExtendedViemWalletClient,
+) {
+  const obsidionDeployerFPC = await getObsidionDeployerFPC(pxe, aztecNode, nodeUrl, networkName)
+  const timeout = networkName.includes("testnet") ? TESTNET_TIMEOUT : undefined
+  const fee = {
+    paymentMethod: new FeeJuicePaymentMethod(obsidionDeployerFPC.getAddress()),
+    gasSettings: {
+      maxFeesPerGas: (await pxe.getCurrentBaseFees()),
+    },
+  }
+  
+  // Deploy the identity registry contract
+  console.log("Deploying identity registry...")
+  const identityRegistry = new IdentityRegistryService(obsidionDeployerFPC)
+
+  const identityRegistryContract = await identityRegistry.deployIdentityRegistry()
+  const identityRegistryAddress = identityRegistryContract.address.toString()
+  console.log("IdentityRegistryContract deployed at:", identityRegistryAddress)
+
+  // Read existing deployed contracts
+  let existingDeployedAddress: DEPLOYED_ADDRESS = {}
+  try {
+    const existingContent = readFileSync("./address-registry/deployed-contracts.json", "utf8")
+    existingDeployedAddress = JSON.parse(existingContent)
+  } catch (error) {
+    console.log(
+      "No existing deployed-contracts.json found or error reading it. Creating new file.",
+    )
+  }
+
+  // Get existing contracts for this network or create default structure
+  const existingContracts = existingDeployedAddress[networkName] || {
+    obsidionDeployerFPC: obsidionDeployerFPC.getAddress().toString(),
+    obsidionDeployerFPCSigningKey: "", // This will need to be filled if missing
+    webauthnModule: "",
+    devModule: "",
+    tokens: { ETH: "", DAI: "", USDC: "" },
+    fpcAddress: obsidionDeployerFPC.getAddress().toString(),
+    emailRegistry: "",
+    identityRegistry: "",
+    burnerContract: false,
+  }
+
+  // Update only the identity registry and burner contract
+  const updatedContracts: DeployedContractAddresses = {
+    ...existingContracts,
+    identityRegistry: identityRegistryAddress
+  }
+
+  // Merge with existing data
+  const DEPLOYED_ADDRESS: DEPLOYED_ADDRESS = {
+    ...existingDeployedAddress,
+    [networkName]: updatedContracts,
+  }
+  
+  console.log("Updated DEPLOYED_ADDRESS:", DEPLOYED_ADDRESS)
+  writeFileSync(
+    "./address-registry/deployed-contracts.json",
+    JSON.stringify(DEPLOYED_ADDRESS, null, 2),
+  )
+
+  console.log("Identity registry and burner contract addresses updated in deployed-contracts.json")
 }

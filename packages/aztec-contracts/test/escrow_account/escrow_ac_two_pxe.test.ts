@@ -3,7 +3,7 @@
 
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { AccountEscrowContract, AccountEscrowContractArtifact, EmailRegistryContract } from "../../src/artifacts/index.js"
-import { AccountWalletWithSecretKey, AztecAddress, BatchCall, ContractArtifact, createLogger, createPXEClient, DeployMethod, deriveKeys, Fr, PXE, SponsoredFeePaymentMethod } from "@aztec/aztec.js"
+import { AccountWalletWithSecretKey, AztecAddress, BatchCall, ContractArtifact, createLogger, createPXEClient, DeployMethod, deriveKeys, Fr, PXE } from "@aztec/aztec.js"
 import { SANDBOX_URL } from "../constants.js"
 import {
   bytesToFields,
@@ -11,22 +11,21 @@ import {
   prepareJwtFromGoogle,
 } from "../../src/email/utils.js"
 import { PublicKeyRegistry, EmailRegistryService } from "../../src/email"
-import { sendEmptyTxs } from "../../src/kernel/utils/helper.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchInterceptor"
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { createAccount, deployToken } from "../helper.js"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
-import { getSponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
 import { computePartialAddress, ContractInstanceWithAddress, PartialAddress } from "@aztec/stdlib/contract"
+import { TokenContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
 const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
 
-// pnpm test test/email/emailRegistry.test.ts
+//commands for two pxe
 
 describe("Account Escrow Contract Happy Path", () => {
   let pxe1: PXE
@@ -157,10 +156,6 @@ describe("Account Escrow Contract Happy Path", () => {
     calculatedSubHash = subHash.toString()
     subHashBigInt = BigInt(subHash)
 
-    await sendEmptyTxs(registryDeployer!, pxe1, 4)
-
-
-
     const {wallet: deployedAccountwallet, secretKey: deployedAccountSecretKey} = await createAccount(pxe1)
     sender = deployedAccountwallet
 
@@ -172,7 +167,7 @@ describe("Account Escrow Contract Happy Path", () => {
     tokenOwner = tokenOwnerwallet
 
     const { contract: TokenContract, instance: tokenInstanceInstance, artifact: tokenArtifactInstance } = await deployToken(tokenOwner, BigInt(MONEY), logger, "Banana", "BAN", 18, pxe1)
-    token = TokenContract
+    token = TokenContract as unknown as TokenContract
     tokenInstance = tokenInstanceInstance
     tokenArtifact = tokenArtifactInstance
 
@@ -217,7 +212,7 @@ describe("Account Escrow Contract Happy Path", () => {
     await pxe1.registerAccount(escrowSecret, escrowPartialAddress)
     
     // Create the transfer call
-    const transferMethod = token.methods.transfer_in_private(
+    const transferMethod = token.methods.transfer_private_to_private(
       sender.getAddress(), 
       escrowAddress, 
       send_amount, 

@@ -15,7 +15,7 @@ import {
   Fq,
   AccountWalletWithSecretKey,
 } from "@aztec/aztec.js"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
+
 import { FPCContract, FPCContractArtifact } from "@aztec/noir-contracts.js/FPC"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { SponsoredFPCContract } from "@aztec/noir-contracts.js/SponsoredFPC"
@@ -27,6 +27,7 @@ import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { getDeployedSponsoredFPCAddress } from "../../src/fee/sponsored_fpc.js"
 import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
 import { ObsidionFeeJuicePaymentMethod } from "../../src/fee/obsidion_feepayment_method.js"
+import { TokenContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
 
 //test for aztecs fee paying contract
 
@@ -142,7 +143,7 @@ let paymentMethod: SponsoredFeePaymentMethod
       instance: bananaCoinInstance,
       artifact: bananaCoinArtifact,
     } = await deployToken(aliceWallet, BigInt(MONEY), logger, "Banana", "BAN", 18, pxe1)
-    bananaCoin = contract
+    bananaCoin = contract as unknown as TokenContract
     console.log("deployed banana coin x")
 
     const {
@@ -297,7 +298,7 @@ let paymentMethod: SponsoredFeePaymentMethod
       fee: { paymentMethod },
     }
     const tx = await aliceBananaInstance.methods
-      .transfer(bobAddress, LITTLEMONEY)
+      .transfer_private_to_private(aliceAddress, bobAddress, LITTLEMONEY, 0)
       .send(options)
       .wait()
     const fee = tx.transactionFee
@@ -389,7 +390,7 @@ let paymentMethod: SponsoredFeePaymentMethod
 
     // Make the transfer
     const interaction = await bobBananaInstance.methods
-      .transfer(charlieAddress, LITTLEMONEY)
+      .transfer_private_to_private(aliceAddress, charlieAddress, LITTLEMONEY, 0)
       .send(options)
       .wait()
 

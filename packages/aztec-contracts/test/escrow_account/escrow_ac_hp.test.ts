@@ -3,7 +3,7 @@
 
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { AccountEscrowContract, AccountEscrowContractArtifact, EmailRegistryContract } from "../../src/artifacts/index.js"
-import { AccountWalletWithSecretKey, AztecAddress, BatchCall, createLogger, createPXEClient, DeployMethod, deriveKeys, Fr, PXE, SponsoredFeePaymentMethod } from "@aztec/aztec.js"
+import { AccountWalletWithSecretKey, AztecAddress, BatchCall, createLogger, createPXEClient, DeployMethod, deriveKeys, Fr, PXE } from "@aztec/aztec.js"
 import { SANDBOX_URL } from "../constants.js"
 import {
   bytesToFields,
@@ -17,11 +17,10 @@ import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { calculateTotalGates, createAccount, deployToken } from "../helper.js"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
-import { getSponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
-import { computePartialAddress } from "@aztec/stdlib/contract"
-import { sendEmptyTxs } from "../../src/utils/helper.js"
-import { simulatePublicCall } from "../../src/utils/simulatePublic.js"
+import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
+
+//@ts-ignore
+import { TokenContract } from "@defi-wonderland/aztec-standards"
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -141,10 +140,6 @@ describe("Account Escrow Contract Happy Path", () => {
     calculatedSubHash = subHash.toString()
     subHashBigInt = BigInt(subHash)
 
-    await sendEmptyTxs(registryDeployer!, pxe, 4)
-
-
-
     const {wallet: deployedAccountwallet, secretKey: deployedAccountSecretKey} = await createAccount(pxe)
     sender = deployedAccountwallet
 
@@ -199,18 +194,18 @@ describe("Account Escrow Contract Happy Path", () => {
     await pxe.registerAccount(escrowSecret, partialAddress)
     
     // Create the transfer call
-    const transferMethod = token.methods.transfer_in_private(
+    const transferMethod = token.methods.transfer_private_to_private(
       sender.getAddress(), 
       escrowAddress, 
       send_amount, 
       0
     )
 
-    //just deploy the contract
-    const deployTx = await deployMethod.profile({profileMode: "gates"})
-    console.log("deployTx", deployTx)
-    const deployTotalGates = calculateTotalGates(deployTx)
-    console.log("Deploy total gates:", deployTotalGates)
+    // //just deploy the contract
+    // const deployTx = await deployMethod.profile({profileMode: "gates"})
+    // console.log("deployTx", deployTx)
+    // const deployTotalGates = calculateTotalGates(deployTx)
+    // console.log("Deploy total gates:", deployTotalGates)
     
     // Batch the deployment and transfer together
     await new BatchCall(sender, [deployMethod, transferMethod])
@@ -231,11 +226,11 @@ describe("Account Escrow Contract Happy Path", () => {
     //this is all in the same pxe so we do not need to register the contract again
 
 
-    //claim profile
-    const claimProfile = await escrowContract.withWallet(receiver).methods.claim(processedJwt, emailRegistryAddress).profile({profileMode: "gates"})
-    console.log("claimProfile", claimProfile)
-    const claimTotalGates = calculateTotalGates(claimProfile)
-    console.log("Claim total gates:", claimTotalGates)
+    // //claim profile
+    // const claimProfile = await escrowContract.withWallet(receiver).methods.claim(processedJwt, emailRegistryAddress).profile({profileMode: "gates"})
+    // console.log("claimProfile", claimProfile)
+    // const claimTotalGates = calculateTotalGates(claimProfile)
+    // console.log("Claim total gates:", claimTotalGates)
     
     //receiver calls the claim method
     const claimMethod = await escrowContract.withWallet(receiver).methods.claim(processedJwt, emailRegistryAddress).send({ fee: { paymentMethod } }).wait();

@@ -16,8 +16,7 @@ import {
   FieldLike,
 } from "@aztec/aztec.js"
 import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
-import { CounterContract } from "@aztec/noir-contracts.js/Counter"
-import { TokenContract, TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
+import { EasyPrivateVotingContract } from "@aztec/noir-contracts.js/EasyPrivateVoting"
 import { SANDBOX_URL, TIMEOUT } from "./constants.js"
 import {
   createKernelAccountWallet,
@@ -43,6 +42,7 @@ import { createAztecNode, deployToken } from "./helper.js"
 import { createLogger, logger } from "@aztec/foundation/log"
 import { decodeFunctionSignature } from "@aztec/stdlib/abi"
 import { simulatePublicCall, extractMethodName } from "../src/utils/simulatePublic.js"
+import { TokenContract, TokenContractArtifact } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
 
 // pnpm test test/kernel.test.ts
 
@@ -197,31 +197,31 @@ describe("E2E Batcher setup", () => {
   it.skip("transact with ecdsa authenticator", async () => {
     // 1. deployment tx
     // 1. deployment tx
-    const counter = (
-      await CounterContract.deploy(kernelAccount, 0, kernelAccount.getAddress())
+    const voting = (
+      await EasyPrivateVotingContract.deploy(kernelAccount, kernelAccount.getAddress())
         .send({ fee: { paymentMethod: feePaymentMethod } })
         .wait()
     ).contract
 
-    console.log("counter: ", counter.address)
+    console.log("voting: ", voting.address)
 
-    const countBefore = await counter.methods.get_counter(kernelAccount.getAddress()).simulate()
-    console.log("countBefore: ", countBefore)
+    const voteBefore = await voting.methods.get_vote(kernelAccount.getAddress()).simulate()
+    console.log("voteBefore: ", voteBefore)
 
     // 2. normal tx
     // 2. normal tx
-    const tx = await counter
+    const tx = await voting
       .withWallet(kernelAccount)
-      .methods.increment(kernelAccount.getAddress(), kernelAccount.getAddress())
+      .methods.cast_vote(kernelAccount.getAddress())
       .send({ fee: { paymentMethod: feePaymentMethod } })
       .wait()
 
     expect(tx.status).toBe(TxStatus.SUCCESS)
 
-    const countAfter = await counter.methods.get_counter(kernelAccount.getAddress()).simulate()
-    console.log("countAfter: ", countAfter)
+    const voteAfter = await voting  .methods.get_vote(kernelAccount.getAddress()).simulate()
+    console.log("voteAfter: ", voteAfter)
 
-    expect(countAfter).toBe(countBefore + 1n)
+    expect(voteAfter).toBe(voteBefore + 1n)
   })
 
   it.skip("transact with private authwit", async () => {
@@ -232,11 +232,7 @@ describe("E2E Batcher setup", () => {
     ).contract
     console.log("depositContract: ", depositContract.address)
 
-    const tokenContract = (
-      await TokenContract.deploy(kernelAccount, kernelAccount.getAddress(), "Token", "TKN", 18)
-        .send({ fee: { paymentMethod: feePaymentMethod } })
-        .wait()
-    ).contract
+    const { contract: tokenContract } = await deployToken(kernelAccount, BigInt(MONEY), undefined, "Token", "TKN", 18, pxe)
 
     console.log("token: ", tokenContract.address)
 
@@ -377,7 +373,7 @@ describe("E2E Batcher setup", () => {
       .send({ fee: { paymentMethod } })
       .wait()
 
-    await sendEmptyTxs(deployer, pxe, 3)
+    // await sendEmptyTxs(deployer, pxe, 3)
 
     const args = [kernelAccount.getAddress().toField()]
     const functionSignature = "balance_of_public((Field))"
@@ -414,7 +410,7 @@ describe("E2E Batcher setup", () => {
     await kernelAccount.installAuthenticator(ecdsaAuthWitnessProvider)
 
     // process 1 block to make sure the change is reflected
-    await sendEmptyTxs(deployer, pxe, 3)
+    // await sendEmptyTxs(deployer, pxe, 3)
 
     const signingPubKeys = await ecdsaAuthenticatorContract
       .withWallet(kernelAccount)

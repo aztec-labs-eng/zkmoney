@@ -24,6 +24,7 @@ import {
 import { CompleteAddress, computePartialAddress } from "@aztec/stdlib/contract"
 import { compAddrToAztecAddrStr } from "src/utils"
 import { AddressEntry, SIGN_KEY_TYPE } from "src/types"
+import { DripperContractArtifact } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper"
 
 export const resetStorageForNetwork = async (networkName: string) => {
   const network = NetworkStorage.getNetworkSync()
@@ -232,6 +233,34 @@ export const registerContractFromObsidionPXE = async (
         }
       })(),
 
+      //dripper
+      (async () => {
+        if (addresses.dripper) {
+          const dripperContractInstanceExists = (
+            await pxe.getContractMetadata(AztecAddress.fromString(addresses.dripper))
+          ).contractInstance
+
+          if (dripperContractInstanceExists) {
+            console.log("Dripper contract already registered for network:" + network.name)
+            return
+          }
+
+          const fetchedContract = await node.getContract(
+            AztecAddress.fromString(addresses.dripper),
+          )
+
+          if (!fetchedContract) {
+            console.log("No dripper contract found for network:" + network.name)
+            return
+        }
+
+          await pxe.registerContract({
+            instance: fetchedContract,
+            artifact: DripperContractArtifact,
+          })
+        }
+      })(),
+
       // Dev module
       (async () => {
         if (addresses.devModule) {
@@ -321,7 +350,7 @@ export const registerContractFromObsidionPXE = async (
         if (addresses.tokens) {
           // const TokenContractArtifact = (await import("@aztec/noir-contracts.js/Token"))
           //   .TokenContractArtifact
-          const TokenContractArtifact = (await import("@obsidion/kernel")).TokenContractArtifact
+          const TokenContractArtifact = (await import("@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js")).TokenContractArtifact
           await Promise.all(
             Object.entries(addresses.tokens).map(async ([symbol, address]) => {
               // temp fix: skip tokens other than holonym

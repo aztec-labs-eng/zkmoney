@@ -1,6 +1,6 @@
 import { AccountWallet, AztecAddress } from "@aztec/aztec.js"
 import { assert } from "ts-essentials"
-import { compAddrToAztecAddr, getObsidionDeployer } from "src/utils"
+import { getObsidionDeployer } from "src/utils"
 import {
   TokenService,
   AccountStorage,
@@ -59,8 +59,8 @@ export class FaucetService {
             const tokenPromises = Object.entries(fetchedTokenAddresses).map(
               async ([symbol, address]) => {
                 console.log("symbol in deployAndFaucet: ", symbol, "address: ", address)
-                // temp measure to skip non USDC tokens
-                if (symbol !== "USDC") {
+                // Only process tokens that have valid addresses (non-empty)
+                if (!address || address.trim() === '') {
                   return
                 }
 
@@ -177,18 +177,19 @@ export class FaucetService {
     amount: string,
     wallet: AccountWallet,
   ): Promise<{ txHash?: string }> {
-    const accAddress = await compAddrToAztecAddr(account.completeAddress)
 
     // patch: minting nemi's token instead of anything else
     // some ppl still have the old USDC address in their local storage
-    if (
-      token.symbol === "USDC" &&
-      token.address !== "0x07611aaf9ff6f0c8195b1bcd22f769b942ab5b3bc746ab05acfc36e817241c8b"
-    ) {
-      token.address = "0x07611aaf9ff6f0c8195b1bcd22f769b942ab5b3bc746ab05acfc36e817241c8b"
-    }
+    // if (
+    //   token.symbol === "USDC" &&
+    //   token.address !== "0x07611aaf9ff6f0c8195b1bcd22f769b942ab5b3bc746ab05acfc36e817241c8b"
+    // ) {
+    //   token.address = "0x07611aaf9ff6f0c8195b1bcd22f769b942ab5b3bc746ab05acfc36e817241c8b"
+    // }
+    //import the token
+    await this.tokenService.importTokenContract(AztecAddress.fromString(token.address))
 
-    const result = await this.tokenService.mintToken(token, amount, accAddress, false, wallet)
+    const result = await this.tokenService.dripToken(token, amount, false)
     const txHash = (await result.txPromise).txHash
 
     // Just add the token globally, no longer to the account specifically
@@ -203,7 +204,7 @@ export class FaucetService {
 const getFaucetAssets = () => {
   const networkType = NetworkStorage.getNetworkSync().type
   if (networkType === NETWORK.TESTNET) {
-    return [faucetAssets[2]]
+    return [faucetAssets[0]]
   } else {
     return [faucetAssets[0]]
   }

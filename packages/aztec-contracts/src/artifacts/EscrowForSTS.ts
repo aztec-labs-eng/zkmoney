@@ -34,8 +34,7 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-// @ts-ignore
-import EscrowForSTSContractArtifactJson from '../../contracts/escrow_for_STS/target/escrow_for_STS-EscrowForSTS.json' assert { type: 'json' };
+import EscrowForSTSContractArtifactJson from '../target/escrow_for_STS/escrow_for_STS-EscrowForSTS.json' with { type: 'json' };
 export const EscrowForSTSContractArtifact = loadContractArtifact(EscrowForSTSContractArtifactJson as NoirCompiledContract);
 
 
@@ -192,8 +191,8 @@ STSNote: {
     /** remove_jwk(jwk_id: field) */
     remove_jwk: ((jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** sync_notes() */
-    sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** sync_private_state() */
+    sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
   };
 
   

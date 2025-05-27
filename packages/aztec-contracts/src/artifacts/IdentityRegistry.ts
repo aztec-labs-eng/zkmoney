@@ -34,8 +34,7 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-//@ts-ignore
-import IdentityRegistryContractArtifactJson from '../../contracts/identityRegistry/target/identity_registry-IdentityRegistry.json' assert { type: 'json' };
+import IdentityRegistryContractArtifactJson from '../target/identityRegistry/identity_registry-IdentityRegistry.json' with { type: 'json' };
 export const IdentityRegistryContractArtifact = loadContractArtifact(IdentityRegistryContractArtifactJson as NoirCompiledContract);
 
 
@@ -157,11 +156,11 @@ addressToZKPassportID: {
     /** remove_zkID_with_address() */
     remove_zkID_with_address: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** sync_notes() */
-    sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** sync_private_state() */
+    sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** verify_zkID(circuitInputs: struct, zk_id: field, add_zkID: boolean, remove_zkID: boolean) */
-    verify_zkID: ((circuitInputs: { vkeys: { vkey_a: FieldLike[], vkey_b: FieldLike[], vkey_c: FieldLike[], vkey_d: FieldLike[] }, proofs: { proof_a: FieldLike[], proof_b: FieldLike[], proof_c: FieldLike[], proof_d: FieldLike[] }, public_inputs: { input_a: FieldLike[], input_b: FieldLike[], input_c: FieldLike[], input_d: FieldLike[] } }, zk_id: FieldLike, add_zkID: boolean, remove_zkID: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    verify_zkID: ((circuitInputs: { vkeys: { vkey_a: FieldLike[], vkey_b: FieldLike[], vkey_c: FieldLike[], vkey_d: FieldLike[] }, vkey_hashes: { vkey_hash_a: FieldLike, vkey_hash_b: FieldLike, vkey_hash_c: FieldLike, vkey_hash_d: FieldLike }, proofs: { proof_a: FieldLike[], proof_b: FieldLike[], proof_c: FieldLike[], proof_d: FieldLike[] }, public_inputs: { input_a: FieldLike[], input_b: FieldLike[], input_c: FieldLike[], input_d: FieldLike[] } }, zk_id: FieldLike, add_zkID: boolean, remove_zkID: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
   };
 
   

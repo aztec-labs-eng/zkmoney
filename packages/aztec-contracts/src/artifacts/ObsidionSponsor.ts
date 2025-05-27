@@ -34,8 +34,7 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-// @ts-ignore
-import ObsidionSponsorContractArtifactJson from '../../contracts/obsidion_sponsor/target/obsidion_sponsor-ObsidionSponsor.json' assert { type: 'json' };
+import ObsidionSponsorContractArtifactJson from '../target/obsidion_sponsor/obsidion_sponsor-ObsidionSponsor.json' with { type: 'json' };
 export const ObsidionSponsorContractArtifact = loadContractArtifact(ObsidionSponsorContractArtifactJson as NoirCompiledContract);
 
 
@@ -145,8 +144,8 @@ export class ObsidionSponsorContract extends ContractBase {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** sync_notes() */
-    sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** sync_private_state() */
+    sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
   };
 
   

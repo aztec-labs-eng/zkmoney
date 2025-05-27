@@ -34,8 +34,7 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-// @ts-ignore
-import DepositContractArtifactJson from '../../contracts/deposit/target/deposit_contract-Deposit.json' assert { type: 'json' };
+import DepositContractArtifactJson from '../target/deposit/deposit_contract-Deposit.json' with { type: 'json' };
 export const DepositContractArtifact = loadContractArtifact(DepositContractArtifactJson as NoirCompiledContract);
 
 
@@ -167,8 +166,8 @@ ValueNote: {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** sync_notes() */
-    sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** sync_private_state() */
+    sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
   };
 
   

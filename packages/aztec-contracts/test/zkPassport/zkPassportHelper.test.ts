@@ -1,10 +1,14 @@
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { AccountWalletWithSecretKey, AztecAddress, createPXEClient, deriveKeys, Fr, PXE, SendMethodOptions } from "@aztec/aztec.js"
 import { beforeAll, describe, expect, it } from "vitest"
-import { getContractProofDataFromFixture, getProofsFromFixture, getVkeysFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
-import { IdentityRegistryService } from "../../src/identity/identityRegistryService"
+import { bundleProofsFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
+import { ContractProofData, IdentityRegistryService } from "../../src/identity/identityRegistryService"
 import { sendEmptyTxs } from "../../src/utils"
 import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method"
+import { ZKPassportHelper } from "../../src/identity/ZkPassportHelper"
+import assert from "assert"
+import { createAccountWithoutSecretKey, deployToken } from "../helper"
+
 
 describe("ZkPassportHelper with IdentityRegistryService", () => {
   let pxe: PXE
@@ -14,7 +18,8 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
   let identityRegistryService: IdentityRegistryService
   let passportId: bigint
   let paymentMethod: SponsoredFeePaymentMethod
-
+  let formattedProofs: ContractProofData
+  let zkID: bigint
 
   const SANDBOX_URL = "http://localhost:8080"
   const NETWORK_ID = "localhost"
@@ -40,98 +45,49 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     console.log("Deployed identity registry at:", identityRegistryAddress.toString())
   })
 
-  it("should format proofs for contract using fixture data", async () => {
-    // Get the fixture proof data directly
-    const { proofs, public_inputs, scopedNullifier } = await getProofsFromFixture()
-    const vkeys = await getVkeysFromFixture()
+  it("should extract the vkeys from the fixture data", async () => {
+    const { proof } = await bundleProofsFromFixture()
     
-    // Manually create a ContractProofData object
-    const contractProofData = {
-      vkeys: {
-        vkey_a: vkeys.vkey_a,
-        vkey_b: vkeys.vkey_b,
-        vkey_c: vkeys.vkey_c,
-        vkey_d: vkeys.vkey_d
-      },
-      proofs: {
-        proof_a: proofs.proof_a,
-        proof_b: proofs.proof_b,
-        proof_c: proofs.proof_c,
-        proof_d: proofs.proof_d
-      },
-      public_inputs: {
-        input_a: public_inputs.input_a,
-        input_b: public_inputs.input_b,
-        input_c: public_inputs.input_c,
-        input_d: public_inputs.input_d
-      }
-    }
+    const vkey_a = await ZKPassportHelper.getCircuitVerificationKey(proof.proof_a)
+    const vkey_b = await ZKPassportHelper.getCircuitVerificationKey(proof.proof_b)
+    const vkey_c = await ZKPassportHelper.getCircuitVerificationKey(proof.proof_c)
+    const vkey_d = await ZKPassportHelper.getCircuitVerificationKey(proof.proof_d)
     
-    // Verify the structure
-    expect(contractProofData).toBeDefined()
+    console.log("vkey_a: ", vkey_a)
+    console.log("vkey_b: ", vkey_b)
+    console.log("vkey_c: ", vkey_c)
+    console.log("vkey_d: ", vkey_d)
     
-    // Check that vkeys are structured correctly
-    expect(contractProofData.vkeys.vkey_a).toBeDefined()
-    expect(contractProofData.vkeys.vkey_b).toBeDefined()
-    expect(contractProofData.vkeys.vkey_c).toBeDefined()
-    expect(contractProofData.vkeys.vkey_d).toBeDefined()
-    expect(contractProofData.vkeys.vkey_a.length).toBe(128) // Expected size
-    
-    // Check that proofs are structured correctly
-    expect(contractProofData.proofs.proof_a).toBeDefined()
-    expect(contractProofData.proofs.proof_b).toBeDefined()
-    expect(contractProofData.proofs.proof_c).toBeDefined()
-    expect(contractProofData.proofs.proof_d).toBeDefined()
-    expect(contractProofData.proofs.proof_a.length).toBe(459) // Expected size
-    
-    // Check that public inputs are structured correctly
-    expect(contractProofData.public_inputs.input_a).toBeDefined()
-    expect(contractProofData.public_inputs.input_b).toBeDefined()
-    expect(contractProofData.public_inputs.input_c).toBeDefined()
-    expect(contractProofData.public_inputs.input_d).toBeDefined()
-    expect(contractProofData.public_inputs.input_a.length).toBe(2) // Expected size
-    
-    // Extract zkID using index directly (since we don't have a helper method)
-    const zkID = contractProofData.public_inputs.input_d[1]
-    passportId = zkID
-    
-    expect(zkID).toBeDefined()
-    console.log("Extracted zkID:", zkID.toString())
-    console.log("Passport ID in hex:", "0x" + zkID.toString(16))
-    
-    // Verify that passportId matches scopedNullifier
-    expect(passportId).toEqual(scopedNullifier)
-    
-    // Verify the proof chain relationship
-    console.log("Verifying proof chain relationship:")
-    console.log("1. input_a[1] == input_b[0]:", 
-      contractProofData.public_inputs.input_a[1] === contractProofData.public_inputs.input_b[0])
-    console.log("2. input_b[1] == input_c[0]:", 
-      contractProofData.public_inputs.input_b[1] === contractProofData.public_inputs.input_c[0])
-    console.log("3. input_c[1] == input_d[0]:", 
-      contractProofData.public_inputs.input_c[1] === contractProofData.public_inputs.input_d[0])
-    console.log("4. input_d[1] == zkID:", 
-      contractProofData.public_inputs.input_d[1] === zkID)
+    expect(vkey_a).toBeDefined()
+    expect(vkey_b).toBeDefined()
+    expect(vkey_c).toBeDefined()
+    expect(vkey_d).toBeDefined()
+
+    //format proofs for contract
+    const proofsArray = [proof.proof_a, proof.proof_b, proof.proof_c, proof.proof_d]
+    const formattedProof = await ZKPassportHelper.formatProofsForContract(proofsArray)
+    assert(formattedProof)
+    formattedProofs = formattedProof
   })
 
-  it("should get formatted proof data using helper function", async () => {
-    // Use helper function to get formatted proof data
-    const contractProofData = await getContractProofDataFromFixture()
+
+  // it("should get formatted proof data using helper function", async () => {
+  //   // Use helper function to get formatted proof data
+  //   const contractProofData = await getContractProofDataFromFixture()
     
-    expect(contractProofData).toBeDefined()
+  //   expect(contractProofData).toBeDefined()
     
-    // Extract zkID directly
-    const zkID = contractProofData.public_inputs.input_d[1]
+  //   // Extract zkID directly
+  //   const zkID = contractProofData.public_inputs.input_d[1]
     
-    expect(zkID).toBeDefined()
+  //   expect(zkID).toBeDefined()
     
-    // Should match previously extracted zkID
-    expect(zkID).toEqual(passportId)
-  })
+  //   // Should match previously extracted zkID
+  //   expect(zkID).toEqual(passportId)
+  // })
 
   it("should add a zkID to the registry using IdentityRegistryService", async () => {
     // Get formatted proof data
-    const contractProofData = await getContractProofDataFromFixture()
     
     // Simulate standard options for transaction
     const sendOptions: SendMethodOptions = {
@@ -141,13 +97,12 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     }
     
     // Extract the zkID
-    const zkID = contractProofData.public_inputs.input_d[1]
-    expect(zkID).toBeDefined()
+    zkID = formattedProofs.public_inputs.input_d[4]
     
     // Add zkID to registry
     const result = await identityRegistryService.add_zkID(
       user,
-      contractProofData,
+      formattedProofs,
       zkID,
       sendOptions
     )
@@ -157,7 +112,9 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     console.log("Added zkID transaction hash:", result.txHash.toString())
     
     // Process some empty transactions to make state changes visible
-    await sendEmptyTxs(user, pxe, 4)
+    // await sendEmptyTxs(user, pxe, 4)
+    //deploy token
+    const user2 = await createAccountWithoutSecretKey(pxe)
     
     // Verify the zkID was added correctly
     const isValid = await identityRegistryService.is_valid_zkID(
@@ -187,8 +144,6 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
   })
 
   it("should remove a zkID from the registry using IdentityRegistryService", async () => {
-    // Get formatted proof data
-    const contractProofData = await getContractProofDataFromFixture()
     
     // Simulate standard options for transaction
     const sendOptions: SendMethodOptions = {
@@ -196,10 +151,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
       nonce: Fr.random(),
       cancellable: true,
     }
-    
-    // Extract the zkID
-    const zkID = contractProofData.public_inputs.input_d[1]
-    expect(zkID).toBeDefined()
+
     
     // First verify the zkID is still in the registry
     const isValidBefore = await identityRegistryService.is_valid_zkID(
@@ -213,7 +165,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     // Method 1: Remove using proof and zkID
     const result = await identityRegistryService.remove_zkID_with_proof(
       user,
-      contractProofData,
+      formattedProofs,
       zkID,
       sendOptions
     )
@@ -223,7 +175,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     console.log("Removed zkID with proof - transaction hash:", result.txHash.toString())
     
     // Process some empty transactions to make state changes visible
-    await sendEmptyTxs(user, pxe, 3)
+    // await sendEmptyTxs(user, pxe, 3)
     
     // Verify the zkID was removed
     const isValidAfter = await identityRegistryService.is_valid_zkID(

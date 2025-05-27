@@ -12,6 +12,8 @@ import { useNetworkContext } from "src/contexts"
 import { createFeeJuiceDeployer, getSponsoredFPCAddress, PayToEmailService } from "@obsidion/kernel"
 import { useEmail, useIdentityRegistry } from "src/hooks"
 import { getObsidionDeployer, getPaymentOptions } from "src/utils"
+import { DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper"
+import { SendMethodOptions } from "@aztec/aztec.js"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { pxe, aztecNode, networkStatus, currentNetwork, setIsPXESynched } = useNetworkContext()
@@ -23,6 +25,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string>()
   const { emailRegistryService } = useEmail(isFeeJuiceInitialized === false)
   const { identityRegistryService } = useIdentityRegistry(isFeeJuiceInitialized === false)
+  const [isDripperInitialized, setIsDripperInitialized] = useState(false)
 
   // Purpose of this is to initialise the app for local development to deploy the fee juice and and associated accounts to the sandbox/ environment.
   // Check if we're in local development
@@ -250,6 +253,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           const admin = await getObsidionDeployer(pxe, aztecNode)
           const paymentMethod = await getPaymentOptions(pxe)
           console.log("paymentMethod: ", paymentMethod)
+         
 
           // Use PayToEmailService to deploy the escrow contract
           const payToEmailService = new PayToEmailService(admin, aztecNode, pxe)
@@ -270,6 +274,44 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       initializeBurnerAccount()
     }
   }, [pxe, aztecNode, isFeeJuiceInitialized, isBurnerContractInitialized, isNetworkChecked])
+
+  useEffect(() => {
+    const initializeDripper = async () => {
+      if (!pxe || !aztecNode || !isNetworkChecked || !isFeeJuiceInitialized) return
+
+      try { 
+        const storedDripperAddress = await AddressStorage.getDripperAddress()
+
+        if (!storedDripperAddress) {
+          console.log("Deploying new Dripper contract...")
+          const admin = await getObsidionDeployer(pxe, aztecNode)
+          const options = await getPaymentOptions(pxe)
+          const deployOptions: SendMethodOptions = {
+            nonce: options?.nonce,
+            fee: options?.fee
+              ? {
+                  gasSettings: options.fee.gasSettings,
+                }
+              : undefined,
+          }
+
+          const dripper = await DripperContract.deploy(admin).send(deployOptions).deployed()
+
+          await AddressStorage.setDripperAddress(dripper.address.toString())
+          setIsDripperInitialized(true)
+        } else {
+          setIsDripperInitialized(true)
+        }
+      } catch (err) {
+        console.error("Dripper initialization failed:", err)
+        setError(err instanceof Error ? err.message : "Failed to initialize app")
+      }
+    }
+
+    if (!isDripperInitialized) {
+      initializeDripper()
+    }
+  }, [pxe, aztecNode, isNetworkChecked, isFeeJuiceInitialized, isDripperInitialized])
 
   const handleSwitchNetwork = async () => {
     const network = await NetworkStorage.getNetwork()

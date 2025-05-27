@@ -34,8 +34,7 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-// @ts-ignore
-import AccountEscrowContractArtifactJson from '../../contracts/account_escrow/target/account_escrow-AccountEscrow.json' assert { type: 'json' };
+import AccountEscrowContractArtifactJson from '../target/account_escrow/account_escrow-AccountEscrow.json' with { type: 'json' };
 export const AccountEscrowContractArtifact = loadContractArtifact(AccountEscrowContractArtifactJson as NoirCompiledContract);
 
 
@@ -131,7 +130,7 @@ timestamp: {
   public static get notes(): ContractNotes<'AddressNote' | 'UintNote' | 'STSNote'> {
     return {
       AddressNote: {
-          id: new NoteSelector(2),
+          id: new NoteSelector(0),
         },
 UintNote: {
           id: new NoteSelector(1),
@@ -161,8 +160,8 @@ STSNote: {
     /** refund_deposit(emailhash: field) */
     refund_deposit: ((emailhash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** sync_notes() */
-    sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** sync_private_state() */
+    sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
   };
 
   

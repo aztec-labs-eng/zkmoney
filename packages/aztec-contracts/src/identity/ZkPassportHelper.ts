@@ -1,4 +1,3 @@
-import { ContractProofData } from "./identityRegistryService.js"
 // @ts-ignore - The @zkpassport/utils package lacks proper TypeScript declarations
 import {
   // @ts-ignore
@@ -28,13 +27,15 @@ import {
   // @ts-ignore
   getNumberOfPublicInputs,
 } from "@zkpassport/utils"
+import { ContractProofData } from "./identityRegistryService.js"
 
 type SubCircuitProof = {
   vkey: bigint[]
   proof: bigint[]
   public_inputs: bigint[]
+  vkey_hash: bigint
+  commitments: bigint[]
 }
-
 
 /**
  * ZKPassportHelper class provides methods for working with zkPassport proofs
@@ -44,19 +45,23 @@ export class ZKPassportHelper {
   // Add a constant for the proof size
   private static readonly PROOF_SIZE = 456 // Match the contract's PROOF_SIZE constant
   private static readonly VKEY_SIZE = 128
-  private static readonly PUBLIC_INPUTS_SIZE = 2
+  private static readonly TARGET_PUBLIC_INPUTS_LENGTH = 10 // Target length for public inputs
 
   /**
    * Get verification key for a circuit using name and hash
    * @param proofResult - The proof result containing circuit information
    * @returns Promise resolving to an array of bigints representing the verification key or undefined
    */
-  public static async getCircuitVerificationKey(proofResult: ProofResult): Promise<bigint[] | undefined> {
+  public static async getCircuitVerificationKey(
+    proofResult: ProofResult,
+  ): Promise<{vkeyFields: bigint[], vkeyHash: string} | undefined> {
     try {
       if (!proofResult.name || !proofResult.vkeyHash || !proofResult.version) {
         throw new Error("Missing required proof information (name, vkeyHash, or version)")
       }
       console.log("proofResult:", proofResult)
+      let vkeyHash: string = proofResult.vkeyHash
+      console.log("vkeyHash:", vkeyHash)
 
       // Fetch the packaged circuit data using vkeyHash
       console.log("Fetching packaged circuit with vkeyHash:", proofResult.vkeyHash)
@@ -74,11 +79,11 @@ export class ZKPassportHelper {
           const vkeyUint8Array = this.base64ToUint8Array(fallbackCircuit.vkey)
           const vkeyFieldsString = ultraVkToFields(vkeyUint8Array)
 
-          const vkeyFields : bigint[] = vkeyFieldsString.map((f: string) =>
+          const vkeyFields: bigint[] = vkeyFieldsString.map((f: string) =>
             BigInt(f.startsWith("0x") ? f : "0x" + f),
           )
 
-          return vkeyFields
+          return {vkeyFields, vkeyHash}
         }
       } catch (fallbackError) {
         console.error("Error fetching circuit by name:", fallbackError)
@@ -111,8 +116,10 @@ export class ZKPassportHelper {
       let proofData: any
       try {
         console.log("Getting proof data from:", typeof proofResult.proof)
-        proofData = getProofData(proofResult.proof as string, getNumberOfPublicInputs(proofResult.name!))
-        
+        proofData = getProofData(
+          proofResult.proof as string,
+          getNumberOfPublicInputs(proofResult.name!),
+        )
       } catch (proofError) {
         console.error("Error getting proof data:", proofError)
       }
@@ -123,27 +130,32 @@ export class ZKPassportHelper {
 
       // Get verification key using name and hash
       let vkey: bigint[] = []
+      let vkeyHash: string = ""
       try {
         // Get the verification key directly as BigInt array
         const fetchedVkey = await this.getCircuitVerificationKey(proofResult)
         if (!fetchedVkey) {
           throw new Error(`Failed to get verification key for circuit ${circuitType}`)
         }
-        vkey = fetchedVkey
+        vkey = fetchedVkey.vkeyFields
+        vkeyHash = fetchedVkey.vkeyHash
         console.log("Got vkey array:", vkey.length, "elements")
       } catch (vkeyError) {
         console.error(`Error getting verification key for circuit ${circuitType}:`, vkeyError)
         throw vkeyError
       }
 
-      // Extract public inputs based on circuit type
+      // Extract public inputs based on circuit type, this gets the commitments in and the commitments out
       let publicInputs: bigint[] = []
+      let commitments: bigint[] = []
       try {
         switch (circuitType) {
           case "A": // DSC proof
             const root = getMerkleRootFromDSCProof(proofData)
             const commitment = getCommitmentFromDSCProof(proofData)
-            publicInputs = [root, commitment]
+            publicInputs = proofData.publicInputs
+            console.log("Public inputs: for proof", proofResult.name, publicInputs)
+            commitments = [root, commitment]
             console.log(
               "Successfully retrieved commitment: A",
               "root: ",
@@ -156,7 +168,9 @@ export class ZKPassportHelper {
           case "B": // ID Data proof
             const commitmentInB = getCommitmentInFromIDDataProof(proofData)
             const commitmentOutB = getCommitmentOutFromIDDataProof(proofData)
-            publicInputs = [commitmentInB, commitmentOutB]
+            publicInputs = proofData.publicInputs
+            console.log("Public inputs: for proof", proofResult.name, publicInputs)
+            commitments = [commitmentInB, commitmentOutB]
             console.log(
               "Successfully retrieved commitments: B",
               "in: ",
@@ -169,7 +183,9 @@ export class ZKPassportHelper {
           case "C": // Integrity proof
             const commitmentInC = getCommitmentInFromIntegrityProof(proofData)
             const commitmentOutC = getCommitmentOutFromIntegrityProof(proofData)
-            publicInputs = [commitmentInC, commitmentOutC]
+            publicInputs = proofData.publicInputs
+            console.log("Public inputs: for proof", proofResult.name, publicInputs)
+            commitments = [commitmentInC, commitmentOutC]
             console.log(
               "Successfully retrieved commitments: C",
               "in: ",
@@ -182,7 +198,10 @@ export class ZKPassportHelper {
           case "D": // Disclosure proof
             const commitmentInD = getCommitmentInFromDisclosureProof(proofData)
             const nullifier = getNullifierFromDisclosureProof(proofData)
-            publicInputs = [commitmentInD, nullifier]
+            console.log("Nullifier:", nullifier.toString())
+            publicInputs = proofData.publicInputs
+            console.log("Public inputs: for proof", proofResult.name, publicInputs)
+            commitments = [commitmentInD, nullifier]
             console.log(
               "Successfully retrieved commitment and nullifier: D",
               "in: ",
@@ -198,14 +217,20 @@ export class ZKPassportHelper {
           extractionError,
         )
       }
-
-      if (vkey.length !== this.VKEY_SIZE || formattedProofData.length !== this.PROOF_SIZE || publicInputs.length !== 2) {
+      if (
+        vkey.length !== this.VKEY_SIZE ||
+        formattedProofData.length !== this.PROOF_SIZE ||
+        ![2, 5, 10].includes(publicInputs.length) ||
+        commitments.length !== 2
+      ) {
         throw new Error(`Missing required data for SubCircuit${circuitType}`)
       }
       return {
         vkey: vkey,
         proof: formattedProofData,
         public_inputs: publicInputs,
+        vkey_hash: BigInt(vkeyHash),
+        commitments: commitments,
       }
     } catch (error) {
       console.error(`Error in formatSubCircuit${circuitType}:`, error)
@@ -325,13 +350,14 @@ export class ZKPassportHelper {
       const formattedProofD = await this.formatSubCircuit(proofD, "D")
 
       // Extract the scoped nullifier from the last element of proof D's public inputs
-      const scopedNullifier = formattedProofD.public_inputs[1]
+      const scopedNullifier =
+        formattedProofD.public_inputs[formattedProofD.public_inputs.length - 1]
       if (scopedNullifier === undefined) {
         throw new Error("Failed to extract scoped nullifier from proof data")
       }
       console.log("Scoped nullifier (zkID):", scopedNullifier.toString())
+      console.log("bigint scoped nullifier:", BigInt(scopedNullifier))
 
-      // Use the original public inputs without reordering
       const originalPublicInputs = {
         input_a: formattedProofA.public_inputs,
         input_b: formattedProofB.public_inputs,
@@ -339,17 +365,27 @@ export class ZKPassportHelper {
         input_d: formattedProofD.public_inputs,
       }
 
+      // Use the original public inputs without reordering
+      const originalCommitments = {
+        input_a: formattedProofA.commitments,
+        input_b: formattedProofB.commitments,
+        input_c: formattedProofC.commitments,
+        input_d: formattedProofD.commitments,
+      }
+
       // Check all connections in the proof chain
       const chainConnections = [
         // A output -> B input
-        originalPublicInputs.input_a[1] === originalPublicInputs.input_b[0],
+        originalCommitments.input_a[1] === originalCommitments.input_b[0],
         // B output -> C input
-        originalPublicInputs.input_b[1] === originalPublicInputs.input_c[0],
+        originalCommitments.input_b[1] === originalCommitments.input_c[0],
         // C output -> D input
-        originalPublicInputs.input_c[1] === originalPublicInputs.input_d[0],
+        originalCommitments.input_c[1] === originalCommitments.input_d[0],
         // D output = nullifier
-        originalPublicInputs.input_d[1] === scopedNullifier, "D→ZkID match failed"
+        originalCommitments.input_d[1] === BigInt(scopedNullifier),
+        "D→ZkID match failed",
       ]
+      console.log("Chain connections:", chainConnections)
 
       const isChainValid = chainConnections.every((check) => check)
 
@@ -362,6 +398,45 @@ export class ZKPassportHelper {
 
       // Structure the data to match the Noir contract
       console.log("Returning formatted proof data with original public inputs")
+      
+      // Ensure public inputs have the correct sizes for the Noir contract
+      // input_a and input_b should have exactly 2 elements
+      // input_c should have exactly 10 elements
+      // input_d should have exactly 5 elements
+      
+      // Create properly sized arrays with default values
+      const createSizedArray = (size: number): bigint[] => {
+        return Array(size).fill(BigInt(0));
+      };
+      
+      // Copy source values to target array, ensuring proper size
+      const padArray = (source: bigint[], size: number): bigint[] => {
+        const target = createSizedArray(size);
+        
+        // Safely copy values from source to target
+        source.forEach((value, index) => {
+          if (index < size) {
+            target[index] = value;
+          }
+        });
+        
+        return target;
+      };
+      
+      // Create the properly sized arrays with data from original inputs
+      const input_a = padArray(originalPublicInputs.input_a, 2);
+      const input_b = padArray(originalPublicInputs.input_b, 2);
+      const input_c = padArray(originalPublicInputs.input_c, 10);
+      const input_d = padArray(originalPublicInputs.input_d, 5);
+      
+      // Log the final sizes
+      console.log("Final input sizes:", {
+        input_a: input_a.length,
+        input_b: input_b.length,
+        input_c: input_c.length,
+        input_d: input_d.length
+      });
+      
       return {
         vkeys: {
           vkey_a: formattedProofA.vkey,
@@ -375,7 +450,18 @@ export class ZKPassportHelper {
           proof_c: formattedProofC.proof,
           proof_d: formattedProofD.proof,
         },
-        public_inputs: originalPublicInputs,
+        vkey_hashes: {
+          vkey_hash_a: formattedProofA.vkey_hash,
+          vkey_hash_b: formattedProofB.vkey_hash,
+          vkey_hash_c: formattedProofC.vkey_hash,
+          vkey_hash_d: formattedProofD.vkey_hash,
+        },
+        public_inputs: {
+          input_a,
+          input_b,
+          input_c,
+          input_d,
+        },
       }
     } catch (error) {
       console.error("Error in formatProofsForContract:", error)
@@ -413,5 +499,3 @@ export class ZKPassportHelper {
     }
   }
 }
-
-

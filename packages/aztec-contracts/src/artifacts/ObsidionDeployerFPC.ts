@@ -34,8 +34,7 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-// @ts-ignore
-import ObsidionDeployerFPCContractArtifactJson from '../../contracts/obsidion_deployer_fpc/target/obsidion_deployer_fpc-ObsidionDeployerFPC.json' assert { type: 'json' };
+import ObsidionDeployerFPCContractArtifactJson from '../target/obsidion_deployer_fpc/obsidion_deployer_fpc-ObsidionDeployerFPC.json' with { type: 'json' };
 export const ObsidionDeployerFPCContractArtifact = loadContractArtifact(ObsidionDeployerFPCContractArtifactJson as NoirCompiledContract);
 
 
@@ -158,8 +157,8 @@ export class ObsidionDeployerFPCContract extends ContractBase {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** sync_notes() */
-    sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** sync_private_state() */
+    sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** verify_private_authwit(inner_hash: field) */
     verify_private_authwit: ((inner_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
