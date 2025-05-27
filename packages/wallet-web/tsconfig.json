@@ -22,8 +22,7 @@
     "baseUrl": ".",
     "paths": {
       "src/*": ["src/*"],
-      "@zkpassport/*": ["./node_modules/@zkpassport/*"],
-      "@obsidion/kernel": ["../aztec-contracts/dist/src"]
+      "@zkpassport/*": ["./node_modules/@zkpassport/*"]
     }
   },
 

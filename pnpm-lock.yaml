@@ -219,8 +219,8 @@ importers:
         specifier: ^7.17.2
         version: 7.17.7(@mantine/core@7.17.7(@mantine/hooks@7.17.7(react@18.3.1))(@types/react@18.3.20)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mantine/hooks@7.17.7(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@nemi-fi/wallet-sdk':
-        specifier: 0.85.0-next.5
-        version: 0.85.0-next.5(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
+        specifier: 0.87.2-next.1
+        version: 0.87.2-next.1(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
       '@tabler/icons-react':
         specifier: ^3.31.0
         version: 3.31.0(react@18.3.1)
@@ -349,8 +349,8 @@ importers:
         specifier: ^1.1.2
         version: 1.1.2
       '@nemi-fi/wallet-sdk':
-        specifier: 0.85.0-next.5
-        version: 0.85.0-next.5(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
+        specifier: 0.87.2-next.1
+        version: 0.87.2-next.1(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.0
@@ -678,9 +678,6 @@ packages:
     resolution: {integrity: sha512-k0LZehNwZsbfgytPWtqLQ4svA+WTwD5MYdshaAEuVO6g/K/tyATgMphP4w7VPnolALXyy62TH5tvONJN7B2pfA==}
     engines: {node: '>=20.10'}
 
-  '@aztec/noir-acvm_js@0.85.0-alpha-testnet.2':
-    resolution: {integrity: sha512-N/sX8Sk5VQpkaw7Zj/UnNXfmBiD7fih3w4SL09CPdGbnz7hv97f5yKS1Mjk7iMoLWhnNbdbSNDtxXfXmynHlKA==}
-
   '@aztec/noir-acvm_js@0.87.2':
     resolution: {integrity: sha512-YuunVcguwPmgZkbXeEY/UwRGFZ9rOFp1wQeZGztsAWhhwhg45QJr8ZwHh/ZnFpAKAyqRaRhk6L+qaiDvt5UfEA==}
 
@@ -692,30 +689,16 @@ packages:
     resolution: {integrity: sha512-EOnjvUAIm2WYPahS1RCgUuG8Zn8T1cLfQ/j2bsi2hkucQM2B3VItLbJ1DWyqneYDis27QzM/sZkt0QiXV3FzgA==}
     engines: {node: '>=20.10'}
 
-  '@aztec/noir-noir_codegen@0.85.0-alpha-testnet.2':
-    resolution: {integrity: sha512-63h7asiei/F8pC4arC6pC/+bBAwQfJDEaBwXSik7fdTaQrS492wKl79Hd9Q538uS3nmPdjSdfNFTlJv4ILPKrQ==}
-    hasBin: true
-
   '@aztec/noir-noir_codegen@0.87.2':
     resolution: {integrity: sha512-PtZwTLSmhvIlbg6YEBQoTGrdCGyixCIT94JATUPmuLB6wNon0WLPwVY0CY5AuN2HYb7WIJfihtObq4ytmGLAnw==}
     hasBin: true
 
-  '@aztec/noir-noirc_abi@0.85.0-alpha-testnet.2':
-    resolution: {integrity: sha512-0e7LV5iiXJojzwU82m/tD8C8oMWVeSR6qX4n6J75eyDf+hUtxwJ0v1gCp/G8f0lorblJ6evOF3ggLBaXOjxZ5A==}
-
   '@aztec/noir-noirc_abi@0.87.2':
     resolution: {integrity: sha512-KRMgSAK1weIx0H3J+S9eHOUSckJ4jgRUgbqQPLanuABmqiBgNv1H+LhskTZF232LhYoOT9y7+yxXT/exhoS/Cg==}
-
-  '@aztec/noir-protocol-circuits-types@0.85.0-alpha-testnet.2':
-    resolution: {integrity: sha512-DoSHSxGOEyI+CqWzdgkICPAYzwyAr9OfJkIGGkNryRzcOtvf4ciK1mSRrfJdWwngDPpIO2PfY6Xmvq2TnzvvwQ==}
-    engines: {node: '>=18'}
 
   '@aztec/noir-protocol-circuits-types@0.87.2':
     resolution: {integrity: sha512-jYeAz51Z5PIe2b/+U97t6DTj2fTzQNYfQsXY36R8DWn1iu6MsvYkLW9+XGIA946h2stlwH4Mcuv/lryOuHFPNA==}
     engines: {node: '>=20.10'}
-
-  '@aztec/noir-types@0.85.0-alpha-testnet.2':
-    resolution: {integrity: sha512-yMrslLBR1VXVBOyknr+G6YMdPZMdK9hgAPSB48kK/xGdU8UUT+cdSiEteh/eY/v5l4C7I5AHI9SJFC+31MQF7g==}
 
   '@aztec/noir-types@0.87.2':
     resolution: {integrity: sha512-PAw6XSLtuUymp7rhnUNYJ/Ewec3yPvDXQ9IH21IHhn7g8gQJW5BsnkfvYEYtjFg1W4OmWg63HKvRd3QWrfLXEg==}
@@ -1801,8 +1784,8 @@ packages:
   '@napi-rs/wasm-runtime@0.2.9':
     resolution: {integrity: sha512-OKRBiajrrxB9ATokgEQoG87Z25c67pCpYcCwmXYX8PBftC9pBfN18gnm/fh1wurSLEKIAt+QRFLFCQISrb66Jg==}
 
-  '@nemi-fi/wallet-sdk@0.85.0-next.5':
-    resolution: {integrity: sha512-lF0DmmBx+u5qk2GXJYn0oJCmqHJLnckd3oCIysFFpQv64UZ5yQI6EMxYnCcwzK92Qgt20UeJLHXkkdT7o8B+Hg==}
+  '@nemi-fi/wallet-sdk@0.87.2-next.1':
+    resolution: {integrity: sha512-TyaysBqK0+F0z8BcYMN7IYMHhbWp7Ss2+qLK8Tq7itTxJkWY894nKl/UZLqWcEk2Y0XHZEXrLXWA+1LKDjgGXQ==}
     peerDependencies:
       react: '>=18.0.0'
     peerDependenciesMeta:
@@ -1887,13 +1870,13 @@ packages:
     resolution: {integrity: sha512-nn5ozdjYQpUCZlWGuxcJY/KpxkWQs4DcbMCmKojjyrYDEAGy4Ce19NN4v5MduafTwJlbKc99UA8YhSVqq9yPZA==}
     engines: {node: '>=12.4.0'}
 
-  '@obsidion/bridge@0.5.0':
-    resolution: {integrity: sha512-27EJKgyRFOhE1HOzvRVksAa0tQXZe9kd0nBTEkRwogcbvDVE8wdCtMK5s3kicNpzf+9u0g+suyJZQJOn9iQZtg==}
-
-  '@obsidion/bridge@0.6.0':
-    resolution: {integrity: sha512-eYIi4bOD5RAJNUgzIfsJZRhXhEzwqwWHfCI2lTo7wNOpAxRJYF7sGhNtbJeBB9P6bHjmPN7irW/VjkFEmMtvHg==}
+  '@obsidion/bridge@0.10.1':
+    resolution: {integrity: sha512-W2xLQKmDCecfjEAuroD/oNLMPI6nJyyzKxJacvzNASWaF2T4mdd4FUthpiaPrFVp7g1hpLZtXi9641KUL74lkA==}
     peerDependencies:
       typescript: ^5.0.0
+
+  '@obsidion/bridge@0.5.0':
+    resolution: {integrity: sha512-27EJKgyRFOhE1HOzvRVksAa0tQXZe9kd0nBTEkRwogcbvDVE8wdCtMK5s3kicNpzf+9u0g+suyJZQJOn9iQZtg==}
 
   '@opentelemetry/api-logs@0.55.0':
     resolution: {integrity: sha512-3cpa+qI45VHYcA5c0bHM6VHo9gicv3p5mlLHNG3rLyjQU8b7e0st1rWtrUn3JbZ3DwwCfhKop4eQ9UuYlC6Pkg==}
@@ -2735,6 +2718,9 @@ packages:
 
   '@types/numeral@2.0.5':
     resolution: {integrity: sha512-kH8I7OSSwQu9DS9JYdFWbuvhVzvFRoCPCkGxNwoGgaPeDfEPJlcxNvEOypZhQ3XXHsGbfIuYcxcJxKUfJHnRfw==}
+
+  '@types/pako@2.0.3':
+    resolution: {integrity: sha512-bq0hMV9opAcrmE0Byyo0fY3Ew4tgOevJmQ9grUhpXQhYfyLJ1Kqg3P33JT5fdbT2AjeAjR51zqqVjAL/HMkx7Q==}
 
   '@types/prop-types@15.7.14':
     resolution: {integrity: sha512-gNMvNH49DJ7OJYv+KAKn0Xp45p8PLl6zo2YnvDIbTd4J6MER2BmWN49TG7n9LvkyihINxeKW8+3bfS2yDC9dzQ==}
@@ -4023,6 +4009,10 @@ packages:
   commander@4.1.1:
     resolution: {integrity: sha512-NOKm8xhkzAjzFx8B2v5OAHT+u5pRQc2UCa2Vq9jYL/31o2wi9mxBA7LIFs3sV5VSC49z6pEhfbMULvShKj26WA==}
     engines: {node: '>= 6'}
+
+  commander@9.5.0:
+    resolution: {integrity: sha512-KRs7WVDKg86PWiuAqhDrAQnTXZKraVcCc6vFdL14qrZ/DcWwuRo7VoiYXalXO7S5GKpqYiVEwCbgFDfxNHKJBQ==}
+    engines: {node: ^12.20.0 || >=14}
 
   common-config@0.1.1:
     resolution: {integrity: sha512-mDp+nqoFbYsHKZfjg8OSb0CYfdPkuoGTMCVKy4ceYHR0EACTLV/qG8Q4cih2c/0IleQ7SISiqWqLMLXXZnJ2FA==}
@@ -6381,6 +6371,10 @@ packages:
   mute-stream@0.0.5:
     resolution: {integrity: sha512-EbrziT4s8cWPmzr47eYVW3wimS4HsvlnV5ri1xw1aR6JQo/OrJX5rkl32K/QQHdxeabJETtfeaROGhd8W7uBgg==}
 
+  mylas@2.1.13:
+    resolution: {integrity: sha512-+MrqnJRtxdF+xngFfUUkIMQrUUL0KsxbADUkn23Z/4ibGg192Q+z+CQyiYwvWTsYjJygmMR8+w3ZDa98Zh6ESg==}
+    engines: {node: '>=12.0.0'}
+
   mz@2.7.0:
     resolution: {integrity: sha512-z81GNO7nnYMEhrGh9LeymoE4+Yr0Wn5McHIZMK5cfQCl+NDX08sCZgUc9/6MHni9IWuFLm1Z3HTCXu2z9fN62Q==}
 
@@ -6877,6 +6871,10 @@ packages:
     resolution: {integrity: sha512-hMhneYm3GCPyQon88SZrVJx+LlqhM1kZFQbuAgXPoh/Az2YvO1B6bitT9qlhpiTdJlsT5lsr3gPmzoVjb5CDXA==}
     engines: {node: '>=10'}
 
+  plimit-lit@1.6.1:
+    resolution: {integrity: sha512-B7+VDyb8Tl6oMJT9oSO2CW8XC/T4UcJGrwOVoNGwOQsQYhlpfajmrMj5xeejqaASq3V/EqThyOeATEOMuSEXiA==}
+    engines: {node: '>=12'}
+
   pngjs@5.0.0:
     resolution: {integrity: sha512-40QW5YalBNfQo5yRYmiw7Yz6TKKVr3h6970B2YE+3fQpsWcrbj1PzJgxeJ19DRQjhMbKPIuMY8rFaXc8moolVw==}
     engines: {node: '>=10.13.0'}
@@ -7090,6 +7088,10 @@ packages:
   question-store@0.11.1:
     resolution: {integrity: sha512-rvyFpqLYQCO7FOnX+3qZ7b8K7omWkn9MWyj/7dknf7BaGZHo//fzBS2/0atmcvZfjT2mu1q64oiZIrsB7OqqGg==}
     engines: {node: '>=0.10.0'}
+
+  queue-lit@1.5.2:
+    resolution: {integrity: sha512-tLc36IOPeMAubu8BkW8YDBV+WyIgKlYU7zUNs0J5Vk9skSZ4JfGlPOqplP0aHdfv7HL0B2Pg6nwiq60Qc6M2Hw==}
+    engines: {node: '>=12'}
 
   queue-microtask@1.2.3:
     resolution: {integrity: sha512-NuaNSa6flKT5JaSYQzJok04JzTL1CA6aGhv5rfLW3PgqA+M2ChpZQnAC8h8i4ZFkBS8X5RqkDBHA7r4hej3K9A==}
@@ -8076,6 +8078,11 @@ packages:
         optional: true
       '@swc/wasm':
         optional: true
+
+  tsc-alias@1.8.16:
+    resolution: {integrity: sha512-QjCyu55NFyRSBAl6+MTFwplpFcnm2Pq01rR/uxfqJoLMm6X3O14KEGtaSDZpJYaE1bJBGDjD0eSuiIWPe2T58g==}
+    engines: {node: '>=16.20.2'}
+    hasBin: true
 
   tsconfig-paths@3.15.0:
     resolution: {integrity: sha512-2Ac2RgzDe/cn48GvOe3M+o82pEFewD3UPbyoUHHdKasHwJKjds4fLXWf/Ux5kATBKN20oaFGu+jbElp1pos0mg==}
@@ -9179,8 +9186,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@aztec/noir-acvm_js@0.85.0-alpha-testnet.2': {}
-
   '@aztec/noir-acvm_js@0.87.2': {}
 
   '@aztec/noir-contracts.js@0.85.0-alpha-testnet.2(typescript@5.7.3)(zod@3.24.3)':
@@ -9209,45 +9214,15 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/noir-noir_codegen@0.85.0-alpha-testnet.2':
-    dependencies:
-      '@aztec/noir-types': 0.85.0-alpha-testnet.2
-      glob: 10.4.5
-      ts-command-line-args: 2.5.1
-
   '@aztec/noir-noir_codegen@0.87.2':
     dependencies:
       '@aztec/noir-types': 0.87.2
       glob: 11.0.2
       ts-command-line-args: 2.5.1
 
-  '@aztec/noir-noirc_abi@0.85.0-alpha-testnet.2':
-    dependencies:
-      '@aztec/noir-types': 0.85.0-alpha-testnet.2
-
   '@aztec/noir-noirc_abi@0.87.2':
     dependencies:
       '@aztec/noir-types': 0.87.2
-
-  '@aztec/noir-protocol-circuits-types@0.85.0-alpha-testnet.2(typescript@5.7.3)':
-    dependencies:
-      '@aztec/blob-lib': 0.85.0-alpha-testnet.2
-      '@aztec/constants': 0.85.0-alpha-testnet.2
-      '@aztec/foundation': 0.85.0-alpha-testnet.2
-      '@aztec/noir-acvm_js': 0.85.0-alpha-testnet.2
-      '@aztec/noir-noir_codegen': 0.85.0-alpha-testnet.2
-      '@aztec/noir-noirc_abi': 0.85.0-alpha-testnet.2
-      '@aztec/noir-types': 0.85.0-alpha-testnet.2
-      '@aztec/stdlib': 0.85.0-alpha-testnet.2(typescript@5.7.3)
-      change-case: 5.4.4
-      tslib: 2.8.1
-    transitivePeerDependencies:
-      - bufferutil
-      - debug
-      - encoding
-      - supports-color
-      - typescript
-      - utf-8-validate
 
   '@aztec/noir-protocol-circuits-types@0.87.2(typescript@5.7.3)':
     dependencies:
@@ -9268,8 +9243,6 @@ snapshots:
       - supports-color
       - typescript
       - utf-8-validate
-
-  '@aztec/noir-types@0.85.0-alpha-testnet.2': {}
 
   '@aztec/noir-types@0.87.2': {}
 
@@ -10586,16 +10559,16 @@ snapshots:
       '@tybys/wasm-util': 0.9.0
     optional: true
 
-  '@nemi-fi/wallet-sdk@0.85.0-next.5(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)':
+  '@nemi-fi/wallet-sdk@0.87.2-next.1(@types/react@18.3.20)(react@18.3.1)(typescript@5.7.3)(zod@3.24.3)':
     dependencies:
-      '@aztec/aztec.js': 0.85.0-alpha-testnet.2(patch_hash=t7fcxxcjjydbdjblt4wdstjgwi)(typescript@5.7.3)(zod@3.24.3)
-      '@aztec/constants': 0.85.0-alpha-testnet.2
-      '@aztec/entrypoints': 0.85.0-alpha-testnet.2(typescript@5.7.3)
-      '@aztec/foundation': 0.85.0-alpha-testnet.2
-      '@aztec/noir-protocol-circuits-types': 0.85.0-alpha-testnet.2(typescript@5.7.3)
-      '@aztec/protocol-contracts': 0.85.0-alpha-testnet.2(typescript@5.7.3)
-      '@aztec/stdlib': 0.85.0-alpha-testnet.2(typescript@5.7.3)
-      '@obsidion/bridge': 0.6.0(typescript@5.7.3)
+      '@aztec/aztec.js': 0.87.2(patch_hash=7q4dksphcjgnvnaodkagqflfla)(typescript@5.7.3)(zod@3.24.3)
+      '@aztec/constants': 0.87.2
+      '@aztec/entrypoints': 0.87.2(typescript@5.7.3)
+      '@aztec/foundation': 0.87.2
+      '@aztec/noir-protocol-circuits-types': 0.87.2(typescript@5.7.3)
+      '@aztec/protocol-contracts': 0.87.2(typescript@5.7.3)
+      '@aztec/stdlib': 0.87.2(typescript@5.7.3)
+      '@obsidion/bridge': 0.10.1(typescript@5.7.3)
       '@walletconnect/modal-sign-html': 2.7.0(@types/react@18.3.20)(react@18.3.1)
       '@walletconnect/utils': 2.20.2(typescript@5.7.3)(zod@3.24.3)
       lodash-es: 4.17.21
@@ -10693,23 +10666,27 @@ snapshots:
 
   '@nolyfill/is-core-module@1.0.39': {}
 
-  '@obsidion/bridge@0.5.0':
+  '@obsidion/bridge@0.10.1(typescript@5.7.3)':
     dependencies:
       '@noble/ciphers': 1.3.0
+      '@noble/hashes': 1.8.0
       '@noble/secp256k1': 2.2.3
+      '@types/pako': 2.0.3
       debug: 4.4.0
+      pako: 2.1.0
+      tsc-alias: 1.8.16
+      typescript: 5.7.3
       ws: 8.18.2
     transitivePeerDependencies:
       - bufferutil
       - supports-color
       - utf-8-validate
 
-  '@obsidion/bridge@0.6.0(typescript@5.7.3)':
+  '@obsidion/bridge@0.5.0':
     dependencies:
       '@noble/ciphers': 1.3.0
       '@noble/secp256k1': 2.2.3
       debug: 4.4.0
-      typescript: 5.7.3
       ws: 8.18.2
     transitivePeerDependencies:
       - bufferutil
@@ -11647,6 +11624,8 @@ snapshots:
       undici-types: 6.19.8
 
   '@types/numeral@2.0.5': {}
+
+  '@types/pako@2.0.3': {}
 
   '@types/prop-types@15.7.14': {}
 
@@ -13707,6 +13686,8 @@ snapshots:
 
   commander@4.1.1: {}
 
+  commander@9.5.0: {}
+
   common-config@0.1.1:
     dependencies:
       composer: 0.13.0
@@ -15019,7 +15000,6 @@ snapshots:
   get-tsconfig@4.10.1:
     dependencies:
       resolve-pkg-maps: 1.0.0
-    optional: true
 
   get-value@1.3.1:
     dependencies:
@@ -16546,6 +16526,8 @@ snapshots:
 
   mute-stream@0.0.5: {}
 
+  mylas@2.1.13: {}
+
   mz@2.7.0:
     dependencies:
       any-promise: 1.3.0
@@ -17122,6 +17104,10 @@ snapshots:
 
   plausible-tracker@0.3.9: {}
 
+  plimit-lit@1.6.1:
+    dependencies:
+      queue-lit: 1.5.2
+
   pngjs@5.0.0: {}
 
   polished@4.3.1:
@@ -17385,6 +17371,8 @@ snapshots:
       question-cache: 0.5.1
     transitivePeerDependencies:
       - supports-color
+
+  queue-lit@1.5.2: {}
 
   queue-microtask@1.2.3: {}
 
@@ -18601,6 +18589,16 @@ snapshots:
       yn: 3.1.1
     optionalDependencies:
       '@swc/core': 1.11.24
+
+  tsc-alias@1.8.16:
+    dependencies:
+      chokidar: 3.6.0
+      commander: 9.5.0
+      get-tsconfig: 4.10.1
+      globby: 11.1.0
+      mylas: 2.1.13
+      normalize-path: 3.0.0
+      plimit-lit: 1.6.1
 
   tsconfig-paths@3.15.0:
     dependencies:
