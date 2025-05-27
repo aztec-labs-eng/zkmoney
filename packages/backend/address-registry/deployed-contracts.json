@@ -12,7 +12,7 @@
     },
     "fpcAddress": "0x2fe01a457da0c29a3a54a4b5cd5075eb6a7b76a3fcd648fa08dc61e25b170dec",
     "emailRegistry": "0x1472cba2ec17626d93d5c8a9332a5c410a90ff9d3c551a16e574b20da909eba9",
-    "identityRegistry": "0x096d4051fcbc092d4b0ace942edc84e75f7f214064461f20e161794c9c3adf9a",
+    "identityRegistry": "0x0c6ef36162c008f885c0972fe3139dc1095a72b9f6c98c92216937cbc3ac16e6",
     "burnerContract": true
   },
   "0.0.1" : {
@@ -72,7 +72,7 @@
     },
     "identityRegistry": {
       "address": {
-        "testnet": "0x096d4051fcbc092d4b0ace942edc84e75f7f214064461f20e161794c9c3adf9a",
+        "testnet": "0x0c6ef36162c008f885c0972fe3139dc1095a72b9f6c98c92216937cbc3ac16e6",
         "mainnet": ""
       },
       "artifactHash": "0x1247c3e42866620ada157ff363bd304d7e21c1b882185fc62f66e949072bf473"
