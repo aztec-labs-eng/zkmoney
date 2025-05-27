@@ -1,5 +1,3 @@
-"use client"
-
 import { useState } from "react"
 import { ChevronDown, ToggleLeft, ToggleRight } from "lucide-react"
 import { useUIConfigContext } from "src/contexts"
