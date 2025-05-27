@@ -349,7 +349,7 @@ const getObsidionDeployerFPC = async (pxe: PXE, aztecNode: AztecNode, nodeUrl: s
 }
 
 //
-export async function deployEscrow(
+export async function deployIdentity(
   pxe: PXE,
   aztecNode: AztecNode,
   nodeUrl: string,
@@ -366,34 +366,14 @@ export async function deployEscrow(
       maxFeesPerGas: (await pxe.getCurrentBaseFees()),
     },
   }
-  // Deploy the burner contract
-  const secret = Fr.random()
-  const pubKeys = (await deriveKeys(secret)).publicKeys
-  const emailHash = Fr.random()
-  let amount = 0
+  
+  // Deploy the identity registry contract
+  console.log("Deploying identity registry...")
+  const identityRegistry = new IdentityRegistryService(obsidionDeployerFPC)
 
-  const escrow = AccountEscrowContract.deployWithPublicKeys(
-    pubKeys,
-    obsidionDeployerFPC,
-    amount,
-    emailHash,
-    obsidionDeployerFPC.getAddress(),
-  )
-
-  console.log("checking escrow registration")
-  await escrow.register({ skipClassRegistration: false })
-  const instance = await escrow.getInstance()
-  const partialAddress = await escrow.partialAddress
-  if (!partialAddress) {
-    throw new Error("Partial address is undefined")
-  }
-  await pxe.registerContract({ instance: instance, artifact: AccountEscrowContract.artifact })
-  await pxe.registerAccount(secret, partialAddress)
-  console.log("checking escrow send")
-  await escrow.send({ fee: { paymentMethod: fee.paymentMethod } }).wait({
-    timeout,
-  })
-
+  const identityRegistryContract = await identityRegistry.deployIdentityRegistry()
+  const identityRegistryAddress = identityRegistryContract.address.toString()
+  console.log("IdentityRegistryContract deployed at:", identityRegistryAddress)
 
   // Read existing deployed contracts
   let existingDeployedAddress: DEPLOYED_ADDRESS = {}
@@ -422,7 +402,7 @@ export async function deployEscrow(
   // Update only the identity registry and burner contract
   const updatedContracts: DeployedContractAddresses = {
     ...existingContracts,
-    burnerContract: true,
+    identityRegistry: identityRegistryAddress
   }
 
   // Merge with existing data

@@ -186,6 +186,8 @@ export class FaucetService {
     // ) {
     //   token.address = "0x07611aaf9ff6f0c8195b1bcd22f769b942ab5b3bc746ab05acfc36e817241c8b"
     // }
+    //import the token
+    await this.tokenService.importTokenContract(AztecAddress.fromString(token.address))
 
     const result = await this.tokenService.dripToken(token, amount, false)
     const txHash = (await result.txPromise).txHash

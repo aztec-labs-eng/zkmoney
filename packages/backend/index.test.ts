@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { deployContracts, deployEscrow } from "./index.js"
+import { deployContracts, deployIdentity } from "./index.js"
 import { AccountManager, AztecAddress, createAztecNodeClient, createPXEClient, FeeJuicePaymentMethod, Fr, makeFetch } from "@aztec/aztec.js"
 import { SchnorrAccountContract, SchnorrAccountContractArtifact } from "@aztec/accounts/schnorr"
 import { deriveSigningKey } from "@aztec/stdlib/keys"
@@ -60,7 +60,7 @@ describe("Backend", async () => {
       createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
     )
 
-    await deployContracts(
+    await deployIdentity(
       pxe,
       node,
       NODE_URL,
