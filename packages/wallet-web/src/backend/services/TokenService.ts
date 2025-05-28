@@ -466,9 +466,6 @@ export class TokenService extends EventEmitter {
       const sendAmount = this.parseAmount(amount, token.address, token.decimals)
       const options = await getPaymentOptions(this.pxe, sender !== undefined)
 
-      const isSimpleToken =
-        tokenContract.instance.currentContractClassId.toString() === SIMPLE_TOKEN_CLASS_ID
-
       return createAsyncTransaction(
         // Initialize and send transaction
         async () => {
@@ -488,8 +485,7 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              const method = isSimpleToken ? "public_transfer" : "transfer_public_to_public"
-              sendTx = tokenContract.methods[method](
+              sendTx = tokenContract.methods.transfer_public_to_public(
                 wallet.getAddress(),
                 recipient,
                 sendAmount,
@@ -507,8 +503,7 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              const method = isSimpleToken ? "private_transfer" : "transfer_private_to_private"
-              sendTx = tokenContract.methods[method](recipient, sendAmount).send(options)
+              sendTx = tokenContract.methods.transfer_private_to_private(wallet.getAddress(), recipient, sendAmount, 0).send(options)
             } else if (sourceView === "private" && destinationView === "public") {
               console.log(
                 "send private to public:",
@@ -520,10 +515,7 @@ export class TokenService extends EventEmitter {
                 "sendAmount: ",
                 sendAmount,
               )
-              const method = isSimpleToken
-                ? "transfer_from_private_to_public"
-                : "transfer_private_to_public"
-              sendTx = tokenContract.methods[method](
+              sendTx = tokenContract.methods.transfer_private_to_public(
                 wallet.getAddress(),
                 recipient,
                 sendAmount,
@@ -541,10 +533,8 @@ export class TokenService extends EventEmitter {
                 sendAmount,
               )
 
-              const method = isSimpleToken
-                ? "transfer_from_public_to_private"
-                : "transfer_public_to_private"
-              sendTx = tokenContract.methods[method](recipient, sendAmount).send(options)
+
+              sendTx = tokenContract.methods.transfer_public_to_private(wallet.getAddress(), recipient, sendAmount, 0).send(options)
             } else {
               throw new Error("Invalid send type")
             }
