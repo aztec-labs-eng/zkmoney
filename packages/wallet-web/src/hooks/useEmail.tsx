@@ -1,18 +1,34 @@
-import { useState, useEffect } from "react"
-import { AddressStorage, LastJwkIdUpdateStorage } from "src/backend"
+import { useState, useEffect, useCallback } from "react"
+import { AddressStorage, LastJwkIdUpdateStorage, TransactionService, EmailStorage } from "src/backend"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { getObsidionDeployer } from "src/utils/obsidionDeployer"
-import { EmailRegistryService, JWK_UPDATE_INTERVAL } from "@obsidion/kernel"
+import { EmailRegistryService, JWK_UPDATE_INTERVAL, PublicKeyRegistry } from "@obsidion/kernel"
+import { CredentialResponse } from "@react-oauth/google"
+import { prepareJwtFromGoogle } from "@obsidion/kernel"
+import { getPaymentOptions } from "src/utils"
+import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 
 const backendUrl = import.meta.env.VITE_BACKEND_URL || "https://registry.obsidion.xyz/email"
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
+
+export interface GoogleAuthResult {
+  input: any;
+  subHash: any;
+  preEmailHash: any;
+  email: string;
+}
 
 export const useEmail = (wait?: boolean) => {
   const { pxe, currentNetwork, isPXESynched, aztecNode } = useNetworkContext()
   const [emailRegistryService, setEmailRegistryService] = useState<EmailRegistryService | null>(
     null,
   )
+  const [nonce, setNonce] = useState("")
   const { kernelAccount } = useAccountContext()
+  const [isProcessing, setIsProcessing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [queueId, setQueueId] = useState<string | null>(null)
+  const [success, setSuccess] = useState(false)
 
   useEffect(() => {
     const initEmailService = async () => {
@@ -69,5 +85,228 @@ export const useEmail = (wait?: boolean) => {
     checkJwikExpiration()
   }, [emailRegistryService])
 
-  return { emailRegistryService, setEmailRegistryService }
+  useEffect(() => {
+    const getNonce = async () => {
+      if (!pxe) return
+      const blockNumber = await pxe.getBlockNumber()
+      setNonce(blockNumber.toString())
+    }
+    getNonce()
+  }, [pxe])
+
+  // Reusable function to process Google credential
+  const processGoogleCredential = useCallback(async (credential: string): Promise<GoogleAuthResult | null> => {
+    if (!credential) {
+      setError("No credential received from Google")
+      return null
+    }
+
+    try {
+      const publicKeyRegistry = new PublicKeyRegistry()
+      const processedResult = await prepareJwtFromGoogle(credential, publicKeyRegistry)
+      
+      // Map the returned fields to match our interface
+      const result: GoogleAuthResult = {
+        input: processedResult.input,
+        subHash: processedResult.subHash,
+        preEmailHash: processedResult.emailHash, // Map emailHash to preEmailHash
+        email: processedResult.email
+      }
+      
+      return result
+    } catch (err) {
+      console.error("Error processing Google credential:", err)
+      setError(`Failed to process Google login: ${err instanceof Error ? err.message : "Unknown error"}`)
+      return null
+    }
+  }, [])
+
+  // Callback for handling Google login success for adding/changing email
+  const handleAddEmailSuccess = useCallback(async (
+    credentialResponse: CredentialResponse, 
+    isChangingEmail: boolean = false,
+    currentEmail?: string
+  ) => {
+    if (!emailRegistryService || !kernelAccount || !pxe) {
+      setError("Email registry not initialized")
+      return false
+    }
+
+    if (!credentialResponse.credential) {
+      setError("No credential received from Google")
+      return false
+    }
+
+    setIsProcessing(true)
+    setError(null)
+    setSuccess(false)
+    
+    try {
+      const result = await processGoogleCredential(credentialResponse.credential)
+      if (!result) return false
+
+      const { input, subHash, preEmailHash, email } = result
+
+      // Create transaction queue item
+      const queueService = TransactionQueueService.getInstance()
+      const actionType = isChangingEmail ? "Change Email" : "Register Email"
+      const newQueueId = queueService.addToQueue(`${actionType} in Registry`, 240000)
+      setQueueId(newQueueId)
+
+      const paymentOptions = await getPaymentOptions(pxe)
+
+      try {
+        const txResult = isChangingEmail && currentEmail
+          ? await emailRegistryService.changeEmail(
+              kernelAccount,
+              currentEmail,
+              input,
+              preEmailHash,
+              subHash,
+              paymentOptions,
+            )
+          : await emailRegistryService.registerEmail(
+              kernelAccount,
+              input,
+              preEmailHash,
+              subHash,
+              paymentOptions,
+            )
+
+        // Create transaction record
+        const txHash = (await txResult.txHash).toString()
+        TransactionService.createEmailRegistryTransaction(newQueueId, txHash, actionType, email)
+        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+        const finalResult = await txResult.txPromise
+
+        // Update status to completed
+        queueService.updateStatus(newQueueId, "success", 100, undefined, finalResult.txHash)
+
+        // Update transaction with completion information
+        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+
+        // Update email in local storage
+        EmailStorage.saveEmailToCache(kernelAccount.getAddress().toString(), finalResult.email)
+
+        setSuccess(true)
+        return true
+      } catch (err) {
+        // Update status to failed
+        queueService.updateStatus(
+          newQueueId,
+          "failed",
+          100,
+          err instanceof Error ? err.message : "Unknown error",
+        )
+        throw err
+      }
+    } catch (err) {
+      console.error(isChangingEmail ? "Failed to change email:" : "Failed to add email:", err)
+      setError(
+        isChangingEmail
+          ? "Failed to change email. Please try again."
+          : "Failed to add email. Please try again."
+      )
+      return false
+    } finally {
+      setIsProcessing(false)
+    }
+  }, [emailRegistryService, kernelAccount, pxe, processGoogleCredential])
+
+  // Callback for handling Google login success for unlinking email
+  const handleUnlinkEmailSuccess = useCallback(async (credentialResponse: CredentialResponse) => {
+    if (!emailRegistryService || !kernelAccount || !pxe) {
+      setError("Email registry not initialized")
+      return false
+    }
+
+    if (!credentialResponse.credential) {
+      setError("No credential received from Google")
+      return false
+    }
+
+    setIsProcessing(true)
+    setError(null)
+    setSuccess(false)
+    
+    try {
+      const result = await processGoogleCredential(credentialResponse.credential)
+      if (!result) return false
+
+      const { input, email } = result
+
+      // Create transaction queue item
+      const queueService = TransactionQueueService.getInstance()
+      const newQueueId = queueService.addToQueue("Unlink Email from Registry", 240000)
+      setQueueId(newQueueId)
+
+      const paymentOptions = await getPaymentOptions(pxe)
+
+      try {
+        const txResult = await emailRegistryService.removeEmailWithProof(
+          kernelAccount,
+          input,
+          paymentOptions
+        )
+
+        // Create transaction record
+        const txHash = (await txResult.txHash).toString()
+        TransactionService.createEmailRegistryTransaction(newQueueId, txHash, "Remove Email", email)
+        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+        const finalResult = await txResult.txPromise
+
+        // Update status to completed
+        queueService.updateStatus(newQueueId, "success", 100, undefined, finalResult.txHash)
+
+        // Update transaction with completion information
+        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+
+        // Check if the removed email is the same as the one stored for the current account
+        const currentAccountAddress = kernelAccount.getAddress().toString()
+        const storedEmail = EmailStorage.getRegisteredEmail(currentAccountAddress)
+        
+        if (storedEmail && storedEmail === email) {
+          EmailStorage.removeEmailFromRegistry(currentAccountAddress)
+        }
+
+        setSuccess(true)
+        return true
+      } catch (err) {
+        // Update status to failed
+        queueService.updateStatus(
+          newQueueId,
+          "failed",
+          100,
+          err instanceof Error ? err.message : "Unknown error",
+        )
+        throw err
+      }
+    } catch (err) {
+      console.error("Failed to unlink email:", err)
+      setError("Failed to unlink email. Please try again.")
+      return false
+    } finally {
+      setIsProcessing(false)
+    }
+  }, [emailRegistryService, kernelAccount, pxe, processGoogleCredential])
+
+  const resetState = useCallback(() => {
+    setError(null)
+    setSuccess(false)
+    setQueueId(null)
+  }, [])
+
+  return { 
+    emailRegistryService, 
+    setEmailRegistryService, 
+    nonce,
+    isProcessing,
+    error,
+    queueId,
+    success,
+    handleAddEmailSuccess,
+    handleUnlinkEmailSuccess,
+    resetState,
+    processGoogleCredential
+  }
 }
