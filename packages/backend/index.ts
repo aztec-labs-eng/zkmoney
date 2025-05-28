@@ -35,7 +35,7 @@ dotenv.config()
 
 type DEPLOYED_ADDRESS = Record<string, DeployedContractAddresses>
 
-type DeployedContractAddresses = {
+export type DeployedContractAddresses = {
   obsidionDeployerFPC: string
   obsidionDeployerFPCSigningKey: string
   webauthnModule: string
