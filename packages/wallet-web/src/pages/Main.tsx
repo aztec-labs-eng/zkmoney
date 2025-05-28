@@ -16,14 +16,17 @@ import {
   EmailPayments,
   GetInfo,
   Identity,
+  TestnetResetConfirmation,
 } from "src/components"
 import { TransactionToastContainer } from "src/components/Transactions/TransactionToastContainer"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
+import { useAccountContext, useAssetContext, useNetworkContext, useUIConfigContext } from "src/contexts"
 import cn from "classnames"
+import { useDeployedAddresses } from "src/hooks/useDeployedAddresses"
 
 export function Main() {
   const { showUnlockModal } = useAccountContext()
+  const { currentNetwork, pxe } = useNetworkContext()
   const { selectedAsset, saveSelectedAsset } = useAssetContext()
   const { isHeaderOpen, isDarkMode, selectedPage, updateSelectedPage, updateSelectedAction } =
     useUIConfigContext()
@@ -33,17 +36,45 @@ export function Main() {
   // Get the global transaction queue service
   const transactionQueueService = TransactionQueueService.getInstance()
 
+  // Use the deployed addresses hook to automatically update addresses when network changes
+  const { 
+    addresses, 
+    isLoading: addressesLoading, 
+    error: addressesError,
+    showResetModal,
+    deployerChangeInfo,
+    handleConfirmReset,
+    handleCancelReset
+  } = useDeployedAddresses()
+
   // Update selectedPage based on URL path
   useEffect(() => {
     const path = location.pathname.substring(1)
     updateSelectedPage(path || "")
   }, [location.pathname, updateSelectedPage])
 
+  // Log address updates for debugging
+  useEffect(() => {
+    if (addressesError && pxe) {
+      console.error("Failed to load deployed addresses:", addressesError)
+    } else if (!addressesLoading && addresses) {
+      console.log("Deployed addresses updated for network:", currentNetwork?.name, addresses)
+    }
+  }, [addresses, addressesLoading, addressesError, currentNetwork?.name, pxe])
+
   return (
     // InitializeApp only deploys fee juice in local development
     <InitializeApp>
       <div className="flex h-screen overflow-y-hidden bg-gray-50 dark:bg-gray-800">
         <UnlockWithPasskey opened={showUnlockModal} />
+        <TestnetResetConfirmation
+          isOpen={showResetModal}
+          onConfirm={handleConfirmReset}
+          onCancel={handleCancelReset}
+          oldDeployerAddress={deployerChangeInfo?.oldDeployer}
+          newDeployerAddress={deployerChangeInfo?.newDeployer}
+          networkName={currentNetwork?.name}
+        />
         {/* Nav bar at left side */}
         <NavBar
           isSidebarOpen={isSidebarOpen}
