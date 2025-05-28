@@ -2,16 +2,12 @@ import { useState, useEffect } from "react"
 import { Mail, ArrowDownToLine, Loader2, Copy, CheckCircle, AlertCircle } from "lucide-react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
-import { JwtInput, PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/kernel"
+import { JwtInput } from "@obsidion/kernel"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { useEmail, usePayToEmail, useServiceStatus } from "src/hooks"
 import { useLocation, useNavigate } from "react-router-dom"
-import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { TokenService, TokenStorage, TransactionService } from "src/backend/services"
-import { getPaymentOptions } from "src/utils"
-import { PayToEmailClaimTransactionResult } from "@obsidion/kernel"
+import { TokenService, TokenStorage } from "src/backend/services"
 import { useAccountModal } from "src/contexts/useAccountModalContext"
-import { AztecAddress } from "@aztec/aztec.js"
 
 export function ClaimFromEmail() {
   const location = useLocation()
@@ -28,27 +24,26 @@ export function ClaimFromEmail() {
   const { kernelAccount, accountExists } = useAccountContext()
   const { pxe, aztecNode } = useNetworkContext()
   const { showAccountCreateModal } = useAccountModal()
-  const [receivedAmount, setReceivedAmount] = useState<string | null>(null)
-  const [tokenSymbol, setTokenSymbol] = useState<string | null>(null)
   const [copiedTxId, setCopiedTxId] = useState(false)
   const [txId, setTxId] = useState<string | null>(null)
-  const [nonce, setNonce] = useState<string | null>(null)
-  const [nonceLoading, setNonceLoading] = useState(true)
+
   const [jwt, setJwt] = useState<JwtInput | null>(null)
   const [partialAddress, setPartialAddress] = useState("")
   const [tokenAddress, setTokenAddress] = useState<string | null>(null)
-  const { emailRegistryService } = useEmail()
-  const { payToEmailService } = usePayToEmail()
-  const [nonceRetries, setNonceRetries] = useState(0)
+  const { emailRegistryService, nonce, processGoogleCredential } = useEmail()
+  const { 
+    payToEmailService, 
+    isProcessing, 
+    currentQueueId, 
+    claimPayment 
+  } = usePayToEmail()
+  
   const [fromPaylink, setFromPaylink] = useState(false)
-  const [copiedAddress, setCopiedAddress] = useState(false)
-  const [copiedPartialAddress, setCopiedPartialAddress] = useState(false)
   const [queueId, setQueueId] = useState<string | null>(null)
   const [linkSuccess, setLinkSuccess] = useState(false)
-  const [clipboardLink, setClipboardLink] = useState<string | null>(null)
 
   // Connect to service status if queueId exists
-  useServiceStatus(payToEmailService, queueId)
+  useServiceStatus(payToEmailService, queueId || currentQueueId)
 
   // Check if account exists and prompt to create one if needed
   useEffect(() => {
@@ -92,22 +87,6 @@ export function ClaimFromEmail() {
     }
   }, [location, navigate])
 
-  useEffect(() => {
-    const getNonce = async () => {
-      if (!pxe) return
-      try {
-        setNonceLoading(true)
-        const blockNumber = await pxe.getBlockNumber()
-        const nonceValue = blockNumber.toString()
-        setNonce(nonceValue)
-      } catch (err) {
-        setError("Failed to initialize email verification. Please reload the page.")
-      } finally {
-        setNonceLoading(false)
-      }
-    }
-    getNonce()
-  }, [pxe, nonceRetries])
 
   const handleClaimLinkInput = async (input: string) => {
     if (!input || input.trim() === "") return
@@ -186,25 +165,18 @@ export function ClaimFromEmail() {
     setLoading(true)
     setError(null)
     try {
-      const publicKeyRegistry = new PublicKeyRegistry()
-
-      // Process the JWT from Google
-      const {
-        input,
-        subHash,
-        emailHash: preEmailHash,
-      } = await prepareJwtFromGoogle(credentialResponse.credential, publicKeyRegistry)
-      setJwt(input)
-
-      // Extract email from the credential response
-      try {
-        const decodedToken = JSON.parse(atob(credentialResponse.credential.split(".")[1]))
-        if (decodedToken.email) {
-          setEmail(decodedToken.email)
-        }
-      } catch (parseErr) {
-        console.error("[ClaimFromEmail] Could not extract email from token:", parseErr)
+      // Use the processGoogleCredential function from useEmail hook
+      const result = await processGoogleCredential(credentialResponse.credential)
+      
+      if (!result) {
+        throw new Error("Failed to process Google credential")
       }
+      
+      // Set JWT input for claiming
+      setJwt(result.input)
+      
+      // Email is already available in the result
+      setEmail(result.email)
 
       // Set email as verified and move to the details step
       setEmailVerified(true)
@@ -266,79 +238,48 @@ export function ClaimFromEmail() {
     setError(null)
 
     try {
-      // Get transaction queue service
-      const queueService = TransactionQueueService.getInstance()
-
-      // Create claim transaction queue item
-      const claimQueueId = queueService.addToQueue(`Claim Payment using paylink`, 300000)
-      setQueueId(claimQueueId)
-
-      // Get fee payment options
-      const paymentOptions = await getPaymentOptions(pxe)
-
       // Get email registry contract address
       const emailRegistry = await emailRegistryService.getEmailRegistry()
 
-      // Call the claim method via service
-      const result: PayToEmailClaimTransactionResult = await payToEmailService.claimPayment(
+      // Use the enhanced hook's claimPayment function
+      const result = await claimPayment(
         escrowSecret,
         senderAddress,
         partialAddress,
         tokenAddress,
         jwt,
-        emailRegistry.address,
-        kernelAccount,
-        paymentOptions,
-      )
-      const txHash = (await result.txHash).toString()
-
-      // Record transaction in history with minimal token information
-      TransactionService.createEmailPaymentTransaction(
-        claimQueueId,
-        txHash,
-        "Claim With Email",
-        null,
-        "",
+        emailRegistry.address
       )
 
-      // mark as being mined
-      queueService.updateStatus(claimQueueId, "mining", 80, undefined, txHash)
+      if (!result.success) {
+        throw new Error(result.error || "Failed to claim payment")
+      }
+
+      // Set queue ID for status tracking
+      if (result.queueId) {
+        setQueueId(result.queueId)
+      }
 
       // fetch token information
-      const tokenService = new TokenService(pxe, aztecNode, kernelAccount)
-      const tokenInfo = await tokenService.fetchTokenInformation(tokenAddress)
-      TokenStorage.addToken({
-        address: tokenAddress,
-        name: tokenInfo.name,
-        symbol: tokenInfo.symbol,
-        decimals: tokenInfo.decimals,
-      })
+      if (tokenAddress) {
+        const tokenService = new TokenService(pxe, aztecNode, kernelAccount)
+        const tokenInfo = await tokenService.fetchTokenInformation(tokenAddress)
+        TokenStorage.addToken({
+          address: tokenAddress,
+          name: tokenInfo.name,
+          symbol: tokenInfo.symbol,
+          decimals: tokenInfo.decimals,
+        })
+      }
 
-      const txResult = await result.txPromise
-
-      // Update status to completed
-      queueService.updateStatus(claimQueueId, "success", 100, undefined, txResult.txHash)
-
-      // Update transaction with completion information
-      TransactionService.updateTransactionCompletion(claimQueueId, "success", Date.now())
-
-      // Set success data for display
-      setTxId(txResult.txHash)
+      // Set transaction ID and success state
+      if (result.txHash) {
+        setTxId(result.txHash)
+      }
       setStep("success")
       setSuccess(true)
     } catch (err: any) {
       console.error("Failed to claim payment:", err)
-
-      // Get transaction queue service to update status
-      const queueService = TransactionQueueService.getInstance()
-      if (queueId) {
-        queueService.updateStatus(
-          queueId,
-          "failed",
-          100,
-          err instanceof Error ? err.message : "Unknown error",
-        )
-      }
 
       // Format error message more user-friendly
       let errorMessage = err instanceof Error ? err.message : "Unknown error"
@@ -613,11 +554,8 @@ export function ClaimFromEmail() {
       <div className="mt-6">
         {step === "verify" && (
           <div className="w-full flex flex-col items-center justify-center">
-            {nonceLoading ? (
-              <div className="flex items-center justify-center py-3">
-                <Loader2 className="h-5 w-5 animate-spin text-gray-500 dark:text-gray-400" />
-              </div>
-            ) : nonce ? (
+            
+             { nonce ? (
               <div className="w-full">
                 {/* Hidden container for OneTap flow */}
                 <div id="google-one-tap-container" className="hidden">
@@ -646,6 +584,7 @@ export function ClaimFromEmail() {
               onClick={handleClaim}
               disabled={
                 loading ||
+                isProcessing ||
                 !escrowSecret ||
                 !senderAddress ||
                 !partialAddress ||
@@ -656,6 +595,7 @@ export function ClaimFromEmail() {
               className={cn(
                 "w-full px-4 py-3 flex items-center justify-center rounded-md transition-all duration-200",
                 loading ||
+                  isProcessing ||
                   !escrowSecret ||
                   !senderAddress ||
                   !partialAddress ||
@@ -666,7 +606,7 @@ export function ClaimFromEmail() {
                   : "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900 transform hover:scale-[1.02]",
               )}
             >
-              {loading ? (
+              {loading || isProcessing ? (
                 <div className="flex items-center gap-2">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Claiming Payment...
@@ -680,7 +620,7 @@ export function ClaimFromEmail() {
             </button>
             <button
               onClick={() => setStep("verify")}
-              disabled={loading}
+              disabled={loading || isProcessing}
               className="w-full px-4 py-2 text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 focus:outline-none transition-colors"
             >
               Back

@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react"
+import { useEffect, useState, useRef, useCallback } from "react"
 import { CompleteAddress, Fr } from "@aztec/aztec.js"
 import { PXEService } from "@aztec/pxe/client/lazy"
 import {
@@ -37,6 +37,10 @@ export const useAccount = () => {
   const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
   const [queueId, setQueueId] = useState<string | undefined>()
   const [deploymentStatus, setDeploymentStatus] = useState<string>("")
+  const [accountCreated, setAccountCreated] = useState(false)
+
+  // Auto-close callback ref
+  const autoCloseCallbackRef = useRef<(() => void) | null>(null)
 
   // hooks
   const { pxe, aztecNode } = useNetworkContext()
@@ -313,6 +317,7 @@ export const useAccount = () => {
       await storeAccount(kernelAccount, accountName, latestIndex)
       setMasterSecretKey(Fr.fromString(secretKey))
       setKernelAccount(kernelAccount)
+      setAccountCreated(true)
       return kernelAccount.getAddress().toString()
     } else {
       try {
@@ -423,6 +428,7 @@ export const useAccount = () => {
 
           setMasterSecretKey(Fr.fromString(secretKey))
           setKernelAccount(kernelAccount)
+          setAccountCreated(true)
           return kernelAccount.getAddress().toString()
         }
       } catch (error) {
@@ -616,10 +622,50 @@ export const useAccount = () => {
     }
   }, [accountExists, masterSecretKey, kernelAccount, pxe])
 
+  // Auto-close when account is created
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>
+    if (accountCreated && autoCloseCallbackRef.current) {
+      timer = setTimeout(() => {
+        if (autoCloseCallbackRef.current) {
+          autoCloseCallbackRef.current()
+        }
+      }, 10000)
+    }
+    return () => clearTimeout(timer)
+  }, [accountCreated])
+
+  // Auto-close when account exists (created in another window)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>
+    if (accountExists && !accountCreated && autoCloseCallbackRef.current) {
+      timer = setTimeout(() => {
+        if (autoCloseCallbackRef.current) {
+          autoCloseCallbackRef.current()
+        }
+      }, 1000)
+    }
+    return () => clearTimeout(timer)
+  }, [accountExists, accountCreated])
+
+  // Register auto-close callback
+  const registerAutoCloseCallback = useCallback((callback: () => void) => {
+    autoCloseCallbackRef.current = callback
+    return () => {
+      autoCloseCallbackRef.current = null
+    }
+  }, [])
+
+  // Reset account created state
+  const resetAccountCreated = useCallback(() => {
+    setAccountCreated(false)
+  }, [])
+
   return {
     showUnlockModal,
     masterSecretKey,
     accountExists,
+    accountCreated,
     deploymentStatus,
     kernelAccount,
     createAccount,
@@ -627,5 +673,7 @@ export const useAccount = () => {
     switchAccount,
     createSecretKey,
     queueId,
+    registerAutoCloseCallback,
+    resetAccountCreated,
   }
 }
