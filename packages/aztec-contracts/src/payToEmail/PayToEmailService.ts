@@ -379,6 +379,10 @@ export class PayToEmailService extends EventEmitter {
 
           this.emit("status", "proving and sending", 40)
 
+          //prove the transaction
+          const profileTx = await escrowInstance.methods.claim(jwt as any, emailRegistryAddress).profile({profileMode: "gates"})
+          console.log("profileTx: ", profileTx)
+
           // Prepare the claim transaction
           const claimTx = escrowInstance.methods.claim(jwt as any, emailRegistryAddress)
 

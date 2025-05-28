@@ -19,6 +19,7 @@ import { AccountStorage } from "./storages"
 import { assert } from "ts-essentials"
 import { TransactionQueueService, TransactionQueueItem } from "./TransactionQueueService"
 import { FaucetAction } from "src/types"
+import { isVerboseLoggingEnabled } from "src/config/logging"
 
 export class TransactionService {
   private static txQueueListenerAdded = false
@@ -27,6 +28,9 @@ export class TransactionService {
 
   // Add a static initializer to run when the module is loaded
   private static _staticInitializer = (() => {
+    // Enable verbose logging in development mode
+    TransactionService.setVerboseLogging(isVerboseLoggingEnabled())
+    
     if (process.env.NODE_ENV === "production") {
       console.log("[TransactionService] Production mode, initializing")
       TransactionService.initialize()

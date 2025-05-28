@@ -5,7 +5,15 @@ import { visualizer } from "rollup-plugin-visualizer"
 
 const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
   return {
-    ...nodePolyfills(options),
+    ...nodePolyfills({
+      ...options,
+      include: ['buffer', 'process', 'stream', 'events', 'assert'],
+      globals: {
+        Buffer: true,
+        global: true,
+        process: true,
+      }
+    }),
     resolveId(source: string) {
       const m = /^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.exec(source)
       if (m) {
@@ -77,13 +85,10 @@ export default defineConfig(() => {
       },
     },
     define: {
-      // ...(isDev
-      //   ? {
-      //       "process.env": JSON.stringify({
-      //         LOG_LEVEL: "verbose",
-      //       }),
-      //     }
-      //   : {}),
+      'process.env': JSON.stringify({
+        LOG_LEVEL: isDev ? 'verbose' : 'info',
+        NODE_ENV: process.env.NODE_ENV,
+      }),
     },
     base: "/",
     optimizeDeps: {
