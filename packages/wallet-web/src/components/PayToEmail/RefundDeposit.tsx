@@ -2,12 +2,7 @@ import { useState } from "react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { Loader2, AlertCircle } from "lucide-react"
 import cn from "classnames"
-import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { TransactionService, AccountStorage } from "src/backend/services"
-import { EmailPaymentTransaction } from "src/types"
 import { usePayToEmail, useServiceStatus } from "src/hooks"
-import { getPaymentOptions } from "src/utils"
-import { PayToEmailRefundTransactionResult } from "@obsidion/kernel"
 
 interface RefundDepositProps {
   emailHash: string
@@ -40,55 +35,18 @@ export function RefundDeposit({
   const [error, setError] = useState<string | null>(null)
   const { kernelAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
-  const { payToEmailService } = usePayToEmail()
+  const { 
+    payToEmailService, 
+    isProcessing, 
+    currentQueueId, 
+    refundPayment,
+    markTransactionAsClaimed,
+    markTransactionAsRefunded
+  } = usePayToEmail()
   const [queueId, setQueueId] = useState<string | null>(null)
 
   // Connect to service status if queueId exists
-  useServiceStatus(payToEmailService, queueId)
-
-  // Helper to mark a transaction as claimed
-  const markTransactionAsClaimed = (escrowSecret: string, kernelAccountAddress: string) => {
-    try {
-      console.log("[RefundDeposit] Marking transaction as claimed")
-      const currentAccount = AccountStorage.getCurrentAccount()
-      if (currentAccount) {
-        // Find the original Pay To Email transaction that matches this secret and address
-        const originalTxIndex = currentAccount.transactions.findIndex(
-          (tx) =>
-            "emailPaymentAction" in tx &&
-            tx.emailPaymentAction === "Pay To Email" &&
-            "escrowSecret" in tx &&
-            tx.escrowSecret === escrowSecret &&
-            "kernelAccountAddress" in tx &&
-            tx.kernelAccountAddress === kernelAccountAddress,
-        )
-
-        if (originalTxIndex >= 0) {
-          console.log("[RefundDeposit] Found original Pay To Email transaction, marking as claimed")
-          // Cast to EmailPaymentTransaction to access email-specific properties
-          const emailTx = currentAccount.transactions[originalTxIndex] as EmailPaymentTransaction
-          emailTx.isClaimed = true
-          // Clear the paylink since it's no longer valid
-          emailTx.paylink = undefined
-          AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
-          console.log("[RefundDeposit] Original transaction marked as claimed")
-
-          // Trigger the accountUpdated event to refresh UI
-          const event = new Event("accountUpdated")
-          window.dispatchEvent(event)
-
-          return true
-        } else {
-          console.log("[RefundDeposit] Could not find original transaction to mark as claimed")
-          return false
-        }
-      }
-      return false
-    } catch (error) {
-      console.error("[RefundDeposit] Error marking transaction as claimed:", error)
-      return false
-    }
-  }
+  useServiceStatus(payToEmailService, queueId || currentQueueId)
 
   const handleRefundDeposit = async () => {
     console.log("[RefundDeposit] Refund button clicked")
@@ -127,142 +85,61 @@ export function RefundDeposit({
     setError(null)
 
     try {
-      // Get transaction queue service
-      const queueService = TransactionQueueService.getInstance()
-
-      // Create refund transaction queue item
-      const refundQueueId = queueService.addToQueue("Refund Email Payment", 180000)
-      setQueueId(refundQueueId)
-
-      // Get payment options
-      const paymentOptions = await getPaymentOptions(pxe)
-
-      try {
-        // Call refund method via the PayToEmailService
-        const result: PayToEmailRefundTransactionResult = await payToEmailService.refundPayment(
-          escrowSecret,
-          partialAddress,
-          emailHash,
-          kernelAccount,
-          paymentOptions,
-        )
-        const txHash = (await result.txHash).toString()
-
-        // Create transaction record
-        TransactionService.createEmailPaymentTransaction(
-          refundQueueId,
-          txHash,
-          "Claim Back",
-          tokenInfo, // Include token info if available
-          undefined, // No recipient for refund (sent back to sender)
-          escrowSecret,
-          kernelAccountAddress,
-          partialAddress,
-          undefined,
-        )
-        //mark as being mined
-        queueService.updateStatus(refundQueueId, "mining", 80, undefined, txHash)
-
-        await result.txPromise
-        // Update status to completed
-        queueService.updateStatus(refundQueueId, "success", 100, undefined, txHash)
-        TransactionService.updateTransactionCompletion(refundQueueId, "success", Date.now())
-        // Clear stored payment data to invalidate the PayToEmail details
-        localStorage.removeItem("obsidion_email_payment_data")
-        console.log("[RefundDeposit] Cleared stored payment data from localStorage")
-
-        // Mark the original Pay To Email transaction as refunded
-        if (kernelAccountAddress) {
-          try {
-            const currentAccount = AccountStorage.getCurrentAccount()
-            if (currentAccount) {
-              // Find the original Pay To Email transaction that matches this secret and address
-              const originalTxIndex = currentAccount.transactions.findIndex(
-                (tx) =>
-                  "emailPaymentAction" in tx &&
-                  tx.emailPaymentAction === "Pay To Email" &&
-                  "escrowSecret" in tx &&
-                  tx.escrowSecret === escrowSecret &&
-                  "kernelAccountAddress" in tx &&
-                  tx.kernelAccountAddress === kernelAccountAddress,
-              )
-
-              if (originalTxIndex >= 0) {
-                console.log(
-                  "[RefundDeposit] Found original Pay To Email transaction, marking as refunded",
-                )
-                // Cast to EmailPaymentTransaction to access email-specific properties
-                const emailTx = currentAccount.transactions[
-                  originalTxIndex
-                ] as EmailPaymentTransaction
-                emailTx.isRefunded = true
-                // Clear the paylink since it's no longer valid
-                emailTx.paylink = undefined
-                AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
-                console.log("[RefundDeposit] Original transaction marked as refunded")
-              }
-            }
-          } catch (markError) {
-            console.error(
-              "[RefundDeposit] Error while marking original transaction as refunded:",
-              markError,
-            )
-          }
-        }
-
-        // Call onSuccess callback if provided
-        if (onSuccess) {
-          console.log("[RefundDeposit] Calling onSuccess callback")
-          onSuccess()
-        }
-      } catch (err: any) {
-        console.error("[RefundDeposit] Failed to refund deposit:", err)
-
-        // Update queue status to reflect failure
-        queueService.updateStatus(
-          refundQueueId,
-          "failed",
-          100,
-          err instanceof Error ? err.message : "Unknown error",
-        )
-
-        // Set transaction as failed
-        TransactionService.updateTransactionCompletion(refundQueueId, "failed", Date.now())
-
-        // Handle specific error cases
-        const errorMessage = err instanceof Error ? err.message : "Unknown error occurred"
-
-        // Check if the error indicates that the payment has already been claimed
-        if (
-          errorMessage.includes("No notes to claim for this email hash") &&
-          kernelAccountAddress &&
-          escrowSecret
-        ) {
-          console.log("[RefundDeposit] Error indicates payment has already been claimed")
-
-          // Mark the transaction as claimed in the account storage
-          const wasMarkedAsClaimed = markTransactionAsClaimed(escrowSecret, kernelAccountAddress)
-
-          if (wasMarkedAsClaimed) {
-            setError(
-              "This payment has already been claimed by the recipient. It cannot be refunded.",
-            )
-
-            // Update UI after a short delay
-            setTimeout(() => {
-              if (onCancel) {
-                onCancel()
-              }
-            }, 3000)
-          }
-        } else {
-          // Default error handling for other cases
-          setError(`Failed to refund deposit: ${errorMessage}`)
-        }
+      // Use enhanced hook's refundPayment function
+      const result = await refundPayment(
+        escrowSecret,
+        partialAddress,
+        emailHash,
+        tokenInfo
+      )
+      
+      if (!result.success) {
+        throw new Error(result.error || "Failed to refund deposit")
       }
-    } catch (err) {
-      console.error("[RefundDeposit] Unexpected error:", err)
-      setError("An unexpected error occurred. Please try again later.")
+
+      // Set queue ID for status tracking
+      if (result.queueId) {
+        setQueueId(result.queueId)
+      }
+
+      // Call onSuccess callback if provided
+      if (onSuccess) {
+        console.log("[RefundDeposit] Calling onSuccess callback")
+        onSuccess()
+      }
+    } catch (err: any) {
+      console.error("[RefundDeposit] Failed to refund deposit:", err)
+
+      // Handle specific error cases
+      const errorMessage = err instanceof Error ? err.message : "Unknown error occurred"
+
+      // Check if the error indicates that the payment has already been claimed
+      if (
+        errorMessage.includes("No notes to claim for this email hash") &&
+        kernelAccountAddress &&
+        escrowSecret
+      ) {
+        console.log("[RefundDeposit] Error indicates payment has already been claimed")
+
+        // Mark the transaction as claimed in the account storage
+        const wasMarkedAsClaimed = markTransactionAsClaimed(escrowSecret, kernelAccountAddress)
+
+        if (wasMarkedAsClaimed) {
+          setError(
+            "This payment has already been claimed by the recipient. It cannot be refunded."
+          )
+
+          // Update UI after a short delay
+          setTimeout(() => {
+            if (onCancel) {
+              onCancel()
+            }
+          }, 3000)
+        }
+      } else {
+        // Default error handling for other cases
+        setError(`Failed to refund deposit: ${errorMessage}`)
+      }
     } finally {
       setLoading(false)
       console.log("[RefundDeposit] Process finished, loading state set to false")
@@ -376,15 +253,15 @@ export function RefundDeposit({
 
             <button
               onClick={handleRefundDeposit}
-              disabled={loading || !payToEmailService}
+              disabled={loading || isProcessing || !payToEmailService}
               className={cn(
                 "flex-1 px-4 py-2.5 flex items-center justify-center rounded-lg transition-all font-medium",
-                loading || !payToEmailService
+                loading || isProcessing || !payToEmailService
                   ? "bg-gray-300 dark:bg-gray-700 text-gray-500 dark:text-gray-400 cursor-not-allowed"
                   : "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900 shadow-sm hover:shadow-md",
               )}
             >
-              {loading ? (
+              {loading || isProcessing ? (
                 <div className="flex items-center">
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   Processing...

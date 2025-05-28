@@ -1,4 +1,4 @@
-import { AccountWallet, Fr, AztecAddress, Contract, PXE, type AztecNode } from "@aztec/aztec.js"
+import { AccountWallet, Fr, AztecAddress, Contract, PXE, type AztecNode, readFieldCompressedString } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
 import { compAddrToAztecAddr, getEmailRegistryURL, getPaymentOptions } from "src/utils"
 import { Balances, Token } from "src/types"
@@ -135,42 +135,11 @@ export class TokenService extends EventEmitter {
 
     await this.importTokenContract(tokenAddress)
 
-    // Define functions to retrieve token information with retry logic
-    const getTokenName = async () => {
-      const tokenNameFunctionSignature = "public_get_name()"
-      const tokenNameFr = await simulatePublicCall(this.currentWallet, TokenContractArtifact, tokenNameFunctionSignature, tokenAddress, [])
-      if (!tokenNameFr) throw new Error("Failed to get token name after retries")
-      const tokenName = tokenNameFr.toString()
-      // Convert hex encoded string to normal characters if it's a hex string
-      return tokenName.startsWith("0x")
-        ? Buffer.from(tokenName.slice(2), "hex").toString()
-        : tokenName
-    }
-
-    const getTokenSymbol = async () => {
-      const tokenSymbolFunctionSignature = "public_get_symbol()"
-      const tokenSymbolFr = await simulatePublicCall(this.currentWallet, TokenContractArtifact, tokenSymbolFunctionSignature, tokenAddress, [])
-      if (!tokenSymbolFr) throw new Error("Failed to get token symbol after retries")
-      const tokenSymbol = tokenSymbolFr.toString()
-      // Convert hex encoded string to normal characters if it's a hex string
-      return tokenSymbol.startsWith("0x")
-        ? Buffer.from(tokenSymbol.slice(2), "hex").toString()
-        : tokenSymbol
-    }
-
-    const getTokenDecimals = async () => {
-      const tokenDecimalsFunctionSignature = "public_get_decimals()"
-      const tokenDecimalsFr = await simulatePublicCall(this.currentWallet, TokenContractArtifact, tokenDecimalsFunctionSignature, tokenAddress, [])
-      if (!tokenDecimalsFr) throw new Error("Failed to get token decimals after retries")
-      const tokenDecimals = tokenDecimalsFr.toString()
-      return parseInt(tokenDecimals)
-    }
-
     // Execute all calls in parallel
     const [decodedName, decodedSymbol, parsedDecimals] = await Promise.all([
-      getTokenName(),
-      getTokenSymbol(),
-      getTokenDecimals(),
+      this.getTokenName(tokenAddress),
+      this.getTokenSymbol(tokenAddress),
+      this.getTokenDecimals(tokenAddress),
     ])
 
     console.log("tokenName: ", decodedName)
@@ -183,6 +152,114 @@ export class TokenService extends EventEmitter {
       decimals: parsedDecimals,
     }
   }
+
+  private async getTokenName(tokenAddress: AztecAddress): Promise<string> {
+    // Handle different wallet types
+    if (this.currentWallet instanceof KernelAccountWalletWithKey) {
+      // For KernelAccountWalletWithKey, use simulatePublicCall
+      const tokenNameFunctionSignature = "name()"
+      const tokenNameFr = await simulatePublicCall(
+        this.currentWallet as KernelAccountWalletWithKey, 
+        TokenContractArtifact, 
+        tokenNameFunctionSignature,
+        tokenAddress, 
+        []
+      )
+      if (!tokenNameFr || !tokenNameFr[0] || !tokenNameFr[0][0]) {
+        throw new Error("Failed to get token name")
+      }
+      const pretokenName = tokenNameFr[0][0]
+      const tokenName = readFieldCompressedString(pretokenName as Fr)
+      
+      // Convert hex encoded string to normal characters if it's a hex string
+      return tokenName
+    } else {
+      // For regular AccountWallet, use contract instance
+      const tokenInstance = await this.getTokenContract(tokenAddress, this.currentWallet)
+      try {
+        // Use contract methods directly
+        const tokenNameFr = await tokenInstance.methods.name().simulate()
+        const tokenName = readFieldCompressedString(tokenNameFr)
+        return tokenName
+      } catch (error) {
+        console.error("Error getting token name:", error)
+        throw error
+      }
+    }
+  }
+
+   /**
+   * Helper method to get token symbol
+   */
+   private async getTokenSymbol(tokenAddress: AztecAddress): Promise<string> {
+
+    // Handle different wallet types
+    if (this.currentWallet instanceof KernelAccountWalletWithKey) {
+      // For KernelAccountWalletWithKey, use simulatePublicCall
+      const tokenSymbolFunctionSignature = "symbol()"
+      const tokenSymbolFr = await simulatePublicCall(
+        this.currentWallet as KernelAccountWalletWithKey, 
+        TokenContractArtifact, 
+        tokenSymbolFunctionSignature,
+        tokenAddress, 
+        []
+      )
+      if (!tokenSymbolFr || !tokenSymbolFr[0] || !tokenSymbolFr[0][0]) {
+        throw new Error("Failed to get token symbol")
+      }
+      const pretokenSymbol = tokenSymbolFr[0][0]
+      const tokenSymbol = readFieldCompressedString(pretokenSymbol as Fr)
+      // Convert hex encoded string to normal characters if it's a hex string
+      return tokenSymbol
+    } else {
+      // For regular AccountWallet, use contract instance
+      const tokenInstance = await this.getTokenContract(tokenAddress, this.currentWallet)
+      try {
+        // Use contract methods directly
+        const tokenSymbolFr = await tokenInstance.methods.symbol().simulate()
+        const tokenSymbol = readFieldCompressedString(tokenSymbolFr)  
+        return tokenSymbol
+      } catch (error) {
+        console.error("Error getting token symbol:", error)
+        throw error
+      }
+    }
+  }
+
+  /**
+   * Helper method to get token decimals
+   */
+  private async getTokenDecimals(tokenAddress: AztecAddress): Promise<number> {
+
+    // // Handle different wallet types
+    if (this.currentWallet instanceof KernelAccountWalletWithKey) {
+      // For KernelAccountWalletWithKey, use simulatePublicCall
+      const tokenDecimalsFunctionSignature = "decimals()"
+      const tokenDecimalsFr = await simulatePublicCall(
+        this.currentWallet as KernelAccountWalletWithKey, 
+        TokenContractArtifact, 
+        tokenDecimalsFunctionSignature,
+        tokenAddress, 
+        []
+      )
+      if (!tokenDecimalsFr) throw new Error("Failed to get token decimals")
+      const tokenDecimals = tokenDecimalsFr.toString()
+      return parseInt(tokenDecimals)
+    } else {
+      // For regular AccountWallet, use contract instance
+      const tokenInstance = await this.getTokenContract(tokenAddress, this.currentWallet)
+      try {
+        // Use contract methods directly
+        const tokenDecimals = await tokenInstance.methods.decimals().simulate()
+        return parseInt(tokenDecimals)
+      } catch (error) {
+        console.error("Error getting token decimals:", error)
+        throw error
+      }
+    }
+  }
+
+
 
   public async getAccountBalancesFromLocalStorage() {
     console.log("[tokenService.getBalancesFromLocalStorage]...")
