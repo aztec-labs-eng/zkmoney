@@ -23,7 +23,6 @@
     "paths": {
       "src/*": ["src/*"],
       "@zkpassport/*": ["./node_modules/@zkpassport/*"],
-      "@obsidion/kernel": ["../aztec-contracts/dist/src"],
       "@defi-wonderland/aztec-standards/*": ["./node_modules/@defi-wonderland/aztec-standards/*"]
     }
   },

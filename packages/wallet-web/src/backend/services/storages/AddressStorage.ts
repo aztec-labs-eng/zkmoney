@@ -1,7 +1,7 @@
 import { AztecAddress } from "@aztec/aztec.js"
 import { NetworkStorage, NETWORK, defaultNetworks, NetworkConfig } from "./NetworkStorage"
 
-type DeployedContractAddresses = {
+export type DeployedContractAddresses = {
   obsidionDeployerFPC: string
   obsidionDeployerFPCSigningKey: string
   webauthnModule: string
@@ -103,6 +103,51 @@ export class AddressStorage {
     }
 
     return addresses[networkKey]
+  }
+
+  /**
+   * Force refresh deployed contract addresses from server for the current network
+   * This bypasses the cache and fetches fresh addresses
+   */
+  public static async refreshCurrentNetworkAddresses(): Promise<DeployedContractAddresses> {
+    const network = NetworkStorage.getNetworkSync()
+    
+    if (!network.fetchContracts) {
+      console.log(`Network ${network.name} is configured not to fetch contracts`)
+      return emptyDeployedAddresses
+    }
+
+    console.log(`Force refreshing addresses for network: ${network.name}`)
+    
+    // Fetch fresh addresses from server
+    const freshAddresses = await this.fetchDeployedAddresses(network)
+    
+    // Update localStorage with fresh addresses
+    const existingAddresses = localStorage.getItem(ADDRESS_STORAGE_KEY)
+    const storedAddresses = existingAddresses
+      ? { ...JSON.parse(existingAddresses), [network.name]: freshAddresses }
+      : { [network.name]: freshAddresses }
+    localStorage.setItem(ADDRESS_STORAGE_KEY, JSON.stringify(storedAddresses))
+    
+    return freshAddresses
+  }
+
+  /**
+   * Fetch deployed contract addresses from server for the current network without updating cache
+   * This is useful for comparing server addresses with cached ones
+   */
+  public static async fetchCurrentNetworkAddressesFromServer(): Promise<DeployedContractAddresses> {
+    const network = NetworkStorage.getNetworkSync()
+    
+    if (!network.fetchContracts) {
+      console.log(`Network ${network.name} is configured not to fetch contracts`)
+      return emptyDeployedAddresses
+    }
+
+    console.log(`Fetching addresses from server for comparison: ${network.name}`)
+    
+    // Fetch fresh addresses from server without updating localStorage
+    return await this.fetchDeployedAddresses(network)
   }
 
   private static async setNetworkAddresses(updates: Partial<DeployedContractAddresses>) {
