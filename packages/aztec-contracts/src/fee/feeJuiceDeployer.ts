@@ -19,12 +19,15 @@ import {
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { AccountManager } from "@aztec/aztec.js"
 import { mnemonicToAccount } from "viem/accounts"
-import { createEthereumChain, createExtendedL1Client, ExtendedViemWalletClient } from "@aztec/ethereum"
+import {
+  createEthereumChain,
+  createExtendedL1Client,
+  ExtendedViemWalletClient,
+} from "@aztec/ethereum"
 import { ObsidionDeployerFPCContractClass } from "./ObsidionDeployerFPCContract.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FEE_MULTIPLIER, L1_CHAIN_ID, sendEmptyTxs, TESTNET_TIMEOUT } from "../utils/index.js"
 import { getSponsoredFeePaymentMethod } from "./sponsored_feepayment_method.js"
-import { deployToken } from "../../test/helper.js"
 //everything is done on one pxe for now.
 
 const MONEYMONEY = 1000000000000000000000n
@@ -209,9 +212,16 @@ export class FeeJuiceDeployer {
       if (!this.obsidionDeployerFPC) {
         throw new Error("Obsidion account not initialized")
       }
-      // await sendEmptyTxs(this.obsidionDeployerFPC, this.pxe, 2)
-      await deployToken(this.obsidionDeployerFPC, this.feeJuiceAmount, this.logger, "blah", "blah", 18, this.pxe)
-      await deployToken(this.obsidionDeployerFPC, this.feeJuiceAmount, this.logger, "blahh", "blahh", 18, this.pxe)
+
+      const { protocolContractAddresses } = await this.pxe.getNodeInfo()
+      const feeJuiceContract = await FeeJuiceContract.at(
+        protocolContractAddresses.feeJuice,
+        this.obsidionDeployerFPC,
+      )
+
+      const paymentMethod = await getSponsoredFeePaymentMethod(this.pxe)
+      await feeJuiceContract.methods.check_balance(0n).send({ fee: { paymentMethod } }).wait()
+      await feeJuiceContract.methods.check_balance(0n).send({ fee: { paymentMethod } }).wait()
     }
   }
 
@@ -227,7 +237,10 @@ export class FeeJuiceDeployer {
 
     const feeJuiceAddress = protocolContractAddresses.feeJuice
     const feeJuicePortalAddress = l1ContractAddresses.feeJuicePortalAddress
-    console.log("Contract addresses retrieved:", { feeJuiceAddress: feeJuiceAddress.toString(), feeJuicePortalAddress: feeJuicePortalAddress.toString() })
+    console.log("Contract addresses retrieved:", {
+      feeJuiceAddress: feeJuiceAddress.toString(),
+      feeJuicePortalAddress: feeJuicePortalAddress.toString(),
+    })
 
     // Setup L1 client
     console.log("Setting up L1 clients...")
@@ -235,11 +248,7 @@ export class FeeJuiceDeployer {
     console.log("L1 clients setup complete")
 
     console.log("Creating portal manager...")
-    const portalManager = await L1FeeJuicePortalManager.new(
-      this.pxe,
-      l1Clients,
-      this.logger,
-    )
+    const portalManager = await L1FeeJuicePortalManager.new(this.pxe, l1Clients, this.logger)
     console.log("Portal manager created")
 
     const fpcAddress = this.obsidionDeployerFPC.getAddress()
