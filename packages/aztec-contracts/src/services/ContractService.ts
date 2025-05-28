@@ -292,7 +292,7 @@ const DEFAULT_CONTRACTS_NAME = [
   "ETH",
   "DAI",
   "USDC",
-  // "dripper",
+  "tokenDripper",
   "accountEscrow",
 ] as const
 

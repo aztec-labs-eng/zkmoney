@@ -20,11 +20,11 @@ import { TokenContract } from "../artifacts/Token.js"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { readFieldCompressedString } from "@aztec/aztec.js"
 
-// @ts-ignore
 import {
   DripperContract,
   DripperContractArtifact,
 } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js"
+import { getPaymentOptions } from "../fee/getPaymentOptions.js"
 
 // Constants for token class IDs
 const AZTEC_TOKEN_CLASS_ID = "0x07cec63fc8993153bfd64b5a9005af4e80414788c5d25763474db5f516f97d06"
@@ -127,38 +127,30 @@ export class TokenTransactionService extends EventEmitter {
       "token: ",
       name,
     )
+    const dripperAddress = await this.contractService.getContractAddress("tokenDripper")
+    const tokenArtifact = await this.contractService.getArtifactForContract(symbol as ContractName)
 
-    //fetch artifact for the type of token
-    console.log("tokenType: ", this.tokenType)
-    const supportedTokens = await this.getSupportedTokenClasses()
-    const tokenClassID = supportedTokens[this.tokenType as keyof typeof supportedTokens]?.CLASS_ID
-    if (!tokenClassID) {
-      throw new Error(`Token type '${this.tokenType}' not supported or has no CLASS_ID defined`)
+    try {
+      const deploy = await Contract.deploy(
+        deployerWallet,
+        tokenArtifact,
+        [name, symbol, decimals, dripperAddress, deployerWallet.getAddress()],
+        "constructor_with_minter",
+      )
+        .send({
+          contractAddressSalt: Fr.random(),
+          universalDeploy: true,
+          ...options,
+        })
+        .wait({
+          timeout: TESTNET_TIMEOUT,
+        })
+
+      return deploy.contract.address
+    } catch (error) {
+      console.error("Error deploying contract:", error)
+      throw error
     }
-    console.log("tokenClassID: ", tokenClassID)
-    // const artifact = await this.contractService.getArtifactForClassId(Fr.fromString(tokenClassID))
-    const artifact = await this.contractService.getArtifactForContract(symbol as ContractName)
-    console.log("artifact fetched")
-
-    // Set the artifact on the TokenContract class before using it
-    //this is a hack to get the artifact to work, something to do with call stack size??
-    TokenContract.artifact = artifact
-
-    const contract = TokenContract.deploy(
-      deployerWallet,
-      deployerWallet.getAddress(),
-      name,
-      symbol,
-      decimals,
-      artifact,
-    )
-
-    const deployed = await contract.send(options).deployed({
-      timeout: TESTNET_TIMEOUT,
-    })
-
-    this.tokenAddress = deployed.address
-    return deployed
   }
 
   /**
@@ -279,7 +271,7 @@ export class TokenTransactionService extends EventEmitter {
 
               sendTx = tokenInstance
                 .withWallet(userWallet)
-                .methods.transfer_in_public(
+                .methods.transfer_public_to_public(
                   userWallet.getAddress(),
                   recipient,
                   rawAmount,
@@ -303,7 +295,12 @@ export class TokenTransactionService extends EventEmitter {
 
               sendTx = tokenInstance
                 .withWallet(userWallet)
-                .methods.transfer(recipient, rawAmount)
+                .methods.transfer_private_to_private(
+                  userWallet.getAddress(),
+                  recipient,
+                  rawAmount,
+                  0,
+                )
                 .send(options)
             } else if (sourceView === "private" && destinationView === "public") {
               console.log(
@@ -322,7 +319,7 @@ export class TokenTransactionService extends EventEmitter {
 
               sendTx = tokenInstance
                 .withWallet(userWallet)
-                .methods.transfer_to_public(
+                .methods.transfer_private_to_public(
                   userWallet.getAddress(),
                   recipient,
                   rawAmount,
@@ -346,7 +343,7 @@ export class TokenTransactionService extends EventEmitter {
 
               sendTx = tokenInstance
                 .withWallet(userWallet)
-                .methods.transfer_to_private(recipient, rawAmount)
+                .methods.transfer_public_to_private(recipient, rawAmount)
                 .send(options)
             } else {
               throw new Error("Invalid source or destination view")
@@ -935,6 +932,65 @@ export class TokenTransactionService extends EventEmitter {
     return {
       publicBalance,
       privateBalance,
+    }
+  }
+
+  public async dripToken(tokenAddress: AztecAddress, amount: string, isPublic: boolean) {
+    const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
+    if (!tokenInstance) {
+      throw new Error("Token instance not found")
+    }
+
+    // Get the token decimals for parsing the amount
+    const tokenInfo = await this.fetchTokenInformation(tokenAddress)
+
+    this.emit("status", "initializing", 10)
+    // Parse the amount to raw token units if needed
+    const rawAmount = amount
+      ? BigInt(amount)
+      : await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
+
+    try {
+      return createAsyncTransaction(
+        async () => {
+          this.emit("status", "constructing", 40)
+
+          const options = await getPaymentOptions()
+          console.log("options: ", options)
+          this.emit("status", "proving and sending", 40)
+
+          let dripTx
+          if (isPublic) {
+            dripTx = tokenInstance.methods.drip_to_public(tokenAddress, rawAmount).send(options)
+          } else {
+            dripTx = tokenInstance.methods.drip_to_private(tokenAddress, rawAmount).send(options)
+          }
+          const txHash = (await dripTx.getTxHash()).toString()
+
+          return {
+            tx: dripTx,
+            txHash,
+            amount: rawAmount,
+            humanReadableAmount: await this.formatAmount(
+              rawAmount,
+              tokenAddress,
+              tokenInfo.decimals,
+            ),
+          }
+        },
+        async ({ tx, txHash }) => {
+          this.emit("status", "mining", 80)
+          await tx.wait({
+            timeout: TESTNET_TIMEOUT,
+          })
+          this.emit("status", "success", 100, txHash)
+          return { txHash }
+        },
+      )
+    } catch (error: any) {
+      console.error("Error dripping tokens:", error)
+      this.emit("status", "failed", 100, undefined)
+      throw error
     }
   }
 }
