@@ -17,6 +17,7 @@
     "forceConsistentCasingInFileNames": true,
     "noUncheckedIndexedAccess": true,
 
+    "rootDir": "src",
     "outDir": "./dist",
 
     // Add this to handle @zkpassport modules
@@ -25,6 +26,6 @@
       "@defi-wonderland/aztec-standards/*": ["./node_modules/@defi-wonderland/aztec-standards/*"]
     }
   },
-  "include": ["src/**/*.ts", "contracts/**/*.json", "artifacts/**/*.json", "src/fee/sponsored_fpc.ts", "src/artifacts/ObsidionDeployerFPC.ts", "src/artifacts/IdentityRegistry.ts", "src/identity/identityRegistryService.ts"],
+  "include": ["src/**/*.ts", "contracts/**/*.json"],
   "exclude": ["node_modules", "dist", "no-commit", "trash"]
 }
