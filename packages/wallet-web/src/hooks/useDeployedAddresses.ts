@@ -31,6 +31,11 @@ export const useDeployedAddresses = () => {
   const [addresses, setAddresses] = useState<DeployedContractAddresses>(emptyDeployedAddresses)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [showResetModal, setShowResetModal] = useState(false)
+  const [deployerChangeInfo, setDeployerChangeInfo] = useState<{
+    oldDeployer: string
+    newDeployer: string
+  } | null>(null)
 
   const checkAndUpdateAddresses = useCallback(async (forceRefresh: boolean = false) => {
     if (!currentNetwork) {
@@ -65,25 +70,17 @@ export const useDeployedAddresses = () => {
         console.log("Obsidion deployer address changed! This indicates a full redeployment.")
         console.log("Old deployer:", cachedAddresses?.obsidionDeployerFPC)
         console.log("New deployer:", serverAddresses?.obsidionDeployerFPC)
-        console.log("Resetting all local storage and re-registering contracts...")
         
-        // Reset all local storage for this network since it's a full redeployment
-        await resetStorageForNetwork(currentNetwork.name)
+        // Store the deployer change info and show the confirmation modal
+        setDeployerChangeInfo({
+          oldDeployer: cachedAddresses?.obsidionDeployerFPC || "",
+          newDeployer: serverAddresses?.obsidionDeployerFPC || "",
+        })
+        setShowResetModal(true)
         
-        // Fetch fresh addresses after storage reset
-        const updatedAddresses = await AddressStorage.refreshCurrentNetworkAddresses()
-        setAddresses(updatedAddresses || emptyDeployedAddresses)
-        
-        // Register updated addresses in PXE
-        if (pxe && aztecNode && updatedAddresses) {
-          console.log("Registering all contracts in PXE due to full redeployment...")
-          try {
-            await registerContractFromObsidionPXE(pxe, aztecNode, currentNetwork)
-          } catch (pxeError) {
-            console.error("Failed to register contracts in PXE after full reset:", pxeError)
-            // Don't throw - address fetching succeeded, only PXE registration failed
-          }
-        }
+        // Keep using cached addresses until user confirms - don't update anything
+        setAddresses(cachedAddresses || emptyDeployedAddresses)
+        return
       } else if (!addressesEqual(cachedAddresses || emptyDeployedAddresses, serverAddresses || emptyDeployedAddresses)) {
         console.log("Some addresses differ but deployer is the same - updating cache only")
         console.log("Cached:", cachedAddresses)
@@ -166,12 +163,67 @@ export const useDeployedAddresses = () => {
     return checkAndUpdateAddresses(true)
   }, [checkAndUpdateAddresses])
 
+  // Handle confirming the reset when deployer changes
+  const handleConfirmReset = useCallback(async () => {
+    if (!currentNetwork) return
+    
+    try {
+      setIsLoading(true)
+      console.log("User confirmed reset. Resetting all local storage and re-registering contracts...")
+      
+      // Reset all local storage for this network since it's a full redeployment
+      await resetStorageForNetwork(currentNetwork.name)
+      
+      // Fetch fresh addresses after storage reset
+      const updatedAddresses = await AddressStorage.refreshCurrentNetworkAddresses()
+      setAddresses(updatedAddresses || emptyDeployedAddresses)
+      
+      // Register updated addresses in PXE
+      if (pxe && aztecNode && updatedAddresses) {
+        console.log("Registering all contracts in PXE due to full redeployment...")
+        try {
+          await registerContractFromObsidionPXE(pxe, aztecNode, currentNetwork)
+        } catch (pxeError) {
+          console.error("Failed to register contracts in PXE after full reset:", pxeError)
+          // Don't throw - address fetching succeeded, only PXE registration failed
+        }
+      }
+      
+      // Close modal and clear deployer change info
+      setShowResetModal(false)
+      setDeployerChangeInfo(null)
+      
+      // Reload the page to ensure everything is fresh
+      console.log("Reloading page after successful reset...")
+      window.location.reload()
+      
+    } catch (err) {
+      console.error("Failed to reset storage:", err)
+      setError(err instanceof Error ? err.message : "Failed to reset storage")
+      setIsLoading(false) // Only set loading to false on error, since we'll reload on success
+    }
+  }, [currentNetwork, pxe, aztecNode])
+
+  // Handle canceling the reset
+  const handleCancelReset = useCallback(() => {
+    console.log("User declined reset. Modal will remain open as app cannot function with old addresses.")
+    
+    // Don't close the modal or clear deployer change info
+    // The app won't work properly with mismatched deployer addresses
+    // Modal will stay open until user confirms the reset
+  }, [])
+
   return {
     addresses,
     isLoading,
     error,
     updateAddresses: checkAndUpdateAddresses,
     refreshAddresses, // Manual force refresh
+    // Reset modal state
+    showResetModal,
+    deployerChangeInfo,
+    handleConfirmReset,
+    handleCancelReset,
     // Helper functions
     getTokenAddresses,
     getWebAuthnModuleAddress,
