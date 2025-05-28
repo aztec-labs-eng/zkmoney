@@ -75,10 +75,10 @@
         "testnet": "0x0fd66e2062d25b783cdd271ad6b1d988e9f9affdba2a1d7f4964fd390a27eb67",
         "mainnet": ""
       },
-      "artifactHash": "0x1247c3e42866620ada157ff363bd304d7e21c1b882185fc62f66e949072bf473"
+      "artifactHash": "0x19809dec684841ac888c1c1c21d919f6d472d5c65d4a99910bb439dd23b69f4b"
     },
     "accountEscrow": {
-      "artifactHash": "0x0e97ec44d3e78e8746954ed0b76a330d8a3422ced6397122eaf280b418087c5b"
+      "artifactHash": "0x2d53713c9480d70d3d52f7181e5dc5cc63b77835271563d007302ed5cd84eea9"
     },
     "kernelAccount": {
       "artifactHash": "0x068825b517d5482bd5fba0635ff0217e04c404ddbc2b585b13bd04f36b8145c6"
