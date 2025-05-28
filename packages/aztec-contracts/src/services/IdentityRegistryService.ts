@@ -27,6 +27,12 @@ export interface ContractProofData {
     proof_c: bigint[]
     proof_d: bigint[]
   }
+  vkey_hashes: {
+    vkey_hash_a: bigint
+    vkey_hash_b: bigint
+    vkey_hash_c: bigint
+    vkey_hash_d: bigint
+  }
   public_inputs: {
     input_a: bigint[]
     input_b: bigint[]

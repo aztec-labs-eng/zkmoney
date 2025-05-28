@@ -123,7 +123,7 @@ export class TokenService extends EventEmitter {
     const options = await getPaymentOptions(true)
 
     try {
-      const deploy = await this.tokenTransactionService.deployToken(
+      const deployedAddress = await this.tokenTransactionService.deployToken(
         wallet,
         token.name,
         token.symbol,
@@ -131,10 +131,10 @@ export class TokenService extends EventEmitter {
         options,
       )
 
-      token.address = deploy.address.toString()
+      token.address = deployedAddress.toString()
       TokenStorage.addToken(token)
 
-      return deploy.address
+      return deployedAddress
     } catch (error) {
       console.error("Error deploying contract:", error)
       throw error

@@ -26,9 +26,8 @@ import {
 } from "@aztec/ethereum"
 import { ObsidionDeployerFPCContractService } from "../services/ObsidionDeployerFPCService.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { FEE_MULTIPLIER, L1_CHAIN_ID, sendEmptyTxs, TESTNET_TIMEOUT } from "../utils/index.js"
+import { FEE_MULTIPLIER, L1_CHAIN_ID, TESTNET_TIMEOUT } from "../utils/index.js"
 import { getSponsoredFeePaymentMethod } from "./sponsored_feepayment_method.js"
-import { deployToken } from "../../test/helper.js"
 //everything is done on one pxe for now.
 
 const MONEYMONEY = 1000000000000000000000n
@@ -216,24 +215,16 @@ export class FeeJuiceDeployer {
         throw new Error("Obsidion account not initialized")
       }
       // await sendEmptyTxs(this.obsidionDeployerFPC, this.pxe, 2)
-      await deployToken(
+
+      const { protocolContractAddresses } = await this.pxe.getNodeInfo()
+      const feeJuiceContract = await FeeJuiceContract.at(
+        protocolContractAddresses.feeJuice,
         this.obsidionDeployerFPC,
-        this.feeJuiceAmount,
-        this.logger,
-        "blah",
-        "blah",
-        18,
-        this.pxe,
       )
-      await deployToken(
-        this.obsidionDeployerFPC,
-        this.feeJuiceAmount,
-        this.logger,
-        "blahh",
-        "blahh",
-        18,
-        this.pxe,
-      )
+
+      const paymentMethod = await getSponsoredFeePaymentMethod(this.pxe)
+      await feeJuiceContract.methods.check_balance(0n).send({ fee: { paymentMethod } }).wait()
+      await feeJuiceContract.methods.check_balance(0n).send({ fee: { paymentMethod } }).wait()
     }
   }
 

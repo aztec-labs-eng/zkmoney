@@ -16,6 +16,7 @@ import {
   getPaymentOptions,
 } from "@obsidion/kernel"
 import { useEmail, useIdentityRegistry } from "src/hooks"
+import { DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { pxe, aztecNode, networkStatus, currentNetwork, setIsPXESynched } = useNetworkContext()
@@ -23,6 +24,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const [isEmailRegistryInitialized, setIsEmailRegistryInitialized] = useState(false)
   const [isBurnerContractInitialized, setIsBurnerContractInitialized] = useState(false)
   const [isIdentityRegistryInitialized, setIsIdentityRegistryInitialized] = useState(false)
+  const [isDripperInitialized, setIsDripperInitialized] = useState(false)
   const [isNetworkChecked, setIsNetworkChecked] = useState(false)
   const [contractService, setContractService] = useState<ContractService | null>(null)
   const [error, setError] = useState<string>()
@@ -331,27 +333,25 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initializeDripper = async () => {
-      if (!pxe || !aztecNode || !isNetworkChecked || !isFeeJuiceInitialized) return
+      if (
+        !pxe ||
+        !aztecNode ||
+        !isNetworkChecked ||
+        !isFeeJuiceInitialized ||
+        !contractService ||
+        !obsidionDeployer
+      )
+        return
 
       try {
-        const storedDripperAddress = await AddressStorage.getDripperAddress()
+        const storedDripperAddress = await contractService.getContractAddress("tokenDripper")
 
         if (!storedDripperAddress) {
           console.log("Deploying new Dripper contract...")
-          const admin = await getObsidionDeployer(pxe, aztecNode)
-          const options = await getPaymentOptions(pxe)
-          const deployOptions: SendMethodOptions = {
-            nonce: options?.nonce,
-            fee: options?.fee
-              ? {
-                  gasSettings: options.fee.gasSettings,
-                }
-              : undefined,
-          }
+          const options = await getPaymentOptions(true)
+          const dripper = await DripperContract.deploy(obsidionDeployer).send(options).deployed()
 
-          const dripper = await DripperContract.deploy(admin).send(deployOptions).deployed()
-
-          await AddressStorage.setDripperAddress(dripper.address.toString())
+          contractService.setContractAddress("tokenDripper", dripper.address)
           setIsDripperInitialized(true)
         } else {
           setIsDripperInitialized(true)
@@ -365,7 +365,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     if (!isDripperInitialized) {
       initializeDripper()
     }
-  }, [pxe, aztecNode, isNetworkChecked, isFeeJuiceInitialized, isDripperInitialized])
+  }, [pxe, aztecNode, isNetworkChecked, isFeeJuiceInitialized, contractService, obsidionDeployer])
 
   const handleSwitchNetwork = async () => {
     const network = await NetworkStorage.getNetwork()
@@ -387,7 +387,8 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     (!isFeeJuiceInitialized ||
       !isEmailRegistryInitialized ||
       !isIdentityRegistryInitialized ||
-      !isBurnerContractInitialized)
+      !isBurnerContractInitialized ||
+      !isDripperInitialized)
   ) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-white dark:bg-black">

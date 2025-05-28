@@ -637,7 +637,7 @@ export class TokenTransactionService extends EventEmitter {
     // Handle different wallet types
     if (this.userWallet instanceof KernelAccountWalletWithKey) {
       // For KernelAccountWalletWithKey, use simulatePublicCall
-      const tokenNameFunctionSignature = "public_get_name()"
+      const tokenNameFunctionSignature = "name()"
       const tokenNameFr = await simulatePublicCall(
         this.userWallet as KernelAccountWalletWithKey,
         artifact,
@@ -683,7 +683,7 @@ export class TokenTransactionService extends EventEmitter {
     // Handle different wallet types
     if (this.userWallet instanceof KernelAccountWalletWithKey) {
       // For KernelAccountWalletWithKey, use simulatePublicCall
-      const tokenSymbolFunctionSignature = "public_get_symbol()"
+      const tokenSymbolFunctionSignature = "symbol()"
       const tokenSymbolFr = await simulatePublicCall(
         this.userWallet as KernelAccountWalletWithKey,
         artifact,
@@ -698,8 +698,7 @@ export class TokenTransactionService extends EventEmitter {
       const pretokenSymbol = tokenSymbolFr[0][0]
       const tokenSymbol = readFieldCompressedString(pretokenSymbol as Fr)
       // Convert hex encoded string to normal characters if it's a hex string
-      // return tokenSymbol
-      return ""
+      return tokenSymbol
     } else {
       // For regular AccountWallet, use contract instance
       const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
@@ -727,7 +726,7 @@ export class TokenTransactionService extends EventEmitter {
     // Handle different wallet types
     if (this.userWallet instanceof KernelAccountWalletWithKey) {
       // For KernelAccountWalletWithKey, use simulatePublicCall
-      const tokenDecimalsFunctionSignature = "public_get_decimals()"
+      const tokenDecimalsFunctionSignature = "decimals()"
       const tokenDecimalsFr = await simulatePublicCall(
         this.userWallet as KernelAccountWalletWithKey,
         artifact,
@@ -936,19 +935,19 @@ export class TokenTransactionService extends EventEmitter {
   }
 
   public async dripToken(tokenAddress: AztecAddress, amount: string, isPublic: boolean) {
-    const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
-    if (!tokenInstance) {
-      throw new Error("Token instance not found")
-    }
+    const dripperContract = (await this.contractService.getContract(
+      "tokenDripper",
+      this.userWallet,
+    )) as DripperContract
 
     // Get the token decimals for parsing the amount
     const tokenInfo = await this.fetchTokenInformation(tokenAddress)
+    console.log("tokenInfo in dripToken: ", tokenInfo)
 
     this.emit("status", "initializing", 10)
     // Parse the amount to raw token units if needed
-    const rawAmount = amount
-      ? BigInt(amount)
-      : await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
+    const rawAmount = await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
+    console.log("rawAmount in dripToken: ", rawAmount)
 
     try {
       return createAsyncTransaction(
@@ -961,9 +960,9 @@ export class TokenTransactionService extends EventEmitter {
 
           let dripTx
           if (isPublic) {
-            dripTx = tokenInstance.methods.drip_to_public(tokenAddress, rawAmount).send(options)
+            dripTx = dripperContract.methods.drip_to_public(tokenAddress, rawAmount).send(options)
           } else {
-            dripTx = tokenInstance.methods.drip_to_private(tokenAddress, rawAmount).send(options)
+            dripTx = dripperContract.methods.drip_to_private(tokenAddress, rawAmount).send(options)
           }
           const txHash = (await dripTx.getTxHash()).toString()
 

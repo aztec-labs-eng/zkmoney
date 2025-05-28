@@ -27,7 +27,7 @@ import {
   // @ts-ignore
   getNumberOfPublicInputs,
 } from "@zkpassport/utils"
-import { ContractProofData } from "./identityRegistryService.js"
+import { ContractProofData } from "../services/IdentityRegistryService.js"
 
 type SubCircuitProof = {
   vkey: bigint[]

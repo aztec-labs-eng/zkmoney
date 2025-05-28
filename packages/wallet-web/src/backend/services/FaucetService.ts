@@ -76,9 +76,9 @@ export class FaucetService {
                 //   return
                 // }
                 // Only process tokens that have valid addresses (non-empty)
-                if (!address || address.trim() === "") {
-                  return
-                }
+                // if (!address || address.trim() === "") {
+                //   return
+                // }
 
                 const asset = faucetAssets.find((asset) => asset.symbol === symbol)
                 console.log("asset in deployAndFaucet: ", asset)
@@ -213,7 +213,7 @@ export class FaucetService {
     //   token.address = "0x07611aaf9ff6f0c8195b1bcd22f769b942ab5b3bc746ab05acfc36e817241c8b"
     // }
     //import the token
-    await this.tokenService.importTokenContract(AztecAddress.fromString(token.address))
+    // await this.tokenService.importTokenContract(AztecAddress.fromString(token.address))
 
     const result = await this.tokenService.dripToken(token, amount, false)
     const txHash = (await result.txPromise).txHash
@@ -229,8 +229,8 @@ export class FaucetService {
 
 const getFaucetAssets = () => {
   // Always use USDC regardless of network type
-  // return [faucetAssets[2]] // USDC is at index 2
-  return [faucetAssets[0]] // USDC is at index 2
+  return [faucetAssets[2]] // USDC is at index 2
+  // return [faucetAssets[0]] // USDC is at index 2
 }
 
 const faucetAssets = [

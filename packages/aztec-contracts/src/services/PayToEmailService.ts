@@ -269,7 +269,7 @@ export class PayToEmailService extends EventEmitter {
           // )
           // const artifacta = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
           const artifacta = await this.contractService.getArtifactForContract(
-            "AccountEscrow" as ContractName,
+            "accountEscrow" as ContractName,
           )
 
           // Set the artifact on the AccountEscrowContract class
@@ -415,7 +415,7 @@ export class PayToEmailService extends EventEmitter {
           // )
           // const artifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
           const artifact = await this.contractService.getArtifactForContract(
-            "AccountEscrow" as ContractName,
+            "accountEscrow" as ContractName,
           )
 
           AccountEscrowContract.artifact = artifact
@@ -520,7 +520,7 @@ export class PayToEmailService extends EventEmitter {
           // )
           // const artifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
           const artifact = await this.contractService.getArtifactForContract(
-            "AccountEscrow" as ContractName,
+            "accountEscrow" as ContractName,
           )
 
           // Set the artifact on the AccountEscrowContract class
@@ -542,7 +542,7 @@ export class PayToEmailService extends EventEmitter {
             // )
             // const artifacta = loadContractArtifact(preartifacta as unknown as NoirCompiledContract)
             const artifact = await this.contractService.getArtifactForContract(
-              "AccountEscrow" as ContractName,
+              "accountEscrow" as ContractName,
             )
 
             //TODO: Turn this into a publicsimulation call directly with the account
@@ -623,7 +623,7 @@ export class PayToEmailService extends EventEmitter {
       // )
       // const artifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
       const artifact = await this.contractService.getArtifactForContract(
-        "AccountEscrow" as ContractName,
+        "accountEscrow" as ContractName,
       )
 
       // Set the artifact on the AccountEscrowContract class
