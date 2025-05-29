@@ -6,7 +6,7 @@
 import { getDeployedTestAccountsWallets, deployFundedSchnorrAccount } from "@aztec/accounts/testing"
 import { AccountWalletWithSecretKey, AztecAddress, createPXEClient, deriveKeys, Fr, PXE } from "@aztec/aztec.js"
 import { beforeAll, describe, expect, it } from "vitest"
-import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry"
+import { IdentityRegistryContract, IdentityRegistryContractArtifact } from "../../src/artifacts/IdentityRegistry"
 import * as fs from 'fs'
 import * as path from 'path'
 import { bundleProofsFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
@@ -16,6 +16,7 @@ import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../s
 import { sendEmptyTxs } from "../../src/utils"
 import { ContractProofData } from "../../src/identity/identityRegistryService"
 import assert from "assert"
+import { computeArtifactHash } from "@aztec/stdlib/contract"
 
 
 //or maybe can grab from the packaged circuit on the server
@@ -53,13 +54,15 @@ describe("ZkPassport Proof Verification", () => {
     user = (await getDeployedTestAccountsWallets(pxe))[1]
   })
 
-  it("should deploy the contract", async () => {
+  it.only("should deploy the contract", async () => {
 
     const deployer = (await getDeployedTestAccountsWallets(pxe))[0]
     const deployerAddress = deployer.getAddress()
     console.log("deployer address: ", deployerAddress)
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
+    const artifactHash = await computeArtifactHash(IdentityRegistryContractArtifact)
+    console.log("artifactHash: ", artifactHash)
 
     const secretKey = Fr.random()
     const pubKeys = (await deriveKeys(secretKey)).publicKeys
@@ -155,9 +158,21 @@ describe("ZkPassport Proof Verification", () => {
     expect(zkID).toEqual( BigInt(0)) //this is due to zkrepublic nullifier
   })
 
+  it("cannot add the same zkID for another accountt ", async () => {
+    const user2 = (await getDeployedTestAccountsWallets(pxe))[2]
+    const userContract2 = await IdentityRegistryContract.at(identityRegistryAddress, user2)
+    await expect(userContract2.methods.verify_zkID(formattedProofs, passportId, true, false).send({ fee: { paymentMethod } }).wait()).rejects.toThrowError(/app_logic_reverted/i)
+  })
+
+  it("other account removes the zkID with valid proof", async () => {
+    const user2 = (await getDeployedTestAccountsWallets(pxe))[2]
+    const userContract2 = await IdentityRegistryContract.at(identityRegistryAddress, user2)
+    await userContract2.methods.verify_zkID(formattedProofs, passportId, false, true).send({ fee: { paymentMethod } }).wait()
+  })
+
   it("should remove the zkPassport ID from the registry", async () => {
     const receipt = await userContract.methods.remove_zkID_with_address().send({ fee: { paymentMethod } }).wait()
-    //this will fail as the passport id is going to be 0
+    //this will fail as the passport id is going to be 0, this is just the case for the removing with address
     expect(receipt.status).toBe('success')
 
     await sendEmptyTxs(user, pxe, 0)
