@@ -57,6 +57,9 @@ export class TokenTransactionService extends EventEmitter {
         this.contractService.registerContractWithName(this.tokenType).catch((error) => {
           console.error("Error registering token contract:", error)
         })
+        this.contractService.registerContractWithName("tokenDripper").catch((error) => {
+          console.error("Error registering token dripper contract:", error)
+        })
       }
     } catch (error) {
       console.error("Error getting ContractService instance:", error)
@@ -343,7 +346,12 @@ export class TokenTransactionService extends EventEmitter {
 
               sendTx = tokenInstance
                 .withWallet(userWallet)
-                .methods.transfer_public_to_private(recipient, rawAmount)
+                .methods.transfer_public_to_private(
+                  userWallet.getAddress(),
+                  recipient,
+                  rawAmount,
+                  0,
+                )
                 .send(options)
             } else {
               throw new Error("Invalid source or destination view")

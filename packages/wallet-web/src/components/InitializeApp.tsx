@@ -283,6 +283,12 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       )
         return
 
+      // patch
+      if (NetworkStorage.isProd()) {
+        setIsBurnerContractInitialized(true)
+        return
+      }
+
       try {
         const myscContractData = contractService.getMyscContractData("burnerContract")
 

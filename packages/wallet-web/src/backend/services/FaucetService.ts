@@ -63,8 +63,8 @@ export class FaucetService {
           // Fetch the address from the server
           const fetchedTokenAddresses = {
             ETH: await ContractService.getInstance().getContractAddress("ETH"),
-            // DAI: await ContractService.getInstance().getContractAddress("DAI"),
-            // USDC: await ContractService.getInstance().getContractAddress("USDC"),
+            DAI: await ContractService.getInstance().getContractAddress("DAI"),
+            USDC: await ContractService.getInstance().getContractAddress("USDC"),
           }
           console.log("fetchedTokenAddresses in deployAndFaucet: ", fetchedTokenAddresses)
           if (fetchedTokenAddresses) {
@@ -80,7 +80,11 @@ export class FaucetService {
                 //   return
                 // }
 
-                const asset = faucetAssets.find((asset) => asset.symbol === symbol)
+                const asset = faucetAssets.find((asset) => {
+                  console.log("asset.symbol: ", asset.symbol)
+                  console.log("symbol: ", symbol)
+                  return asset.symbol === symbol
+                })
                 console.log("asset in deployAndFaucet: ", asset)
                 if (asset) {
                   const token = {

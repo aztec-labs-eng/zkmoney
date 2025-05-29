@@ -6,6 +6,7 @@ import { getObsidionDeployerFPCWallet } from "@obsidion/kernel"
 export const useObsidionDeployer = () => {
   const { pxe, currentNetwork, isPXESynched, aztecNode } = useNetworkContext()
   const [obsidionDeployer, setObsidionDeployer] = useState<AccountWallet | undefined>(undefined)
+  console.log("obsidionDeployer in useObsidionDeployer", obsidionDeployer)
 
   useEffect(() => {
     const initObsidionDeployer = async () => {

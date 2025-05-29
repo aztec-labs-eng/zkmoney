@@ -23,18 +23,27 @@ import { computeArtifactHash } from "@aztec/stdlib/contract"
 export class ObsidionDeployerFPCContractService extends DefaultAccountContract {
   private contractService: ContractService = ContractService.getInstance()
 
+  public async create() {
+    try {
+      await this.contractService.registerContractWithName("obsidionDeployerFPC")
+    } catch (error) {
+      console.error("Error registering obsidion deployer fpc contract:", error)
+    }
+    return this
+  }
+
   constructor(private signingPrivateKey: GrumpkinScalar, private aztecNode: AztecNode) {
     super()
 
-    try {
-      if (this.contractService) {
-        this.contractService.registerContractWithName("obsidionDeployerFPC").catch((error: any) => {
-          console.error("Error registering obsidion deployer fpc contract:", error)
-        })
-      }
-    } catch (error) {
-      console.error("Error getting ContractService instance:", error)
-    }
+    // try {
+    //   if (this.contractService) {
+    //     this.contractService.registerContractWithName("obsidionDeployerFPC").catch((error: any) => {
+    //       console.error("Error registering obsidion deployer fpc contract:", error)
+    //     })
+    //   }
+    // } catch (error) {
+    //   console.error("Error getting ContractService instance:", error)
+    // }
   }
 
   async getDeploymentFunctionAndArgs() {
@@ -96,6 +105,7 @@ export async function getObsidionDeployerFPCWallet(
   address?: AztecAddress,
   signingPrivateKey?: GrumpkinScalar,
 ): Promise<AccountWallet> {
+  console.log("getObsidionDeployerFPCWallet")
   if (!address || !signingPrivateKey) {
     const instance = ContractService.getInstance()
     address = address ?? (await instance.getContractAddress("obsidionDeployerFPC"))
@@ -104,15 +114,18 @@ export async function getObsidionDeployerFPCWallet(
       GrumpkinScalar.fromString(
         instance.getMyscContractData("obsidionDeployerFPCSigningKey") as string,
       )
+    console.log("address: ", address)
+    console.log("signingPrivateKey: ", signingPrivateKey)
   }
 
   if (!address || !signingPrivateKey) {
     throw new Error("Address or signing private key not found")
   }
 
-  return getWallet(
-    pxe,
-    address,
-    new ObsidionDeployerFPCContractService(signingPrivateKey, aztecNode),
-  )
+  const obsidionDeployerService = await new ObsidionDeployerFPCContractService(
+    signingPrivateKey,
+    aztecNode,
+  ).create()
+
+  return getWallet(pxe, address, obsidionDeployerService)
 }
