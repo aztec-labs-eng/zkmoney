@@ -1,16 +1,18 @@
 import { useEffect, useCallback, useRef, useState } from "react"
-import { AddressStorage, IdentityStorage, TransactionService } from "src/backend"
+import { IdentityStorage, TransactionService } from "src/backend"
 import { useNetworkContext, useObsidionDeployerContext } from "src/contexts"
 import {
   IdentityRegistryService,
   ZKPassportHelper,
   ContractProofData,
   IdentityTransactionResult,
+  ContractService,
+  getPaymentOptions,
 } from "@obsidion/kernel"
 import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpassport/sdk"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { getPaymentOptions } from "src/utils/paymentOptions"
 import { KernelAccountWalletWithKey } from "src/backend"
+import assert from "assert"
 
 export interface VerificationStatus {
   verified: boolean
@@ -250,25 +252,13 @@ export const useIdentityRegistry = (wait?: boolean) => {
         // Set the queueId in state so component can track it
         setQueueId(newQueueId)
 
-        // Verify that the Identity Registry address exists
-        const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
-        if (!identityRegistryAddress) {
-          console.error("Identity registry address not found in storage")
-          setError(
-            "Identity registry not deployed yet. Please reload the application to initialize it.",
-          )
-          setIsAddingZkID(false)
-          if (queueService && newQueueId) {
-            queueService.updateStatus(
-              newQueueId,
-              "failed",
-              100,
-              "Identity registry not deployed yet",
-            )
-          }
-          return false
+        const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
+        assert(identityRegistryAddress, "Identity registry not deployed yet")
+        setIsAddingZkID(false)
+        if (queueService && newQueueId && !identityRegistryAddress) {
+          queueService.updateStatus(newQueueId, "failed", 100, "Identity registry not deployed yet")
         }
-        const paymentOptions = await getPaymentOptions(pxe)
+        const paymentOptions = await getPaymentOptions(false)
 
         const addZKID: IdentityTransactionResult = await identityRegistryService.add_zkID(
           kernelAccount,
@@ -362,26 +352,15 @@ export const useIdentityRegistry = (wait?: boolean) => {
         setQueueId(newQueueId)
 
         // Verify that the Identity Registry address exists
-        const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
-        if (!identityRegistryAddress) {
-          console.error("Identity registry address not found in storage")
-          setError(
-            "Identity registry not deployed yet. Please reload the application to initialize it.",
-          )
-          setIsRemovingZkID(false)
-          if (queueService && newQueueId) {
-            queueService.updateStatus(
-              newQueueId,
-              "failed",
-              100,
-              "Identity registry not deployed yet",
-            )
-          }
-          return false
+        const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
+        assert(identityRegistryAddress, "Identity registry not deployed yet")
+        setIsRemovingZkID(false)
+        if (queueService && newQueueId && !identityRegistryAddress) {
+          queueService.updateStatus(newQueueId, "failed", 100, "Identity registry not deployed yet")
         }
 
         console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
-        const paymentOptions = await getPaymentOptions(pxe)
+        const paymentOptions = await getPaymentOptions(false)
 
         const removeZKID: IdentityTransactionResult =
           await identityRegistryService.remove_zkID_with_address(kernelAccount, paymentOptions)
@@ -471,26 +450,15 @@ export const useIdentityRegistry = (wait?: boolean) => {
         // Set the queueId in state
         setQueueId(newQueueId)
 
-        const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
-        if (!identityRegistryAddress) {
-          console.error("Identity registry address not found in storage")
-          setError(
-            "Identity registry not deployed yet. Please reload the application to initialize it.",
-          )
-          setIsRemovingZkID(false)
-          if (queueService && newQueueId) {
-            queueService.updateStatus(
-              newQueueId,
-              "failed",
-              100,
-              "Identity registry not deployed yet",
-            )
-          }
-          return false
+        const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
+        assert(identityRegistryAddress, "Identity registry not deployed yet")
+        setIsRemovingZkID(false)
+        if (queueService && newQueueId && !identityRegistryAddress) {
+          queueService.updateStatus(newQueueId, "failed", 100, "Identity registry not deployed yet")
         }
 
         console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
-        const paymentOptions = await getPaymentOptions(pxe)
+        const paymentOptions = await getPaymentOptions(false)
 
         // Call the actual removal function with proof
         const removeZKID = await identityRegistryService.remove_zkID_with_proof(

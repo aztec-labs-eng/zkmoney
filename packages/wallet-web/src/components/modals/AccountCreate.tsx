@@ -20,9 +20,7 @@ import { EmailParams, HashParams } from "src/types/account"
 
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   const {
-    accountExists,
     createAccount,
-    createSecretKey,
     queueId,
     deploymentStatus,
     accountCreated,

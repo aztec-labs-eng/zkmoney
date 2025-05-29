@@ -18,7 +18,6 @@
     "noUncheckedIndexedAccess": true,
 
     "rootDir": "src",
-    "rootDir": "src",
     "outDir": "./dist",
 
     // Add this to handle @zkpassport modules

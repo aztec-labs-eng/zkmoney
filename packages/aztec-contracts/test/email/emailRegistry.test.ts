@@ -1,6 +1,7 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { EmailRegistryContract } from "../../src/artifacts/index.js"
 import {
+  AccountWallet,
   AccountWalletWithSecretKey,
   AztecAddress,
   AztecNode,
@@ -432,7 +433,7 @@ describe("EmailRegistryContract", () => {
     await change.txPromise
     email2 = (await change.txPromise).email
 
-    await sendEmptyTxs(deployedAccount, pxe, 1)
+    // await sendEmptyTxs(deployedAccount, pxe, 1)
 
     const newAddress = await emailRegistryService.getRegisteredAddress(email2, deployedAccount)
 
@@ -451,7 +452,7 @@ describe("EmailRegistryContract", () => {
     expect(address2).toBe(null)
   })
 
-  it("it works 2", async () => {
+  it.only("it works 2", async () => {
     const block2 = await pxe.getBlockNumber()
     console.log("block2", block2)
 
@@ -459,8 +460,9 @@ describe("EmailRegistryContract", () => {
       deployedAccount,
       processedJwt,
       preEmailHash1,
-      subHash,
+      subHash1,
     )
+    await result.txPromise
     console.log("result", result)
     expect(result).toBeDefined()
 
@@ -469,7 +471,7 @@ describe("EmailRegistryContract", () => {
     const preEmailHash = poseidon2Hash(emailFields)
 
     // Calculate final hash using the same subHashBigInt
-    const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash), preEmailHash])
+    const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash1), preEmailHash])
 
     const address = await emailRegistryContract!
       .withWallet(deployedAccount)
@@ -479,7 +481,7 @@ describe("EmailRegistryContract", () => {
     expect(address.toString()).toBe(deployedAddress.toString())
   })
 
-  it("new account can remove the email with proof", async () => {
+  it.only("new account can remove the email with proof", async () => {
     const new_account = wallets[2]
     //check the email in the registry to advance the block
 
@@ -488,7 +490,7 @@ describe("EmailRegistryContract", () => {
     const preEmailHash = poseidon2Hash(emailFields)
 
     // Calculate final hash using the same subHashBigInt
-    const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash), preEmailHash])
+    const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash1), preEmailHash])
 
     //check first if the email is registered
     const address = await emailRegistryContract!
@@ -514,7 +516,7 @@ describe("EmailRegistryContract", () => {
   })
 
   // Add tests to verify Google public key management
-  it("has valid Google public keys", async () => {
+  it.only("has valid Google public keys", async () => {
     // Get the current Google public keys
     const hashFields = await emailRegistryService.fetchGooglePublicKeys()
 

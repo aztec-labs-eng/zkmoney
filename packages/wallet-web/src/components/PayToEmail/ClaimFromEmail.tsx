@@ -9,6 +9,7 @@ import { useLocation, useNavigate } from "react-router-dom"
 import { TokenService } from "src/backend/services"
 import { useAccountModal } from "src/contexts/useAccountModalContext"
 import assert from "assert"
+import { TokenStorage } from "src/backend/storages"
 
 export function ClaimFromEmail() {
   const location = useLocation()

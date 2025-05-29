@@ -12,8 +12,7 @@ import {
 import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
 import { AssetDropdown } from "../AssetDropdown"
-import { useEmail, usePayToEmail, useServiceStatus } from "src/hooks"
-import { lookupEmailAddress, EMAIL_REGEX } from "src/utils/emailUtils"
+import { useEmail, usePayToEmail, useServiceStatus, EMAIL_REGEX } from "src/hooks"
 
 export function PayToEmail() {
   const [email, setEmail] = useState("")
@@ -34,7 +33,7 @@ export function PayToEmail() {
   const [queueId, setQueueId] = useState<string | null>(null)
 
   // Add emailRegistry service
-  const { emailRegistryService } = useEmail()
+  const { lookupEmailAddress } = useEmail()
   const {
     payToEmailService,
     isProcessing,
@@ -86,7 +85,7 @@ export function PayToEmail() {
     setEmailLookupStatus(null)
 
     try {
-      const result = await lookupEmailAddress(email, emailRegistryService, pxe, kernelAccount)
+      const result = await lookupEmailAddress(email)
 
       setEmailLookupStatus(result)
     } finally {

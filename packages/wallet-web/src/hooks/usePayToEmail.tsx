@@ -1,10 +1,16 @@
 import { useState, useEffect } from "react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
-import { PayToEmailService, JwtInput, PayToEmailClaimTransactionResult, PayToEmailRefundTransactionResult } from "@obsidion/kernel"
+import {
+  PayToEmailService,
+  JwtInput,
+  PayToEmailClaimTransactionResult,
+  PayToEmailRefundTransactionResult,
+  TokenTransactionService,
+  getPaymentOptions,
+} from "@obsidion/kernel"
 import { Asset, EmailPaymentTransaction } from "src/types"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { TransactionService, AccountStorage } from "src/backend/services"
-import { getPaymentOptions } from "src/utils"
+import { TransactionService, AccountStorage } from "src/backend"
 import { AztecAddress } from "@aztec/aztec.js"
 
 export interface EmailPaymentResult {
@@ -46,12 +52,24 @@ export const usePayToEmail = (wait?: boolean) => {
 
       try {
         // Initialize the PayToEmailService with the user's wallet
-        const service = new PayToEmailService(kernelAccount, aztecNode, pxe)
-        
+        const tokenTransactionService = new TokenTransactionService(
+          pxe,
+          aztecNode,
+          kernelAccount,
+          "ETH",
+        )
+        const service = new PayToEmailService(
+          kernelAccount,
+          aztecNode,
+          pxe,
+          "ETH",
+          tokenTransactionService,
+        )
+
         // Set a small delay to ensure any internal setup is complete
         // This helps prevent issues with PXE contract registration
-        await new Promise(resolve => setTimeout(resolve, 100))
-        
+        await new Promise((resolve) => setTimeout(resolve, 100))
+
         setPayToEmailService(service)
       } catch (error) {
         console.error("Error initializing pay-to-email service", error)
@@ -62,7 +80,10 @@ export const usePayToEmail = (wait?: boolean) => {
   }, [pxe, kernelAccount, wait, aztecNode])
 
   // Helper to mark a transaction as claimed
-  const markTransactionAsClaimed = (escrowSecret: string, kernelAccountAddress: string): boolean => {
+  const markTransactionAsClaimed = (
+    escrowSecret: string,
+    kernelAccountAddress: string,
+  ): boolean => {
     try {
       console.log("[usePayToEmail] Marking transaction as claimed")
       const currentAccount = AccountStorage.getCurrentAccount()
@@ -106,7 +127,10 @@ export const usePayToEmail = (wait?: boolean) => {
   }
 
   // Helper to mark a transaction as refunded
-  const markTransactionAsRefunded = (escrowSecret: string, kernelAccountAddress: string): boolean => {
+  const markTransactionAsRefunded = (
+    escrowSecret: string,
+    kernelAccountAddress: string,
+  ): boolean => {
     try {
       const currentAccount = AccountStorage.getCurrentAccount()
       if (currentAccount) {
@@ -122,7 +146,9 @@ export const usePayToEmail = (wait?: boolean) => {
         )
 
         if (originalTxIndex >= 0) {
-          console.log("[usePayToEmail] Found original Pay To Email transaction, marking as refunded")
+          console.log(
+            "[usePayToEmail] Found original Pay To Email transaction, marking as refunded",
+          )
           // Cast to EmailPaymentTransaction to access email-specific properties
           const emailTx = currentAccount.transactions[originalTxIndex] as EmailPaymentTransaction
           emailTx.isRefunded = true
@@ -135,7 +161,10 @@ export const usePayToEmail = (wait?: boolean) => {
       }
       return false
     } catch (markError) {
-      console.error("[usePayToEmail] Error while marking original transaction as refunded:", markError)
+      console.error(
+        "[usePayToEmail] Error while marking original transaction as refunded:",
+        markError,
+      )
       return false
     }
   }
@@ -146,14 +175,14 @@ export const usePayToEmail = (wait?: boolean) => {
     amount: string,
     selectedAsset: Asset,
     isRegistered: boolean,
-    registeredAddress?: string
+    registeredAddress?: string,
   ): Promise<EmailPaymentResult> => {
     if (!payToEmailService || !pxe || !kernelAccount) {
       return { success: false, error: "Payment service not initialized" }
     }
 
     setIsProcessing(true)
-    
+
     try {
       // Get transaction queue service
       const queueService = TransactionQueueService.getInstance()
@@ -166,7 +195,7 @@ export const usePayToEmail = (wait?: boolean) => {
       setCurrentQueueId(newQueueId)
 
       // Get payment options
-      const paymentOptions = await getPaymentOptions(pxe)
+      const paymentOptions = await getPaymentOptions(false)
 
       // Check if email is registered and we should send directly
       if (isRegistered && registeredAddress) {
@@ -201,10 +230,10 @@ export const usePayToEmail = (wait?: boolean) => {
         // Update transaction with completion information
         TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
 
-        return { 
-          success: true, 
+        return {
+          success: true,
           txHash: txHash.toString(),
-          queueId: newQueueId
+          queueId: newQueueId,
         }
       } else {
         // Use the escrow process for unregistered emails via the service
@@ -280,22 +309,22 @@ export const usePayToEmail = (wait?: boolean) => {
         // Update transaction with completion information
         TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
 
-        return { 
-          success: true, 
+        return {
+          success: true,
           txHash,
           escrowSecret,
           senderAddress,
           partialAddress,
           tokenAddress: resultTokenAddress,
           paymentLink: paylink,
-          queueId: newQueueId
+          queueId: newQueueId,
         }
       }
     } catch (error: any) {
       console.error("Failed to send payment:", error)
-      return { 
-        success: false, 
-        error: error instanceof Error ? error.message : "Unknown error occurred" 
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "Unknown error occurred",
       }
     } finally {
       setIsProcessing(false)
@@ -316,7 +345,7 @@ export const usePayToEmail = (wait?: boolean) => {
     }
 
     setIsProcessing(true)
-    
+
     try {
       // Get transaction queue service
       const queueService = TransactionQueueService.getInstance()
@@ -326,7 +355,7 @@ export const usePayToEmail = (wait?: boolean) => {
       setCurrentQueueId(claimQueueId)
 
       // Get fee payment options
-      const paymentOptions = await getPaymentOptions(pxe)
+      const paymentOptions = await getPaymentOptions(false)
 
       // Call the claim method via service
       const result: PayToEmailClaimTransactionResult = await payToEmailService.claimPayment(
@@ -369,11 +398,11 @@ export const usePayToEmail = (wait?: boolean) => {
       return {
         success: true,
         txHash: txResult.txHash,
-        queueId: claimQueueId
+        queueId: claimQueueId,
       }
     } catch (error: any) {
       console.error("Failed to claim payment:", error)
-      
+
       // Get transaction queue service to update status
       const queueService = TransactionQueueService.getInstance()
       if (currentQueueId) {
@@ -384,10 +413,10 @@ export const usePayToEmail = (wait?: boolean) => {
           error instanceof Error ? error.message : "Unknown error",
         )
       }
-      
-      return { 
-        success: false, 
-        error: error instanceof Error ? error.message : "Unknown error occurred" 
+
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "Unknown error occurred",
       }
     } finally {
       setIsProcessing(false)
@@ -406,7 +435,7 @@ export const usePayToEmail = (wait?: boolean) => {
     }
 
     setIsProcessing(true)
-    
+
     try {
       // Get transaction queue service
       const queueService = TransactionQueueService.getInstance()
@@ -416,7 +445,7 @@ export const usePayToEmail = (wait?: boolean) => {
       setCurrentQueueId(refundQueueId)
 
       // Get payment options
-      const paymentOptions = await getPaymentOptions(pxe)
+      const paymentOptions = await getPaymentOptions(false)
 
       // Call refund method via the PayToEmailService
       const result: PayToEmailRefundTransactionResult = await payToEmailService.refundPayment(
@@ -444,11 +473,11 @@ export const usePayToEmail = (wait?: boolean) => {
       queueService.updateStatus(refundQueueId, "mining", 80, undefined, txHash)
 
       await result.txPromise
-      
+
       // Update status to completed
       queueService.updateStatus(refundQueueId, "success", 100, undefined, txHash)
       TransactionService.updateTransactionCompletion(refundQueueId, "success", Date.now())
-      
+
       // Clear stored payment data to invalidate the PayToEmail details
       localStorage.removeItem("obsidion_email_payment_data")
 
@@ -461,11 +490,11 @@ export const usePayToEmail = (wait?: boolean) => {
       return {
         success: true,
         txHash,
-        queueId: refundQueueId
+        queueId: refundQueueId,
       }
     } catch (error: any) {
       console.error("Failed to refund payment:", error)
-      
+
       // Get transaction queue service to update status
       const queueService = TransactionQueueService.getInstance()
       if (currentQueueId) {
@@ -476,10 +505,10 @@ export const usePayToEmail = (wait?: boolean) => {
           error instanceof Error ? error.message : "Unknown error",
         )
       }
-      
-      return { 
-        success: false, 
-        error: error instanceof Error ? error.message : "Unknown error occurred" 
+
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "Unknown error occurred",
       }
     } finally {
       setIsProcessing(false)
@@ -497,7 +526,7 @@ export const usePayToEmail = (wait?: boolean) => {
       console.error("Payment service not initialized")
       return ""
     }
-    
+
     return payToEmailService.generatePaymentLink(
       escrowSecret,
       senderAddress,
@@ -506,7 +535,7 @@ export const usePayToEmail = (wait?: boolean) => {
     )
   }
 
-  return { 
+  return {
     payToEmailService,
     isProcessing,
     currentQueueId,
@@ -515,6 +544,6 @@ export const usePayToEmail = (wait?: boolean) => {
     refundPayment,
     generatePaymentLink,
     markTransactionAsClaimed,
-    markTransactionAsRefunded
+    markTransactionAsRefunded,
   }
-} 
+}

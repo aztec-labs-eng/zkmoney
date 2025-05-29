@@ -214,7 +214,7 @@ describe("Account Escrow Contract Happy Path", () => {
 
     // let preartifact = await import("../../contracts/account_escrow/target/account_escrow-AccountEscrow.json")
     // const artifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
-    const artifact = await contractService.getArtifactForContract("AccountEscrow" as ContractName)
+    const artifact = await contractService.getArtifactForContract("accountEscrow")
 
     AccountEscrowContract.artifact = artifact
 

@@ -77,7 +77,7 @@ export class PayToEmailService extends EventEmitter {
     this.escrowContract = escrowContract
     this.tokenService = tokenService
     // Initialize ContractService and TokenService
-    this.contractService = ContractService.getInstance(node, pxe, "sandbox")
+    this.contractService = ContractService.getInstance()
   }
 
   /**

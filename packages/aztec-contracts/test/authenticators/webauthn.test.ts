@@ -52,7 +52,7 @@ describe("WebAuthn Authenticator", () => {
 
     deployer = (await getDeployedTestAccountsWallets(pxe))[0]
     contractService = ContractService.getInstance(node, pxe, "sandbox")
-    kernelAccountService = new KernelAccountService(pxe, node, deployer)
+    kernelAccountService = new KernelAccountService(pxe, node)
     deployerAddress = deployer.getAddress()
     eventHandler = new EventHandlerNode()
 

@@ -342,9 +342,9 @@ const getHardcodedArtifact = async (contract: ContractName, path?: string) => {
     const artifact = (await dynamicImport("@aztec/noir-contracts.js/Token")).TokenContractArtifact
     return artifact
   }
-  // if (contract === "dripper") {
-  //   artifactJson = await dynamicImport(`${dirPath}/dripper/target/dripper-Dripper.json`)
-  // }
+  if (contract === "tokenDripper") {
+    artifactJson = await dynamicImport(`${dirPath}/dripper/target/dripper-Dripper.json`)
+  }
   if (contract === "accountEscrow") {
     artifactJson = await dynamicImport(
       `${dirPath}/account_escrow/target/account_escrow-AccountEscrow.json`,

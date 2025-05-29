@@ -523,7 +523,7 @@ export class EmailRegistryService extends EventEmitter {
 
   public async getRegisteredAddress(
     email: string,
-    account: KernelAccountWalletWithKey,
+    account: KernelAccountWalletWithKey | AccountWallet,
   ): Promise<string | null> {
     try {
       const emailRegistry = await this.getEmailRegistry()
