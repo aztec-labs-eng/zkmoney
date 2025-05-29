@@ -12,11 +12,8 @@ import {
 import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
 import { AssetDropdown } from "../AssetDropdown"
-import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { TransactionService } from "src/backend/services"
 import { useEmail, usePayToEmail, useServiceStatus } from "src/hooks"
 import { lookupEmailAddress, EMAIL_REGEX } from "src/utils/emailUtils"
-import { getPaymentOptions } from "@obsidion/kernel"
 
 export function PayToEmail() {
   const [email, setEmail] = useState("")
@@ -38,7 +35,14 @@ export function PayToEmail() {
 
   // Add emailRegistry service
   const { emailRegistryService } = useEmail()
-  const { payToEmailService } = usePayToEmail()
+  const {
+    payToEmailService,
+    isProcessing,
+    currentQueueId,
+    sendPaymentToEmail,
+    generatePaymentLink,
+  } = usePayToEmail()
+
   const [emailLookupStatus, setEmailLookupStatus] = useState<{
     success: boolean
     message: string
@@ -50,7 +54,7 @@ export function PayToEmail() {
   const hasAttemptedLoad = useRef(false)
 
   // Connect to service status if queueId exists
-  useServiceStatus(payToEmailService, queueId)
+  useServiceStatus(payToEmailService, queueId || currentQueueId)
 
   // Add effect to update selectedAsset when assets are loaded
   useEffect(() => {
@@ -111,144 +115,51 @@ export function PayToEmail() {
       return
     }
 
-    if (!pxe) {
-      setError("PXE not initialized")
-      return
-    }
-
     setLoading(true)
     setError(null)
 
     try {
-      // Get transaction queue service
-      const queueService = TransactionQueueService.getInstance()
-
-      // Create transaction queue item - estimated 30s for full process
-      const newQueueId = queueService.addToQueue(
-        `Send ${amount} ${selectedAsset.symbol} to ${email}`,
-        240000,
+      // Use our enhanced hook function to send payment
+      const result = await sendPaymentToEmail(
+        email,
+        amount,
+        selectedAsset,
+        emailLookupStatus?.success || false,
+        emailLookupStatus?.address,
       )
-      setQueueId(newQueueId)
 
-      // Get payment options
-      const paymentOptions = await getPaymentOptions()
+      if (!result.success) {
+        throw new Error(result.error || "Failed to send payment")
+      }
 
-      // Check if email is registered and we should send directly
+      // Set queue ID for service status tracking
+      if (result.queueId) {
+        setQueueId(result.queueId)
+      }
+
+      // Handle direct transfer to registered email
       if (emailLookupStatus?.success && emailLookupStatus.address) {
-        // Direct transfer to the registered address using the service
-        const result = await payToEmailService.sendDirectToAddress(
-          emailLookupStatus.address,
-          amount,
-          selectedAsset,
-          email,
-          paymentOptions,
-        )
-
-        // Create transaction record
-        TransactionService.addTokenTransaction(
-          "send",
-          {
-            symbol: selectedAsset.symbol,
-            name: selectedAsset.name,
-            address: selectedAsset.address,
-            logo: selectedAsset.logo,
-            amount: parseFloat(amount),
-            decimals: selectedAsset.decimals,
-            price: selectedAsset.price || 0,
-          },
-          "success",
-          await result.txHash,
-          emailLookupStatus.address,
-          email,
-        )
-
-        // Update transaction with completion information
-        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
-
         setSuccess(true)
-      } else {
-        // Use the escrow process for unregistered emails via the service
-        const result = await payToEmailService.createPayToEmail(
-          email,
-          amount,
-          selectedAsset,
-          paymentOptions,
-        )
-
-        // Get the initial result data
-        const {
-          escrowSecret,
-          senderAddress,
-          partialAddress,
-          email: resultEmail,
-          tokenAddress: resultTokenAddress,
-        } = result
-        const txHash = (await result.txHash).toString()
-
-        // Generate and store the payment link
-        const paylink = payToEmailService.generatePaymentLink(
-          escrowSecret,
-          senderAddress,
-          partialAddress,
-          resultTokenAddress,
-        )
-        setGeneratedPaylink(paylink)
-
+      }
+      // Handle escrow process for unregistered email
+      else if (
+        result.escrowSecret &&
+        result.senderAddress &&
+        result.partialAddress &&
+        result.tokenAddress
+      ) {
         // Store escrow details for UI display
-        setEscrowSecret(escrowSecret)
-        setKernelAccountAddress(senderAddress)
-        setPartialAddress(partialAddress)
-        setTokenAddress(resultTokenAddress)
+        setEscrowSecret(result.escrowSecret)
+        setKernelAccountAddress(result.senderAddress)
+        setPartialAddress(result.partialAddress)
+        setTokenAddress(result.tokenAddress)
 
-        // Create transaction record
-        TransactionService.createEmailPaymentTransaction(
-          newQueueId,
-          txHash,
-          "Pay To Email",
-          {
-            symbol: selectedAsset.symbol,
-            name: selectedAsset.name,
-            address: selectedAsset.address,
-            logo: selectedAsset.logo,
-            amount: parseFloat(amount),
-            decimals: selectedAsset.decimals,
-            price: selectedAsset.price || 0,
-          },
-          resultEmail,
-          escrowSecret,
-          senderAddress,
-          partialAddress,
-          resultTokenAddress,
-          paylink,
-        )
-
-        // mark as being mined
-        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
-
-        const paymentData = {
-          escrowSecret,
-          kernelAccountAddress: senderAddress,
-          partialAddress,
-          generatedPaylink: paylink,
-          timestamp: Date.now(),
+        // Store the payment link
+        if (result.paymentLink) {
+          setGeneratedPaylink(result.paymentLink)
         }
-        localStorage.setItem("obsidion_email_payment_data", JSON.stringify(paymentData))
 
         setSuccess(true)
-
-        // Wait for the transaction to complete
-        await result.txPromise
-
-        // Update status to completed
-        queueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
-
-        // Update transaction with completion information
-        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
-
-        // Set the success state
-        setSuccess(true)
-
-        // Store the payment data when successful
       }
     } catch (err) {
       console.error("Failed to send payment:", err)
@@ -433,7 +344,7 @@ export function PayToEmail() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="recipient@example.com"
-              disabled={loading}
+              disabled={loading || isProcessing}
               className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 transition-all duration-200"
             />
 
@@ -448,7 +359,7 @@ export function PayToEmail() {
                 ) : (
                   <button
                     onClick={() => handleCheckEmail(true)}
-                    disabled={loading}
+                    disabled={loading || isProcessing}
                     className="w-full text-sm py-1 px-3 mt-1 bg-purple-100 dark:bg-blue-900 text-purple-700 dark:text-blue-300 rounded hover:bg-purple-200 dark:hover:bg-blue-800 transition-colors flex items-center justify-center gap-2"
                   >
                     <Mail className="h-3 w-3" />
@@ -508,7 +419,7 @@ export function PayToEmail() {
                 placeholder="0.00"
                 value={amount}
                 onChange={handleAmountChange}
-                disabled={loading}
+                disabled={loading || isProcessing}
                 className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 transition-all duration-200"
               />
               {amount && (
@@ -526,6 +437,7 @@ export function PayToEmail() {
             onClick={handleSend}
             disabled={
               loading ||
+              isProcessing ||
               !email ||
               !amount ||
               !selectedAsset ||
@@ -535,6 +447,7 @@ export function PayToEmail() {
             className={cn(
               "w-full mt-4 px-4 py-3 flex items-center justify-center rounded-md transition-all duration-200",
               loading ||
+                isProcessing ||
                 !email ||
                 !amount ||
                 !selectedAsset ||
@@ -544,7 +457,7 @@ export function PayToEmail() {
                 : "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900 transform hover:scale-[1.02]",
             )}
           >
-            {loading ? (
+            {loading || isProcessing ? (
               <div className="flex items-center gap-2">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 Sending...

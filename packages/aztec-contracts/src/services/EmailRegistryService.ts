@@ -549,9 +549,13 @@ export class EmailRegistryService extends EventEmitter {
           emailRegistry.address,
           args,
         )
-        if (!preassociatedAddress) {
-          throw new Error("Failed to get associated address")
+
+        // Check if address has 10 or more leading zeros
+        const addrStr = preassociatedAddress.toString()
+        if (addrStr.startsWith("0x") && addrStr.slice(2).startsWith("0".repeat(10))) {
+          return null
         }
+
         associatedAddress = preassociatedAddress ? preassociatedAddress.toString() : null
       } else {
         associatedAddress = await emailRegistry
