@@ -188,35 +188,32 @@ export const useIdentityRegistry = (wait?: boolean) => {
   const checkExistingZkID = useCallback(
     async (kernelAccount?: KernelAccountWalletWithKey) => {
       try {
-        if (!identityRegistryService || !kernelAccount || !pxe) return false
-
-        // First check the cache using IdentityStorage
-        const accountAddress = kernelAccount.getAddress().toString()
-        const storedIdentity = await IdentityStorage.getIdentity(accountAddress)
-
-        if (storedIdentity) {
-          setZkIDAdded(storedIdentity.hasZkID)
-          return storedIdentity.hasZkID
-        }
-
-        // If not in cache, check contract
-        const isValid = await identityRegistryService.checkExistingzkID(kernelAccount)
-
-        // Save result to cache
-        IdentityStorage.saveIdentityToCache(accountAddress, isValid)
-
-        // If zkID exists, set zkIDAdded to true
-        if (isValid) {
-          console.log("Found existing ZKPassport ID for current account:", isValid)
-          setZkIDAdded(true)
-        } else {
-          console.log("No ZKPassport ID found for current account")
+        if (!identityRegistryService || !kernelAccount || !pxe) {
           setZkIDAdded(false)
+          return false
         }
 
-        return isValid
+        const accountAddress = kernelAccount.getAddress().toString()
+
+        // Always check on-chain state to verify it actually exists
+        const existsOnChain = await identityRegistryService.checkExistingzkID(kernelAccount)
+
+        if (existsOnChain) {
+          // ZK ID exists on-chain, update local storage and UI
+          IdentityStorage.saveIdentityToCache(accountAddress, true)
+          setZkIDAdded(true)
+          console.log("ZKPassport ID exists on-chain for current account")
+        } else {
+          // ZK ID doesn't exist on-chain, remove from local storage
+          IdentityStorage.clearIdentityCache(accountAddress)
+          setZkIDAdded(false)
+          console.log("No ZKPassport ID found on-chain, cleared local storage")
+        }
+
+        return existsOnChain
       } catch (error) {
-        console.warn("Error checking existing ZKPassport ID:", error)
+        console.error("Error checking existing ZKPassport ID:", error)
+        setZkIDAdded(false)
         return false
       }
     },

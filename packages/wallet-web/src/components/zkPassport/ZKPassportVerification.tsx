@@ -43,7 +43,7 @@ export function ZKPassportVerification() {
     initZKPassport()
   }, [initZKPassport])
 
-  // Check if the user already has a zkID when component loads
+  // Check if the user already has a zkID when component loads and validate against on-chain state
   useEffect(() => {
     if (kernelAccount) {
       checkExistingZkID(kernelAccount)

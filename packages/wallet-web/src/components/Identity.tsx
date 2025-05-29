@@ -2,7 +2,7 @@ import { useState, useEffect } from "react"
 import { ZKPassportVerification } from "./zkPassport/ZKPassportVerification"
 import { Trash2, Settings, Mail, CreditCardIcon as IdCardIcon } from "lucide-react"
 import { useAccountContext } from "src/contexts"
-import { AccountStorage, EmailStorage } from "src/backend"
+import { AccountStorage } from "src/backend"
 import { AddEmail, RemoveEmailConfirm, AccountsManager } from "./modals"
 import { compAddrToAztecAddrStr } from "src/utils"
 import { UnlinkEmailModal } from "./modals/UnlinkEmail"
@@ -22,7 +22,7 @@ export function Identity() {
   )
   const [showUnlinkEmailModal, setShowUnlinkEmailModal] = useState(false)
   const [showUnlinkIdentityModal, setShowUnlinkIdentityModal] = useState(false)
-  const { emailRegistryService } = useEmail()
+  const { emailRegistryService, getEmailForAddress } = useEmail()
 
   // Load current account
   useEffect(() => {
@@ -90,7 +90,7 @@ export function Identity() {
 
     setIsLoadingEmail(true)
     try {
-      const email = EmailStorage.getRegisteredEmail(currentAccount.address)
+      const email = getEmailForAddress(currentAccount.address)
       console.log("email: ", email)
 
       //check if email actually exists

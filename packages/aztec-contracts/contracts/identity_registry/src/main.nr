@@ -18,6 +18,7 @@ contract IdentityRegistry {
     global ZERO_ADDRESS: AztecAddress = AztecAddress::from_field(
         0x0000000000000000000000000000000000000000000000000000000000000000,
     );
+    global ZERO_FIELD: Field = 0x0000000000000000000000000000000000000000000000000000000000000000;
    
 
    
@@ -121,21 +122,31 @@ contract IdentityRegistry {
             IdentityRegistry::at(context.this_address())._remove_zkID(zk_id, address).enqueue(&mut context);
         }
         else {
-            IdentityRegistry::at(context.this_address())._add_zkID(zk_id, address).enqueue(&mut context);
+            IdentityRegistry::at(context.this_address())._add_zkID(zk_id).enqueue(&mut context);
         }
-    }
+    } 
 
 
     #[public]
     #[internal]
     fn _add_zkID(zk_id: Field, address: AztecAddress) {
+        //read the current zkID for the address
+        let current_address_to_zkID = storage.addressToZKPassportID.at(address).read();
+        let current_zkID_to_address = storage.zkPassportIDtoAddress.at(zk_id).read();
+
+        assert(current_address_to_zkID == 0, "zkID already exists for address");
+        assert(current_zkID_to_address == ZERO_ADDRESS, "address already exists for zkID");
+
         storage.zkPassportIDtoAddress.at(zk_id).write(address);
         storage.addressToZKPassportID.at(address).write(zk_id);
     }
 
     #[public]
     #[internal]
-    fn _remove_zkID(zk_id: Field, address: AztecAddress) {
+    fn _remove_zkID(zk_id: Field) {
+        let address = storage.zkPassportIDtoAddress.at(zk_id).read();
+        assert(address != ZERO_ADDRESS, "No address found for zkID");
+
         storage.zkPassportIDtoAddress.at(zk_id).write(ZERO_ADDRESS);
         storage.addressToZKPassportID.at(address).write(0);
     }
