@@ -21,11 +21,9 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
 
     // Try to get ContractService singleton instance
     try {
-      if (this.contractService) {
-        this.contractService.registerContractWithName("devModule").catch((error) => {
-          console.error("Failed to register contracts during initialization:", error)
-        })
-      }
+      this.contractService.registerContractWithName("devModule").catch((error) => {
+        console.error("Failed to register contracts during initialization:", error)
+      })
     } catch (error) {
       console.log("ContractService not yet initialized, will try to fetch later if needed")
     }

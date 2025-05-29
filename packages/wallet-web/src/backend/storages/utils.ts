@@ -11,7 +11,7 @@ import {
 import {
   OBSIDION_DEPLOYER_SECRET_KEY,
   ContractService,
-  ObsidionDeployerFPCContractService,
+  ObsidionDeployerFPCContractClass,
   AUTH_TYPE,
 } from "@obsidion/kernel"
 // Import ContractService directly from the artifact directory to ensure we get the latest version
@@ -132,7 +132,7 @@ async function registerObsidionDeployerOnly(
         await AccountManager.create(
           pxe,
           Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
-          new ObsidionDeployerFPCContractService(
+          await ObsidionDeployerFPCContractClass.create(
             GrumpkinScalar.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
             node,
           ),

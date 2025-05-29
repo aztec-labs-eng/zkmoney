@@ -24,10 +24,11 @@ import {
   createEthereumChain,
   ExtendedViemWalletClient,
 } from "@aztec/ethereum"
-import { ObsidionDeployerFPCContractService } from "../services/ObsidionDeployerFPCService.js"
+import { ObsidionDeployerFPCContractClass } from "../services/ObsidionDeployerFPCContractClass.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FEE_MULTIPLIER, L1_CHAIN_ID, TESTNET_TIMEOUT } from "../utils/index.js"
 import { getSponsoredFeePaymentMethod } from "./sponsored_feepayment_method.js"
+import { getSponsoredFPCAddress } from "./sponsored_fpc.js"
 //everything is done on one pxe for now.
 
 const MONEYMONEY = 1000000000000000000000n
@@ -111,7 +112,11 @@ export class FeeJuiceDeployer {
     const secretKey = Fr.fromHexString(OBSIDION_DEPLOYER_SECRET_KEY)
     const signinigKey = Fq.random()
 
-    const accountContract = new ObsidionDeployerFPCContractService(signinigKey, this.aztecNode)
+    const accountContract = await ObsidionDeployerFPCContractClass.create(
+      signinigKey,
+      this.aztecNode,
+    )
+
     console.log("accountContract:", accountContract)
     console.log("secretKey:", secretKey.toString())
     this.accountManager = await AccountManager.create(this.pxe, secretKey, accountContract)
@@ -408,5 +413,28 @@ export async function createFeeJuiceDeployer(
     deployer?: AccountWallet
   },
 ) {
+  if (!isTestnet) {
+    try {
+      const sponsoredFPCAddress = await getSponsoredFPCAddress()
+
+      const sponsoredFPCContract = await aztecNode.getContract(sponsoredFPCAddress)
+      console.log("sponsoredFPCContract", sponsoredFPCContract)
+
+      if (!sponsoredFPCContract) {
+        console.log("Sponsored FPC contract not found, skipping...")
+        return
+      }
+
+      await pxe.registerContract({
+        instance: sponsoredFPCContract,
+        artifact: (
+          await import("@aztec/noir-contracts.js/SponsoredFPC")
+        ).SponsoredFPCContractArtifact,
+      })
+    } catch (error) {
+      console.error("Error registering sponsored FPC contract:", error)
+      return undefined
+    }
+  }
   return new FeeJuiceDeployer(pxe, aztecNode, l1RpcUrl, isTestnet, options)
 }

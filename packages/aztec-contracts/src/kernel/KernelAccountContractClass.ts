@@ -30,26 +30,29 @@ export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider 
 export class KernelAccountContractClass extends DefaultAccountContract {
   private contractService: ContractService = ContractService.getInstance()
 
-  constructor(
+  public static async create(
+    authWitnessProvider: KernelAuthenticatorInterface,
+    emailParams?: EmailParams,
+  ) {
+    try {
+      const classInstance = new KernelAccountContractClass(authWitnessProvider, emailParams)
+      await classInstance.contractService.registerContractWithName("kernelAccount")
+      return classInstance
+    } catch (error) {
+      console.error("Error registering kernel account contract:", error)
+      throw error
+    }
+  }
+
+  private constructor(
     private authWitnessProvider: KernelAuthenticatorInterface,
     private emailParams?: EmailParams,
   ) {
     super()
-
-    try {
-      if (this.contractService) {
-        this.contractService.registerContractWithName("kernelAccount").catch((error: any) => {
-          console.error("Error registering kernel account contract:", error)
-        })
-      }
-    } catch (error) {
-      console.error("Error getting ContractService instance:", error)
-    }
   }
 
   getContractArtifact(): Promise<ContractArtifact> {
     return this.contractService.getArtifactForContract("kernelAccount")
-    // return Promise.resolve(this.artifact)
   }
 
   async getDeploymentFunctionAndArgs() {

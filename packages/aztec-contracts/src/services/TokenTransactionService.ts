@@ -53,14 +53,12 @@ export class TokenTransactionService extends EventEmitter {
     this.node = node
 
     try {
-      if (this.contractService) {
-        this.contractService.registerContractWithName(this.tokenType).catch((error) => {
-          console.error("Error registering token contract:", error)
-        })
-        this.contractService.registerContractWithName("tokenDripper").catch((error) => {
-          console.error("Error registering token dripper contract:", error)
-        })
-      }
+      this.contractService.registerContractWithName(this.tokenType).catch((error) => {
+        console.error("Error registering token contract:", error)
+      })
+      this.contractService.registerContractWithName("tokenDripper").catch((error) => {
+        console.error("Error registering token dripper contract:", error)
+      })
     } catch (error) {
       console.error("Error getting ContractService instance:", error)
     }

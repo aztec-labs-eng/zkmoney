@@ -7,7 +7,7 @@ const backendUrl = import.meta.env.VITE_BACKEND_URL || "https://registry.obsidio
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
 
 export const useEmail = () => {
-  const { pxe, currentNetwork, isPXESynched, aztecNode } = useNetworkContext()
+  const { pxe, currentNetwork, aztecNode } = useNetworkContext()
   const { obsidionDeployer } = useObsidionDeployerContext()
   const [emailRegistryService, setEmailRegistryService] = useState<EmailRegistryService | null>(
     null,
@@ -16,7 +16,7 @@ export const useEmail = () => {
 
   useEffect(() => {
     const initEmailService = async () => {
-      if (!pxe || !currentNetwork || !isPXESynched || !aztecNode || !obsidionDeployer) return
+      if (!pxe || !currentNetwork || !aztecNode || !obsidionDeployer) return
 
       try {
         const admin = obsidionDeployer
@@ -52,7 +52,7 @@ export const useEmail = () => {
       }
     }
     initEmailService()
-  }, [pxe, aztecNode, isPXESynched, currentNetwork, obsidionDeployer])
+  }, [pxe, aztecNode, currentNetwork, obsidionDeployer])
 
   // periodical check if jwik isn't expired and update jwk if expired
   useEffect(() => {

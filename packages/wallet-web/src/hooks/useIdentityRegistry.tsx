@@ -4,14 +4,14 @@ import { useNetworkContext, useObsidionDeployerContext } from "src/contexts"
 import { ContractService, IdentityRegistryService } from "@obsidion/kernel"
 
 export const useIdentityRegistry = () => {
-  const { pxe, isPXESynched, aztecNode } = useNetworkContext()
+  const { pxe, aztecNode } = useNetworkContext()
   const { obsidionDeployer } = useObsidionDeployerContext()
   const [identityRegistryService, setIdentityRegistryService] =
     useState<IdentityRegistryService | null>(null)
 
   useEffect(() => {
     const initIdentityRegistryService = async () => {
-      if (!pxe || !isPXESynched || !aztecNode || !obsidionDeployer) return
+      if (!pxe || !aztecNode || !obsidionDeployer) return
 
       try {
         const admin = obsidionDeployer
@@ -35,7 +35,7 @@ export const useIdentityRegistry = () => {
       }
     }
     initIdentityRegistryService()
-  }, [pxe, aztecNode, isPXESynched, obsidionDeployer])
+  }, [pxe, aztecNode, obsidionDeployer])
 
   return { identityRegistryService, setIdentityRegistryService }
 }

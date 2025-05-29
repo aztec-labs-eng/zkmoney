@@ -14,36 +14,27 @@ import {
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
 import { ContractService } from "../services/ContractService.js"
-import { computeArtifactHash } from "@aztec/stdlib/contract"
 
 /**
  * Account contract that authenticates transactions using Schnorr signatures
  * verified against a Grumpkin public key stored in an immutable encrypted note.
  */
-export class ObsidionDeployerFPCContractService extends DefaultAccountContract {
+export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
   private contractService: ContractService = ContractService.getInstance()
 
-  public async create() {
+  public static async create(signingPrivateKey: GrumpkinScalar, aztecNode: AztecNode) {
     try {
-      await this.contractService.registerContractWithName("obsidionDeployerFPC")
+      const classInstance = new ObsidionDeployerFPCContractClass(signingPrivateKey, aztecNode)
+      await classInstance.contractService.registerContractWithName("obsidionDeployerFPC")
+      return classInstance
     } catch (error) {
       console.error("Error registering obsidion deployer fpc contract:", error)
+      throw error
     }
-    return this
   }
 
-  constructor(private signingPrivateKey: GrumpkinScalar, private aztecNode: AztecNode) {
+  private constructor(private signingPrivateKey: GrumpkinScalar, private aztecNode: AztecNode) {
     super()
-
-    // try {
-    //   if (this.contractService) {
-    //     this.contractService.registerContractWithName("obsidionDeployerFPC").catch((error: any) => {
-    //       console.error("Error registering obsidion deployer fpc contract:", error)
-    //     })
-    //   }
-    // } catch (error) {
-    //   console.error("Error getting ContractService instance:", error)
-    // }
   }
 
   async getDeploymentFunctionAndArgs() {
@@ -122,10 +113,10 @@ export async function getObsidionDeployerFPCWallet(
     throw new Error("Address or signing private key not found")
   }
 
-  const obsidionDeployerService = await new ObsidionDeployerFPCContractService(
+  const obsidionDeployerService = await ObsidionDeployerFPCContractClass.create(
     signingPrivateKey,
     aztecNode,
-  ).create()
+  )
 
   return getWallet(pxe, address, obsidionDeployerService)
 }

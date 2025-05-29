@@ -17,10 +17,10 @@ let webAuthnInProgress = false
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
 
 export class WebAuthnAuthenticatorService implements KernelAuthenticatorService {
+  private contractService: ContractService = ContractService.getInstance()
   private webauthnModuleAddress: AztecAddress | undefined
   private authenticator: WebAuthnAuthenticator | undefined
   private storage: IWebAuthnAuthenticatorServiceStorage
-  private contractService: ContractService = ContractService.getInstance()
   private deployer: AccountWallet | undefined
   private userWallet: AccountWallet | undefined
   private webauthnAPI: IWebAuthnAPI
@@ -44,11 +44,9 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
 
     // Try to get ContractService singleton instance
     try {
-      if (this.contractService) {
-        this.contractService.registerContractWithName("webauthnModule").catch((error: any) => {
-          console.error("Failed to register contracts during initialization:", error)
-        })
-      }
+      this.contractService.registerContractWithName("webauthnModule").catch((error: any) => {
+        console.error("Failed to register contracts during initialization:", error)
+      })
     } catch (error) {
       console.log("ContractService not yet initialized, will try to fetch later if needed")
     }

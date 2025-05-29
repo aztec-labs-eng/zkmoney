@@ -18,27 +18,28 @@ import {
   JwtInput,
 } from "../email/utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { EmailRegistryStoreClient } from "../email/RegistryStoreClient.js"
-import { PublicKeyRegistry } from "../email/PublicKeyRegistry.js"
+import { EmailRegistryStoreClient, PublicKeyRegistry } from "../email/index.js"
 import {
   FEE_MULTIPLIER,
-  RETRY_TRANSACTION_WAIT_OPTIONS,
   TESTNET_TIMEOUT,
-} from "../utils/constants.js"
-import { createAsyncTransaction, isValidBool } from "../utils/helper.js"
-import { EmailTransactionResult, EmailRemoveTransactionResult } from "../utils/types.js"
-import { simulatePublicCall } from "../utils/simulatePublic.js"
+  createAsyncTransaction,
+  isValidBool,
+  EmailTransactionResult,
+  EmailRemoveTransactionResult,
+  simulatePublicCall,
+} from "../utils/index.js"
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
 import { ContractService } from "./ContractService.js"
 import assert from "assert"
+
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 
 export class EmailRegistryService extends EventEmitter {
+  private contractService: ContractService = ContractService.getInstance()
   private admin: AccountWallet
   private emailRegistryStoreClient: EmailRegistryStoreClient
   private googleClientId: string
   private emailRegistryAddress: AztecAddress | undefined
-  private contractService: ContractService | undefined
 
   constructor(
     admin: AccountWallet,
@@ -55,13 +56,9 @@ export class EmailRegistryService extends EventEmitter {
 
     //try to get ContractService singleton Instance
     try {
-      this.contractService = ContractService.getInstance()
-
-      if (this.contractService) {
-        this.contractService.registerContractWithName("emailRegistry").catch((error) => {
-          console.error("Error registering email registry contract:", error)
-        })
-      }
+      this.contractService.registerContractWithName("emailRegistry").catch((error) => {
+        console.error("Error registering email registry contract:", error)
+      })
     } catch (error) {
       console.error("Error getting ContractService instance:", error)
     }
@@ -99,47 +96,34 @@ export class EmailRegistryService extends EventEmitter {
 
     // If we still don't have an address, try to get it from ContractService
     if (!this.emailRegistryAddress) {
-      if (!this.contractService) {
-        try {
-          this.contractService = ContractService.getInstance()
-        } catch (error) {
-          throw new Error("ContractService not available, cannot fetch contract")
+      try {
+        //get address from contract service
+        this.emailRegistryAddress = await this.contractService.getContractAddress("emailRegistry")
+        if (!this.emailRegistryAddress) {
+          throw new Error("Email registry address not found")
         }
-      }
-      if (this.contractService) {
-        try {
-          //get address from contract service
-          this.emailRegistryAddress = await this.contractService.getContractAddress("emailRegistry")
-          if (!this.emailRegistryAddress) {
-            throw new Error("Email registry address not found")
-          }
-          console.log(`Fetched Email Registry contract at ${this.emailRegistryAddress.toString()}`)
-        } catch (error) {
-          console.error("Error fetching Email Registry contract from ContractService:", error)
-          throw error
-        }
-      }
-
-      if (!this.emailRegistryAddress) {
-        throw new Error("Email registry address not found")
+        console.log(`Fetched Email Registry contract at ${this.emailRegistryAddress.toString()}`)
+      } catch (error) {
+        console.error("Error fetching Email Registry contract from ContractService:", error)
+        throw error
       }
     }
 
+    if (!this.emailRegistryAddress) {
+      throw new Error("Email registry address not found")
+    }
+
     // At this point we should have an address, create and return the contract instance
-    if (this.contractService) {
-      try {
-        const artifact = await this.contractService.getArtifactForContract("emailRegistry")
-        return this.contractService.getContractWithArtifactAndAddress(
-          this.emailRegistryAddress,
-          this.admin,
-          artifact,
-        )
-      } catch (error) {
-        console.error("Error creating instance from existing address:", error)
-        throw error
-      }
-    } else {
-      throw new Error("Contract service not available to create instance from address")
+    try {
+      const artifact = await this.contractService.getArtifactForContract("emailRegistry")
+      return this.contractService.getContractWithArtifactAndAddress(
+        this.emailRegistryAddress,
+        this.admin,
+        artifact,
+      )
+    } catch (error) {
+      console.error("Error creating instance from existing address:", error)
+      throw error
     }
   }
 

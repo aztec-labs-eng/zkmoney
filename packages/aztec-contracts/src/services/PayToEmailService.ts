@@ -10,8 +10,6 @@ import {
   DeployOptions,
   ContractArtifact,
   TxStatus,
-  loadContractArtifact,
-  NoirCompiledContract,
 } from "@aztec/aztec.js"
 import { PartialAddress } from "@aztec/stdlib/contract"
 import { computeAddress } from "@aztec/stdlib/keys"
@@ -52,12 +50,12 @@ export type Asset = {
 }
 
 export class PayToEmailService extends EventEmitter {
+  private contractService: ContractService = ContractService.getInstance()
   private sender: AccountWallet
   private pxe: PXE
   private node: AztecNode
   private escrowContract?: AccountEscrowContract
   private tokenService: TokenTransactionService
-  private contractService: ContractService
 
   private MAX_EMAIL_LENGTH = 64
 
@@ -76,8 +74,6 @@ export class PayToEmailService extends EventEmitter {
     this.node = node
     this.escrowContract = escrowContract
     this.tokenService = tokenService
-    // Initialize ContractService and TokenService
-    this.contractService = ContractService.getInstance(node, pxe, "sandbox")
   }
 
   /**
@@ -263,11 +259,6 @@ export class PayToEmailService extends EventEmitter {
 
           // Derive public keys for escrow account
           const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
-
-          // const preartifact = await import(
-          //   "../../contracts/account_escrow/target/account_escrow-AccountEscrow.json"
-          // )
-          // const artifacta = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
           const artifacta = await this.contractService.getArtifactForContract(
             "accountEscrow" as ContractName,
           )
@@ -535,12 +526,7 @@ export class PayToEmailService extends EventEmitter {
           try {
             // Check if the waiting period has passed
             this.emit("status", "checking", 30)
-            // const timestampCheck = await escrowContract.methods.check_timestamp().simulate()
 
-            // const preartifacta = await import(
-            //   "../../contracts/account_escrow/target/account_escrow-AccountEscrow.json"
-            // )
-            // const artifacta = loadContractArtifact(preartifacta as unknown as NoirCompiledContract)
             const artifact = await this.contractService.getArtifactForContract(
               "accountEscrow" as ContractName,
             )
@@ -618,10 +604,6 @@ export class PayToEmailService extends EventEmitter {
       const emailHash = Fr.random()
       let amount = 0
 
-      // const preartifact = await import(
-      //   "../../contracts/account_escrow/target/account_escrow-AccountEscrow.json"
-      // )
-      // const artifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
       const artifact = await this.contractService.getArtifactForContract(
         "accountEscrow" as ContractName,
       )

@@ -85,7 +85,7 @@ export class KernelAccountService {
       emailParams: options.emailParams,
     })
 
-    const kernelAccountContractClass: KernelAccountContractClass = new KernelAccountContractClass(
+    const kernelAccountContractClass = await KernelAccountContractClass.create(
       authWitnessProvider,
       options.emailParams,
     )
@@ -197,7 +197,7 @@ export class KernelAccountService {
     salt: Salt,
     options: GetKernelAccountWalletOptions,
   ): Promise<KernelAccountWalletWithKey> {
-    const kernelAccountContractClass: KernelAccountContractClass = new KernelAccountContractClass(
+    const kernelAccountContractClass = await KernelAccountContractClass.create(
       authWitnessProvider,
       options.emailParams,
     )
@@ -288,7 +288,7 @@ export class KernelAccountService {
     const accountManager = await AccountManager.create(
       pxe,
       secretKey,
-      new KernelAccountContractClass(mockKernelAuthenticator),
+      await KernelAccountContractClass.create(mockKernelAuthenticator),
       salt,
     )
     return accountManager.getAddress()

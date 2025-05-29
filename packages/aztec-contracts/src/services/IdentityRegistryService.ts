@@ -3,16 +3,15 @@ import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
   FEE_MULTIPLIER,
-  RETRY_TRANSACTION_WAIT_OPTIONS,
   TESTNET_TIMEOUT,
-} from "../utils/constants.js"
+  createAsyncTransaction,
+  isValidBool,
+  IdentityTransactionResult,
+  simulatePublicCall,
+} from "../utils/index.js"
 import { EventEmitter } from "eventemitter3"
-import { createAsyncTransaction, isValidBool } from "../utils/helper.js"
-import { IdentityTransactionResult } from "../utils/types.js"
-import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
 import { ContractService } from "./ContractService.js"
-import { ContractBase } from "@aztec/aztec.js"
 
 export interface ContractProofData {
   vkeys: {
@@ -42,9 +41,9 @@ export interface ContractProofData {
 }
 
 export class IdentityRegistryService extends EventEmitter {
+  private contractService: ContractService = ContractService.getInstance()
   private admin: AccountWallet
   private identityRegistryAddress: AztecAddress | undefined
-  private contractService: ContractService | undefined
 
   constructor(admin: AccountWallet, identityRegistryAddress?: AztecAddress) {
     super()
@@ -53,13 +52,9 @@ export class IdentityRegistryService extends EventEmitter {
 
     // Try to get ContractService singleton instance
     try {
-      this.contractService = ContractService.getInstance()
-
-      if (this.contractService) {
-        this.contractService.registerContractWithName("identityRegistry").catch((error) => {
-          console.error("Failed to register contracts during initialization:", error)
-        })
-      }
+      this.contractService.registerContractWithName("identityRegistry").catch((error) => {
+        console.error("Failed to register contracts during initialization:", error)
+      })
     } catch (error) {
       console.log("ContractService not yet initialized, will try to fetch later if needed")
     }
@@ -107,43 +102,24 @@ export class IdentityRegistryService extends EventEmitter {
     // If we still have no address, try ContractService as fallback
     if (!this.identityRegistryAddress) {
       // Try to get ContractService if we don't have it yet
-      if (!this.contractService) {
-        try {
-          this.contractService = ContractService.getInstance()
-        } catch (error) {
-          // If we still can't get the ContractService, we'll throw the normal error below
-        }
-      }
 
-      if (this.contractService) {
-        try {
-          // Get address from ContractService
-          this.identityRegistryAddress = await this.contractService.getContractAddress(
-            "identityRegistry",
-          )
-          if (!this.identityRegistryAddress) {
-            throw new Error("Identity registry address not found")
-          }
-          console.log(
-            `Retrieved Identity Registry address from ContractService: ${this.identityRegistryAddress.toString()}`,
-          )
-        } catch (error) {
-          console.error("Error fetching Identity Registry address from ContractService:", error)
+      try {
+        // Get address from ContractService
+        this.identityRegistryAddress = await this.contractService.getContractAddress(
+          "identityRegistry",
+        )
+        if (!this.identityRegistryAddress) {
+          throw new Error("Identity registry address not found")
         }
+        console.log(
+          `Retrieved Identity Registry address from ContractService: ${this.identityRegistryAddress.toString()}`,
+        )
+      } catch (error) {
+        console.error("Error fetching Identity Registry address from ContractService:", error)
       }
 
       if (!this.identityRegistryAddress) {
         throw new Error("Identity registry address not found")
-      }
-    }
-
-    // At this point we should have an address, try to create contract instance
-    if (!this.contractService) {
-      try {
-        this.contractService = ContractService.getInstance()
-      } catch (error) {
-        console.error("Failed to get ContractService:", error)
-        return undefined
       }
     }
 
@@ -189,9 +165,6 @@ export class IdentityRegistryService extends EventEmitter {
       const identityRegistrySecretKey = Fr.random()
       const identityRegistryPublicKeys = (await deriveKeys(identityRegistrySecretKey)).publicKeys
 
-      if (!this.contractService) {
-        this.contractService = ContractService.getInstance()
-      }
       const artifact = await this.contractService.getArtifactForContract("identityRegistry")
 
       const contract = IdentityRegistryContract.deployWithPublicKeys(

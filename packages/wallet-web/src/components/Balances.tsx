@@ -33,7 +33,7 @@ import { AddTokenModal, RemoveTokenModal } from "./modals"
 const ITEMS_PER_PAGE = 10
 
 export function Balance() {
-  const { pxe, isPXESynched } = useNetworkContext()
+  const { pxe } = useNetworkContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset, tokenService } = useAssetContext()
   const { updateSelectedAction } = useUIConfigContext()
   const { kernelAccount, accountExists } = useAccountContext()
@@ -175,7 +175,7 @@ export function Balance() {
 
   return (
     <>
-      {!pxe || (accountExists && !kernelAccount) || !isPXESynched ? (
+      {!pxe || (accountExists && !kernelAccount) ? (
         <div className="px-6 py-4 flex justify-center items-center h-80">
           <div className="flex flex-col items-center animate-fadeIn">
             <p className="text-lg text-gray-600 dark:text-gray-400 my-15">

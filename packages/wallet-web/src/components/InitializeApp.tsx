@@ -9,73 +9,59 @@ import {
 import { useNetworkContext, useObsidionDeployerContext } from "src/contexts"
 import {
   createFeeJuiceDeployer,
-  getSponsoredFPCAddress,
   PayToEmailService,
   TokenTransactionService,
-  ContractService,
   getPaymentOptions,
 } from "@obsidion/kernel"
 import { useEmail, useIdentityRegistry } from "src/hooks"
 import { DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
-  const { pxe, aztecNode, networkStatus, currentNetwork, setIsPXESynched } = useNetworkContext()
-  const [isFeeJuiceInitialized, setIsFeeJuiceInitialized] = useState(false)
+  // hooks
+  const { pxe, aztecNode, networkStatus, currentNetwork } = useNetworkContext()
+  const { contractService, obsidionDeployer, setObsidionDeployer } = useObsidionDeployerContext()
+  const { emailRegistryService } = useEmail()
+  const { identityRegistryService } = useIdentityRegistry()
+
+  // state
+  const [isObsidionDeployerInitialized, setIsObsidionDeployerInitialized] = useState(false)
   const [isEmailRegistryInitialized, setIsEmailRegistryInitialized] = useState(false)
   const [isBurnerContractInitialized, setIsBurnerContractInitialized] = useState(false)
   const [isIdentityRegistryInitialized, setIsIdentityRegistryInitialized] = useState(false)
   const [isDripperInitialized, setIsDripperInitialized] = useState(false)
-  const [isNetworkChecked, setIsNetworkChecked] = useState(false)
-  const [contractService, setContractService] = useState<ContractService | null>(null)
   const [error, setError] = useState<string>()
-  const { obsidionDeployer, setObsidionDeployer } = useObsidionDeployerContext()
-  const { emailRegistryService } = useEmail()
-  const { identityRegistryService } = useIdentityRegistry()
 
   // Purpose of this is to initialise the app for local development to deploy the fee juice and and associated accounts to the sandbox/ environment.
   // Check if we're in local development
 
   useEffect(() => {
     const initializeAppIfTestnet = async () => {
-      if (!pxe || !aztecNode) return
+      if (!pxe || !aztecNode || !contractService) return
 
       try {
-        let network = await NetworkStorage.getNetwork()
-
-        console.log("initializing contract service: ", network)
-        setContractService(ContractService.getInstance(aztecNode, pxe, network.type as any))
-        console.log("contract service: ", contractService)
-
-        if (network.fetchContracts && !network.isInitialized) {
-          // await registerContractFromObsidionPXE(pxe, aztecNode, network)
-          setIsPXESynched(true)
-
-          network.isInitialized = true
-          NetworkStorage.updateNetwork(network.name, network)
-
-          setIsFeeJuiceInitialized(true)
+        if (contractService.getActiveNetwork() === NETWORK.TESTNET) {
+          setIsObsidionDeployerInitialized(true)
           setIsEmailRegistryInitialized(true)
           setIsIdentityRegistryInitialized(true)
-        } else {
-          setIsPXESynched(true)
+          setIsBurnerContractInitialized(true)
+          setIsDripperInitialized(true)
         }
-        setIsNetworkChecked(true)
       } catch (err) {
         console.error("Initialization failed:", err)
         setError(err instanceof Error ? err.message : "Failed to initialize app")
-        setIsNetworkChecked(true)
       }
     }
     initializeAppIfTestnet()
-  }, [pxe, aztecNode])
+  }, [pxe, aztecNode, contractService])
 
   useEffect(() => {
     const updateSandbox = async () => {
       if (
-        isNetworkChecked &&
         isEmailRegistryInitialized &&
         isIdentityRegistryInitialized &&
-        isFeeJuiceInitialized &&
+        isObsidionDeployerInitialized &&
+        isBurnerContractInitialized &&
+        isDripperInitialized &&
         currentNetwork &&
         contractService
       ) {
@@ -97,11 +83,13 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     }
     updateSandbox()
   }, [
-    isNetworkChecked,
     isEmailRegistryInitialized,
     isIdentityRegistryInitialized,
-    isFeeJuiceInitialized,
+    isObsidionDeployerInitialized,
+    isBurnerContractInitialized,
+    isDripperInitialized,
     currentNetwork,
+    contractService,
   ])
 
   // Purpose of this is to initialise the app for local development to deploy the fee juice and and associated accounts to the sandbox/ environment.
@@ -109,7 +97,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initializeObsidionDeployerFPC = async () => {
-      if (!pxe || !aztecNode || !isNetworkChecked || !contractService) return
+      if (!pxe || !aztecNode || !contractService || !currentNetwork) return
 
       try {
         // fetch address regardless of whether we're in prod or not
@@ -117,35 +105,21 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         const storedFpcAddress = await contractService.getContractAddress("obsidionDeployerFPC")
         console.log("storedFpcAddress: ", storedFpcAddress)
 
-        const network = NetworkStorage.getNetworkSync()
-
         if (!storedFpcAddress) {
           console.log("Deploying new FeeJuice contract...")
-          const sponsoredFPCAddress = await getSponsoredFPCAddress()
-          console.log("sponsoredFPCAddress", sponsoredFPCAddress)
-
-          const sponsoredFPCContract = await aztecNode.getContract(sponsoredFPCAddress)
-          console.log("sponsoredFPCContract", sponsoredFPCContract)
-
-          if (!sponsoredFPCContract) {
-            console.log("Sponsored FPC contract not found, skipping...")
-            return
-          }
-
-          await pxe.registerContract({
-            instance: sponsoredFPCContract,
-            artifact: (
-              await import("@aztec/noir-contracts.js/SponsoredFPC")
-            ).SponsoredFPCContractArtifact,
-          })
-
           const feeJuicedeployer = await createFeeJuiceDeployer(
             pxe,
             aztecNode,
-            network.l1RpcUrl,
-            network.type === NETWORK.TESTNET,
+            currentNetwork.l1RpcUrl,
+            currentNetwork.type === NETWORK.TESTNET,
             {},
           )
+
+          if (!feeJuicedeployer) {
+            console.error("Failed to create fee juice deployer")
+            return
+          }
+
           const { feeJuiceContract, obsidionDeployerFPC, obsidionDeployerFPCSigningKey } =
             await feeJuicedeployer.setup()
 
@@ -157,7 +131,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             "obsidionDeployerFPCSigningKey",
             obsidionDeployerFPCSigningKey,
           )
-          contractService.setMyscContractData("burnerContract", false)
+
           setObsidionDeployer(obsidionDeployerFPC)
           console.log("Deployment complete, setting contract in context:", {
             fpcAddress: obsidionDeployerFPC.getAddress().toString(),
@@ -165,9 +139,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             obsidionAddress: obsidionDeployerFPC.getAddress().toString(),
           })
 
-          setIsFeeJuiceInitialized(true)
+          setIsObsidionDeployerInitialized(true)
         } else {
-          setIsFeeJuiceInitialized(true)
+          setIsObsidionDeployerInitialized(true)
         }
       } catch (err) {
         console.error("Initialization failed:", err)
@@ -175,14 +149,14 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       }
     }
 
-    if (!isFeeJuiceInitialized && isNetworkChecked) {
+    if (!isObsidionDeployerInitialized) {
       initializeObsidionDeployerFPC()
     }
-  }, [pxe, aztecNode, isFeeJuiceInitialized, isNetworkChecked])
+  }, [isObsidionDeployerInitialized, pxe, aztecNode, currentNetwork, contractService])
 
   useEffect(() => {
     const initializeIdentityRegistry = async () => {
-      if (!isNetworkChecked || !contractService || !identityRegistryService) return
+      if (!contractService || !identityRegistryService) return
 
       try {
         const storedIdentityRegistryAddress = await contractService.getContractAddress(
@@ -196,22 +170,11 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
           const identityRegistry = await identityRegistryService.deployIdentityRegistry()
 
-          if (!identityRegistry) return
-
           // Save the newly deployed address to storage
           const identityRegistryAddress = identityRegistry.address.toString()
           console.log("Identity Registry deployment complete. Address:", identityRegistryAddress)
           contractService.setContractAddress("identityRegistry", identityRegistry.address)
           console.log("Identity Registry address saved to storage successfully")
-
-          // Register the address with ContractService
-          try {
-            const contractService = ContractService.getInstance()
-            contractService.setContractAddress("identityRegistry", identityRegistry.address)
-            console.log("Identity Registry address registered with ContractService")
-          } catch (error) {
-            console.warn("Failed to register Identity Registry with ContractService:", error)
-          }
 
           setIsIdentityRegistryInitialized(true)
         } else {
@@ -226,12 +189,16 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     if (!isIdentityRegistryInitialized) {
       initializeIdentityRegistry()
     }
-  }, [isIdentityRegistryInitialized, identityRegistryService, isNetworkChecked, contractService])
+  }, [
+    isObsidionDeployerInitialized,
+    isIdentityRegistryInitialized,
+    identityRegistryService,
+    contractService,
+  ])
 
   useEffect(() => {
     const initializeEmail = async () => {
-      if (!isFeeJuiceInitialized || !isNetworkChecked || !contractService || !emailRegistryService)
-        return
+      if (!isObsidionDeployerInitialized || !contractService || !emailRegistryService) return
 
       try {
         const storedEmailRegistryAddress = await contractService.getContractAddress("emailRegistry")
@@ -247,15 +214,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           console.log("Email Registry deployment complete:", emailRegistryAddress)
           contractService.setContractAddress("emailRegistry", emailRegistry.address)
 
-          // Register the address with ContractService
-          try {
-            const contractService = ContractService.getInstance()
-            contractService.setContractAddress("emailRegistry", emailRegistry.address)
-            console.log("Email Registry address registered with ContractService")
-          } catch (error) {
-            console.warn("Failed to register Email Registry with ContractService:", error)
-          }
-
           setIsEmailRegistryInitialized(true)
         } else {
           setIsEmailRegistryInitialized(true)
@@ -266,28 +224,26 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       }
     }
 
-    if (!isEmailRegistryInitialized && isNetworkChecked) {
+    if (!isEmailRegistryInitialized) {
       initializeEmail()
     }
-  }, [isEmailRegistryInitialized, emailRegistryService, contractService, isNetworkChecked])
+  }, [
+    isObsidionDeployerInitialized,
+    isEmailRegistryInitialized,
+    emailRegistryService,
+    contractService,
+  ])
 
   useEffect(() => {
     const initializeBurnerAccount = async () => {
       if (
+        !isObsidionDeployerInitialized ||
         !pxe ||
-        !isFeeJuiceInitialized ||
-        !isNetworkChecked ||
         !aztecNode ||
         !contractService ||
         !obsidionDeployer
       )
         return
-
-      // patch
-      if (NetworkStorage.isProd()) {
-        setIsBurnerContractInitialized(true)
-        return
-      }
 
       try {
         const myscContractData = contractService.getMyscContractData("burnerContract")
@@ -329,10 +285,10 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       initializeBurnerAccount()
     }
   }, [
+    isObsidionDeployerInitialized,
     pxe,
     aztecNode,
     isBurnerContractInitialized,
-    isNetworkChecked,
     contractService,
     obsidionDeployer,
   ])
@@ -342,8 +298,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       if (
         !pxe ||
         !aztecNode ||
-        !isNetworkChecked ||
-        !isFeeJuiceInitialized ||
+        !isObsidionDeployerInitialized ||
         !contractService ||
         !obsidionDeployer
       )
@@ -371,7 +326,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     if (!isDripperInitialized) {
       initializeDripper()
     }
-  }, [pxe, aztecNode, isNetworkChecked, isFeeJuiceInitialized, contractService, obsidionDeployer])
+  }, [pxe, aztecNode, isObsidionDeployerInitialized, contractService, obsidionDeployer])
 
   const handleSwitchNetwork = async () => {
     const network = await NetworkStorage.getNetwork()
@@ -389,8 +344,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   if (
     currentNetwork &&
     currentNetwork?.type == NETWORK.SANDBOX &&
-    !currentNetwork.isInitialized &&
-    (!isFeeJuiceInitialized ||
+    (!isObsidionDeployerInitialized ||
       !isEmailRegistryInitialized ||
       !isIdentityRegistryInitialized ||
       !isBurnerContractInitialized ||
