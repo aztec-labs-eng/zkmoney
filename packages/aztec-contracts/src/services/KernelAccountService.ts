@@ -165,14 +165,11 @@ export class KernelAccountService {
           return { sentTx, txHash: txHash.toString() }
         },
         async ({ sentTx }) => {
-          console.time("waiting for tx to be mined")
-
           const deployTx = await sentTx.wait({
             timeout: options.timeout,
           })
 
           console.log("deployTx: ", deployTx.txHash.toString())
-          console.timeEnd("waiting for tx to be mined")
           return deployTx
         },
       )

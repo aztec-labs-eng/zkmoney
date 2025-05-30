@@ -54,8 +54,8 @@ export const useAsset = () => {
   useEffect(() => {
     if (!pxe || !aztecNode || !kernelAccount) return
 
+    // initTokenService()
     const tokenService = new TokenService(pxe, aztecNode, kernelAccount)
-
     setTokenService(tokenService)
   }, [pxe, aztecNode, kernelAccount])
 
@@ -122,7 +122,12 @@ export const useAsset = () => {
       assert(currentAccount, "No account selected")
 
       const address = await compAddrToAztecAddr(currentAccount.completeAddress)
-      assert(address.equals(kernelAccount.getAddress()), "Current account address does not match")
+
+      if (!address.equals(kernelAccount.getAddress())) {
+        console.log("Current account address does not match")
+        setAssetsLoading(false)
+        return
+      }
 
       const allTokens = TokenStorage.getTokens()
 

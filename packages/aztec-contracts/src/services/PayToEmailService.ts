@@ -622,9 +622,6 @@ export class PayToEmailService extends EventEmitter {
 
       console.log("Registering escrow contract...")
 
-      // Register the contract class first
-      await escrow.register({ skipClassRegistration: false })
-
       const instance = await escrow.getInstance()
       const partialAddress = await escrow.partialAddress
 

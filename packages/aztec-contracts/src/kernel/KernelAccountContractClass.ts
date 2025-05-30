@@ -29,6 +29,7 @@ export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider 
 
 export class KernelAccountContractClass extends DefaultAccountContract {
   private contractService: ContractService = ContractService.getInstance()
+  private artifact: ContractArtifact | null = null
 
   public static async create(
     authWitnessProvider: KernelAuthenticatorInterface,
@@ -51,8 +52,12 @@ export class KernelAccountContractClass extends DefaultAccountContract {
     super()
   }
 
-  getContractArtifact(): Promise<ContractArtifact> {
-    return this.contractService.getArtifactForContract("kernelAccount")
+  async getContractArtifact(): Promise<ContractArtifact> {
+    if (this.artifact) {
+      return this.artifact
+    }
+    this.artifact = await this.contractService.getArtifactForContract("kernelAccount")
+    return this.artifact
   }
 
   async getDeploymentFunctionAndArgs() {

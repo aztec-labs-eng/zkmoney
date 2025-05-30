@@ -848,7 +848,7 @@ export class ContractService {
       // Get contract address
       const contractAddress = await this.getContractAddress(contract)
       if (!contractAddress) {
-        console.warn(`No address found for contract ${contract}, skipping registration`)
+        console.log(`No address found for contract ${contract}, skipping registration`)
         return
       }
 

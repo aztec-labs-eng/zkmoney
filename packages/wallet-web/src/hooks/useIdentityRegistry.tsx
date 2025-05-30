@@ -57,7 +57,6 @@ export const useIdentityRegistry = (wait?: boolean) => {
         const identityRegistryAddress = await ContractService.getInstance().getContractAddress(
           "identityRegistry",
         )
-        console.log("identityRegistryAddress: ", identityRegistryAddress)
         let identityRegistryService
         if (!identityRegistryAddress) {
           identityRegistryService = new IdentityRegistryService(admin)
