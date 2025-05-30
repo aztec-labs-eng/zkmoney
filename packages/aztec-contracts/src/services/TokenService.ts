@@ -5,55 +5,62 @@ import {
   PXE,
   Fr,
   AztecNode,
-  ContractArtifact,
-  ContractBase,
   SendMethodOptions,
-  deriveKeys,
 } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
 import { KernelAccountWalletWithKey } from "../kernel/index.js"
-import { createAsyncTransaction } from "../utils/helper.js"
-import { simulatePublicCall } from "../utils/simulatePublic.js"
+import {
+  simulatePublicCall,
+  createAsyncTransaction,
+  TokenTransactionResult,
+} from "../utils/index.js"
 import { EventEmitter } from "eventemitter3"
 import { ContractName, ContractService } from "./ContractService.js"
-import { TokenContract } from "../artifacts/Token.js"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { readFieldCompressedString } from "@aztec/aztec.js"
-
-import {
-  DripperContract,
-  DripperContractArtifact,
-} from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js"
+import { type DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js"
 import { getPaymentOptions } from "../fee/getPaymentOptions.js"
-
-// Constants for token class IDs
-const AZTEC_TOKEN_CLASS_ID = "0x07cec63fc8993153bfd64b5a9005af4e80414788c5d25763474db5f516f97d06"
-const NEMI_TOKEN_CLASS_ID = "0x0999624595ba735f3e76065cbf159c81ba6896933ffdc1c91568350000df810d"
-const USDC_CLASS_ID = "0x0999624595ba735f3e76065cbf159c81ba6896933ffdc1c91568350000df810d"
-const SIMPLE_TOKEN_CLASS_ID = "0x24ebbf58b999aad0b15a44b1f0f0cb394bf3e3e2fcdd27cdd3debd1f5ebfb2ea"
+import { assert } from "ts-essentials"
 
 const EMAIL_REGISTRY_URL = "https://registry.obsidion.xyz/email"
 
-export class TokenTransactionService extends EventEmitter {
+export type Balance = {
+  privateBalance: number
+  publicBalance: number
+}
+
+export type Balances = { [key: string]: Balance }
+
+export type Token = {
+  address: string
+  name: string
+  symbol: string
+  decimals: number
+  logo?: string
+}
+
+export class TokenService extends EventEmitter {
   private contractService: ContractService = ContractService.getInstance()
-  private userWallet: KernelAccountWalletWithKey | AccountWallet
   private tokenAddress: AztecAddress | undefined
-  private tokenType: ContractName
 
   constructor(
     public pxe: PXE,
     public node: AztecNode,
-    userWallet: KernelAccountWalletWithKey | AccountWallet,
-    tokenType: ContractName,
+    private userWallet: KernelAccountWalletWithKey | AccountWallet,
   ) {
     super()
     this.userWallet = userWallet
-    this.tokenType = tokenType
     this.pxe = pxe
     this.node = node
 
     try {
-      this.contractService.registerContractWithName(this.tokenType).catch((error) => {
+      this.contractService.registerContractWithName("DAI").catch((error) => {
+        console.error("Error registering token contract:", error)
+      })
+      this.contractService.registerContractWithName("USDC").catch((error) => {
+        console.error("Error registering token contract:", error)
+      })
+      this.contractService.registerContractWithName("ETH").catch((error) => {
         console.error("Error registering token contract:", error)
       })
       this.contractService.registerContractWithName("tokenDripper").catch((error) => {
@@ -64,28 +71,8 @@ export class TokenTransactionService extends EventEmitter {
     }
   }
 
-  public async getTokenInstance(): Promise<TokenContract | undefined> {
-    try {
-      this.tokenAddress = await this.contractService.getContractAddress(this.tokenType)
-      if (!this.tokenAddress) {
-        throw new Error("Token address not found")
-      }
-      console.log(`Fetched ${this.tokenType} contract at ${this.tokenAddress.toString()}`)
-      const artifact = await this.contractService.getArtifactForContract(this.tokenType)
-      const tokenInstance = this.contractService.getContractWithArtifactAndAddress(
-        this.tokenAddress,
-        this.userWallet,
-        artifact,
-      )
-      return tokenInstance
-    } catch (error) {
-      console.error("Error fetching token address from ContractService:", error)
-      throw error
-    }
-  }
-
   public async getTokenInstanceFromAddress(address: AztecAddress) {
-    const artifact = await this.contractService.getArtifactForContract(this.tokenType)
+    const artifact = await this.contractService.getArtifactForAddress(address)
     if (!artifact) {
       throw new Error("Artifact not found")
     }
@@ -96,30 +83,11 @@ export class TokenTransactionService extends EventEmitter {
     )
   }
 
-  public async getSupportedTokenClasses() {
-    return {
-      AZTEC_TOKEN: {
-        CLASS_ID: AZTEC_TOKEN_CLASS_ID,
-      },
-      //this is the only artifact in the service atm
-      NEMI_TOKEN: {
-        CLASS_ID: NEMI_TOKEN_CLASS_ID,
-      },
-      USDC: {
-        CLASS_ID: USDC_CLASS_ID,
-      },
-      SIMPLE_TOKEN: {
-        CLASS_ID: SIMPLE_TOKEN_CLASS_ID,
-      },
-    }
-  }
-
   public async deployToken(
     deployerWallet: KernelAccountWalletWithKey | AccountWallet,
     name: string,
     symbol: string,
     decimals: number,
-    options?: SendMethodOptions,
   ) {
     console.log(
       "[TokenTransactionService.deployToken]...",
@@ -132,6 +100,8 @@ export class TokenTransactionService extends EventEmitter {
     const tokenArtifact = await this.contractService.getArtifactForContract(symbol as ContractName)
 
     try {
+      const options = await getPaymentOptions(true)
+
       const deploy = await Contract.deploy(
         deployerWallet,
         tokenArtifact,
@@ -219,18 +189,23 @@ export class TokenTransactionService extends EventEmitter {
    * @returns Async transaction with transaction hash
    */
   public async sendToken(
-    userWallet: KernelAccountWalletWithKey | AccountWallet,
-    tokenAddress: AztecAddress,
+    // tokenAddress: AztecAddress,
+    token: Token,
     recipient: AztecAddress,
-    amount: number | string,
+    amount: string,
     sourceView: "public" | "private",
     destinationView: "public" | "private",
-    options?: SendMethodOptions,
     useRawAmount: boolean = false,
   ) {
     if (Number(amount) <= 0) {
       throw new Error("Send amount must be greater than zero")
     }
+
+    const userWallet = this.userWallet
+
+    this.emit("status", "initializing", 10)
+
+    const tokenAddress = AztecAddress.fromString(token.address)
 
     const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
     if (!tokenInstance) {
@@ -238,12 +213,14 @@ export class TokenTransactionService extends EventEmitter {
     }
 
     // Get the token decimals for parsing the amount
-    const tokenInfo = await this.fetchTokenInformation(tokenAddress)
+    const tokenInfo = await this.fetchTokenInformation(token)
 
     // Parse the amount to raw token units if needed
     const rawAmount = useRawAmount
       ? BigInt(amount)
       : await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
+
+    const options = await getPaymentOptions()
 
     try {
       return createAsyncTransaction(
@@ -409,6 +386,51 @@ export class TokenTransactionService extends EventEmitter {
     }
   }
 
+  async mintToken(
+    token: Token,
+    amount: string,
+    recipient: AztecAddress,
+    isPublic: boolean,
+    wallet: AccountWallet,
+  ): Promise<TokenTransactionResult> {
+    if (amount === "0") {
+      throw new Error("Mint amount cannot be zero")
+    }
+
+    assert(wallet, "No wallet available.")
+
+    console.log(
+      "[tokenService.mintToken]...",
+      "wallet: ",
+      wallet.getAddress().toString(),
+      "token: ",
+      token,
+      "amount: ",
+      amount,
+      "recipient: ",
+      recipient.toString(),
+      "isPublic: ",
+      isPublic,
+    )
+
+    this.emit("status", "initializing", 10)
+
+    try {
+      const tokenAddress = AztecAddress.fromString(token.address)
+      const options = await getPaymentOptions(true)
+
+      if (isPublic) {
+        return this.mintTokensPublic(wallet, tokenAddress, amount, recipient, options)
+      } else {
+        return this.mintTokensPrivate(wallet, tokenAddress, amount, recipient, options)
+      }
+    } catch (error) {
+      console.error("Error minting tokens:", error)
+      this.emit("status", "failed", 100, undefined)
+      throw error
+    }
+  }
+
   /**
    * Mint tokens to a public address with proper decimal handling
    * @param userWallet The wallet to mint to
@@ -432,7 +454,7 @@ export class TokenTransactionService extends EventEmitter {
     }
 
     // Get the token decimals for parsing the amount
-    const tokenInfo = await this.fetchTokenInformation(tokenAddress)
+    const tokenInfo = await this.fetchTokenInformation(tokenAddress.toString())
 
     // Parse the amount to raw token units if needed
     const rawAmount = useRawAmount
@@ -528,7 +550,7 @@ export class TokenTransactionService extends EventEmitter {
     }
 
     // Get the token decimals for parsing the amount
-    const tokenInfo = await this.fetchTokenInformation(tokenAddress)
+    const tokenInfo = await this.fetchTokenInformation(tokenAddress.toString())
 
     // Parse the amount to raw token units if needed
     const rawAmount = useRawAmount
@@ -578,7 +600,7 @@ export class TokenTransactionService extends EventEmitter {
   }
 
   //do not think this is needed here, can probs remove
-  public async getTokenPrice(symbol: string) {
+  public async getTokenPrice(symbol: string[] = ["eth"]) {
     try {
       // First try to get from the email registry server
       try {
@@ -608,9 +630,23 @@ export class TokenTransactionService extends EventEmitter {
     return await this.contractService.registerContractWithAddress(address)
   }
 
-  public async fetchTokenInformation(tokenAddress: AztecAddress) {
+  public async fetchTokenInformation(token: Token | string) {
     if (!this.pxe || !this.node || !this.userWallet) {
       throw new Error("PXE or Aztec Node or Kernel Account not initialized")
+    }
+
+    let tokenAddress: AztecAddress
+    if (typeof token !== "string") {
+      tokenAddress = AztecAddress.fromString(token.address)
+      if (token.decimals !== 0 && token.name !== "" && token.symbol !== "") {
+        return {
+          name: token.name,
+          symbol: token.symbol,
+          decimals: token.decimals,
+        }
+      }
+    } else {
+      tokenAddress = AztecAddress.fromString(token)
     }
 
     await this.importTokenContract(tokenAddress)
@@ -637,7 +673,7 @@ export class TokenTransactionService extends EventEmitter {
    * Helper method to get token name
    */
   private async getTokenName(tokenAddress: AztecAddress): Promise<string> {
-    const artifact = await this.contractService.getArtifactForContract(this.tokenType)
+    const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
 
     // Handle different wallet types
     if (this.userWallet instanceof KernelAccountWalletWithKey) {
@@ -680,10 +716,7 @@ export class TokenTransactionService extends EventEmitter {
    * Helper method to get token symbol
    */
   private async getTokenSymbol(tokenAddress: AztecAddress): Promise<string> {
-    console.log("tokenAddress: ", tokenAddress.toString())
-    console.log("this.tokenType: ", this.tokenType)
-
-    const artifact = await this.contractService.getArtifactForContract(this.tokenType)
+    const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
 
     // Handle different wallet types
     if (this.userWallet instanceof KernelAccountWalletWithKey) {
@@ -726,7 +759,7 @@ export class TokenTransactionService extends EventEmitter {
    * Helper method to get token decimals
    */
   private async getTokenDecimals(tokenAddress: AztecAddress): Promise<number> {
-    const artifact = await this.contractService.getArtifactForContract(this.tokenType)
+    const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
 
     // Handle different wallet types
     if (this.userWallet instanceof KernelAccountWalletWithKey) {
@@ -760,59 +793,105 @@ export class TokenTransactionService extends EventEmitter {
   }
 
   public async getBalances(
-    userWallet: KernelAccountWalletWithKey | AccountWallet,
-    tokenAddresses: AztecAddress[],
-  ) {
-    const tokenInstance = await this.getTokenInstance()
-    if (!tokenInstance) {
-      throw new Error("Token instance not found")
-    }
+    wallet: KernelAccountWalletWithKey,
+    tokens: Token[],
+    signal: AbortSignal,
+  ): Promise<Balances | undefined> {
+    console.log(
+      "[tokenService.getBalances]...",
+      "userAddress: ",
+      wallet.getAddress().toString(),
+      "tokens: ",
+      tokens,
+      "wallet: ",
+      wallet?.getAddress().toString(),
+    )
+    assert(this.pxe, "No pxe set. Please call setupTokens first.")
+
+    const balances: Balances = {}
 
     try {
-      // Call balance_of_public for each token address
-      const balances: Fr[] = []
-      for (const tokenAddress of tokenAddresses) {
-        try {
-          // Use balance_of_public method which should be available on the token contract
-          const balance = await tokenInstance.methods
-            .balance_of_public(userWallet.getAddress())
-            .simulate()
-          balances.push(balance as Fr)
-        } catch (error) {
-          console.error(`Error getting balance for ${tokenAddress.toString()}:`, error)
-          // Push zero as fallback
-          balances.push(Fr.ZERO)
+      // Create an array of promises for all token balance fetches
+      const balancePromises = tokens.map(async (token) => {
+        // Check if operation was aborted
+        if (signal.aborted) {
+          throw new Error("Operation aborted")
         }
-      }
+
+        const tokenAddress = AztecAddress.fromString(token.address)
+
+        // Fetch private and public balances concurrently
+        const [privateBalanceResult, publicBalanceResult] = await Promise.all([
+          // Private balance
+          (async () => {
+            if (signal.aborted) {
+              throw new Error("Operation aborted")
+            }
+
+            try {
+              const rawPrivateBalance = await this.getPrivateBalance(
+                tokenAddress,
+                wallet.getAddress(),
+              )
+              console.log("rawPrivateBalance: ", rawPrivateBalance)
+              return Number(formatUnits(rawPrivateBalance, token.decimals))
+            } catch (error) {
+              console.error(`Error fetching private balance for token ${token.address}:`, error)
+              return 0
+            }
+          })(),
+
+          // Public balance
+          (async () => {
+            if (signal.aborted) {
+              throw new Error("Operation aborted")
+            }
+
+            try {
+              const rawPublicBalance = await this.getPublicBalance(
+                tokenAddress,
+                wallet.getAddress(),
+              )
+              console.log("rawPublicBalance: ", rawPublicBalance)
+              return Number(formatUnits(rawPublicBalance, token.decimals))
+            } catch (error) {
+              console.log(`Error fetching public balance for token ${token.address}:`, error)
+              return 0
+            }
+          })(),
+        ])
+
+        return {
+          address: token.address,
+          balances: {
+            privateBalance: privateBalanceResult,
+            publicBalance: publicBalanceResult,
+          },
+        }
+      })
+
+      // Wait for all balance fetches to complete
+      const results = await Promise.all(balancePromises)
+
+      // Populate the balances object
+      results.forEach((result) => {
+        balances[result.address] = result.balances
+      })
+
+      // Add zero balances for invalid addresses
+      tokens.forEach((token) => {
+        if (!token.address) {
+          balances[token.address] = { privateBalance: 0, publicBalance: 0 }
+        }
+      })
+
       return balances
     } catch (error) {
-      console.error("Error getting balances:", error)
-      throw error
-    }
-  }
-
-  private async getTokenContract(address: AztecAddress, wallet: AccountWallet) {
-    // Register the contract with the PXE
-    await this.importTokenContract(address)
-
-    try {
-      // Get the contract instance directly from the node
-      const contractInstance = await this.node.getContract(address)
-      if (!contractInstance) {
-        throw new Error(`Contract instance not found for ${address.toString()}`)
+      if (signal.aborted) {
+        console.log("Asset loading aborted in getBalances, TokenService")
+        return undefined
       }
-
-      // Try to get an artifact based on token type
-      const supportedTokens = await this.getSupportedTokenClasses()
-      // Use a default token type as fallback
-      const artifact = await this.contractService.getArtifactForClassId(
-        Fr.fromString(supportedTokens.AZTEC_TOKEN.CLASS_ID),
-      )
-
-      // Create contract instance with the address and artifact
-      return await Contract.at(address, artifact, wallet)
-    } catch (error) {
-      console.error(`Error getting token contract at ${address.toString()}:`, error)
+      console.error("Error fetching balances:", error)
       throw error
     }
   }
@@ -840,10 +919,7 @@ export class TokenTransactionService extends EventEmitter {
       // Check if the user wallet is KernelAccountWalletWithKey or regular AccountWallet
       if (this.userWallet instanceof KernelAccountWalletWithKey) {
         // For KernelAccountWalletWithKey, use simulatePublicCall
-        const artifact = await this.contractService?.getArtifactForContract(this.tokenType)
-        if (!artifact) {
-          throw new Error("Artifact not found")
-        }
+        const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
 
         const args = [userAddress.toField()]
         const functionSignature = "balance_of_public((Field))"
@@ -939,14 +1015,20 @@ export class TokenTransactionService extends EventEmitter {
     }
   }
 
-  public async dripToken(tokenAddress: AztecAddress, amount: string, isPublic: boolean) {
+  public async dripToken(token: Token, amount: string, isPublic: boolean) {
+    if (amount === "0") {
+      throw new Error("Drip amount cannot be zero")
+    }
+
+    const tokenAddress = AztecAddress.fromString(token.address)
+
     const dripperContract = (await this.contractService.getContract(
       "tokenDripper",
       this.userWallet,
     )) as DripperContract
 
     // Get the token decimals for parsing the amount
-    const tokenInfo = await this.fetchTokenInformation(tokenAddress)
+    const tokenInfo = await this.fetchTokenInformation(token)
     console.log("tokenInfo in dripToken: ", tokenInfo)
 
     this.emit("status", "initializing", 10)

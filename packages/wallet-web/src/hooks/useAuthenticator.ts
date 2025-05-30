@@ -70,9 +70,7 @@ export const useAuthenticator = () => {
     aztecNode: AztecNode,
     obsidionDeployer?: AccountWallet,
   ) {
-    console.log("getAuthenticatorService in useAuthenticator", authType)
     let service
-
     if (!obsidionDeployer) {
       obsidionDeployer = await getObsidionDeployerFPCWallet(pxe, aztecNode)
     }

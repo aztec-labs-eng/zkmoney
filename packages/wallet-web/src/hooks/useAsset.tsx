@@ -2,15 +2,24 @@ import { useEffect, useState, useRef } from "react"
 import {
   AccountStorage,
   ASSET_CONSTANTS,
+  BalanceStorage,
+  KernelAccountWalletWithKey,
   NETWORK,
   NetworkStorage,
   TESTNET_TIMEOUT,
   TokenService,
   TokenStorage,
+  Balance,
+  Balances,
+  Token,
 } from "src/backend"
-import { Asset, Balances, Token } from "src/types"
+import { Asset } from "src/types"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { POPUP_MESSAGE_TYPES, useBroadCastChannel } from "./useBroadCastChannel"
+import { AztecAddress } from "@aztec/aztec.js"
+import { assert } from "ts-essentials"
+import { formatUnits } from "viem"
+import { compAddrToAztecAddr } from "src/utils"
 
 export const useAsset = () => {
   const { pxe, aztecNode } = useNetworkContext()
@@ -51,13 +60,7 @@ export const useAsset = () => {
   useEffect(() => {
     if (!pxe || !aztecNode || !kernelAccount) return
 
-    const network = NetworkStorage.getNetworkSync()
-    const tokenService = new TokenService(
-      pxe,
-      aztecNode,
-      kernelAccount,
-      network.type === NETWORK.TESTNET ? TESTNET_TIMEOUT : undefined,
-    )
+    const tokenService = new TokenService(pxe, aztecNode, kernelAccount)
 
     setTokenService(tokenService)
   }, [pxe, aztecNode, kernelAccount])
@@ -104,6 +107,11 @@ export const useAsset = () => {
       return
     }
 
+    if (!kernelAccount) {
+      console.log("No kernelAccount found in getAssets")
+      return
+    }
+
     // Create new abort controller
     abortControllerRef.current = new AbortController()
     const signal = abortControllerRef.current.signal
@@ -116,11 +124,60 @@ export const useAsset = () => {
         return
       }
 
+      const currentAccount = AccountStorage.getCurrentAccount()
+      assert(currentAccount, "No account selected")
+
+      const address = await compAddrToAztecAddr(currentAccount.completeAddress)
+      assert(address.equals(kernelAccount.getAddress()), "Current account address does not match")
+
+      const allTokens = TokenStorage.getTokens()
+
       let balances: Balances | undefined = {}
       if (isLocal) {
-        balances = await tokenService.getAccountBalancesFromLocalStorage()
+        // Get all tokens instead of account tokens
+
+        // Check balances for all tokens
+        allTokens.forEach((token) => {
+          const balance = BalanceStorage.getBalance(currentAccount.completeAddress, token.address)
+          if (balances && balance) {
+            balances[token.address] = balance
+          }
+        })
       } else {
-        balances = await tokenService.getAccountBalances(signal)
+        // balances = await tokenService.getAccountBalances(signal)
+
+        console.log("[tokenService.getAccountBalances]...")
+
+        // if (this.isLoadingBalances) {
+        //   console.log("[tokenService.getAccountBalances] Skipping, already fetching balances")
+        //   return
+        // }
+        // this.isLoadingBalances = true
+
+        // Get all tokens instead of account tokens
+        // const allTokens = TokenStorage.getTokens()
+        // const tokenAddresses = allTokens.map((token) => token.address)
+
+        if (assetsLoading) {
+          console.log("[tokenService.getAccountBalances] Skipping, already fetching balances")
+          setAssetsLoading(false)
+          return
+        }
+
+        balances = await tokenService.getBalances(kernelAccount, allTokens, signal)
+        console.log("fetchedBalances: ", balances)
+
+        if (!balances) {
+          console.log("No balances found in getAssets")
+          setAssetsLoading(false)
+          return
+        }
+
+        for (const [token, balance] of Object.entries(balances)) {
+          BalanceStorage.updateBalance(currentAccount.completeAddress, token, balance as Balance)
+        }
+
+        console.log("[tokenService.getAccountBalances] balances: ", balances)
       }
 
       // if no balances, likely meaning its aborted, so set assetsLoading to false
@@ -213,6 +270,50 @@ export const useAsset = () => {
     return ASSET_CONSTANTS.ANY
   }
 
+  const updateAssetPrices = async () => {
+    if (!tokenService) return
+
+    try {
+      const priceData = await tokenService.getTokenPrice()
+
+      if (!priceData) return false
+
+      // Check which data format we received
+      let ethData = null
+
+      if (priceData.ethereum) {
+        // Direct API response or email registry response
+        ethData = priceData.ethereum
+      } else if (priceData.eth) {
+        // Alternate format
+        ethData = priceData.eth
+      }
+
+      if (ethData && ethData.usd) {
+        ASSET_CONSTANTS.ETH.price = ethData.usd
+        ASSET_CONSTANTS.ETH.change = parseFloat((ethData.usd_24h_change || 0).toFixed(2))
+        ASSET_CONSTANTS.ETH.changeAmount = parseFloat(
+          ((ethData.usd * (ethData.usd_24h_change || 0)) / 100).toFixed(2),
+        )
+      }
+
+      // Keep DAI and USDC at 1.0 USD
+      ASSET_CONSTANTS.DAI.price = 1.0
+      ASSET_CONSTANTS.USDC.price = 1.0
+
+      console.log("Updated asset prices:", {
+        ETH: ASSET_CONSTANTS.ETH.price,
+        DAI: ASSET_CONSTANTS.DAI.price,
+        USDC: ASSET_CONSTANTS.USDC.price,
+      })
+
+      return true
+    } catch (error) {
+      console.error("Error updating asset prices:", error)
+      return false
+    }
+  }
+
   const loadAssets = async (skipLocal = false) => {
     console.log("loadAssets...")
     if (!tokenService) return
@@ -224,7 +325,7 @@ export const useAsset = () => {
 
     // Update asset prices
     await tokenService.getTokenPrice()
-    await tokenService.updateAssetPrices()
+    await updateAssetPrices()
 
     if (!checkIsSameAccount(accountCompleteAddress)) {
       setAssetsLoading(false)

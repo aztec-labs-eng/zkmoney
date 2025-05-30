@@ -1,14 +1,8 @@
 import { AccountWallet, AztecAddress } from "@aztec/aztec.js"
 import { assert } from "ts-essentials"
-import {
-  TokenService,
-  AccountStorage,
-  NetworkStorage,
-  TokenStorage,
-  ASSET_CONSTANTS,
-} from "../index"
+import { AccountStorage, NetworkStorage, TokenStorage, ASSET_CONSTANTS } from "../index"
 import { AccountState, Token, TokenInTxService } from "src/types"
-import { ContractService, DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/kernel"
+import { ContractService, DEFAULT_DECIMALS, TokenService, USDC_DECIMALS } from "@obsidion/kernel"
 
 // Define a type for the result of faucet operations
 export type FaucetResult = {
@@ -129,7 +123,15 @@ export class FaucetService {
               decimals: asset.decimals,
             }
 
-            const address = await this.tokenService.deployToken(this.obsidionDeployer, token)
+            const address = await this.tokenService.deployToken(
+              this.obsidionDeployer,
+              token.name,
+              token.symbol,
+              Number(asset.amount),
+            )
+
+            TokenStorage.addToken(token)
+
             token.address = address.toString()
 
             const txResult = await this.getFaucet(

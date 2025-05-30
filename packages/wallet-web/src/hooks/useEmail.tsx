@@ -66,7 +66,6 @@ export const useEmail = (wait?: boolean) => {
         const emailRegistryAddress = await ContractService.getInstance().getContractAddress(
           "emailRegistry",
         )
-        console.log("emailRegistryAddress: ", emailRegistryAddress)
         let emailRegistryService
         if (!emailRegistryAddress) {
           emailRegistryService = new EmailRegistryService(

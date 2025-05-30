@@ -353,6 +353,8 @@ const dynamicImport = async (path: string) => {
   return await import(/* @vite-ignore */ path)
 }
 
+let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = null
+
 /**
  * Simplified service for managing contract artifacts and instances
  */
@@ -401,7 +403,6 @@ export class ContractService {
       )
       console.log("ContractService instance created")
     }
-    console.log("using existing ContractService instance")
     return ContractService.instance
   }
 
@@ -716,6 +717,20 @@ export class ContractService {
   }
 
   // how to optionally load hardcoded artifacts?
+  public async getArtifactForAddress(address: AztecAddress): Promise<ContractArtifact> {
+    const addressString = address.toString()
+    try {
+      const instance = await this.getContractInstanceWithAddress(address)
+      const classId = instance.currentContractClassId
+      const artifactHash = await this.getArtifactHashByClassId(classId)
+      return await this.getArtifactByHash(artifactHash)
+    } catch (error) {
+      console.error(`Error getting artifact for address ${addressString}:`, error)
+      throw error
+    }
+  }
+
+  // how to optionally load hardcoded artifacts?
   public async getArtifactForClassId(classId: Fr): Promise<ContractArtifact> {
     const classIdString = classId.toString()
     console.log(
@@ -728,6 +743,47 @@ export class ContractService {
       console.error(`Error getting artifact for class ID ${classId}:`, error)
       throw error
     }
+  }
+
+  private async getArtifactByHash(artifactHash: string): Promise<ContractArtifact> {
+    // Initialize the map if it doesn't exist
+    if (!isArtifactFetchInProgress) {
+      isArtifactFetchInProgress = new Map()
+    }
+
+    // Check if this artifact is already being fetched or cached
+    const existingPromise = isArtifactFetchInProgress.get(artifactHash)
+    if (existingPromise) {
+      console.log(`Using cached artifact promise for hash ${artifactHash}`)
+      return existingPromise
+    }
+
+    console.log(
+      `Getting artifact by hash ${artifactHash} from ${this.artifactRegistryURL}/${artifactHash}`,
+    )
+
+    // Create and store the fetch promise
+    const fetchPromise = (async () => {
+      try {
+        const response = await fetch(`${this.artifactRegistryURL}/${artifactHash}`, {
+          method: "GET",
+          headers: {
+            "Content-Type": "application/json",
+          },
+        })
+        const data = await response.json()
+        const artifact = ContractArtifactSchema.parse(JSON.parse(JSON.stringify(data)))
+        // Keep successful artifacts in cache - don't remove them
+        return artifact
+      } catch (error) {
+        // Only remove failed fetches from the cache
+        isArtifactFetchInProgress?.delete(artifactHash)
+        throw error
+      }
+    })()
+
+    isArtifactFetchInProgress.set(artifactHash, fetchPromise)
+    return fetchPromise
   }
 
   public async getArtifactHashForContract(contract: ContractName): Promise<string | undefined> {
@@ -759,20 +815,6 @@ export class ContractService {
       console.error(`Error getting artifact hash for class ID ${classId}:`, error)
       throw error
     }
-  }
-
-  private async getArtifactByHash(artifactHash: string): Promise<ContractArtifact> {
-    console.log(
-      `Getting artifact by hash ${artifactHash} from ${this.artifactRegistryURL}/${artifactHash}`,
-    )
-    const response = await fetch(`${this.artifactRegistryURL}/${artifactHash}`, {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-      },
-    })
-    const data = await response.json()
-    return ContractArtifactSchema.parse(JSON.parse(JSON.stringify(data)))
   }
 
   /**
@@ -857,7 +899,17 @@ export class ContractService {
             `No artifact hash found for contract instance ${contractInstance.currentContractClassId}`,
           )
         }
-        artifact = await this.getArtifactByHash(contractClass.artifactHash.toString())
+        const contractName = Array.from(this.storage.getContractAddressMap().entries()).find(
+          ([key, value]) => {
+            return value.equals(contractAddress)
+          },
+        )?.[0]
+
+        if (!contractName) {
+          artifact = await this.getArtifactByHash(contractClass.artifactHash.toString())
+        } else {
+          artifact = await this.getArtifactForContract(contractName)
+        }
       }
 
       if (obsidionDeployerFPCAddress && obsidionDeployerFPCAddress.equals(contractAddress)) {

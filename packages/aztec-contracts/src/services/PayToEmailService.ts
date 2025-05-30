@@ -29,7 +29,7 @@ import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
 import { AztecNode } from "@aztec/stdlib/interfaces/client"
 import assert from "assert"
-import { TokenTransactionService } from "./TokenTransactionService.js"
+import { TokenService } from "./TokenService.js"
 import { ContractName, ContractService } from "./ContractService.js"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
@@ -56,7 +56,7 @@ export class PayToEmailService extends EventEmitter {
   private pxe: PXE
   private node: AztecNode
   private escrowContract?: AccountEscrowContract
-  private tokenService: TokenTransactionService
+  private tokenService: TokenService
 
   private MAX_EMAIL_LENGTH = 64
 
@@ -65,7 +65,7 @@ export class PayToEmailService extends EventEmitter {
     node: AztecNode,
     pxe: PXE,
     tokenType: string,
-    tokenService: TokenTransactionService,
+    tokenService: TokenService,
     escrowContract?: AccountEscrowContract,
     emailRegistryAddress?: AztecAddress,
   ) {
@@ -399,8 +399,6 @@ export class PayToEmailService extends EventEmitter {
           const sender = AztecAddress.fromString(senderAddressStr)
           const tokenAddress = AztecAddress.fromString(tokenAddressStr)
           this.emit("status", "signing", 20)
-
-          console.log("emailRegistryAddress: ", emailRegistryAddress.toString())
 
           // const preartifact = await import(
           //   "../../contracts/account_escrow/target/account_escrow-AccountEscrow.json"

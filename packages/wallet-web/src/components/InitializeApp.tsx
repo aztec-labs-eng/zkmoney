@@ -10,7 +10,7 @@ import { useNetworkContext, useObsidionDeployerContext } from "src/contexts"
 import {
   createFeeJuiceDeployer,
   PayToEmailService,
-  TokenTransactionService,
+  TokenService,
   getPaymentOptions,
 } from "@obsidion/kernel"
 import { useAuthenticator, useEmail, useIdentityRegistry } from "src/hooks"
@@ -278,7 +278,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           console.log("paymentMethod: ", paymentMethod)
 
           //need new tokenServiec for this
-          const tokenService = new TokenTransactionService(pxe, aztecNode, obsidionDeployer, "USDC")
+          const tokenService = new TokenService(pxe, aztecNode, obsidionDeployer)
 
           // Use PayToEmailService to deploy the escrow contract
           const payToEmailService = new PayToEmailService(

@@ -5,7 +5,7 @@ import {
   JwtInput,
   PayToEmailClaimTransactionResult,
   PayToEmailRefundTransactionResult,
-  TokenTransactionService,
+  TokenService,
   getPaymentOptions,
 } from "@obsidion/kernel"
 import { Asset, EmailPaymentTransaction } from "src/types"
@@ -52,12 +52,7 @@ export const usePayToEmail = (wait?: boolean) => {
 
       try {
         // Initialize the PayToEmailService with the user's wallet
-        const tokenTransactionService = new TokenTransactionService(
-          pxe,
-          aztecNode,
-          kernelAccount,
-          "ETH",
-        )
+        const tokenTransactionService = new TokenService(pxe, aztecNode, kernelAccount, "ETH")
         const service = new PayToEmailService(
           kernelAccount,
           aztecNode,

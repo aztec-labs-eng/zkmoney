@@ -6,10 +6,9 @@ import { JwtInput } from "@obsidion/kernel"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { useEmail, usePayToEmail, useServiceStatus } from "src/hooks"
 import { useLocation, useNavigate } from "react-router-dom"
-import { TokenService } from "src/backend/services"
+import { TokenService, TokenStorage } from "src/backend"
 import { useAccountModal } from "src/contexts/useAccountModalContext"
 import assert from "assert"
-import { TokenStorage } from "src/backend/storages"
 
 export function ClaimFromEmail() {
   const location = useLocation()
