@@ -3,8 +3,7 @@
 
 // VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
 // rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../src/artifacts
-
-
+mod notes;
 use dep::aztec::macros::aztec;
 
 #[aztec]
@@ -18,15 +17,15 @@ contract AccountEscrow {
         messages::logs::{note::{encode_and_encrypt_note, encode_and_encrypt_note_unconstrained},
         event::{encode_and_encrypt_event_unconstrained}},
         event::event_interface::EventInterface,
-        note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
+        note::{lifecycle::{destroy_note_unsafe}, note_getter::get_note, retrieved_note::RetrievedNote},
         oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{AztecAddress, Map, PrivateContext, SharedMutable, PrivateImmutable, PublicMutable, PrivateSet, PublicImmutable, NoteGetterOptions, RetrievedNote},
-        protocol_types::{traits::{ToField, FromField, Serialize}, constants::MAX_NOTE_HASH_READ_REQUESTS_PER_CALL},
+        prelude::{AztecAddress, Map, PrivateMutable, PublicMutable},
+        protocol_types::{traits::{ToField, FromField, Serialize}, storage::map::derive_storage_slot_in_map},
     };
 
     use dep::token::Token;
 
-    use dep::sts_escrow::notes::STSNote::STSNote;
+    use crate::notes::STSNote::STSNote;
 
     use dep::email_registry::{
       jwt::{
@@ -41,10 +40,8 @@ contract AccountEscrow {
     
     #[storage]
     struct Storage<Context> {
-      sts_notes: Map<Field, PrivateSet<STSNote, Context>, Context>,
+      sts_notes: Map<Field, PrivateMutable<STSNote, Context>, Context>,
       timestamp: PublicMutable<u64, Context>,
-      //Improvements; could make it a private immutable note 
-      //next would be setting claimed to true
     }
 
     //will have an admin which will be set in the constructor for now
@@ -62,7 +59,7 @@ contract AccountEscrow {
       let sts_note = STSNote::new(emailhash, amount, token, sender, this);
 
       //4. emit the note
-      storage.sts_notes.at(emailhash).insert(sts_note).emit(encode_and_encrypt_note(&mut context, this, this));
+      storage.sts_notes.at(emailhash).initialize(sts_note).emit(encode_and_encrypt_note(&mut context, this, this));
 
       //5. transfer the tokens to the account escrow, 
       // Token::at(token).transfer_in_private(sender, context.this_address(), amount, 0).call(&mut context);
@@ -72,8 +69,6 @@ contract AccountEscrow {
     }
 
 
-    //passing in the email registry address for testing
-    //this can be hardcoded later on when it is constant
     #[private]
     fn claim(jwt: JWTInput, email_registry_address: AztecAddress) {
 
@@ -87,38 +82,30 @@ contract AccountEscrow {
 
       let emailhash = emailHashFromBytes(jwt.email_bytes);
 
-      let options = NoteGetterOptions::new();
-      let note_vec = storage.sts_notes.at(emailhash).get_notes(options);
-
-      assert(note_vec.len() > 0, "No notes to claim for this email hash");
+      let storage_slot = derive_storage_slot_in_map(AccountEscrow::storage_layout().sts_notes.slot, emailhash);
+      let (prev_retrieved_note, note_hash_for_read_request): (RetrievedNote<STSNote>, Field) =
+            get_note(&mut context, storage_slot);
+      let note = prev_retrieved_note.note;
 
       let sender = context.msg_sender();
+      
+      // Get token address and amount
+      let token_address = note.token;
+      let amount = note.amount;
+      
+      // Transfer tokens to the sender
+      Token::at(token_address).transfer_private_to_private(
+          context.this_address(), 
+          sender, 
+          amount, 
+          0
+      ).call(&mut context);
 
-      for i in 0..note_vec.max_len() {
-        if i < note_vec.len() {
-          let sts_note = note_vec.get_unchecked(i);
-          let current_note = sts_note.note;
-          
-          // Skip default/empty notes (amount will be 0)
-          if current_note.amount != 0 {
-            // Get token address and amount
-            let token_address = current_note.token;
-            let amount = current_note.amount;
-            
-            // Transfer tokens to the sender
-            Token::at(token_address).transfer_private_to_private(
-                context.this_address(), 
-                sender, 
-                amount, 
-                0
-            ).call(&mut context);
-          }
-        }
-      }
-    storage.sts_notes.at(emailhash).pop_notes(options);
+      //destroy the note
+      destroy_note_unsafe(&mut context, prev_retrieved_note, note_hash_for_read_request);
 
-    //enqueue a public check on the aud and jwk_id, see if cheaper can do this
-    AccountEscrow::at(context.this_address()).check_aud_jwk_id(jwt.jwk_id, aud_hash, email_registry_address).enqueue(&mut context);
+      //enqueue a public check on the aud and jwk_id, see if cheaper can do this
+      AccountEscrow::at(context.this_address()).check_aud_jwk_id(jwt.jwk_id, aud_hash, email_registry_address).enqueue(&mut context);
     }
 
     //enqueue a public check on the aud and jwk_id, see if cheaper can do this
@@ -145,25 +132,25 @@ contract AccountEscrow {
       //1. the sender is the msg.sender
       let sender = context.msg_sender();
 
-      let options = NoteGetterOptions::with_preprocessor(STSNote::filter_notes_by_sender_and_hash, (emailhash, sender));
-      let notes = storage.sts_notes.at(emailhash).get_notes(options);
-      assert(notes.len() > 0, "No notes to claim for this email hash");
+      let storage_slot = derive_storage_slot_in_map(AccountEscrow::storage_layout().sts_notes.slot, emailhash);
+      let (prev_retrieved_note, note_hash_for_read_request): (RetrievedNote<STSNote>, Field) =
+            get_note(&mut context, storage_slot);
 
-      //3. get matching notes and process them
-      
-      for i in 0..notes.max_len() {
-        if i < notes.len() {
+      let note = prev_retrieved_note.note;
 
-          let retrieved_note = notes.get_unchecked(i);
-          let current_note = retrieved_note.note;
-          let token_address = current_note.token;
-          let amount = current_note.amount;
-              
-          // Transfer tokens back to the sender
-          Token::at(token_address).transfer_private_to_private(context.this_address(), sender, amount, 0).call(&mut context); 
-        }
-      }
-      storage.sts_notes.at(emailhash).pop_notes(options);
+      let token_address = note.token;
+      let amount = note.amount;
+          
+      // Transfer tokens back to the sender
+      Token::at(token_address).transfer_private_to_private(
+        context.this_address(), 
+        sender,
+        amount, 
+        0
+      ).call(&mut context); 
+
+      //destroy the note
+      destroy_note_unsafe(&mut context, prev_retrieved_note, note_hash_for_read_request);
 
       //check the timestamp to see if the deposit is refundable
       AccountEscrow::at(context.this_address()).check_timestamp().enqueue(&mut context);

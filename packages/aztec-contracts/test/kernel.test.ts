@@ -26,7 +26,12 @@ import {
 } from "../src/kernel/index.js"
 import { KernelAccountContract, EcdsaK256ModuleContract } from "../src/artifacts/index.js"
 import { DepositContract } from "../src/artifacts/Deposit.js"
-import { padDeploymentArgs, sendEmptyTxs, SHARED_MUTABLE_DELAY } from "../src/utils/index.js"
+import {
+  AUTH_TYPE,
+  padDeploymentArgs,
+  sendEmptyTxs,
+  SHARED_MUTABLE_DELAY,
+} from "../src/utils/index.js"
 import { Ecdsa } from "@aztec/foundation/crypto"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
@@ -38,7 +43,7 @@ import { createAztecNode, deployToken } from "./helper.js"
 import { createLogger, logger } from "@aztec/foundation/log"
 import { decodeFunctionSignature, loadContractArtifact } from "@aztec/stdlib/abi"
 import { simulatePublicCall, extractMethodName } from "../src/utils/simulatePublic.js"
-import { KernelAccountService } from "../src/services/index.js"
+import { ContractService, KernelAccountService } from "../src/services/index.js"
 import {
   TokenContract,
   TokenContractArtifact,
@@ -61,6 +66,7 @@ let aztecNode: AztecNode
 let kernelAccountService: KernelAccountService
 let ecdsaSigningKey: Buffer
 let secretKey: Fr
+let contractService: ContractService
 
 const SALT = Fr.random()
 const MONEY = 1000
@@ -71,13 +77,14 @@ beforeAll(async () => {
 
   deployer = (await getInitialTestAccountsWallets(pxe))[0]
   console.log("deployer address: ", deployer.getAddress().toString())
+  contractService = ContractService.getInstance(aztecNode, pxe, "sandbox")
 
   feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
-  kernelAccountService = new KernelAccountService(pxe, aztecNode, deployer)
+  kernelAccountService = new KernelAccountService(pxe, aztecNode)
 
   const pre_artifact = await import(
-    "../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json"
+    "../src/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
   )
   const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
   // deploy Validators
@@ -105,17 +112,29 @@ beforeAll(async () => {
     kernelAccount: kernelAccountWallet,
     txHash,
     txPromise,
-  } = await kernelAccountService.createKernelAccountWallet(secretKey, ecdsaAuthWitnessProvider, {
-    salt: SALT,
-    feeOps: { fpcAddress: await getSponsoredFPCAddress() },
-  })
+  } = await kernelAccountService.createKernelAccountWallet(
+    secretKey,
+    ecdsaAuthWitnessProvider,
+    deployer,
+    {
+      salt: SALT,
+      feeOps: { fpcAddress: await getSponsoredFPCAddress() },
+    },
+  )
   await txHash
   await txPromise
   kernelAccount = kernelAccountWallet
 
   console.log("kernelAccount: ", kernelAccount.getAddress().toString())
 
-  kernelAccountContract = await KernelAccountContract.at(kernelAccount.getAddress(), kernelAccount)
+  //load kernelAccountartifact
+  const kernelAccountArtifact = await contractService.getArtifactForContract("kernelAccount")
+
+  kernelAccountContract = await KernelAccountContract.at(
+    kernelAccount.getAddress(),
+    kernelAccountArtifact,
+    kernelAccount,
+  )
   console.log("kernelAccountContract: ", kernelAccountContract.address.toString())
 }, TIMEOUT)
 
@@ -221,9 +240,7 @@ describe("E2E Batcher setup", () => {
   })
 
   it("transact with private authwit", async () => {
-    const depositArtifactJson = await import(
-      "../contracts/deposit/target/deposit_contract-Deposit.json"
-    )
+    const depositArtifactJson = await import("../src/target/deposit/deposit_contract-Deposit.json")
     const depositContract = (
       await DepositContract.deploy(
         deployer,

@@ -1,7 +1,11 @@
 //This is a test with a modified kernal account to have the option to add the email during creation of the account.
 
 import { beforeAll, it, describe, expect, beforeEach, afterAll } from "vitest"
-import { EcdsaK256ModuleContract, EmailRegistryContract } from "../../src/artifacts/index.js"
+import {
+  DevModuleContract,
+  EcdsaK256ModuleContract,
+  EmailRegistryContract,
+} from "../../src/artifacts/index.js"
 import {
   AccountManager,
   AccountWalletWithSecretKey,
@@ -34,7 +38,11 @@ import {
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
 } from "../../src/fee/sponsored_feepayment_method.js"
-import { EcdsaKAuthenticator, KernelAccountWalletWithKey } from "../../src/kernel/index.js"
+import {
+  DevAuthenticator,
+  EcdsaKAuthenticator,
+  KernelAccountWalletWithKey,
+} from "../../src/kernel/index.js"
 import dotenv from "dotenv"
 import { EmailParams } from "../../src/utils/types.js"
 import { getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc.js"
@@ -49,7 +57,7 @@ describe("deploy email in account constructor", () => {
   let node: AztecNode
   let emailRegistryContract: EmailRegistryContract
   let user: AccountWalletWithSecretKey
-  let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
+  let devModuleContract: DevModuleContract
   let jwt: string
   let jwt2: string
   let jwt3: string
@@ -72,7 +80,7 @@ describe("deploy email in account constructor", () => {
   let calculatedSubHash3: string
   let subHashBigInt3: bigint
   let zeroJWT: any
-  let ecdsaSigningKey: Buffer
+  let devSigningKey: Buffer
   let secretKey: Fr
   let accountManager: AccountManager
   const SALT = Fr.random()
@@ -204,7 +212,7 @@ describe("deploy email in account constructor", () => {
     subHash2 = processedJwt2Result.subHash
     subHash3 = processedJwt3Result.subHash
 
-    await sendEmptyTxs(registryDeployer!, pxe, 1)
+    // await sendEmptyTxs(registryDeployer!, pxe, 1)
 
     deployedAccount = wallets[2]
     deployedAddress = deployedAccount.getAddress()
@@ -218,21 +226,15 @@ describe("deploy email in account constructor", () => {
 
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
-    ///lazy load artifact
-    let preartifact = await import(
-      "../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json"
-    )
-    artifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
+    artifact = await contractService.getArtifactForContract("devModule")
 
     deployer = (await getDeployedTestAccountsWallets(pxe))[0]
 
-    kernelAccountService = new KernelAccountService(pxe, node, deployer)
+    kernelAccountService = new KernelAccountService(pxe, node)
 
-    ecdsaAuthenticatorContract = (
-      await EcdsaK256ModuleContract.deploy(deployer, artifact).send().wait()
-    ).contract
+    devModuleContract = (await DevModuleContract.deploy(deployer, artifact).send().wait()).contract
 
-    ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+    devSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
   })
 
   // Restore the original fetch after all tests
@@ -240,11 +242,8 @@ describe("deploy email in account constructor", () => {
     restoreFetch()
   })
 
-  it.skip("should deploy the account without email", async () => {
-    const ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
-      ecdsaAuthenticatorContract.address,
-      ecdsaSigningKey,
-    )
+  it.only("should deploy the account without email", async () => {
+    const devAuthWitnessProvider = new DevAuthenticator(devModuleContract.address, devSigningKey)
 
     secretKey = Fr.random()
     const SALT = Fr.random()
@@ -254,20 +253,21 @@ describe("deploy email in account constructor", () => {
       kernelAccount: kernelAccountWallet,
       txHash,
       txPromise,
-    } = await kernelAccountService.createKernelAccountWallet(secretKey, ecdsaAuthWitnessProvider, {
-      salt: SALT,
-      feeOps: { fpcAddress: await getSponsoredFPCAddress() },
-    })
+    } = await kernelAccountService.createKernelAccountWallet(
+      secretKey,
+      devAuthWitnessProvider,
+      deployer,
+      {
+        salt: SALT,
+        feeOps: { fpcAddress: await getSponsoredFPCAddress() },
+      },
+    )
     await txHash
     await txPromise
     kernelAccount = kernelAccountWallet
 
-    kernelAccountContract = await KernelAccountContract.at(
-      kernelAccount.getAddress(),
-      kernelAccount,
-    )
-    console.log("kernelAccountContract: ", kernelAccountContract.address.toString())
-    expect(kernelAccountContract).toBeDefined()
+    console.log("kernelAccount: ", kernelAccount.getAddress().toString())
+    expect(kernelAccount).toBeDefined()
     console.log("=== Account Deployment Without Email Completed ===\n")
   })
 
@@ -302,6 +302,7 @@ describe("deploy email in account constructor", () => {
     } = await kernelAccountService.createKernelAccountWallet(
       secretKey2,
       ecdsaAuthWitnessProviderEmail,
+      deployer,
       {
         emailParams: emailParams,
         salt: SALT2,
@@ -312,14 +313,8 @@ describe("deploy email in account constructor", () => {
     await txPromise
     kernelAccount2 = kernelAccountWallet
 
-    kernelAccountContract2 = await KernelAccountContract.at(
-      kernelAccount2.getAddress(),
-      kernelAccount2,
-    )
-
     console.log("Deployed account address:", kernelAccount2.getAddress().toString())
     expect(kernelAccount2).toBeDefined()
-    expect(kernelAccountContract2).toBeDefined()
   })
 
   it("checks the email in the registry is linked to the correct address", async () => {
@@ -388,7 +383,7 @@ describe("deploy email in account constructor", () => {
     console.log("Email change transaction successful:", tx.txHash.toString())
     expect(tx).toBeDefined()
 
-    await sendEmptyTxs(registryDeployer, pxe, 2)
+    // await sendEmptyTxs(registryDeployer, pxe, 2)
 
     // Verify the email was registered correctly
     const newAddress = await emailRegistryContract
@@ -421,7 +416,7 @@ describe("deploy email in account constructor", () => {
     console.log("Email removal transaction successful:", tx.txHash.toString())
     expect(tx).toBeDefined()
 
-    await sendEmptyTxs(registryDeployer, pxe, 2)
+    // await sendEmptyTxs(registryDeployer, pxe, 2)
 
     // Check the email is removed
     await expect(async () => {

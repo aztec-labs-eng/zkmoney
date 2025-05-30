@@ -155,7 +155,7 @@ export class AccountEscrowContract extends ContractBase {
         id: new NoteSelector(1),
       },
       STSNote: {
-        id: new NoteSelector(3),
+        id: new NoteSelector(2),
       },
     } as ContractNotes<"AddressNote" | "UintNote" | "STSNote">
   }

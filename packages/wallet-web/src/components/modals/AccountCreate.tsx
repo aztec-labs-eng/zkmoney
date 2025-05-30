@@ -19,60 +19,39 @@ import { EmailParams, HashParams } from "src/types/account"
 // then ppl can use their yubikey or face id or something for a new obsidion account.
 
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
-  const { accountExists, createAccount, queueId, deploymentStatus } = useAccountContext()
+  const {
+    createAccount,
+    queueId,
+    deploymentStatus,
+    accountCreated,
+    registerAutoCloseCallback,
+    resetAccountCreated,
+  } = useAccountContext()
   const { loadAssets } = useAssetContext()
   const { pxe } = useNetworkContext()
-  const { emailRegistryService } = useEmail()
+  const { emailRegistryService, nonce } = useEmail()
 
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [status, setStatus] = useState<string>("")
-  const [accountCreated, setAccountCreated] = useState(false)
   const [accountAddress, setAccountAddress] = useState<string | null>(null)
   const [isImportAccount, setIsImportAccount] = useState(false)
   const [devMode, setDevMode] = useState(false)
 
   const emailParamsRef = useRef<EmailParams | undefined>(undefined)
   const hashParamsRef = useRef<HashParams | undefined>(undefined)
-  const [nonce, setNonce] = useState<string | undefined>()
-  const [isGoogleReady, setIsGoogleReady] = useState(false)
 
-  // Fetch nonce when modal is opened
+  // Register the auto-close callback
+  useEffect(() => {
+    return registerAutoCloseCallback(handleClose)
+  }, [registerAutoCloseCallback])
+
+  // Reset accountCreated state when the modal is opened
   useEffect(() => {
     if (opened) {
-      getNonce()
-        .then((nonce) => {
-          setNonce(nonce)
-          setIsGoogleReady(true)
-        })
-        .catch((err) => {
-          console.error("Error fetching nonce:", err)
-          setError("Failed to get nonce for authentication")
-        })
+      resetAccountCreated()
     }
-  }, [opened])
-
-  // Auto-close when account is created
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>
-    if (accountCreated) {
-      timer = setTimeout(() => {
-        handleClose()
-      }, 10000)
-    }
-    return () => clearTimeout(timer)
-  }, [accountCreated])
-
-  // Auto-close when account exists (created in another window)
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>
-    if (accountExists && !accountCreated) {
-      timer = setTimeout(() => {
-        handleClose()
-      }, 1000)
-    }
-    return () => clearTimeout(timer)
-  }, [accountExists, accountCreated])
+  }, [opened, resetAccountCreated])
 
   const handleCreateAccount = async () => {
     if (isLoading) return
@@ -148,7 +127,6 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       setAccountAddress(address)
 
       // Mark account as created and clear status
-      setAccountCreated(true)
       setStatus("")
     } catch (err) {
       console.error("Failed to create account: ", err)
@@ -159,16 +137,6 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       setDevMode(false)
       setIsLoading(false)
     }
-  }
-
-  //Nonce for the jwt will be the blocknumber that is checked.
-  const getNonce = async () => {
-    if (!pxe) {
-      console.warn("PXE not initialized")
-      return undefined
-    }
-    const blockNumber = await pxe.getBlockNumber()
-    return blockNumber.toString()
   }
 
   const handleGoogleSuccess = async (credentialResponse: any) => {
@@ -223,11 +191,11 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   const handleClose = () => {
     // Reset all state and refs in the correct order
     setError(null)
-    setAccountCreated(false)
     setAccountAddress(null)
     emailParamsRef.current = undefined
     hashParamsRef.current = undefined
     setStatus("")
+    resetAccountCreated()
     onClose()
   }
 
@@ -399,7 +367,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                 </div>
               ) : (
                 <div className="w-full mb-4">
-                  {isGoogleReady ? (
+                  {nonce ? (
                     <div className="hidden flex justify-center">
                       <GoogleLogin
                         onSuccess={handleGoogleSuccess}

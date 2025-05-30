@@ -1,24 +1,9 @@
 import express from "express"
 import { readFileSync } from "fs"
+import { DeployedContractAddresses } from "../index.js"
 
 // node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./serve.ts
 // rsync -av -e "ssh -i ~/.ssh/aws_pixie" ./address-registry/ ubuntu@18.143.122.241:/home/ubuntu/address-registry/
-
-type DeployedContractAddresses = {
-  obsidionDeployerFPC: string
-  obsidionDeployerFPCSigningKey: string
-  webauthnModule: string
-  devModule: string
-  tokens: {
-    ETH: string
-    DAI: string
-    USDC: string
-  }
-  fpcAddress: string
-  emailRegistry: string
-  identityRegistry: string
-  burnerContract: boolean
-}
 
 function serve() {
   // Start Express server

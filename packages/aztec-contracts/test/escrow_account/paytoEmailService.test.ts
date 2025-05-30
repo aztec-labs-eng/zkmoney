@@ -1,16 +1,40 @@
 //similar to the happypath test but using the paytoEmailService
 
 import { KernelAccountService } from "../../src/services/KernelAccountService"
-import { AccountWalletWithSecretKey, AztecAddress, AztecNode, createLogger, createPXEClient, Fr, loadContractArtifact, NoirCompiledContract, PXE, SendMethodOptions } from "@aztec/aztec.js"
+import {
+  AccountWalletWithSecretKey,
+  AztecAddress,
+  AztecNode,
+  createLogger,
+  createPXEClient,
+  Fr,
+  loadContractArtifact,
+  NoirCompiledContract,
+  PXE,
+  SendMethodOptions,
+} from "@aztec/aztec.js"
 import { SANDBOX_URL, TIMEOUT } from "../constants"
 import { createAccount, createAccountWithoutSecretKey, createAztecNode } from "../helper"
-import { ContractService, EmailRegistryService, TokenTransactionService, PayToEmailService } from "../../src/services"
+import {
+  ContractService,
+  EmailRegistryService,
+  TokenTransactionService,
+  PayToEmailService,
+} from "../../src/services"
 import { EcdsaK256ModuleContract } from "../../src/artifacts/EcdsaK256Module"
-import { AccountEscrowContract, EmailRegistryContract, KernelAccountContract, TokenContract } from "../../src/artifacts"
+import {
+  AccountEscrowContract,
+  EmailRegistryContract,
+  KernelAccountContract,
+  TokenContract,
+} from "../../src/artifacts"
 import { EcdsaKAuthenticator, KernelAccountWalletWithKey } from "../../src/kernel"
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
-import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method"
+import {
+  getSponsoredFeePaymentMethod,
+  SponsoredFeePaymentMethod,
+} from "../../src/fee/sponsored_feepayment_method"
 import { prepareJwtFromGoogle, PublicKeyRegistry } from "../../src/email"
 import { getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
@@ -88,8 +112,8 @@ describe("Account Escrow Contract Happy Path", () => {
   let networkID: bigint
 
   // The token has 9 decimals, so we need a small human-readable amount
-  const sendAmount = "10"  // Will be converted to full units by the service based on 9 decimals
-  
+  const sendAmount = "10" // Will be converted to full units by the service based on 9 decimals
+
   // Helper function for debugging token amounts
   const toRawAmount = (humanAmount: string, decimals: number): bigint => {
     const floatAmount = parseFloat(humanAmount)
@@ -107,9 +131,9 @@ describe("Account Escrow Contract Happy Path", () => {
     tokenType: tokenType,
   }
 
-   const BACKEND_URL = "http://localhost:5010/email"
-const GOOGLE_CLIENT_ID =
-  process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
+  const BACKEND_URL = "http://localhost:5010/email"
+  const GOOGLE_CLIENT_ID =
+    process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
 
   beforeAll(async () => {
     pxe = createPXEClient(SANDBOX_URL)
@@ -134,48 +158,48 @@ const GOOGLE_CLIENT_ID =
       given_name: "Johnny",
       nonce: "42",
     }
-     
- 
-     // Load keypairs and JWKS
-     const keyFilePath = path.join(__dirname, "../fixtures/jwks.json")
-     const keyPairs = loadKeyPairs(keyFilePath)
-     const jwks = generateJwks(keyPairs)
-     // Use the first key pair for signing
-     const signingKeyPair = keyPairs[0]
-     // Generate JWT tokens
-     jwt = generateJwt(jwtPayload1, signingKeyPair)
- 
-     // Set up the fetch interceptor to intercept the google certs request
-     setupFetchInterceptor({
-       shouldIntercept: (url) => url === "https://www.googleapis.com/oauth2/v3/certs",
-       mockResponse: jwks,
-       statusCode: 200,
-     })
-    
+
+    // Load keypairs and JWKS
+    const keyFilePath = path.join(__dirname, "../fixtures/jwks.json")
+    const keyPairs = loadKeyPairs(keyFilePath)
+    const jwks = generateJwks(keyPairs)
+    // Use the first key pair for signing
+    const signingKeyPair = keyPairs[0]
+    // Generate JWT tokens
+    jwt = generateJwt(jwtPayload1, signingKeyPair)
+
+    // Set up the fetch interceptor to intercept the google certs request
+    setupFetchInterceptor({
+      shouldIntercept: (url) => url === "https://www.googleapis.com/oauth2/v3/certs",
+      mockResponse: jwks,
+      statusCode: 200,
+    })
+
     deployer = (await getInitialTestAccountsWallets(pxe))[0]
 
     tokenService = new TokenTransactionService(pxe, node, deployer, tokenType)
 
     console.log("deployer address: ", deployer.getAddress().toString())
-  
+
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
-  
-    kernelAccountService = new KernelAccountService(pxe, node, deployer)
+
+    kernelAccountService = new KernelAccountService(pxe, node)
 
     const gasSettings = GasSettings.default({
-      maxFeesPerGas: (await pxe.getCurrentBaseFees()),
+      maxFeesPerGas: await pxe.getCurrentBaseFees(),
     })
 
     options = {
       fee: {
         paymentMethod,
-        gasSettings
+        gasSettings,
       },
     }
 
-    const pre_artifact = await (import("../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json"))
+    const pre_artifact = await import(
+      "../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json"
+    )
     const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
-  
 
     // deploy Validators
     ecdsaAuthenticatorContract = (
@@ -183,53 +207,71 @@ const GOOGLE_CLIENT_ID =
         .send({ fee: { paymentMethod: paymentMethod } })
         .wait()
     ).contract
-   
+
     console.log("ecdsaAuthenticator: ", ecdsaAuthenticatorContract.address.toString())
-  
+
     ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-  
+
     ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
       ecdsaAuthenticatorContract.address,
       ecdsaSigningKey,
     )
-  
+
     secretKey = Fr.random()
     console.log("secretKey: ", secretKey.toString())
     console.log("SALT: ", SALT.toString())
-  
+
     // instantiate and deploy KernelAccount contract
-    const { kernelAccount: kernelAccountWallet, txHash, txPromise } = await kernelAccountService.createKernelAccountWallet(
-      secretKey,
-      ecdsaAuthWitnessProvider,
-      {
-        salt: SALT,
-        feeOps: { fpcAddress: await getSponsoredFPCAddress() },
-      },
-    )
+    const {
+      kernelAccount: kernelAccountWallet,
+      txHash,
+      txPromise,
+    } = await kernelAccountService.createKernelAccountWallet(secretKey, ecdsaAuthWitnessProvider, {
+      salt: SALT,
+      feeOps: { fpcAddress: await getSponsoredFPCAddress() },
+    })
     await txHash
     await txPromise
     kernelAccount = kernelAccountWallet
     sender = kernelAccount
 
-    const {wallet: receiverwallet, secretKey: receiverSecretKey} = await createAccount(pxe)
+    const { wallet: receiverwallet, secretKey: receiverSecretKey } = await createAccount(pxe)
     receiver = receiverwallet
 
     const tokenContract = await tokenService.deployToken(deployer, "USDC", "USDC", 9, options)
     token = tokenContract
 
-   asset.address = token.address.toString()
+    asset.address = token.address.toString()
 
-   // Mint enough tokens for the test
-   // We're using raw amount directly with useRawAmount=true
-   mint_amount = Number(1000000000000000000)
-   console.log(`Minting ${mint_amount} raw tokens (${mint_amount / 10**asset.decimals} human-readable tokens)`)
-   console.log(`Send amount ${sendAmount} human-readable converts to ${toRawAmount(sendAmount, asset.decimals)} raw tokens`)
-   const mint = await tokenService.mintTokensPrivate(sender, token.address, mint_amount, options, true)
-   await mint.txPromise
-  
+    // Mint enough tokens for the test
+    // We're using raw amount directly with useRawAmount=true
+    mint_amount = Number(1000000000000000000)
+    console.log(
+      `Minting ${mint_amount} raw tokens (${
+        mint_amount / 10 ** asset.decimals
+      } human-readable tokens)`,
+    )
+    console.log(
+      `Send amount ${sendAmount} human-readable converts to ${toRawAmount(
+        sendAmount,
+        asset.decimals,
+      )} raw tokens`,
+    )
+    const mint = await tokenService.mintTokensPrivate(
+      sender,
+      token.address,
+      mint_amount,
+      options,
+      true,
+    )
+    await mint.txPromise
+
     console.log("kernelAccount: ", kernelAccount.getAddress().toString())
-  
-    kernelAccountContract = await KernelAccountContract.at(kernelAccount.getAddress(), kernelAccount)
+
+    kernelAccountContract = await KernelAccountContract.at(
+      kernelAccount.getAddress(),
+      kernelAccount,
+    )
     console.log("kernelAccountContract: ", kernelAccountContract.address.toString())
 
     networkID = poseidon2Hash([BigInt(await pxe.getBlockNumber())])
@@ -263,12 +305,19 @@ const GOOGLE_CLIENT_ID =
     await sendEmptyTxs(deployer, pxe, 2)
 
     //check the balance of the sender
-    paytoEmailService = new PayToEmailService(sender, node, pxe, tokenType, tokenService, undefined, emailRegistryAddress)
+    paytoEmailService = new PayToEmailService(
+      sender,
+      node,
+      pxe,
+      tokenType,
+      tokenService,
+      undefined,
+      emailRegistryAddress,
+    )
 
     //transfer some tokens to the sender
     // const transfer = await tokenService.sendToken(deployer, AztecAddress.fromString(asset.address), sender.getAddress(), sendAmount, "private", "private", options)
     // await transfer.txPromise
-    
   })
 
   afterAll(() => {
@@ -288,44 +337,54 @@ const GOOGLE_CLIENT_ID =
   })
 
   it("sender deploys escrow contract", async () => {
-
     //PROGRESS, NEED TO MAKE SURE THIS IS THE CORRECT ASSET
     console.log("asset", asset)
-    
+
     // Check initial balance to ensure it's sufficient
     const initialBalance = await tokenService.getPrivateBalance(token.address, sender.getAddress())
     console.log("Initial sender balance:", initialBalance.toString())
-    
+
     // Make sure we have enough balance
     const requiredAmount = Number(sendAmount) + 100 // Add buffer for fees
     if (initialBalance < requiredAmount) {
       console.log(`Initial balance too low (${initialBalance}), minting more tokens...`)
-      const mintAmount = requiredAmount * 2 
-      const mint = await tokenService.mintTokensPrivate(sender, token.address, mintAmount, options, true)
+      const mintAmount = requiredAmount * 2
+      const mint = await tokenService.mintTokensPrivate(
+        sender,
+        token.address,
+        mintAmount,
+        options,
+        true,
+      )
       await mint.txPromise
-      
+
       // Verify new balance
       const newBalance = await tokenService.getPrivateBalance(token.address, sender.getAddress())
       console.log("New sender balance after minting:", newBalance.toString())
       expect(newBalance).toBeGreaterThan(requiredAmount)
     }
-    
+
     try {
-      const escrowContract = await paytoEmailService.createPayToEmail("johnny@obsidion.xyz", sendAmount, asset, options)
+      const escrowContract = await paytoEmailService.createPayToEmail(
+        "johnny@obsidion.xyz",
+        sendAmount,
+        asset,
+        options,
+      )
       await escrowContract.txPromise
 
       escrowSecret = escrowContract.escrowSecret
       escrowPartialAddress = escrowContract.partialAddress
       escrowSender = escrowContract.senderAddress
       escrowToken = escrowContract.tokenAddress
-      
+
       console.log("Escrow created successfully:", {
         escrowSecret: escrowSecret ? "provided" : "missing",
         escrowPartialAddress: escrowPartialAddress ? "provided" : "missing",
         escrowSender: escrowSender ? "provided" : "missing",
-        escrowToken: escrowToken ? "provided" : "missing"
+        escrowToken: escrowToken ? "provided" : "missing",
       })
-      
+
       //check the balance has been reduced
       const senderBalance = await tokenService.getPrivateBalance(token.address, sender.getAddress())
       console.log("senderBalance after escrow creation:", senderBalance.toString())
@@ -338,45 +397,56 @@ const GOOGLE_CLIENT_ID =
 
   //maybe add this to the email registry test instead, this is super annoying
   it.skip("user can send direct to registered email", async () => {
-      //need to register recipient with email registry
-      recipient = await createAccountWithoutSecretKey(pxe)
-      const recipientAddress = recipient.getAddress().toString()
-      console.log("Recipient address:", recipientAddress)
-      
-      const emailRegistry2 = await new EmailRegistryService(deployer, BACKEND_URL, GOOGLE_CLIENT_ID, networkID.toString(), emailRegistryAddress)
+    //need to register recipient with email registry
+    recipient = await createAccountWithoutSecretKey(pxe)
+    const recipientAddress = recipient.getAddress().toString()
+    console.log("Recipient address:", recipientAddress)
 
-      //check sender initial balance
-      const initialsenderBalance = await tokenService.getPrivateBalance(token.address, sender.getAddress())
-      console.log("senderBalance after escrow creation:", initialsenderBalance.toString())
-      
-      await sendEmptyTxs(deployer, pxe, 1)
-      // Now proceed with email registration
-      console.log("Registering email:", processedJwt1.email)
-      const result = await emailRegistry2.registerEmail(
-        recipient,
-        processedJwt1,
-        preEmailHash1,
-        subHash1,
-        options,
-        emailRegistryAddress
-      )
+    const emailRegistry2 = await new EmailRegistryService(
+      deployer,
+      BACKEND_URL,
+      GOOGLE_CLIENT_ID,
+      networkID.toString(),
+      emailRegistryAddress,
+    )
+
+    //check sender initial balance
+    const initialsenderBalance = await tokenService.getPrivateBalance(
+      token.address,
+      sender.getAddress(),
+    )
+    console.log("senderBalance after escrow creation:", initialsenderBalance.toString())
+
+    await sendEmptyTxs(deployer, pxe, 1)
+    // Now proceed with email registration
+    console.log("Registering email:", processedJwt1.email)
+    const result = await emailRegistry2.registerEmail(
+      recipient,
+      processedJwt1,
+      preEmailHash1,
+      subHash1,
+      options,
+      emailRegistryAddress,
+    )
 
     await result.txPromise
     email1 = (await result.txPromise).email
 
     expect(result).toBeDefined()
 
-
-    const address = await emailRegistryService.getRegisteredAddress(
-      email1,
-      recipient
-    )
+    const address = await emailRegistryService.getRegisteredAddress(email1, recipient)
     console.log("address", address)
     expect(address).toBe(recipientAddress)
 
     await sendEmptyTxs(deployer, pxe, 1)
     //send direct to registered email
-    const send = await paytoEmailService.sendDirectToAddress(recipientAddress, sendAmount, asset, "johnny@obsidion.xyz", options)
+    const send = await paytoEmailService.sendDirectToAddress(
+      recipientAddress,
+      sendAmount,
+      asset,
+      "johnny@obsidion.xyz",
+      options,
+    )
     await send.txPromise
 
     //check the balance has been reduced
@@ -385,51 +455,56 @@ const GOOGLE_CLIENT_ID =
     expect(senderBalance).toBeLessThan(initialsenderBalance)
 
     //check the balance has been increased
-    const recipientBalance = await tokenService.getPrivateBalance(token.address, recipient.getAddress())
+    const recipientBalance = await tokenService.getPrivateBalance(
+      token.address,
+      recipient.getAddress(),
+    )
     console.log("recipientBalance after claim:", recipientBalance.toString())
     expect(recipientBalance).toBeGreaterThan(0)
-    
   })
 
   it("recipient can claim using the service", async () => {
     // Validate escrow parameters first
     console.log("Escrow parameters for claim:", {
       escrowSecret: escrowSecret ? "provided" : "missing",
-      escrowSender: escrowSender ? "provided" : "missing", 
+      escrowSender: escrowSender ? "provided" : "missing",
       escrowPartialAddress: escrowPartialAddress ? "provided" : "missing",
-      escrowToken: escrowToken ? "provided" : "missing"
+      escrowToken: escrowToken ? "provided" : "missing",
     })
-    
+
     // Skip test if escrow parameters are missing
     if (!escrowSecret || !escrowSender || !escrowPartialAddress || !escrowToken) {
       console.warn("Skipping claim test - missing escrow parameters from previous test")
       return
     }
-    
+
     // Make sure recipient is initialized
     if (!recipient) {
       console.log("Creating recipient account...")
       recipient = await createAccountWithoutSecretKey(pxe)
       console.log("Recipient address:", recipient.getAddress().toString())
     }
-      
+
     console.log("Claiming payment with escrow data...")
     try {
       const claim = await paytoEmailService.claimPayment(
-        escrowSecret, 
-        escrowSender, 
-        escrowPartialAddress, 
-        escrowToken, 
-        processedJwt1, 
-        emailRegistryAddress, 
-        recipient, 
-        options
+        escrowSecret,
+        escrowSender,
+        escrowPartialAddress,
+        escrowToken,
+        processedJwt1,
+        emailRegistryAddress,
+        recipient,
+        options,
       )
       await claim.txPromise
       console.log("Payment claimed successfully")
 
       // Check the balance has been increased
-      const recipientBalance = await tokenService.getPrivateBalance(token.address, recipient.getAddress())
+      const recipientBalance = await tokenService.getPrivateBalance(
+        token.address,
+        recipient.getAddress(),
+      )
       console.log("recipientBalance after claim:", recipientBalance.toString())
       expect(recipientBalance).toBeGreaterThan(0)
     } catch (error) {

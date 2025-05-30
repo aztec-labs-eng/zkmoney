@@ -34,7 +34,7 @@ import { useEmail, usePayToEmail } from "src/hooks"
 import { Loader, Error, Valid } from "./animated"
 import { AddressInput, CopyIconButton } from "."
 import { AssetDropdown } from "./AssetDropdown"
-import { lookupEmailAddress, EmailLookupResult, EMAIL_REGEX } from "src/utils/emailUtils"
+import { EMAIL_REGEX } from "src/hooks/useEmail"
 import { useServiceStatus } from "src/hooks"
 import { getPaymentOptions, TokenTransactionResult } from "@obsidion/kernel"
 import { useTokenAction } from "src/hooks/useTokenAction"
@@ -428,7 +428,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     tokenService ?? null,
   )
 
-  const { emailRegistryService } = useEmail()
+  const { lookupEmailAddress } = useEmail()
   const { payToEmailService } = usePayToEmail()
   const [lookupLoading, setLookupLoading] = useState(false)
   const [emailLookupStatus, setEmailLookupStatus] = useState<EmailLookupStatus | null>(null)
@@ -486,7 +486,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       // Store that we're checking this email
       setLastCheckedEmail(email)
 
-      const result = await lookupEmailAddress(email, emailRegistryService, pxe, kernelAccount)
+      const result = await lookupEmailAddress(email)
 
       if (result.success && result.address) {
         // Update the recipient with the found address

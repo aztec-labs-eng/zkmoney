@@ -10,6 +10,8 @@ import {
   FunctionAbi,
   FunctionCall,
   FunctionType,
+  PXE,
+  Wallet,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { TxSimulationResult } from "@aztec/stdlib/tx"
@@ -21,6 +23,7 @@ import {
   NetworkStorage,
 } from "src/backend"
 import { registerContracts } from "./registerContract"
+import { assert } from "ts-essentials"
 
 export const simulateTransaction = z
   .function()
@@ -124,17 +127,8 @@ export const simulateTransaction = z
       )
 
       const unconstrainedCalls = unconstrained.map(async ([call, index]) => {
-        const fnAbi = await getContractFunctionAbiFromPxe(pxe, call.to, call.selector)
-        return [
-          await account.simulateUtility(
-            call.name,
-            call.args.map((arg, i) => decodeFromAbi([fnAbi.parameters[i]!.type], [arg])),
-            call.to,
-            [],
-            account.getAddress(),
-          ),
-          index,
-        ] as const
+        const result = await simulateUtilityEncoded(pxe, account, call)
+        return [result, index] as const
       })
 
       let simulatedTxPromise: Promise<TxSimulationResult> | undefined
@@ -173,21 +167,7 @@ export const simulateTransaction = z
       const results: Fr[][] = []
 
       for (const [result, index] of unconstrainedResults) {
-        // TODO: remove encoding logic when fixed https://github.com/AztecProtocol/aztec-packages/issues/11275
-        let returnTypes = deserializedCalls[index]!.returnTypes
-        if (returnTypes.length === 1 && returnTypes[0]?.kind === "tuple") {
-          returnTypes = returnTypes[0]!.fields
-        }
-        const paramsAbi: ABIParameter[] = returnTypes.map((type, i) => ({
-          type,
-          name: `result${i}`,
-          visibility: "public",
-        }))
-        const encoded = encodeArguments(
-          { parameters: paramsAbi } as FunctionAbi,
-          Array.isArray(result) ? result : [result],
-        )
-        results[index] = encoded
+        results[index] = result
       }
       if (simulatedTx) {
         for (const [call, callIndex, resultIndex] of indexedCalls) {
@@ -196,12 +176,13 @@ export const simulateTransaction = z
           // For public functions we retrieve the first values directly from the public output.
           const rawReturnValues =
             call.type == FunctionType.PRIVATE
-              ? simulatedTx.getPrivateReturnValues()?.nested?.[resultIndex]?.values
+              ? simulatedTx.getPrivateReturnValues()?.nested?.[
+                  resultIndex + 1 // +1 to skip the account entrypoint
+                ]?.values
               : simulatedTx.getPublicReturnValues()[resultIndex]?.values
           results[callIndex] = rawReturnValues ?? []
         }
       }
-      console.log("results: ", results)
       return results.map((result) => result.map((x) => x.toString()))
     } catch (e) {
       console.error("Error in simulateTransaction: ", e)
@@ -216,4 +197,53 @@ async function getDefaultFee(wallet: AccountWallet) {
     }),
     paymentMethod: new FeeJuicePaymentMethod(wallet.getAddress()),
   }
+}
+
+async function simulateUtilityEncoded(pxe: PXE, account: Wallet, call: FunctionCall) {
+  // TODO: remove encoding logic when fixed https://github.com/AztecProtocol/aztec-packages/issues/11275
+  const fnAbi = await getContractFunctionAbiFromPxe(pxe, call.to, call.selector)
+  let argsIndex = 0
+  const decodedArgs = fnAbi.parameters.map((fnAbiParam) => {
+    let currentArgs: Fr[] = []
+    if (fnAbiParam.type.kind === "array") {
+      currentArgs = call.args.slice(argsIndex, argsIndex + fnAbiParam.type.length)
+
+      argsIndex += fnAbiParam.type.length
+    } else {
+      currentArgs = [call.args[argsIndex]!]
+      argsIndex++
+    }
+    return decodeFromAbi([fnAbiParam.type], currentArgs)
+  })
+  assert(
+    argsIndex === call.args.length,
+    `argsIndex & length mismatch: ${argsIndex} !== ${call.args.length}`,
+  )
+  const { result: decodedResult } = await account.simulateUtility(
+    call.name,
+    decodedArgs,
+    call.to,
+    undefined,
+    account.getAddress(),
+  )
+
+  const firstReturnType = call.returnTypes[0]
+  const isTuple = firstReturnType?.kind === "tuple"
+  if (isTuple) {
+    call.returnTypes = firstReturnType.fields
+  }
+  const paramsAbi: ABIParameter[] = call.returnTypes.map((type, i) => ({
+    type,
+    name: `result${i}`,
+    visibility: "public",
+  }))
+  const result = encodeArguments(
+    { parameters: paramsAbi } as FunctionAbi,
+    isTuple || firstReturnType?.kind === "array"
+      ? [decodedResult]
+      : Array.isArray(decodedResult)
+      ? decodedResult
+      : [decodedResult],
+  )
+  return result
 }

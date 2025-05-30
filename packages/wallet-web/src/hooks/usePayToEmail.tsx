@@ -1,11 +1,50 @@
 import { useState, useEffect } from "react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
-import { PayToEmailService } from "@obsidion/kernel"
+import {
+  PayToEmailService,
+  JwtInput,
+  PayToEmailClaimTransactionResult,
+  PayToEmailRefundTransactionResult,
+  TokenTransactionService,
+  getPaymentOptions,
+} from "@obsidion/kernel"
+import { Asset, EmailPaymentTransaction } from "src/types"
+import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
+import { TransactionService, AccountStorage } from "src/backend"
+import { AztecAddress } from "@aztec/aztec.js"
+
+export interface EmailPaymentResult {
+  success: boolean
+  error?: string
+  txHash?: string
+  escrowSecret?: string
+  senderAddress?: string
+  partialAddress?: string
+  tokenAddress?: string
+  paymentLink?: string
+  queueId?: string
+}
+
+export interface EmailClaimResult {
+  success: boolean
+  error?: string
+  txHash?: string
+  queueId?: string
+}
+
+export interface EmailRefundResult {
+  success: boolean
+  error?: string
+  txHash?: string
+  queueId?: string
+}
 
 export const usePayToEmail = (wait?: boolean) => {
   const { kernelAccount } = useAccountContext()
   const { pxe, aztecNode } = useNetworkContext()
   const [payToEmailService, setPayToEmailService] = useState<PayToEmailService | null>(null)
+  const [isProcessing, setIsProcessing] = useState(false)
+  const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
 
   useEffect(() => {
     const initPayToEmailService = async () => {
@@ -13,12 +52,24 @@ export const usePayToEmail = (wait?: boolean) => {
 
       try {
         // Initialize the PayToEmailService with the user's wallet
-        const service = new PayToEmailService(kernelAccount, aztecNode, pxe)
-        
+        const tokenTransactionService = new TokenTransactionService(
+          pxe,
+          aztecNode,
+          kernelAccount,
+          "ETH",
+        )
+        const service = new PayToEmailService(
+          kernelAccount,
+          aztecNode,
+          pxe,
+          "ETH",
+          tokenTransactionService,
+        )
+
         // Set a small delay to ensure any internal setup is complete
         // This helps prevent issues with PXE contract registration
-        await new Promise(resolve => setTimeout(resolve, 100))
-        
+        await new Promise((resolve) => setTimeout(resolve, 100))
+
         setPayToEmailService(service)
       } catch (error) {
         console.error("Error initializing pay-to-email service", error)
@@ -26,7 +77,473 @@ export const usePayToEmail = (wait?: boolean) => {
     }
 
     initPayToEmailService()
-  }, [pxe, kernelAccount, wait])
+  }, [pxe, kernelAccount, wait, aztecNode])
 
-  return { payToEmailService }
-} 
+  // Helper to mark a transaction as claimed
+  const markTransactionAsClaimed = (
+    escrowSecret: string,
+    kernelAccountAddress: string,
+  ): boolean => {
+    try {
+      console.log("[usePayToEmail] Marking transaction as claimed")
+      const currentAccount = AccountStorage.getCurrentAccount()
+      if (currentAccount) {
+        // Find the original Pay To Email transaction that matches this secret and address
+        const originalTxIndex = currentAccount.transactions.findIndex(
+          (tx) =>
+            "emailPaymentAction" in tx &&
+            tx.emailPaymentAction === "Pay To Email" &&
+            "escrowSecret" in tx &&
+            tx.escrowSecret === escrowSecret &&
+            "kernelAccountAddress" in tx &&
+            tx.kernelAccountAddress === kernelAccountAddress,
+        )
+
+        if (originalTxIndex >= 0) {
+          console.log("[usePayToEmail] Found original Pay To Email transaction, marking as claimed")
+          // Cast to EmailPaymentTransaction to access email-specific properties
+          const emailTx = currentAccount.transactions[originalTxIndex] as EmailPaymentTransaction
+          emailTx.isClaimed = true
+          // Clear the paylink since it's no longer valid
+          emailTx.paylink = undefined
+          AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+          console.log("[usePayToEmail] Original transaction marked as claimed")
+
+          // Trigger the accountUpdated event to refresh UI
+          const event = new Event("accountUpdated")
+          window.dispatchEvent(event)
+
+          return true
+        } else {
+          console.log("[usePayToEmail] Could not find original transaction to mark as claimed")
+          return false
+        }
+      }
+      return false
+    } catch (error) {
+      console.error("[usePayToEmail] Error marking transaction as claimed:", error)
+      return false
+    }
+  }
+
+  // Helper to mark a transaction as refunded
+  const markTransactionAsRefunded = (
+    escrowSecret: string,
+    kernelAccountAddress: string,
+  ): boolean => {
+    try {
+      const currentAccount = AccountStorage.getCurrentAccount()
+      if (currentAccount) {
+        // Find the original Pay To Email transaction that matches this secret and address
+        const originalTxIndex = currentAccount.transactions.findIndex(
+          (tx) =>
+            "emailPaymentAction" in tx &&
+            tx.emailPaymentAction === "Pay To Email" &&
+            "escrowSecret" in tx &&
+            tx.escrowSecret === escrowSecret &&
+            "kernelAccountAddress" in tx &&
+            tx.kernelAccountAddress === kernelAccountAddress,
+        )
+
+        if (originalTxIndex >= 0) {
+          console.log(
+            "[usePayToEmail] Found original Pay To Email transaction, marking as refunded",
+          )
+          // Cast to EmailPaymentTransaction to access email-specific properties
+          const emailTx = currentAccount.transactions[originalTxIndex] as EmailPaymentTransaction
+          emailTx.isRefunded = true
+          // Clear the paylink since it's no longer valid
+          emailTx.paylink = undefined
+          AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+          console.log("[usePayToEmail] Original transaction marked as refunded")
+          return true
+        }
+      }
+      return false
+    } catch (markError) {
+      console.error(
+        "[usePayToEmail] Error while marking original transaction as refunded:",
+        markError,
+      )
+      return false
+    }
+  }
+
+  // Function to send payment to an email address
+  const sendPaymentToEmail = async (
+    email: string,
+    amount: string,
+    selectedAsset: Asset,
+    isRegistered: boolean,
+    registeredAddress?: string,
+  ): Promise<EmailPaymentResult> => {
+    if (!payToEmailService || !pxe || !kernelAccount) {
+      return { success: false, error: "Payment service not initialized" }
+    }
+
+    setIsProcessing(true)
+
+    try {
+      // Get transaction queue service
+      const queueService = TransactionQueueService.getInstance()
+
+      // Create transaction queue item - estimated 30s for full process
+      const newQueueId = queueService.addToQueue(
+        `Send ${amount} ${selectedAsset.symbol} to ${email}`,
+        240000,
+      )
+      setCurrentQueueId(newQueueId)
+
+      // Get payment options
+      const paymentOptions = await getPaymentOptions(false)
+
+      // Check if email is registered and we should send directly
+      if (isRegistered && registeredAddress) {
+        // Direct transfer to the registered address using the service
+        const result = await payToEmailService.sendDirectToAddress(
+          registeredAddress,
+          amount,
+          selectedAsset,
+          email,
+          paymentOptions,
+        )
+
+        // Create transaction record
+        const txHash = await result.txHash
+        TransactionService.addTokenTransaction(
+          "send",
+          {
+            symbol: selectedAsset.symbol,
+            name: selectedAsset.name,
+            address: selectedAsset.address,
+            logo: selectedAsset.logo,
+            amount: parseFloat(amount),
+            decimals: selectedAsset.decimals,
+            price: selectedAsset.price || 0,
+          },
+          "success",
+          txHash,
+          registeredAddress,
+          email,
+        )
+
+        // Update transaction with completion information
+        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+
+        return {
+          success: true,
+          txHash: txHash.toString(),
+          queueId: newQueueId,
+        }
+      } else {
+        // Use the escrow process for unregistered emails via the service
+        const result = await payToEmailService.createPayToEmail(
+          email,
+          amount,
+          selectedAsset,
+          paymentOptions,
+        )
+
+        // Get the initial result data
+        const {
+          escrowSecret,
+          senderAddress,
+          partialAddress,
+          email: resultEmail,
+          tokenAddress: resultTokenAddress,
+        } = result
+        const txHash = (await result.txHash).toString()
+
+        // Generate and store the payment link
+        const paylink = payToEmailService.generatePaymentLink(
+          escrowSecret,
+          senderAddress,
+          partialAddress,
+          resultTokenAddress,
+        )
+
+        // Create transaction record
+        TransactionService.createEmailPaymentTransaction(
+          newQueueId,
+          txHash,
+          "Pay To Email",
+          {
+            symbol: selectedAsset.symbol,
+            name: selectedAsset.name,
+            address: selectedAsset.address,
+            logo: selectedAsset.logo,
+            amount: parseFloat(amount),
+            decimals: selectedAsset.decimals,
+            price: selectedAsset.price || 0,
+          },
+          resultEmail,
+          escrowSecret,
+          senderAddress,
+          partialAddress,
+          resultTokenAddress,
+          paylink,
+        )
+
+        // mark as being mined
+        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+
+        const paymentData = {
+          escrowSecret,
+          kernelAccountAddress: senderAddress,
+          partialAddress,
+          generatedPaylink: paylink,
+          timestamp: Date.now(),
+          recipientEmail: email,
+          amount: amount,
+          assetSymbol: selectedAsset.symbol,
+          assetPrice: selectedAsset.price || 0,
+        }
+        localStorage.setItem("obsidion_email_payment_data", JSON.stringify(paymentData))
+
+        // Wait for the transaction to complete
+        await result.txPromise
+
+        // Update status to completed
+        queueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
+
+        // Update transaction with completion information
+        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+
+        return {
+          success: true,
+          txHash,
+          escrowSecret,
+          senderAddress,
+          partialAddress,
+          tokenAddress: resultTokenAddress,
+          paymentLink: paylink,
+          queueId: newQueueId,
+        }
+      }
+    } catch (error: any) {
+      console.error("Failed to send payment:", error)
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "Unknown error occurred",
+      }
+    } finally {
+      setIsProcessing(false)
+    }
+  }
+
+  // Function to claim a payment
+  const claimPayment = async (
+    escrowSecret: string,
+    senderAddress: string,
+    partialAddress: string,
+    tokenAddress: string,
+    jwt: JwtInput,
+    emailRegistryAddress: AztecAddress,
+  ): Promise<EmailClaimResult> => {
+    if (!payToEmailService || !pxe || !kernelAccount) {
+      return { success: false, error: "Payment service not initialized" }
+    }
+
+    setIsProcessing(true)
+
+    try {
+      // Get transaction queue service
+      const queueService = TransactionQueueService.getInstance()
+
+      // Create claim transaction queue item
+      const claimQueueId = queueService.addToQueue(`Claim Payment using paylink`, 300000)
+      setCurrentQueueId(claimQueueId)
+
+      // Get fee payment options
+      const paymentOptions = await getPaymentOptions(false)
+
+      // Call the claim method via service
+      const result: PayToEmailClaimTransactionResult = await payToEmailService.claimPayment(
+        escrowSecret,
+        senderAddress,
+        partialAddress,
+        tokenAddress,
+        jwt,
+        emailRegistryAddress,
+        kernelAccount,
+        paymentOptions,
+      )
+      const txHash = (await result.txHash).toString()
+
+      // Record transaction in history with minimal token information
+      TransactionService.createEmailPaymentTransaction(
+        claimQueueId,
+        txHash,
+        "Claim With Email",
+        null,
+        "",
+      )
+
+      // mark as being mined
+      queueService.updateStatus(claimQueueId, "mining", 80, undefined, txHash)
+
+      const txResult = await result.txPromise
+
+      // Update status to completed
+      queueService.updateStatus(claimQueueId, "success", 100, undefined, txResult.txHash)
+
+      // Update transaction with completion information
+      TransactionService.updateTransactionCompletion(claimQueueId, "success", Date.now())
+
+      // Mark the original transaction as claimed if possible
+      if (senderAddress && escrowSecret) {
+        markTransactionAsClaimed(escrowSecret, senderAddress)
+      }
+
+      return {
+        success: true,
+        txHash: txResult.txHash,
+        queueId: claimQueueId,
+      }
+    } catch (error: any) {
+      console.error("Failed to claim payment:", error)
+
+      // Get transaction queue service to update status
+      const queueService = TransactionQueueService.getInstance()
+      if (currentQueueId) {
+        queueService.updateStatus(
+          currentQueueId,
+          "failed",
+          100,
+          error instanceof Error ? error.message : "Unknown error",
+        )
+      }
+
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "Unknown error occurred",
+      }
+    } finally {
+      setIsProcessing(false)
+    }
+  }
+
+  // Function to refund a payment
+  const refundPayment = async (
+    escrowSecret: string,
+    partialAddress: string,
+    emailHash: string,
+    tokenInfo?: any,
+  ): Promise<EmailRefundResult> => {
+    if (!payToEmailService || !pxe || !kernelAccount) {
+      return { success: false, error: "Payment service not initialized" }
+    }
+
+    setIsProcessing(true)
+
+    try {
+      // Get transaction queue service
+      const queueService = TransactionQueueService.getInstance()
+
+      // Create refund transaction queue item
+      const refundQueueId = queueService.addToQueue("Refund Email Payment", 180000)
+      setCurrentQueueId(refundQueueId)
+
+      // Get payment options
+      const paymentOptions = await getPaymentOptions(false)
+
+      // Call refund method via the PayToEmailService
+      const result: PayToEmailRefundTransactionResult = await payToEmailService.refundPayment(
+        escrowSecret,
+        partialAddress,
+        emailHash,
+        kernelAccount,
+        paymentOptions,
+      )
+      const txHash = (await result.txHash).toString()
+
+      // Create transaction record
+      TransactionService.createEmailPaymentTransaction(
+        refundQueueId,
+        txHash,
+        "Claim Back",
+        tokenInfo, // Include token info if available
+        undefined, // No recipient for refund (sent back to sender)
+        escrowSecret,
+        kernelAccount.getAddress().toString(),
+        partialAddress,
+        undefined,
+      )
+      //mark as being mined
+      queueService.updateStatus(refundQueueId, "mining", 80, undefined, txHash)
+
+      await result.txPromise
+
+      // Update status to completed
+      queueService.updateStatus(refundQueueId, "success", 100, undefined, txHash)
+      TransactionService.updateTransactionCompletion(refundQueueId, "success", Date.now())
+
+      // Clear stored payment data to invalidate the PayToEmail details
+      localStorage.removeItem("obsidion_email_payment_data")
+
+      // Mark the transaction as refunded in storage
+      const kernelAccountAddress = kernelAccount.getAddress().toString()
+      if (escrowSecret && kernelAccountAddress) {
+        markTransactionAsRefunded(escrowSecret, kernelAccountAddress)
+      }
+
+      return {
+        success: true,
+        txHash,
+        queueId: refundQueueId,
+      }
+    } catch (error: any) {
+      console.error("Failed to refund payment:", error)
+
+      // Get transaction queue service to update status
+      const queueService = TransactionQueueService.getInstance()
+      if (currentQueueId) {
+        queueService.updateStatus(
+          currentQueueId,
+          "failed",
+          100,
+          error instanceof Error ? error.message : "Unknown error",
+        )
+      }
+
+      return {
+        success: false,
+        error: error instanceof Error ? error.message : "Unknown error occurred",
+      }
+    } finally {
+      setIsProcessing(false)
+    }
+  }
+
+  // Function to generate a payment link
+  const generatePaymentLink = (
+    escrowSecret: string,
+    senderAddress: string,
+    partialAddress: string,
+    tokenAddress: string,
+  ): string => {
+    if (!payToEmailService) {
+      console.error("Payment service not initialized")
+      return ""
+    }
+
+    return payToEmailService.generatePaymentLink(
+      escrowSecret,
+      senderAddress,
+      partialAddress,
+      tokenAddress,
+    )
+  }
+
+  return {
+    payToEmailService,
+    isProcessing,
+    currentQueueId,
+    sendPaymentToEmail,
+    claimPayment,
+    refundPayment,
+    generatePaymentLink,
+    markTransactionAsClaimed,
+    markTransactionAsRefunded,
+  }
+}
