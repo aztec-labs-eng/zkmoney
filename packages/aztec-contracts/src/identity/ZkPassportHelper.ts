@@ -1,4 +1,4 @@
-// @ts-ignore - The @zkpassport/utils package lacks proper TypeScript declarations
+
 import {
   type ProofResult,
   getProofData,
@@ -18,9 +18,8 @@ import { ContractProofData } from "./identityRegistryService.js"
 import { RegistryClient } from "@zkpassport/registry"
 import assert from "assert"
 
-// Configuration and Constants
 const ZKPASSPORT_CONFIG = {
-  PROOF_SIZE: 456, // Match the contract's PROOF_SIZE constant
+  PROOF_SIZE: 456, 
   VKEY_SIZE: 128,
   CHAIN_ID: 11155111,
   PROOF_KEYWORDS: {
@@ -409,29 +408,24 @@ export class ZKPassportHelper {
           const root = getMerkleRootFromDSCProof(proofData)
           const commitment = getCommitmentFromDSCProof(proofData)
           commitments = [root, commitment]
-          console.log("Successfully retrieved commitment: A", "root:", root.toString(), "commitment:", commitment.toString())
           break
 
         case "B": // ID Data proof
           const commitmentInB = getCommitmentInFromIDDataProof(proofData)
           const commitmentOutB = getCommitmentOutFromIDDataProof(proofData)
           commitments = [commitmentInB, commitmentOutB]
-          console.log("Successfully retrieved commitments: B", "in:", commitmentInB.toString(), "out:", commitmentOutB.toString())
           break
 
         case "C": // Integrity proof
           const commitmentInC = getCommitmentInFromIntegrityProof(proofData)
           const commitmentOutC = getCommitmentOutFromIntegrityProof(proofData)
           commitments = [commitmentInC, commitmentOutC]
-          console.log("Successfully retrieved commitments: C", "in:", commitmentInC.toString(), "out:", commitmentOutC.toString())
           break
 
         case "D": // Disclosure proof
           const commitmentInD = getCommitmentInFromDisclosureProof(proofData)
           const nullifier = getNullifierFromDisclosureProof(proofData)
-          console.log("Nullifier:", nullifier.toString())
           commitments = [commitmentInD, nullifier]
-          console.log("Successfully retrieved commitment and nullifier: D", "in:", commitmentInD.toString(), "nullifier:", nullifier.toString())
           break
       }
     } catch (extractionError) {
