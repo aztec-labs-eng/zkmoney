@@ -75,7 +75,7 @@
         "testnet": "0x1d9e384fbca397bc04508758e1811dbac74a83da28a2565ccb130c854d5c7040",
         "mainnet": ""
       },
-      "artifactHash": "0x1d9e384fbca397bc04508758e1811dbac74a83da28a2565ccb130c854d5c7040"
+      "artifactHash": "0x04b7f97b53f85eeba2d99a5156c3a4ae4808dd54c957135d3a250e1e36baaa15"
     },
     "accountEscrow": {
       "artifactHash": "0x2d53713c9480d70d3d52f7181e5dc5cc63b77835271563d007302ed5cd84eea9"

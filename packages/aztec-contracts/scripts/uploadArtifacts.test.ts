@@ -40,13 +40,13 @@ export async function uploadArtifacts() {
     //     "0x1472cba2ec17626d93d5c8a9332a5c410a90ff9d3c551a16e574b20da909eba9",
     //   ),
     // },
-    // {
-    //   artifact: IdentityRegistryContractArtifact,
-    //   name: "identityRegistry",
-    //   address: AztecAddress.fromString(
-    //     "0x19821680e1966a190828f91f725a0ecffe40c0b37a9469dd421e6ace25590437",
-    //   ),
-    // },
+    {
+      artifact: IdentityRegistryContractArtifact,
+      name: "identityRegistry",
+      address: AztecAddress.fromString(
+        "0x1d9e384fbca397bc04508758e1811dbac74a83da28a2565ccb130c854d5c7040",
+      ),
+    },
     // {
     //   artifact: ObsidionDeployerFPCContractArtifact,
     //   name: "obsidionDeployerFPC",
@@ -54,11 +54,11 @@ export async function uploadArtifacts() {
     //     "0x2fe01a457da0c29a3a54a4b5cd5075eb6a7b76a3fcd648fa08dc61e25b170dec",
     //   ),
     // },
-    {
-      address: AztecAddress.ZERO,
-      artifact: AccountEscrowContractArtifact,
-      name: "accountEscrow",
-    },
+    // {
+    //   address: AztecAddress.ZERO,
+    //   artifact: AccountEscrowContractArtifact,
+    //   name: "accountEscrow",
+    // },
     // {
     //   address: AztecAddress.ZERO,
     //   artifact: KernelAccountContractArtifact,

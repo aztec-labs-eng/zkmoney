@@ -105,9 +105,7 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
   }
 
   public async getSecretKey(): Promise<Fr | undefined> {
-    console.log("getSecretKey...")
     const devKey = this.storage.getDevKeyForCurrentAccount()
-    console.log("devKey: ", devKey)
     if (!devKey) return
     return Fr.fromString(devKey)
   }
