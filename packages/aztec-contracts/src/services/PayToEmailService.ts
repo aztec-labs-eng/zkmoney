@@ -48,6 +48,7 @@ export type Asset = {
   changeAmount?: number
   logo?: string
 }
+let contractRegistrationInProgress = false
 
 export class PayToEmailService extends EventEmitter {
   private contractService: ContractService = ContractService.getInstance()

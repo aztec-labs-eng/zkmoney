@@ -2,6 +2,7 @@ import { AztecAddress, Fr } from "@aztec/aztec.js"
 import { KernelAuthenticatorInterface } from "../kernel/authenticators/index.js"
 
 export interface KernelAuthenticatorService {
+  getModuleAddress(): Promise<AztecAddress | undefined>
   getAuthenticator(): Promise<KernelAuthenticatorInterface | undefined>
   getSecretKey(): Promise<Fr | undefined>
   recoverAuthenticator(): Promise<

@@ -40,6 +40,8 @@ export interface ContractProofData {
   }
 }
 
+let contractRegistrationInProgress = false
+
 export class IdentityRegistryService extends EventEmitter {
   private contractService: ContractService = ContractService.getInstance()
   private admin: AccountWallet
@@ -52,9 +54,12 @@ export class IdentityRegistryService extends EventEmitter {
 
     // Try to get ContractService singleton instance
     try {
-      this.contractService.registerContractWithName("identityRegistry").catch((error) => {
-        console.error("Failed to register contracts during initialization:", error)
-      })
+      if (!contractRegistrationInProgress) {
+        contractRegistrationInProgress = true
+        this.contractService.registerContractWithName("identityRegistry").catch((error) => {
+          console.error("Failed to register contracts during initialization:", error)
+        })
+      }
     } catch (error) {
       console.log("ContractService not yet initialized, will try to fetch later if needed")
     }

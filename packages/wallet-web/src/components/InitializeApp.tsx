@@ -13,7 +13,7 @@ import {
   TokenTransactionService,
   getPaymentOptions,
 } from "@obsidion/kernel"
-import { useEmail, useIdentityRegistry } from "src/hooks"
+import { useAuthenticator, useEmail, useIdentityRegistry } from "src/hooks"
 import { DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
@@ -22,6 +22,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { contractService, obsidionDeployer, setObsidionDeployer } = useObsidionDeployerContext()
   const { emailRegistryService } = useEmail()
   const { identityRegistryService } = useIdentityRegistry()
+  const { webAuthnAuthenticatorService, devModeAuthenticatorService } = useAuthenticator()
 
   // state
   const [isObsidionDeployerInitialized, setIsObsidionDeployerInitialized] = useState(false)
@@ -29,7 +30,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const [isBurnerContractInitialized, setIsBurnerContractInitialized] = useState(false)
   const [isIdentityRegistryInitialized, setIsIdentityRegistryInitialized] = useState(false)
   const [isDripperInitialized, setIsDripperInitialized] = useState(false)
+  const [isAuthenticatorModulesInitialized, setIsAuthenticatorModulesInitialized] = useState(false)
   const [error, setError] = useState<string>()
+  const [initPhase, setInitPhase] = useState<number>(1)
 
   // Purpose of this is to initialise the app for local development to deploy the fee juice and and associated accounts to the sandbox/ environment.
   // Check if we're in local development
@@ -55,6 +58,32 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   }, [pxe, aztecNode, contractService])
 
   useEffect(() => {
+    if (isObsidionDeployerInitialized && initPhase < 2) {
+      setInitPhase(2)
+    }
+
+    if (isIdentityRegistryInitialized && isEmailRegistryInitialized && initPhase < 3) {
+      setInitPhase(3)
+    }
+
+    if (isBurnerContractInitialized && isDripperInitialized && initPhase < 4) {
+      setInitPhase(4)
+    }
+
+    if (isAuthenticatorModulesInitialized && initPhase < 5) {
+      setInitPhase(5)
+    }
+  }, [
+    initPhase,
+    isObsidionDeployerInitialized,
+    isIdentityRegistryInitialized,
+    isEmailRegistryInitialized,
+    isBurnerContractInitialized,
+    isDripperInitialized,
+    isAuthenticatorModulesInitialized,
+  ])
+
+  useEffect(() => {
     const updateSandbox = async () => {
       if (
         isEmailRegistryInitialized &&
@@ -66,7 +95,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         contractService
       ) {
         let network = currentNetwork
-        if (network.type === NETWORK.SANDBOX && !network.isInitialized) {
+        if (network.type === NETWORK.SANDBOX) {
           // double check
           const obsidionDeployerFPC = await contractService.getContractAddress(
             "obsidionDeployerFPC",
@@ -75,9 +104,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             console.log("obsidionDeployerFPC not found, skipping...")
             return
           }
-
-          network.isInitialized = true
-          await NetworkStorage.updateNetwork(currentNetwork.name, network)
         }
       }
     }
@@ -166,6 +192,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         console.log("storedIdentityRegistryAddress: ", storedIdentityRegistryAddress?.toString())
 
         if (!storedIdentityRegistryAddress) {
+          // Only deploy if we're at the right phase AND contract doesn't exist
+          if (initPhase < 2) return
+
           console.log("Deploying new Identity Registry contract...")
 
           const identityRegistry = await identityRegistryService.deployIdentityRegistry()
@@ -178,6 +207,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
           setIsIdentityRegistryInitialized(true)
         } else {
+          // Contract already exists, mark as initialized
           setIsIdentityRegistryInitialized(true)
         }
       } catch (err) {
@@ -189,22 +219,20 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     if (!isIdentityRegistryInitialized) {
       initializeIdentityRegistry()
     }
-  }, [
-    isObsidionDeployerInitialized,
-    isIdentityRegistryInitialized,
-    identityRegistryService,
-    contractService,
-  ])
+  }, [initPhase, isIdentityRegistryInitialized, identityRegistryService, contractService])
 
   useEffect(() => {
     const initializeEmail = async () => {
-      if (!isObsidionDeployerInitialized || !contractService || !emailRegistryService) return
+      if (!contractService || !emailRegistryService) return
 
       try {
         const storedEmailRegistryAddress = await contractService.getContractAddress("emailRegistry")
         console.log("storedEmailRegistryAddress: ", storedEmailRegistryAddress?.toString())
 
         if (!storedEmailRegistryAddress) {
+          // Only deploy if we're at the right phase AND contract doesn't exist
+          if (initPhase < 2) return
+
           console.log("Deploying new Email Registry contract...")
 
           const emailRegistry = await emailRegistryService.deployEmailRegistryAndInitialize()
@@ -216,6 +244,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
           setIsEmailRegistryInitialized(true)
         } else {
+          // Contract already exists, mark as initialized
           setIsEmailRegistryInitialized(true)
         }
       } catch (err) {
@@ -227,28 +256,19 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     if (!isEmailRegistryInitialized) {
       initializeEmail()
     }
-  }, [
-    isObsidionDeployerInitialized,
-    isEmailRegistryInitialized,
-    emailRegistryService,
-    contractService,
-  ])
+  }, [initPhase, isEmailRegistryInitialized, emailRegistryService, contractService])
 
   useEffect(() => {
     const initializeBurnerAccount = async () => {
-      if (
-        !isObsidionDeployerInitialized ||
-        !pxe ||
-        !aztecNode ||
-        !contractService ||
-        !obsidionDeployer
-      )
-        return
+      if (!pxe || !aztecNode || !contractService || !obsidionDeployer) return
 
       try {
         const myscContractData = contractService.getMyscContractData("burnerContract")
 
         if (myscContractData === false) {
+          // Only deploy if we're at the right phase AND contract doesn't exist
+          if (initPhase < 3) return
+
           console.log("deploying burner contract")
 
           // Use PayToEmailService to create a dummy/burner email payment
@@ -273,6 +293,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           contractService.setMyscContractData("burnerContract", true)
           setIsBurnerContractInitialized(true)
         } else {
+          // Contract already exists, mark as initialized
           setIsBurnerContractInitialized(true)
         }
       } catch (err) {
@@ -284,30 +305,19 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     if (!isBurnerContractInitialized) {
       initializeBurnerAccount()
     }
-  }, [
-    isObsidionDeployerInitialized,
-    pxe,
-    aztecNode,
-    isBurnerContractInitialized,
-    contractService,
-    obsidionDeployer,
-  ])
+  }, [initPhase, isBurnerContractInitialized, pxe, aztecNode, contractService, obsidionDeployer])
 
   useEffect(() => {
     const initializeDripper = async () => {
-      if (
-        !pxe ||
-        !aztecNode ||
-        !isObsidionDeployerInitialized ||
-        !contractService ||
-        !obsidionDeployer
-      )
-        return
+      if (!pxe || !aztecNode || !contractService || !obsidionDeployer) return
 
       try {
         const storedDripperAddress = await contractService.getContractAddress("tokenDripper")
 
         if (!storedDripperAddress) {
+          // Only deploy if we're at the right phase AND contract doesn't exist
+          if (initPhase < 3) return
+
           console.log("Deploying new Dripper contract...")
           const options = await getPaymentOptions(true)
           const dripper = await DripperContract.deploy(obsidionDeployer).send(options).deployed()
@@ -315,6 +325,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           contractService.setContractAddress("tokenDripper", dripper.address)
           setIsDripperInitialized(true)
         } else {
+          // Contract already exists, mark as initialized
           setIsDripperInitialized(true)
         }
       } catch (err) {
@@ -326,7 +337,86 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     if (!isDripperInitialized) {
       initializeDripper()
     }
-  }, [pxe, aztecNode, isObsidionDeployerInitialized, contractService, obsidionDeployer])
+  }, [pxe, aztecNode, initPhase, contractService, obsidionDeployer])
+
+  useEffect(() => {
+    const initializeAuthenticatorModules = async () => {
+      if (
+        !pxe ||
+        !aztecNode ||
+        !contractService ||
+        !obsidionDeployer ||
+        !webAuthnAuthenticatorService ||
+        !devModeAuthenticatorService
+      )
+        return
+
+      try {
+        const storedWebauthnModuleAddress = await contractService.getContractAddress(
+          "webauthnModule",
+        )
+        const storedDevModuleAddress = await contractService.getContractAddress("devModule")
+
+        if (!storedWebauthnModuleAddress || !storedDevModuleAddress) {
+          // Only deploy if we're at the right phase AND contracts don't exist
+          if (initPhase < 4 || !isDripperInitialized) return
+
+          console.log("Deploying new Authenticator Module contracts...")
+
+          if (!storedWebauthnModuleAddress) {
+            try {
+              const webauthnModuleAddress = await webAuthnAuthenticatorService.getModuleAddress()
+              if (!webauthnModuleAddress) {
+                console.error("Webauthn module address not found")
+                return
+              }
+
+              contractService.setContractAddress("webauthnModule", webauthnModuleAddress)
+            } catch (err) {
+              console.error("Webauthn module initialization failed:", err)
+              return
+            }
+          }
+
+          if (!storedDevModuleAddress) {
+            try {
+              const devModuleAddress = await devModeAuthenticatorService.getModuleAddress()
+              if (!devModuleAddress) {
+                console.error("Dev module address not found")
+                return
+              }
+
+              contractService.setContractAddress("devModule", devModuleAddress)
+            } catch (err) {
+              console.error("Dev module initialization failed:", err)
+              return
+            }
+          }
+
+          setIsAuthenticatorModulesInitialized(true)
+        } else {
+          // Contracts already exist, mark as initialized
+          setIsAuthenticatorModulesInitialized(true)
+        }
+      } catch (err) {
+        console.error("Dripper initialization failed:", err)
+        setError(err instanceof Error ? err.message : "Failed to initialize app")
+      }
+    }
+
+    if (!isAuthenticatorModulesInitialized) {
+      initializeAuthenticatorModules()
+    }
+  }, [
+    pxe,
+    aztecNode,
+    initPhase,
+    isDripperInitialized,
+    contractService,
+    obsidionDeployer,
+    webAuthnAuthenticatorService,
+    devModeAuthenticatorService,
+  ])
 
   const handleSwitchNetwork = async () => {
     const network = await NetworkStorage.getNetwork()
@@ -341,15 +431,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     return <div>Error initializing app: {error}</div>
   }
 
-  if (
-    currentNetwork &&
-    currentNetwork?.type == NETWORK.SANDBOX &&
-    (!isObsidionDeployerInitialized ||
-      !isEmailRegistryInitialized ||
-      !isIdentityRegistryInitialized ||
-      !isBurnerContractInitialized ||
-      !isDripperInitialized)
-  ) {
+  if (currentNetwork && currentNetwork?.type == NETWORK.SANDBOX && initPhase !== 5) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-white dark:bg-black">
         <div className="flex flex-col items-center justify-center space-y-8">
@@ -372,16 +454,41 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             </>
           ) : (
             <>
-              <div className="flex flex-col items-center justify-center space-y-4">
-                <h2 className="text-2xl font-bold text-black dark:text-white">
-                  Initializing Obsidion...
-                </h2>
-                <p className="text-black dark:text-white text-center">
-                  Setting up fee payment infra and bridging Fee Juice. This may take a few
-                  minutes...
+              <div className="flex flex-col items-center justify-center space-y-2">
+                <div className="flex items-center justify-center space-x-4">
+                  <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-black dark:border-purple-500" />
+                  <h2 className="text-2xl font-bold text-black dark:text-white">
+                    Initializing Obsidion on Sandbox...
+                  </h2>
+                </div>
+                <p className="text-xs text-white dark:text-gray-400 text-center">
+                  *This may take more than a minute
                 </p>
               </div>
-              <div className="animate-spin rounded-full h-20 w-20 border-b-2 border-black dark:border-purple-500" />
+
+              {/* Progress Bar */}
+              <div className="flex flex-col items-center space-y-2 w-80">
+                <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2.5">
+                  <div
+                    className="bg-purple-600 dark:bg-purple-500 h-2.5 rounded-full transition-all duration-300 ease-out"
+                    style={{ width: `${(initPhase / 5) * 100}%` }}
+                  ></div>
+                </div>
+                <p className="text-sm text-gray-600 dark:text-gray-400">{initPhase} / 5</p>
+              </div>
+              <div className="mt-4 flex flex-col items-center justify-center space-y-6">
+                <h2 className="text-white">
+                  {initPhase === 1
+                    ? "1. Setting up fee payment infra and bridging Fee Juice..."
+                    : initPhase === 2
+                    ? "2. Setting up email and identity registry..."
+                    : initPhase === 3
+                    ? "3. Setting up faucet and pay-to-email features..."
+                    : initPhase === 4
+                    ? "4. Setting up authenticator modules..."
+                    : "5. Done!"}
+                </h2>
+              </div>
             </>
           )}
         </div>

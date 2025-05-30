@@ -7,6 +7,7 @@ import { DevModuleContract } from "../artifacts/DevModule.js"
 import { getPaymentOptions } from "../fee/getPaymentOptions.js"
 
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
+let contractRegistrationInProgress = false
 
 export class DevModeAuthenticatorService implements KernelAuthenticatorService {
   private contractService: ContractService = ContractService.getInstance()
@@ -21,9 +22,12 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
 
     // Try to get ContractService singleton instance
     try {
-      this.contractService.registerContractWithName("devModule").catch((error) => {
-        console.error("Failed to register contracts during initialization:", error)
-      })
+      if (!contractRegistrationInProgress) {
+        contractRegistrationInProgress = true
+        this.contractService.registerContractWithName("devModule").catch((error) => {
+          console.error("Failed to register contracts during initialization:", error)
+        })
+      }
     } catch (error) {
       console.log("ContractService not yet initialized, will try to fetch later if needed")
     }
@@ -78,8 +82,6 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
       const devModuleAddress = (
         await DevModuleContract.deploy(this.deployer, artifact).send(options).wait()
       ).contract.address
-
-      this.devModuleAddress = devModuleAddress // store in memory
 
       return devModuleAddress
     } catch (error) {

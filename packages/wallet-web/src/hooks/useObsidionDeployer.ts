@@ -8,7 +8,6 @@ export const useObsidionDeployer = () => {
   const { pxe, currentNetwork, aztecNode } = useNetworkContext()
   const [obsidionDeployer, setObsidionDeployer] = useState<AccountWallet | undefined>(undefined)
   const [contractService, setContractService] = useState<ContractService | null>(null)
-  console.log("obsidionDeployer in useObsidionDeployer", obsidionDeployer)
 
   useEffect(() => {
     const initializeContractService = async () => {

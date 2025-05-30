@@ -11,10 +11,10 @@ import { WebauthnModuleContract } from "../artifacts/WebauthnModule.js"
 import { ContractService } from "./ContractService.js"
 import { WebauthnData } from "../kernel/authenticators/WebAuthnAuthenticator.js"
 import { getPaymentOptions } from "../fee/getPaymentOptions.js"
-// import { getPaymentOptions } from "./FeePaymentService.js"
 
-let webAuthnInProgress = false
+let webAuthnLoginInProgress = false
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
+let contractRegistrationInProgress = false
 
 export class WebAuthnAuthenticatorService implements KernelAuthenticatorService {
   private contractService: ContractService = ContractService.getInstance()
@@ -44,15 +44,18 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
 
     // Try to get ContractService singleton instance
     try {
-      this.contractService.registerContractWithName("webauthnModule").catch((error: any) => {
-        console.error("Failed to register contracts during initialization:", error)
-      })
+      if (!contractRegistrationInProgress) {
+        contractRegistrationInProgress = true
+        this.contractService.registerContractWithName("webauthnModule").catch((error: any) => {
+          console.error("Failed to register contracts during initialization:", error)
+        })
+      }
     } catch (error) {
       console.log("ContractService not yet initialized, will try to fetch later if needed")
     }
   }
 
-  private async getModuleAddress(): Promise<AztecAddress | undefined> {
+  public async getModuleAddress(): Promise<AztecAddress | undefined> {
     if (this.webauthnModuleAddress) {
       return this.webauthnModuleAddress
     }
@@ -86,7 +89,7 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
     }
   }
 
-  public async deployModule(): Promise<AztecAddress | undefined> {
+  private async deployModule(): Promise<AztecAddress | undefined> {
     console.debug("deployWebAuthnModule...")
 
     if (!this.deployer) {
@@ -100,8 +103,6 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
       const webauthnModuleAddress = (
         await WebauthnModuleContract.deploy(this.deployer, artifact).send(options).wait()
       ).contract.address
-
-      this.webauthnModuleAddress = webauthnModuleAddress // store in memory
 
       return webauthnModuleAddress
     } catch (error) {
@@ -140,12 +141,12 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
       secretKeyString = this.storage.getSecretKeyForWebAuthn(webauthnCredential.credentialId)
     } else {
       // Check if WebAuthn is already in progress
-      if (webAuthnInProgress) {
+      if (webAuthnLoginInProgress) {
         return undefined
       }
 
       try {
-        webAuthnInProgress = true
+        webAuthnLoginInProgress = true
 
         // // Dispatch event to show the modal
         // window.dispatchEvent(new CustomEvent("webauthn:showModal", { detail: true }))
@@ -161,7 +162,7 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
         // Clean up: hide the modal and reset the flag
         // window.dispatchEvent(new CustomEvent("webauthn:showModal", { detail: false }))
         this.eventHandler.showModal(false)
-        webAuthnInProgress = false
+        webAuthnLoginInProgress = false
       }
     }
 

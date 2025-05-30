@@ -29,7 +29,6 @@ export const useAuthenticator = () => {
   >(undefined)
 
   useEffect(() => {
-    if (!currentNetwork?.isInitialized) return
     const initWebAuthnService = async () => {
       if (!pxe || !aztecNode || !obsidionDeployer) return
 
@@ -117,6 +116,8 @@ export const useAuthenticator = () => {
   }, [])
 
   return {
+    webAuthnAuthenticatorService,
+    devModeAuthenticatorService,
     showUnlockModal,
     authenticatorService,
     getAuthenticatorService,

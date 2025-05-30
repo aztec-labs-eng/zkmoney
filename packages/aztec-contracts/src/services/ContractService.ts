@@ -599,7 +599,6 @@ export class ContractService {
   }
 
   private async loadContractsIfNeeded(): Promise<void> {
-    console.log("loadContractsIfNeeded...")
     const hasAnyContractAddress = this.storage.getContractAddressMap().size > 0
     const hasContract = this.contracts.some((contract) => this.storage.getContractAddress(contract))
     if (!hasAnyContractAddress || !hasContract) {
@@ -614,7 +613,6 @@ export class ContractService {
 
     // Try to use in-memorycached data first
     const contractAddress = this.storage.getContractAddress(contract)
-    console.log(`contractAddress: ${contractAddress}`)
     if (contractAddress) {
       return contractAddress
     }

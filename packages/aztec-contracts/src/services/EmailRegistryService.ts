@@ -33,7 +33,7 @@ import { ContractService } from "./ContractService.js"
 import assert from "assert"
 
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
-
+let contractRegistrationInProgress = false
 export class EmailRegistryService extends EventEmitter {
   private contractService: ContractService = ContractService.getInstance()
   private admin: AccountWallet
@@ -56,9 +56,12 @@ export class EmailRegistryService extends EventEmitter {
 
     //try to get ContractService singleton Instance
     try {
-      this.contractService.registerContractWithName("emailRegistry").catch((error) => {
-        console.error("Error registering email registry contract:", error)
-      })
+      if (!contractRegistrationInProgress) {
+        contractRegistrationInProgress = true
+        this.contractService.registerContractWithName("emailRegistry").catch((error) => {
+          console.error("Error registering email registry contract:", error)
+        })
+      }
     } catch (error) {
       console.error("Error getting ContractService instance:", error)
     }

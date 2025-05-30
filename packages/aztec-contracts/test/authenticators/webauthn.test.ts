@@ -75,7 +75,7 @@ describe("WebAuthn Authenticator", () => {
     const network = contractService.getActiveNetwork()
     expect(network).toBe("sandbox")
     //use identity registry service to deploy the contract
-    authenticatorAddress = await webauthnAuthenticatorService.deployModule()
+    authenticatorAddress = await webauthnAuthenticatorService.getModuleAddress()
     expect(authenticatorAddress).toBeDefined()
     console.log("Authenticator deployed")
 

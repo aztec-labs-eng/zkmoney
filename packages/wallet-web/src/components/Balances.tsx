@@ -57,8 +57,6 @@ export function Balance() {
   }, [tokenService])
 
   useEffect(() => {
-    console.log("obsidionDeployer in Balances.tsx", obsidionDeployer)
-    console.log("tokenService in Balances.tsx", tokenService)
     if (!tokenService || !obsidionDeployer) return
 
     const faucetService = new FaucetService(tokenService, obsidionDeployer)
