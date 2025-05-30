@@ -1,8 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest"
-import { TokenTransactionService } from "../../src/services/TokenTransactionService"
+import { TokenService } from "../../src/services/TokenService"
 import { KernelAccountWalletWithKey } from "../../src/kernel/KernelAccountWalletWithKey"
 import {
-  AccountWallet,
   AccountWalletWithSecretKey,
   AztecAddress,
   AztecNode,
@@ -42,10 +41,10 @@ import { getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc"
 
 //THIS JUST TESTS OUR USDC CONTRACT ARTIFACT WILL NEED TO ADD MORE TESTS FOR THE OTHER ONES
 
-describe("TokenTransactionService", () => {
+describe("TokenService", () => {
   let pxe: PXE
   let node: AztecNode
-  let tokenTransactionService: TokenTransactionService
+  let tokenTransactionService: TokenService
   let userWallet: AccountWalletWithSecretKey
   let deployerWallet: AccountWalletWithSecretKey
   let recipientWallet: AccountWalletWithSecretKey
@@ -75,7 +74,7 @@ describe("TokenTransactionService", () => {
     recipientWallet = (await getDeployedTestAccountsWallets(pxe))[2]
 
     //new token transaction service
-    tokenTransactionService = new TokenTransactionService(pxe, node, userWallet, tokenType)
+    tokenTransactionService = new TokenService(pxe, node, userWallet)
 
     const gasSettings = GasSettings.default({
       maxFeesPerGas: await pxe.getCurrentBaseFees(),
@@ -96,7 +95,6 @@ describe("TokenTransactionService", () => {
       "Test Token",
       "TST",
       9, // Decimals
-      options,
     )
     tokenContract = deployed
     const tokenAddress = tokenContract.address
@@ -572,13 +570,8 @@ describe("TokenTransactionService", () => {
   //gonna be honest, all the next tests are ai generated, for coverage
   describe("Additional coverage tests", () => {
     it("should handle error when getting balances for invalid token", async () => {
-      // Create a new TokenTransactionService without initializing contractService
-      const tempService = new TokenTransactionService(
-        pxe,
-        node,
-        userWallet,
-        "INVALID_TOKEN" as ContractName,
-      )
+      // Create a new TokenService without initializing contractService
+      const tempService = new TokenService(pxe, node, userWallet, "INVALID_TOKEN" as ContractName)
 
       // Test error handling in getBalances
       const nonExistentAddress = await AztecAddress.random()
@@ -593,7 +586,7 @@ describe("TokenTransactionService", () => {
 
     it("should set contract service", async () => {
       // Create a new service without contractService
-      const tempService = new TokenTransactionService(pxe, node, userWallet, tokenType)
+      const tempService = new TokenService(pxe, node, userWallet, tokenType)
 
       // Now try to use a method that requires contractService
       const tokenInfo = await tempService.fetchTokenInformation(tokenContract.address)
@@ -764,7 +757,7 @@ describe("TokenTransactionService", () => {
 
   describe("KernelAccountWalletWithKey tests", () => {
     let kernelAccount: KernelAccountWalletWithKey
-    let kernelAccountTokenTransactionService: TokenTransactionService
+    let kernelAccountTokenTransactionService: TokenService
     let kernelTokenContract: TokenContract
     let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
     let kernelPaymentMethod: SponsoredFeePaymentMethod
@@ -838,12 +831,7 @@ describe("TokenTransactionService", () => {
       console.log("Kernel Account: ", kernelAccount.getAddress().toString())
 
       // Create a token transaction service using the kernel account
-      kernelAccountTokenTransactionService = new TokenTransactionService(
-        pxe,
-        node,
-        kernelAccount,
-        tokenType,
-      )
+      kernelAccountTokenTransactionService = new TokenService(pxe, node, kernelAccount, tokenType)
 
       // Deploy a token contract using the kernel account for testing
       kernelTokenContract = await tokenTransactionService.deployToken(

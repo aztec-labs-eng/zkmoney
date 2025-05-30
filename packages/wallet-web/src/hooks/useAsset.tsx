@@ -3,10 +3,6 @@ import {
   AccountStorage,
   ASSET_CONSTANTS,
   BalanceStorage,
-  KernelAccountWalletWithKey,
-  NETWORK,
-  NetworkStorage,
-  TESTNET_TIMEOUT,
   TokenService,
   TokenStorage,
   Balance,
@@ -16,9 +12,7 @@ import {
 import { Asset } from "src/types"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { POPUP_MESSAGE_TYPES, useBroadCastChannel } from "./useBroadCastChannel"
-import { AztecAddress } from "@aztec/aztec.js"
 import { assert } from "ts-essentials"
-import { formatUnits } from "viem"
 import { compAddrToAztecAddr } from "src/utils"
 
 export const useAsset = () => {
@@ -144,20 +138,6 @@ export const useAsset = () => {
           }
         })
       } else {
-        // balances = await tokenService.getAccountBalances(signal)
-
-        console.log("[tokenService.getAccountBalances]...")
-
-        // if (this.isLoadingBalances) {
-        //   console.log("[tokenService.getAccountBalances] Skipping, already fetching balances")
-        //   return
-        // }
-        // this.isLoadingBalances = true
-
-        // Get all tokens instead of account tokens
-        // const allTokens = TokenStorage.getTokens()
-        // const tokenAddresses = allTokens.map((token) => token.address)
-
         if (assetsLoading) {
           console.log("[tokenService.getAccountBalances] Skipping, already fetching balances")
           setAssetsLoading(false)

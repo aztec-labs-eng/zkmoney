@@ -13,10 +13,10 @@ import {
   simulatePublicCall,
   createAsyncTransaction,
   TokenTransactionResult,
+  TESTNET_TIMEOUT,
 } from "../utils/index.js"
 import { EventEmitter } from "eventemitter3"
 import { ContractName, ContractService } from "./ContractService.js"
-import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { readFieldCompressedString } from "@aztec/aztec.js"
 import { type DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js"
 import { getPaymentOptions } from "../fee/getPaymentOptions.js"
@@ -41,7 +41,6 @@ export type Token = {
 
 export class TokenService extends EventEmitter {
   private contractService: ContractService = ContractService.getInstance()
-  private tokenAddress: AztecAddress | undefined
 
   constructor(
     public pxe: PXE,
@@ -49,19 +48,16 @@ export class TokenService extends EventEmitter {
     private userWallet: KernelAccountWalletWithKey | AccountWallet,
   ) {
     super()
-    this.userWallet = userWallet
-    this.pxe = pxe
-    this.node = node
 
     try {
       this.contractService.registerContractWithName("DAI").catch((error) => {
-        console.error("Error registering token contract:", error)
+        console.error("Error registering DAI token contract:", error)
       })
       this.contractService.registerContractWithName("USDC").catch((error) => {
-        console.error("Error registering token contract:", error)
+        console.error("Error registering USDC token contract:", error)
       })
       this.contractService.registerContractWithName("ETH").catch((error) => {
-        console.error("Error registering token contract:", error)
+        console.error("Error registering ETH token contract:", error)
       })
       this.contractService.registerContractWithName("tokenDripper").catch((error) => {
         console.error("Error registering token dripper contract:", error)

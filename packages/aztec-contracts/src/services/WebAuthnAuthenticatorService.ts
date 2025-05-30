@@ -170,10 +170,7 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
       throw new Error("No secret key found for current account")
     }
 
-    const secretKey = Fr.fromString(secretKeyString)
-    // this.secretKey.set(webauthnCredential.credentialId, secretKey)
-
-    return secretKey
+    return Fr.fromString(secretKeyString)
   }
 
   // only used in create flow
