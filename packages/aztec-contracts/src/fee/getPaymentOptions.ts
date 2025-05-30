@@ -4,13 +4,26 @@ import { ObsidionFeeJuicePaymentMethod } from "../fee/obsidion_feepayment_method
 import { FEE_MULTIPLIER } from "../utils/constants.js"
 import { ContractService } from "../services/ContractService.js"
 import { assert } from "ts-essentials"
+import {
+  getSponsoredFeePaymentMethod,
+  SponsoredFeePaymentMethod,
+} from "./sponsored_feepayment_method.js"
 
-export async function getPaymentOptions(isObsidionDeployerSender = false) {
+export async function getPaymentOptions(isObsidionDeployerSender = false, network?: string) {
   const contractServiceInstance = ContractService.getInstance()
   const fpcAddress = await contractServiceInstance.getContractAddress("obsidionDeployerFPC")
   assert(fpcAddress, "FPC address not found")
 
   const pxe = contractServiceInstance.getPXE()
+
+  if (network === "sandbox") {
+    const paymentMethod: SponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
+    return {
+      fee: {
+        paymentMethod: paymentMethod,
+      },
+    }
+  }
 
   console.log("fpcAddress: ", fpcAddress.toString())
 

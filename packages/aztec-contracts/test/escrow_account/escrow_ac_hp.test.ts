@@ -33,7 +33,7 @@ import {
   SponsoredFeePaymentMethod,
 } from "../../src/fee/sponsored_feepayment_method.js"
 import { ContractName, ContractService } from "../../src/services/ContractService.js"
-import { TokenTransactionService } from "../../src/services/TokenTransactionService.js"
+import { TokenService } from "../../src/services/TokenService.js"
 
 //@ts-ignore
 import { TokenContract } from "@defi-wonderland/aztec-standards"
@@ -73,7 +73,7 @@ describe("Account Escrow Contract Happy Path", () => {
   let send_amount: bigint
   let wallets: AccountWalletWithSecretKey[]
   let contractService: ContractService
-  let tokenService: TokenTransactionService
+  let tokenService: TokenService
   let node: AztecNode
 
   // let wallets: AccountWalletWithSecretKey[]
@@ -126,7 +126,7 @@ describe("Account Escrow Contract Happy Path", () => {
     pxe = createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
     contractService = ContractService.getInstance(node, pxe, "sandbox")
-    tokenService = new TokenTransactionService(pxe, node, registryDeployer, "USDC")
+    tokenService = new TokenService(pxe, node, registryDeployer)
 
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 

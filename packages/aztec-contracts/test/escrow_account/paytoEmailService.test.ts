@@ -18,7 +18,7 @@ import { createAccount, createAccountWithoutSecretKey, createAztecNode } from ".
 import {
   ContractService,
   EmailRegistryService,
-  TokenTransactionService,
+  TokenService,
   PayToEmailService,
 } from "../../src/services"
 import { EcdsaK256ModuleContract } from "../../src/artifacts/EcdsaK256Module"
@@ -26,7 +26,6 @@ import {
   AccountEscrowContract,
   EmailRegistryContract,
   KernelAccountContract,
-  TokenContract,
 } from "../../src/artifacts"
 import { EcdsaKAuthenticator, KernelAccountWalletWithKey } from "../../src/kernel"
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
@@ -77,10 +76,10 @@ describe("Account Escrow Contract Happy Path", () => {
   let processedJwt1: any
   let preEmailHash1: bigint
   let subHash1: bigint
-  let sender: KernelAccountWalletWithKey
+  let sender: KernelAccountWalletWithKey | AccountWalletWithSecretKey
   let receiver: AccountWalletWithSecretKey
   let tokenOwner: AccountWalletWithSecretKey
-  let token: TokenContract
+  let token: AztecAddress
   let calculatedSubHash: string
   let subHashBigInt: bigint
   let logger = createLogger("escrow_ac_hp")
@@ -90,7 +89,7 @@ describe("Account Escrow Contract Happy Path", () => {
   let send_amount: bigint
   let wallets: AccountWalletWithSecretKey[]
   let contractService: ContractService
-  let tokenService: TokenTransactionService
+  let tokenService: TokenService
   let node: AztecNode
   let kernelAccount: KernelAccountWalletWithKey
   let kernelAccountContract: KernelAccountContract
@@ -177,7 +176,7 @@ describe("Account Escrow Contract Happy Path", () => {
 
     deployer = (await getInitialTestAccountsWallets(pxe))[0]
 
-    tokenService = new TokenTransactionService(pxe, node, deployer, tokenType)
+    tokenService = new TokenService(pxe, node, deployer)
 
     console.log("deployer address: ", deployer.getAddress().toString())
 
@@ -196,52 +195,54 @@ describe("Account Escrow Contract Happy Path", () => {
       },
     }
 
-    const pre_artifact = await import(
-      "../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json"
-    )
-    const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
+    // const pre_artifact = await import(
+    //   "../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json"
+    // )
+    // const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
 
-    // deploy Validators
-    ecdsaAuthenticatorContract = (
-      await (await EcdsaK256ModuleContract.deploy(deployer, artifact))
-        .send({ fee: { paymentMethod: paymentMethod } })
-        .wait()
-    ).contract
+    // // deploy Validators
+    // ecdsaAuthenticatorContract = (
+    //   await (await EcdsaK256ModuleContract.deploy(deployer, artifact))
+    //     .send({ fee: { paymentMethod: paymentMethod } })
+    //     .wait()
+    // ).contract
 
-    console.log("ecdsaAuthenticator: ", ecdsaAuthenticatorContract.address.toString())
+    // console.log("ecdsaAuthenticator: ", ecdsaAuthenticatorContract.address.toString())
 
-    ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+    // ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
 
-    ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
-      ecdsaAuthenticatorContract.address,
-      ecdsaSigningKey,
-    )
+    // ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
+    //   ecdsaAuthenticatorContract.address,
+    //   ecdsaSigningKey,
+    // )
 
-    secretKey = Fr.random()
-    console.log("secretKey: ", secretKey.toString())
-    console.log("SALT: ", SALT.toString())
+    // secretKey = Fr.random()
+    // console.log("secretKey: ", secretKey.toString())
+    // console.log("SALT: ", SALT.toString())
 
-    // instantiate and deploy KernelAccount contract
-    const {
-      kernelAccount: kernelAccountWallet,
-      txHash,
-      txPromise,
-    } = await kernelAccountService.createKernelAccountWallet(secretKey, ecdsaAuthWitnessProvider, {
-      salt: SALT,
-      feeOps: { fpcAddress: await getSponsoredFPCAddress() },
-    })
-    await txHash
-    await txPromise
-    kernelAccount = kernelAccountWallet
-    sender = kernelAccount
+    // // instantiate and deploy KernelAccount contract
+    // const {
+    //   kernelAccount: kernelAccountWallet,
+    //   txHash,
+    //   txPromise,
+    // } = await kernelAccountService.createKernelAccountWallet(secretKey, ecdsaAuthWitnessProvider, {
+    //   salt: SALT,
+    //   feeOps: { fpcAddress: await getSponsoredFPCAddress() },
+    // })
+    // await txHash
+    // await txPromise
+    // kernelAccount = kernelAccountWallet
+
+    const { wallet: SenderWallet, secretKey: senderSecretKey } = await createAccount(pxe)
+    sender = SenderWallet
 
     const { wallet: receiverwallet, secretKey: receiverSecretKey } = await createAccount(pxe)
     receiver = receiverwallet
 
-    const tokenContract = await tokenService.deployToken(deployer, "USDC", "USDC", 9, options)
+    const tokenContract = await tokenService.deployToken(deployer, "USDC", "USDC", 9)
     token = tokenContract
 
-    asset.address = token.address.toString()
+    asset.address = token.toString()
 
     // Mint enough tokens for the test
     // We're using raw amount directly with useRawAmount=true
@@ -259,20 +260,21 @@ describe("Account Escrow Contract Happy Path", () => {
     )
     const mint = await tokenService.mintTokensPrivate(
       sender,
-      token.address,
+      token,
       mint_amount,
+      sender.getAddress(),
       options,
       true,
     )
     await mint.txPromise
 
-    console.log("kernelAccount: ", kernelAccount.getAddress().toString())
+    // console.log("kernelAccount: ", kernelAccount.getAddress().toString())
 
-    kernelAccountContract = await KernelAccountContract.at(
-      kernelAccount.getAddress(),
-      kernelAccount,
-    )
-    console.log("kernelAccountContract: ", kernelAccountContract.address.toString())
+    // kernelAccountContract = await KernelAccountContract.at(
+    //   kernelAccount.getAddress(),
+    //   kernelAccount,
+    // )
+    // console.log("kernelAccountContract: ", kernelAccountContract.address.toString())
 
     networkID = poseidon2Hash([BigInt(await pxe.getBlockNumber())])
 
@@ -331,7 +333,7 @@ describe("Account Escrow Contract Happy Path", () => {
   })
 
   it("should successfully send money to the receiver", async () => {
-    const senderBalance = await tokenService.getPrivateBalance(token.address, sender.getAddress())
+    const senderBalance = await tokenService.getPrivateBalance(token, sender.getAddress())
     console.log("senderBalance", senderBalance.toString())
     expect(Number(senderBalance)).toBe(mint_amount)
   })
@@ -341,7 +343,7 @@ describe("Account Escrow Contract Happy Path", () => {
     console.log("asset", asset)
 
     // Check initial balance to ensure it's sufficient
-    const initialBalance = await tokenService.getPrivateBalance(token.address, sender.getAddress())
+    const initialBalance = await tokenService.getPrivateBalance(token, sender.getAddress())
     console.log("Initial sender balance:", initialBalance.toString())
 
     // Make sure we have enough balance
@@ -351,15 +353,16 @@ describe("Account Escrow Contract Happy Path", () => {
       const mintAmount = requiredAmount * 2
       const mint = await tokenService.mintTokensPrivate(
         sender,
-        token.address,
+        token,
         mintAmount,
+        sender.getAddress(),
         options,
         true,
       )
       await mint.txPromise
 
       // Verify new balance
-      const newBalance = await tokenService.getPrivateBalance(token.address, sender.getAddress())
+      const newBalance = await tokenService.getPrivateBalance(token, sender.getAddress())
       console.log("New sender balance after minting:", newBalance.toString())
       expect(newBalance).toBeGreaterThan(requiredAmount)
     }
@@ -386,7 +389,7 @@ describe("Account Escrow Contract Happy Path", () => {
       })
 
       //check the balance has been reduced
-      const senderBalance = await tokenService.getPrivateBalance(token.address, sender.getAddress())
+      const senderBalance = await tokenService.getPrivateBalance(token, sender.getAddress())
       console.log("senderBalance after escrow creation:", senderBalance.toString())
       expect(senderBalance).toBeLessThan(initialBalance)
     } catch (error) {
@@ -411,10 +414,7 @@ describe("Account Escrow Contract Happy Path", () => {
     )
 
     //check sender initial balance
-    const initialsenderBalance = await tokenService.getPrivateBalance(
-      token.address,
-      sender.getAddress(),
-    )
+    const initialsenderBalance = await tokenService.getPrivateBalance(token, sender.getAddress())
     console.log("senderBalance after escrow creation:", initialsenderBalance.toString())
 
     await sendEmptyTxs(deployer, pxe, 1)
@@ -450,15 +450,12 @@ describe("Account Escrow Contract Happy Path", () => {
     await send.txPromise
 
     //check the balance has been reduced
-    const senderBalance = await tokenService.getPrivateBalance(token.address, sender.getAddress())
+    const senderBalance = await tokenService.getPrivateBalance(token, sender.getAddress())
     console.log("senderBalance after escrow creation:", senderBalance.toString())
     expect(senderBalance).toBeLessThan(initialsenderBalance)
 
     //check the balance has been increased
-    const recipientBalance = await tokenService.getPrivateBalance(
-      token.address,
-      recipient.getAddress(),
-    )
+    const recipientBalance = await tokenService.getPrivateBalance(token, recipient.getAddress())
     console.log("recipientBalance after claim:", recipientBalance.toString())
     expect(recipientBalance).toBeGreaterThan(0)
   })
@@ -501,10 +498,7 @@ describe("Account Escrow Contract Happy Path", () => {
       console.log("Payment claimed successfully")
 
       // Check the balance has been increased
-      const recipientBalance = await tokenService.getPrivateBalance(
-        token.address,
-        recipient.getAddress(),
-      )
+      const recipientBalance = await tokenService.getPrivateBalance(token, recipient.getAddress())
       console.log("recipientBalance after claim:", recipientBalance.toString())
       expect(recipientBalance).toBeGreaterThan(0)
     } catch (error) {
