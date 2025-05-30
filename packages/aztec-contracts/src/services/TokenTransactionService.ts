@@ -586,7 +586,6 @@ export class TokenTransactionService extends EventEmitter {
 
         if (response.ok) {
           const data = await response.json()
-          console.log("Price data from server:", data)
 
           // The response should be { lastUpdated: number, prices: { ethereum: { usd: number, usd_24h_change: number } } }
           if (data && data.prices) {

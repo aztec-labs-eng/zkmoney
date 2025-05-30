@@ -13,11 +13,7 @@ import {
 import { ContractArtifact, ContractArtifactSchema, loadContractArtifact } from "@aztec/stdlib/abi"
 import { computePartialAddress, ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/feeJuiceDeployer.js"
-import {
-  ADDRESS_REGISTRY_URL,
-  ARTIFACT_REGISTRY_URL,
-  TESTNET_NODE_URL,
-} from "../utils/constants.js"
+import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../utils/constants.js"
 import { assert } from "ts-essentials"
 
 interface MyscContractData {
@@ -146,7 +142,6 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
 type NetworkMap<T> = Record<NetworkType, Record<string, T>>
 
 export class BrowserContractServiceStorage implements IContractServiceStorage {
-  // private contractAddressMap: Map<NetworkType, Map<ContractName, AztecAddress>> = new Map()
   private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()
   private readonly STORAGE_KEYS = {
     ARTIFACT_HASH: "obsidion_contracts_artifact_hash",
@@ -491,19 +486,7 @@ export class ContractService {
   // public async fetchAddressesForRegistry(): Promise<ContractRegistry | null> {
   public async fetchAddressesForRegistry(): Promise<void> {
     console.log(`fetchAddressesForRegistry...`)
-    // if (this.network !== "testnet") {
-    //   console.log(`Not fetching registry data for ${this.network}`)
-    //   return null
-    // }
-
     try {
-      // // Check if we already have cached data for this network
-      // const registryData = this.storage.getAddressesFromRegistry()
-      // if (registryData) {
-      //   console.log(`Using cached registry data for ${this.network}`)
-      //   return registryData
-      // }
-
       const response = await fetch(this.addressRegistryURL)
 
       if (!response.ok) {
@@ -511,28 +494,10 @@ export class ContractService {
       }
 
       const data = await response.json()
-      // Return only the data for the active network
-      // const networkData = data[this.network]
-      // if (!networkData) {
-      //   throw new Error(`No data found for network ${this.network} in registry`)
-      // }
       const contractsData = data[this.version]
       if (!contractsData) {
         throw new Error(`No data found for version ${this.version} in registry`)
       }
-
-      // // Set the contract addresses into map
-      // for (const contract of this.contracts) {
-      //   const rawAddress = networkData[contract]
-      //   if (rawAddress && typeof rawAddress === "string") {
-      //     try {
-      //       const address = AztecAddress.fromString(rawAddress)
-      //       this.storage.setContractAddress(contract, address)
-      //     } catch (error) {
-      //       console.error(`Error parsing address for ${contract}:`, error)
-      //     }
-      //   }
-      // }
 
       // Set the contract addresses into map
       for (const contract of this.contracts) {
@@ -575,27 +540,6 @@ export class ContractService {
     console.log(`Registering local contract "${name}" at address ${address.toString()}`)
     // Store in the contract address map
     this.storage.setContractAddress(name, address)
-
-    // // 2) fetch (or default) the whole registry
-    // const registryData = this.storage.getAddressesFromRegistry() || ({} as ContractRegistry)
-    // console.log(`registryData: ${JSON.stringify(registryData)}`)
-
-    // // 3) ensure there is _some_ object for this.network (even if it’s “empty”)
-    // if (!registryData[this.network]) {
-    //   // cast so TS will let us assign into it
-    //   registryData[this.network] = {} as ContractRegistry[typeof this.network]
-    // }
-
-    // console.log(`registryData[this.network]: ${JSON.stringify(registryData[this.network])}`)
-
-    // // 4) now we can assert it’s non-null and write the new field
-    // registryData[this.network]![name] = address.toString()
-
-    // console.log(
-    //   `registryData[this.network][name]: ${JSON.stringify(registryData[this.network]![name])}`,
-    // )
-    // // 5) Persist back to storage
-    // this.storage.setAddressesToRegistry(registryData)
   }
 
   private async loadContractsIfNeeded(): Promise<void> {
@@ -608,7 +552,6 @@ export class ContractService {
   }
 
   public async getContractAddress(contract: ContractName): Promise<AztecAddress | undefined> {
-    console.log("getContractAddress. contract:", contract)
     await this.loadContractsIfNeeded()
 
     // Try to use in-memorycached data first
@@ -616,29 +559,6 @@ export class ContractService {
     if (contractAddress) {
       return contractAddress
     }
-
-    // // Try to use registry data stored in local storage if browser
-    // const registryData = this.storage.getAddressesFromRegistry()
-    // const registryDataMap = registryData?.[this.network]
-    // if (registryDataMap) {
-    //   const rawAddress = registryDataMap[contract]
-    //   if (rawAddress && typeof rawAddress === "string") {
-    //     const address = AztecAddress.fromString(rawAddress)
-    //     this.storage.setContractAddress(contract, address)
-    //     return address
-    //   }
-    // }
-
-    // // If no cache, fetch the data
-    // const networkData = await this.fetchAddressesForRegistry()
-    // if (networkData) {
-    //   let rawAddress = networkData[contract]
-    //   if (rawAddress && typeof rawAddress === "string") {
-    //     const address = AztecAddress.fromString(rawAddress)
-    //     this.storage.setContractAddress(contract, address)
-    //     return address
-    //   }
-    // }
 
     return undefined
   }
@@ -771,56 +691,14 @@ export class ContractService {
     }
 
     try {
-      // uglyyyy
-      // let isSandbox = this.network === "sandbox"
-      // let sandboxNode: AztecNode | null = null
-      // if (isSandbox) {
-      //   sandboxNode = this.node
-      //   const node = createAztecNodeClient(TESTNET_NODE_URL)
-      //   // no need to change pxe as the following flow doesn't use pxe
-      //   await this.setActiveNetwork(node, this.pxe, "testnet")
-      // }
-
-      // Make sure addresses are loaded for testnet
-      // await this.loadContractsIfNeeded()
-
       // Create a new promise for fetching the artifact
       const artifactPromise = (async () => {
-        // This has to be inside this promise instead of outside e.g. below this promise
-        // so that network won't change in the middle of getClassIdForContract()
-        // if (isSandbox && sandboxNode) {
-        //   // reset to sandbox
-        //   console.log("resetting to sandbox")
-        //   await this.setActiveNetwork(sandboxNode, this.pxe, "sandbox")
-        // }
-
         try {
-          // // Get the class ID and download artifact from testnet
-          // const classId = await this.getClassIdForContract(contract)
-          // // Get the artifact for the class ID
-          // return this.getArtifactForClassId(classId)
+          // Get the artifact hash for the contract
           const artifactHash = await this.getArtifactHashForContract(contract)
           if (!artifactHash) {
             throw new Error(`No artifact hash found for contract ${contract}`)
           }
-          // const response = await fetch(`${this.artifactRegistryURL}/${artifactHash}`, {
-          //   method: "GET",
-          //   headers: {
-          //     "Content-Type": "application/json",
-          //   },
-          // })
-          // // const data = await response.json()
-          // if (!response.ok) {
-          //   throw new Error(
-          //     `Failed to fetch ${this.artifactRegistryURL}/${artifactHash}: ${response.status} ${
-          //       response.statusText
-          //     } | ${await response.text()}`,
-          //   )
-          // }
-          // // const data = await response.json()
-          // // return loadContractArtifact(data) as unknown as ContractArtifact
-          // const data = await response.json()
-          // return ContractArtifactSchema.parse(data)
           return await this.getArtifactByHash(artifactHash)
         } catch (error) {
           console.error(`Error getting artifact for contract ${contract}:`, error)
@@ -845,22 +723,7 @@ export class ContractService {
     )
     try {
       const artifactHash = await this.getArtifactHashByClassId(classId)
-      const response = await fetch(`${this.artifactRegistryURL}/${artifactHash}`, {
-        method: "GET",
-        headers: {
-          "Content-Type": "application/json",
-        },
-      })
-      if (!response.ok) {
-        throw new Error(
-          `Failed to fetch ${this.artifactRegistryURL}/${artifactHash}: ${response.status} ${
-            response.statusText
-          } | ${await response.text()}`,
-        )
-      }
-      const data = await response.json()
-      // return ContractArtifactSchema.parse(data)
-      return ContractArtifactSchema.parse(JSON.parse(JSON.stringify(data)))
+      return await this.getArtifactByHash(artifactHash)
     } catch (error) {
       console.error(`Error getting artifact for class ID ${classId}:`, error)
       throw error
@@ -909,7 +772,6 @@ export class ContractService {
       },
     })
     const data = await response.json()
-    // return loadContractArtifact(data) as unknown as ContractArtifact
     return ContractArtifactSchema.parse(JSON.parse(JSON.stringify(data)))
   }
 
@@ -961,7 +823,6 @@ export class ContractService {
   ): Promise<void> {
     try {
       const obsidionDeployerFPCAddress = this.storage.getContractAddress("obsidionDeployerFPC")
-      console.log(`Registering contract at address ${contractAddress.toString()}`)
 
       // Check if already registered
       let contractInstance: ContractInstanceWithAddress | null = null
