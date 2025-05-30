@@ -21,6 +21,7 @@ import { ContractService } from "../services/ContractService.js"
  */
 export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
   private contractService: ContractService = ContractService.getInstance()
+  private artifact: ContractArtifact | null = null
 
   public static async create(signingPrivateKey: GrumpkinScalar, aztecNode: AztecNode) {
     try {
@@ -46,11 +47,11 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
   }
 
   async getContractArtifact(): Promise<ContractArtifact> {
-    if (!this.contractService) {
-      throw new Error("ContractService not available")
+    if (this.artifact) {
+      return this.artifact
     }
-
-    return await this.contractService.getArtifactForContract("obsidionDeployerFPC")
+    this.artifact = await this.contractService.getArtifactForContract("obsidionDeployerFPC")
+    return this.artifact
   }
 
   getAuthWitnessProvider(_address: CompleteAddress): AuthWitnessProvider {
@@ -105,8 +106,6 @@ export async function getObsidionDeployerFPCWallet(
       GrumpkinScalar.fromString(
         instance.getMyscContractData("obsidionDeployerFPCSigningKey") as string,
       )
-    console.log("address: ", address)
-    console.log("signingPrivateKey: ", signingPrivateKey)
   }
 
   if (!address || !signingPrivateKey) {

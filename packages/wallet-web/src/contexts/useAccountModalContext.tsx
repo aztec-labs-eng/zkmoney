@@ -2,6 +2,7 @@ import { createContext, useContext, ReactNode, useState, useEffect, useRef } fro
 import { useLocation } from "react-router-dom"
 import { AccountCreate } from "../components/modals/AccountCreate"
 import { useAccountContext } from "./useAccountContext"
+import { NETWORK, NetworkStorage } from "src/backend"
 
 interface AccountModalContextProps {
   showAccountCreateModal: () => void
@@ -17,6 +18,8 @@ export const useAccountModal = () => {
   return context
 }
 
+let refreshed = false
+
 export const AccountModalProvider = ({ children }: { children: ReactNode }) => {
   const { accountExists } = useAccountContext()
   const [accountCreateModalOpen, setAccountCreateModalOpen] = useState<boolean>(false)
@@ -31,7 +34,12 @@ export const AccountModalProvider = ({ children }: { children: ReactNode }) => {
   // Only handle route changes, not initialization
   useEffect(() => {
     // Skip if we're still initializing or on the home page
-    if (accountExists === undefined) {
+    if (accountExists === undefined || accountExists === true) {
+      return
+    }
+
+    const currentNetwork = NetworkStorage.getNetworkSync()
+    if (currentNetwork.type === NETWORK.SANDBOX && !currentNetwork.isInitialized) {
       return
     }
 
@@ -40,7 +48,8 @@ export const AccountModalProvider = ({ children }: { children: ReactNode }) => {
     const hasBeenDismissedOnThisRoute = dismissedRoutes.current.has(currentPath)
 
     // Only show modal on navigation to new routes (not including initial load)
-    if (accountExists === false && isNewRoute && !hasBeenDismissedOnThisRoute) {
+    if ((isNewRoute && !hasBeenDismissedOnThisRoute) || !refreshed) {
+      refreshed = true
       setAccountCreateModalOpen(true)
     }
 
