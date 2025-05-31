@@ -1,7 +1,12 @@
 import { useState, useEffect, useRef } from "react"
 import { Loader2, PartyPopper, User, Key, ArrowLeft, Info } from "lucide-react"
 import { GoogleLogin } from "@react-oauth/google"
-import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
+import {
+  useAccountContext,
+  useAssetContext,
+  useNetworkContext,
+  useObsidionDeployerContext,
+} from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { obsidionLogoDark3 } from "src/assets"
 import {
@@ -29,6 +34,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   } = useAccountContext()
   const { loadAssets } = useAssetContext()
   const { pxe } = useNetworkContext()
+  const { obsidionDeployer } = useObsidionDeployerContext()
   const { emailRegistryService, nonce } = useEmail()
 
   const [error, setError] = useState<string | null>(null)
@@ -241,11 +247,11 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
             {accountAddress && (
               <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg w-full mb-6">
                 <p className="text-sm text-gray-500 dark:text-gray-400 mb-2">Account Address</p>
-                <div className="flex items-center justify-center">
+                <div className="flex items-center justify-center gap-2">
                   <span className="font-mono text-gray-800 dark:text-gray-200">
                     {shortenAddress(accountAddress)}
                   </span>
-                  <CopyIconButton text={accountAddress} size={14} />
+                  <CopyIconButton text={accountAddress} size={8} />
                 </div>
               </div>
             )}
@@ -416,7 +422,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
             {/* Create Account Button */}
             <button
               onClick={handleCreateAccount}
-              disabled={isLoading}
+              disabled={isLoading || !obsidionDeployer}
               className="w-full px-4 py-3 bg-purple-600 text-white rounded-lg hover:bg-purple-700 dark:bg-blue-600 dark:hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center mt-6"
             >
               {isLoading ? (

@@ -45,9 +45,10 @@ export class TokenService extends EventEmitter {
   constructor(
     public pxe: PXE,
     public node: AztecNode,
-    private userWallet: KernelAccountWalletWithKey | AccountWallet,
+    public userWallet: KernelAccountWalletWithKey | AccountWallet,
   ) {
     super()
+    console.log("TokenService constructor...")
 
     try {
       this.contractService.registerContractWithName("DAI").catch((error) => {

@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom"
 import { AccountCreate } from "../components/modals/AccountCreate"
 import { useAccountContext } from "./useAccountContext"
 import { NETWORK, NetworkStorage } from "src/backend"
+import { useObsidionDeployerContext } from "./useObsidionDeployerContext"
 
 interface AccountModalContextProps {
   showAccountCreateModal: () => void
@@ -22,6 +23,7 @@ let refreshed = false
 
 export const AccountModalProvider = ({ children }: { children: ReactNode }) => {
   const { accountExists } = useAccountContext()
+  const { obsidionDeployer } = useObsidionDeployerContext()
   const [accountCreateModalOpen, setAccountCreateModalOpen] = useState<boolean>(false)
   const location = useLocation()
 
@@ -43,6 +45,10 @@ export const AccountModalProvider = ({ children }: { children: ReactNode }) => {
       return
     }
 
+    if (!obsidionDeployer) {
+      return
+    }
+
     const currentPath = location.pathname
     const isNewRoute = currentPath !== prevRouteRef.current && prevRouteRef.current !== null
     const hasBeenDismissedOnThisRoute = dismissedRoutes.current.has(currentPath)
@@ -55,7 +61,7 @@ export const AccountModalProvider = ({ children }: { children: ReactNode }) => {
 
     // Update previous route ref
     prevRouteRef.current = currentPath
-  }, [accountExists, location.pathname])
+  }, [accountExists, location.pathname, obsidionDeployer])
 
   const handleCloseModal = () => {
     // Track that the modal was dismissed on this route

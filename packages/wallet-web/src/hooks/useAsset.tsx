@@ -54,10 +54,15 @@ export const useAsset = () => {
   useEffect(() => {
     if (!pxe || !aztecNode || !kernelAccount) return
 
-    // initTokenService()
-    const tokenService = new TokenService(pxe, aztecNode, kernelAccount)
-    setTokenService(tokenService)
-  }, [pxe, aztecNode, kernelAccount])
+    console.log("initTokenService...")
+    if (tokenService && tokenService.userWallet.getAddress().equals(kernelAccount.getAddress())) {
+      return
+    }
+
+    const newTokenService = new TokenService(pxe, aztecNode, kernelAccount)
+    setTokenService(newTokenService)
+  }, [pxe, aztecNode, kernelAccount, tokenService])
+  // }, [pxe, aztecNode, kernelAccount])
 
   // Keep track of all tokens
   useEffect(() => {
