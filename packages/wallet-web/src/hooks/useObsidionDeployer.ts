@@ -31,7 +31,14 @@ export const useObsidionDeployer = () => {
 
       try {
         const obsidionDeployer = await getObsidionDeployerFPCWallet(pxe, aztecNode)
-        setObsidionDeployer(obsidionDeployer)
+
+        // check if the contract is already registered
+        const contractMetadata = await pxe.getContractMetadata(obsidionDeployer.getAddress())
+
+        if (contractMetadata.contractInstance) {
+          console.log("Contract already registered")
+          setObsidionDeployer(obsidionDeployer)
+        }
       } catch (error) {
         console.log("Error initializing obsidion deployer", error)
       }

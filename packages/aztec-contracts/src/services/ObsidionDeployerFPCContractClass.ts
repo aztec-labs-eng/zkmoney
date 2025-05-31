@@ -27,6 +27,8 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
     try {
       const classInstance = new ObsidionDeployerFPCContractClass(signingPrivateKey, aztecNode)
       await classInstance.contractService.registerContractWithName("obsidionDeployerFPC")
+      // small delay 0.5 secs
+      await new Promise((resolve) => setTimeout(resolve, 500))
       return classInstance
     } catch (error) {
       console.error("Error registering obsidion deployer fpc contract:", error)

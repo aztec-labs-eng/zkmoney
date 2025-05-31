@@ -6,6 +6,7 @@ import {
   DEFAULT_SANDBOX_NAME,
   DEFAULT_TESTNET_NAME,
   TokenStorage,
+  faucetAssets,
 } from "src/backend"
 import { useNetworkContext, useObsidionDeployerContext } from "src/contexts"
 import {
@@ -14,6 +15,7 @@ import {
   TokenService,
   getPaymentOptions,
   USDC_DECIMALS,
+  DEFAULT_DECIMALS,
 } from "@obsidion/kernel"
 import { useAuthenticator, useEmail, useIdentityRegistry } from "src/hooks"
 
@@ -290,9 +292,11 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
       try {
         const storedDripperAddress = await contractService.getContractAddress("tokenDripper")
+        const storedDAIAddress = await contractService.getContractAddress("DAI")
         const storedUSDCAddress = await contractService.getContractAddress("USDC")
+        const storedETHAddress = await contractService.getContractAddress("ETH")
 
-        if (!storedDripperAddress || !storedUSDCAddress) {
+        if (!storedDripperAddress || !storedUSDCAddress || !storedDAIAddress || !storedETHAddress) {
           if (!storedDripperAddress) {
             // Only deploy if we're at the right phase AND contract doesn't exist
             if (initPhase < 3) return
@@ -307,20 +311,15 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             contractService.setContractAddress("tokenDripper", dripper.address)
           }
 
+          const tokenService = new TokenService(pxe, aztecNode, obsidionDeployer)
+
           if (!storedUSDCAddress) {
             // Only deploy if we're at the right phase AND contracts don't exist
             if (initPhase < 3) return
 
             console.log("Deploying new USDC contract...")
 
-            const tokenService = new TokenService(pxe, aztecNode, obsidionDeployer)
-
-            const token = {
-              address: "",
-              name: "USD Coin",
-              symbol: "USDC",
-              decimals: USDC_DECIMALS,
-            }
+            const token = faucetAssets[2]
             const USDCAddress = await tokenService.deployToken(
               obsidionDeployer,
               token.name,
@@ -328,9 +327,38 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
               token.decimals,
             )
             contractService.setContractAddress("USDC", USDCAddress)
+          }
 
-            token.address = USDCAddress.toString()
-            TokenStorage.addToken(token)
+          if (!storedDAIAddress) {
+            // Only deploy if we're at the right phase AND contracts don't exist
+            if (initPhase < 3) return
+
+            console.log("Deploying new DAI contract...")
+
+            const token = faucetAssets[1]
+            const DAIAddress = await tokenService.deployToken(
+              obsidionDeployer,
+              token.name,
+              token.symbol,
+              token.decimals,
+            )
+            contractService.setContractAddress("DAI", DAIAddress)
+          }
+
+          if (!storedETHAddress) {
+            // Only deploy if we're at the right phase AND contracts don't exist
+            if (initPhase < 3) return
+
+            console.log("Deploying new ETH contract...")
+
+            const token = faucetAssets[0]
+            const ETHAddress = await tokenService.deployToken(
+              obsidionDeployer,
+              token.name,
+              token.symbol,
+              token.decimals,
+            )
+            contractService.setContractAddress("ETH", ETHAddress)
           }
 
           setIsFaucetInitialized(true)

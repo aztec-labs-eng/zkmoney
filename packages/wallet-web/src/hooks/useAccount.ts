@@ -237,7 +237,11 @@ export const useAccount = () => {
     updateStatus: (status: string) => void,
     emailParams?: EmailParams,
   ) => {
-    updateStatus(`Creating ${authType === AUTH_TYPE.DEV ? "signer" : "passkey"}...`)
+    updateStatus(
+      `${isImport ? "Recovering" : "Creating"} ${
+        authType === AUTH_TYPE.DEV ? "signer" : "passkey"
+      }...`,
+    )
 
     console.log("createAccount...")
     const latestIndex = AccountStorage.getTotalAccountLen()
