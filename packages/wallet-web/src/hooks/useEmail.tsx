@@ -416,7 +416,83 @@ export const useEmail = (wait?: boolean) => {
     }
   }, [])
 
-  // Comprehensive email lookup function with PXE registration
+  // Auto-lookup function that checks backend first, then blockchain if needed
+  const autoLookupEmailAddress = useCallback(
+    async (email: string): Promise<EmailLookupResult> => {
+      if (!emailRegistryService || !pxe || !kernelAccount) {
+        return {
+          success: false,
+          message: "Email registry service not available",
+          isChecking: false,
+        }
+      }
+
+      if (!EMAIL_REGEX.test(email)) {
+        return {
+          success: false,
+          message: "Invalid email format",
+          isChecking: false,
+        }
+      }
+
+      try {
+        // First check if the email hash exists in the backend database
+        const emailExists = await emailRegistryService.checkEmailHash(email)
+
+        if (!emailExists) {
+          return {
+            success: false,
+            message: "Email not found in registry",
+            isChecking: false,
+          }
+        }
+
+        // Only query the blockchain if the email exists in our backend
+        const associatedAddress = await emailRegistryService.getRegisteredAddress(
+          email,
+          kernelAccount,
+        )
+
+        if (associatedAddress) {
+          // Register the address with PXE
+          const aztecAddress = AztecAddress.fromString(associatedAddress)
+          await pxe.registerSender(aztecAddress)
+
+          return {
+            success: true,
+            message: `Address found for ${email}: ${associatedAddress.substring(
+              0,
+              6,
+            )}...${associatedAddress.substring(associatedAddress.length - 4)}`,
+            address: associatedAddress,
+            isChecking: false,
+          }
+        } else {
+          return {
+            success: false,
+            message: "No registered address found for this email",
+            isChecking: false,
+          }
+        }
+      } catch (err) {
+        console.error("Failed to lookup email:", err)
+
+        let errorMessage = "Failed to lookup email address"
+        if (err instanceof Error) {
+          errorMessage = err.message
+        }
+
+        return {
+          success: false,
+          message: errorMessage,
+          isChecking: false,
+        }
+      }
+    },
+    [emailRegistryService, pxe, kernelAccount],
+  )
+
+  // Comprehensive email lookup function with PXE registration (kept for backward compatibility)
   const lookupEmailAddress = useCallback(
     async (email: string): Promise<EmailLookupResult> => {
       if (!emailRegistryService || !pxe || !kernelAccount) {
@@ -428,6 +504,18 @@ export const useEmail = (wait?: boolean) => {
       }
 
       try {
+        // First check if the email hash exists in the backend database
+        const emailExists = await emailRegistryService.checkEmailHash(email)
+
+        if (!emailExists) {
+          return {
+            success: false,
+            message: "Email not found in registry",
+            isChecking: false,
+          }
+        }
+
+        // Only query the blockchain if the email exists in our backend
         const associatedAddress = await emailRegistryService.getRegisteredAddress(
           email,
           kernelAccount,
@@ -491,7 +579,57 @@ export const useEmail = (wait?: boolean) => {
     handleRemoveEmailSuccess,
     getEmailForAddress,
     lookupEmailAddress,
+    autoLookupEmailAddress,
     resetState,
     processGoogleCredential,
+  }
+}
+
+// Custom hook for auto email lookup with debouncing
+export const useAutoEmailLookup = (email: string, debounceMs: number = 750) => {
+  const [isLooking, setIsLooking] = useState(false)
+  const [lookupResult, setLookupResult] = useState<EmailLookupResult | null>(null)
+  const { autoLookupEmailAddress } = useEmail()
+
+  // Reset result when email changes
+  useEffect(() => {
+    if (!EMAIL_REGEX.test(email)) {
+      setLookupResult(null)
+      return
+    }
+
+    setLookupResult(null)
+  }, [email])
+
+  // Debounced lookup effect
+  useEffect(() => {
+    if (!EMAIL_REGEX.test(email) || !autoLookupEmailAddress) {
+      return
+    }
+
+    const timeoutId = setTimeout(async () => {
+      setIsLooking(true)
+      try {
+        const result = await autoLookupEmailAddress(email)
+        setLookupResult(result)
+      } catch (error) {
+        console.error("Auto lookup failed:", error)
+        setLookupResult({
+          success: false,
+          message: "Failed to lookup email",
+          isChecking: false,
+        })
+      } finally {
+        setIsLooking(false)
+      }
+    }, debounceMs)
+
+    return () => clearTimeout(timeoutId)
+  }, [email, debounceMs, autoLookupEmailAddress])
+
+  return {
+    isLooking,
+    lookupResult,
+    setLookupResult,
   }
 }

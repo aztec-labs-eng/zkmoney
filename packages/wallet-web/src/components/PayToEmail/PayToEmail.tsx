@@ -12,7 +12,13 @@ import {
 import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
 import { AssetDropdown } from "../AssetDropdown"
-import { useEmail, usePayToEmail, useServiceStatus, EMAIL_REGEX } from "src/hooks"
+import {
+  useEmail,
+  usePayToEmail,
+  useServiceStatus,
+  useAutoEmailLookup,
+  EMAIL_REGEX,
+} from "src/hooks"
 
 export function PayToEmail() {
   const [email, setEmail] = useState("")
@@ -42,12 +48,20 @@ export function PayToEmail() {
     generatePaymentLink,
   } = usePayToEmail()
 
-  const [emailLookupStatus, setEmailLookupStatus] = useState<{
-    success: boolean
-    message: string
-    address?: string
-  } | null>(null)
-  const [isCheckingEmail, setIsCheckingEmail] = useState(false)
+  // Use auto email lookup hook with 750ms debouncing
+  const { isLooking: isCheckingEmail, lookupResult: autoLookupResult } = useAutoEmailLookup(
+    email,
+    750,
+  )
+
+  // Convert auto lookup result to the expected format
+  const emailLookupStatus = autoLookupResult
+    ? {
+        success: autoLookupResult.success,
+        message: autoLookupResult.message,
+        address: autoLookupResult.address,
+      }
+    : null
 
   // Add a ref to track if we've attempted to load assets
   const hasAttemptedLoad = useRef(false)
@@ -69,29 +83,10 @@ export function PayToEmail() {
     }
   }, [assets, selectedAsset, loadAssets])
 
-  // instead just clear the status when email changes
+  // Clear any previous status when email changes (no longer needed with auto-lookup)
   useEffect(() => {
-    if (EMAIL_REGEX.test(email)) {
-      setEmailLookupStatus(null)
-    }
+    // The auto-lookup hook handles status clearing automatically
   }, [email])
-
-  const handleCheckEmail = async (force = false) => {
-    if (!EMAIL_REGEX.test(email) || (isCheckingEmail && !force) || !kernelAccount) {
-      return
-    }
-
-    setIsCheckingEmail(true)
-    setEmailLookupStatus(null)
-
-    try {
-      const result = await lookupEmailAddress(email)
-
-      setEmailLookupStatus(result)
-    } finally {
-      setIsCheckingEmail(false)
-    }
-  }
 
   const handleSend = async () => {
     if (!email) {
@@ -347,7 +342,7 @@ export function PayToEmail() {
               className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 transition-all duration-200"
             />
 
-            {/* Email registry status and check button */}
+            {/* Email registry status and automatic checking */}
             {EMAIL_REGEX.test(email) && (
               <div className="flex items-center justify-between mt-1">
                 {isCheckingEmail ? (
@@ -355,16 +350,7 @@ export function PayToEmail() {
                     <Loader2 className="w-3 h-3 mr-1 animate-spin" />
                     Checking email registry...
                   </div>
-                ) : (
-                  <button
-                    onClick={() => handleCheckEmail(true)}
-                    disabled={loading || isProcessing}
-                    className="w-full text-sm py-1 px-3 mt-1 bg-purple-100 dark:bg-blue-900 text-purple-700 dark:text-blue-300 rounded hover:bg-purple-200 dark:hover:bg-blue-800 transition-colors flex items-center justify-center gap-2"
-                  >
-                    <Mail className="h-3 w-3" />
-                    Check Email Registry
-                  </button>
-                )}
+                ) : null}
               </div>
             )}
 

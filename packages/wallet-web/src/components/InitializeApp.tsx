@@ -262,7 +262,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             obsidionDeployer,
             aztecNode,
             pxe,
-            "USDC",
             tokenService,
           )
 

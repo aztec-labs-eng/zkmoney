@@ -138,8 +138,9 @@ export const useAccount = () => {
     }
   }, [obsidionRpcService, bridge, kernelAccount, pxe])
 
+  //changed from >= 0 to > 0, not sure if incorrect
   useEffect(() => {
-    const accountExists = AccountStorage.getTotalAccountLen() >= 0 ? true : false
+    const accountExists = AccountStorage.getTotalAccountLen() > 0 ? true : false
     setAccountExists(accountExists)
 
     const _updateKernelAccount = async () => {

@@ -616,6 +616,11 @@ export class EmailRegistryService extends EventEmitter {
     }
   }
 
+  public async checkEmailHash(email: string): Promise<boolean> {
+    const preEmailHash = await this.getPreEmailHash(email)
+    return await this.emailRegistryStoreClient.checkEmailHashExists(preEmailHash)
+  }
+
   public async sendSubHashToBackend(preEmailHash: bigint, subHash: bigint) {
     await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
   }
@@ -806,13 +811,18 @@ export class EmailRegistryService extends EventEmitter {
   }
 
   async getEmailHash(email: string) {
-    const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
-    const emailFields = bytesToFields(emailBytes)
-    const preEmailHash = poseidon2Hash(emailFields)
+    const preEmailHash = await this.getPreEmailHash(email)
     const subHash = await this.emailRegistryStoreClient.getSubHashFromBackend(preEmailHash)
     const emailHash = poseidon2Hash([BigInt(subHash), preEmailHash])
     console.log("emailHash", emailHash)
     return emailHash
+  }
+
+  async getPreEmailHash(email: string) {
+    const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
+    const emailFields = bytesToFields(emailBytes)
+    const preEmailHash = poseidon2Hash(emailFields)
+    return preEmailHash
   }
 
   private async simulatePublicIsValidJwk(

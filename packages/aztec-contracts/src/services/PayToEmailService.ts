@@ -113,21 +113,17 @@ export class PayToEmailService extends EventEmitter {
       // Initialization function
       async () => {
         try {
-          // Initialize token contract
-          const tokenInstance = await tokenContract.at(
-            AztecAddress.fromString(asset.address),
-            this.sender as Wallet,
-          )
-
           this.emit("status", "simulating", 20)
 
           // Create transfer method
-          const transferMethod = tokenInstance.methods.transfer_private_to_private(
-            this.sender.getAddress(),
-            AztecAddress.fromString(recipientAddress),
-            sendAmount,
-            0,
-          )
+          const transferMethod = tokenContract
+            .withWallet(this.sender)
+            .methods.transfer_private_to_private(
+              this.sender.getAddress(),
+              AztecAddress.fromString(recipientAddress),
+              sendAmount,
+              0,
+            )
 
           this.emit("status", "proving and sending", 50)
 
