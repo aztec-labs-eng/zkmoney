@@ -54,7 +54,6 @@ export const useAsset = () => {
   useEffect(() => {
     if (!pxe || !aztecNode || !kernelAccount) return
 
-    console.log("initTokenService...")
     if (tokenService && tokenService.userWallet.getAddress().equals(kernelAccount.getAddress())) {
       return
     }

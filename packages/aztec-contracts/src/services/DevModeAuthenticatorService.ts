@@ -90,8 +90,6 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
   }
 
   public async getAuthenticator(): Promise<DevAuthenticator | undefined> {
-    console.log("getDevAuthenticator...: ")
-
     if (this.authenticator) {
       return this.authenticator
     }
