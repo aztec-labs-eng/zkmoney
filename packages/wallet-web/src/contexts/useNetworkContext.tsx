@@ -12,6 +12,7 @@ import { NETWORK, NetworkConfig, NetworkStorage } from "src/backend"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum"
 import { createPXEService, getPXEServiceConfig } from "@aztec/pxe/client/lazy"
 import { L1_CHAIN_ID } from "@obsidion/kernel"
+
 interface NetworkContextProps {
   pxe: PXE | null
   aztecNode: AztecNode | null
