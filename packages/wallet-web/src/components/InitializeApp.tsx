@@ -5,7 +5,6 @@ import {
   NETWORK,
   DEFAULT_SANDBOX_NAME,
   DEFAULT_TESTNET_NAME,
-  TokenStorage,
   faucetAssets,
 } from "src/backend"
 import { useNetworkContext, useObsidionDeployerContext } from "src/contexts"
@@ -14,8 +13,6 @@ import {
   PayToEmailService,
   TokenService,
   getPaymentOptions,
-  USDC_DECIMALS,
-  DEFAULT_DECIMALS,
 } from "@obsidion/kernel"
 import { useAuthenticator, useEmail, useIdentityRegistry } from "src/hooks"
 
@@ -112,7 +109,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         // fetch address regardless of whether we're in prod or not
         // if undefined, initialize everything
         const storedFpcAddress = await contractService.getContractAddress("obsidionDeployerFPC")
-        console.log("storedFpcAddress: ", storedFpcAddress)
 
         if (!storedFpcAddress) {
           console.log("Deploying new FeeJuice contract...")
@@ -172,8 +168,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           "identityRegistry",
         )
 
-        console.log("storedIdentityRegistryAddress: ", storedIdentityRegistryAddress?.toString())
-
         if (!storedIdentityRegistryAddress) {
           // Only deploy if we're at the right phase AND contract doesn't exist
           if (initPhase < 2) return
@@ -210,7 +204,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
       try {
         const storedEmailRegistryAddress = await contractService.getContractAddress("emailRegistry")
-        console.log("storedEmailRegistryAddress: ", storedEmailRegistryAddress?.toString())
 
         if (!storedEmailRegistryAddress) {
           // Only deploy if we're at the right phase AND contract doesn't exist
