@@ -16,7 +16,7 @@ import {
 import { AccountWallet, AztecNode, PXE } from "@aztec/aztec.js"
 
 export const useAuthenticator = () => {
-  const { pxe, aztecNode, currentNetwork } = useNetworkContext()
+  const { pxe, aztecNode } = useNetworkContext()
   const { obsidionDeployer } = useObsidionDeployerContext()
   const [webAuthnAuthenticatorService, setWebAuthnService] =
     useState<WebAuthnAuthenticatorService | null>(null)
@@ -54,10 +54,17 @@ export const useAuthenticator = () => {
 
     initWebAuthnService()
     initDevModeAuthenticatorService()
-  }, [pxe, aztecNode, currentNetwork, obsidionDeployer])
+  }, [pxe, aztecNode, obsidionDeployer])
 
   useEffect(() => {
-    if (!pxe || !aztecNode || !obsidionDeployer) return
+    if (
+      !pxe ||
+      !aztecNode ||
+      !obsidionDeployer ||
+      !webAuthnAuthenticatorService ||
+      !devModeAuthenticatorService
+    )
+      return
     const currentAccount = AccountStorage.getCurrentAccount()
     if (!currentAccount) return
 

@@ -42,7 +42,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const timer = setTimeout(() => {
       setShowProgressBar(true)
-    }, 1500)
+    }, 2500)
 
     return () => clearTimeout(timer)
   }, [])
