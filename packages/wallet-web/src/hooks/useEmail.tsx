@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import { LastJwkIdUpdateStorage, TransactionService, EmailStorage } from "src/backend"
 import { useAccountContext, useNetworkContext, useObsidionDeployerContext } from "src/contexts"
 import {
@@ -12,6 +12,7 @@ import { CredentialResponse } from "@react-oauth/google"
 import { prepareJwtFromGoogle } from "@obsidion/kernel"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { AztecAddress } from "@aztec/aztec.js"
+import { debounce } from "lodash-es"
 
 const backendUrl = import.meta.env.VITE_BACKEND_URL || "https://registry.obsidion.xyz/email"
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
@@ -23,12 +24,13 @@ export interface GoogleAuthResult {
   email: string
 }
 
-// Define a consistent interface for email lookup results
-export interface EmailLookupResult {
+// Improved type definitions for email lookup
+interface EmailLookupResult {
   success: boolean
   message: string
   address?: string
   isChecking: boolean
+  email?: string // Added to track the email that was looked up
 }
 
 export interface GoogleAuthResult {
@@ -470,7 +472,7 @@ export const useEmail = (wait?: boolean) => {
         } else {
           return {
             success: false,
-            message: "No registered address found for this email",
+            message: "No registered address found for this email, will generate paylink",
             isChecking: false,
           }
         }
@@ -589,47 +591,68 @@ export const useEmail = (wait?: boolean) => {
 export const useAutoEmailLookup = (email: string, debounceMs: number = 750) => {
   const [isLooking, setIsLooking] = useState(false)
   const [lookupResult, setLookupResult] = useState<EmailLookupResult | null>(null)
+  const [lookupError, setLookupError] = useState<string | null>(null)
   const { autoLookupEmailAddress } = useEmail()
+  const debouncedLookupRef = useRef<ReturnType<typeof debounce>>()
 
-  // Reset result when email changes
+  // Reset states when email changes
   useEffect(() => {
-    if (!EMAIL_REGEX.test(email)) {
-      setLookupResult(null)
-      return
-    }
-
     setLookupResult(null)
+    setLookupError(null)
   }, [email])
 
-  // Debounced lookup effect
+  // Initialize debounced lookup function
   useEffect(() => {
-    if (!EMAIL_REGEX.test(email) || !autoLookupEmailAddress) {
-      return
-    }
+    debouncedLookupRef.current = debounce(async (emailToLookup: string) => {
+      // Skip if invalid email or no lookup function
+      if (!EMAIL_REGEX.test(emailToLookup) || !autoLookupEmailAddress) {
+        return
+      }
 
-    const timeoutId = setTimeout(async () => {
+      // Skip if we already have a result for this email
+      if (lookupResult?.email === emailToLookup) {
+        return
+      }
+
       setIsLooking(true)
+      setLookupError(null)
+
       try {
-        const result = await autoLookupEmailAddress(email)
-        setLookupResult(result)
+        const result = await autoLookupEmailAddress(emailToLookup)
+        setLookupResult({
+          ...result,
+          email: emailToLookup, // Store the email we looked up
+        })
       } catch (error) {
         console.error("Auto lookup failed:", error)
-        setLookupResult({
-          success: false,
-          message: "Failed to lookup email",
-          isChecking: false,
-        })
+        setLookupError(error instanceof Error ? error.message : "Failed to lookup email")
+        setLookupResult(null)
       } finally {
         setIsLooking(false)
       }
     }, debounceMs)
 
-    return () => clearTimeout(timeoutId)
-  }, [email, debounceMs, autoLookupEmailAddress])
+    // Cleanup debounced function
+    return () => {
+      debouncedLookupRef.current?.cancel()
+    }
+  }, [autoLookupEmailAddress, debounceMs, lookupResult])
+
+  // Trigger lookup when email changes
+  useEffect(() => {
+    if (!EMAIL_REGEX.test(email)) return
+    debouncedLookupRef.current?.(email)
+
+    // Cleanup on unmount or email change
+    return () => {
+      debouncedLookupRef.current?.cancel()
+    }
+  }, [email])
 
   return {
     isLooking,
     lookupResult,
+    lookupError,
     setLookupResult,
   }
 }

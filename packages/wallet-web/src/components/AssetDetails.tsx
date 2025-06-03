@@ -26,10 +26,12 @@ import {
   useAssetContext,
   useUIConfigContext,
   useNetworkContext,
+  useUserPreferencesContext,
 } from "src/contexts"
 import { Asset, TokenAction, TokenInTxService } from "src/types"
 import { AccountStorage, TransactionService } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
+import { AddressBookService } from "src/backend/services/AddressBookService"
 import { useEmail, usePayToEmail, useAutoEmailLookup } from "src/hooks"
 import { Loader, Error, Valid } from "./animated"
 import { AddressInput, CopyIconButton } from "."
@@ -40,26 +42,13 @@ import { getPaymentOptions, TokenTransactionResult } from "@obsidion/kernel"
 import { useTokenAction } from "src/hooks/useTokenAction"
 import { usePaymentLinkContext } from "src/contexts/PaymentLinkContext"
 
-const DEBOUNCE_TIME = 2500
+const DEBOUNCE_TIME = 750
 
 // Define a proper interface for email lookup status
 interface EmailLookupStatus {
   success: boolean
   message: string
   address?: string
-}
-
-// Debounce function to delay execution
-function debounce<T extends (...args: any[]) => any>(
-  func: T,
-  wait: number,
-): (...args: Parameters<T>) => void {
-  let timeout: ReturnType<typeof setTimeout> | null = null
-
-  return function (...args: Parameters<T>) {
-    if (timeout) clearTimeout(timeout)
-    timeout = setTimeout(() => func(...args), wait)
-  }
 }
 
 function SendComponent({
@@ -404,6 +393,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { selectedAction, updateSelectedAction } = useUIConfigContext()
   const { kernelAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
+  const { autoAddEmailRecipients } = useUserPreferencesContext()
   const {
     loadAssets,
     selectedAsset,
@@ -425,6 +415,21 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   // Email payment state variables
   const [success, setSuccess] = useState(false)
 
+  // Initialize AddressBookService for auto-adding email recipients
+  const [addressBookService] = useState(() => new AddressBookService())
+
+  // Function to auto-add email recipient to address book
+  const autoAddEmailRecipient = (email: string, address: string) => {
+    if (autoAddEmailRecipients) {
+      try {
+        console.log("Auto-adding email recipient to address book:", email, "->", address)
+        addressBookService.addAutoEntry(email, address)
+      } catch (error) {
+        console.warn("Failed to auto-add email recipient to address book:", error)
+      }
+    }
+  }
+
   // Use the service status hook to track transaction progress
   useServiceStatus(tokenService, queueId)
   useServiceStatus(payToEmailService, queueId)
@@ -438,6 +443,13 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     label: "",
     value: "",
   })
+
+  // Track the original email for auto-add functionality
+  const [originalEmail, setOriginalEmail] = useState<string>("")
+
+  // Persist email lookup status for auto-add even after recipient gets converted
+  const [persistedEmailLookupStatus, setPersistedEmailLookupStatus] =
+    useState<EmailLookupStatus | null>(null)
 
   // Get the global singleton instance instead of creating a new one
   const transactionQueueService = TransactionQueueService.getInstance()
@@ -453,7 +465,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   // Use auto email lookup hook with 750ms debouncing
   const { isLooking: isEmailLookupLoading, lookupResult: autoLookupResult } = useAutoEmailLookup(
     recipient.value,
-    750,
+    DEBOUNCE_TIME,
   )
 
   // Convert auto lookup result to the expected format
@@ -474,6 +486,16 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       recipient.value !== autoLookupResult.address
     ) {
       const email = recipient.value
+      // Store the original email before replacing with address
+      setOriginalEmail(email)
+
+      // Persist the successful lookup status for auto-add later
+      setPersistedEmailLookupStatus({
+        success: true,
+        message: autoLookupResult.message,
+        address: autoLookupResult.address,
+      })
+
       setRecipient({
         label: `${email} (${shortenAddress(autoLookupResult.address)})`,
         value: autoLookupResult.address,
@@ -567,6 +589,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     setDestinationType("private")
     setError(undefined)
     setSendTxHash(undefined)
+    setOriginalEmail("")
+    setPersistedEmailLookupStatus(null)
 
     // Clear from localStorage
     localStorage.removeItem("obsidion_send_token_input")
@@ -669,124 +693,91 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         }
         const paymentOptions = await getPaymentOptions()
 
-        // Check if email is registered and we should send directly
-        if (emailLookupStatus?.success && emailLookupStatus.address) {
-          // Direct transfer to the registered address using the service
-          const result = await payToEmailService.sendDirectToAddress(
-            emailLookupStatus.address,
-            amount,
-            selectedAsset,
-            email,
-            paymentOptions,
-          )
+        // Use the escrow process for unregistered emails via the service
+        const result = await payToEmailService.createPayToEmail(
+          email,
+          amount,
+          selectedAsset,
+          paymentOptions,
+        )
 
-          // Create transaction record
-          TransactionService.addTokenTransaction(
-            "send",
-            {
-              symbol: selectedAsset.symbol,
-              name: selectedAsset.name,
-              address: selectedAsset.address,
-              logo: selectedAsset.logo,
-              amount: parseFloat(amount),
-              decimals: selectedAsset.decimals,
-              price: selectedAsset.price || 0,
-            },
-            "success",
-            await result.txHash,
-            emailLookupStatus.address,
-            email,
-          )
+        // Get the initial result data
+        const {
+          escrowSecret,
+          senderAddress,
+          partialAddress,
+          email: resultEmail,
+          tokenAddress: resultTokenAddress,
+        } = result
+        const txHash = (await result.txHash).toString()
 
-          // Update transaction with completion information
-          TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+        // Generate and store the payment link
+        const paylink = payToEmailService.generatePaymentLink(
+          escrowSecret,
+          senderAddress,
+          partialAddress,
+          resultTokenAddress,
+        )
 
-          setSuccess(true)
-          transactionQueueService.updateStatus(newQueueId, "success", 100)
-        } else {
-          // Use the escrow process for unregistered emails via the service
-          const result = await payToEmailService.createPayToEmail(
-            email,
-            amount,
-            selectedAsset,
-            paymentOptions,
-          )
+        // Create transaction record
+        TransactionService.createEmailPaymentTransaction(
+          newQueueId,
+          txHash,
+          "Pay To Email",
+          {
+            symbol: selectedAsset.symbol,
+            name: selectedAsset.name,
+            address: selectedAsset.address,
+            logo: selectedAsset.logo,
+            amount: parseFloat(amount),
+            decimals: selectedAsset.decimals,
+            price: selectedAsset.price || 0,
+          },
+          resultEmail,
+          escrowSecret,
+          senderAddress,
+          partialAddress,
+          resultTokenAddress,
+          paylink,
+        )
 
-          // Get the initial result data
-          const {
-            escrowSecret,
-            senderAddress,
-            partialAddress,
-            email: resultEmail,
-            tokenAddress: resultTokenAddress,
-          } = result
-          const txHash = (await result.txHash).toString()
+        // mark as being mined
+        transactionQueueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
 
-          // Generate and store the payment link
-          const paylink = payToEmailService.generatePaymentLink(
-            escrowSecret,
-            senderAddress,
-            partialAddress,
-            resultTokenAddress,
-          )
+        const paymentData = {
+          escrowSecret,
+          kernelAccountAddress: senderAddress,
+          partialAddress,
+          generatedPaylink: paylink,
+          timestamp: Date.now(),
+          recipientEmail: email,
+          amount: amount,
+          assetSymbol: selectedAsset.symbol,
+          assetPrice: selectedAsset.price || 0,
+        }
+        localStorage.setItem("obsidion_email_payment_data", JSON.stringify(paymentData))
 
-          // Create transaction record
-          TransactionService.createEmailPaymentTransaction(
-            newQueueId,
-            txHash,
-            "Pay To Email",
-            {
-              symbol: selectedAsset.symbol,
-              name: selectedAsset.name,
-              address: selectedAsset.address,
-              logo: selectedAsset.logo,
-              amount: parseFloat(amount),
-              decimals: selectedAsset.decimals,
-              price: selectedAsset.price || 0,
-            },
-            resultEmail,
-            escrowSecret,
-            senderAddress,
-            partialAddress,
-            resultTokenAddress,
-            paylink,
-          )
+        // Wait for the transaction to complete
+        await result.txPromise
 
-          // mark as being mined
-          transactionQueueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+        // Update status to completed
+        transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
 
-          const paymentData = {
-            escrowSecret,
-            kernelAccountAddress: senderAddress,
-            partialAddress,
-            generatedPaylink: paylink,
-            timestamp: Date.now(),
-            recipientEmail: email,
+        // Update transaction with completion information
+        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+
+        // Note: We don't auto-add unregistered emails to the address book
+        // since they don't have a real address until they claim the payment
+
+        // Show the payment link in a separate modal
+        if (showPaymentLinkModal) {
+          showPaymentLinkModal({
+            paymentLink: paylink,
+            email: email,
             amount: amount,
-            assetSymbol: selectedAsset.symbol,
-            assetPrice: selectedAsset.price || 0,
-          }
-          localStorage.setItem("obsidion_email_payment_data", JSON.stringify(paymentData))
-
-          // Wait for the transaction to complete
-          await result.txPromise
-
-          // Update status to completed
-          transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
-
-          // Update transaction with completion information
-          TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
-
-          // Show the payment link in a separate modal
-          if (showPaymentLinkModal) {
-            showPaymentLinkModal({
-              paymentLink: paylink,
-              email: email,
-              amount: amount,
-              symbol: selectedAsset.symbol,
-              price: selectedAsset.price || 0,
-            })
-          }
+            symbol: selectedAsset.symbol,
+            price: selectedAsset.price || 0,
+          })
         }
       } else {
         // Regular token transfer handling (existing code)
@@ -855,6 +846,16 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
 
         transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
+      }
+
+      if (
+        originalEmail &&
+        persistedEmailLookupStatus?.success &&
+        persistedEmailLookupStatus.address
+      ) {
+        autoAddEmailRecipient(originalEmail, persistedEmailLookupStatus.address)
+      } else {
+        console.log("Auto-add condition failed")
       }
 
       loadAssets(true)

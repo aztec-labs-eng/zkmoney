@@ -39,6 +39,22 @@ export interface EmailRefundResult {
   queueId?: string
 }
 
+export interface PaymentData {
+  email: string
+  amount: string
+  sourceType: "public" | "private"
+  destinationType: "public" | "private"
+  recipient: { label: string; value: string }
+}
+
+export interface EscrowData {
+  escrowSecret: string | null
+  kernelAccountAddress: string | null
+  partialAddress: string
+  tokenAddress: string | null
+  generatedPaylink: string | null
+}
+
 export const usePayToEmail = (wait?: boolean) => {
   const { kernelAccount } = useAccountContext()
   const { pxe, aztecNode } = useNetworkContext()
