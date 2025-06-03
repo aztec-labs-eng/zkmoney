@@ -30,7 +30,7 @@ import {
 import { Asset, TokenAction, TokenInTxService } from "src/types"
 import { AccountStorage, TransactionService } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { useEmail, usePayToEmail } from "src/hooks"
+import { useEmail, usePayToEmail, useAutoEmailLookup } from "src/hooks"
 import { Loader, Error, Valid } from "./animated"
 import { AddressInput, CopyIconButton } from "."
 import { AssetDropdown } from "./AssetDropdown"
@@ -76,9 +76,7 @@ function SendComponent({
   selectedAsset,
   amountError,
   emailLookupStatus,
-  handleLookupEmail,
-  lookupLoading,
-  lastCheckedEmail,
+  isEmailLookupLoading,
   isEmailRecipient,
 }: {
   sourceType: "public" | "private"
@@ -94,9 +92,7 @@ function SendComponent({
   selectedAsset: Asset
   amountError: string | undefined
   emailLookupStatus: EmailLookupStatus | null
-  handleLookupEmail: (force?: boolean) => Promise<void>
-  lookupLoading: boolean
-  lastCheckedEmail: string
+  isEmailLookupLoading: boolean
   isEmailRecipient: boolean
 }) {
   const amountValue = parseFloat(amount) || 0
@@ -314,26 +310,19 @@ function SendComponent({
           <AddressInput
             value={recipient}
             onChange={setRecipient}
-            disabled={isLoading || lookupLoading}
+            disabled={isLoading || isEmailLookupLoading}
             placeholder="e.g. Account 1 or email@example.com"
           />
 
-          {/* Display email lookup with manual check button only */}
+          {/* Display email lookup with automatic checking */}
           {isEmailRecipient && (
             <div className="mt-2">
-              {lookupLoading ? (
+              {isEmailLookupLoading ? (
                 <div className="flex items-center text-sm text-gray-500 dark:text-gray-400">
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                   Checking email...
                 </div>
-              ) : (
-                <button
-                  onClick={() => handleLookupEmail(true)}
-                  className="px-3 py-1 text-sm font-medium rounded-md bg-purple-100 dark:bg-blue-900 text-purple-700 dark:text-blue-300 hover:bg-purple-200 dark:hover:bg-blue-800 transition-colors w-full"
-                >
-                  Check Email Registry
-                </button>
-              )}
+              ) : null}
             </div>
           )}
 
@@ -427,12 +416,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { sendTxHash, isLoading, error, setError, setSendTxHash, sendToken } = useTokenAction(
     tokenService ?? null,
   )
-
-  const { lookupEmailAddress } = useEmail()
   const { payToEmailService } = usePayToEmail()
-  const [lookupLoading, setLookupLoading] = useState(false)
-  const [emailLookupStatus, setEmailLookupStatus] = useState<EmailLookupStatus | null>(null)
-  const [lastCheckedEmail, setLastCheckedEmail] = useState<string>("")
   const [queueId, setQueueId] = useState<string | null>(null)
 
   // Get the showPaymentLinkModal function from context
@@ -466,51 +450,36 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   // Check if recipient input is an email address
   const isEmailRecipient = EMAIL_REGEX.test(recipient.value)
 
-  // Handle email registry lookup
-  const handleLookupEmail = async (force = false) => {
-    // Skip if not an email, already checking, or we've already checked this email (unless force=true)
-    if (
-      !isEmailRecipient ||
-      lookupLoading ||
-      (lastCheckedEmail === recipient.value && !force) ||
-      !kernelAccount
-    ) {
-      return
-    }
+  // Use auto email lookup hook with 750ms debouncing
+  const { isLooking: isEmailLookupLoading, lookupResult: autoLookupResult } = useAutoEmailLookup(
+    recipient.value,
+    750,
+  )
 
-    setLookupLoading(true)
-    setEmailLookupStatus(null)
-
-    try {
-      const email = recipient.value
-      // Store that we're checking this email
-      setLastCheckedEmail(email)
-
-      const result = await lookupEmailAddress(email)
-
-      if (result.success && result.address) {
-        // Update the recipient with the found address
-        setRecipient({
-          label: `${email} (${shortenAddress(result.address)})`,
-          value: result.address,
-        })
+  // Convert auto lookup result to the expected format
+  const emailLookupStatus: EmailLookupStatus | null = autoLookupResult
+    ? {
+        success: autoLookupResult.success,
+        message: autoLookupResult.message,
+        address: autoLookupResult.address,
       }
+    : null
 
-      setEmailLookupStatus(result)
-    } finally {
-      setLookupLoading(false)
-    }
-  }
-
-  // Create a debounced version of the lookup function with a longer delay (1500ms)
-  const debouncedLookupEmail = debounce(handleLookupEmail, DEBOUNCE_TIME)
-
-  // Add useEffect to automatically check email when recipient changes
+  // Update recipient when auto lookup finds an address
   useEffect(() => {
-    if (recipient.value !== lastCheckedEmail && isEmailRecipient) {
-      setEmailLookupStatus(null)
+    if (
+      autoLookupResult?.success &&
+      autoLookupResult.address &&
+      isEmailRecipient &&
+      recipient.value !== autoLookupResult.address
+    ) {
+      const email = recipient.value
+      setRecipient({
+        label: `${email} (${shortenAddress(autoLookupResult.address)})`,
+        value: autoLookupResult.address,
+      })
     }
-  }, [recipient.value, lastCheckedEmail])
+  }, [autoLookupResult, isEmailRecipient, recipient.value])
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -1075,9 +1044,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                 selectedAsset={selectedAsset}
                 amountError={amountError}
                 emailLookupStatus={emailLookupStatus}
-                handleLookupEmail={handleLookupEmail}
-                lookupLoading={lookupLoading}
-                lastCheckedEmail={lastCheckedEmail}
+                isEmailLookupLoading={isEmailLookupLoading}
                 isEmailRecipient={isEmailRecipient}
               />
             </div>
@@ -1107,7 +1074,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                         !amount ||
                         !!amountError ||
                         !recipient.value ||
-                        lookupLoading ||
+                        isEmailLookupLoading ||
                         (isEmailRecipient && !emailLookupStatus?.success && !payToEmailService)
                       }
                       className={`
@@ -1117,7 +1084,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                       !amount ||
                       !!amountError ||
                       !recipient.value ||
-                      lookupLoading ||
+                      isEmailLookupLoading ||
                       (isEmailRecipient && !emailLookupStatus?.success && !payToEmailService)
                         ? "bg-purple-300 dark:bg-blue-500 dark:opacity-50 cursor-not-allowed"
                         : "bg-purple-500 hover:bg-purple-600 dark:bg-blue-500 dark:hover:bg-blue-600"

@@ -52,8 +52,13 @@ export const usePayToEmail = (wait?: boolean) => {
 
       try {
         // Initialize the PayToEmailService with the user's wallet
-        const tokenService = new TokenService(pxe, aztecNode, kernelAccount)
-        const service = new PayToEmailService(kernelAccount, aztecNode, pxe, "ETH", tokenService)
+        const tokenTransactionService = new TokenService(pxe, aztecNode, kernelAccount)
+        const service = new PayToEmailService(
+          kernelAccount,
+          aztecNode,
+          pxe,
+          tokenTransactionService,
+        )
 
         // Set a small delay to ensure any internal setup is complete
         // This helps prevent issues with PXE contract registration
