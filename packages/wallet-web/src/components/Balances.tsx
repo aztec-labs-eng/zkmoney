@@ -18,7 +18,7 @@ import {
   useUIConfigContext,
   useNetworkContext,
   useAccountContext,
-  useObsidionDeployerContext,
+  useContractServiceContext,
 } from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { useCopyText } from "src/hooks"
@@ -33,7 +33,7 @@ export function Balance() {
   const { assets, loadAssets, assetsLoading, saveSelectedAsset, tokenService } = useAssetContext()
   const { updateSelectedAction } = useUIConfigContext()
   const { kernelAccount, accountExists } = useAccountContext()
-  const { obsidionDeployer } = useObsidionDeployerContext()
+  const { obsidionDeployer } = useContractServiceContext()
 
   const [faucetService, setFaucetService] = useState<FaucetService | null>(null)
 

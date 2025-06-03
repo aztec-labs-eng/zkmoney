@@ -91,7 +91,6 @@ export function Identity() {
     setIsLoadingEmail(true)
     try {
       const email = getEmailForAddress(currentAccount.address)
-      console.log("email: ", email)
 
       //check if email actually exists
       if (email && kernelAccount) {

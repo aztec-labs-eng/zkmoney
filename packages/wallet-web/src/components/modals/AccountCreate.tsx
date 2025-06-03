@@ -5,7 +5,7 @@ import {
   useAccountContext,
   useAssetContext,
   useNetworkContext,
-  useObsidionDeployerContext,
+  useContractServiceContext,
 } from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { obsidionLogoDark3 } from "src/assets"
@@ -34,7 +34,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   } = useAccountContext()
   const { loadAssets } = useAssetContext()
   const { pxe } = useNetworkContext()
-  const { obsidionDeployer } = useObsidionDeployerContext()
+  const { obsidionDeployer } = useContractServiceContext()
   const { emailRegistryService, nonce } = useEmail()
 
   const [error, setError] = useState<string | null>(null)

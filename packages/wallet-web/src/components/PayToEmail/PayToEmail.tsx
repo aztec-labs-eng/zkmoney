@@ -212,7 +212,6 @@ export function PayToEmail() {
 
   // Add function to clear stored payment data
   const clearStoredPaymentData = () => {
-    localStorage.removeItem("obsidion_email_payment_data")
     setSuccess(false)
     setEscrowSecret(null)
     setKernelAccountAddress(null)

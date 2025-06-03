@@ -7,7 +7,7 @@ import {
   DEFAULT_TESTNET_NAME,
   faucetAssets,
 } from "src/backend"
-import { useNetworkContext, useObsidionDeployerContext } from "src/contexts"
+import { useNetworkContext, useContractServiceContext } from "src/contexts"
 import {
   createFeeJuiceDeployer,
   PayToEmailService,
@@ -19,7 +19,7 @@ import { useAuthenticator, useEmail, useIdentityRegistry } from "src/hooks"
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   // hooks
   const { pxe, aztecNode, networkStatus, currentNetwork } = useNetworkContext()
-  const { contractService, obsidionDeployer, setObsidionDeployer } = useObsidionDeployerContext()
+  const { contractService, obsidionDeployer, setObsidionDeployer } = useContractServiceContext()
   const { emailRegistryService } = useEmail()
   const { identityRegistryService } = useIdentityRegistry()
   const { webAuthnAuthenticatorService, devModeAuthenticatorService } = useAuthenticator()
@@ -67,19 +67,39 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   }, [pxe, aztecNode, contractService])
 
   useEffect(() => {
-    if (isObsidionDeployerInitialized && initPhase < 2) {
+    // if (isObsidionDeployerInitialized && initPhase < 2) {
+    //   setInitPhase(2)
+    // }
+
+    // if (isIdentityRegistryInitialized && isEmailRegistryInitialized && initPhase < 3) {
+    //   setInitPhase(3)
+    // }
+
+    // if (isBurnerContractInitialized && isFaucetInitialized && initPhase < 4) {
+    //   setInitPhase(4)
+    // }
+
+    // if (isAuthenticatorModulesInitialized && initPhase < 5) {
+    //   setInitPhase(5)
+
+    //   if (currentNetwork) {
+    //     currentNetwork.isInitialized = true
+    //     NetworkStorage.updateNetwork(currentNetwork.name, currentNetwork)
+    //   }
+    // }
+    if (isObsidionDeployerInitialized && initPhase === 1) {
       setInitPhase(2)
     }
 
-    if (isIdentityRegistryInitialized && isEmailRegistryInitialized && initPhase < 3) {
+    if (isIdentityRegistryInitialized && isEmailRegistryInitialized && initPhase === 2) {
       setInitPhase(3)
     }
 
-    if (isBurnerContractInitialized && isFaucetInitialized && initPhase < 4) {
+    if (isBurnerContractInitialized && isFaucetInitialized && initPhase === 3) {
       setInitPhase(4)
     }
 
-    if (isAuthenticatorModulesInitialized && initPhase < 5) {
+    if (isAuthenticatorModulesInitialized && initPhase === 4) {
       setInitPhase(5)
 
       if (currentNetwork) {

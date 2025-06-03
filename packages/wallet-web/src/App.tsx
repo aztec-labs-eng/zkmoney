@@ -7,8 +7,7 @@ import {
   NetworkProvider,
   UIConfigProvider,
   AccountModalProvider,
-  // ServiceMonitoringProvider,
-  ObsidionDeployerProvider,
+  ContractServiceProvider,
 } from "src/contexts"
 import { PaymentLinkProvider } from "src/contexts/PaymentLinkContext"
 import { GoogleOAuthProvider } from "@react-oauth/google"
@@ -43,7 +42,7 @@ const App = () => {
                 path="*"
                 element={
                   <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID}>
-                    <ObsidionDeployerProvider>
+                    <ContractServiceProvider>
                       <AccountProvider>
                         <AssetProvider>
                           <AccountModalProvider>
@@ -66,7 +65,7 @@ const App = () => {
                           </AccountModalProvider>
                         </AssetProvider>
                       </AccountProvider>
-                    </ObsidionDeployerProvider>
+                    </ContractServiceProvider>
                   </GoogleOAuthProvider>
                 }
               />

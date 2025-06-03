@@ -71,6 +71,10 @@ export class EmailStorage {
     emailAccounts = emailAccounts.filter((entry) => entry.address !== walletAddress)
     localStorage.setItem(EMAIL_STORAGE_KEY, JSON.stringify(emailAccounts))
   }
+
+  public static clear() {
+    localStorage.removeItem(EMAIL_STORAGE_KEY)
+  }
 }
 
 export const LAST_JWK_ID_UPDATE_CHECK_KEY = "obsidion_last_jwk_id_update_check"
@@ -96,5 +100,9 @@ export class LastJwkIdUpdateStorage {
 
     updateMap[network.id] = timestamp
     localStorage.setItem(LAST_JWK_ID_UPDATE_CHECK_KEY, JSON.stringify(updateMap))
+  }
+
+  public static clear() {
+    localStorage.removeItem(LAST_JWK_ID_UPDATE_CHECK_KEY)
   }
 }

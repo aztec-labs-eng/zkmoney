@@ -14,7 +14,7 @@ import {
   KernelAuthenticatorService,
 } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { useNetworkContext, useObsidionDeployerContext } from "src/contexts"
+import { useNetworkContext, useContractServiceContext } from "src/contexts"
 import {
   useAuthenticator,
   POPUP_MESSAGE_TYPES,
@@ -42,7 +42,7 @@ export const useAccount = () => {
   // hooks
   const { pxe, aztecNode } = useNetworkContext()
   const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
-  const { obsidionDeployer } = useObsidionDeployerContext()
+  const { obsidionDeployer } = useContractServiceContext()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
   const { bridge, loadBridge, obsidionRpcService, handleSendResponseToHost } =
     useObsidionBridge(false)

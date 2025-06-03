@@ -766,7 +766,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
             assetSymbol: selectedAsset.symbol,
             assetPrice: selectedAsset.price || 0,
           }
-          localStorage.setItem("obsidion_email_payment_data", JSON.stringify(paymentData))
 
           // Wait for the transaction to complete
           await result.txPromise
