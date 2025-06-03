@@ -548,7 +548,6 @@ export class ContractService {
   /**
    * Fetch registry data from the Obsidion registry
    */
-  // public async fetchAddressesForRegistry(): Promise<ContractRegistry | null> {
   public async fetchAddressesForRegistry(): Promise<void> {
     console.log(`fetchAddressesForRegistry...`)
     try {

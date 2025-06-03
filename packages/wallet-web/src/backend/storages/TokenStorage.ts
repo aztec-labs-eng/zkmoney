@@ -137,6 +137,10 @@ export class TokenStorage {
     return Array.from(tokens.values())
   }
 
+  public static clearTokensForCurrentNetwork() {
+    this.saveTokensToLocalStorage(new Map([]))
+  }
+
   public static clear() {
     localStorage.removeItem(TOKENS_LOCAL_STORAGE_KEY)
   }

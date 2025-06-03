@@ -35,7 +35,6 @@ export const useContractService = () => {
     isOpen: false,
     type: null,
   })
-  console.log("versionToBump", versionToBump)
 
   useEffect(() => {
     const initializeContractService = async () => {
@@ -82,9 +81,7 @@ export const useContractService = () => {
 
     const detectVersionBump = async () => {
       const currentLocalVersion = contractService.getVersion()
-      console.log("currentLocalVersion", currentLocalVersion)
       const versionBump = getVersionBump(currentLocalVersion, CONTRACT_SERVICE_VERSION)
-      console.log("versionBump", versionBump)
       setVersionToBump(versionBump)
     }
 
@@ -213,6 +210,7 @@ export const useContractService = () => {
     if (contractsChanged.includes("obsidionDeployerFPC")) {
       obsidionDeployedUpdated = true
       contractService.removeContract("obsidionDeployerFPC")
+      contractService.setMyscContractData("obsidionDeployerFPCSigningKey", "")
     }
 
     // email registry
