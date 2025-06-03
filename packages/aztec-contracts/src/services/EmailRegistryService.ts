@@ -68,35 +68,6 @@ export class EmailRegistryService extends EventEmitter {
   }
 
   public async getEmailRegistry(): Promise<EmailRegistryContract | undefined> {
-    // If we don't have the address yet, try to get it directly from localStorage
-    if (!this.emailRegistryAddress) {
-      try {
-        // Try to get the address from localStorage directly using the same pattern as AddressStorage
-        if (typeof window !== "undefined" && window.localStorage) {
-          const ADDRESS_STORAGE_KEY = "obsidion_addresses"
-          const storedAddressesStr = localStorage.getItem(ADDRESS_STORAGE_KEY)
-
-          if (storedAddressesStr) {
-            const network = localStorage.getItem("obsidion_network")
-              ? JSON.parse(localStorage.getItem("obsidion_network")!).name
-              : "testnet"
-
-            const addresses = JSON.parse(storedAddressesStr)
-            const networkAddresses = addresses[network]
-
-            if (networkAddresses && networkAddresses.emailRegistry) {
-              console.log(
-                `Retrieved Email Registry address from localStorage: ${networkAddresses.emailRegistry}`,
-              )
-              this.emailRegistryAddress = AztecAddress.fromString(networkAddresses.emailRegistry)
-            }
-          }
-        }
-      } catch (error) {
-        console.log("Could not get address from localStorage, will try ContractService")
-      }
-    }
-
     // If we still don't have an address, try to get it from ContractService
     if (!this.emailRegistryAddress) {
       try {

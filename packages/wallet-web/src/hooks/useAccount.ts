@@ -1,6 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from "react"
 import { CompleteAddress, Fr } from "@aztec/aztec.js"
-import { PXEService } from "@aztec/pxe/client/lazy"
 import {
   AccountStorage,
   KernelAccountWalletWithKey,
