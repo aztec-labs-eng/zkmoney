@@ -25,6 +25,9 @@ export function WalletPopup() {
   const { sendMessage } = useBroadCastChannel()
   const {
     bridge,
+    bridges,
+    getBridge,
+    getConnectionForRequest,
     uiManager,
     uiState,
     setUiState,
@@ -34,16 +37,15 @@ export function WalletPopup() {
     destroyAll,
   } = useObsidionBridge(true)
   const [accountNotFoundInfo, setAccountNotFoundInfo] = useState<{
-    bridge: BridgeInterface
+    connectionString: string
     connectionReqId: string
   } | null>(null)
 
   console.log("uiState in WalletPopup: ", uiState)
 
   useEffect(() => {
-    console.log("useEffect in WalletPopup: ", bridge, obsidionRpcService)
+    console.log("useEffect in WalletPopup: ", bridges, obsidionRpcService)
 
-    if (!isDefined(bridge, "bridge")) return
     if (!isDefined(obsidionRpcService, "obsidionRpcService")) return
 
     // Handler for queue updates
@@ -59,11 +61,26 @@ export function WalletPopup() {
 
       const latestRequest = queue[queue.length - 1]
 
+      // Get the connection string for this request
+      const connectionString = getConnectionForRequest(latestRequest.requestId)
+      if (!connectionString) {
+        console.error("No connection found for request:", latestRequest.requestId)
+        obsidionRpcService.removeFromQueue(latestRequest.requestId)
+        return
+      }
+
+      const requestBridge = getBridge(connectionString)
+      if (!requestBridge) {
+        console.error("No bridge found for connection:", connectionString)
+        obsidionRpcService.removeFromQueue(latestRequest.requestId)
+        return
+      }
+
       // check if acc exists
       const accLen = AccountStorage.getAccounts().length
       if (accLen == 0) {
         setAccountNotFoundInfo({
-          bridge: bridge,
+          connectionString: connectionString,
           connectionReqId: latestRequest.requestId,
         })
         setUiState({ component: "AccountNotFound" })
@@ -121,15 +138,23 @@ export function WalletPopup() {
 
         console.log("methodResult: ", methodResult)
 
-        // Get topic from requesterId
-        await handleSendResponseToHost(bridge, latestRequest.requestId as string, methodResult)
+        // Send response to the correct connection
+        const responseSent = await handleSendResponseToHost(
+          connectionString,
+          latestRequest.requestId as string,
+          methodResult,
+        )
+        if (!responseSent) {
+          throw new Error(
+            `Failed to send response - no bridge found for connection: ${connectionString}`,
+          )
+        }
 
         // Also resolve the promise
         latestRequest.promise.resolve(methodResult)
 
         if (connectCall) {
-          console.log("setting current connection id", bridge.connectionString)
-          ConnectionStorage.setCurrentConnectionId(bridge.connectionString)
+          console.log("Connection call completed for", connectionString)
           sendMessage({
             from: "popup",
             type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_BRIDGE_REQ,
@@ -156,10 +181,21 @@ export function WalletPopup() {
 
         // Send error response to app via the bridge
         try {
-          await handleSendResponseToHost(bridge, latestRequest.requestId as string, {
-            error: errorResponse,
-          })
-          console.log("Errorresponse sent to app")
+          const errorResponseSent = await handleSendResponseToHost(
+            connectionString,
+            latestRequest.requestId as string,
+            {
+              error: errorResponse,
+            },
+          )
+          if (errorResponseSent) {
+            console.log("Error response sent to app")
+          } else {
+            console.error(
+              "Failed to send error response - no bridge found for connection:",
+              connectionString,
+            )
+          }
         } catch (sendError) {
           console.error("Failed to send error response:", sendError)
         }
@@ -167,8 +203,7 @@ export function WalletPopup() {
         latestRequest.promise.reject(error)
 
         if (connectCall) {
-          ConnectionStorage.removeCurrentConnectionId()
-          ConnectionStorage.removeConnectionState(bridge.connectionString)
+          ConnectionStorage.removeConnectionState(connectionString)
         }
       } finally {
         obsidionRpcService.removeFromQueue(latestRequest.requestId)
@@ -190,12 +225,16 @@ export function WalletPopup() {
     return () => {
       obsidionRpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [obsidionRpcService, bridge, uiManager, pxeInitPromise])
+  }, [obsidionRpcService, bridges, uiManager, pxeInitPromise])
 
   const handleVisitObsidionApp = async (destroyConnection: boolean = false) => {
-    if (accountNotFoundInfo && accountNotFoundInfo.bridge && accountNotFoundInfo.connectionReqId) {
-      await handleSendResponseToHost(
-        accountNotFoundInfo.bridge,
+    if (
+      accountNotFoundInfo &&
+      accountNotFoundInfo.connectionString &&
+      accountNotFoundInfo.connectionReqId
+    ) {
+      const responseSent = await handleSendResponseToHost(
+        accountNotFoundInfo.connectionString,
         accountNotFoundInfo.connectionReqId,
         {
           error: {
@@ -204,6 +243,12 @@ export function WalletPopup() {
           },
         },
       )
+      if (!responseSent) {
+        console.error(
+          "Failed to send account not found error - no bridge found for connection:",
+          accountNotFoundInfo.connectionString,
+        )
+      }
     }
     if (destroyConnection) {
       destroyAll()

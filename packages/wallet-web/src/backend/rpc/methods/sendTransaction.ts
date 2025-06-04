@@ -130,7 +130,12 @@ export const sendTransaction = z
       console.log("resolving account...")
       const account = await accountPromise
       console.log("account resolved")
-      assert(account.getAddress().toString() === requestParam.from, "Invalid account")
+      assert(
+        account.getAddress().toString() === requestParam.from,
+        `Account address mismatch: ${account.getAddress().toString()} !== ${
+          requestParam.from
+        }. Caller account doesn't match the current account in the wallet.`,
+      )
 
       console.log("resolving registerContractPromise...")
       await uiManager.updateLoadingStatus("registering")

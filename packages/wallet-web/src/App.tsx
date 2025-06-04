@@ -35,14 +35,14 @@ const App = () => {
     <>
       <UIConfigProvider>
         <NetworkProvider>
-          <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-            <Routes>
-              <Route path="/sign" element={<WalletPopup />} />
-              <Route
-                path="*"
-                element={
-                  <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID}>
-                    <ContractServiceProvider>
+          <ContractServiceProvider>
+            <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+              <Routes>
+                <Route path="/sign" element={<WalletPopup />} />
+                <Route
+                  path="*"
+                  element={
+                    <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID}>
                       <AccountProvider>
                         <AssetProvider>
                           <AccountModalProvider>
@@ -65,12 +65,12 @@ const App = () => {
                           </AccountModalProvider>
                         </AssetProvider>
                       </AccountProvider>
-                    </ContractServiceProvider>
-                  </GoogleOAuthProvider>
-                }
-              />
-            </Routes>
-          </BrowserRouter>
+                    </GoogleOAuthProvider>
+                  }
+                />
+              </Routes>
+            </BrowserRouter>
+          </ContractServiceProvider>
         </NetworkProvider>
       </UIConfigProvider>
     </>
