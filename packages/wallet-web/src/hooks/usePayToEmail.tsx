@@ -39,6 +39,22 @@ export interface EmailRefundResult {
   queueId?: string
 }
 
+export interface PaymentData {
+  email: string
+  amount: string
+  sourceType: "public" | "private"
+  destinationType: "public" | "private"
+  recipient: { label: string; value: string }
+}
+
+export interface EscrowData {
+  escrowSecret: string | null
+  kernelAccountAddress: string | null
+  partialAddress: string
+  tokenAddress: string | null
+  generatedPaylink: string | null
+}
+
 export const usePayToEmail = (wait?: boolean) => {
   const { kernelAccount } = useAccountContext()
   const { pxe, aztecNode } = useNetworkContext()
@@ -281,18 +297,6 @@ export const usePayToEmail = (wait?: boolean) => {
         // mark as being mined
         queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
 
-        const paymentData = {
-          escrowSecret,
-          kernelAccountAddress: senderAddress,
-          partialAddress,
-          generatedPaylink: paylink,
-          timestamp: Date.now(),
-          recipientEmail: email,
-          amount: amount,
-          assetSymbol: selectedAsset.symbol,
-          assetPrice: selectedAsset.price || 0,
-        }
-
         // Wait for the transaction to complete
         await result.txPromise
 
@@ -313,7 +317,7 @@ export const usePayToEmail = (wait?: boolean) => {
           queueId: newQueueId,
         }
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error("Failed to send payment:", error)
       return {
         success: false,
@@ -393,7 +397,7 @@ export const usePayToEmail = (wait?: boolean) => {
         txHash: txResult.txHash,
         queueId: claimQueueId,
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error("Failed to claim payment:", error)
 
       // Get transaction queue service to update status
@@ -417,6 +421,7 @@ export const usePayToEmail = (wait?: boolean) => {
   }
 
   // Function to refund a payment
+  //TODO: find the type for tokenInfo
   const refundPayment = async (
     escrowSecret: string,
     partialAddress: string,
@@ -482,7 +487,7 @@ export const usePayToEmail = (wait?: boolean) => {
         txHash,
         queueId: refundQueueId,
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error("Failed to refund payment:", error)
 
       // Get transaction queue service to update status

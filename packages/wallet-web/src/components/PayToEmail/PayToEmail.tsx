@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef, useMemo } from "react"
 import {
   SendIcon,
   Loader2,
@@ -9,59 +9,195 @@ import {
   Mail,
   Coins,
 } from "lucide-react"
-import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
+import { useAssetContext } from "src/contexts"
 import cn from "classnames"
 import { AssetDropdown } from "../AssetDropdown"
+import { AddressBookService } from "src/backend/services/AddressBookService"
+import { AddressEntry } from "src/types"
 import {
-  useEmail,
   usePayToEmail,
   useServiceStatus,
   useAutoEmailLookup,
   EMAIL_REGEX,
+  PaymentData,
+  EscrowData,
 } from "src/hooks"
 
+// Move service instance outside component
+const addressBookService = new AddressBookService()
+
 export function PayToEmail() {
-  const [email, setEmail] = useState("")
-  const [amount, setAmount] = useState("")
+  const { assets, loadAssets } = useAssetContext()
+  const [selectedAsset, setSelectedAsset] = useState(assets?.[0] || null)
+
+  // Group escrow-related state
+  const [escrowData, setEscrowData] = useState<EscrowData>({
+    escrowSecret: null,
+    kernelAccountAddress: null,
+    partialAddress: "",
+    tokenAddress: null,
+    generatedPaylink: null,
+  })
+
+  // Group payment-related state
+  const [paymentData, setPaymentData] = useState<PaymentData>({
+    email: "",
+    amount: "",
+    sourceType: "private",
+    destinationType: "private",
+    recipient: { label: "", value: "" },
+  })
+
+  // Keep separate states for UI flags
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
-  const { kernelAccount } = useAccountContext()
-  const { assets, loadAssets } = useAssetContext()
-  const { pxe } = useNetworkContext()
-  const [selectedAsset, setSelectedAsset] = useState(assets?.[0] || null)
-  const [escrowSecret, setEscrowSecret] = useState<string | null>(null)
-  const [kernelAccountAddress, setKernelAccountAddress] = useState<string | null>(null)
-  const [partialAddress, setPartialAddress] = useState("")
-  const [tokenAddress, setTokenAddress] = useState<string | null>(null)
   const [copiedPaylink, setCopiedPaylink] = useState(false)
-  const [generatedPaylink, setGeneratedPaylink] = useState<string | null>(null)
   const [queueId, setQueueId] = useState<string | null>(null)
+  const [selectedContact, setSelectedContact] = useState<AddressEntry | null>(null)
+  const [showSuggestions, setShowSuggestions] = useState(false)
+  const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(-1)
+  const [emailSuggestions, setEmailSuggestions] = useState<AddressEntry[]>([])
 
-  // Add emailRegistry service
-  const { lookupEmailAddress } = useEmail()
-  const {
-    payToEmailService,
-    isProcessing,
-    currentQueueId,
-    sendPaymentToEmail,
-    generatePaymentLink,
-  } = usePayToEmail()
+  // Refs
+  const emailInputRef = useRef<HTMLInputElement>(null)
 
-  // Use auto email lookup hook with 750ms debouncing
+  const { payToEmailService, isProcessing, currentQueueId, sendPaymentToEmail } = usePayToEmail()
+
+  // Use auto email lookup hook with 750ms debouncing, only if not selected from contacts
   const { isLooking: isCheckingEmail, lookupResult: autoLookupResult } = useAutoEmailLookup(
-    email,
+    selectedContact ? "" : paymentData.email,
     750,
   )
 
-  // Convert auto lookup result to the expected format
-  const emailLookupStatus = autoLookupResult
-    ? {
-        success: autoLookupResult.success,
-        message: autoLookupResult.message,
-        address: autoLookupResult.address,
+  // Simple validation functions - no need for useMemo
+  const isEmailRecipient = EMAIL_REGEX.test(paymentData.email)
+  const amountValue = parseFloat(paymentData.amount) || 0
+  const dollarValue = selectedAsset ? (amountValue * (selectedAsset.price || 0)).toFixed(2) : "0.00"
+
+  // Validation helper
+  const validateInput = () => {
+    if (!paymentData.email) {
+      setError("Please enter an email address")
+      return false
+    }
+
+    if (
+      !paymentData.amount ||
+      isNaN(parseFloat(paymentData.amount)) ||
+      parseFloat(paymentData.amount) <= 0
+    ) {
+      setError("Please enter a valid amount")
+      return false
+    }
+
+    if (!selectedAsset) {
+      setError("Please select an asset to send")
+      return false
+    }
+
+    if (!payToEmailService) {
+      setError("Payment service not initialized")
+      return false
+    }
+
+    return true
+  }
+
+  // Handle suggestion selection with improved focus
+  const selectSuggestion = (suggestion: AddressEntry) => {
+    if (suggestion.email) {
+      // Ensure type safety in state update
+      const email = suggestion.email // Guaranteed to be string at this point
+      setPaymentData((prev) => ({
+        ...prev,
+        email,
+        recipient: {
+          label: email,
+          value: email,
+        },
+      }))
+      setSelectedContact(suggestion)
+      setShowSuggestions(false)
+      setSelectedSuggestionIndex(-1)
+
+      // Improved focus handling
+      if (emailInputRef.current) {
+        emailInputRef.current.focus()
+        emailInputRef.current.setSelectionRange(email.length, email.length)
       }
-    : null
+    }
+  }
+
+  // Reset all state
+  const resetState = () => {
+    setPaymentData({
+      email: "",
+      amount: "",
+      sourceType: "private",
+      destinationType: "private",
+      recipient: { label: "", value: "" },
+    })
+    setEscrowData({
+      escrowSecret: null,
+      kernelAccountAddress: null,
+      partialAddress: "",
+      tokenAddress: null,
+      generatedPaylink: null,
+    })
+    setError(null)
+    setSuccess(false)
+    setSelectedContact(null)
+    setSelectedSuggestionIndex(-1)
+    localStorage.removeItem("obsidion_send_token_input")
+  }
+
+  // Consolidated email-related effect
+  useEffect(() => {
+    // Reset contact when email changes
+    if (selectedContact && paymentData.email !== selectedContact.email) {
+      setSelectedContact(null)
+    }
+
+    // Filter suggestions
+    if (paymentData.email.length > 0) {
+      const allEntries = addressBookService.getEntries()
+      const emailEntries = allEntries
+        .filter(
+          (entry) =>
+            entry.email &&
+            entry.email.toLowerCase().includes(paymentData.email.toLowerCase()) &&
+            entry.email !== paymentData.email,
+        )
+        .sort((a, b) => {
+          if (a.autoAdded && !b.autoAdded) return 1
+          if (!a.autoAdded && b.autoAdded) return -1
+          return 0
+        })
+        .slice(0, 5)
+
+      setEmailSuggestions(emailEntries)
+      setShowSuggestions(emailEntries.length > 0)
+      setSelectedSuggestionIndex(-1)
+    } else {
+      setEmailSuggestions([])
+      setShowSuggestions(false)
+      setSelectedSuggestionIndex(-1)
+    }
+  }, [paymentData.email, selectedContact])
+
+  // Handle clicking outside to close suggestions
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (emailInputRef.current && !emailInputRef.current.contains(event.target as Node)) {
+        setShowSuggestions(false)
+        setSelectedSuggestionIndex(-1)
+      }
+    }
+
+    document.addEventListener("mousedown", handleClickOutside)
+    return () => document.removeEventListener("mousedown", handleClickOutside)
+  }, [])
 
   // Add a ref to track if we've attempted to load assets
   const hasAttemptedLoad = useRef(false)
@@ -86,28 +222,10 @@ export function PayToEmail() {
   // Clear any previous status when email changes (no longer needed with auto-lookup)
   useEffect(() => {
     // The auto-lookup hook handles status clearing automatically
-  }, [email])
+  }, [paymentData.email])
 
   const handleSend = async () => {
-    if (!email) {
-      setError("Please enter an email address")
-      return
-    }
-
-    if (!amount || isNaN(parseFloat(amount)) || parseFloat(amount) <= 0) {
-      setError("Please enter a valid amount")
-      return
-    }
-
-    if (!selectedAsset) {
-      setError("Please select an asset to send")
-      return
-    }
-
-    if (!payToEmailService) {
-      setError("Payment service not initialized")
-      return
-    }
+    if (!validateInput()) return
 
     setLoading(true)
     setError(null)
@@ -115,9 +233,9 @@ export function PayToEmail() {
     try {
       // Use our enhanced hook function to send payment
       const result = await sendPaymentToEmail(
-        email,
-        amount,
-        selectedAsset,
+        paymentData.email,
+        paymentData.amount,
+        selectedAsset!,
         emailLookupStatus?.success || false,
         emailLookupStatus?.address,
       )
@@ -143,23 +261,26 @@ export function PayToEmail() {
         result.tokenAddress
       ) {
         // Store escrow details for UI display
-        setEscrowSecret(result.escrowSecret)
-        setKernelAccountAddress(result.senderAddress)
-        setPartialAddress(result.partialAddress)
-        setTokenAddress(result.tokenAddress)
-
-        // Store the payment link
-        if (result.paymentLink) {
-          setGeneratedPaylink(result.paymentLink)
-        }
+        setEscrowData({
+          escrowSecret: result.escrowSecret,
+          kernelAccountAddress: result.senderAddress,
+          partialAddress: result.partialAddress,
+          tokenAddress: result.tokenAddress,
+          generatedPaylink: result.paymentLink || null,
+        })
 
         setSuccess(true)
       }
     } catch (err) {
       console.error("Failed to send payment:", err)
       setError("Failed to send payment. Please try again.")
-      setEscrowSecret(null)
-      setKernelAccountAddress(null)
+      setEscrowData({
+        escrowSecret: null,
+        kernelAccountAddress: null,
+        partialAddress: "",
+        tokenAddress: null,
+        generatedPaylink: null,
+      })
     } finally {
       setLoading(false)
     }
@@ -179,15 +300,38 @@ export function PayToEmail() {
     const value = e.target.value
     // Only allow numbers and a single decimal point
     if (value === "" || /^[0-9]*\.?[0-9]*$/.test(value)) {
-      setAmount(value)
+      setPaymentData((prev) => ({ ...prev, amount: value }))
     }
   }
 
-  const amountValue = parseFloat(amount) || 0
-  const dollarValue = selectedAsset ? (amountValue * (selectedAsset.price || 0)).toFixed(2) : "0.00"
+  // Handle email input with keyboard navigation
+  const handleEmailKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!showSuggestions || emailSuggestions.length === 0) return
+
+    switch (e.key) {
+      case "ArrowDown":
+        e.preventDefault()
+        setSelectedSuggestionIndex((prev) => (prev < emailSuggestions.length - 1 ? prev + 1 : 0))
+        break
+      case "ArrowUp":
+        e.preventDefault()
+        setSelectedSuggestionIndex((prev) => (prev > 0 ? prev - 1 : emailSuggestions.length - 1))
+        break
+      case "Enter":
+        e.preventDefault()
+        if (selectedSuggestionIndex >= 0) {
+          selectSuggestion(emailSuggestions[selectedSuggestionIndex])
+        }
+        break
+      case "Escape":
+        setShowSuggestions(false)
+        setSelectedSuggestionIndex(-1)
+        break
+    }
+  }
 
   const handleSharePaylink = async () => {
-    const link = generatedPaylink
+    const link = escrowData.generatedPaylink
     if (!link) return
 
     // Use Web Share API if available
@@ -210,17 +354,29 @@ export function PayToEmail() {
     }
   }
 
-  // Add function to clear stored payment data
-  const clearStoredPaymentData = () => {
-    setSuccess(false)
-    setEscrowSecret(null)
-    setKernelAccountAddress(null)
-    setPartialAddress("")
-    setTokenAddress(null)
-    setGeneratedPaylink(null)
-    setEmail("")
-    setAmount("")
-  }
+  // Memoize email lookup status conversion
+  const emailLookupStatus = useMemo(() => {
+    if (selectedContact) {
+      return {
+        success: true,
+        message: `Using address from contacts: ${selectedContact.address.slice(
+          0,
+          6,
+        )}...${selectedContact.address.slice(-4)}`,
+        address: selectedContact.address,
+      }
+    }
+
+    if (autoLookupResult) {
+      return {
+        success: autoLookupResult.success,
+        message: autoLookupResult.message,
+        address: autoLookupResult.address,
+      }
+    }
+
+    return null
+  }, [selectedContact, autoLookupResult])
 
   return (
     <div className="w-full">
@@ -240,7 +396,7 @@ export function PayToEmail() {
           </div>
 
           {/* Only show payment link if we used the escrow flow */}
-          {escrowSecret && (
+          {escrowData.escrowSecret && (
             <div className="bg-purple-50 dark:bg-blue-900/30 rounded-lg p-5 border border-purple-200 dark:border-blue-800 transition-all duration-200 hover:shadow-md">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-medium text-gray-800 dark:text-gray-200 flex items-center">
@@ -250,7 +406,8 @@ export function PayToEmail() {
 
                 <button
                   onClick={() =>
-                    generatedPaylink && copyToClipboard(generatedPaylink, setCopiedPaylink)
+                    escrowData.generatedPaylink &&
+                    copyToClipboard(escrowData.generatedPaylink, setCopiedPaylink)
                   }
                   className="p-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
                   title="Copy to clipboard"
@@ -263,11 +420,11 @@ export function PayToEmail() {
                 </button>
               </div>
 
-              {generatedPaylink ? (
+              {escrowData.generatedPaylink ? (
                 <>
                   <div className="bg-white dark:bg-gray-700 p-3 rounded-md border border-gray-200 dark:border-gray-600 mb-4">
                     <p className="font-mono text-xs text-gray-800 dark:text-gray-200 break-all">
-                      {generatedPaylink}
+                      {escrowData.generatedPaylink}
                     </p>
                   </div>
 
@@ -294,7 +451,7 @@ export function PayToEmail() {
               <p className="flex items-center gap-2">
                 <Mail className="h-4 w-4 text-purple-500 dark:text-blue-400" />
                 <span>
-                  Recipient: <span className="font-medium">{email}</span>
+                  Recipient: <span className="font-medium">{paymentData.email}</span>
                 </span>
               </p>
               <p className="flex items-center gap-2">
@@ -302,7 +459,7 @@ export function PayToEmail() {
                 <span>
                   Amount:{" "}
                   <span className="font-medium">
-                    {amount} {selectedAsset?.symbol || "ETH"}
+                    {paymentData.amount} {selectedAsset?.symbol || "ETH"}
                   </span>
                 </span>
               </p>
@@ -318,7 +475,7 @@ export function PayToEmail() {
           </div>
 
           <button
-            onClick={clearStoredPaymentData}
+            onClick={resetState}
             className="w-full py-2 px-4 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-md hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors flex items-center justify-center gap-2"
           >
             <SendIcon className="h-4 w-4" />
@@ -332,17 +489,49 @@ export function PayToEmail() {
               <Mail className="h-4 w-4 text-purple-500 dark:text-blue-400" />
               Recipient Email
             </label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="recipient@example.com"
-              disabled={loading || isProcessing}
-              className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 transition-all duration-200"
-            />
+            <div className="relative">
+              <input
+                type="email"
+                ref={emailInputRef}
+                value={paymentData.email}
+                onChange={(e) => setPaymentData((prev) => ({ ...prev, email: e.target.value }))}
+                placeholder="recipient@example.com"
+                disabled={loading || isProcessing}
+                className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 transition-all duration-200"
+                onKeyDown={handleEmailKeyDown}
+              />
+
+              {/* Email suggestions dropdown */}
+              {showSuggestions && emailSuggestions.length > 0 && (
+                <div className="absolute z-10 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-md shadow-lg max-h-60 overflow-y-auto">
+                  {emailSuggestions.map((suggestion, index) => (
+                    <div
+                      key={`${suggestion.email}-${index}`}
+                      className={cn(
+                        "px-3 py-2 cursor-pointer flex items-center justify-between hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors",
+                        selectedSuggestionIndex === index && "bg-purple-50 dark:bg-blue-900/30",
+                      )}
+                      onMouseDown={() => selectSuggestion(suggestion)}
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <Mail className="w-4 h-4 text-purple-500 dark:text-blue-400 flex-shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
+                            {suggestion.email}
+                          </div>
+                          <div className="text-xs text-gray-500 dark:text-gray-400 truncate">
+                            {suggestion.name}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
             {/* Email registry status and automatic checking */}
-            {EMAIL_REGEX.test(email) && (
+            {isEmailRecipient && (
               <div className="flex items-center justify-between mt-1">
                 {isCheckingEmail ? (
                   <div className="text-xs text-gray-500 dark:text-gray-400 flex items-center">
@@ -366,7 +555,9 @@ export function PayToEmail() {
                 ) : (
                   <AlertCircle className="w-3 h-3" />
                 )}
-                {emailLookupStatus.message}
+                {emailLookupStatus.success
+                  ? emailLookupStatus.message
+                  : "Email not found in registry, will generate paylink"}
               </div>
             )}
           </div>
@@ -401,12 +592,12 @@ export function PayToEmail() {
               <input
                 type="text"
                 placeholder="0.00"
-                value={amount}
+                value={paymentData.amount}
                 onChange={handleAmountChange}
                 disabled={loading || isProcessing}
                 className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 transition-all duration-200"
               />
-              {amount && (
+              {paymentData.amount && (
                 <p className="text-xs text-gray-500 dark:text-gray-400 pl-1 flex items-center gap-1">
                   <span className="w-3 h-3 flex items-center justify-center text-purple-500 dark:text-blue-400">
                     $
@@ -422,8 +613,8 @@ export function PayToEmail() {
             disabled={
               loading ||
               isProcessing ||
-              !email ||
-              !amount ||
+              !paymentData.email ||
+              !paymentData.amount ||
               !selectedAsset ||
               isCheckingEmail ||
               !payToEmailService
@@ -432,8 +623,8 @@ export function PayToEmail() {
               "w-full mt-4 px-4 py-3 flex items-center justify-center rounded-md transition-all duration-200",
               loading ||
                 isProcessing ||
-                !email ||
-                !amount ||
+                !paymentData.email ||
+                !paymentData.amount ||
                 !selectedAsset ||
                 isCheckingEmail ||
                 !payToEmailService

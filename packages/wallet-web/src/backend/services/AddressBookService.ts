@@ -182,4 +182,47 @@ export class AddressBookService {
     this.networkEntriesMap[NetworkStorage.getNetworkSync().name] = []
     this.saveToStorage()
   }
+
+  // Method to add an auto-generated entry for email recipients
+  public addAutoEntry(email: string, address: string): void {
+    console.log("AddressBookService.addAutoEntry called with:", { email, address })
+    const networkEntries = this.getCurrentNetworkEntries()
+    console.log("Current network entries:", networkEntries.length)
+
+    // Check if entry already exists by email or address
+    const existingByEmail = networkEntries.find((e) => e.email === email)
+    const existingByAddress = networkEntries.find((e) => e.address === address)
+
+    console.log("Existing by email:", existingByEmail)
+    console.log("Existing by address:", existingByAddress)
+
+    if (existingByEmail || existingByAddress) {
+      // If entry exists, just return without adding duplicate
+      console.log("Entry already exists, skipping auto-add")
+      return
+    }
+
+    const autoEntry: AddressEntry = {
+      name: email.split("@")[0], // Use only the part before @ as the name
+      address: address,
+      email: email,
+      verified: false, // Auto-added entries are not verified by default
+      autoAdded: true, // Mark as auto-added
+    }
+
+    console.log("Adding auto entry:", autoEntry)
+    networkEntries.push(autoEntry)
+    this.saveToStorage()
+    console.log("Auto entry added successfully. New entries count:", networkEntries.length)
+  }
+
+  // Method to get only auto-added entries
+  public getAutoAddedEntries(): AddressEntry[] {
+    return this.getCurrentNetworkEntries().filter((entry) => entry.autoAdded === true)
+  }
+
+  // Method to get only manually added entries
+  public getManualEntries(): AddressEntry[] {
+    return this.getCurrentNetworkEntries().filter((entry) => entry.autoAdded !== true)
+  }
 }

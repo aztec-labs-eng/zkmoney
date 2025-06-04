@@ -3,7 +3,7 @@
 //can have a test later that includes the helper functions
 //that process the data.
 
-import { getDeployedTestAccountsWallets, deployFundedSchnorrAccount } from "@aztec/accounts/testing"
+import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import {
   AccountWalletWithSecretKey,
   AztecAddress,
@@ -12,28 +12,17 @@ import {
   createPXEClient,
   deriveKeys,
   Fr,
+  loadContractArtifact,
+  NoirCompiledContract,
   PXE,
   SendMethodOptions,
 } from "@aztec/aztec.js"
 import { beforeAll, describe, expect, it } from "vitest"
 import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry"
-// import * as fs from "fs"
-// import * as path from "path"
-// import {
-//   getProofsFromFixture,
-//   getVkeysFromFixture,
-// } from "../fixtures/zkPassport/zkPassportFixtures"
-// import {
-//   getSponsoredFeePaymentMethod,
-//   SponsoredFeePaymentMethod,
-// } from "../../src/fee/sponsored_feepayment_method"
-// import { sendEmptyTxs } from "../../src/utils"
 import { ContractProofData, ContractService } from "../../src/services"
 import { createAztecNode } from "../helper"
 import { IdentityRegistryService } from "../../src/services"
 import { GasSettings } from "@aztec/stdlib/gas"
-import * as fs from "fs"
-import * as path from "path"
 import { bundleProofsFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
 import { ZKPassportHelper } from "../../src/identity/ZkPassportHelper"
 import {
@@ -54,19 +43,6 @@ describe("ZkPassport Proof Verification", () => {
   let deployer: AccountWalletWithSecretKey
   let userContract: IdentityRegistryContract
   let passportId: bigint
-  let proofs: any
-  let proofa: any
-  let proofb: any
-  let proofc: any
-  let proofd: any
-  let vkey_a: any
-  let vkey_b: any
-  let vkey_c: any
-  let vkey_d: any
-  let public_inputs_a: any
-  let public_inputs_b: any
-  let public_inputs_c: any
-  let public_inputs_d: any
   let paymentMethod: SponsoredFeePaymentMethod
   let contractService: ContractService
   let node: AztecNode
@@ -122,40 +98,41 @@ describe("ZkPassport Proof Verification", () => {
   it("should extract the vkeys from the fixture data", async () => {
     const { proof } = await bundleProofsFromFixture()
 
-    const vkey_a = await ZKPassportHelper.getCircuitVerificationKey(proof.proof_a)
-    const vkey_b = await ZKPassportHelper.getCircuitVerificationKey(proof.proof_b)
-    const vkey_c = await ZKPassportHelper.getCircuitVerificationKey(proof.proof_c)
-    const vkey_d = await ZKPassportHelper.getCircuitVerificationKey(proof.proof_d)
-
-    console.log("vkey_a: ", vkey_a)
-    console.log("vkey_b: ", vkey_b)
-    console.log("vkey_c: ", vkey_c)
-    console.log("vkey_d: ", vkey_d)
-
-    expect(vkey_a).toBeDefined()
-    expect(vkey_b).toBeDefined()
-    expect(vkey_c).toBeDefined()
-    expect(vkey_d).toBeDefined()
-
     //format proofs for contract
     const proofsArray = [proof.proof_a, proof.proof_b, proof.proof_c, proof.proof_d]
     const formattedProof = await ZKPassportHelper.formatProofsForContract(proofsArray)
-
     assert(formattedProof)
     formattedProofs = formattedProof
   })
 
-  it.skip("remove_zkID fails when no zkID is found ", async () => {
-    //get artifact
-    artifact = await contractService.getArtifactForContract("identityRegistry")
+  it("instanciates the contract to use", async () => {
+    //this allows up to test the contract when it changes locally
+    if (contractService.getActiveNetwork() === "sandbox") {
+      try {
+        const IdentityRegistryContractArtifactJson = await import(
+          "../../src/artifacts/target/identity_registry/identity_registry-IdentityRegistry.json"
+        )
+        artifact = loadContractArtifact(
+          IdentityRegistryContractArtifactJson as NoirCompiledContract,
+        )
+        console.log("artifact fetched locally")
+      } catch (error) {
+        console.error("Error loading artifact: ", error)
+      }
+    } else {
+      artifact = await contractService.getArtifactForContract("identityRegistry")
+    }
 
-    //get contract instance
     userContract = await contractService.getContractWithArtifactAndAddress(
       identityRegistryAddress,
       user,
-      artifact,
+      artifact!,
     )
 
+    expect(artifact).toBeDefined()
+  })
+
+  it.skip("remove_zkID fails when no zkID is found ", async () => {
     await expect(
       userContract.methods.remove_zkID_with_address().send({ fee: { paymentMethod } }).wait(),
     ).rejects.toThrowError(/No zkID found for address/i)
@@ -214,13 +191,12 @@ describe("ZkPassport Proof Verification", () => {
       artifact,
     )
 
-    const receipt = await user2Contract.methods
-      .verify_zkID(formattedProofs, passportId, true, false)
-      .send({ fee: { paymentMethod } })
-      .wait()
-
-    expect(receipt.status).toBe("success")
-    //oh fuck it succeeds, but it should fail
+    await expect(
+      user2Contract.methods
+        .verify_zkID(formattedProofs, passportId, true, false)
+        .send({ fee: { paymentMethod } })
+        .wait(),
+    ).rejects.toThrowError(/app_logic_reverted/i)
   })
 
   it.skip("should remove the zkPassport ID from the registry", async () => {

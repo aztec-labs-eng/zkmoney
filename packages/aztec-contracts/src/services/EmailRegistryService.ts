@@ -589,7 +589,8 @@ export class EmailRegistryService extends EventEmitter {
 
   public async checkEmailHash(email: string): Promise<boolean> {
     const preEmailHash = await this.getPreEmailHash(email)
-    return await this.emailRegistryStoreClient.checkEmailHashExists(preEmailHash)
+    const subHash = await this.emailRegistryStoreClient.getSubHashFromBackend(preEmailHash)
+    return subHash !== undefined
   }
 
   public async sendSubHashToBackend(preEmailHash: bigint, subHash: bigint) {
@@ -784,6 +785,7 @@ export class EmailRegistryService extends EventEmitter {
   async getEmailHash(email: string) {
     const preEmailHash = await this.getPreEmailHash(email)
     const subHash = await this.emailRegistryStoreClient.getSubHashFromBackend(preEmailHash)
+    assert(subHash !== null, "Sub hash not found")
     const emailHash = poseidon2Hash([BigInt(subHash), preEmailHash])
     console.log("emailHash", emailHash)
     return emailHash

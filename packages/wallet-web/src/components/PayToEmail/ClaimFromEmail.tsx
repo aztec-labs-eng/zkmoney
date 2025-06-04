@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react"
-import { Mail, ArrowDownToLine, Loader2, Copy, CheckCircle, AlertCircle } from "lucide-react"
+import { ArrowDownToLine, Copy, CheckCircle, AlertCircle, Loader2 } from "lucide-react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
 import { JwtInput } from "@obsidion/kernel"
@@ -14,7 +14,6 @@ export function ClaimFromEmail() {
   const location = useLocation()
   const navigate = useNavigate()
   const [email, setEmail] = useState("")
-  const [copied, setCopied] = useState(false)
   const [emailVerified, setEmailVerified] = useState(false)
   const [step, setStep] = useState("verify")
   const [escrowSecret, setEscrowSecret] = useState("")
@@ -130,6 +129,7 @@ export function ClaimFromEmail() {
         setError("Invalid claim link. Please check the link and try again.")
       }
     } catch (err) {
+      console.error("[ClaimFromEmail] Invalid claim link format:", err)
       setError("Invalid claim link format. Please check the link and try again.")
     }
   }
@@ -274,12 +274,11 @@ export function ClaimFromEmail() {
       }
       setStep("success")
       setSuccess(true)
-    } catch (err: any) {
+    } catch (err) {
       console.error("Failed to claim payment:", err)
 
       // Format error message more user-friendly
-      let errorMessage = err instanceof Error ? err.message : "Unknown error"
-      setError(`Failed to claim payment: ${errorMessage}`)
+      setError(`Failed to claim payment: ${err}`)
     } finally {
       setLoading(false)
     }
@@ -338,7 +337,7 @@ export function ClaimFromEmail() {
       {error && (
         <div className="mb-4 rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200 flex items-center gap-2 animate-fadeIn">
           <AlertCircle className="h-5 w-5 flex-shrink-0" />
-          <span>{error}</span>
+          <span>{"Failed to claim email payment"}</span>
           {accountExists === false && (
             <div className="mt-2">
               <button

@@ -9,6 +9,8 @@ import {
   X,
   Check,
   Shield,
+  Mail,
+  User,
 } from "lucide-react"
 import { AddressBookService } from "src/backend"
 import { AddressEntry } from "src/types"
@@ -38,6 +40,7 @@ export function AddressBook() {
   const [addressError, setAddressError] = useState<string | undefined>(undefined)
   const [emailError, setEmailError] = useState<string | undefined>(undefined)
   const [nameError, setNameError] = useState<string | undefined>(undefined)
+  const [viewFilter, setViewFilter] = useState<"all" | "manual" | "auto">("all")
 
   useEffect(() => {
     const getAddresses = async () => {
@@ -208,22 +211,22 @@ export function AddressBook() {
             throw new Error("No address found for this email in the registry")
           }
         }
-      }
 
-      try {
-        // Pass the original address to identify which entry to modify
-        addressBookService.modifyEntry(updatedEntry, currentEntry.address)
-        setAddresses(addressBookService.getEntries())
-        setEditingIndex(null)
-        setEditedName("")
-        setEditedAddress("")
-        setEditedEmail("")
-        setEditedVerified(undefined)
-      } catch (error) {
-        if (error instanceof Error && error.message.includes("name already exists")) {
-          throw new Error("A contact with this name already exists")
+        try {
+          // Pass the original address to identify which entry to modify
+          addressBookService.modifyEntry(updatedEntry, currentEntry.address)
+          setAddresses(addressBookService.getEntries())
+          setEditingIndex(null)
+          setEditedName("")
+          setEditedAddress("")
+          setEditedEmail("")
+          setEditedVerified(undefined)
+        } catch (error) {
+          if (error instanceof Error && error.message.includes("name already exists")) {
+            throw new Error("A contact with this name already exists")
+          }
+          throw error
         }
-        throw error
       }
     } catch (error) {
       console.error(error)
@@ -332,6 +335,42 @@ export function AddressBook() {
         </div>
       </div>
 
+      {/* Filter buttons */}
+      <div className="flex gap-2 mb-4">
+        <button
+          onClick={() => setViewFilter("all")}
+          className={`px-3 py-1 rounded-lg text-sm font-medium transition-colors ${
+            viewFilter === "all"
+              ? "bg-purple-500 dark:bg-blue-500 text-white"
+              : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
+          }`}
+        >
+          All Contacts
+        </button>
+        <button
+          onClick={() => setViewFilter("manual")}
+          className={`px-3 py-1 rounded-lg text-sm font-medium transition-colors flex items-center gap-1 ${
+            viewFilter === "manual"
+              ? "bg-purple-500 dark:bg-blue-500 text-white"
+              : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
+          }`}
+        >
+          <User className="w-3 h-3" />
+          Manual
+        </button>
+        <button
+          onClick={() => setViewFilter("auto")}
+          className={`px-3 py-1 rounded-lg text-sm font-medium transition-colors flex items-center gap-1 ${
+            viewFilter === "auto"
+              ? "bg-purple-500 dark:bg-blue-500 text-white"
+              : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
+          }`}
+        >
+          <Mail className="w-3 h-3" />
+          Auto-added
+        </button>
+      </div>
+
       <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
         <table className="w-full bg-white/50 dark:bg-gray-900">
           <thead>
@@ -362,6 +401,11 @@ export function AddressBook() {
                     entry.address.toLowerCase().includes(searchTerm.toLowerCase()) ||
                     (entry.email?.toLowerCase().includes(searchTerm.toLowerCase()) ?? false),
                 )
+                .filter((entry) => {
+                  if (viewFilter === "manual") return !entry.autoAdded
+                  if (viewFilter === "auto") return entry.autoAdded
+                  return true // "all" filter
+                })
                 .map((entry, index) => (
                   <tr
                     key={index}
@@ -378,7 +422,15 @@ export function AddressBook() {
                           />
                         </div>
                       ) : (
-                        entry.name
+                        <div className="flex items-center gap-2">
+                          <span>{entry.name}</span>
+                          {entry.autoAdded && (
+                            <div className="tooltip-container">
+                              <Mail className="w-3 h-3 text-blue-500 dark:text-blue-400" />
+                              <span className="tooltip-text">Auto-added from email send</span>
+                            </div>
+                          )}
+                        </div>
                       )}
                     </td>
                     <td className="py-3 px-4 text-gray-800 dark:text-gray-200 flex-1">
