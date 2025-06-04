@@ -1,8 +1,8 @@
 import { CompleteAddress } from "@aztec/aztec.js"
 import type { Meta, StoryObj } from "@storybook/react"
-import { AccountStorage, UIManager } from "src/backend"
+import { AccountStorage, AUTH_TYPE, UIManager } from "src/backend"
 import { ConnectWallet } from "src/components"
-import { AccountState, SIGN_KEY_TYPE } from "src/types"
+import { AccountState } from "src/types"
 
 const meta = {
   title: "Popups/ConnectWallet",
@@ -38,15 +38,15 @@ async function generateRandomAccount(): Promise<AccountState> {
     name: "Test Account",
     completeAddress: (await CompleteAddress.random()).toString(),
     signKeyConfig: {
-      type: SIGN_KEY_TYPE.WEB_AUTHN,
+      type: AUTH_TYPE.WEB_AUTHN,
       webauthnData: {
         credentialId: "123",
         pubkey: "123",
       },
       ecdsaKey: "",
       schnorrKey: "",
+      devKey: "",
     },
-    tokens: [],
     transactions: [],
   }
 }

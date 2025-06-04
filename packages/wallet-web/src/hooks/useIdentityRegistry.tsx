@@ -1,29 +1,36 @@
 import { useEffect, useCallback, useRef, useState } from "react"
-import { AddressStorage, IdentityStorage, TransactionService } from "src/backend"
-import { useNetworkContext } from "src/contexts"
-import { getObsidionDeployer } from "src/utils/obsidionDeployer"
-import { IdentityRegistryService, ZKPassportHelper, ContractProofData, IdentityTransactionResult } from "@obsidion/kernel"
+import { IdentityStorage, TransactionService } from "src/backend"
+import { useNetworkContext, useContractServiceContext } from "src/contexts"
+import {
+  IdentityRegistryService,
+  ZKPassportHelper,
+  ContractProofData,
+  IdentityTransactionResult,
+  ContractService,
+  getPaymentOptions,
+} from "@obsidion/kernel"
 import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpassport/sdk"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { getPaymentOptions } from "src/utils/paymentOptions"
 import { KernelAccountWalletWithKey } from "src/backend"
+import assert from "assert"
 
 export interface VerificationStatus {
-  verified: boolean;
-  zkID: bigint;
-  completed: boolean;
+  verified: boolean
+  zkID: bigint
+  completed: boolean
 }
 
-export const useIdentityRegistry = (wait?: boolean) => {
-  const { pxe, isPXESynched, aztecNode } = useNetworkContext()
-  const [identityRegistryService, setIdentityRegistryService] = 
+export const useIdentityRegistry = () => {
+  const { pxe, aztecNode } = useNetworkContext()
+  const { obsidionDeployer } = useContractServiceContext()
+  const [identityRegistryService, setIdentityRegistryService] =
     useState<IdentityRegistryService | null>(null)
-  
+
   // ZKPassport verification states
-  const [verificationStatus, setVerificationStatus] = useState<VerificationStatus>({ 
-    verified: false, 
-    zkID: BigInt(0), 
-    completed: false 
+  const [verificationStatus, setVerificationStatus] = useState<VerificationStatus>({
+    verified: false,
+    zkID: BigInt(0),
+    completed: false,
   })
   const [verificationUrl, setVerificationUrl] = useState<string>("")
   const [isLoading, setIsLoading] = useState(true)
@@ -40,12 +47,16 @@ export const useIdentityRegistry = (wait?: boolean) => {
 
   useEffect(() => {
     const initIdentityRegistryService = async () => {
-      if (!pxe || !isPXESynched || wait || !aztecNode) return
+      if (!pxe || !aztecNode || !obsidionDeployer) return
 
       try {
-        const admin = await getObsidionDeployer(pxe, aztecNode)
+        const admin = obsidionDeployer
 
-        const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
+        if (!admin) return
+
+        const identityRegistryAddress = await ContractService.getInstance().getContractAddress(
+          "identityRegistry",
+        )
         let identityRegistryService
         if (!identityRegistryAddress) {
           identityRegistryService = new IdentityRegistryService(admin)
@@ -59,7 +70,7 @@ export const useIdentityRegistry = (wait?: boolean) => {
       }
     }
     initIdentityRegistryService()
-  }, [pxe, aztecNode, isPXESynched, wait])
+  }, [pxe, aztecNode, obsidionDeployer])
 
   const initZKPassport = useCallback(async () => {
     try {
@@ -69,7 +80,7 @@ export const useIdentityRegistry = (wait?: boolean) => {
       proofsRef.current = []
       setContractProofData(null)
       setVerificationStatus({ verified: false, zkID: BigInt(0), completed: false })
-      
+
       const zkPassport = new ZKPassport()
       const serviceScope = "obsidion-wallet-personhood"
 
@@ -157,7 +168,7 @@ export const useIdentityRegistry = (wait?: boolean) => {
               }
             }
           }
-        }
+        },
       )
 
       onError((err: any) => {
@@ -173,358 +184,348 @@ export const useIdentityRegistry = (wait?: boolean) => {
     }
   }, [])
 
-  const checkExistingZkID = useCallback(async (kernelAccount?: KernelAccountWalletWithKey) => {
-    try {
-      if (!identityRegistryService || !kernelAccount || !pxe) return false
-
-      // First check the cache using IdentityStorage
-      const accountAddress = kernelAccount.getAddress().toString()
-      const storedIdentity = await IdentityStorage.getIdentity(accountAddress)
-
-      if (storedIdentity) {
-        setZkIDAdded(storedIdentity.hasZkID)
-        return storedIdentity.hasZkID
-      }
-
-      // If not in cache, check contract
-      const isValid = await identityRegistryService.checkExistingzkID(kernelAccount)
-
-      // Save result to cache
-      IdentityStorage.saveIdentityToCache(accountAddress, isValid)
-
-      // If zkID exists, set zkIDAdded to true
-      if (isValid) {
-        console.log("Found existing ZKPassport ID for current account:", isValid)
-        setZkIDAdded(true)
-      } else {
-        console.log("No ZKPassport ID found for current account")
-        setZkIDAdded(false)
-      }
-      
-      return isValid
-    } catch (error) {
-      console.warn("Error checking existing ZKPassport ID:", error)
-      return false
-    }
-  }, [identityRegistryService, pxe])
-
-  const addZkIDtoRegistry = useCallback(async (kernelAccount?: KernelAccountWalletWithKey) => {
-    let queueService: TransactionQueueService | undefined
-    let newQueueId: string | undefined
-
-    try {
-      if (!kernelAccount) return false
-      
-      setIsAddingZkID(true)
-      if (!identityRegistryService || !contractProofData || !kernelAccount || !pxe) {
-        console.error("Identity registry service or contract proof data not found")
-        setError(
-          "Missing required data: " +
-            (!identityRegistryService ? "Identity registry service not found. " : "") +
-            (!contractProofData ? "Contract proof data not found. " : "") +
-            (!kernelAccount ? "Kernel account not found. " : "") +
-            (!pxe ? "PXE not found. " : ""),
-        )
-        setIsAddingZkID(false)
-        return false
-      }
-
-      // Initialize queue service
-      queueService = TransactionQueueService.getInstance()
-      const actionType = "Add ZKID"
-      newQueueId = queueService.addToQueue(`${actionType} to Registry`, 180000)
-      // Set the queueId in state so component can track it
-      setQueueId(newQueueId)
-
-      // Verify that the Identity Registry address exists
-      const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
-      if (!identityRegistryAddress) {
-        console.error("Identity registry address not found in storage")
-        setError(
-          "Identity registry not deployed yet. Please reload the application to initialize it.",
-        )
-        setIsAddingZkID(false)
-        if (queueService && newQueueId) {
-          queueService.updateStatus(newQueueId, "failed", 100, "Identity registry not deployed yet")
+  const checkExistingZkID = useCallback(
+    async (kernelAccount?: KernelAccountWalletWithKey) => {
+      try {
+        if (!identityRegistryService || !kernelAccount || !pxe) {
+          setZkIDAdded(false)
+          return false
         }
-        return false
-      }
-      const paymentOptions = await getPaymentOptions(pxe)
 
-      const addZKID: IdentityTransactionResult = await identityRegistryService.add_zkID(
-        kernelAccount,
-        contractProofData,
-        verificationStatus.zkID,
-        paymentOptions,
-      )
-
-      const txHash = (await addZKID.txHash).toString()
-      TransactionService.createIdentityRegistryTransaction(
-        newQueueId,
-        txHash,
-        actionType,
-        verificationStatus.zkID.toString(),
-      )
-      queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
-
-      const txResult = await addZKID.txPromise
-      // Update status to completed
-      queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
-
-      const completionTime = Date.now()
-
-      // Update transaction with completion information
-      TransactionService.updateTransactionCompletion(newQueueId, "success", completionTime)
-
-      if (addZKID) {
-        // Update local cache
         const accountAddress = kernelAccount.getAddress().toString()
-        IdentityStorage.saveIdentityToCache(accountAddress, true, verificationStatus.zkID)
 
-        setZkIDAdded(true)
-        setError(null) // Clear any previous errors
-      }
+        // Always check on-chain state to verify it actually exists
+        const existsOnChain = await identityRegistryService.checkExistingzkID(kernelAccount)
 
-      setIsAddingZkID(false)
-      return true
-    } catch (error) {
-      console.error("Error adding ZKPassport ID to registry:", error)
-
-      // Update queue status if queue service was initialized
-      if (queueService && newQueueId) {
-        queueService.updateStatus(
-          newQueueId,
-          "failed",
-          100,
-          error instanceof Error ? error.message : "Unknown error",
-        )
-      }
-
-      // Provide more specific error messages
-      if (error instanceof Error) {
-        if (error.message.includes("Identity registry address not found")) {
-          setError("Identity registry not initialized. Please reload the application.")
+        if (existsOnChain) {
+          // ZK ID exists on-chain, update local storage and UI
+          IdentityStorage.saveIdentityToCache(accountAddress, true)
+          setZkIDAdded(true)
+          console.log("ZKPassport ID exists on-chain for current account")
         } else {
-          setError(`Failed to add ZKPassport ID: ${error.message}`)
+          // ZK ID doesn't exist on-chain, remove from local storage
+          IdentityStorage.clearIdentityCache(accountAddress)
+          setZkIDAdded(false)
+          console.log("No ZKPassport ID found on-chain, cleared local storage")
         }
-      } else {
-        setError("An unknown error occurred while adding ZKPassport ID to registry")
-      }
-      setIsAddingZkID(false)
-      return false
-    }
-  }, [identityRegistryService, pxe, contractProofData, verificationStatus.zkID])
 
-  const removeZkIDWithAddress = useCallback(async (kernelAccount?: KernelAccountWalletWithKey) => {
-    let queueService: TransactionQueueService | undefined
-    let newQueueId: string | undefined
-
-    try {
-      if (!kernelAccount) return false
-      
-      setIsRemovingZkID(true)
-      setRemovalSuccess(false)
-
-      if (!identityRegistryService || !kernelAccount || !pxe) {
-        console.error("Identity registry service not found")
-        setError("Missing required data for removal")
-        setIsRemovingZkID(false)
+        return existsOnChain
+      } catch (error) {
+        console.error("Error checking existing ZKPassport ID:", error)
+        setZkIDAdded(false)
         return false
       }
+    },
+    [identityRegistryService, pxe],
+  )
 
-      // Initialize queue service
-      queueService = TransactionQueueService.getInstance()
-      const actionType = "Remove ZKID"
-      newQueueId = queueService.addToQueue(`${actionType} from Registry`, 180000)
-      // Set the queueId in state
-      setQueueId(newQueueId)
+  const addZkIDtoRegistry = useCallback(
+    async (kernelAccount?: KernelAccountWalletWithKey) => {
+      let queueService: TransactionQueueService | undefined
+      let newQueueId: string | undefined
 
-      // Verify that the Identity Registry address exists
-      const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
-      if (!identityRegistryAddress) {
-        console.error("Identity registry address not found in storage")
-        setError(
-          "Identity registry not deployed yet. Please reload the application to initialize it.",
-        )
-        setIsRemovingZkID(false)
-        if (queueService && newQueueId) {
+      try {
+        if (!kernelAccount) return false
+
+        setIsAddingZkID(true)
+        if (!identityRegistryService || !contractProofData || !kernelAccount || !pxe) {
+          console.error("Identity registry service or contract proof data not found")
+          setError(
+            "Missing required data: " +
+              (!identityRegistryService ? "Identity registry service not found. " : "") +
+              (!contractProofData ? "Contract proof data not found. " : "") +
+              (!kernelAccount ? "Kernel account not found. " : "") +
+              (!pxe ? "PXE not found. " : ""),
+          )
+          setIsAddingZkID(false)
+          return false
+        }
+
+        // Initialize queue service
+        queueService = TransactionQueueService.getInstance()
+        const actionType = "Add ZKID"
+        newQueueId = queueService.addToQueue(`${actionType} to Registry`, 180000)
+        // Set the queueId in state so component can track it
+        setQueueId(newQueueId)
+
+        const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
+        assert(identityRegistryAddress, "Identity registry not deployed yet")
+        setIsAddingZkID(false)
+        if (queueService && newQueueId && !identityRegistryAddress) {
           queueService.updateStatus(newQueueId, "failed", 100, "Identity registry not deployed yet")
         }
-        return false
-      }
+        const paymentOptions = await getPaymentOptions(false)
 
-      console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
-      const paymentOptions = await getPaymentOptions(pxe)
+        const addZKID: IdentityTransactionResult = await identityRegistryService.add_zkID(
+          kernelAccount,
+          contractProofData,
+          verificationStatus.zkID,
+          paymentOptions,
+        )
 
-      const removeZKID: IdentityTransactionResult =
-        await identityRegistryService.remove_zkID_with_address(kernelAccount, paymentOptions)
-      console.log("ZKPassport ID removed from registry:", removeZKID)
-      const txHash = (await removeZKID.txHash).toString()
-      // Create transaction record
-      TransactionService.createIdentityRegistryTransaction(
-        newQueueId,
-        txHash,
-        actionType,
-        "0", // We don't have a specific zkID when removing by address, using "0" as placeholder
-      )
-      queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
-      const txResult = await removeZKID.txPromise
-
-      // Update status to completed
-      queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
-
-      const completionTime = Date.now()
-
-      // Update transaction with completion information
-      TransactionService.updateTransactionCompletion(newQueueId, "success", completionTime)
-
-      if (removeZKID) {
-        // Update local cache
-        const accountAddress = kernelAccount.getAddress().toString()
-        IdentityStorage.clearIdentityCache(accountAddress)
-
-        setZkIDAdded(false)
-        setRemovalSuccess(true)
-        setError(null) // Clear any previous errors
-
-        // Reset removal success message after 5 seconds
-        setTimeout(() => {
-          setRemovalSuccess(false)
-        }, 5000)
-      }
-      setIsRemovingZkID(false)
-      return true
-    } catch (error) {
-      console.error("Error removing ZKPassport ID with address:", error)
-
-      // Update queue status if queue service was initialized
-      if (queueService && newQueueId) {
-        queueService.updateStatus(
+        const txHash = (await addZKID.txHash).toString()
+        TransactionService.createIdentityRegistryTransaction(
           newQueueId,
-          "failed",
-          100,
-          error instanceof Error ? error.message : "Unknown error",
+          txHash,
+          actionType,
+          verificationStatus.zkID.toString(),
         )
-      }
+        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
 
-      if (error instanceof Error) {
-        setError(`Failed to remove ZKPassport ID: ${error.message}`)
-      } else {
-        setError("An unknown error occurred while removing ZKPassport ID")
-      }
-      setIsRemovingZkID(false)
-      return false
-    }
-  }, [identityRegistryService, pxe])
+        const txResult = await addZKID.txPromise
+        // Update status to completed
+        queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
 
-  const removeZkIDWithProof = useCallback(async (kernelAccount?: KernelAccountWalletWithKey) => {
-    let queueService: TransactionQueueService | undefined
-    let newQueueId: string | undefined
+        const completionTime = Date.now()
 
-    try {
-      if (!kernelAccount) return false
-      
-      setIsRemovingZkID(true)
-      setRemovalSuccess(false)
+        // Update transaction with completion information
+        TransactionService.updateTransactionCompletion(newQueueId, "success", completionTime)
 
-      if (!identityRegistryService || !kernelAccount || !pxe || !contractProofData) {
-        console.error("Missing required data for removal with proof")
-        setError("Missing required data for removal with proof")
-        setIsRemovingZkID(false)
+        if (addZKID) {
+          // Update local cache
+          const accountAddress = kernelAccount.getAddress().toString()
+          IdentityStorage.saveIdentityToCache(accountAddress, true, verificationStatus.zkID)
+
+          setZkIDAdded(true)
+          setError(null) // Clear any previous errors
+        }
+
+        setIsAddingZkID(false)
+        return true
+      } catch (error) {
+        console.error("Error adding ZKPassport ID to registry:", error)
+
+        // Update queue status if queue service was initialized
+        if (queueService && newQueueId) {
+          queueService.updateStatus(
+            newQueueId,
+            "failed",
+            100,
+            error instanceof Error ? error.message : "Unknown error",
+          )
+        }
+
+        // Provide more specific error messages
+        if (error instanceof Error) {
+          if (error.message.includes("Identity registry address not found")) {
+            setError("Identity registry not initialized. Please reload the application.")
+          } else {
+            setError(`Failed to add ZKPassport ID: ${error.message}`)
+          }
+        } else {
+          setError("An unknown error occurred while adding ZKPassport ID to registry")
+        }
+        setIsAddingZkID(false)
         return false
       }
+    },
+    [identityRegistryService, pxe, contractProofData, verificationStatus.zkID],
+  )
 
-      // Initialize queue service
-      queueService = TransactionQueueService.getInstance()
-      const actionType = "Remove ZKID"
-      newQueueId = queueService.addToQueue(`${actionType} from Registry with Proof`, 180000)
-      // Set the queueId in state
-      setQueueId(newQueueId)
+  const removeZkIDWithAddress = useCallback(
+    async (kernelAccount?: KernelAccountWalletWithKey) => {
+      let queueService: TransactionQueueService | undefined
+      let newQueueId: string | undefined
 
-      const identityRegistryAddress = await AddressStorage.getIdentityRegistryAddress()
-      if (!identityRegistryAddress) {
-        console.error("Identity registry address not found in storage")
-        setError(
-          "Identity registry not deployed yet. Please reload the application to initialize it.",
-        )
+      try {
+        if (!kernelAccount) return false
+
+        setIsRemovingZkID(true)
+        setRemovalSuccess(false)
+
+        if (!identityRegistryService || !kernelAccount || !pxe) {
+          console.error("Identity registry service not found")
+          setError("Missing required data for removal")
+          setIsRemovingZkID(false)
+          return false
+        }
+
+        // Initialize queue service
+        queueService = TransactionQueueService.getInstance()
+        const actionType = "Remove ZKID"
+        newQueueId = queueService.addToQueue(`${actionType} from Registry`, 180000)
+        // Set the queueId in state
+        setQueueId(newQueueId)
+
+        // Verify that the Identity Registry address exists
+        const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
+        assert(identityRegistryAddress, "Identity registry not deployed yet")
         setIsRemovingZkID(false)
-        if (queueService && newQueueId) {
+        if (queueService && newQueueId && !identityRegistryAddress) {
           queueService.updateStatus(newQueueId, "failed", 100, "Identity registry not deployed yet")
         }
+
+        console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
+        const paymentOptions = await getPaymentOptions(false)
+
+        const removeZKID: IdentityTransactionResult =
+          await identityRegistryService.remove_zkID_with_address(kernelAccount, paymentOptions)
+        console.log("ZKPassport ID removed from registry:", removeZKID)
+        const txHash = (await removeZKID.txHash).toString()
+        // Create transaction record
+        TransactionService.createIdentityRegistryTransaction(
+          newQueueId,
+          txHash,
+          actionType,
+          "0", // We don't have a specific zkID when removing by address, using "0" as placeholder
+        )
+        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+        const txResult = await removeZKID.txPromise
+
+        // Update status to completed
+        queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
+
+        const completionTime = Date.now()
+
+        // Update transaction with completion information
+        TransactionService.updateTransactionCompletion(newQueueId, "success", completionTime)
+
+        if (removeZKID) {
+          // Update local cache
+          const accountAddress = kernelAccount.getAddress().toString()
+          IdentityStorage.clearIdentityCache(accountAddress)
+
+          setZkIDAdded(false)
+          setRemovalSuccess(true)
+          setError(null) // Clear any previous errors
+
+          // Reset removal success message after 5 seconds
+          setTimeout(() => {
+            setRemovalSuccess(false)
+          }, 5000)
+        }
+        setIsRemovingZkID(false)
+        return true
+      } catch (error) {
+        console.error("Error removing ZKPassport ID with address:", error)
+
+        // Update queue status if queue service was initialized
+        if (queueService && newQueueId) {
+          queueService.updateStatus(
+            newQueueId,
+            "failed",
+            100,
+            error instanceof Error ? error.message : "Unknown error",
+          )
+        }
+
+        if (error instanceof Error) {
+          setError(`Failed to remove ZKPassport ID: ${error.message}`)
+        } else {
+          setError("An unknown error occurred while removing ZKPassport ID")
+        }
+        setIsRemovingZkID(false)
         return false
       }
+    },
+    [identityRegistryService, pxe],
+  )
 
-      console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
-      const paymentOptions = await getPaymentOptions(pxe)
+  const removeZkIDWithProof = useCallback(
+    async (kernelAccount?: KernelAccountWalletWithKey) => {
+      let queueService: TransactionQueueService | undefined
+      let newQueueId: string | undefined
 
-      // Call the actual removal function with proof
-      const removeZKID = await identityRegistryService.remove_zkID_with_proof(
-        kernelAccount,
-        contractProofData,
-        verificationStatus.zkID,
-        paymentOptions,
-      )
-      console.log("ZKID removed from registry with proof:", removeZKID)
-      const txHash = (await removeZKID.txHash).toString()
-      // Create transaction record
-      TransactionService.createIdentityRegistryTransaction(
-        newQueueId,
-        txHash,
-        actionType,
-        verificationStatus.zkID.toString(),
-      )
-      queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
-      const txResult = await removeZKID.txPromise
+      try {
+        if (!kernelAccount) return false
 
-      // Update status to completed
-      queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
+        setIsRemovingZkID(true)
+        setRemovalSuccess(false)
 
-      const completionTime = Date.now()
+        if (!identityRegistryService || !kernelAccount || !pxe || !contractProofData) {
+          console.error("Missing required data for removal with proof")
+          setError("Missing required data for removal with proof")
+          setIsRemovingZkID(false)
+          return false
+        }
 
-      // Update transaction with completion information
-      TransactionService.updateTransactionCompletion(newQueueId, "success", completionTime)
+        // Initialize queue service
+        queueService = TransactionQueueService.getInstance()
+        const actionType = "Remove ZKID"
+        newQueueId = queueService.addToQueue(`${actionType} from Registry with Proof`, 180000)
+        // Set the queueId in state
+        setQueueId(newQueueId)
 
-      if (removeZKID) {
-        // Update local cache
-        const accountAddress = kernelAccount.getAddress().toString()
-        IdentityStorage.clearIdentityCache(accountAddress)
+        const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
+        assert(identityRegistryAddress, "Identity registry not deployed yet")
+        setIsRemovingZkID(false)
+        if (queueService && newQueueId && !identityRegistryAddress) {
+          queueService.updateStatus(newQueueId, "failed", 100, "Identity registry not deployed yet")
+        }
 
-        setZkIDAdded(false)
-        setRemovalSuccess(true)
-        setError(null) // Clear any previous errors
-      }
-      setIsRemovingZkID(false)
-      return true
-    } catch (error) {
-      console.error("Error removing ZKPassport ID with proof:", error)
+        console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
+        const paymentOptions = await getPaymentOptions(false)
 
-      // Update queue status if queue service was initialized
-      if (queueService && newQueueId) {
-        queueService.updateStatus(
-          newQueueId,
-          "failed",
-          100,
-          error instanceof Error ? error.message : "Unknown error",
+        // Call the actual removal function with proof
+        const removeZKID = await identityRegistryService.remove_zkID_with_proof(
+          kernelAccount,
+          contractProofData,
+          verificationStatus.zkID,
+          paymentOptions,
         )
-      }
+        console.log("ZKID removed from registry with proof:", removeZKID)
+        const txHash = (await removeZKID.txHash).toString()
+        // Create transaction record
+        TransactionService.createIdentityRegistryTransaction(
+          newQueueId,
+          txHash,
+          actionType,
+          verificationStatus.zkID.toString(),
+        )
+        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+        const txResult = await removeZKID.txPromise
 
-      if (error instanceof Error) {
-        setError(`Failed to remove ZKPassport ID: ${error.message}`)
-      } else {
-        setError("An unknown error occurred while removing ZKPassport ID")
+        // Update status to completed
+        queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
+
+        const completionTime = Date.now()
+
+        // Update transaction with completion information
+        TransactionService.updateTransactionCompletion(newQueueId, "success", completionTime)
+
+        if (removeZKID) {
+          // Update local cache
+          const accountAddress = kernelAccount.getAddress().toString()
+          IdentityStorage.clearIdentityCache(accountAddress)
+
+          setZkIDAdded(false)
+          setRemovalSuccess(true)
+          setError(null) // Clear any previous errors
+        }
+        setIsRemovingZkID(false)
+        return true
+      } catch (error) {
+        console.error("Error removing ZKPassport ID with proof:", error)
+
+        // Update queue status if queue service was initialized
+        if (queueService && newQueueId) {
+          queueService.updateStatus(
+            newQueueId,
+            "failed",
+            100,
+            error instanceof Error ? error.message : "Unknown error",
+          )
+        }
+
+        if (error instanceof Error) {
+          setError(`Failed to remove ZKPassport ID: ${error.message}`)
+        } else {
+          setError("An unknown error occurred while removing ZKPassport ID")
+        }
+        setIsRemovingZkID(false)
+        return false
       }
-      setIsRemovingZkID(false)
-      return false
-    }
-  }, [identityRegistryService, pxe, contractProofData, verificationStatus.zkID])
+    },
+    [identityRegistryService, pxe, contractProofData, verificationStatus.zkID],
+  )
 
   // Reset error state
   const resetError = useCallback(() => {
     setError(null)
   }, [])
 
-  return { 
-    identityRegistryService, 
+  return {
+    identityRegistryService,
     setIdentityRegistryService,
     // ZKPassport states
     verificationStatus,
@@ -543,6 +544,6 @@ export const useIdentityRegistry = (wait?: boolean) => {
     addZkIDtoRegistry,
     removeZkIDWithAddress,
     removeZkIDWithProof,
-    resetError
+    resetError,
   }
 }

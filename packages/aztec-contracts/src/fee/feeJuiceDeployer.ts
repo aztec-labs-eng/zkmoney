@@ -20,14 +20,15 @@ import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { AccountManager } from "@aztec/aztec.js"
 import { mnemonicToAccount } from "viem/accounts"
 import {
-  createEthereumChain,
   createExtendedL1Client,
+  createEthereumChain,
   ExtendedViemWalletClient,
 } from "@aztec/ethereum"
-import { ObsidionDeployerFPCContractClass } from "./ObsidionDeployerFPCContract.js"
+import { ObsidionDeployerFPCContractClass } from "../services/ObsidionDeployerFPCContractClass.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { FEE_MULTIPLIER, L1_CHAIN_ID, sendEmptyTxs, TESTNET_TIMEOUT } from "../utils/index.js"
+import { FEE_MULTIPLIER, L1_CHAIN_ID, TESTNET_TIMEOUT } from "../utils/index.js"
 import { getSponsoredFeePaymentMethod } from "./sponsored_feepayment_method.js"
+import { getSponsoredFPCAddress } from "./sponsored_fpc.js"
 //everything is done on one pxe for now.
 
 const MONEYMONEY = 1000000000000000000000n
@@ -35,8 +36,6 @@ const MONEYMONEY_SANDBOX = 1000000000000000000n
 const MNEMONIC = "test test test test test test test test test test test junk"
 const logger = createLogger("FeeJuice")
 
-// export const OBSIDION_DEPLOYER_SECRET_KEY =
-//   "0x11b81fdfba64c70a6bd01c54c7939b7335d511eb4d848f48b1e0c7048849b8f0"
 export const OBSIDION_DEPLOYER_SECRET_KEY =
   "0x0000000000000000000000000000000000000000000000000000000000000000"
 
@@ -113,8 +112,15 @@ export class FeeJuiceDeployer {
     const secretKey = Fr.fromHexString(OBSIDION_DEPLOYER_SECRET_KEY)
     const signinigKey = Fq.random()
 
-    const accountContract = new ObsidionDeployerFPCContractClass(signinigKey, this.aztecNode)
+    const accountContract = await ObsidionDeployerFPCContractClass.create(
+      signinigKey,
+      this.aztecNode,
+    )
+
+    console.log("accountContract:", accountContract)
+    console.log("secretKey:", secretKey.toString())
     this.accountManager = await AccountManager.create(this.pxe, secretKey, accountContract)
+    console.log("accountManager:", this.accountManager)
 
     this.logger.info("Obsidion account created:", {
       address: this.accountManager.getAddress().toString(),
@@ -122,6 +128,7 @@ export class FeeJuiceDeployer {
 
     // register the contract. not sure if this is needed given deploy() below might do the same.
     await this.accountManager.register()
+    console.log("registered")
 
     if (!this.isTestnet || this.deployer) {
       this.logger.info("sandbox: deploying obsidion deployer fpc...")
@@ -212,6 +219,7 @@ export class FeeJuiceDeployer {
       if (!this.obsidionDeployerFPC) {
         throw new Error("Obsidion account not initialized")
       }
+      // await sendEmptyTxs(this.obsidionDeployerFPC, this.pxe, 2)
 
       const { protocolContractAddresses } = await this.pxe.getNodeInfo()
       const feeJuiceContract = await FeeJuiceContract.at(
@@ -247,9 +255,7 @@ export class FeeJuiceDeployer {
     const l1Clients = await this.setupL1Clients()
     console.log("L1 clients setup complete")
 
-    console.log("Creating portal manager...")
     const portalManager = await L1FeeJuicePortalManager.new(this.pxe, l1Clients, this.logger)
-    console.log("Portal manager created")
 
     const fpcAddress = this.obsidionDeployerFPC.getAddress()
     console.log("FPC Address:", fpcAddress.toString())
@@ -393,7 +399,7 @@ export class FeeJuiceDeployer {
     }
     console.log("address: ", l1Clients2.account.address.toString())
 
-    return l1Clients2
+    return l1Clients2 as ExtendedViemWalletClient
   }
 }
 
@@ -407,5 +413,28 @@ export async function createFeeJuiceDeployer(
     deployer?: AccountWallet
   },
 ) {
+  if (!isTestnet) {
+    try {
+      const sponsoredFPCAddress = await getSponsoredFPCAddress()
+
+      const sponsoredFPCContract = await aztecNode.getContract(sponsoredFPCAddress)
+      console.log("sponsoredFPCContract", sponsoredFPCContract)
+
+      if (!sponsoredFPCContract) {
+        console.log("Sponsored FPC contract not found, skipping...")
+        return
+      }
+
+      await pxe.registerContract({
+        instance: sponsoredFPCContract,
+        artifact: (
+          await import("@aztec/noir-contracts.js/SponsoredFPC")
+        ).SponsoredFPCContractArtifact,
+      })
+    } catch (error) {
+      console.error("Error registering sponsored FPC contract:", error)
+      return undefined
+    }
+  }
   return new FeeJuiceDeployer(pxe, aztecNode, l1RpcUrl, isTestnet, options)
 }

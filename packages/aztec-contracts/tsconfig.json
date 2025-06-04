@@ -26,6 +26,6 @@
       "@defi-wonderland/aztec-standards/*": ["./node_modules/@defi-wonderland/aztec-standards/*"]
     }
   },
-  "include": ["src/**/*.ts", "contracts/**/*.json"],
+  "include": ["src/**/*.ts"],
   "exclude": ["node_modules", "dist", "no-commit", "trash"]
 }

@@ -86,7 +86,9 @@ export function NavBar({
 
     const isAnythingInQueue = localStorage.getItem(IS_ANYTHING_IN_QUEUE_KEY)
     if (selectedPage !== "apps" && item === "apps" && isAnythingInQueue === "true") {
-      alert("Please wait for the current transaction to complete before visiting apps.")
+      alert(
+        "Please wait for the current transaction to complete before visiting apps. Or close the notifications at the bottom right to continue.",
+      )
       return
     }
 

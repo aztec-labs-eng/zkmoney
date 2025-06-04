@@ -1,4 +1,4 @@
-import { SIGN_KEY_TYPE } from "src/types"
+import { AUTH_TYPE } from "@obsidion/kernel"
 
 export const L1_LOKAL_PRIVATE_kEY =
   "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
@@ -40,11 +40,11 @@ export function getWalletURL() {
   }
 }
 
-export const getSignKeyTypeIdToName = (signKeyTypeId: SIGN_KEY_TYPE) => {
-  switch (signKeyTypeId) {
-    case SIGN_KEY_TYPE.WEB_AUTHN:
+export const getAuthTypeIdToName = (authTypeId: AUTH_TYPE) => {
+  switch (authTypeId) {
+    case AUTH_TYPE.WEB_AUTHN:
       return "Passkey"
-    case SIGN_KEY_TYPE.DEV:
+    case AUTH_TYPE.DEV:
       return "Dev"
     default:
       return "Unknown"

@@ -62,6 +62,36 @@ const getSubHashHandler: RequestHandler = async (req, res, next) => {
   }
 }
 
+// Check if email hash exists handler
+const checkEmailHashHandler: RequestHandler = async (req, res, next) => {
+  const { emailHash, networkId } = req.params
+
+  if (!emailHash || !networkId) {
+    res.status(400).json({ error: "Missing emailHash or networkId parameter" })
+    return
+  }
+
+  // Ensure emailHash is in 0x format
+  const normalizedEmailHash = emailHash.toLowerCase().startsWith("0x")
+    ? emailHash.toLowerCase()
+    : `0x${emailHash.toLowerCase()}`
+
+  console.log("Received check request for emailHash:", normalizedEmailHash)
+
+  try {
+    const exists = RegistryStore.hasEmailHash(normalizedEmailHash, networkId)
+
+    console.log("EmailHash check result:", {
+      emailHash: normalizedEmailHash,
+      exists,
+    })
+    res.json({ exists })
+  } catch (error) {
+    console.error("Failed to check emailHash:", { emailHash: normalizedEmailHash, error })
+    res.status(500).json({ error: "Failed to check emailHash" })
+  }
+}
+
 // Rate limit configuration
 const subHashRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
@@ -71,5 +101,6 @@ const subHashRateLimit = rateLimit({
 // Routes
 router.post("/store-mapping", storeMappingHandler)
 router.get("/get-sub-hash/:emailHash/:networkId", subHashRateLimit, getSubHashHandler)
+router.get("/check-email-hash/:emailHash/:networkId", subHashRateLimit, checkEmailHashHandler)
 
 export default router

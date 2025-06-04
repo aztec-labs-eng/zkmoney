@@ -13,11 +13,12 @@ export interface KernelAuthenticatorInterface extends AuthWitnessProvider {
     /** The args to the function used to deploy the contract */
     constructorArgs: any[]
   }>
-  rotate(
-    wallet: KernelAccountWalletWithKey,
-    authKey: any,
-    options?: SendMethodOptions,
-  ): Promise<void>
+  // rotate(
+  //   wallet: KernelAccountWalletWithKey,
+  //   authKey: any,
+  //   options?: SendMethodOptions,
+  // ): Promise<void>
+  rotate(authKey: any): void
   uninstall(): void
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
 }

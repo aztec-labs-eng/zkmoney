@@ -1,8 +1,7 @@
 import { z } from "zod"
-import { AccountStorage } from "src/backend"
+import { AccountStorage, TokenStorage } from "src/backend"
 import { assert } from "ts-essentials"
 import { UIManager } from "../popupUIManager"
-import { TokenStorage } from "src/backend/services/storages/TokenStorage"
 
 export const addToken = z
   .function()

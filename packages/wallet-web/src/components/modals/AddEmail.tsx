@@ -12,15 +12,15 @@ interface AddEmailProps {
 }
 
 export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
-  const { 
-    emailRegistryService, 
-    nonce, 
-    isProcessing, 
-    error, 
-    queueId, 
+  const {
+    emailRegistryService,
+    nonce,
+    isProcessing,
+    error,
+    queueId,
     success,
     handleAddEmailSuccess,
-    resetState
+    resetState,
   } = useEmail()
 
   // Use our service status hook to track transactions
@@ -45,15 +45,11 @@ export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
   }
 
   const handleGoogleSuccess = async (credentialResponse: CredentialResponse) => {
-    await handleAddEmailSuccess(
-      credentialResponse, 
-      isChangingEmail, 
-      currentEmail || undefined
-    );
+    await handleAddEmailSuccess(credentialResponse, isChangingEmail, currentEmail || undefined)
   }
 
   const handleGoogleError = () => {
-    console.error("Google login failed");
+    console.error("Google login failed")
   }
 
   if (!opened) return null
@@ -73,11 +69,7 @@ export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
       >
         <div className="mb-6 flex items-center justify-between">
           <h2 className="text-2xl font-bold text-gray-800 dark:text-gray-100">
-            {success
-              ? "Email Updated"
-              : isChangingEmail
-              ? "Change Email"
-              : "Add Email to Registry"}
+            {success ? "Email Updated" : isChangingEmail ? "Change Email" : "Add Email to Registry"}
           </h2>
           <button
             onClick={handleClose}

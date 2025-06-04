@@ -12,8 +12,8 @@ export function ZKPassportVerification() {
   const [showQRCode, setShowQRCode] = useState(false)
   const [showInfoModal, setShowInfoModal] = useState(false)
   const { pxe } = useNetworkContext()
-  
-  const { 
+
+  const {
     identityRegistryService,
     verificationStatus,
     verificationUrl,
@@ -29,7 +29,7 @@ export function ZKPassportVerification() {
     checkExistingZkID,
     addZkIDtoRegistry,
     removeZkIDWithAddress,
-    resetError
+    resetError,
   } = useIdentityRegistry()
 
   // Use our hook to subscribe to service status events
@@ -43,7 +43,7 @@ export function ZKPassportVerification() {
     initZKPassport()
   }, [initZKPassport])
 
-  // Check if the user already has a zkID when component loads
+  // Check if the user already has a zkID when component loads and validate against on-chain state
   useEffect(() => {
     if (kernelAccount) {
       checkExistingZkID(kernelAccount)

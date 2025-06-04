@@ -14,7 +14,8 @@
   "scripts": {
     "build": "rm -rf dist && tsc -b",
     "clean": "rm -rf ./dist .tsbuildinfo",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@aztec/accounts": "0.87.2",
@@ -30,6 +31,7 @@
     "@aztec/stdlib": "0.87.2",
     "@defi-wonderland/aztec-standards": "0.0.0-73e84dcc",
     "@mach-34/noir-bignum-paramgen": "^1.1.2",
+    "@noble/curves": "^1.7.0",
     "@shield-labs/utils": "0.1.0",
     "@zkpassport/poseidon2": "^0.6.1",
     "@zkpassport/registry": "^0.5.1",
@@ -38,6 +40,8 @@
     "eventemitter3": "^5.0.1",
     "jwt-decode": "^4.0.0",
     "ky": "^1.7.4",
+    "lodash-es": "^4.17.21",
+    "noirnia-cli": "^0.1.0",
     "ox": "^0.6.9",
     "ts-essentials": "^10.0.4",
     "ts-node": "10.9.1",
@@ -46,10 +50,13 @@
     "viem": "2.23.7",
     "vite-plugin-wasm": "^3.3.0",
     "vitest": "^2.1.5",
+    "webauthn-p256": "^0.0.10",
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@types/lodash-es": "^4.17.12",
     "@types/node": "^18.19.83",
+    "@vitest/coverage-v8": "2.1.9",
     "jsonwebtoken": "^9.0.2"
   }
 }

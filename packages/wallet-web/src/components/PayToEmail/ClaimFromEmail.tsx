@@ -6,8 +6,9 @@ import { JwtInput } from "@obsidion/kernel"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { useEmail, usePayToEmail, useServiceStatus } from "src/hooks"
 import { useLocation, useNavigate } from "react-router-dom"
-import { TokenService, TokenStorage } from "src/backend/services"
+import { TokenService, TokenStorage } from "src/backend"
 import { useAccountModal } from "src/contexts/useAccountModalContext"
+import assert from "assert"
 
 export function ClaimFromEmail() {
   const location = useLocation()
@@ -31,13 +32,8 @@ export function ClaimFromEmail() {
   const [partialAddress, setPartialAddress] = useState("")
   const [tokenAddress, setTokenAddress] = useState<string | null>(null)
   const { emailRegistryService, nonce, processGoogleCredential } = useEmail()
-  const { 
-    payToEmailService, 
-    isProcessing, 
-    currentQueueId, 
-    claimPayment 
-  } = usePayToEmail()
-  
+  const { payToEmailService, isProcessing, currentQueueId, claimPayment } = usePayToEmail()
+
   const [fromPaylink, setFromPaylink] = useState(false)
   const [queueId, setQueueId] = useState<string | null>(null)
   const [linkSuccess, setLinkSuccess] = useState(false)
@@ -86,7 +82,6 @@ export function ClaimFromEmail() {
       navigate(location.pathname, { replace: true })
     }
   }, [location, navigate])
-
 
   const handleClaimLinkInput = async (input: string) => {
     if (!input || input.trim() === "") return
@@ -167,14 +162,14 @@ export function ClaimFromEmail() {
     try {
       // Use the processGoogleCredential function from useEmail hook
       const result = await processGoogleCredential(credentialResponse.credential)
-      
+
       if (!result) {
         throw new Error("Failed to process Google credential")
       }
-      
+
       // Set JWT input for claiming
       setJwt(result.input)
-      
+
       // Email is already available in the result
       setEmail(result.email)
 
@@ -240,6 +235,7 @@ export function ClaimFromEmail() {
     try {
       // Get email registry contract address
       const emailRegistry = await emailRegistryService.getEmailRegistry()
+      assert(emailRegistry, "Email registry not found")
 
       // Use the enhanced hook's claimPayment function
       const result = await claimPayment(
@@ -248,7 +244,7 @@ export function ClaimFromEmail() {
         partialAddress,
         tokenAddress,
         jwt,
-        emailRegistry.address
+        emailRegistry.address,
       )
 
       if (!result.success) {
@@ -554,8 +550,7 @@ export function ClaimFromEmail() {
       <div className="mt-6">
         {step === "verify" && (
           <div className="w-full flex flex-col items-center justify-center">
-            
-             { nonce ? (
+            {nonce ? (
               <div className="w-full">
                 {/* Hidden container for OneTap flow */}
                 <div id="google-one-tap-container" className="hidden">

@@ -18,24 +18,22 @@ import {
   useUIConfigContext,
   useNetworkContext,
   useAccountContext,
+  useContractServiceContext,
 } from "src/contexts"
 import { shortenAddress } from "src/utils"
-import { useCopyText, useServiceStatus } from "src/hooks"
-import {
-  FaucetService,
-  TransactionService,
-  TransactionQueueService,
-  TokenStorage,
-} from "src/backend"
+import { useCopyText } from "src/hooks"
+import { FaucetService, TokenStorage } from "src/backend"
 import { AddTokenModal, RemoveTokenModal } from "./modals"
+import { FaucetModal } from "./modals/FaucetModal"
 
 const ITEMS_PER_PAGE = 10
 
 export function Balance() {
-  const { pxe, isPXESynched } = useNetworkContext()
+  const { pxe } = useNetworkContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset, tokenService } = useAssetContext()
   const { updateSelectedAction } = useUIConfigContext()
   const { kernelAccount, accountExists } = useAccountContext()
+  const { obsidionDeployer } = useContractServiceContext()
 
   const [faucetService, setFaucetService] = useState<FaucetService | null>(null)
 
@@ -43,6 +41,7 @@ export function Balance() {
 
   const [isAddTokenModalOpen, setIsAddTokenModalOpen] = useState(false)
   const [isRemoveTokenModalOpen, setIsRemoveTokenModalOpen] = useState(false)
+  const [isFaucetModalOpen, setIsFaucetModalOpen] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
 
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
@@ -61,74 +60,18 @@ export function Balance() {
     setFaucetService(faucetService)
   }, [tokenService])
 
-  const handleFaucet = async () => {
-    console.log("handleFaucet...")
+  const handleFaucet = async (tokenType: string) => {
+    console.log("handleFaucet...", tokenType)
     if (!faucetService) return
     console.log("faucetService in Balances.tsx", faucetService)
-
-    // Create transaction queue item - estimated 20s for full process
-    const queueService = TransactionQueueService.getInstance()
-    const queueId = queueService.addToQueue("Receiving Faucet Tokens", 150000)
-    queueService.updateStatus(queueId, "signing", 10)
-
     setIsFaucetLoading(true)
     try {
-      // Update queue status to indicate processing
-      queueService.updateStatus(queueId, "proving and sending", 30)
-
-      // Request tokens from the faucet
-      const result = await faucetService.deployAndFaucet()
-
-      queueService.updateStatus(queueId, "proving", 50)
-
-      if (result.success) {
-        // Update queue status to success
-        queueService.updateStatus(queueId, "success", 100, undefined, result.txHash)
-
-        // Get current time for successful completion
-        const completionTime = Date.now()
-
-        if (result.tokens.length > 0) {
-          // Create a transaction record for each token received
-          result.tokens.forEach((token) => {
-            if (result.txHash) {
-              TransactionService.addFaucetTransaction(token, "success", result.txHash, queueId)
-            }
-          })
-          // } else {
-          //   // If no tokens were received but operation was successful, create a generic transaction
-          //   TransactionService.createQueueLinkedTransaction(
-          //     queueId,
-          //     result.txHash, // Pass the real tx hash if available
-          //     "mint",
-          //     null,
-          //     undefined,
-          //   )
-        }
-
-        // Update transaction timestamp and endTime in account storage
-        TransactionService.updateTransactionCompletion(queueId, "success", completionTime)
-
-        // Refresh asset list to show new tokens
-        loadAssets(true)
-      } else {
-        // Handle error case
-        queueService.updateStatus(
-          queueId,
-          "failed",
-          100,
-          result.error || "Failed to get faucet tokens",
-        )
-      }
+      // Request tokens from the faucet - pass the token type if the service supports it
+      await faucetService.getFaucet(tokenType)
+      loadAssets(true)
     } catch (error) {
       console.error("Faucet error:", error)
       // Update queue status to failed with error message
-      queueService.updateStatus(
-        queueId,
-        "failed",
-        100,
-        error instanceof Error ? error.message : "Failed to get faucet tokens",
-      )
     } finally {
       setIsFaucetLoading(false)
     }
@@ -180,7 +123,7 @@ export function Balance() {
 
   return (
     <>
-      {!pxe || (accountExists && !kernelAccount) || !isPXESynched ? (
+      {!pxe || !obsidionDeployer || (accountExists && !kernelAccount) ? (
         <div className="px-6 py-4 flex justify-center items-center h-80">
           <div className="flex flex-col items-center animate-fadeIn">
             <p className="text-lg text-gray-600 dark:text-gray-400 my-15">
@@ -196,8 +139,10 @@ export function Balance() {
               <p className="text-xl font-semibold text-gray-800 dark:text-white">Assets</p>
               <div className="flex items-center gap-2">
                 <div className="group relative">
+                  {/* TODO: Add an error displayed if faucetService is not ready */}
                   <button
-                    onClick={handleFaucet}
+                    disabled={!faucetService}
+                    onClick={() => setIsFaucetModalOpen(true)}
                     className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
                   >
                     {isFaucetLoading ? (
@@ -388,6 +333,11 @@ export function Balance() {
               ))}
           </div>
 
+          <FaucetModal
+            opened={isFaucetModalOpen}
+            onClose={() => setIsFaucetModalOpen(false)}
+            onFaucet={handleFaucet}
+          />
           <AddTokenModal
             opened={isAddTokenModalOpen}
             onClose={() => setIsAddTokenModalOpen(false)}

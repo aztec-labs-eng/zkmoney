@@ -2,3 +2,4 @@ node_modules
 no-commit
 trash
 .env
+coverage

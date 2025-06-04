@@ -1,19 +1,18 @@
-import { AuthWitness, AztecAddress, TxStatus, Fr, SendMethodOptions } from "@aztec/aztec.js"
+import { AuthWitness, AztecAddress, Fr } from "@aztec/aztec.js"
 import { padDeploymentArgs, padWitness, AUTH_TYPE, Witness } from "../../utils/index.js"
 import * as viem from "viem"
 import * as viemAa from "viem/account-abstraction"
 import { KernelAuthenticatorInterface } from "./interfaces.js"
-import { KernelAccountWalletWithKey } from "../index.js"
-import { WebauthnModuleContract } from "../../artifacts/WebauthnModule.js"
 import { assert } from "ts-essentials"
 
-type WebauthnData = {
+export type WebauthnData = {
   credentialId: string
   publicKey: Buffer
 }
 
 export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
   private authKey: WebauthnData | null = null
+
   constructor(private address: AztecAddress, credentialId: string, publicKey: Buffer) {
     this.authKey = {
       credentialId,
@@ -94,31 +93,8 @@ export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
     return Promise.resolve(new AuthWitness(messageHash, witness))
   }
 
-  async rotate(
-    wallet: KernelAccountWalletWithKey,
-    newAuthKey: WebauthnData,
-    options?: SendMethodOptions,
-  ) {
-    const signingPubKeysX = Array.from(newAuthKey.publicKey.subarray(0, 32), (byte) => BigInt(byte))
-    const signingPubKeysY = Array.from(newAuthKey.publicKey.subarray(32, 64), (byte) =>
-      BigInt(byte),
-    )
-
-    const webauthnModule = await WebauthnModuleContract.at(this.address, wallet)
-    try {
-      const tx = await webauthnModule.methods
-        .rotate(signingPubKeysX, signingPubKeysY)
-        .send(options)
-        .wait()
-      console.log("Rotation tx: ", tx.txHash.toString())
-      if (tx.status === TxStatus.SUCCESS) {
-        this.authKey = newAuthKey
-      } else {
-        throw new Error("Rotation failed")
-      }
-    } catch (error) {
-      console.error("Error rotating auth key: ", error)
-    }
+  rotate(newAuthKey: WebauthnData) {
+    this.authKey = newAuthKey
   }
 
   uninstall() {
