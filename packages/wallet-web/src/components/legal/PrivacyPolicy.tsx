@@ -25,11 +25,11 @@ export function PrivacyPolicy() {
       <div className="max-w-4xl mx-auto px-6 py-8">
         <div className="flex items-center mb-8">
           <button
-            onClick={() => navigate("/")}
+            onClick={() => navigate("/legal")}
             className="flex items-center gap-2 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white transition-colors"
           >
             <ArrowLeft size={20} />
-            <span>Return to App</span>
+            <span>Back to Legal</span>
           </button>
         </div>
         <div className="prose dark:prose-invert prose-sm sm:prose-base lg:prose-lg mx-auto">

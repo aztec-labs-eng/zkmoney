@@ -15,6 +15,7 @@ import { NotFound } from "./components/NotFound"
 import { Main, WalletPopup } from "./pages"
 import { PrivacyPolicy } from "./components/legal/PrivacyPolicy"
 import { TermsOfService } from "./components/legal/TermsOfService"
+import { Legal } from "./components/legal/Legal"
 import Plausible from "plausible-tracker"
 
 const App = () => {
@@ -43,6 +44,7 @@ const App = () => {
               <Route path="/sign" element={<WalletPopup />} />
               <Route path="/privacy" element={<PrivacyPolicy />} />
               <Route path="/terms-of-service" element={<TermsOfService />} />
+              <Route path="/legal" element={<Legal />} />
               <Route
                 path="*"
                 element={
