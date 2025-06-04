@@ -140,6 +140,7 @@ describe("ZkPassport Proof Verification", () => {
     //format proofs for contract
     const proofsArray = [proof.proof_a, proof.proof_b, proof.proof_c, proof.proof_d]
     const formattedProof = await ZKPassportHelper.formatProofsForContract(proofsArray)
+
     assert(formattedProof)
     formattedProofs = formattedProof
   })
