@@ -4,7 +4,6 @@ import { Balance } from "./Balances"
 import { Banner } from "./Banner"
 import { useAccountContext } from "../contexts/useAccountContext"
 import { useAccountModal } from "../contexts/useAccountModalContext"
-import { useNetworkContext } from "src/contexts"
 
 export function Home() {
   const { accountExists } = useAccountContext()

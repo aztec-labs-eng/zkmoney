@@ -118,21 +118,23 @@ export const useNoteDiscovery = () => {
             } as NoteStore
 
             const contractAddress = noteRecord.note.contractAddress
-            
+
             // Check if this token exists in the global token list
-            const existingToken = TokenStorage.getTokens().find(token => token.address === contractAddress);
-            
+            const existingToken = TokenStorage.getTokens().find(
+              (token) => token.address === contractAddress,
+            )
+
             // If not found, register it globally (without adding to account.tokens)
             if (!existingToken) {
               console.log("Registering new token in global registry:", contractAddress)
-              
+
               // Add a basic token definition that can be enhanced later
               TokenStorage.addToken({
                 address: contractAddress,
                 name: "Unknown Token", // Placeholder name
-                symbol: "???",         // Placeholder symbol
-                decimals: 18,         // Default decimals
-              });
+                symbol: "???", // Placeholder symbol
+                decimals: 18, // Default decimals
+              })
             }
 
             return noteRecord

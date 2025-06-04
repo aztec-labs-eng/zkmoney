@@ -37,7 +37,6 @@ export function AddressBook() {
   const [editedEmail, setEditedEmail] = useState("")
   const [editedVerified, setEditedVerified] = useState<boolean | undefined>(undefined)
   const { emailRegistryService, getEmailForAddress, lookupEmailAddress } = useEmail()
-  const { emailRegistryService, getEmailForAddress, lookupEmailAddress } = useEmail()
   const [addressError, setAddressError] = useState<string | undefined>(undefined)
   const [emailError, setEmailError] = useState<string | undefined>(undefined)
   const [nameError, setNameError] = useState<string | undefined>(undefined)
@@ -95,7 +94,6 @@ export function AddressBook() {
           }
         })
 
-
       try {
         // Add entries to the global address book
         addressBookService.addEntries(newAddresses)
@@ -128,7 +126,6 @@ export function AddressBook() {
     assert(aztecAddress, "Invalid Aztec Address")
 
     // Use the provided email or fetch from registry if not provided
-    const contactEmail = email || getEmailForAddress(address)
     const contactEmail = email || getEmailForAddress(address)
     console.log("Using email for address:", contactEmail)
 
@@ -203,7 +200,6 @@ export function AddressBook() {
       // If the address has changed, fetch the new email
       if (updatedEntry.address !== addresses[index].address) {
         updatedEntry.email = getEmailForAddress(updatedEntry.address) || undefined
-        updatedEntry.email = getEmailForAddress(updatedEntry.address) || undefined
       }
       // If the email has changed, try to fetch the associated address
       else if (updatedEntry.email !== addresses[index].email && kernelAccount) {
@@ -214,30 +210,23 @@ export function AddressBook() {
           } else {
             throw new Error("No address found for this email in the registry")
           }
-        if (updatedEntry.email) {
-          const lookupResult = await lookupEmailAddress(updatedEntry.email)
-          if (lookupResult.success && lookupResult.address) {
-            updatedEntry.address = lookupResult.address
-          } else {
-            throw new Error("No address found for this email in the registry")
-          }
         }
-      }
 
-      try {
-        // Pass the original address to identify which entry to modify
-        addressBookService.modifyEntry(updatedEntry, currentEntry.address)
-        setAddresses(addressBookService.getEntries())
-        setEditingIndex(null)
-        setEditedName("")
-        setEditedAddress("")
-        setEditedEmail("")
-        setEditedVerified(undefined)
-      } catch (error) {
-        if (error instanceof Error && error.message.includes("name already exists")) {
-          throw new Error("A contact with this name already exists")
+        try {
+          // Pass the original address to identify which entry to modify
+          addressBookService.modifyEntry(updatedEntry, currentEntry.address)
+          setAddresses(addressBookService.getEntries())
+          setEditingIndex(null)
+          setEditedName("")
+          setEditedAddress("")
+          setEditedEmail("")
+          setEditedVerified(undefined)
+        } catch (error) {
+          if (error instanceof Error && error.message.includes("name already exists")) {
+            throw new Error("A contact with this name already exists")
+          }
+          throw error
         }
-        throw error
       }
     } catch (error) {
       console.error(error)

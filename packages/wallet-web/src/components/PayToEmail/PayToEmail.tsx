@@ -150,7 +150,6 @@ export function PayToEmail() {
     setSelectedContact(null)
     setSelectedSuggestionIndex(-1)
     localStorage.removeItem("obsidion_send_token_input")
-    localStorage.removeItem("obsidion_email_payment_data")
   }
 
   // Consolidated email-related effect

@@ -203,7 +203,7 @@ export class AddressBookService {
     }
 
     const autoEntry: AddressEntry = {
-      name: email, // Use email as the name initially
+      name: email.split("@")[0], // Use only the part before @ as the name
       address: address,
       email: email,
       verified: false, // Auto-added entries are not verified by default

@@ -208,24 +208,6 @@ class RegistryStore {
     }
     return mapping
   }
-
-  static hasEmailHash(emailHash: string | number | bigint, networkId: string): boolean {
-    this.initializeNetworkStorage(networkId)
-    const normalizedEmailHash = this.normalizeToHexString(emailHash)
-    console.log(
-      `Checking if emailHash exists on network ${networkId.slice(0, 8)}:`,
-      normalizedEmailHash,
-    )
-
-    const networkMappings = this.subHashMappingsByNetwork.get(networkId)!
-    const exists = networkMappings.has(normalizedEmailHash)
-    console.log(
-      `EmailHash ${normalizedEmailHash} ${
-        exists ? "exists" : "does not exist"
-      } on network ${networkId.slice(0, 8)}`,
-    )
-    return exists
-  }
 }
 
 interface SubHashMapping {

@@ -7,6 +7,7 @@ import {
   PublicKeyRegistry,
   ContractService,
   getPaymentOptions,
+  JwtInput,
 } from "@obsidion/kernel"
 import { CredentialResponse } from "@react-oauth/google"
 import { prepareJwtFromGoogle } from "@obsidion/kernel"
@@ -18,9 +19,9 @@ const backendUrl = import.meta.env.VITE_BACKEND_URL || "https://registry.obsidio
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
 
 export interface GoogleAuthResult {
-  input: any
-  subHash: any
-  preEmailHash: any
+  input: JwtInput
+  subHash: bigint
+  preEmailHash: bigint
   email: string
 }
 
@@ -33,21 +34,7 @@ interface EmailLookupResult {
   email?: string // Added to track the email that was looked up
 }
 
-export interface GoogleAuthResult {
-  input: any
-  subHash: any
-  preEmailHash: any
-  email: string
-}
-
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-
-export interface GoogleAuthResult {
-  input: any
-  subHash: any
-  preEmailHash: any
-  email: string
-}
 
 export const useEmail = () => {
   const { pxe, currentNetwork, aztecNode } = useNetworkContext()
@@ -448,10 +435,11 @@ export const useEmail = () => {
         // First check if the email hash exists in the backend database
         const emailExists = await emailRegistryService.checkEmailHash(email)
 
+        // If email doesn't exist, return early with payment link message
         if (!emailExists) {
           return {
             success: false,
-            message: "Email not found in registry",
+            message: "Email not found in registry, will generate paylink",
             isChecking: false,
           }
         }
@@ -486,7 +474,7 @@ export const useEmail = () => {
       } catch (err) {
         console.error("Failed to lookup email:", err)
 
-        let errorMessage = "Failed to lookup email address"
+        let errorMessage = "Could not find email in registry"
         if (err instanceof Error) {
           errorMessage = err.message
         }

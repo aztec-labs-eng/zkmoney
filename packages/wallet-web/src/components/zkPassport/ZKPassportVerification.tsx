@@ -34,7 +34,7 @@ export function ZKPassportVerification() {
 
   // Use our hook to subscribe to service status events
   useServiceStatus(
-    identityRegistryService as unknown as EventEmitter<string | symbol, any> | null,
+    identityRegistryService as unknown as EventEmitter<string | symbol> | null,
     queueId,
   )
 
@@ -63,14 +63,6 @@ export function ZKPassportVerification() {
       }
     }
   }, [verificationStatus.verified, verificationStatus.completed, showQRCode])
-
-  // Function to handle refresh button click
-  const handleRefresh = async () => {
-    if (kernelAccount) {
-      resetError()
-      await checkExistingZkID(kernelAccount)
-    }
-  }
 
   const handleAddZkID = async () => {
     if (kernelAccount) {

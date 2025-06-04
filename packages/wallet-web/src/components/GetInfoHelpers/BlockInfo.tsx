@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from "lucide-react"
 import { KeyValueTable } from "./KeyValueTable"
 
 interface BlockInfoProps {
@@ -23,29 +23,39 @@ export function BlockInfo({ blockNumber, block }: BlockInfoProps) {
       case "overview":
         return (
           <div>
-            <h3 className="text-lg font-semibold mb-4 text-gray-900 dark:text-gray-100">Block Overview</h3>
+            <h3 className="text-lg font-semibold mb-4 text-gray-900 dark:text-gray-100">
+              Block Overview
+            </h3>
             <p className="text-gray-700 dark:text-gray-300 mb-2">Block Number: {blockNumber}</p>
-            <p className="text-gray-700 dark:text-gray-300">Total Fields: {Object.keys(block).length}</p>
+            <p className="text-gray-700 dark:text-gray-300">
+              Total Fields: {Object.keys(block).length}
+            </p>
           </div>
         )
       case "header":
         return block.header ? (
           <div>
-            <h3 className="text-lg font-semibold mb-4 text-gray-900 dark:text-gray-100">Block Header</h3>
+            <h3 className="text-lg font-semibold mb-4 text-gray-900 dark:text-gray-100">
+              Block Header
+            </h3>
             <KeyValueTable data={block.header} />
           </div>
         ) : null
       case "body":
         return block.body ? (
           <div>
-            <h3 className="text-lg font-semibold mb-4 text-gray-900 dark:text-gray-100">Block Body</h3>
+            <h3 className="text-lg font-semibold mb-4 text-gray-900 dark:text-gray-100">
+              Block Body
+            </h3>
             <KeyValueTable data={block.body} />
           </div>
         ) : null
       case "archive":
         return block.archive ? (
           <div>
-            <h3 className="text-lg font-semibold mb-4 text-gray-900 dark:text-gray-100">Block Archive</h3>
+            <h3 className="text-lg font-semibold mb-4 text-gray-900 dark:text-gray-100">
+              Block Archive
+            </h3>
             <KeyValueTable data={block.archive} />
           </div>
         ) : null
@@ -56,13 +66,17 @@ export function BlockInfo({ blockNumber, block }: BlockInfoProps) {
 
   return (
     <div className="flex">
-      <div className={`relative flex flex-col border-r border-gray-200 dark:border-gray-800 transition-all duration-300 ease-in-out ${
-        isBlockSidebarCollapsed ? "w-16" : "w-64"
-      }`}>
+      <div
+        className={`relative flex flex-col border-r border-gray-200 dark:border-gray-800 transition-all duration-300 ease-in-out ${
+          isBlockSidebarCollapsed ? "w-16" : "w-64"
+        }`}
+      >
         <div className="flex-1 overflow-y-auto p-4">
-          <h2 className={`text-xl font-semibold mb-4 text-gray-900 dark:text-gray-100 ${
-            isBlockSidebarCollapsed ? "hidden" : "block"
-          }`}>
+          <h2
+            className={`text-xl font-semibold mb-4 text-gray-900 dark:text-gray-100 ${
+              isBlockSidebarCollapsed ? "hidden" : "block"
+            }`}
+          >
             Block Information
           </h2>
           <nav>
@@ -96,4 +110,3 @@ export function BlockInfo({ blockNumber, block }: BlockInfoProps) {
     </div>
   )
 }
-

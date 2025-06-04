@@ -12,9 +12,6 @@ import {
   KernelAccountService,
   AUTH_TYPE,
   KernelAuthenticatorService,
-  KernelAccountService,
-  AUTH_TYPE,
-  KernelAuthenticatorService,
 } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useNetworkContext, useContractServiceContext } from "src/contexts"
@@ -27,8 +24,6 @@ import {
   PopupMessageIndex,
   useObsidionBridge,
 } from "./index"
-import { isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
-import { EmailParams } from "src/types"
 import { isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { EmailParams } from "src/types"
 import { assert } from "ts-essentials"
@@ -535,17 +530,13 @@ export const useAccount = () => {
         case POPUP_MESSAGE_TYPES.FETCH_KEY_REQ_POPUP:
           console.log("Received FETCH_KEY_REQ_POPUP request")
           if (kernelAccount) {
-          if (kernelAccount) {
             sendMessage({
               from: "original",
               type: POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
               payload: { secretKey: kernelAccount.getSecretKey().toString() },
-              payload: { secretKey: kernelAccount.getSecretKey().toString() },
             } as PopupMessage)
             console.log("Sent FETCH_KEY_RES_POPUP with kernelAccount")
-            console.log("Sent FETCH_KEY_RES_POPUP with kernelAccount")
           } else {
-            console.warn("kernelAccount is undefined")
             console.warn("kernelAccount is undefined")
             sendMessage({
               from: "original",
@@ -578,7 +569,6 @@ export const useAccount = () => {
     return () => {
       channelRef.current?.removeEventListener("message", handleMessage)
     }
-  }, [accountExists, kernelAccount])
   }, [accountExists, kernelAccount])
 
   // Auto-close when account is created
@@ -634,4 +624,3 @@ export const useAccount = () => {
     resetAccountCreated,
   }
 }
-

@@ -38,7 +38,7 @@ export class EmailRegistryStoreClient {
     }
   }
 
-  async getSubHashFromBackend(emailHash: bigint | string): Promise<string> {
+  async getSubHashFromBackend(emailHash: bigint | string): Promise<string | null> {
     try {
       // Convert emailHash to 0x-prefixed hex string
       const emailHashHex =
@@ -61,47 +61,17 @@ export class EmailRegistryStoreClient {
       )
 
       if (!response.ok) {
-        throw new Error("Failed to retrieve subHash")
+        throw new Error("Failed to retrieve email from registry")
       }
 
       const data = await response.json()
+      if (!data.found) {
+        return null
+      }
+
       return data.subHash
     } catch (error) {
-      console.error("Failed to retrieve subHash:", error)
-      throw error
-    }
-  }
-
-  async checkEmailHashExists(emailHash: bigint | string): Promise<boolean> {
-    try {
-      // Convert emailHash to 0x-prefixed hex string
-      const emailHashHex =
-        typeof emailHash === "bigint"
-          ? "0x" + emailHash.toString(16)
-          : emailHash.toString().toLowerCase().startsWith("0x")
-          ? emailHash.toString().toLowerCase()
-          : "0x" + emailHash.toString().toLowerCase()
-
-      console.log("Checking if emailHash exists:", emailHashHex)
-
-      const response = await fetch(
-        `${this.backendUrl}/email-registry/check-email-hash/${emailHashHex}/${this.networkId}`,
-        {
-          method: "GET",
-          headers: {
-            Accept: "application/json",
-          },
-        },
-      )
-
-      if (!response.ok) {
-        throw new Error("Failed to check emailHash existence")
-      }
-
-      const data = await response.json()
-      return data.exists
-    } catch (error) {
-      console.error("Failed to check emailHash existence:", error)
+      console.error("Failed to retrieve email:", error)
       throw error
     }
   }

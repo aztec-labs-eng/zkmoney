@@ -1,15 +1,10 @@
-import { AztecAddress, AztecNode, Fr, PXE } from "@aztec/aztec.js"
 import { ADDRESS_BOOK_STORAGE_KEY, SECRET_KEY_STORAGE_KEY } from "src/backend/services"
-import { CompleteAddress, computePartialAddress } from "@aztec/stdlib/contract"
 import { compAddrToAztecAddrStr } from "src/utils"
-import { AddressEntry, SignKeyConfig } from "src/types"
-import { DripperContractArtifact } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper"
 import {
   AccountStorage,
   BalanceStorage,
   EmailStorage,
   LAST_JWK_ID_UPDATE_CHECK_KEY,
-  NetworkConfig,
   NetworkStorage,
   TOKENS_LOCAL_STORAGE_KEY,
 } from "src/backend/storages"

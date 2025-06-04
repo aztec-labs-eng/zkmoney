@@ -6,21 +6,16 @@ import {
   XIcon,
   Shield,
   GlobeIcon,
-  SquareArrowOutUpRight,
   AlertCircle,
   CheckCircle,
   Loader2,
   ArrowRightIcon,
   HelpCircle,
   ChevronDown,
-  Copy,
-  Share2,
   Mail,
-  Coins,
-  SendIcon,
 } from "lucide-react"
-import { AztecAddress, FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
-import { compAddrToAztecAddrStr, EXPLORER_URL, shortenAddress } from "src/utils"
+import { AztecAddress } from "@aztec/aztec.js"
+import { compAddrToAztecAddrStr, shortenAddress } from "src/utils"
 import {
   useAccountContext,
   useAssetContext,
@@ -29,18 +24,15 @@ import {
   useUserPreferencesContext,
 } from "src/contexts"
 import { Asset, TokenAction, TokenInTxService } from "src/types"
-import { AccountStorage, TransactionService } from "src/backend"
+import { AddressBookService, TransactionService } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { AddressBookService } from "src/backend/services/AddressBookService"
-import { useEmail, usePayToEmail, useAutoEmailLookup } from "src/hooks"
-import { Loader, Error, Valid } from "./animated"
+import { usePayToEmail, useAutoEmailLookup, EMAIL_REGEX } from "src/hooks"
 import { AddressInput, CopyIconButton } from "."
-import { AssetDropdown } from "./AssetDropdown"
-import { EMAIL_REGEX } from "src/hooks/useEmail"
 import { useServiceStatus } from "src/hooks"
 import { getPaymentOptions, TokenTransactionResult } from "@obsidion/kernel"
 import { useTokenAction } from "src/hooks/useTokenAction"
 import { usePaymentLinkContext } from "src/contexts/PaymentLinkContext"
+import { AssetDropdown } from "./AssetDropdown"
 
 const DEBOUNCE_TIME = 750
 
@@ -315,13 +307,13 @@ function SendComponent({
             </div>
           )}
 
-          {emailLookupStatus && (
+          {/* {emailLookupStatus && (
             <div
               className={`mt-2 p-2 text-sm rounded-md 
               ${
                 emailLookupStatus.success
                   ? "bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300"
-                  : "bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300"
+                  : "bg-yellow-50 dark:bg-yellow-900/20 text-yellow-700 dark:text-yellow-300"
               }`}
             >
               <div className="flex items-center">
@@ -330,10 +322,12 @@ function SendComponent({
                 ) : (
                   <AlertCircle className="w-4 h-4 mr-2" />
                 )}
-                {emailLookupStatus.message}
+                {emailLookupStatus.success
+                  ? emailLookupStatus.message
+                  : "Email not found in registry, will generate paylink"}
               </div>
             </div>
-          )}
+          )} */}
         </div>
 
         {recipient.label !== recipient.value && !isEmailRecipient && (
@@ -620,12 +614,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const handleBack = () => {
-    if (isLoading) return
-    updateSelectedAction(undefined)
-    handleReset()
-  }
-
   const handleConfirm = async () => {
     console.log("recipient: ", recipient)
 
@@ -859,10 +847,10 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       }
 
       loadAssets(true)
-    } catch (error: any) {
+    } catch (error) {
       console.error("Transaction error:", error)
       const completionTime = Date.now()
-      setError("Transaction failed: " + (error.message || "Unknown error"))
+      setError("Transaction failed: " + (error instanceof Error ? error.message : "Unknown error"))
 
       // Mark completion for failed transaction with the correct timestamp
       TransactionService.updateTransactionCompletion(newQueueId, "failed", completionTime)
@@ -871,7 +859,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         newQueueId,
         "failed",
         100,
-        error.message || "Transaction failed",
+        error instanceof Error ? error.message : "Transaction failed",
       )
     }
   }

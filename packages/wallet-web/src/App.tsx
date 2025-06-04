@@ -46,24 +46,26 @@ const App = () => {
                     <ContractServiceProvider>
                       <AccountProvider>
                         <AssetProvider>
-                          <AccountModalProvider>
-                            <PaymentLinkProvider>
-                              <Routes>
-                                <Route path="/" element={<Main />}>
-                                  <Route index element={null} />
-                                  <Route path="transactions" element={null} />
-                                  <Route path="apps" element={null} />
-                                  <Route path="addressbook" element={null} />
-                                  <Route path="email_payments" element={null} />
-                                  <Route path="identity" element={null} />
-                                  <Route path="note_discovery" element={null} />
-                                  <Route path="getinfo" element={null} />
-                                  <Route path="settings" element={null} />
-                                </Route>
-                                <Route path="*" element={<NotFound />} />
-                              </Routes>
-                            </PaymentLinkProvider>
-                          </AccountModalProvider>
+                          <UserPreferencesProvider>
+                            <AccountModalProvider>
+                              <PaymentLinkProvider>
+                                <Routes>
+                                  <Route path="/" element={<Main />}>
+                                    <Route index element={null} />
+                                    <Route path="transactions" element={null} />
+                                    <Route path="apps" element={null} />
+                                    <Route path="addressbook" element={null} />
+                                    <Route path="email_payments" element={null} />
+                                    <Route path="identity" element={null} />
+                                    <Route path="note_discovery" element={null} />
+                                    <Route path="getinfo" element={null} />
+                                    <Route path="settings" element={null} />
+                                  </Route>
+                                  <Route path="*" element={<NotFound />} />
+                                </Routes>
+                              </PaymentLinkProvider>
+                            </AccountModalProvider>
+                          </UserPreferencesProvider>
                         </AssetProvider>
                       </AccountProvider>
                     </ContractServiceProvider>
