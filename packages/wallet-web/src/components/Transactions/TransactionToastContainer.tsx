@@ -4,7 +4,8 @@ import {
   TransactionQueueService,
   TransactionQueueItem,
 } from "../../backend/services/TransactionQueueService"
-import { ChevronUp, ChevronDown, X, Bell } from "lucide-react"
+import { ChevronUp, ChevronDown, X, Minus, Bell } from "lucide-react"
+import { ANIMATION_TIMEOUT, AUTO_CLOSE_TIME, AUTO_COLLAPSE_TIME } from "src/utils"
 
 interface TransactionToastComponentProps {
   transactionQueueService: TransactionQueueService
@@ -47,7 +48,7 @@ export function TransactionToastContainer({
       }, 200)
 
       autocollapseTimerRef.current = null
-    }, 10000)
+    }, AUTO_COLLAPSE_TIME)
   }
 
   // Function to start auto-close timer for a completed transaction
@@ -60,10 +61,6 @@ export function TransactionToastContainer({
 
     // Set timer to auto-close after 30 seconds
     const timer = setTimeout(() => {
-      console.log(
-        `[TransactionToastContainer] Auto-closing completed transaction: ${transactionId}`,
-      )
-
       // Remove from visible toasts
       setVisibleToasts((prev) => prev.filter((toastId) => toastId !== transactionId))
 
@@ -73,7 +70,7 @@ export function TransactionToastContainer({
       // Clean up tracking
       autoCloseTimersRef.current.delete(transactionId)
       completionTimesRef.current.delete(transactionId)
-    }, 10000) // 10 seconds
+    }, AUTO_CLOSE_TIME) // 10 seconds
 
     autoCloseTimersRef.current.set(transactionId, timer)
   }
@@ -88,18 +85,20 @@ export function TransactionToastContainer({
     completionTimesRef.current.delete(transactionId)
   }
 
+  // Function to clear all auto-close timers
+  const clearAllAutoCloseTimers = () => {
+    autoCloseTimersRef.current.forEach(clearTimeout)
+    autoCloseTimersRef.current.clear()
+    completionTimesRef.current.clear()
+  }
+
   // Clear timer when component unmounts
   useEffect(() => {
     return () => {
       if (autocollapseTimerRef.current) {
         clearTimeout(autocollapseTimerRef.current)
       }
-      // Clear all auto-close timers
-      autoCloseTimersRef.current.forEach((timer) => {
-        clearTimeout(timer)
-      })
-      autoCloseTimersRef.current.clear()
-      completionTimesRef.current.clear()
+      clearAllAutoCloseTimers()
     }
   }, [])
 
@@ -133,6 +132,11 @@ export function TransactionToastContainer({
         setIsTrayExpanded(false)
         setTimeout(() => setIsAnimating(false), 300)
       }, 200)
+
+      // Safety timeout to ensure animation state is reset
+      setTimeout(() => {
+        setIsAnimating(false)
+      }, ANIMATION_TIMEOUT)
     } else {
       // Open immediately
       setIsTrayExpanded(true)
@@ -153,6 +157,7 @@ export function TransactionToastContainer({
 
   useEffect(() => {
     const handleQueueUpdate = (updatedQueue: TransactionQueueItem[]) => {
+      // Use callback form to avoid dependency on queue
       setQueue(updatedQueue)
 
       // Check for newly completed transactions and start auto-close timers
@@ -162,9 +167,6 @@ export function TransactionToastContainer({
 
           // If this is a newly completed transaction (not tracked before)
           if (!existingCompletionTime) {
-            console.log(
-              `[TransactionToastContainer] Transaction completed: ${item.id}, status: ${item.status}`,
-            )
             completionTimesRef.current.set(item.id, item.endTime)
             startAutoCloseTimer(item.id)
           }
@@ -179,23 +181,22 @@ export function TransactionToastContainer({
       // If tray is minimized and there are updates with NEW transactions, don't auto-restore
       // Only update the notification count
       if (trayMinimized && updatedQueue.length > 0) {
-        const newTransactions = updatedQueue.filter((item) => !visibleToasts.includes(item.id))
+        // Use callback form to avoid dependency on visibleToasts
+        setVisibleToasts((prev) => {
+          const newTransactions = updatedQueue.filter((item) => !prev.includes(item.id))
+          if (newTransactions.length === 0) return prev
 
-        if (newTransactions.length > 0) {
-          // Add new transactions to visibleToasts without expanding the tray
-          setVisibleToasts((prev) => {
-            const newVisibleToasts = [...prev]
-            newTransactions.forEach((item) => {
-              if (!newVisibleToasts.includes(item.id)) {
-                newVisibleToasts.push(item.id)
-              }
-            })
-            return newVisibleToasts
+          const newVisibleToasts = [...prev]
+          newTransactions.forEach((item) => {
+            if (!newVisibleToasts.includes(item.id)) {
+              newVisibleToasts.push(item.id)
+            }
           })
-        }
+          return newVisibleToasts
+        })
       } else if (!trayMinimized) {
         // Normal behavior for non-minimized tray
-        // Ensure we don't have duplicate IDs in visibleToasts
+        // Use callback form to avoid dependency on visibleToasts
         setVisibleToasts((prev) => {
           const newVisibleToasts = [...prev]
 
@@ -210,16 +211,11 @@ export function TransactionToastContainer({
           })
 
           // Remove toasts that are no longer in the queue
-          const filteredVisibleToasts = newVisibleToasts.filter((id) =>
-            updatedQueue.some((item) => item.id === id),
-          )
-
-          return filteredVisibleToasts
+          return newVisibleToasts.filter((id) => updatedQueue.some((item) => item.id === id))
         })
       }
     }
 
-    // Listen for the restoreTray event
     const handleRestoreTray = () => {
       setTrayMinimized(false)
       setIsTrayExpanded(true)
@@ -242,8 +238,6 @@ export function TransactionToastContainer({
   }, [transactionQueueService, trayMinimized])
 
   const handleClose = (id: string) => {
-    console.log(`[TransactionToastContainer] Closing transaction: ${id}`)
-
     // Clear any auto-close timer for this transaction
     clearAutoCloseTimer(id)
 
@@ -260,12 +254,7 @@ export function TransactionToastContainer({
 
   // Function to close all visible toasts
   const closeAllToasts = () => {
-    console.log("[TransactionToastContainer] Closing all toasts")
-
-    // Clear all auto-close timers
-    visibleToasts.forEach((id) => {
-      clearAutoCloseTimer(id)
-    })
+    clearAllAutoCloseTimers()
 
     // First hide the toast visually
     setVisibleToasts([])
@@ -352,7 +341,7 @@ export function TransactionToastContainer({
             className="p-1 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
             title="Minimize to icon"
           >
-            <Bell className="w-4 h-4 text-gray-400 hover:text-gray-500" />
+            <Minus className="w-4 h-4 text-gray-400 hover:text-gray-500" />
           </button>
           <button
             onClick={closeAllToasts}
