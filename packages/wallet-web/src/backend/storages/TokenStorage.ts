@@ -61,12 +61,12 @@ export class TokenStorage {
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
     const balances: Balances = {}
-    
+
     // Get all tokens instead of account tokens
-    const allTokens = this.getTokens();
-    
+    const allTokens = this.getTokens()
+
     // Loop through all tokens and get balances
-    allTokens.forEach(token => {
+    allTokens.forEach((token) => {
       const balance = BalanceStorage.getBalance(currentAccount.completeAddress, token.address)
       if (balance) {
         balances[token.address] = balance
@@ -117,17 +117,17 @@ export class TokenStorage {
   public static getCurrentAccountTokens(): Token[] {
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
-    
+
     // Get all tokens
     const allTokens = this.getTokens()
-    
+
     // Filter tokens that have non-zero balances for the current account
-    const tokensWithBalance = allTokens.filter(token => {
+    const tokensWithBalance = allTokens.filter((token) => {
       const balance = BalanceStorage.getBalance(currentAccount.completeAddress, token.address)
       // Only include tokens with non-zero balances
       return balance && (balance.privateBalance > 0 || balance.publicBalance > 0)
     })
-    
+
     return tokensWithBalance
   }
 
@@ -135,5 +135,13 @@ export class TokenStorage {
     const tokens = this.loadTokensFromLocalStorage()
     assert(tokens, "No tokens found")
     return Array.from(tokens.values())
+  }
+
+  public static clearTokensForCurrentNetwork() {
+    this.saveTokensToLocalStorage(new Map([]))
+  }
+
+  public static clear() {
+    localStorage.removeItem(TOKENS_LOCAL_STORAGE_KEY)
   }
 }

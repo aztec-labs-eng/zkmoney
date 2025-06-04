@@ -13,7 +13,6 @@ import {
   User,
 } from "lucide-react"
 import { AddressBookService } from "src/backend"
-import { GLOBAL_ADDRESS_BOOK_STORAGE_KEY } from "src/backend/services/AddressBookService"
 import { AddressEntry } from "src/types"
 import { shortenAddress } from "src/utils"
 import { AztecAddress } from "@aztec/aztec.js"
@@ -37,6 +36,7 @@ export function AddressBook() {
   const [showEmailModal, setShowEmailModal] = useState(false)
   const [editedEmail, setEditedEmail] = useState("")
   const [editedVerified, setEditedVerified] = useState<boolean | undefined>(undefined)
+  const { emailRegistryService, getEmailForAddress, lookupEmailAddress } = useEmail()
   const { emailRegistryService, getEmailForAddress, lookupEmailAddress } = useEmail()
   const [addressError, setAddressError] = useState<string | undefined>(undefined)
   const [emailError, setEmailError] = useState<string | undefined>(undefined)
@@ -95,6 +95,7 @@ export function AddressBook() {
           }
         })
 
+
       try {
         // Add entries to the global address book
         addressBookService.addEntries(newAddresses)
@@ -127,6 +128,7 @@ export function AddressBook() {
     assert(aztecAddress, "Invalid Aztec Address")
 
     // Use the provided email or fetch from registry if not provided
+    const contactEmail = email || getEmailForAddress(address)
     const contactEmail = email || getEmailForAddress(address)
     console.log("Using email for address:", contactEmail)
 
@@ -201,9 +203,17 @@ export function AddressBook() {
       // If the address has changed, fetch the new email
       if (updatedEntry.address !== addresses[index].address) {
         updatedEntry.email = getEmailForAddress(updatedEntry.address) || undefined
+        updatedEntry.email = getEmailForAddress(updatedEntry.address) || undefined
       }
       // If the email has changed, try to fetch the associated address
       else if (updatedEntry.email !== addresses[index].email && kernelAccount) {
+        if (updatedEntry.email) {
+          const lookupResult = await lookupEmailAddress(updatedEntry.email)
+          if (lookupResult.success && lookupResult.address) {
+            updatedEntry.address = lookupResult.address
+          } else {
+            throw new Error("No address found for this email in the registry")
+          }
         if (updatedEntry.email) {
           const lookupResult = await lookupEmailAddress(updatedEntry.email)
           if (lookupResult.success && lookupResult.address) {

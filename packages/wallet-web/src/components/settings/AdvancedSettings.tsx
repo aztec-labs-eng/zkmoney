@@ -1,4 +1,3 @@
-
 import { ToggleLeft, ToggleRight } from "lucide-react"
 import { useUIConfigContext } from "src/contexts"
 import { nukePXE } from "src/utils/nukePXE"
@@ -19,6 +18,9 @@ export function AdvancedSettings() {
     }
     setLoading(true)
     setCountdown(3)
+    // await 3 seconds
+    await new Promise((resolve) => setTimeout(resolve, 3000))
+
     await nukePXE()
     setLoading(false)
     window.location.reload()

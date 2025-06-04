@@ -1,6 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from "react"
 import { CompleteAddress, Fr } from "@aztec/aztec.js"
-import { PXEService } from "@aztec/pxe/client/lazy"
 import {
   AccountStorage,
   KernelAccountWalletWithKey,
@@ -13,9 +12,12 @@ import {
   KernelAccountService,
   AUTH_TYPE,
   KernelAuthenticatorService,
+  KernelAccountService,
+  AUTH_TYPE,
+  KernelAuthenticatorService,
 } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { useNetworkContext, useObsidionDeployerContext } from "src/contexts"
+import { useNetworkContext, useContractServiceContext } from "src/contexts"
 import {
   useAuthenticator,
   POPUP_MESSAGE_TYPES,
@@ -25,6 +27,8 @@ import {
   PopupMessageIndex,
   useObsidionBridge,
 } from "./index"
+import { isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
+import { EmailParams } from "src/types"
 import { isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { EmailParams } from "src/types"
 import { assert } from "ts-essentials"
@@ -43,107 +47,16 @@ export const useAccount = () => {
   // hooks
   const { pxe, aztecNode } = useNetworkContext()
   const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
-  const { obsidionDeployer } = useObsidionDeployerContext()
+  const { obsidionDeployer } = useContractServiceContext()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
   const { bridge, loadBridge, obsidionRpcService, handleSendResponseToHost } =
     useObsidionBridge(false)
 
   useEffect(() => {
-    if (!obsidionRpcService || !bridge || !kernelAccount || !pxe) return
-
-    // Handler for queue updates
-    const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
-      console.log("Queue updated:", queue)
-
-      if (queue.length === 0) {
-        return
-      }
-
-      const latestRequest = queue[queue.length - 1]
-
-      let extraParams: ExtraParams | null = null
-
-      switch (latestRequest.rpcRequest.method) {
-        // if method is aztec_call, ignore
-        case "aztec_call":
-          extraParams = {
-            account: kernelAccount,
-            pxe: pxe,
-          } as ExtraSimulateTxParams
-          break
-        default:
-          break
-      }
-
-      if (!extraParams) {
-        throw new Error("extraParams is null")
-      }
-
-      try {
-        const methodResult = await obsidionRpcService.executeMethod(
-          latestRequest.rpcRequest.method,
-          latestRequest.rpcRequest.params,
-          extraParams,
-        )
-
-        console.log("methodResult: ", methodResult)
-
-        // Get topic from requesterId
-        const requestId = latestRequest.requestId as string
-        console.log("requestId: ", requestId)
-        await handleSendResponseToHost(bridge, requestId, methodResult)
-
-        // Also resolve the promise
-        latestRequest.promise.resolve(methodResult)
-      } catch (error) {
-        console.log("error: ", error)
-
-        const message = error instanceof Error ? error.message : String(error)
-        console.log("message: ", message)
-
-        // Create error response
-        const errorResponse = {
-          code: -32000,
-          message: message,
-        }
-
-        // Get topic and request ID
-        const requestId = latestRequest.requestId as string
-
-        // Send error response to app via the bridge
-        try {
-          await handleSendResponseToHost(bridge, requestId, {
-            error: errorResponse,
-          })
-          console.log("Error response sent to app")
-        } catch (sendError) {
-          console.error("Failed to send error response:", sendError)
-        }
-
-        latestRequest.promise.reject(error)
-      } finally {
-        obsidionRpcService.removeFromQueue(latestRequest.requestId)
-      }
-    }
-
-    // Subscribe to the 'queueUpdated' event
-    obsidionRpcService.on("queueUpdated", handleQueueUpdate)
-
-    // Initialize with the current queue state
-    handleQueueUpdate(obsidionRpcService.queue)
-
-    // Cleanup the event listener on unmount or when rpcService changes
-    return () => {
-      obsidionRpcService.off("queueUpdated", handleQueueUpdate)
-    }
-  }, [obsidionRpcService, bridge, kernelAccount, pxe])
-
-  //changed from >= 0 to > 0, not sure if incorrect
-  useEffect(() => {
     const accountExists = AccountStorage.getTotalAccountLen() > 0 ? true : false
     setAccountExists(accountExists)
 
-    const _updateKernelAccount = async () => {
+    const _getAccountContract = async () => {
       if (
         pxe &&
         authenticatorService &&
@@ -151,14 +64,13 @@ export const useAccount = () => {
         accountExists &&
         !showUnlockModal
       ) {
-        console.log("Attempting to initialize account....")
-        const kernelAccount = await getAccountContract()
-        if (!isDefined(kernelAccount, "kernelAccount")) return
-        setKernelAccount(kernelAccount)
+        const recoveredKernelAccount = await getAccountContract()
+        if (!isDefined(recoveredKernelAccount, "kernelAccount")) return
+        setKernelAccount(recoveredKernelAccount)
       }
     }
 
-    _updateKernelAccount()
+    _getAccountContract()
   }, [pxe, kernelAccount, showUnlockModal, authenticatorService])
 
   const getAccountContract = async (authService?: KernelAuthenticatorService) => {
@@ -496,6 +408,96 @@ export const useAccount = () => {
     // TODO: REMOVE ACCOUNT FROM ACCOUNT STORAGE
   }
 
+  useEffect(() => {
+    if (!obsidionRpcService || !bridge || !kernelAccount || !pxe) return
+
+    // Handler for queue updates
+    const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
+      console.log("Queue updated:", queue)
+
+      if (queue.length === 0) {
+        return
+      }
+
+      const latestRequest = queue[queue.length - 1]
+
+      let extraParams: ExtraParams | null = null
+
+      switch (latestRequest.rpcRequest.method) {
+        // if method is aztec_call, ignore
+        case "aztec_call":
+          extraParams = {
+            account: kernelAccount,
+            pxe: pxe,
+          } as ExtraSimulateTxParams
+          break
+        default:
+          break
+      }
+
+      if (!extraParams) {
+        throw new Error("extraParams is null")
+      }
+
+      try {
+        const methodResult = await obsidionRpcService.executeMethod(
+          latestRequest.rpcRequest.method,
+          latestRequest.rpcRequest.params,
+          extraParams,
+        )
+
+        console.log("methodResult: ", methodResult)
+
+        // Get topic from requesterId
+        const requestId = latestRequest.requestId as string
+        console.log("requestId: ", requestId)
+        await handleSendResponseToHost(bridge, requestId, methodResult)
+
+        // Also resolve the promise
+        latestRequest.promise.resolve(methodResult)
+      } catch (error) {
+        console.log("error: ", error)
+
+        const message = error instanceof Error ? error.message : String(error)
+        console.log("message: ", message)
+
+        // Create error response
+        const errorResponse = {
+          code: -32000,
+          message: message,
+        }
+
+        // Get topic and request ID
+        const requestId = latestRequest.requestId as string
+
+        // Send error response to app via the bridge
+        try {
+          await handleSendResponseToHost(bridge, requestId, {
+            error: errorResponse,
+          })
+          console.log("Error response sent to app")
+        } catch (sendError) {
+          console.error("Failed to send error response:", sendError)
+        }
+
+        latestRequest.promise.reject(error)
+      } finally {
+        obsidionRpcService.removeFromQueue(latestRequest.requestId)
+      }
+    }
+
+    // Subscribe to the 'queueUpdated' event
+    obsidionRpcService.on("queueUpdated", handleQueueUpdate)
+
+    // Initialize with the current queue state
+    handleQueueUpdate(obsidionRpcService.queue)
+
+    // Cleanup the event listener on unmount or when rpcService changes
+    return () => {
+      obsidionRpcService.off("queueUpdated", handleQueueUpdate)
+    }
+  }, [obsidionRpcService, bridge, kernelAccount, pxe])
+
   // When popup newly creates an account, this event listener is triggered
   // and reloads the account storage in the original page
   useEffect(() => {
@@ -533,13 +535,17 @@ export const useAccount = () => {
         case POPUP_MESSAGE_TYPES.FETCH_KEY_REQ_POPUP:
           console.log("Received FETCH_KEY_REQ_POPUP request")
           if (kernelAccount) {
+          if (kernelAccount) {
             sendMessage({
               from: "original",
               type: POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
               payload: { secretKey: kernelAccount.getSecretKey().toString() },
+              payload: { secretKey: kernelAccount.getSecretKey().toString() },
             } as PopupMessage)
             console.log("Sent FETCH_KEY_RES_POPUP with kernelAccount")
+            console.log("Sent FETCH_KEY_RES_POPUP with kernelAccount")
           } else {
+            console.warn("kernelAccount is undefined")
             console.warn("kernelAccount is undefined")
             sendMessage({
               from: "original",
@@ -572,6 +578,7 @@ export const useAccount = () => {
     return () => {
       channelRef.current?.removeEventListener("message", handleMessage)
     }
+  }, [accountExists, kernelAccount])
   }, [accountExists, kernelAccount])
 
   // Auto-close when account is created
@@ -627,3 +634,4 @@ export const useAccount = () => {
     resetAccountCreated,
   }
 }
+

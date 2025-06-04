@@ -73,37 +73,6 @@ export class IdentityRegistryService extends EventEmitter {
       this.identityRegistryAddress = identityRegistryAddress
     }
 
-    // If we don't have the address yet, try to get it directly from localStorage
-    if (!this.identityRegistryAddress) {
-      try {
-        // Try to get the address from localStorage directly using the same pattern as AddressStorage
-        if (typeof window !== "undefined" && window.localStorage) {
-          const ADDRESS_STORAGE_KEY = "obsidion_addresses"
-          const storedAddressesStr = localStorage.getItem(ADDRESS_STORAGE_KEY)
-
-          if (storedAddressesStr) {
-            const network = localStorage.getItem("obsidion_network")
-              ? JSON.parse(localStorage.getItem("obsidion_network")!).name
-              : "testnet"
-
-            const addresses = JSON.parse(storedAddressesStr)
-            const networkAddresses = addresses[network]
-
-            if (networkAddresses && networkAddresses.identityRegistry) {
-              console.log(
-                `Retrieved Identity Registry address from localStorage: ${networkAddresses.identityRegistry}`,
-              )
-              this.identityRegistryAddress = AztecAddress.fromString(
-                networkAddresses.identityRegistry,
-              )
-            }
-          }
-        }
-      } catch (error) {
-        console.log("Could not get address from localStorage, will try ContractService")
-      }
-    }
-
     // If we still have no address, try ContractService as fallback
     if (!this.identityRegistryAddress) {
       // Try to get ContractService if we don't have it yet

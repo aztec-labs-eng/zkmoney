@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react"
 import { LastJwkIdUpdateStorage, TransactionService, EmailStorage } from "src/backend"
-import { useAccountContext, useNetworkContext, useObsidionDeployerContext } from "src/contexts"
+import { useAccountContext, useNetworkContext, useContractServiceContext } from "src/contexts"
 import {
   EmailRegistryService,
   JWK_UPDATE_INTERVAL,
@@ -42,9 +42,16 @@ export interface GoogleAuthResult {
 
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-export const useEmail = (wait?: boolean) => {
+export interface GoogleAuthResult {
+  input: any
+  subHash: any
+  preEmailHash: any
+  email: string
+}
+
+export const useEmail = () => {
   const { pxe, currentNetwork, aztecNode } = useNetworkContext()
-  const { obsidionDeployer } = useObsidionDeployerContext()
+  const { obsidionDeployer } = useContractServiceContext()
   const [emailRegistryService, setEmailRegistryService] = useState<EmailRegistryService | null>(
     null,
   )

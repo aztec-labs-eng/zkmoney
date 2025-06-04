@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react"
-import { useNetworkContext, useObsidionDeployerContext } from "src/contexts"
+import { useNetworkContext, useContractServiceContext } from "src/contexts"
 import {
   AccountStorage,
   WebAuthnAuthenticatorService,
@@ -17,7 +17,7 @@ import { AccountWallet, AztecNode, PXE } from "@aztec/aztec.js"
 
 export const useAuthenticator = () => {
   const { pxe, aztecNode } = useNetworkContext()
-  const { obsidionDeployer } = useObsidionDeployerContext()
+  const { obsidionDeployer } = useContractServiceContext()
   const [webAuthnAuthenticatorService, setWebAuthnService] =
     useState<WebAuthnAuthenticatorService | null>(null)
   const [devModeAuthenticatorService, setDevModeAuthenticatorService] =

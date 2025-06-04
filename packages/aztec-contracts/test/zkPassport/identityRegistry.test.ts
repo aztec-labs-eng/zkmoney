@@ -98,6 +98,21 @@ describe("ZkPassport Proof Verification", () => {
   it("should extract the vkeys from the fixture data", async () => {
     const { proof } = await bundleProofsFromFixture()
 
+    const vkey_a = await ZKPassportHelper.getCircuitVerificationKey(proof.proof_a)
+    const vkey_b = await ZKPassportHelper.getCircuitVerificationKey(proof.proof_b)
+    const vkey_c = await ZKPassportHelper.getCircuitVerificationKey(proof.proof_c)
+    const vkey_d = await ZKPassportHelper.getCircuitVerificationKey(proof.proof_d)
+
+    console.log("vkey_a: ", vkey_a)
+    console.log("vkey_b: ", vkey_b)
+    console.log("vkey_c: ", vkey_c)
+    console.log("vkey_d: ", vkey_d)
+
+    expect(vkey_a).toBeDefined()
+    expect(vkey_b).toBeDefined()
+    expect(vkey_c).toBeDefined()
+    expect(vkey_d).toBeDefined()
+
     //format proofs for contract
     const proofsArray = [proof.proof_a, proof.proof_b, proof.proof_c, proof.proof_d]
     const formattedProof = await ZKPassportHelper.formatProofsForContract(proofsArray)

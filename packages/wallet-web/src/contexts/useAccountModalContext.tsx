@@ -3,7 +3,6 @@ import { useLocation } from "react-router-dom"
 import { AccountCreate } from "../components/modals/AccountCreate"
 import { useAccountContext } from "./useAccountContext"
 import { NETWORK, NetworkStorage } from "src/backend"
-import { useObsidionDeployerContext } from "./useObsidionDeployerContext"
 
 interface AccountModalContextProps {
   showAccountCreateModal: () => void

@@ -308,7 +308,6 @@ export const usePayToEmail = (wait?: boolean) => {
           assetSymbol: selectedAsset.symbol,
           assetPrice: selectedAsset.price || 0,
         }
-        localStorage.setItem("obsidion_email_payment_data", JSON.stringify(paymentData))
 
         // Wait for the transaction to complete
         await result.txPromise
@@ -487,9 +486,6 @@ export const usePayToEmail = (wait?: boolean) => {
       // Update status to completed
       queueService.updateStatus(refundQueueId, "success", 100, undefined, txHash)
       TransactionService.updateTransactionCompletion(refundQueueId, "success", Date.now())
-
-      // Clear stored payment data to invalidate the PayToEmail details
-      localStorage.removeItem("obsidion_email_payment_data")
 
       // Mark the transaction as refunded in storage
       const kernelAccountAddress = kernelAccount.getAddress().toString()

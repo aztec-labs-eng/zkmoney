@@ -13,9 +13,9 @@ import {
   getNumberOfPublicInputs,
   CircuitManifest,
 } from "@zkpassport/utils"
+import { ContractProofData } from "../services/IdentityRegistryService.js"
 import { RegistryClient } from "@zkpassport/registry"
 import assert from "assert"
-import { ContractProofData } from "../services/IdentityRegistryService.js"
 
 const ZKPASSPORT_CONFIG = {
   PROOF_SIZE: 456,

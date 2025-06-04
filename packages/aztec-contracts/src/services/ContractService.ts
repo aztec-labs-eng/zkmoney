@@ -16,6 +16,9 @@ import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/feeJuiceDeployer.js"
 import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../utils/constants.js"
 import { assert } from "ts-essentials"
 
+export const CONTRACT_SERVICE_VERSION = "0.0.1"
+const networks = ["testnet", "sandbox"]
+
 interface MyscContractData {
   obsidionDeployerFPCSigningKey: string
   burnerContract: boolean
@@ -30,6 +33,8 @@ type GetArtifactOptions = {
 
 // IContractServiceStorage.ts
 export interface IContractServiceStorage {
+  getLocalVersion(): string
+  setLocalVersion(version: string): void
   switchNetwork(network: NetworkType): void
   getArtifactCache(): Map<ContractName, Promise<ContractArtifact>>
   setArtifactCache(contract: ContractName, artifactPromise: Promise<ContractArtifact>): void
@@ -42,6 +47,7 @@ export interface IContractServiceStorage {
   setMyscContractData(data: MyscContractData): void
   getArtifactHashCache(): Map<ContractName, string>
   setArtifactHashCache(name: ContractName, hash: string): void
+  removeContract(name: ContractName): void
   clearContractAddressMap(): void
   clear(): void
 }
@@ -55,10 +61,18 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
   private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()
   private myscContractData = new Map<NetworkType, MyscContractData>()
 
-  constructor(private network: NetworkType = "testnet") {}
+  constructor(private version: string, private network: NetworkType = "testnet") {}
 
   public switchNetwork(network: NetworkType) {
     this.network = network
+  }
+
+  getLocalVersion(): string {
+    return this.version
+  }
+
+  setLocalVersion(version: string): void {
+    this.version = version
   }
 
   //––– Helpers to lazily initialize per-network maps –––
@@ -128,8 +142,19 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
     this.myscContractData.set(this.network, data)
   }
 
+  removeContract(name: ContractName): void {
+    const address = this.getContractAddress(name)
+    if (!address) return
+    this.artifactHashCache.delete(name)
+    this.ensureArtifactCache().delete(name)
+    this.ensureAddressMap().delete(name)
+    this.ensureInstanceCache().delete(address)
+    this.myscContractData.delete(this.network)
+  }
+
   //––– Clear everything for *this* network –––
   clear(): void {
+    this.version = ""
     this.artifactHashCache.clear()
     this.ensureArtifactCache().clear()
     this.ensureAddressMap().clear()
@@ -148,12 +173,23 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
     INSTANCES: "obsidion_contracts_instances",
     ADDRESSES: "obsidion_contracts_addresses",
     MYSC: "obsidion_contracts_mysc",
+    VERSION: "obsidion_contracts_version",
   }
 
-  constructor(private network: NetworkType = "testnet") {}
+  constructor(private network: NetworkType = "testnet") {
+    this.setLocalVersion(this.getLocalVersion() || CONTRACT_SERVICE_VERSION)
+  }
 
   public switchNetwork(network: NetworkType) {
     this.network = network
+  }
+
+  getLocalVersion(): string {
+    return localStorage.getItem(this.STORAGE_KEYS.VERSION) ?? ""
+  }
+
+  setLocalVersion(version: string): void {
+    localStorage.setItem(this.STORAGE_KEYS.VERSION, version)
   }
 
   //––– Generic helpers to load/save a network-map from localStorage –––
@@ -263,6 +299,26 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
     this.saveMap("MYSC", obj)
   }
 
+  removeContract(name: ContractName): void {
+    const address = this.getContractAddress(name)
+    if (!address) return
+
+    const obj = this.loadMap<string>("ADDRESSES")
+    delete obj[name]
+    this.saveMap("ADDRESSES", obj)
+
+    const obj2 = this.loadMap<string>("ARTIFACT_HASH")
+    delete obj2[name]
+    this.saveMap("ARTIFACT_HASH", obj2)
+
+    const obj3 = this.loadMap<ContractInstanceWithAddress>("INSTANCES")
+    delete obj3[address.toString()]
+    this.saveMap("INSTANCES", obj3)
+
+    // artifact cache
+    this.ensureArtifactCache().delete(name)
+  }
+
   //––– Clear everything for *this* network –––
   clear() {
     try {
@@ -271,6 +327,7 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
       this.saveMap<MyscContractData>("MYSC", {})
       this.clearContractAddressMap()
       this.artifactCache.clear()
+      localStorage.removeItem(this.STORAGE_KEYS.VERSION)
     } catch (error) {
       console.warn("Error clearing localStorage:", error)
     }
@@ -359,7 +416,6 @@ let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = n
  * Simplified service for managing contract artifacts and instances
  */
 export class ContractService {
-  private version: string = "0.0.1"
   private node: AztecNode
   private pxe: PXE
   private network: NetworkType
@@ -390,7 +446,7 @@ export class ContractService {
       if (typeof window !== "undefined") {
         storage = new BrowserContractServiceStorage(network)
       } else {
-        storage = new NodeContractServiceStorage(network)
+        storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, network)
       }
       ContractService.instance = new ContractService(
         storage,
@@ -458,6 +514,10 @@ export class ContractService {
     return this.contracts
   }
 
+  public getVersion(): string {
+    return this.storage.getLocalVersion()
+  }
+
   /**
    * Set the active network
    */
@@ -481,10 +541,13 @@ export class ContractService {
     this.contracts = contracts
   }
 
+  public setVersion(version: string): void {
+    this.storage.setLocalVersion(version)
+  }
+
   /**
    * Fetch registry data from the Obsidion registry
    */
-  // public async fetchAddressesForRegistry(): Promise<ContractRegistry | null> {
   public async fetchAddressesForRegistry(): Promise<void> {
     console.log(`fetchAddressesForRegistry...`)
     try {
@@ -495,9 +558,9 @@ export class ContractService {
       }
 
       const data = await response.json()
-      const contractsData = data[this.version]
+      const contractsData = data[this.storage.getLocalVersion()]
       if (!contractsData) {
-        throw new Error(`No data found for version ${this.version} in registry`)
+        throw new Error(`No data found for version ${this.storage.getLocalVersion()} in registry`)
       }
 
       // Set the contract addresses into map
@@ -562,6 +625,10 @@ export class ContractService {
     }
 
     return undefined
+  }
+
+  public async getContractAddresses(): Promise<AztecAddress[]> {
+    return Array.from(this.storage.getContractAddressMap().values())
   }
 
   /**
@@ -1022,8 +1089,25 @@ export class ContractService {
     }
   }
 
-  public clearCache() {
+  public removeContract(name: ContractName): void {
+    this.storage.removeContract(name)
+    const currentNetwork = this.network
+
+    for (const network of networks) {
+      if (currentNetwork !== network) {
+        this.storage.switchNetwork(network as NetworkType)
+        this.storage.removeContract(name)
+      }
+    }
+
+    // switch back to the current network
+    this.storage.switchNetwork(currentNetwork)
+  }
+
+  public async clearCache() {
     this.storage.clear()
+    // have 1 secs delay
+    await new Promise((resolve) => setTimeout(resolve, 1000))
   }
 
   public clearArtifactCache() {

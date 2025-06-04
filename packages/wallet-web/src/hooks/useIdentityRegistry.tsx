@@ -1,6 +1,6 @@
 import { useEffect, useCallback, useRef, useState } from "react"
 import { IdentityStorage, TransactionService } from "src/backend"
-import { useNetworkContext, useObsidionDeployerContext } from "src/contexts"
+import { useNetworkContext, useContractServiceContext } from "src/contexts"
 import {
   IdentityRegistryService,
   ZKPassportHelper,
@@ -20,9 +20,9 @@ export interface VerificationStatus {
   completed: boolean
 }
 
-export const useIdentityRegistry = (wait?: boolean) => {
+export const useIdentityRegistry = () => {
   const { pxe, aztecNode } = useNetworkContext()
-  const { obsidionDeployer } = useObsidionDeployerContext()
+  const { obsidionDeployer } = useContractServiceContext()
   const [identityRegistryService, setIdentityRegistryService] =
     useState<IdentityRegistryService | null>(null)
 

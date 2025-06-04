@@ -88,4 +88,8 @@ export class BalanceStorage {
     const balances = this.loadBalances(accountCompleteAddress) ?? new Map<string, Balance>()
     return balances.get(token)
   }
+
+  public static clear() {
+    localStorage.removeItem(BALANCE_STORAGE_KEY)
+  }
 }
