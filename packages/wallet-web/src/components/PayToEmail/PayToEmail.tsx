@@ -8,12 +8,13 @@ import {
   AlertCircle,
   Mail,
   Coins,
+  GlassWater,
 } from "lucide-react"
 import { useAssetContext } from "src/contexts"
 import cn from "classnames"
 import { AssetDropdown } from "../AssetDropdown"
 import { AddressBookService } from "src/backend/services/AddressBookService"
-import { AddressEntry } from "src/types"
+import { AddressEntry, Asset } from "src/types"
 import {
   usePayToEmail,
   useServiceStatus,
@@ -22,13 +23,25 @@ import {
   PaymentData,
   EscrowData,
 } from "src/hooks"
+import { FaucetModal } from "../modals/FaucetModal"
+import { FaucetService } from "src/backend"
 
 // Move service instance outside component
 const addressBookService = new AddressBookService()
 
 export function PayToEmail() {
-  const { assets, loadAssets } = useAssetContext()
-  const [selectedAsset, setSelectedAsset] = useState(assets?.[0] || null)
+  const { assets, loadAssets, tokenService } = useAssetContext()
+  const [selectedAsset, setSelectedAsset] = useState<Asset | null>(assets?.[0] || null)
+  const [isFaucetModalOpen, setIsFaucetModalOpen] = useState(false)
+  const [faucetService, setFaucetService] = useState<FaucetService | null>(null)
+  const [isFaucetLoading, setIsFaucetLoading] = useState(false)
+
+  // Initialize faucet service when tokenService is available
+  useEffect(() => {
+    if (!tokenService) return
+    const faucetService = new FaucetService(tokenService)
+    setFaucetService(faucetService)
+  }, [tokenService])
 
   // Group escrow-related state
   const [escrowData, setEscrowData] = useState<EscrowData>({
@@ -378,6 +391,22 @@ export function PayToEmail() {
     return null
   }, [selectedContact, autoLookupResult])
 
+  const handleFaucet = async (tokenType: string) => {
+    if (!faucetService) return
+    setIsFaucetLoading(true)
+    try {
+      // Request tokens from the faucet
+      await faucetService.getFaucet(tokenType)
+      await loadAssets(true)
+      setIsFaucetModalOpen(false)
+    } catch (error) {
+      console.error("Faucet error:", error)
+      setError(error instanceof Error ? error.message : "Failed to get faucet tokens")
+    } finally {
+      setIsFaucetLoading(false)
+    }
+  }
+
   return (
     <div className="w-full">
       {error && (
@@ -567,16 +596,36 @@ export function PayToEmail() {
               <Coins className="h-4 w-4 text-purple-500 dark:text-blue-400" />
               Asset
             </label>
-            {selectedAsset && assets ? (
+            {selectedAsset && assets && assets.length > 0 ? (
               <AssetDropdown
                 selectedAsset={selectedAsset}
                 assets={assets}
                 onAssetSelect={setSelectedAsset}
+                onGetAssets={() => setIsFaucetModalOpen(true)}
               />
             ) : (
-              <div className="p-2 text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded-md flex items-center gap-2">
-                <Coins className="h-4 w-4" />
-                No assets available
+              <div className="flex items-center justify-between p-2 text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded-md">
+                <div className="flex items-center gap-2">
+                  <Coins className="h-4 w-4" />
+                  <span>No assets available</span>
+                </div>
+                <button
+                  onClick={() => setIsFaucetModalOpen(true)}
+                  disabled={!faucetService || isFaucetLoading}
+                  className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-purple-600 dark:text-blue-400 bg-purple-50 dark:bg-blue-900/30 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isFaucetLoading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Getting Assets...
+                    </>
+                  ) : (
+                    <>
+                      <GlassWater className="h-4 w-4" />
+                      Get Assets
+                    </>
+                  )}
+                </button>
               </div>
             )}
           </div>
@@ -646,6 +695,12 @@ export function PayToEmail() {
           </button>
         </div>
       )}
+
+      <FaucetModal
+        opened={isFaucetModalOpen}
+        onClose={() => setIsFaucetModalOpen(false)}
+        onFaucet={handleFaucet}
+      />
     </div>
   )
 }
