@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react"
-import { Mail, MailCheck, ArrowDownToLine, Loader2 } from "lucide-react"
+import { Mail, ArrowDownToLine } from "lucide-react"
 import cn from "classnames"
 import { PayToEmail } from "./PayToEmail"
 import { ClaimFromEmail } from "./ClaimFromEmail"

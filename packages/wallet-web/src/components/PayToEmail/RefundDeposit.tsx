@@ -41,7 +41,6 @@ export function RefundDeposit({
     currentQueueId,
     refundPayment,
     markTransactionAsClaimed,
-    markTransactionAsRefunded,
   } = usePayToEmail()
   const [queueId, setQueueId] = useState<string | null>(null)
 
@@ -102,7 +101,7 @@ export function RefundDeposit({
         console.log("[RefundDeposit] Calling onSuccess callback")
         onSuccess()
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error("[RefundDeposit] Failed to refund deposit:", err)
 
       // Handle specific error cases

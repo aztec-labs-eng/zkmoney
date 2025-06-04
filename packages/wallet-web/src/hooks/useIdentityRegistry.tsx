@@ -128,8 +128,6 @@ export const useIdentityRegistry = () => {
         async ({
           uniqueIdentifier,
           verified,
-          result,
-          queryResultErrors,
         }: {
           uniqueIdentifier?: string
           verified: boolean
@@ -171,7 +169,7 @@ export const useIdentityRegistry = () => {
         },
       )
 
-      onError((err: any) => {
+      onError((err) => {
         console.error("ZKPassport error:", err)
         setError("Failed to initialize ZKPassport verification")
       })
