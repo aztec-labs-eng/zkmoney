@@ -30,10 +30,10 @@ import {
 
 class Token extends Contract.fromAztec(TokenContract as any) {}
 
-const NODE_URL = "http://localhost:8080"
-//const NODE_URL = "https://aztec-alpha-testnet-fullnode.zkv.xyz"
-const WALLET_URL = "http://localhost:5173"
-// const WALLET_URL = "https://app.obsidion.xyz"
+//const NODE_URL = "http://localhost:8080"
+const NODE_URL = "https://aztec-alpha-testnet-fullnode.zkv.xyz"
+//const WALLET_URL = "http://localhost:5173"
+const WALLET_URL = "https://app.obsidion.xyz"
 
 const sdk = new AztecWalletSdk({
   aztecNode: NODE_URL,
@@ -86,7 +86,6 @@ export function Example() {
         account &&
         token &&
         tokenContract &&
-        contractForRegister &&
         token.name === "" &&
         token.symbol === "" &&
         token.decimals === 0
@@ -230,6 +229,12 @@ export function Example() {
       return
     }
 
+    if (!contractForRegister) {
+      setError("Contract for register is required")
+      setLoading(false)
+      return
+    }
+
     if (!amount) {
       setError("Amount is required")
       setLoading(false)
@@ -281,7 +286,18 @@ export function Example() {
         AztecAddress.fromString(recipient),
         parseUnits(amount.toString(), token.decimals),
         0,
-        withAuthWitness ? { authWitnesses: authwitRequests } : undefined,
+        {
+          // authwitness example ( only for private authwit )
+          authWitnesses: authwitRequests,
+          // register contract example ( for the sake of example, actually no need here )
+          registerContracts: [
+            {
+              address: contractForRegister.address,
+              instance: contractForRegister.instance,
+              artifact: contractForRegister.artifact,
+            },
+          ],
+        },
       )
         .send()
         .wait({

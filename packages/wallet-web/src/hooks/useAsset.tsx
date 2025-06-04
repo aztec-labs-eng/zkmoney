@@ -8,6 +8,10 @@ import {
   Balance,
   Balances,
   Token,
+  faucetAssets,
+  NetworkStorage,
+  ContractService,
+  ContractName,
 } from "src/backend"
 import { Asset } from "src/types"
 import { useAccountContext, useNetworkContext } from "src/contexts"
@@ -133,14 +137,12 @@ export const useAsset = () => {
         return
       }
 
-      const allTokens = TokenStorage.getTokens()
-
       let balances: Balances | undefined = {}
       if (isLocal) {
         // Get all tokens instead of account tokens
 
         // Check balances for all tokens
-        allTokens.forEach((token) => {
+        tokens.forEach((token) => {
           const balance = BalanceStorage.getBalance(currentAccount.completeAddress, token.address)
           if (balances && balance) {
             balances[token.address] = balance
@@ -153,7 +155,7 @@ export const useAsset = () => {
           return
         }
 
-        balances = await tokenService.getBalances(kernelAccount, allTokens, signal)
+        balances = await tokenService.getBalances(kernelAccount, tokens, signal)
         console.log("fetchedBalances: ", balances)
 
         if (!balances) {
@@ -311,6 +313,38 @@ export const useAsset = () => {
 
     // Get all tokens, not just current account tokens
     const allTokens = TokenStorage.getTokens()
+
+    // if testnet, push faucet assets to tokens (avoiding duplicates)
+    if (NetworkStorage.isProd()) {
+      // Get existing symbols to avoid duplicates
+      const existingSymbols = new Set(allTokens.map((token) => token.symbol.toLowerCase()))
+
+      // Filter out faucet assets that already exist
+      const newFaucetAssets = faucetAssets.filter(
+        (asset) => !existingSymbols.has(asset.symbol.toLowerCase()),
+      )
+
+      const tokens = []
+      for (const asset of newFaucetAssets) {
+        const address = await ContractService.getInstance().getContractAddress(
+          asset.symbol as ContractName,
+        )
+
+        if (!address) {
+          console.log("No address found for the asset")
+          continue
+        }
+
+        tokens.push({
+          address: address.toString(),
+          name: asset.name,
+          symbol: asset.symbol,
+          decimals: asset.decimals,
+        })
+      }
+
+      allTokens.push(...tokens)
+    }
 
     // Update asset prices
     await tokenService.getTokenPrice()

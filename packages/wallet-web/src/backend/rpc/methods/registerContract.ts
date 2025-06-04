@@ -16,8 +16,6 @@ export async function registerContracts(
 
   // if the contract instance and artifact is already registered, rm it from the list
   for (const serializedContract of serialized) {
-    console.log("serializedContract: ", serializedContract)
-
     const contractMetadata = await pxe.getContractMetadata(
       AztecAddress.fromString(serializedContract.address),
     )
