@@ -80,6 +80,18 @@ export const useContractService = () => {
     if (!contractService) return
 
     const detectVersionBump = async () => {
+      // detect if app still uses old address storage
+      // if so, force minor bump
+      const data = localStorage.getItem("obsidion_addresses")
+      if (data) {
+        const parsedData = JSON.parse(data)
+        if (parsedData.length > 0) {
+          console.log("detected old address storage, forcing minor bump")
+          setVersionToBump("minor")
+          return
+        }
+      }
+
       const currentLocalVersion = contractService.getVersion()
       const versionBump = getVersionBump(currentLocalVersion, CONTRACT_SERVICE_VERSION)
       setVersionToBump(versionBump)
