@@ -2,7 +2,7 @@
 
 Last updated: 1 June 2025
 
-Obsidion Labs, Limited. (“**we**”, “**us**” or “**our**”) values your privacy. In this Privacy
+Obsidion Labs Limited. (“**we**”, “**us**” or “**our**”) values your privacy. In this Privacy
 Policy (“**Policy**”), we describe how we collect, use, and disclose information that we obtain
 about individuals that use our website at [https://app.obsidion.xyz](https://app.obsidion.xyz),
 mobile applications, browser extensions (if applicable), and ZKpassport solution (collectively, the
