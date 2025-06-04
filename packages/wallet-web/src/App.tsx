@@ -13,6 +13,8 @@ import { PaymentLinkProvider } from "src/contexts/PaymentLinkContext"
 import { GoogleOAuthProvider } from "@react-oauth/google"
 import { NotFound } from "./components/NotFound"
 import { Main, WalletPopup } from "./pages"
+import { PrivacyPolicy } from "./components/legal/PrivacyPolicy"
+import { TermsOfService } from "./components/legal/TermsOfService"
 import Plausible from "plausible-tracker"
 
 const App = () => {
@@ -39,6 +41,8 @@ const App = () => {
           <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
             <Routes>
               <Route path="/sign" element={<WalletPopup />} />
+              <Route path="/privacy" element={<PrivacyPolicy />} />
+              <Route path="/terms-of-service" element={<TermsOfService />} />
               <Route
                 path="*"
                 element={
