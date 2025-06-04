@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react"
 import ReactMarkdown from "react-markdown"
 import privacyPolicyContent from "./PrivacyPolicy.md?raw"
 import { useNavigate } from "react-router-dom"
@@ -7,13 +6,8 @@ import cn from "classnames"
 import { useUIConfigContext } from "src/contexts"
 
 export function PrivacyPolicy() {
-  const [content, setContent] = useState("")
   const navigate = useNavigate()
   const { isDarkMode } = useUIConfigContext()
-
-  useEffect(() => {
-    setContent(privacyPolicyContent)
-  }, [])
 
   return (
     <div
@@ -33,7 +27,7 @@ export function PrivacyPolicy() {
           </button>
         </div>
         <div className="prose dark:prose-invert prose-sm sm:prose-base lg:prose-lg mx-auto">
-          <ReactMarkdown>{content}</ReactMarkdown>
+          <ReactMarkdown>{privacyPolicyContent}</ReactMarkdown>
         </div>
       </div>
     </div>
