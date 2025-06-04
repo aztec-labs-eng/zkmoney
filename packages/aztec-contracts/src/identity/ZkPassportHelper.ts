@@ -13,7 +13,7 @@ import {
   getNumberOfPublicInputs,
   CircuitManifest,
 } from "@zkpassport/utils"
-import { ContractProofData } from "./identityRegistryService.js"
+import { ContractProofData } from "../services/IdentityRegistryService.js"
 import { RegistryClient } from "@zkpassport/registry"
 import assert from "assert"
 
