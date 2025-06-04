@@ -1,36 +1,50 @@
 import { KeyPair } from "@obsidion/bridge"
 import { hexToBytes, bytesToHex } from "@noble/curves/abstract/utils"
+import { AccountStorage } from "./AccountStorage"
+import { compAddrToAztecAddrStr } from "src/utils"
 
 export type ConnectionState = {
   connectionString: string
-  keyPair: KeyPair | null
+  accountAddress: string // Aztec address string of the account that created this connection
   remotePublicKey: string | null
   lastConnected: number // Timestamp for tracking recency
   // TOADD: icon?
 }
 
-// Type for serialized version (to be stored in localStorage)
-type SerializedConnectionState = Omit<ConnectionState, "keyPair"> & {
-  keyPair: {
-    privateKey: string
-    publicKey: string
-  } | null
-}
+// Type for serialized version (to be stored in localStorage) - no longer needs keyPair
+type SerializedConnectionState = ConnectionState
 
 export class ConnectionStorage {
   private static STORAGE_KEY = "obsidion-connection-states"
-  private static CURRENT_CONNECTION_ID = "obsidion-current-connection-id"
+  private static GLOBAL_KEYPAIR_KEY = "obsidion-global-keypair"
 
-  static getCurrentConnectionId(): string | null {
-    return localStorage.getItem(this.CURRENT_CONNECTION_ID)
+  // Global keyPair management
+  static getGlobalKeyPair(): KeyPair | null {
+    const keyPairJson = localStorage.getItem(this.GLOBAL_KEYPAIR_KEY)
+    if (!keyPairJson) return null
+
+    try {
+      const serializedKeyPair = JSON.parse(keyPairJson)
+      return {
+        privateKey: hexToBytes(serializedKeyPair.privateKey),
+        publicKey: hexToBytes(serializedKeyPair.publicKey),
+      }
+    } catch (error) {
+      console.error("Error parsing global keyPair:", error)
+      return null
+    }
   }
 
-  static setCurrentConnectionId(connectionString: string): void {
-    localStorage.setItem(this.CURRENT_CONNECTION_ID, connectionString)
+  static setGlobalKeyPair(keyPair: KeyPair): void {
+    const serializedKeyPair = {
+      privateKey: bytesToHex(keyPair.privateKey),
+      publicKey: bytesToHex(keyPair.publicKey),
+    }
+    localStorage.setItem(this.GLOBAL_KEYPAIR_KEY, JSON.stringify(serializedKeyPair))
   }
 
-  static removeCurrentConnectionId(): void {
-    localStorage.removeItem(this.CURRENT_CONNECTION_ID)
+  static removeGlobalKeyPair(): void {
+    localStorage.removeItem(this.GLOBAL_KEYPAIR_KEY)
   }
 
   /**
@@ -41,16 +55,8 @@ export class ConnectionStorage {
     // Get current states
     const states = this.getAllConnectionStates()
 
-    // Serialize the keyPair for storage
-    const serializedState: SerializedConnectionState = {
-      ...connectionState,
-      keyPair: connectionState.keyPair
-        ? {
-            privateKey: bytesToHex(connectionState.keyPair.privateKey),
-            publicKey: bytesToHex(connectionState.keyPair.publicKey),
-          }
-        : null,
-    }
+    // Connection state no longer includes keyPair
+    const serializedState: SerializedConnectionState = connectionState
 
     // Add/update the state with this ID
     states[connectionState.connectionString] = serializedState
@@ -61,7 +67,7 @@ export class ConnectionStorage {
 
   /**
    * Get a connection state by ID
-   * @param id The connection state ID
+   * @param connectionString The connection string
    * @returns The connection state or null if not found
    */
   static getConnectionState(connectionString: string): ConnectionState | null {
@@ -70,16 +76,8 @@ export class ConnectionStorage {
 
     if (!serializedState) return null
 
-    // Deserialize the keyPair from hex strings to Uint8Arrays
-    return {
-      ...serializedState,
-      keyPair: serializedState.keyPair
-        ? {
-            privateKey: hexToBytes(serializedState.keyPair.privateKey),
-            publicKey: hexToBytes(serializedState.keyPair.publicKey),
-          }
-        : null,
-    }
+    // Return the connection state directly (no keyPair deserialization needed)
+    return serializedState
   }
 
   /**
@@ -119,40 +117,33 @@ export class ConnectionStorage {
   }
 
   /**
-   * Set the key pair for a connection
-   * @param connectionString The connection string
-   * @param keyPair The key pair to set
-   */
-  static setKeyPair(connectionString: string, keyPair: KeyPair): void {
-    const state = this.getConnectionState(connectionString)
-    if (state) {
-      state.keyPair = keyPair
-      this.storeConnectionState(state)
-    } else {
-      this.storeConnectionState({
-        connectionString,
-        keyPair,
-        remotePublicKey: null,
-        lastConnected: Date.now(),
-      })
-    }
-  }
-
-  /**
    * Set the remote public key for a connection
    * @param connectionString The connection string
    * @param remotePublicKey The remote public key to set
    */
-  static setRemotePublicKey(connectionString: string, remotePublicKey: string): void {
+  static async setRemotePublicKey(
+    connectionString: string,
+    remotePublicKey: string,
+  ): Promise<void> {
+    const currentAccount = AccountStorage.getCurrentAccount()
+    if (!currentAccount?.completeAddress) {
+      console.error("No current account found when setting remote public key")
+      return
+    }
+
+    const currentAccountAddress = await compAddrToAztecAddrStr(currentAccount.completeAddress)
     const state = this.getConnectionState(connectionString)
+
     if (state) {
       state.remotePublicKey = remotePublicKey
       state.lastConnected = Date.now()
+      // DON'T update account address for existing connections - it should remain tied to the original account
       this.storeConnectionState(state)
     } else {
+      // Only set account address for new connections
       this.storeConnectionState({
         connectionString,
-        keyPair: null,
+        accountAddress: currentAccountAddress,
         remotePublicKey,
         lastConnected: Date.now(),
       })
@@ -161,7 +152,7 @@ export class ConnectionStorage {
 
   /**
    * Update the last connected timestamp for a connection
-   * @param id The connection ID
+   * @param connectionString The connection string
    */
   static updateLastConnected(connectionString: string): void {
     const state = this.getConnectionState(connectionString)
@@ -172,21 +163,8 @@ export class ConnectionStorage {
   }
 
   /**
-   * Remove the key pair for a connection
-   * @param id The connection ID
-   */
-  static removeKeyPair(connectionString: string): void {
-    const state = this.getConnectionState(connectionString)
-    if (state) {
-      // Since keyPair is required, we'll generate a new empty one
-      state.keyPair = { privateKey: new Uint8Array(), publicKey: new Uint8Array() }
-      this.storeConnectionState(state)
-    }
-  }
-
-  /**
    * Remove the remote public key for a connection
-   * @param id The connection ID
+   * @param connectionString The connection string
    */
   static removeRemotePublicKey(connectionString: string): void {
     const state = this.getConnectionState(connectionString)
@@ -197,18 +175,23 @@ export class ConnectionStorage {
   }
 
   /**
-   * Check if a connection can be resumed based on recency
-   * @param id The connection ID
+   * Check if a connection can be resumed based on recency and current account
+   * @param connectionString The connection string
    * @param maxAgeMs Maximum age in milliseconds for a connection to be considered recent
    * @returns Whether the connection can be resumed
    */
-  static canResumeConnection(
+  static async canResumeConnection(
     connectionString: string,
     maxAgeMs: number = 24 * 60 * 60 * 1000,
-  ): boolean {
+  ): Promise<boolean> {
+    const currentAccount = AccountStorage.getCurrentAccount()
+    if (!currentAccount?.completeAddress) {
+      return false
+    }
+
     const state = this.getConnectionState(connectionString)
 
-    if (!state || !state.remotePublicKey || !state.connectionString) {
+    if (!state || !state.remotePublicKey) {
       return false
     }
 
@@ -216,6 +199,42 @@ export class ConnectionStorage {
     const age = now - state.lastConnected
 
     return age < maxAgeMs
+  }
+
+  /**
+   * Get a list of connection IDs that can be resumed (have remotePublicKey and belong to current account)
+   * @param maxAgeMs Maximum age in milliseconds for a connection to be considered recent
+   * @returns Array of resumable connection IDs for current account
+   */
+  static async getResumableConnections(maxAgeMs: number = 24 * 60 * 60 * 1000): Promise<string[]> {
+    const allStates = this.getAllConnectionStates()
+    const resumable: string[] = []
+
+    for (const [connectionString, state] of Object.entries(allStates)) {
+      if (await this.canResumeConnection(connectionString, maxAgeMs)) {
+        resumable.push(connectionString)
+      }
+    }
+
+    return resumable
+  }
+
+  /**
+   * Get all connection IDs for a specific account
+   * @param accountAddress The aztec address string of the account
+   * @returns Array of connection IDs for the specified account
+   */
+  static getConnectionsForAccount(accountAddress: string): string[] {
+    const allStates = this.getAllConnectionStates()
+    const connections: string[] = []
+
+    for (const [connectionString, state] of Object.entries(allStates)) {
+      if (state.accountAddress === accountAddress) {
+        connections.push(connectionString)
+      }
+    }
+
+    return connections
   }
 
   /**

@@ -11,6 +11,7 @@ import {
   AccountStorage,
   NetworkStorage,
   AUTH_TYPE,
+  ContractService,
 } from "src/backend"
 import { ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { useNetworkContext } from "src/contexts"
@@ -25,7 +26,6 @@ import { useEffect, useState } from "react"
 let handleGetAccountInProgress = false
 
 export const popupAccountManager = () => {
-  // const { pxe } = useNetworkContext()
   const { pxe, initializePXE, currentNetwork } = useNetworkContext()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
   const { getAuthenticatorService } = useAuthenticator()
@@ -65,8 +65,12 @@ export const popupAccountManager = () => {
       const accountState = AccountStorage.getCurrentAccount()
       assert(accountState, "Current account not found")
 
-      const nodeURL = NetworkStorage.getNetworkSync().nodeUrl
-      const aztecNode = createAztecNodeClient(nodeURL)
+      // const nodeURL = NetworkStorage.getNetworkSync().nodeUrl
+      const network = NetworkStorage.getNetworkSync()
+      const aztecNode = createAztecNodeClient(network.nodeUrl)
+
+      ContractService.getInstance(aztecNode, currentPXE, network.type as any)
+
       const authenticatorService = await getAuthenticatorService(
         accountState.signKeyConfig.type,
         currentPXE,

@@ -82,6 +82,13 @@ export const simulateTransaction = z
     const { pxe, account } = extraParams
     console.log("account: ", account.getAddress().toString())
 
+    assert(
+      account.getAddress().toString() === requestParam.from,
+      `Account address mismatch: ${account.getAddress().toString()} !== ${
+        requestParam.from
+      }. Caller account doesn't match the current account in the wallet.`,
+    )
+
     try {
       const nodeUrl = NetworkStorage.getNetworkSync().nodeUrl
       const aztecNode = createAztecNodeClient(nodeUrl)

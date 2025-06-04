@@ -48,7 +48,6 @@ export class TokenService extends EventEmitter {
     public userWallet: KernelAccountWalletWithKey | AccountWallet,
   ) {
     super()
-    console.log("TokenService constructor...")
 
     try {
       this.contractService.registerContractWithName("DAI").catch((error) => {
@@ -976,7 +975,6 @@ export class TokenService extends EventEmitter {
           method = "private_balance_of"
         }
 
-        console.log("method in getPrivateBalance: ", method)
         const rawPrivateBalance = await tokenInstance.methods[method](userAddress).simulate()
         console.log("rawPrivateBalance in getPrivateBalance: ", rawPrivateBalance)
         return BigInt(rawPrivateBalance.toString())

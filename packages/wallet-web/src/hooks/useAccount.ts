@@ -12,6 +12,7 @@ import {
   KernelAccountService,
   AUTH_TYPE,
   KernelAuthenticatorService,
+  ConnectionStorage,
 } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useNetworkContext, useContractServiceContext } from "src/contexts"
@@ -44,8 +45,8 @@ export const useAccount = () => {
   const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
   const { obsidionDeployer } = useContractServiceContext()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
-  const { bridge, loadBridge, obsidionRpcService, handleSendResponseToHost } =
-    useObsidionBridge(false)
+  const { getConnectionForRequest, obsidionRpcService, loadBridge, handleSendResponseToHost } =
+    useObsidionBridge(false, kernelAccount)
 
   useEffect(() => {
     const accountExists = AccountStorage.getTotalAccountLen() > 0 ? true : false
@@ -404,7 +405,7 @@ export const useAccount = () => {
   }
 
   useEffect(() => {
-    if (!obsidionRpcService || !bridge || !kernelAccount || !pxe) return
+    if (!obsidionRpcService || !kernelAccount) return
 
     // Handler for queue updates
     const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
@@ -419,7 +420,7 @@ export const useAccount = () => {
       let extraParams: ExtraParams | null = null
 
       switch (latestRequest.rpcRequest.method) {
-        // if method is aztec_call, ignore
+        // if method is aztec_call, handle it (this is the non-popup version)
         case "aztec_call":
           extraParams = {
             account: kernelAccount,
@@ -431,10 +432,52 @@ export const useAccount = () => {
       }
 
       if (!extraParams) {
-        throw new Error("extraParams is null")
+        const error = new Error("extraParams is null")
+        console.error("extraParams is null for method:", latestRequest.rpcRequest.method)
+
+        // Get connection string and request ID for error response
+        const requestId = latestRequest.requestId as string
+        const connectionString = getConnectionForRequest(requestId)
+        if (connectionString) {
+          const errorResponse = {
+            code: -32601,
+            message: `Method not supported: ${latestRequest.rpcRequest.method}`,
+          }
+          try {
+            await handleSendResponseToHost(connectionString, requestId, {
+              error: errorResponse,
+            })
+            console.log("Error response sent to app for unsupported method")
+          } catch (sendError) {
+            console.error("Failed to send error response:", sendError)
+          }
+        }
+        latestRequest.promise.reject(error)
+        obsidionRpcService.removeFromQueue(latestRequest.requestId)
+        return
       }
 
       try {
+        // Get connection string for this request
+        const requestId = latestRequest.requestId as string
+        console.log("requestId: ", requestId)
+        const connectionString = getConnectionForRequest(requestId)
+        console.log("connectionString: ", connectionString)
+        if (!connectionString) {
+          console.error("No connection found for request:", requestId)
+          const error = new Error("No connection found for request")
+          latestRequest.promise.reject(error)
+          obsidionRpcService.removeFromQueue(latestRequest.requestId)
+          return
+        }
+
+        console.log(
+          "Executing method:",
+          latestRequest.rpcRequest.method,
+          "with current account:",
+          kernelAccount.getAddress().toString(),
+        )
+
         const methodResult = await obsidionRpcService.executeMethod(
           latestRequest.rpcRequest.method,
           latestRequest.rpcRequest.params,
@@ -443,10 +486,16 @@ export const useAccount = () => {
 
         console.log("methodResult: ", methodResult)
 
-        // Get topic from requesterId
-        const requestId = latestRequest.requestId as string
-        console.log("requestId: ", requestId)
-        await handleSendResponseToHost(bridge, requestId, methodResult)
+        const responseSent = await handleSendResponseToHost(
+          connectionString,
+          requestId,
+          methodResult,
+        )
+        if (!responseSent) {
+          throw new Error(
+            `Failed to send response - no bridge found for connection: ${connectionString}`,
+          )
+        }
 
         // Also resolve the promise
         latestRequest.promise.resolve(methodResult)
@@ -456,23 +505,41 @@ export const useAccount = () => {
         const message = error instanceof Error ? error.message : String(error)
         console.log("message: ", message)
 
-        // Create error response
-        const errorResponse = {
-          code: -32000,
-          message: message,
+        // Create error response with specific error codes for different types of errors
+        let errorCode = -32000 // Default generic error
+        let errorMessage = message
+
+        // Handle specific error types
+        if (message.includes("Account address mismatch")) {
+          errorCode = -32601 // Method not found/not applicable
+          errorMessage =
+            "Account mismatch: This connection was made with a different account. Please switch to the correct account or reconnect."
+        } else if (message.includes("Caller account doesn't match")) {
+          errorCode = -32601
+          errorMessage =
+            "Account mismatch: The connected account doesn't match the current wallet account."
         }
 
-        // Get topic and request ID
-        const requestId = latestRequest.requestId as string
+        const errorResponse = {
+          code: errorCode,
+          message: errorMessage,
+        }
 
-        // Send error response to app via the bridge
-        try {
-          await handleSendResponseToHost(bridge, requestId, {
-            error: errorResponse,
-          })
-          console.log("Error response sent to app")
-        } catch (sendError) {
-          console.error("Failed to send error response:", sendError)
+        // Get connection string and request ID
+        const requestId = latestRequest.requestId as string
+        const connectionString = getConnectionForRequest(requestId)
+        if (!connectionString) {
+          console.error("No connection found for request:", requestId)
+        } else {
+          // Send error response to app via the bridge
+          try {
+            await handleSendResponseToHost(connectionString, requestId, {
+              error: errorResponse,
+            })
+            console.log("Error response sent to app:", errorResponse)
+          } catch (sendError) {
+            console.error("Failed to send error response:", sendError)
+          }
         }
 
         latestRequest.promise.reject(error)
@@ -491,7 +558,7 @@ export const useAccount = () => {
     return () => {
       obsidionRpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [obsidionRpcService, bridge, kernelAccount, pxe])
+  }, [obsidionRpcService, kernelAccount, getConnectionForRequest, handleSendResponseToHost])
 
   // When popup newly creates an account, this event listener is triggered
   // and reloads the account storage in the original page
