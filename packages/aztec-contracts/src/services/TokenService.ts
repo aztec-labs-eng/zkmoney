@@ -6,8 +6,11 @@ import {
   Fr,
   AztecNode,
   SendMethodOptions,
+  readFieldCompressedString,
 } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
+import { EventEmitter } from "eventemitter3"
+import { type DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js"
 import { KernelAccountWalletWithKey } from "../kernel/index.js"
 import {
   simulatePublicCall,
@@ -15,12 +18,10 @@ import {
   TokenTransactionResult,
   TESTNET_TIMEOUT,
 } from "../utils/index.js"
-import { EventEmitter } from "eventemitter3"
 import { ContractName, ContractService } from "./ContractService.js"
-import { readFieldCompressedString } from "@aztec/aztec.js"
-import { type DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js"
 import { getPaymentOptions } from "../fee/getPaymentOptions.js"
 import { assert } from "ts-essentials"
+import { TokenContract } from "../artifacts/Token.js"
 
 const EMAIL_REGISTRY_URL = "https://registry.obsidion.xyz/email"
 
@@ -42,29 +43,44 @@ export type Token = {
 export class TokenService extends EventEmitter {
   private contractService: ContractService = ContractService.getInstance()
 
-  constructor(
+  private constructor(
     public pxe: PXE,
     public node: AztecNode,
     public userWallet: KernelAccountWalletWithKey | AccountWallet,
   ) {
     super()
+  }
+
+  /**
+   * Static factory method to create a TokenService instance with proper async initialization
+   * @param pxe PXE instance
+   * @param node AztecNode instance
+   * @param userWallet User wallet instance
+   * @returns Promise<TokenService> - Fully initialized TokenService instance
+   */
+  public static async create(
+    pxe: PXE,
+    node: AztecNode,
+    userWallet: KernelAccountWalletWithKey | AccountWallet,
+  ): Promise<TokenService> {
+    const instance = new TokenService(pxe, node, userWallet)
 
     try {
-      this.contractService.registerContractWithName("DAI").catch((error) => {
-        console.error("Error registering DAI token contract:", error)
-      })
-      this.contractService.registerContractWithName("USDC").catch((error) => {
-        console.error("Error registering USDC token contract:", error)
-      })
-      this.contractService.registerContractWithName("ETH").catch((error) => {
-        console.error("Error registering ETH token contract:", error)
-      })
-      this.contractService.registerContractWithName("tokenDripper").catch((error) => {
-        console.error("Error registering token dripper contract:", error)
-      })
+      // Register all contracts concurrently and await them properly
+      await Promise.allSettled([
+        instance.contractService.registerContractWithName("DAI"),
+        instance.contractService.registerContractWithName("USDC"),
+        instance.contractService.registerContractWithName("ETH"),
+        instance.contractService.registerContractWithName("tokenDripper"),
+      ])
+
+      console.log("TokenService initialized with all contracts registered")
     } catch (error) {
-      console.error("Error getting ContractService instance:", error)
+      console.error("Error during TokenService initialization:", error)
+      // Don't throw here since we want the service to be usable even if some contracts fail to register
     }
+
+    return instance
   }
 
   public async getTokenInstanceFromAddress(address: AztecAddress) {
@@ -84,7 +100,9 @@ export class TokenService extends EventEmitter {
     name: string,
     symbol: string,
     decimals: number,
-  ) {
+    minter?: AztecAddress,
+    options?: SendMethodOptions,
+  ): Promise<TokenContract> {
     console.log(
       "[TokenTransactionService.deployToken]...",
       "wallet: ",
@@ -92,16 +110,16 @@ export class TokenService extends EventEmitter {
       "token: ",
       name,
     )
-    const dripperAddress = await this.contractService.getContractAddress("tokenDripper")
+    minter = minter ?? (await this.contractService.getContractAddress("tokenDripper"))
     const tokenArtifact = await this.contractService.getArtifactForContract(symbol as ContractName)
 
     try {
-      const options = await getPaymentOptions(true)
+      options = options ?? (await getPaymentOptions(true))
 
       const deploy = await Contract.deploy(
         deployerWallet,
         tokenArtifact,
-        [name, symbol, decimals, dripperAddress, deployerWallet.getAddress()],
+        [name, symbol, decimals, minter, deployerWallet.getAddress()],
         "constructor_with_minter",
       )
         .send({
@@ -113,7 +131,7 @@ export class TokenService extends EventEmitter {
           timeout: TESTNET_TIMEOUT,
         })
 
-      return deploy.contract.address
+      return deploy.contract as TokenContract
     } catch (error) {
       console.error("Error deploying contract:", error)
       throw error
@@ -185,18 +203,20 @@ export class TokenService extends EventEmitter {
    * @returns Async transaction with transaction hash
    */
   public async sendToken(
-    // tokenAddress: AztecAddress,
     token: Token,
     recipient: AztecAddress,
     amount: string,
     sourceView: "public" | "private",
     destinationView: "public" | "private",
+    // senderWallet: KernelAccountWalletWithKey | AccountWallet,
+    options?: SendMethodOptions,
     useRawAmount: boolean = false,
   ) {
     if (Number(amount) <= 0) {
       throw new Error("Send amount must be greater than zero")
     }
 
+    // const userWallet = senderWallet ?? this.userWallet
     const userWallet = this.userWallet
 
     this.emit("status", "initializing", 10)
@@ -216,7 +236,7 @@ export class TokenService extends EventEmitter {
       ? BigInt(amount)
       : await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
 
-    const options = await getPaymentOptions()
+    options = options ?? (await getPaymentOptions(true))
 
     try {
       return createAsyncTransaction(
@@ -622,10 +642,6 @@ export class TokenService extends EventEmitter {
     }
   }
 
-  public async importTokenContract(address: AztecAddress) {
-    return await this.contractService.registerContractWithAddress(address)
-  }
-
   public async fetchTokenInformation(token: Token | string) {
     if (!this.pxe || !this.node || !this.userWallet) {
       throw new Error("PXE or Aztec Node or Kernel Account not initialized")
@@ -645,7 +661,7 @@ export class TokenService extends EventEmitter {
       tokenAddress = AztecAddress.fromString(token)
     }
 
-    await this.importTokenContract(tokenAddress)
+    await this.contractService.registerContractWithAddress(tokenAddress)
 
     // Execute all calls in parallel
     const [decodedName, decodedSymbol, parsedDecimals] = await Promise.all([
@@ -698,7 +714,7 @@ export class TokenService extends EventEmitter {
       }
       try {
         // Use contract methods directly
-        const tokenNameFr = await tokenInstance.methods.public_get_name().simulate()
+        const tokenNameFr = await tokenInstance.methods.name().simulate()
         const tokenName = readFieldCompressedString(tokenNameFr)
         return tokenName
       } catch (error) {
@@ -741,7 +757,7 @@ export class TokenService extends EventEmitter {
       }
       try {
         // Use contract methods directly
-        const tokenSymbolFr = await tokenInstance.methods.public_get_symbol().simulate()
+        const tokenSymbolFr = await tokenInstance.methods.symbol().simulate()
         const tokenSymbol = readFieldCompressedString(tokenSymbolFr)
         return tokenSymbol
       } catch (error) {
@@ -779,7 +795,7 @@ export class TokenService extends EventEmitter {
       }
       try {
         // Use contract methods directly
-        const tokenDecimals = await tokenInstance.methods.public_get_decimals().simulate()
+        const tokenDecimals = await tokenInstance.methods.decimals().simulate()
         return parseInt(tokenDecimals)
       } catch (error) {
         console.error("Error getting token decimals:", error)
@@ -789,7 +805,7 @@ export class TokenService extends EventEmitter {
   }
 
   public async getBalances(
-    wallet: KernelAccountWalletWithKey,
+    wallet: KernelAccountWalletWithKey | AccountWallet,
     tokens: Token[],
     signal: AbortSignal,
   ): Promise<Balances | undefined> {

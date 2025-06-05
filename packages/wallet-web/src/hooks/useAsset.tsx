@@ -58,12 +58,17 @@ export const useAsset = () => {
   useEffect(() => {
     if (!pxe || !aztecNode || !kernelAccount) return
 
-    if (tokenService && tokenService.userWallet.getAddress().equals(kernelAccount.getAddress())) {
-      return
+    const initializeTokenService = async () => {
+      if (tokenService && tokenService.userWallet.getAddress().equals(kernelAccount.getAddress())) {
+        return
+      }
+
+      // const newTokenService = new TokenService(pxe, aztecNode, kernelAccount)
+      const newTokenService = await TokenService.create(pxe, aztecNode, kernelAccount)
+      setTokenService(newTokenService)
     }
 
-    const newTokenService = new TokenService(pxe, aztecNode, kernelAccount)
-    setTokenService(newTokenService)
+    initializeTokenService()
   }, [pxe, aztecNode, kernelAccount, tokenService])
   // }, [pxe, aztecNode, kernelAccount])
 

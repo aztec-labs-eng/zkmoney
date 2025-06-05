@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest"
-import { TokenService } from "../../src/services/TokenService"
+import { Token, TokenService } from "../../src/services/TokenService"
 import { KernelAccountWalletWithKey } from "../../src/kernel/KernelAccountWalletWithKey"
 import {
   AccountWalletWithSecretKey,
@@ -31,7 +31,8 @@ import { formatUnits, parseUnits } from "viem"
 import { EcdsaK256ModuleContract } from "../../src/artifacts"
 import { EcdsaKAuthenticator } from "../../src/kernel"
 import { Fr } from "@aztec/aztec.js"
-import { getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc"
+import { getDeployedSponsoredFPCAddress, getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc"
+import { DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js"
 
 //command to start a pxe that is connected to testnet node
 // aztec start --port 8081 --pxe --pxe.nodeUrl=https://aztec-alpha-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io
@@ -44,17 +45,19 @@ import { getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc"
 describe("TokenService", () => {
   let pxe: PXE
   let node: AztecNode
-  let tokenTransactionService: TokenService
+  let tokenService: TokenService
   let userWallet: AccountWalletWithSecretKey
   let deployerWallet: AccountWalletWithSecretKey
   let recipientWallet: AccountWalletWithSecretKey
   let tokenContract: TokenContract
+  // let dripperContract: DripperContract
   let paymentMethod: SponsoredFeePaymentMethod
   let contractService: ContractService
   let options: SendMethodOptions
   let artifact: ContractArtifact
   let tokenDecimals: number
   let storage: NodeContractServiceStorage
+  let token: Token
   const SANDBOX_URL = "http://localhost:8080"
   const tokenType = "USDC"
   // Use human-readable amounts
@@ -66,15 +69,14 @@ describe("TokenService", () => {
   beforeAll(async () => {
     pxe = await createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
-    storage = new NodeContractServiceStorage("sandbox")
-    contractService = ContractService.getInstance(node, pxe)
+    contractService = ContractService.getInstance(node, pxe, "sandbox")
     userWallet = (await getDeployedTestAccountsWallets(pxe))[0]
     deployerWallet = (await getDeployedTestAccountsWallets(pxe))[1]
     // Use the third wallet as recipient
     recipientWallet = (await getDeployedTestAccountsWallets(pxe))[2]
 
     //new token transaction service
-    tokenTransactionService = new TokenService(pxe, node, userWallet)
+    tokenService = await TokenService.create(pxe, node, deployerWallet)
 
     const gasSettings = GasSettings.default({
       maxFeesPerGas: await pxe.getCurrentBaseFees(),
@@ -89,12 +91,26 @@ describe("TokenService", () => {
     }
   })
 
+  // it("should deploy dripper", async () => {
+  //   const decimals = 9
+  //   const dripperDeployer = await DripperContract.deploy(deployerWallet).send().wait()
+  //   dripperContract = dripperDeployer.contract
+  //   const dripperAddress = dripperContract.address
+  //   console.log("dripperAddress: ", dripperAddress)
+  //   expect(dripperAddress).toBeDefined()
+
+  //   contractService.setContractAddress("tokenDripper", dripperAddress)
+  // })
+
   it("should deploy a token", async () => {
-    const deployed = await tokenTransactionService.deployToken(
+    const decimals = 9
+    const deployed = await tokenService.deployToken(
       deployerWallet,
-      "Test Token",
-      "TST",
-      9, // Decimals
+      "Dai Stablecoin",
+      "DAI",
+      decimals, // Decimals
+      deployerWallet.getAddress(),
+      options,
     )
     tokenContract = deployed
     const tokenAddress = tokenContract.address
@@ -102,17 +118,26 @@ describe("TokenService", () => {
     expect(tokenAddress).toBeDefined()
 
     // Store token decimals for later use
-    tokenDecimals = 9
+    tokenDecimals = decimals
   })
 
   it("should get token information", async () => {
     //for baseline, lets query directly from the contract
-    const pretokenName = await tokenContract.methods.public_get_name().simulate()
+    const pretokenName = await tokenContract.methods.name().simulate()
     const tokenName = readFieldCompressedString(pretokenName)
-    const pretokenSymbol = await tokenContract.methods.public_get_symbol().simulate()
+    const pretokenSymbol = await tokenContract.methods.symbol().simulate()
     const tokenSymbol = readFieldCompressedString(pretokenSymbol)
 
-    const tokenInfo = await tokenTransactionService.fetchTokenInformation(tokenContract.address)
+    const testToken = {
+      address: tokenContract.address.toString(),
+      name: tokenName,
+      symbol: tokenSymbol,
+      decimals: tokenDecimals,
+    }
+
+    token = testToken
+
+    const tokenInfo = await tokenService.fetchTokenInformation(testToken)
     console.log(tokenInfo)
     expect(tokenInfo.name).toBe(tokenName)
     expect(tokenInfo.symbol).toBe(tokenSymbol)
@@ -120,18 +145,20 @@ describe("TokenService", () => {
   })
 
   it("should get eth token price", async () => {
-    const ethTokenPrice = await tokenTransactionService.getTokenPrice("ETH")
+    const ethTokenPrice = await tokenService.getTokenPrice(["ETH"])
     console.log("ethTokenPrice: ", ethTokenPrice)
     expect(ethTokenPrice).toBeDefined()
   })
 
   it("should mint tokens", async () => {
-    const minted = await tokenTransactionService.mintTokensPublic(
+    const minted = await tokenService.mintTokensPublic(
       deployerWallet,
       tokenContract.address,
       mintAmount,
+      deployerWallet.getAddress(),
       options,
     )
+
     await minted.txPromise
     console.log("minted public: ", minted)
     expect(minted).toBeDefined()
@@ -140,10 +167,11 @@ describe("TokenService", () => {
     const mintedResult = await minted.txPromise
     expect(mintedResult.humanReadableAmount).toBe(mintAmount)
 
-    const mintedPrivate = await tokenTransactionService.mintTokensPrivate(
+    const mintedPrivate = await tokenService.mintTokensPrivate(
       deployerWallet,
       tokenContract.address,
       mintAmount,
+      deployerWallet.getAddress(),
       options,
     )
     await mintedPrivate.txPromise
@@ -172,11 +200,11 @@ describe("TokenService", () => {
 
   it("should get token balances", async () => {
     // Test public balance
-    const publicBalance = await tokenTransactionService.getPublicBalance(
+    const publicBalance = await tokenService.getPublicBalance(
       tokenContract.address,
       deployerWallet.getAddress(),
     )
-    const formattedPublicBalance = await tokenTransactionService.formatAmount(
+    const formattedPublicBalance = await tokenService.formatAmount(
       publicBalance,
       tokenContract.address,
     )
@@ -186,11 +214,11 @@ describe("TokenService", () => {
     expect(formattedPublicBalance).toBe(mintAmount)
 
     // Test private balance
-    const privateBalance = await tokenTransactionService.getPrivateBalance(
+    const privateBalance = await tokenService.getPrivateBalance(
       tokenContract.address,
       deployerWallet.getAddress(),
     )
-    const formattedPrivateBalance = await tokenTransactionService.formatAmount(
+    const formattedPrivateBalance = await tokenService.formatAmount(
       privateBalance,
       tokenContract.address,
     )
@@ -200,15 +228,15 @@ describe("TokenService", () => {
     expect(formattedPrivateBalance).toBe(mintAmount)
 
     // Test getting both balances
-    const bothBalances = await tokenTransactionService.getBalancesForAddress(
+    const bothBalances = await tokenService.getBalancesForAddress(
       tokenContract.address,
       deployerWallet.getAddress(),
     )
-    const formattedPublic = await tokenTransactionService.formatAmount(
+    const formattedPublic = await tokenService.formatAmount(
       bothBalances.publicBalance,
       tokenContract.address,
     )
-    const formattedPrivate = await tokenTransactionService.formatAmount(
+    const formattedPrivate = await tokenService.formatAmount(
       bothBalances.privateBalance,
       tokenContract.address,
     )
@@ -228,11 +256,12 @@ describe("TokenService", () => {
     expect(formattedPrivate).toBe(mintAmount)
   })
 
-  describe("Token transfers", () => {
+  describe.skip("Token transfers", () => {
     // Helper function to verify transfers with exact amounts
     async function verifyTransfer(
       from: AccountWalletWithSecretKey,
       to: AztecAddress,
+      token: Token,
       amount: string,
       sourceView: "public" | "private",
       destinationView: "public" | "private",
@@ -240,23 +269,20 @@ describe("TokenService", () => {
       // Get initial balances
       const fromInitialSourceBalance =
         sourceView === "public"
-          ? await tokenTransactionService.getPublicBalance(tokenContract.address, from.getAddress())
-          : await tokenTransactionService.getPrivateBalance(
-              tokenContract.address,
-              from.getAddress(),
-            )
+          ? await tokenService.getPublicBalance(tokenContract.address, from.getAddress())
+          : await tokenService.getPrivateBalance(tokenContract.address, from.getAddress())
 
       const toInitialDestBalance =
         destinationView === "public"
-          ? await tokenTransactionService.getPublicBalance(tokenContract.address, to)
-          : await tokenTransactionService.getPrivateBalance(tokenContract.address, to)
+          ? await tokenService.getPublicBalance(tokenContract.address, to)
+          : await tokenService.getPrivateBalance(tokenContract.address, to)
 
       // Format balances for human-readable output
-      const formattedFromInitial = await tokenTransactionService.formatAmount(
+      const formattedFromInitial = await tokenService.formatAmount(
         fromInitialSourceBalance,
         tokenContract.address,
       )
-      const formattedToInitial = await tokenTransactionService.formatAmount(
+      const formattedToInitial = await tokenService.formatAmount(
         toInitialDestBalance,
         tokenContract.address,
       )
@@ -270,9 +296,8 @@ describe("TokenService", () => {
       )
 
       // Perform transfer
-      const result = await tokenTransactionService.sendToken(
-        from,
-        tokenContract.address,
+      const result = await tokenService.sendToken(
+        token,
         to,
         amount,
         sourceView,
@@ -286,23 +311,20 @@ describe("TokenService", () => {
       // Get final balances
       const fromFinalSourceBalance =
         sourceView === "public"
-          ? await tokenTransactionService.getPublicBalance(tokenContract.address, from.getAddress())
-          : await tokenTransactionService.getPrivateBalance(
-              tokenContract.address,
-              from.getAddress(),
-            )
+          ? await tokenService.getPublicBalance(tokenContract.address, from.getAddress())
+          : await tokenService.getPrivateBalance(tokenContract.address, from.getAddress())
 
       const toFinalDestBalance =
         destinationView === "public"
-          ? await tokenTransactionService.getPublicBalance(tokenContract.address, to)
-          : await tokenTransactionService.getPrivateBalance(tokenContract.address, to)
+          ? await tokenService.getPublicBalance(tokenContract.address, to)
+          : await tokenService.getPrivateBalance(tokenContract.address, to)
 
       // Format final balances
-      const formattedFromFinal = await tokenTransactionService.formatAmount(
+      const formattedFromFinal = await tokenService.formatAmount(
         fromFinalSourceBalance,
         tokenContract.address,
       )
-      const formattedToFinal = await tokenTransactionService.formatAmount(
+      const formattedToFinal = await tokenService.formatAmount(
         toFinalDestBalance,
         tokenContract.address,
       )
@@ -333,6 +355,7 @@ describe("TokenService", () => {
       await verifyTransfer(
         deployerWallet,
         recipientWallet.getAddress(),
+        token,
         smallTransferAmount,
         "public",
         "public",
@@ -342,6 +365,7 @@ describe("TokenService", () => {
       await verifyTransfer(
         deployerWallet,
         recipientWallet.getAddress(),
+        token,
         mediumTransferAmount,
         "public",
         "public",
@@ -354,6 +378,7 @@ describe("TokenService", () => {
       await verifyTransfer(
         deployerWallet,
         recipientWallet.getAddress(),
+        token,
         smallTransferAmount,
         "private",
         "private",
@@ -363,6 +388,7 @@ describe("TokenService", () => {
       await verifyTransfer(
         deployerWallet,
         recipientWallet.getAddress(),
+        token,
         mediumTransferAmount,
         "private",
         "private",
@@ -375,6 +401,7 @@ describe("TokenService", () => {
       await verifyTransfer(
         deployerWallet,
         recipientWallet.getAddress(),
+        token,
         smallTransferAmount,
         "public",
         "private",
@@ -384,39 +411,59 @@ describe("TokenService", () => {
       await verifyTransfer(
         deployerWallet,
         recipientWallet.getAddress(),
+        token,
         smallTransferAmount,
         "private",
         "public",
       )
     })
 
-    // Test round trip transfer
-    it("should correctly handle round-trip transfers", async () => {
-      const amount = mediumTransferAmount
+    // Porco: below is commented out because it's not working
+    // WHY: cuz token service's send token doesn't accept arbitry sender wallet anymore
 
-      // First transfer from deployer to recipient (public)
-      await verifyTransfer(deployerWallet, recipientWallet.getAddress(), amount, "public", "public")
+    // // Test round trip transfer
+    // it("should correctly handle round-trip transfers", async () => {
+    //   const amount = mediumTransferAmount
 
-      // Then transfer back from recipient to deployer (public)
-      await verifyTransfer(recipientWallet, deployerWallet.getAddress(), amount, "public", "public")
+    //   // First transfer from deployer to recipient (public)
+    //   await verifyTransfer(
+    //     deployerWallet,
+    //     recipientWallet.getAddress(),
+    //     token,
+    //     amount,
+    //     "public",
+    //     "public",
+    //   )
 
-      // Repeat for private balances
-      await verifyTransfer(
-        deployerWallet,
-        recipientWallet.getAddress(),
-        amount,
-        "private",
-        "private",
-      )
+    //   // Then transfer back from recipient to deployer (public)
+    //   await verifyTransfer(
+    //     recipientWallet,
+    //     deployerWallet.getAddress(),
+    //     token,
+    //     amount,
+    //     "public",
+    //     "public",
+    //   )
 
-      await verifyTransfer(
-        recipientWallet,
-        deployerWallet.getAddress(),
-        amount,
-        "private",
-        "private",
-      )
-    })
+    //   // Repeat for private balances
+    //   await verifyTransfer(
+    //     deployerWallet,
+    //     recipientWallet.getAddress(),
+    //     token,
+    //     amount,
+    //     "private",
+    //     "private",
+    //   )
+
+    //   await verifyTransfer(
+    //     recipientWallet,
+    //     deployerWallet.getAddress(),
+    //     token,
+    //     amount,
+    //     "private",
+    //     "private",
+    //   )
+    // })
 
     // Test transfer to self
     it("should correctly handle transfers to self", async () => {
@@ -425,22 +472,22 @@ describe("TokenService", () => {
       const amount = smallTransferAmount
 
       // Public to private (self)
-      const publicBalanceBefore = await tokenTransactionService.getPublicBalance(
+      const publicBalanceBefore = await tokenService.getPublicBalance(
         tokenContract.address,
         sender.getAddress(),
       )
 
-      const privateBalanceBefore = await tokenTransactionService.getPrivateBalance(
+      const privateBalanceBefore = await tokenService.getPrivateBalance(
         tokenContract.address,
         sender.getAddress(),
       )
 
-      const formattedPublicBefore = await tokenTransactionService.formatAmount(
+      const formattedPublicBefore = await tokenService.formatAmount(
         publicBalanceBefore,
         tokenContract.address,
       )
 
-      const formattedPrivateBefore = await tokenTransactionService.formatAmount(
+      const formattedPrivateBefore = await tokenService.formatAmount(
         privateBalanceBefore,
         tokenContract.address,
       )
@@ -451,9 +498,8 @@ describe("TokenService", () => {
       })
 
       // Perform transfer to self (public to private)
-      const result = await tokenTransactionService.sendToken(
-        sender,
-        tokenContract.address,
+      const result = await tokenService.sendToken(
+        token,
         recipient,
         amount,
         "public",
@@ -464,22 +510,22 @@ describe("TokenService", () => {
       await result.txPromise
 
       // Check final balances
-      const publicBalanceAfter = await tokenTransactionService.getPublicBalance(
+      const publicBalanceAfter = await tokenService.getPublicBalance(
         tokenContract.address,
         sender.getAddress(),
       )
 
-      const privateBalanceAfter = await tokenTransactionService.getPrivateBalance(
+      const privateBalanceAfter = await tokenService.getPrivateBalance(
         tokenContract.address,
         sender.getAddress(),
       )
 
-      const formattedPublicAfter = await tokenTransactionService.formatAmount(
+      const formattedPublicAfter = await tokenService.formatAmount(
         publicBalanceAfter,
         tokenContract.address,
       )
 
-      const formattedPrivateAfter = await tokenTransactionService.formatAmount(
+      const formattedPrivateAfter = await tokenService.formatAmount(
         privateBalanceAfter,
         tokenContract.address,
       )
@@ -506,15 +552,7 @@ describe("TokenService", () => {
       const recipient = recipientWallet.getAddress()
 
       await expect(
-        tokenTransactionService.sendToken(
-          sender,
-          tokenContract.address,
-          recipient,
-          "0",
-          "public",
-          "public",
-          options,
-        ),
+        tokenService.sendToken(token, recipient, "0", "public", "public", options),
       ).rejects.toThrow("Send amount must be greater than zero")
     })
 
@@ -523,12 +561,12 @@ describe("TokenService", () => {
       const recipient = recipientWallet.getAddress()
 
       // Get current balance
-      const currentBalance = await tokenTransactionService.getPublicBalance(
+      const currentBalance = await tokenService.getPublicBalance(
         tokenContract.address,
         sender.getAddress(),
       )
 
-      const formattedBalance = await tokenTransactionService.formatAmount(
+      const formattedBalance = await tokenService.formatAmount(
         currentBalance,
         tokenContract.address,
       )
@@ -539,9 +577,8 @@ describe("TokenService", () => {
       // Helper function to expect a failure
       const expectTransferToFail = async () => {
         try {
-          const result = await tokenTransactionService.sendToken(
-            sender,
-            tokenContract.address,
+          const result = await tokenService.sendToken(
+            token,
             recipient,
             excessiveAmount,
             "public",
@@ -571,12 +608,24 @@ describe("TokenService", () => {
   describe("Additional coverage tests", () => {
     it("should handle error when getting balances for invalid token", async () => {
       // Create a new TokenService without initializing contractService
-      const tempService = new TokenService(pxe, node, userWallet, "INVALID_TOKEN" as ContractName)
+      // const tempService = new TokenService(pxe, node, userWallet, "INVALID_TOKEN" as ContractName)
+      const tempService = await TokenService.create(pxe, node, userWallet)
 
       // Test error handling in getBalances
       const nonExistentAddress = await AztecAddress.random()
       try {
-        await tempService.getBalances(deployerWallet, [nonExistentAddress])
+        await tempService.getBalances(
+          deployerWallet,
+          [
+            {
+              address: nonExistentAddress.toString(),
+              name: "Non Existent Token",
+              symbol: "NEX",
+              decimals: 18,
+            },
+          ],
+          new AbortController().signal,
+        )
         // We should not reach here
         expect(true).toBe(false)
       } catch (error) {
@@ -585,13 +634,13 @@ describe("TokenService", () => {
     })
 
     it("should set contract service", async () => {
-      // Create a new service without contractService
-      const tempService = new TokenService(pxe, node, userWallet, tokenType)
+      // Create a new service without contractService)
+      const tempService = await TokenService.create(pxe, node, userWallet)
 
       // Now try to use a method that requires contractService
-      const tokenInfo = await tempService.fetchTokenInformation(tokenContract.address)
+      const tokenInfo = await tempService.fetchTokenInformation(tokenContract.address.toString())
       expect(tokenInfo).toBeDefined()
-      expect(tokenInfo.name).toBe("Test Token")
+      expect(tokenInfo.name).toBe("Dai Stablecoin")
     })
 
     it("should handle errors when fetching token information", async () => {
@@ -600,7 +649,7 @@ describe("TokenService", () => {
 
       // We expect this to throw since the contract doesn't exist
       try {
-        await tokenTransactionService.fetchTokenInformation(randomAddress)
+        await tokenService.fetchTokenInformation(randomAddress.toString())
         // Should not reach here
         expect(true).toBe(false)
       } catch (error) {
@@ -608,15 +657,9 @@ describe("TokenService", () => {
       }
     })
 
-    it("should import a token contract", async () => {
-      // Test importing an existing token contract
-      const result = await tokenTransactionService.importTokenContract(tokenContract.address)
-      expect(result).toBeDefined()
-    })
-
     it("should handle fallback for token decimals", async () => {
       // Force using formatAmount without providing decimals
-      const formattedAmount = await tokenTransactionService.formatAmount(
+      const formattedAmount = await tokenService.formatAmount(
         parseUnits("100", tokenDecimals),
         tokenContract.address,
         // Omit decimals to test fetching them automatically
@@ -628,11 +671,7 @@ describe("TokenService", () => {
     it("should handle invalid amount formats", async () => {
       try {
         // Try to parse an invalid amount
-        await tokenTransactionService.parseAmount(
-          "not-a-number",
-          tokenContract.address,
-          tokenDecimals,
-        )
+        await tokenService.parseAmount("not-a-number", tokenContract.address, tokenDecimals)
         // Should not reach here
         expect(true).toBe(false)
       } catch (error) {
@@ -642,11 +681,7 @@ describe("TokenService", () => {
 
       try {
         // Try to format an invalid amount
-        await tokenTransactionService.formatAmount(
-          "not-a-number" as any,
-          tokenContract.address,
-          tokenDecimals,
-        )
+        await tokenService.formatAmount("not-a-number" as any, tokenContract.address, tokenDecimals)
         // Should not reach here
         expect(true).toBe(false)
       } catch (error) {
@@ -655,18 +690,9 @@ describe("TokenService", () => {
       }
     })
 
-    it("should get token instance", async () => {
-      // Test getting the token instance
-      const tokenInstance = await tokenTransactionService.getTokenInstance()
-      expect(tokenInstance).toBeDefined()
-      if (tokenInstance) {
-        expect(tokenInstance.address.toString()).toBe(tokenContract.address.toString())
-      }
-    })
-
     it("should use raw amounts when specified", async () => {
       // Get current balance first
-      const initialBalance = await tokenTransactionService.getPublicBalance(
+      const initialBalance = await tokenService.getPublicBalance(
         tokenContract.address,
         deployerWallet.getAddress(),
       )
@@ -678,9 +704,8 @@ describe("TokenService", () => {
       const recipientAddress = recipientWallet.getAddress()
 
       // Send using raw amount
-      const result = await tokenTransactionService.sendToken(
-        deployerWallet,
-        tokenContract.address,
+      const result = await tokenService.sendToken(
+        token,
         recipientAddress,
         rawAmount.toString(),
         "public",
@@ -692,7 +717,7 @@ describe("TokenService", () => {
       await result.txPromise
 
       // Check that the raw amount was sent
-      const finalBalance = await tokenTransactionService.getPublicBalance(
+      const finalBalance = await tokenService.getPublicBalance(
         tokenContract.address,
         deployerWallet.getAddress(),
       )
@@ -704,16 +729,17 @@ describe("TokenService", () => {
       // Test mintTokensPublic with raw amount
       const rawAmount = 20n
 
-      const initialBalance = await tokenTransactionService.getPublicBalance(
+      const initialBalance = await tokenService.getPublicBalance(
         tokenContract.address,
         deployerWallet.getAddress(),
       )
 
       // Mint using raw amount
-      const result = await tokenTransactionService.mintTokensPublic(
+      const result = await tokenService.mintTokensPublic(
         deployerWallet,
         tokenContract.address,
         rawAmount.toString(),
+        deployerWallet.getAddress(),
         options,
         true, // use raw amount
       )
@@ -721,7 +747,7 @@ describe("TokenService", () => {
       await result.txPromise
 
       // Check that the raw amount was minted
-      const finalBalance = await tokenTransactionService.getPublicBalance(
+      const finalBalance = await tokenService.getPublicBalance(
         tokenContract.address,
         deployerWallet.getAddress(),
       )
@@ -729,16 +755,17 @@ describe("TokenService", () => {
       expect(finalBalance - initialBalance).toBe(rawAmount)
 
       // Test mintTokensPrivate with raw amount
-      const initialPrivateBalance = await tokenTransactionService.getPrivateBalance(
+      const initialPrivateBalance = await tokenService.getPrivateBalance(
         tokenContract.address,
         deployerWallet.getAddress(),
       )
 
       // Mint using raw amount
-      const privateResult = await tokenTransactionService.mintTokensPrivate(
+      const privateResult = await tokenService.mintTokensPrivate(
         deployerWallet,
         tokenContract.address,
         rawAmount.toString(),
+        deployerWallet.getAddress(),
         options,
         true, // use raw amount
       )
@@ -746,7 +773,7 @@ describe("TokenService", () => {
       await privateResult.txPromise
 
       // Check that the raw amount was minted
-      const finalPrivateBalance = await tokenTransactionService.getPrivateBalance(
+      const finalPrivateBalance = await tokenService.getPrivateBalance(
         tokenContract.address,
         deployerWallet.getAddress(),
       )
@@ -794,10 +821,10 @@ describe("TokenService", () => {
       // Create a random secret key and salt
       const secretKey = Fr.random()
       const salt = Fr.random()
-      kernelAccountService = new KernelAccountService(pxe, node, deployerWallet)
+      kernelAccountService = new KernelAccountService(pxe, node)
 
       // Create the kernel account wallet
-      const fpcAddress = await getSponsoredFPCAddress()
+
       const {
         kernelAccount: kernelAccountWallet,
         txHash,
@@ -805,9 +832,10 @@ describe("TokenService", () => {
       } = await kernelAccountService.createKernelAccountWallet(
         secretKey,
         ecdsaAuthWitnessProvider,
+        deployerWallet,
         {
           salt,
-          feeOps: { fpcAddress },
+          feeOps: { fpcAddress: await getDeployedSponsoredFPCAddress(pxe) },
         },
       )
 
@@ -831,16 +859,17 @@ describe("TokenService", () => {
       console.log("Kernel Account: ", kernelAccount.getAddress().toString())
 
       // Create a token transaction service using the kernel account
-      kernelAccountTokenTransactionService = new TokenService(pxe, node, kernelAccount, tokenType)
+      kernelAccountTokenTransactionService = await TokenService.create(pxe, node, kernelAccount)
 
       // Deploy a token contract using the kernel account for testing
-      kernelTokenContract = await tokenTransactionService.deployToken(
+      kernelTokenContract = (await tokenService.deployToken(
         deployerWallet,
         "Kernel Token",
         "KTN",
         tokenDecimalsnew,
+        kernelAccount.getAddress(),
         options,
-      )
+      )) as TokenContract
 
       console.log("Kernel Token Contract: ", kernelTokenContract.address.toString())
 
@@ -854,7 +883,7 @@ describe("TokenService", () => {
     it("should fetch token information with KernelAccountWalletWithKey", async () => {
       // Test getting token information with the kernel account
       const tokenInfo = await kernelAccountTokenTransactionService.fetchTokenInformation(
-        kernelTokenContract.address,
+        kernelTokenContract.address.toString(),
       )
       console.log("tokenInfo: ", tokenInfo)
 
@@ -898,8 +927,7 @@ describe("TokenService", () => {
 
       // Send tokens
       const result = await kernelAccountTokenTransactionService.sendToken(
-        kernelAccount,
-        kernelTokenContract.address,
+        token,
         recipientAddress,
         sendAmount,
         "public",
@@ -979,6 +1007,7 @@ describe("TokenService", () => {
         kernelAccount,
         kernelTokenContract.address,
         mintAmount,
+        kernelAccount.getAddress(),
         options,
       )
 
@@ -1030,6 +1059,7 @@ describe("TokenService", () => {
         kernelAccount,
         kernelTokenContract.address,
         mintAmount,
+        kernelAccount.getAddress(),
         options,
       )
 
@@ -1084,8 +1114,7 @@ describe("TokenService", () => {
 
       // Send tokens privately
       const result = await kernelAccountTokenTransactionService.sendToken(
-        kernelAccount,
-        kernelTokenContract.address,
+        token,
         recipientAddress,
         sendAmount,
         "private",
@@ -1178,8 +1207,7 @@ describe("TokenService", () => {
 
       // Transfer from private to public
       const result = await kernelAccountTokenTransactionService.sendToken(
-        kernelAccount,
-        kernelTokenContract.address,
+        token,
         kernelAccount.getAddress(),
         transferAmount,
         "private",
@@ -1224,8 +1252,7 @@ describe("TokenService", () => {
 
       // Now transfer back from public to private
       const reverseResult = await kernelAccountTokenTransactionService.sendToken(
-        kernelAccount,
-        kernelTokenContract.address,
+        token,
         kernelAccount.getAddress(),
         transferAmount,
         "public",

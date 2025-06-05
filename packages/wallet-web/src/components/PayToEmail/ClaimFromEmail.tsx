@@ -258,7 +258,7 @@ export function ClaimFromEmail() {
 
       // fetch token information
       if (tokenAddress) {
-        const tokenService = new TokenService(pxe, aztecNode, kernelAccount)
+        const tokenService = await TokenService.create(pxe, aztecNode, kernelAccount)
         const tokenInfo = await tokenService.fetchTokenInformation(tokenAddress)
         TokenStorage.addToken({
           address: tokenAddress,
