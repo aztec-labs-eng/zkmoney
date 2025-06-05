@@ -10,6 +10,7 @@ import {
   ContractServiceProvider,
   UserPreferencesProvider,
 } from "src/contexts"
+import { Legal, PrivacyPolicy, TermsOfService } from "./components"
 import { PaymentLinkProvider } from "src/contexts/PaymentLinkContext"
 import { GoogleOAuthProvider } from "@react-oauth/google"
 import { NotFound } from "./components/NotFound"
@@ -40,6 +41,9 @@ const App = () => {
             <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
               <Routes>
                 <Route path="/sign" element={<WalletPopup />} />
+                <Route path="/legal" element={<Legal />} />
+                <Route path="/privacy" element={<PrivacyPolicy />} />
+                <Route path="/terms-of-service" element={<TermsOfService />} />
                 <Route
                   path="*"
                   element={
