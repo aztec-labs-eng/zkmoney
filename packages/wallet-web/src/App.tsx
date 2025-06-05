@@ -12,6 +12,7 @@ import {
 } from "src/contexts"
 import { PaymentLinkProvider } from "src/contexts/PaymentLinkContext"
 import { GoogleOAuthProvider } from "@react-oauth/google"
+import { WalletProvider } from "src/providers/RainbowKitProvider"
 import { NotFound } from "./components/NotFound"
 import { Main, WalletPopup } from "./pages"
 import Plausible from "plausible-tracker"
@@ -43,32 +44,35 @@ const App = () => {
                 path="*"
                 element={
                   <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID}>
-                    <ContractServiceProvider>
-                      <AccountProvider>
-                        <AssetProvider>
-                          <UserPreferencesProvider>
-                            <AccountModalProvider>
-                              <PaymentLinkProvider>
-                                <Routes>
-                                  <Route path="/" element={<Main />}>
-                                    <Route index element={null} />
-                                    <Route path="transactions" element={null} />
-                                    <Route path="apps" element={null} />
-                                    <Route path="addressbook" element={null} />
-                                    <Route path="email_payments" element={null} />
-                                    <Route path="identity" element={null} />
-                                    <Route path="note_discovery" element={null} />
-                                    <Route path="getinfo" element={null} />
-                                    <Route path="settings" element={null} />
-                                  </Route>
-                                  <Route path="*" element={<NotFound />} />
-                                </Routes>
-                              </PaymentLinkProvider>
-                            </AccountModalProvider>
-                          </UserPreferencesProvider>
-                        </AssetProvider>
-                      </AccountProvider>
-                    </ContractServiceProvider>
+                    <WalletProvider>
+                      <ContractServiceProvider>
+                        <AccountProvider>
+                          <AssetProvider>
+                            <UserPreferencesProvider>
+                              <AccountModalProvider>
+                                <PaymentLinkProvider>
+                                  <Routes>
+                                    <Route path="/" element={<Main />}>
+                                      <Route index element={null} />
+                                      <Route path="transactions" element={null} />
+                                      <Route path="apps" element={null} />
+                                      <Route path="addressbook" element={null} />
+                                      <Route path="email_payments" element={null} />
+                                      <Route path="identity" element={null} />
+                                      <Route path="note_discovery" element={null} />
+                                      <Route path="getinfo" element={null} />
+                                      <Route path="settings" element={null} />
+                                      <Route path="vacuum" element={null} />
+                                    </Route>
+                                    <Route path="*" element={<NotFound />} />
+                                  </Routes>
+                                </PaymentLinkProvider>
+                              </AccountModalProvider>
+                            </UserPreferencesProvider>
+                          </AssetProvider>
+                        </AccountProvider>
+                      </ContractServiceProvider>
+                    </WalletProvider>
                   </GoogleOAuthProvider>
                 }
               />

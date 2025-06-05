@@ -11,6 +11,7 @@ import {
   Mail,
   ExternalLink,
   IdCardIcon,
+  Wind,
 } from "lucide-react"
 import { ArrowLeft } from "lucide-react"
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
@@ -195,6 +196,14 @@ export function NavBar({
             >
               <IdCardIcon className="w-5 h-5 mr-3 flex-shrink-0" />
               <span className="truncate">Identity</span>
+            </button>
+            <button
+              onClick={() => handleSidebarItemClick("vacuum")}
+              className={getButtonClass("vacuum")}
+              data-nav-item="true"
+            >
+              <Wind className="w-5 h-5 mr-3 flex-shrink-0" />
+              <span className="truncate">Vacuum</span>
             </button>
             {showNotes && (
               <button

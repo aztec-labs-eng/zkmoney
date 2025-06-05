@@ -17,6 +17,7 @@ import {
   GetInfo,
   Identity,
   TestnetResetConfirmation,
+  Vacuum,
 } from "src/components"
 import { TransactionToastContainer } from "src/components/Transactions/TransactionToastContainer"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
@@ -109,6 +110,7 @@ export function Main() {
               {selectedPage === "identity" && <Identity />}
               {selectedPage === "note_discovery" && <NoteDiscovery />}
               {selectedPage === "getinfo" && <GetInfo />}
+              {selectedPage === "vacuum" && <Vacuum />}
 
               {/* React Router outlet (not used, but needed for routing to work) */}
               <div style={{ display: "none" }}>
