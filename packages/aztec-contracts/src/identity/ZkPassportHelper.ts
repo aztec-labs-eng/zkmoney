@@ -1,4 +1,3 @@
-
 import {
   type ProofResult,
   getProofData,
@@ -14,12 +13,12 @@ import {
   getNumberOfPublicInputs,
   CircuitManifest,
 } from "@zkpassport/utils"
-import { ContractProofData } from "./identityRegistryService.js"
+import { ContractProofData } from "../services/IdentityRegistryService.js"
 import { RegistryClient } from "@zkpassport/registry"
 import assert from "assert"
 
 const ZKPASSPORT_CONFIG = {
-  PROOF_SIZE: 456, 
+  PROOF_SIZE: 456,
   VKEY_SIZE: 128,
   CHAIN_ID: 11155111,
   PROOF_KEYWORDS: {
@@ -54,27 +53,37 @@ export class ZKPassportHelper {
   private static readonly PROOF_SIZE = ZKPASSPORT_CONFIG.PROOF_SIZE
   private static readonly VKEY_SIZE = ZKPASSPORT_CONFIG.VKEY_SIZE
   private static readonly CHAIN_ID = ZKPASSPORT_CONFIG.CHAIN_ID
-  private static readonly registryClient = new RegistryClient({ chainId: ZKPASSPORT_CONFIG.CHAIN_ID })
+  private static readonly registryClient = new RegistryClient({
+    chainId: ZKPASSPORT_CONFIG.CHAIN_ID,
+  })
   private static circuitManifest: CircuitManifest
 
   private static validateProofData(
-    vkey: bigint[], 
-    formattedProofData: bigint[], 
-    publicInputs: bigint[], 
-    commitments: bigint[], 
-    circuitType: CircuitType
+    vkey: bigint[],
+    formattedProofData: bigint[],
+    publicInputs: bigint[],
+    commitments: bigint[],
+    circuitType: CircuitType,
   ): void {
     if (vkey.length !== this.VKEY_SIZE) {
-      throw new Error(`Invalid vkey size for circuit ${circuitType}: expected ${this.VKEY_SIZE}, got ${vkey.length}`)
+      throw new Error(
+        `Invalid vkey size for circuit ${circuitType}: expected ${this.VKEY_SIZE}, got ${vkey.length}`,
+      )
     }
     if (formattedProofData.length !== this.PROOF_SIZE) {
-      throw new Error(`Invalid proof size for circuit ${circuitType}: expected ${this.PROOF_SIZE}, got ${formattedProofData.length}`)
+      throw new Error(
+        `Invalid proof size for circuit ${circuitType}: expected ${this.PROOF_SIZE}, got ${formattedProofData.length}`,
+      )
     }
     if (![2, 5, 10].includes(publicInputs.length)) {
-      throw new Error(`Invalid public inputs size for circuit ${circuitType}: expected 2, 5, or 10, got ${publicInputs.length}`)
+      throw new Error(
+        `Invalid public inputs size for circuit ${circuitType}: expected 2, 5, or 10, got ${publicInputs.length}`,
+      )
     }
     if (commitments.length !== 2) {
-      throw new Error(`Invalid commitments size for circuit ${circuitType}: expected 2, got ${commitments.length}`)
+      throw new Error(
+        `Invalid commitments size for circuit ${circuitType}: expected 2, got ${commitments.length}`,
+      )
     }
   }
 
@@ -87,28 +96,23 @@ export class ZKPassportHelper {
   }
 
   private static findProofsByKeywords(proofs: ProofResult[]): {
-    proofA: ProofResult | undefined,
-    proofB: ProofResult | undefined,
-    proofC: ProofResult | undefined,
+    proofA: ProofResult | undefined
+    proofB: ProofResult | undefined
+    proofC: ProofResult | undefined
     proofD: ProofResult | undefined
   } {
-    const proofKeywords = ZKPASSPORT_CONFIG.PROOF_KEYWORDS;
+    const proofKeywords = ZKPASSPORT_CONFIG.PROOF_KEYWORDS
     return {
       proofA: proofs.find((p) => p.name?.toLowerCase().includes(proofKeywords.A)),
       proofB: proofs.find((p) => p.name?.toLowerCase().includes(proofKeywords.B)),
       proofC: proofs.find((p) => p.name?.toLowerCase().includes(proofKeywords.C)),
-      proofD: proofs.find((p) => p.name?.toLowerCase().includes(proofKeywords.D))
-    };
+      proofD: proofs.find((p) => p.name?.toLowerCase().includes(proofKeywords.D)),
+    }
   }
 
   private static validateProofOrder(proofs: ProofResult[]): boolean {
-    const proofKeywords = ZKPASSPORT_CONFIG.PROOF_KEYWORDS;
-    const expectedProofOrder = [
-      proofKeywords.A,
-      proofKeywords.B,
-      proofKeywords.C,
-      proofKeywords.D,
-    ];
+    const proofKeywords = ZKPASSPORT_CONFIG.PROOF_KEYWORDS
+    const expectedProofOrder = [proofKeywords.A, proofKeywords.B, proofKeywords.C, proofKeywords.D]
 
     const detectedOrder = proofs.map((proof) => {
       const name = proof.name?.toLowerCase()
@@ -117,26 +121,26 @@ export class ZKPassportHelper {
       if (name?.includes(proofKeywords.C)) return proofKeywords.C
       if (name?.includes(proofKeywords.D)) return proofKeywords.D
       return "unknown"
-    });
+    })
 
-    let isCorrectOrder = true;
+    let isCorrectOrder = true
     for (let i = 0; i < Math.min(detectedOrder.length, expectedProofOrder.length); i++) {
       if (detectedOrder[i] !== expectedProofOrder[i]) {
-        isCorrectOrder = false;
+        isCorrectOrder = false
         console.error(
           `Incorrect proof at position ${i}: expected ${expectedProofOrder[i]}, got ${detectedOrder[i]}`,
-        );
+        )
       }
     }
 
     if (!isCorrectOrder) {
-      console.error("Proofs are not in the correct order. This may lead to verification failure.");
-      console.error("The proofs must follow this order:", expectedProofOrder.join(" → "));
+      console.error("Proofs are not in the correct order. This may lead to verification failure.")
+      console.error("The proofs must follow this order:", expectedProofOrder.join(" → "))
     } else {
-      console.log("✓ Proofs are in the correct order");
+      console.log("✓ Proofs are in the correct order")
     }
 
-    return isCorrectOrder;
+    return isCorrectOrder
   }
 
   /**
@@ -149,7 +153,6 @@ export class ZKPassportHelper {
   ): Promise<ContractProofData | undefined> {
     try {
       console.log("Starting formatProofsForContract with proofs:", proofs)
-  
       // Validate number of proofs
       if (proofs.length !== 4) {
         console.error(`Incorrect number of proofs: expected 4, got ${proofs.length}`)
@@ -158,24 +161,24 @@ export class ZKPassportHelper {
 
       // Validate proof order
       this.validateProofOrder(proofs)
-  
+
       // Find proofs by keywords
       const { proofA, proofB, proofC, proofD } = this.findProofsByKeywords(proofs)
-  
+
       // Check if all required proofs were found
       if (!proofA || !proofB || !proofC || !proofD) {
         this.logMissingProofs(proofA, proofB, proofC, proofD)
         return undefined
       }
-  
+
       // Initialize circuit manifest
       this.circuitManifest = await this.registryClient.getCircuitManifest(undefined, {
         version: proofA.version,
       })
-  
+
       // Format all subcircuits
       const formattedProofs = await this.formatAllSubCircuits(proofA, proofB, proofC, proofD)
-      
+
       // Validate chain integrity
       const chainValidation = this.validateProofChain(formattedProofs)
       if (!chainValidation.isValid) {
@@ -184,10 +187,9 @@ export class ZKPassportHelper {
       }
 
       console.log("✓ Proof chain integrity verified successfully")
-      
+
       // Create final contract data
       return this.createContractProofData(formattedProofs, chainValidation.scopedNullifier)
-      
     } catch (error) {
       this.logError("formatProofsForContract", error)
       return undefined
@@ -198,7 +200,7 @@ export class ZKPassportHelper {
     proofA: ProofResult | undefined,
     proofB: ProofResult | undefined,
     proofC: ProofResult | undefined,
-    proofD: ProofResult | undefined
+    proofD: ProofResult | undefined,
   ): void {
     console.error("Missing required proofs:")
     if (!proofA) console.error("- Missing DSC proof (Circuit A)")
@@ -211,10 +213,10 @@ export class ZKPassportHelper {
     proofA: ProofResult,
     proofB: ProofResult,
     proofC: ProofResult,
-    proofD: ProofResult
+    proofD: ProofResult,
   ) {
     console.log("Formatting proofs in correct order...")
-    
+
     console.log("Formatting proof A (DSC):", proofA.name)
     const formattedProofA = await this.formatSubCircuit(proofA, "A")
 
@@ -231,11 +233,11 @@ export class ZKPassportHelper {
   }
 
   private static validateProofChain(formattedProofs: {
-    formattedProofA: SubCircuitProof,
-    formattedProofB: SubCircuitProof,
-    formattedProofC: SubCircuitProof,
+    formattedProofA: SubCircuitProof
+    formattedProofB: SubCircuitProof
+    formattedProofC: SubCircuitProof
     formattedProofD: SubCircuitProof
-  }): { isValid: boolean, scopedNullifier: bigint } {
+  }): { isValid: boolean; scopedNullifier: bigint } {
     const { formattedProofA, formattedProofB, formattedProofC, formattedProofD } = formattedProofs
 
     // Extract the scoped nullifier from the last element of proof D's public inputs
@@ -266,15 +268,15 @@ export class ZKPassportHelper {
 
   private static createContractProofData(
     formattedProofs: {
-      formattedProofA: SubCircuitProof,
-      formattedProofB: SubCircuitProof,
-      formattedProofC: SubCircuitProof,
+      formattedProofA: SubCircuitProof
+      formattedProofB: SubCircuitProof
+      formattedProofC: SubCircuitProof
       formattedProofD: SubCircuitProof
     },
-    scopedNullifier: bigint
+    scopedNullifier: bigint,
   ): ContractProofData {
     const { formattedProofA, formattedProofB, formattedProofC, formattedProofD } = formattedProofs
-    
+
     return {
       vkeys: {
         vkey_a: formattedProofA.vkey,
@@ -310,7 +312,7 @@ export class ZKPassportHelper {
    */
   public static async getCircuitVerificationKey(
     proofResult: ProofResult,
-  ): Promise<{vkeyFields: bigint[], vkeyHash: string} | undefined> {
+  ): Promise<{ vkeyFields: bigint[]; vkeyHash: string } | undefined> {
     try {
       this.validateProofResult(proofResult)
 
@@ -327,7 +329,7 @@ export class ZKPassportHelper {
           BigInt(f.startsWith("0x") ? f : "0x" + f),
         )
 
-        return {vkeyFields, vkeyHash: proofResult.vkeyHash!}
+        return { vkeyFields, vkeyHash: proofResult.vkeyHash! }
       }
 
       return undefined
@@ -354,7 +356,6 @@ export class ZKPassportHelper {
     circuitType: CircuitType,
   ): Promise<SubCircuitProof> {
     try {
-
       // Get the proof data
       const proofData = getProofData(
         proofResult.proof as string,
@@ -367,10 +368,20 @@ export class ZKPassportHelper {
       assert(fetchedVkey, "Failed to get verification key")
 
       // Extract public inputs and commitments based on circuit type
-      const { publicInputs, commitments } = this.extractCommitments(proofData, circuitType, proofResult.name)
+      const { publicInputs, commitments } = this.extractCommitments(
+        proofData,
+        circuitType,
+        proofResult.name,
+      )
 
       // Validate all data
-      this.validateProofData(fetchedVkey.vkeyFields, formattedProofData, publicInputs, commitments, circuitType)
+      this.validateProofData(
+        fetchedVkey.vkeyFields,
+        formattedProofData,
+        publicInputs,
+        commitments,
+        circuitType,
+      )
 
       return {
         vkey: fetchedVkey.vkeyFields,
@@ -385,7 +396,6 @@ export class ZKPassportHelper {
     }
   }
 
-
   private static proofToBigIntArray(proof: string[]): bigint[] {
     return proof.map((hexStr: string) => {
       return BigInt(hexStr.startsWith("0x") ? hexStr : `0x${hexStr}`)
@@ -393,10 +403,10 @@ export class ZKPassportHelper {
   }
 
   private static extractCommitments(
-    proofData: any, 
-    circuitType: CircuitType, 
-    proofName?: string
-  ): { publicInputs: bigint[], commitments: bigint[] } {
+    proofData: any,
+    circuitType: CircuitType,
+    proofName?: string,
+  ): { publicInputs: bigint[]; commitments: bigint[] } {
     const publicInputs = proofData.publicInputs
     console.log("Public inputs: for proof", proofName, publicInputs)
 
@@ -440,5 +450,4 @@ export class ZKPassportHelper {
     const buffer = Buffer.from(base64, "base64")
     return new Uint8Array(buffer)
   }
-
 }

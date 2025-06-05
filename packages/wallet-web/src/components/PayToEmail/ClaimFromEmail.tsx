@@ -1,19 +1,19 @@
 import { useState, useEffect } from "react"
-import { Mail, ArrowDownToLine, Loader2, Copy, CheckCircle, AlertCircle } from "lucide-react"
+import { ArrowDownToLine, Copy, CheckCircle, AlertCircle, Loader2 } from "lucide-react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
 import { JwtInput } from "@obsidion/kernel"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { useEmail, usePayToEmail, useServiceStatus } from "src/hooks"
 import { useLocation, useNavigate } from "react-router-dom"
-import { TokenService, TokenStorage } from "src/backend/services"
+import { TokenService, TokenStorage } from "src/backend"
 import { useAccountModal } from "src/contexts/useAccountModalContext"
+import assert from "assert"
 
 export function ClaimFromEmail() {
   const location = useLocation()
   const navigate = useNavigate()
   const [email, setEmail] = useState("")
-  const [copied, setCopied] = useState(false)
   const [emailVerified, setEmailVerified] = useState(false)
   const [step, setStep] = useState("verify")
   const [escrowSecret, setEscrowSecret] = useState("")
@@ -31,13 +31,8 @@ export function ClaimFromEmail() {
   const [partialAddress, setPartialAddress] = useState("")
   const [tokenAddress, setTokenAddress] = useState<string | null>(null)
   const { emailRegistryService, nonce, processGoogleCredential } = useEmail()
-  const { 
-    payToEmailService, 
-    isProcessing, 
-    currentQueueId, 
-    claimPayment 
-  } = usePayToEmail()
-  
+  const { payToEmailService, isProcessing, currentQueueId, claimPayment } = usePayToEmail()
+
   const [fromPaylink, setFromPaylink] = useState(false)
   const [queueId, setQueueId] = useState<string | null>(null)
   const [linkSuccess, setLinkSuccess] = useState(false)
@@ -87,7 +82,6 @@ export function ClaimFromEmail() {
     }
   }, [location, navigate])
 
-
   const handleClaimLinkInput = async (input: string) => {
     if (!input || input.trim() === "") return
 
@@ -135,6 +129,7 @@ export function ClaimFromEmail() {
         setError("Invalid claim link. Please check the link and try again.")
       }
     } catch (err) {
+      console.error("[ClaimFromEmail] Invalid claim link format:", err)
       setError("Invalid claim link format. Please check the link and try again.")
     }
   }
@@ -167,14 +162,14 @@ export function ClaimFromEmail() {
     try {
       // Use the processGoogleCredential function from useEmail hook
       const result = await processGoogleCredential(credentialResponse.credential)
-      
+
       if (!result) {
         throw new Error("Failed to process Google credential")
       }
-      
+
       // Set JWT input for claiming
       setJwt(result.input)
-      
+
       // Email is already available in the result
       setEmail(result.email)
 
@@ -240,6 +235,7 @@ export function ClaimFromEmail() {
     try {
       // Get email registry contract address
       const emailRegistry = await emailRegistryService.getEmailRegistry()
+      assert(emailRegistry, "Email registry not found")
 
       // Use the enhanced hook's claimPayment function
       const result = await claimPayment(
@@ -248,7 +244,7 @@ export function ClaimFromEmail() {
         partialAddress,
         tokenAddress,
         jwt,
-        emailRegistry.address
+        emailRegistry.address,
       )
 
       if (!result.success) {
@@ -262,7 +258,7 @@ export function ClaimFromEmail() {
 
       // fetch token information
       if (tokenAddress) {
-        const tokenService = new TokenService(pxe, aztecNode, kernelAccount)
+        const tokenService = await TokenService.create(pxe, aztecNode, kernelAccount)
         const tokenInfo = await tokenService.fetchTokenInformation(tokenAddress)
         TokenStorage.addToken({
           address: tokenAddress,
@@ -278,12 +274,11 @@ export function ClaimFromEmail() {
       }
       setStep("success")
       setSuccess(true)
-    } catch (err: any) {
+    } catch (err) {
       console.error("Failed to claim payment:", err)
 
       // Format error message more user-friendly
-      let errorMessage = err instanceof Error ? err.message : "Unknown error"
-      setError(`Failed to claim payment: ${errorMessage}`)
+      setError(`Failed to claim payment: ${err}`)
     } finally {
       setLoading(false)
     }
@@ -342,7 +337,7 @@ export function ClaimFromEmail() {
       {error && (
         <div className="mb-4 rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200 flex items-center gap-2 animate-fadeIn">
           <AlertCircle className="h-5 w-5 flex-shrink-0" />
-          <span>{error}</span>
+          <span>{"Failed to claim email payment"}</span>
           {accountExists === false && (
             <div className="mt-2">
               <button
@@ -554,8 +549,7 @@ export function ClaimFromEmail() {
       <div className="mt-6">
         {step === "verify" && (
           <div className="w-full flex flex-col items-center justify-center">
-            
-             { nonce ? (
+            {nonce ? (
               <div className="w-full">
                 {/* Hidden container for OneTap flow */}
                 <div id="google-one-tap-container" className="hidden">

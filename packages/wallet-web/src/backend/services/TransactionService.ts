@@ -15,7 +15,7 @@ import {
   AccountCreationTransaction,
   AccountCreationAction,
 } from "src/types"
-import { AccountStorage } from "./storages"
+import { AccountStorage } from "../storages"
 import { assert } from "ts-essentials"
 import { TransactionQueueService, TransactionQueueItem } from "./TransactionQueueService"
 import { FaucetAction } from "src/types"

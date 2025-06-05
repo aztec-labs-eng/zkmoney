@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react"
 import { Coins, Eye, Key, ShieldCheck } from "lucide-react"
 import { RevealKey } from "../modals/RevealKey"
-import { SIGN_KEY_TYPE } from "src/types"
-import { AccountStorage } from "src/backend"
+import { AccountStorage, AUTH_TYPE } from "src/backend"
 
 export function Security() {
   const [signKeyType, setSignKeyType] = useState<string | null>(null)
@@ -25,7 +24,7 @@ export function Security() {
 
       const signKeyType = AccountStorage.getSignKeyTypeForCurrentAccount()
 
-      setSignKeyType(signKeyType === SIGN_KEY_TYPE.WEB_AUTHN ? "Passkey" : "Dev")
+      setSignKeyType(signKeyType === AUTH_TYPE.WEB_AUTHN ? "Passkey" : "Dev")
     } catch (error) {
       console.error("Error fetching key types: ", error)
     }

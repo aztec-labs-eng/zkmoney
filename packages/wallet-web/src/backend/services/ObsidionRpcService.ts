@@ -18,18 +18,26 @@ type MethodKey = keyof typeof ObsidionRpcService.prototype.methodsMap
 export class ObsidionRpcService extends EventEmitter {
   // Extend EventEmitter
   queue: RpcQueueRequest[] = []
+  // Map to track which connection each request came from
+  private requestConnectionMap = new Map<string, string>()
 
   constructor(private uiManager?: UIManager) {
     super() // Call the parent class constructor
   }
 
-  public async handleRpcRequest(request: RpcRequest, topic: string) {
-    console.log(`Handling RPC request on topic ${topic}:`, request)
+  public async handleRpcRequest(request: RpcRequest, topic: string, connectionString: string) {
+    console.log(
+      `Handling RPC request on topic ${topic} for connection ${connectionString}:`,
+      request,
+    )
 
     try {
       // Create a queue item for this request
       const requestId = `${topic}-${request.id}`
       console.log("requestId: ", requestId)
+
+      // Store the connection mapping for this request
+      this.requestConnectionMap.set(requestId, connectionString)
 
       // Check if this is a duplicate request
       if (this.isDuplicateRequest(requestId)) {
@@ -58,6 +66,16 @@ export class ObsidionRpcService extends EventEmitter {
       console.error("Error handling RPC request:", error)
     }
   }
+
+  /**
+   * Get the connection string for a given request ID
+   * @param requestId The request ID
+   * @returns The connection string or undefined if not found
+   */
+  public getConnectionForRequest(requestId: string): string | undefined {
+    return this.requestConnectionMap.get(requestId)
+  }
+
   // Add a method to check for duplicate requests in the queue
   private isDuplicateRequest(requestId: string): boolean {
     // First check if we already have this exact requestId
@@ -117,12 +135,15 @@ export class ObsidionRpcService extends EventEmitter {
 
   public removeFromQueue(requestId: string) {
     this.queue = this.queue.filter((x) => x.requestId !== requestId)
+    // Clean up the connection mapping when removing from queue
+    this.requestConnectionMap.delete(requestId)
     this.emit("queueUpdated", this.queue)
   }
 
   // Clean up event listeners when the wallet is destroyed
   public destroy() {
     this.queue = []
+    this.requestConnectionMap.clear()
     this.removeAllListeners() // Remove all event listeners
   }
 

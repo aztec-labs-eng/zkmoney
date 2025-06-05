@@ -9,8 +9,10 @@ import {
   X,
   Check,
   Shield,
+  Mail,
+  User,
 } from "lucide-react"
-import { AddressBookService, EmailStorage } from "src/backend"
+import { AddressBookService } from "src/backend"
 import { AddressEntry } from "src/types"
 import { shortenAddress } from "src/utils"
 import { AztecAddress } from "@aztec/aztec.js"
@@ -34,10 +36,11 @@ export function AddressBook() {
   const [showEmailModal, setShowEmailModal] = useState(false)
   const [editedEmail, setEditedEmail] = useState("")
   const [editedVerified, setEditedVerified] = useState<boolean | undefined>(undefined)
-  const { emailRegistryService } = useEmail()
+  const { emailRegistryService, getEmailForAddress, lookupEmailAddress } = useEmail()
   const [addressError, setAddressError] = useState<string | undefined>(undefined)
   const [emailError, setEmailError] = useState<string | undefined>(undefined)
   const [nameError, setNameError] = useState<string | undefined>(undefined)
+  const [viewFilter, setViewFilter] = useState<"all" | "manual" | "auto">("all")
 
   useEffect(() => {
     const getAddresses = async () => {
@@ -90,7 +93,7 @@ export function AddressBook() {
             verified: verified?.trim().toLowerCase() === "yes", // Optional verified field
           }
         })
-      
+
       try {
         // Add entries to the global address book
         addressBookService.addEntries(newAddresses)
@@ -123,7 +126,7 @@ export function AddressBook() {
     assert(aztecAddress, "Invalid Aztec Address")
 
     // Use the provided email or fetch from registry if not provided
-    const contactEmail = email || EmailStorage.getRegisteredEmail(address)
+    const contactEmail = email || getEmailForAddress(address)
     console.log("Using email for address:", contactEmail)
 
     // Create the new entry with the email and verification status
@@ -196,35 +199,34 @@ export function AddressBook() {
 
       // If the address has changed, fetch the new email
       if (updatedEntry.address !== addresses[index].address) {
-        updatedEntry.email = EmailStorage.getRegisteredEmail(updatedEntry.address) || undefined
+        updatedEntry.email = getEmailForAddress(updatedEntry.address) || undefined
       }
       // If the email has changed, try to fetch the associated address
       else if (updatedEntry.email !== addresses[index].email && kernelAccount) {
-        const associatedAddress = updatedEntry.email
-          ? await emailRegistryService?.getRegisteredAddress(updatedEntry.email, kernelAccount)
-          : null
-
-        if (associatedAddress) {
-          updatedEntry.address = associatedAddress
-        } else if (updatedEntry.email) {
-          throw new Error("No address found for this email in the registry")
+        if (updatedEntry.email) {
+          const lookupResult = await lookupEmailAddress(updatedEntry.email)
+          if (lookupResult.success && lookupResult.address) {
+            updatedEntry.address = lookupResult.address
+          } else {
+            throw new Error("No address found for this email in the registry")
+          }
         }
-      }
 
-      try {
-        // Pass the original address to identify which entry to modify
-        addressBookService.modifyEntry(updatedEntry, currentEntry.address)
-        setAddresses(addressBookService.getEntries())
-        setEditingIndex(null)
-        setEditedName("")
-        setEditedAddress("")
-        setEditedEmail("")
-        setEditedVerified(undefined)
-      } catch (error) {
-        if (error instanceof Error && error.message.includes("name already exists")) {
-          throw new Error("A contact with this name already exists")
+        try {
+          // Pass the original address to identify which entry to modify
+          addressBookService.modifyEntry(updatedEntry, currentEntry.address)
+          setAddresses(addressBookService.getEntries())
+          setEditingIndex(null)
+          setEditedName("")
+          setEditedAddress("")
+          setEditedEmail("")
+          setEditedVerified(undefined)
+        } catch (error) {
+          if (error instanceof Error && error.message.includes("name already exists")) {
+            throw new Error("A contact with this name already exists")
+          }
+          throw error
         }
-        throw error
       }
     } catch (error) {
       console.error(error)
@@ -333,6 +335,42 @@ export function AddressBook() {
         </div>
       </div>
 
+      {/* Filter buttons */}
+      <div className="flex gap-2 mb-4">
+        <button
+          onClick={() => setViewFilter("all")}
+          className={`px-3 py-1 rounded-lg text-sm font-medium transition-colors ${
+            viewFilter === "all"
+              ? "bg-purple-500 dark:bg-blue-500 text-white"
+              : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
+          }`}
+        >
+          All Contacts
+        </button>
+        <button
+          onClick={() => setViewFilter("manual")}
+          className={`px-3 py-1 rounded-lg text-sm font-medium transition-colors flex items-center gap-1 ${
+            viewFilter === "manual"
+              ? "bg-purple-500 dark:bg-blue-500 text-white"
+              : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
+          }`}
+        >
+          <User className="w-3 h-3" />
+          Manual
+        </button>
+        <button
+          onClick={() => setViewFilter("auto")}
+          className={`px-3 py-1 rounded-lg text-sm font-medium transition-colors flex items-center gap-1 ${
+            viewFilter === "auto"
+              ? "bg-purple-500 dark:bg-blue-500 text-white"
+              : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
+          }`}
+        >
+          <Mail className="w-3 h-3" />
+          Auto-added
+        </button>
+      </div>
+
       <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
         <table className="w-full bg-white/50 dark:bg-gray-900">
           <thead>
@@ -363,6 +401,11 @@ export function AddressBook() {
                     entry.address.toLowerCase().includes(searchTerm.toLowerCase()) ||
                     (entry.email?.toLowerCase().includes(searchTerm.toLowerCase()) ?? false),
                 )
+                .filter((entry) => {
+                  if (viewFilter === "manual") return !entry.autoAdded
+                  if (viewFilter === "auto") return entry.autoAdded
+                  return true // "all" filter
+                })
                 .map((entry, index) => (
                   <tr
                     key={index}
@@ -379,7 +422,15 @@ export function AddressBook() {
                           />
                         </div>
                       ) : (
-                        entry.name
+                        <div className="flex items-center gap-2">
+                          <span>{entry.name}</span>
+                          {entry.autoAdded && (
+                            <div className="tooltip-container">
+                              <Mail className="w-3 h-3 text-blue-500 dark:text-blue-400" />
+                              <span className="tooltip-text">Auto-added from email send</span>
+                            </div>
+                          )}
+                        </div>
                       )}
                     </td>
                     <td className="py-3 px-4 text-gray-800 dark:text-gray-200 flex-1">

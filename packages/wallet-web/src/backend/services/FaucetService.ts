@@ -1,26 +1,18 @@
-import { AccountWallet, AztecAddress } from "@aztec/aztec.js"
 import { assert } from "ts-essentials"
-import { getObsidionDeployer } from "src/utils"
 import {
-  TokenService,
-  AccountStorage,
-  NetworkStorage,
-  AddressStorage,
-  NETWORK,
   TokenStorage,
   ASSET_CONSTANTS,
-} from "./index"
-import { AccountState, Token, TokenInTxService } from "src/types"
-import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/kernel"
-
-// Define a type for the result of faucet operations
-export type FaucetResult = {
-  success: boolean
-  tokens: TokenInTxService[]
-  txHash?: string
-  error?: string
-}
-
+  TransactionQueueService,
+  TransactionService,
+} from "../index"
+import { TokenInTxService } from "src/types"
+import {
+  ContractName,
+  ContractService,
+  DEFAULT_DECIMALS,
+  TokenService,
+  USDC_DECIMALS,
+} from "@obsidion/kernel"
 export class FaucetService {
   private tokenService: TokenService
 
@@ -28,189 +20,95 @@ export class FaucetService {
     this.tokenService = tokenService
   }
 
-  public async deployAndFaucet(): Promise<FaucetResult> {
+  public async getFaucet(tokenType: string): Promise<void> {
     console.log("deployAndFaucet...")
+
+    const queueService = TransactionQueueService.getInstance()
+    const queueId = queueService.addToQueue(`Receiving ${tokenType} Faucet Tokens`, 150000)
+    queueService.updateStatus(queueId, "signing", 10)
+
+    queueService.updateStatus(queueId, "proving and sending", 30)
+
     try {
-      const currentAccount = AccountStorage.getCurrentAccount()
-      assert(currentAccount, "No account selected")
-
-      const faucetAssets = getFaucetAssets()
-
-      // Instead of using account.tokens.length, get the total number of tokens
-      const tokenCount = TokenStorage.getTokens().length
-      const id = tokenCount
-      assert(id <= faucetAssets.length, "No more tokens to deploy")
-
-      const tokens = TokenStorage.getTokens()
-      console.log("tokens in deployAndFaucet: ", tokens)
-
-      const testAcc = await getObsidionDeployer(this.tokenService.pxe, this.tokenService.node)
-      const receivedTokens: TokenInTxService[] = []
-
       // Store the last transaction hash for the faucet operations
-      let lastTxHash: string | undefined
+      const asset = faucetAssets.find((asset) => {
+        return asset.symbol === tokenType
+      })
 
-      if (tokens.length === 0) {
-        if (NetworkStorage.isProd()) {
-          // Fetch the address from the server
-          const fetchedTokenAddresses = await AddressStorage.getTokenAddresses()
-          console.log("fetchedTokenAddresses in deployAndFaucet: ", fetchedTokenAddresses)
-          if (fetchedTokenAddresses) {
-            const tokenPromises = Object.entries(fetchedTokenAddresses).map(
-              async ([symbol, address]) => {
-                console.log("symbol in deployAndFaucet: ", symbol, "address: ", address)
-                // Only process tokens that have valid addresses (non-empty)
-                if (!address || address.trim() === '') {
-                  return
-                }
+      assert(asset, "No Asset found")
 
-                const asset = faucetAssets.find((asset) => asset.symbol === symbol)
-                console.log("asset in deployAndFaucet: ", asset)
-                if (asset) {
-                  const token = {
-                    address: address,
-                    name: asset.name,
-                    symbol: asset.symbol,
-                    decimals: asset.decimals,
-                  }
-                  const txResult = await this.getFaucet(
-                    currentAccount,
-                    token,
-                    asset.amount,
-                    testAcc,
-                  )
-                  if (txResult && txResult.txHash) {
-                    lastTxHash = txResult.txHash
-                  }
+      console.log("asset in deployAndFaucet: ", asset)
 
-                  // Add to list of received tokens
-                  receivedTokens.push({
-                    address: token.address,
-                    name: token.name,
-                    symbol: token.symbol,
-                    decimals: token.decimals,
-                    logo: getLogoForSymbol(token.symbol),
-                    amount: parseFloat(asset.amount),
-                    price: getPriceForSymbol(token.symbol),
-                  })
-                }
-              },
-            )
+      const address = await ContractService.getInstance().getContractAddress(
+        tokenType as ContractName,
+      )
 
-            await Promise.all(tokenPromises)
+      assert(address, "No address found for the asset")
+
+      const token = {
+        address: address.toString(),
+        name: asset.name,
+        symbol: asset.symbol,
+        decimals: asset.decimals,
+      }
+
+      const result = await this.tokenService.dripToken(token, asset.amount, false)
+      const txHash = (await result.txPromise).txHash
+
+      // Just add the token globally, no longer to the account specifically
+      TokenStorage.addToken(token)
+
+      const receivedTokens: TokenInTxService[] = []
+      // Add to list of received tokens
+      receivedTokens.push({
+        address: token.address,
+        name: token.name,
+        symbol: token.symbol,
+        decimals: token.decimals,
+        logo: getLogoForSymbol(token.symbol),
+        amount: parseFloat(asset.amount),
+        price: getPriceForSymbol(token.symbol),
+      })
+
+      queueService.updateStatus(queueId, "proving", 50)
+
+      // Update queue status to success
+      queueService.updateStatus(queueId, "success", 100, undefined, txHash)
+
+      // Get current time for successful completion
+      const completionTime = Date.now()
+
+      if (receivedTokens.length > 0) {
+        // Create a transaction record for each token received
+        receivedTokens.forEach((token) => {
+          if (txHash) {
+            TransactionService.addFaucetTransaction(token, "success", txHash, queueId)
           }
-        } else {
-          // Deploy tokens
-          const deployPromises = faucetAssets.map(async (asset) => {
-            let token = {
-              address: AztecAddress.ZERO.toString(),
-              name: asset.name,
-              symbol: asset.symbol,
-              decimals: asset.decimals,
-            }
-
-            const address = await this.tokenService.deployToken(testAcc, token)
-            token.address = address.toString()
-
-            const txResult = await this.getFaucet(currentAccount, token, asset.amount, testAcc)
-            if (txResult && txResult.txHash) {
-              lastTxHash = txResult.txHash
-            }
-
-            // Add to list of received tokens
-            receivedTokens.push({
-              address: token.address,
-              name: token.name,
-              symbol: token.symbol,
-              decimals: token.decimals,
-              logo: getLogoForSymbol(token.symbol),
-              amount: parseFloat(asset.amount),
-              price: getPriceForSymbol(token.symbol),
-            })
-          })
-
-          await Promise.all(deployPromises)
-        }
-      } else {
-        const faucetPromises = tokens.map(async (token, i) => {
-          console.log("token in deployAndFaucet: ", token)
-          const asset = i < faucetAssets.length ? faucetAssets[i] : faucetAssets[0]
-          const amount = asset.amount ? asset.amount : "1000"
-          const txResult = await this.getFaucet(currentAccount, token, amount, testAcc)
-          if (txResult && txResult.txHash) {
-            lastTxHash = txResult.txHash
-          }
-
-          // Add to list of received tokens
-          receivedTokens.push({
-            address: token.address,
-            name: token.name,
-            symbol: token.symbol,
-            decimals: token.decimals,
-            logo: getLogoForSymbol(token.symbol),
-            amount: parseFloat(amount),
-            price: getPriceForSymbol(token.symbol),
-          })
         })
-
-        await Promise.all(faucetPromises)
       }
 
-      return {
-        success: true,
-        tokens: receivedTokens,
-        txHash: lastTxHash,
-      }
+      // Update transaction timestamp and endTime in account storage
+      TransactionService.updateTransactionCompletion(queueId, "success", completionTime)
     } catch (error) {
-      console.error("Error in deployAndFaucet:", error)
-      return {
-        success: false,
-        tokens: [],
-        error: error instanceof Error ? error.message : "Unknown error getting faucet tokens",
-      }
-    }
-  }
-
-  public async getFaucet(
-    account: AccountState,
-    token: Token,
-    amount: string,
-    wallet: AccountWallet,
-  ): Promise<{ txHash?: string }> {
-
-    // patch: minting nemi's token instead of anything else
-    // some ppl still have the old USDC address in their local storage
-    // if (
-    //   token.symbol === "USDC" &&
-    //   token.address !== "0x07611aaf9ff6f0c8195b1bcd22f769b942ab5b3bc746ab05acfc36e817241c8b"
-    // ) {
-    //   token.address = "0x07611aaf9ff6f0c8195b1bcd22f769b942ab5b3bc746ab05acfc36e817241c8b"
-    // }
-    //import the token
-    await this.tokenService.importTokenContract(AztecAddress.fromString(token.address))
-
-    const result = await this.tokenService.dripToken(token, amount, false)
-    const txHash = (await result.txPromise).txHash
-
-    // Just add the token globally, no longer to the account specifically
-    TokenStorage.addToken(token)
-
-    return {
-      txHash,
+      console.error("Error in getFaucet:", error)
+      queueService.updateStatus(
+        queueId,
+        "failed",
+        100,
+        error instanceof Error ? error.message : "Failed to get faucet tokens",
+      )
     }
   }
 }
 
-const getFaucetAssets = () => {
-  const networkType = NetworkStorage.getNetworkSync().type
-  if (networkType === NETWORK.TESTNET) {
-    return [faucetAssets[0]]
-  } else {
-    return [faucetAssets[0]]
-  }
+export type FaucetAsset = {
+  name: string
+  symbol: string
+  decimals: number
+  amount: string
 }
 
-const faucetAssets = [
+export const faucetAssets: FaucetAsset[] = [
   {
     name: "Ethereum",
     symbol: "ETH",
@@ -220,7 +118,7 @@ const faucetAssets = [
   {
     name: "Dai Stablecoin",
     symbol: "DAI",
-    decimals: DEFAULT_DECIMALS,
+    decimals: 9,
     amount: "1000",
   },
   {
@@ -232,7 +130,7 @@ const faucetAssets = [
 ]
 
 // Helper function to get logo for a token symbol
-function getLogoForSymbol(symbol: string): string {
+export function getLogoForSymbol(symbol: string): string {
   if (symbol === "ETH") return ASSET_CONSTANTS.ETH.logo
   if (symbol === "DAI") return ASSET_CONSTANTS.DAI.logo
   if (symbol === "USDC") return ASSET_CONSTANTS.USDC.logo
@@ -240,7 +138,7 @@ function getLogoForSymbol(symbol: string): string {
 }
 
 // Helper function to get price for a token symbol
-function getPriceForSymbol(symbol: string): number {
+export function getPriceForSymbol(symbol: string): number {
   if (symbol === "ETH") return ASSET_CONSTANTS.ETH.price
   if (symbol === "DAI") return ASSET_CONSTANTS.DAI.price
   if (symbol === "USDC") return ASSET_CONSTANTS.USDC.price

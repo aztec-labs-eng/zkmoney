@@ -11,7 +11,7 @@ import {
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { decodeCapsules, decodeFunctionCall } from "@nemi-fi/wallet-sdk/internal"
-import { getPaymentOptions } from "src/utils/paymentOptions"
+import { getPaymentOptions } from "@obsidion/kernel"
 import { KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
 import { UIManager } from "../popupUIManager"
 import { registerContracts } from "./registerContract"
@@ -130,7 +130,12 @@ export const sendTransaction = z
       console.log("resolving account...")
       const account = await accountPromise
       console.log("account resolved")
-      assert(account.getAddress().toString() === requestParam.from, "Invalid account")
+      assert(
+        account.getAddress().toString() === requestParam.from,
+        `Account address mismatch: ${account.getAddress().toString()} !== ${
+          requestParam.from
+        }. Caller account doesn't match the current account in the wallet.`,
+      )
 
       console.log("resolving registerContractPromise...")
       await uiManager.updateLoadingStatus("registering")
@@ -159,7 +164,7 @@ export const sendTransaction = z
 
       const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(pxe, x)))
 
-      const options = await getPaymentOptions(pxe)
+      const options = await getPaymentOptions()
       console.log("options: ", options)
 
       const payload = new ExecutionPayload(

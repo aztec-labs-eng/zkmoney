@@ -17,9 +17,8 @@ export const RETRY_TRANSACTION_WAIT_OPTIONS = {
   maxRetries: 10,
   delayMs: 1000,
   onError: (error: any) => console.log("Error waiting for transaction:", error),
-  onRetry: (attempt: number) => console.log(`Retrying... Attempt ${attempt + 1}/10`)
+  onRetry: (attempt: number) => console.log(`Retrying... Attempt ${attempt + 1}/10`),
 }
-
 
 export const L1_CHAIN_ID = {
   LOCAL: 31337,
@@ -32,3 +31,9 @@ export const L1_RPC_URL = {
   SEPOLIA: "https://eth-sepolia.public.blastapi.io",
   MAINNET: "https://eth-mainnet.public.blastapi.io",
 }
+
+export const ADDRESS_REGISTRY_URL = "https://registry.obsidion.xyz/addresses"
+// export const ARTIFACT_REGISTRY_URL = "https://artifacts.obsidion.xyz/contracts"
+export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-artifacts"
+
+export const TESTNET_NODE_URL = "https://aztec-alpha-testnet-fullnode.zkv.xyz"

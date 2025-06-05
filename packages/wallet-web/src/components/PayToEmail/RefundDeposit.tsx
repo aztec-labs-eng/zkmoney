@@ -35,13 +35,12 @@ export function RefundDeposit({
   const [error, setError] = useState<string | null>(null)
   const { kernelAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
-  const { 
-    payToEmailService, 
-    isProcessing, 
-    currentQueueId, 
+  const {
+    payToEmailService,
+    isProcessing,
+    currentQueueId,
     refundPayment,
     markTransactionAsClaimed,
-    markTransactionAsRefunded
   } = usePayToEmail()
   const [queueId, setQueueId] = useState<string | null>(null)
 
@@ -86,13 +85,8 @@ export function RefundDeposit({
 
     try {
       // Use enhanced hook's refundPayment function
-      const result = await refundPayment(
-        escrowSecret,
-        partialAddress,
-        emailHash,
-        tokenInfo
-      )
-      
+      const result = await refundPayment(escrowSecret, partialAddress, emailHash, tokenInfo)
+
       if (!result.success) {
         throw new Error(result.error || "Failed to refund deposit")
       }
@@ -107,7 +101,7 @@ export function RefundDeposit({
         console.log("[RefundDeposit] Calling onSuccess callback")
         onSuccess()
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error("[RefundDeposit] Failed to refund deposit:", err)
 
       // Handle specific error cases
@@ -125,9 +119,7 @@ export function RefundDeposit({
         const wasMarkedAsClaimed = markTransactionAsClaimed(escrowSecret, kernelAccountAddress)
 
         if (wasMarkedAsClaimed) {
-          setError(
-            "This payment has already been claimed by the recipient. It cannot be refunded."
-          )
+          setError("This payment has already been claimed by the recipient. It cannot be refunded.")
 
           // Update UI after a short delay
           setTimeout(() => {

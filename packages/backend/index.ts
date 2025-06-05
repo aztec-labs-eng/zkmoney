@@ -23,7 +23,6 @@ import {
   createFeeJuiceDeployer,
   OBSIDION_DEPLOYER_SECRET_KEY,
   ObsidionDeployerFPCContractClass,
-  ObsidionDeployerFPCContractArtifact,
   TESTNET_TIMEOUT,
   AccountEscrowContract,
   FEE_MULTIPLIER,
@@ -122,7 +121,7 @@ export async function deployContracts(
       .send({ fee })
       .wait({
         timeout,
-      }) 
+      })
     const webauthnModuleAddress = webauthnModule.contract.address.toString() as string
     console.log("WebauthnModule deployed at:", webauthnModuleAddress)
 
@@ -259,9 +258,9 @@ export async function deployContracts(
     const deployedContracts: DeployedContractAddresses = {
       obsidionDeployerFPC: obsidionDeployerFPC.getAddress().toString(),
       obsidionDeployerFPCSigningKey: obsidionDeployerFPCSigningKey,
-        webauthnModule: webauthnModuleAddress,
-        devModule: devModuleAddress,
-        tokens: formattedTokens as DeployedContractAddresses["tokens"],
+      webauthnModule: webauthnModuleAddress,
+      devModule: devModuleAddress,
+      tokens: formattedTokens as DeployedContractAddresses["tokens"],
       fpcAddress: obsidionDeployerFPC.getAddress().toString(),
       emailRegistry: emailRegistryContract.address.toString(),
       identityRegistry: identityRegistryAddress.toString(),
@@ -296,7 +295,12 @@ export async function deployContracts(
 
 // deployContracts(pxe, L1_RPC_URL, NETWORK_NAME)
 
-const getObsidionDeployerFPC = async (pxe: PXE, aztecNode: AztecNode, nodeUrl: string, networkName: string) => {
+const getObsidionDeployerFPC = async (
+  pxe: PXE,
+  aztecNode: AztecNode,
+  nodeUrl: string,
+  networkName: string,
+) => {
   // read from deployed-contracts.json
   const deployedContracts = JSON.parse(
     readFileSync("./address-registry/deployed-contracts.json", "utf8"),
@@ -330,7 +334,11 @@ const getObsidionDeployerFPC = async (pxe: PXE, aztecNode: AztecNode, nodeUrl: s
       await AccountManager.create(
         pxe,
         Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
-        new ObsidionDeployerFPCContractClass(GrumpkinScalar.fromString(signingKey), aztecNode),
+        // new ObsidionDeployerFPCContractService(GrumpkinScalar.fromString(signingKey), aztecNode),
+        await ObsidionDeployerFPCContractClass.create(
+          GrumpkinScalar.fromString(signingKey),
+          aztecNode,
+        ),
         contract.salt,
       )
     ).getWallet()
@@ -363,10 +371,10 @@ export async function deployIdentity(
   const fee = {
     paymentMethod: new FeeJuicePaymentMethod(obsidionDeployerFPC.getAddress()),
     gasSettings: {
-      maxFeesPerGas: (await pxe.getCurrentBaseFees()),
+      maxFeesPerGas: await pxe.getCurrentBaseFees(),
     },
   }
-  
+
   // Deploy the identity registry contract
   console.log("Deploying identity registry...")
   const identityRegistry = new IdentityRegistryService(obsidionDeployerFPC)
@@ -381,9 +389,7 @@ export async function deployIdentity(
     const existingContent = readFileSync("./address-registry/deployed-contracts.json", "utf8")
     existingDeployedAddress = JSON.parse(existingContent)
   } catch (error) {
-    console.log(
-      "No existing deployed-contracts.json found or error reading it. Creating new file.",
-    )
+    console.log("No existing deployed-contracts.json found or error reading it. Creating new file.")
   }
 
   // Get existing contracts for this network or create default structure
@@ -402,7 +408,7 @@ export async function deployIdentity(
   // Update only the identity registry and burner contract
   const updatedContracts: DeployedContractAddresses = {
     ...existingContracts,
-    identityRegistry: identityRegistryAddress
+    identityRegistry: identityRegistryAddress,
   }
 
   // Merge with existing data
@@ -410,7 +416,7 @@ export async function deployIdentity(
     ...existingDeployedAddress,
     [networkName]: updatedContracts,
   }
-  
+
   console.log("Updated DEPLOYED_ADDRESS:", DEPLOYED_ADDRESS)
   writeFileSync(
     "./address-registry/deployed-contracts.json",

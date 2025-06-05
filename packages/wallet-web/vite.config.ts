@@ -34,27 +34,6 @@ function addCorsHeaders(): Plugin {
   }
 }
 
-const chunkMappings: { pattern: string; chunkName: string }[] = [
-  { pattern: "kernel_account-KernelAccount.json", chunkName: "kernel-account-artifact" },
-  { pattern: "webauthn_authenticator-WebauthnModule.json", chunkName: "webauthn-module-artifact" },
-  { pattern: "ecdsa_k256_authenticator-EcdsaK256Module.json", chunkName: "ecdsa-module-artifact" },
-  { pattern: "fee_juice_contract-FeeJuice.json", chunkName: "fee-juice-artifact" },
-  {
-    pattern: "obsidion_deployer_fpc-ObsidionDeployerFPC.json",
-    chunkName: "obsidion-deployer-fpc-artifact",
-  },
-  {
-    pattern: "schnorr_account_contract-SchnorrAccount.json",
-    chunkName: "schnorr-account-artifact",
-  },
-  { pattern: "email_registry-EmailRegistry.json", chunkName: "email-registry-artifact" },
-  { pattern: "identity_registry-IdentityRegistry.json", chunkName: "identity-registry-artifact" },
-  { pattern: "dev_authenticator-DevModule.json", chunkName: "dev-module-artifact" },
-  { pattern: "sponsored_fpc_contract-SponsoredFPC.json", chunkName: "sponsored-fpc-artifact" },
-  { pattern: "token-Token.json", chunkName: "token-artifact" },
-  { pattern: "account_escrow-AccountEscrow.json", chunkName: "account-escrow-artifact" },
-]
-
 export default defineConfig(() => {
   console.log("process.env.NODE_ENV", process.env.NODE_ENV)
   const isDev = process.env.NODE_ENV === "development"
@@ -100,14 +79,6 @@ export default defineConfig(() => {
     build: {
       commonjsOptions: {
         transformMixedEsModules: true,
-      },
-      rollupOptions: {
-        output: {
-          manualChunks: (id) => {
-            const mapping = chunkMappings.find((mapping) => id.includes(mapping.pattern))
-            return mapping ? mapping.chunkName : undefined
-          },
-        },
       },
     },
   }

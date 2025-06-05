@@ -1,5 +1,5 @@
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
-import { KernelAccountContract, KernelAccountContractArtifact } from "../artifacts/KernelAccount.js"
+import { KernelAccountContract } from "../artifacts/KernelAccount.js"
 import {
   Fr,
   AuthWitness,
@@ -11,6 +11,7 @@ import {
 import { AuthWitnessProvider } from "@aztec/aztec.js"
 import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { EmailParams } from "../utils/types.js"
+import { ContractService } from "../services/ContractService.js"
 
 export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
@@ -27,15 +28,40 @@ export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider 
 }
 
 export class KernelAccountContractClass extends DefaultAccountContract {
-  constructor(
+  private contractService: ContractService = ContractService.getInstance()
+  private artifact: ContractArtifact | null = null
+
+  public static async create(
+    authWitnessProvider: KernelAuthenticatorInterface,
+    emailParams?: EmailParams,
+    address?: AztecAddress,
+    secretKey?: Fr,
+  ) {
+    try {
+      const classInstance = new KernelAccountContractClass(authWitnessProvider, emailParams)
+      if (address && secretKey) {
+        await classInstance.contractService.registerUserAccount(address, secretKey)
+      }
+      return classInstance
+    } catch (error) {
+      console.error("Error registering kernel account contract:", error)
+      throw error
+    }
+  }
+
+  private constructor(
     private authWitnessProvider: KernelAuthenticatorInterface,
     private emailParams?: EmailParams,
   ) {
     super()
   }
 
-  getContractArtifact(): Promise<ContractArtifact> {
-    return Promise.resolve(KernelAccountContractArtifact)
+  async getContractArtifact(): Promise<ContractArtifact> {
+    if (this.artifact) {
+      return this.artifact
+    }
+    this.artifact = await this.contractService.getArtifactForContract("kernelAccount")
+    return this.artifact
   }
 
   async getDeploymentFunctionAndArgs() {
@@ -45,7 +71,8 @@ export class KernelAccountContractClass extends DefaultAccountContract {
   async getSudoConstructorCall(address: AztecAddress, wallet: AccountWallet) {
     const args = await this.authWitnessProvider.getDeploymentFunctionAndArgs()
 
-    const kernelAccounctContract = await KernelAccountContract.at(address, wallet)
+    const artifact = await this.getContractArtifact()
+    const kernelAccounctContract = await KernelAccountContract.at(address, artifact, wallet)
 
     let sudoContractorCall
     if (this.emailParams) {

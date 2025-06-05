@@ -6,18 +6,18 @@ import {
   useBroadCastChannel,
 } from "src/hooks"
 import {
-  getKernelAccountWallet,
+  KernelAccountService,
   KernelAccountWalletWithKey,
   AccountStorage,
-  getSecretKeyFromLocalStorage,
   NetworkStorage,
+  AUTH_TYPE,
+  ContractService,
 } from "src/backend"
 import { ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { useNetworkContext } from "src/contexts"
 import { assert } from "ts-essentials"
 import { CompleteAddress, createAztecNodeClient, Fr, type PXE } from "@aztec/aztec.js"
 import { useEffect, useState } from "react"
-import { SIGN_KEY_TYPE } from "src/types"
 
 // TODO: when VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE = true and user tiggers popup
 // even though the main site is not opened, the secret key should be restored calling webauthn.
@@ -26,7 +26,6 @@ import { SIGN_KEY_TYPE } from "src/types"
 let handleGetAccountInProgress = false
 
 export const popupAccountManager = () => {
-  // const { pxe } = useNetworkContext()
   const { pxe, initializePXE, currentNetwork } = useNetworkContext()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
   const { getAuthenticatorService } = useAuthenticator()
@@ -66,8 +65,12 @@ export const popupAccountManager = () => {
       const accountState = AccountStorage.getCurrentAccount()
       assert(accountState, "Current account not found")
 
-      const nodeURL = NetworkStorage.getNetworkSync().nodeUrl
-      const aztecNode = createAztecNodeClient(nodeURL)
+      // const nodeURL = NetworkStorage.getNetworkSync().nodeUrl
+      const network = NetworkStorage.getNetworkSync()
+      const aztecNode = createAztecNodeClient(network.nodeUrl)
+
+      ContractService.getInstance(aztecNode, currentPXE, network.type as any)
+
       const authenticatorService = await getAuthenticatorService(
         accountState.signKeyConfig.type,
         currentPXE,
@@ -78,9 +81,9 @@ export const popupAccountManager = () => {
       const kernelAuthenticator = await authenticatorService.getAuthenticator()
       assert(kernelAuthenticator, "kernelAuthenticator not found")
 
-      const account = await getKernelAccountWallet(
-        currentPXE,
-        aztecNode,
+      const kernelAccountService = new KernelAccountService(currentPXE, aztecNode)
+
+      const account = await kernelAccountService.getKernelAccountWallet(
         Fr.fromString(secretKey),
         kernelAuthenticator,
         ACCOUNT_ADDRESS_SALT,
@@ -102,11 +105,13 @@ export const popupAccountManager = () => {
     if (!account) {
       return null
     }
-    if (account.signKeyConfig.type === SIGN_KEY_TYPE.DEV) {
+    if (account.signKeyConfig.type === AUTH_TYPE.DEV) {
       return account.signKeyConfig.devKey
-    } else if (account.signKeyConfig.type === SIGN_KEY_TYPE.WEB_AUTHN) {
+    } else if (account.signKeyConfig.type === AUTH_TYPE.WEB_AUTHN) {
       const credentialId = account.signKeyConfig.webauthnData.credentialId
-      return getSecretKeyFromLocalStorage(credentialId)
+      // return getSecretKeyFromLocalStorage(credentialId)
+      // TOODO: store secret key in account state
+      return account.signKeyConfig.webauthnData.secretKey
     } else {
       return undefined
     }

@@ -1,12 +1,12 @@
-"use client"
-
 import { useState } from "react"
 import { ChevronDown, ToggleLeft, ToggleRight } from "lucide-react"
 import { useUIConfigContext } from "src/contexts"
+import { useUserPreferencesContext } from "src/contexts/useUserPreferencesContext"
 
 export function General() {
   const [currency, setCurrency] = useState("USD")
   const { isDarkMode, toggleTheme } = useUIConfigContext()
+  const { autoAddEmailRecipients, toggleAutoAddEmailRecipients } = useUserPreferencesContext()
 
   return (
     <>
@@ -65,6 +65,37 @@ export function General() {
                 )}
               </button>
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Auto-add Email Recipients Section */}
+      <div className="border-b border-gray-200 dark:border-gray-700 pb-6 mb-6">
+        <div className="px-4 flex justify-between items-start mb-2">
+          <div className="flex flex-col mb-4">
+            <h3 className="text-xl font-semibold text-gray-800 dark:text-gray-200">
+              Auto-add Email Recipients
+            </h3>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              Automatically add email recipients to your contacts when sending assets via a
+              recipients email address.
+            </p>
+          </div>
+
+          <div className="flex items-center justify-between mt-2">
+            <button
+              onClick={toggleAutoAddEmailRecipients}
+              className="focus:outline-none"
+              aria-label={`${
+                autoAddEmailRecipients ? "Disable" : "Enable"
+              } auto-add email recipients`}
+            >
+              {autoAddEmailRecipients ? (
+                <ToggleRight className="w-10 h-10 text-blue-600" />
+              ) : (
+                <ToggleLeft className="w-10 h-10 text-gray-400" />
+              )}
+            </button>
           </div>
         </div>
       </div>

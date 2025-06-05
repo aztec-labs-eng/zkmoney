@@ -10,6 +10,7 @@ import { FunctionType } from "@aztec/stdlib/abi"
 import { BlockHeader } from "@aztec/stdlib/tx"
 import { assert } from "ts-essentials"
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
+import { ContractClassLogFields } from "@aztec/stdlib/logs"
 
 /**
  * Extracts the method name from a function signature

@@ -72,6 +72,40 @@ export class EmailRegistryStoreClient {
     }
   }
 
+  async checkEmailHashExists(emailHash: bigint | string): Promise<boolean> {
+    try {
+      // Convert emailHash to 0x-prefixed hex string
+      const emailHashHex =
+        typeof emailHash === "bigint"
+          ? "0x" + emailHash.toString(16)
+          : emailHash.toString().toLowerCase().startsWith("0x")
+          ? emailHash.toString().toLowerCase()
+          : "0x" + emailHash.toString().toLowerCase()
+
+      console.log("Checking if emailHash exists:", emailHashHex)
+
+      const response = await fetch(
+        `${this.backendUrl}/email-registry/check-email-hash/${emailHashHex}/${this.networkId}`,
+        {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+          },
+        },
+      )
+
+      if (!response.ok) {
+        throw new Error("Failed to check emailHash existence")
+      }
+
+      const data = await response.json()
+      return data.exists
+    } catch (error) {
+      console.error("Failed to check emailHash existence:", error)
+      throw error
+    }
+  }
+
   async getJwksFromBackend(): Promise<JwkId[]> {
     const response = await fetch(`${this.backendUrl}/google/get-jwk/${this.networkId}`, {
       method: "GET",

@@ -10,14 +10,9 @@ export function Home() {
   const { accountExists } = useAccountContext()
   const { showAccountCreateModal } = useAccountModal()
   const hasCheckedAccount = useRef(false)
-  const { isPXESynched } = useNetworkContext()
 
   // Show account creation modal when Home is mounted if user has no account
   useEffect(() => {
-    if (!isPXESynched) {
-      return
-    }
-
     // Skip if still initializing
     if (accountExists === undefined) {
       return

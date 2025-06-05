@@ -6,61 +6,39 @@ import {
   XIcon,
   Shield,
   GlobeIcon,
-  SquareArrowOutUpRight,
-  AlertCircle,
-  CheckCircle,
   Loader2,
   ArrowRightIcon,
   HelpCircle,
   ChevronDown,
-  Copy,
-  Share2,
   Mail,
-  Coins,
-  SendIcon,
 } from "lucide-react"
-import { AztecAddress, FieldsOf, TxReceipt, TxStatus } from "@aztec/aztec.js"
-import { compAddrToAztecAddrStr, EXPLORER_URL, shortenAddress } from "src/utils"
+import { AztecAddress } from "@aztec/aztec.js"
+import { compAddrToAztecAddrStr, shortenAddress } from "src/utils"
 import {
   useAccountContext,
   useAssetContext,
   useUIConfigContext,
   useNetworkContext,
+  useUserPreferencesContext,
 } from "src/contexts"
 import { Asset, TokenAction, TokenInTxService } from "src/types"
-import { AccountStorage, TransactionService } from "src/backend"
+import { AddressBookService, TransactionService } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { useEmail, usePayToEmail } from "src/hooks"
-import { Loader, Error, Valid } from "./animated"
+import { usePayToEmail, useAutoEmailLookup, EMAIL_REGEX } from "src/hooks"
 import { AddressInput, CopyIconButton } from "."
-import { AssetDropdown } from "./AssetDropdown"
-import { lookupEmailAddress, EmailLookupResult, EMAIL_REGEX } from "src/utils/emailUtils"
 import { useServiceStatus } from "src/hooks"
-import { TokenTransactionResult } from "@obsidion/kernel"
+import { getPaymentOptions, TokenTransactionResult } from "@obsidion/kernel"
 import { useTokenAction } from "src/hooks/useTokenAction"
-import { getPaymentOptions } from "src/utils"
 import { usePaymentLinkContext } from "src/contexts/PaymentLinkContext"
+import { AssetDropdown } from "./AssetDropdown"
 
-const DEBOUNCE_TIME = 2500
+const DEBOUNCE_TIME = 750
 
 // Define a proper interface for email lookup status
 interface EmailLookupStatus {
   success: boolean
   message: string
   address?: string
-}
-
-// Debounce function to delay execution
-function debounce<T extends (...args: any[]) => any>(
-  func: T,
-  wait: number,
-): (...args: Parameters<T>) => void {
-  let timeout: ReturnType<typeof setTimeout> | null = null
-
-  return function (...args: Parameters<T>) {
-    if (timeout) clearTimeout(timeout)
-    timeout = setTimeout(() => func(...args), wait)
-  }
 }
 
 function SendComponent({
@@ -77,9 +55,7 @@ function SendComponent({
   selectedAsset,
   amountError,
   emailLookupStatus,
-  handleLookupEmail,
-  lookupLoading,
-  lastCheckedEmail,
+  isEmailLookupLoading,
   isEmailRecipient,
 }: {
   sourceType: "public" | "private"
@@ -95,9 +71,7 @@ function SendComponent({
   selectedAsset: Asset
   amountError: string | undefined
   emailLookupStatus: EmailLookupStatus | null
-  handleLookupEmail: (force?: boolean) => Promise<void>
-  lookupLoading: boolean
-  lastCheckedEmail: string
+  isEmailLookupLoading: boolean
   isEmailRecipient: boolean
 }) {
   const amountValue = parseFloat(amount) || 0
@@ -315,36 +289,29 @@ function SendComponent({
           <AddressInput
             value={recipient}
             onChange={setRecipient}
-            disabled={isLoading || lookupLoading}
+            disabled={isLoading || isEmailLookupLoading}
             placeholder="e.g. Account 1 or email@example.com"
           />
 
-          {/* Display email lookup with manual check button only */}
+          {/* Display email lookup with automatic checking */}
           {isEmailRecipient && (
             <div className="mt-2">
-              {lookupLoading ? (
+              {isEmailLookupLoading ? (
                 <div className="flex items-center text-sm text-gray-500 dark:text-gray-400">
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                   Checking email...
                 </div>
-              ) : (
-                <button
-                  onClick={() => handleLookupEmail(true)}
-                  className="px-3 py-1 text-sm font-medium rounded-md bg-purple-100 dark:bg-blue-900 text-purple-700 dark:text-blue-300 hover:bg-purple-200 dark:hover:bg-blue-800 transition-colors w-full"
-                >
-                  Check Email Registry
-                </button>
-              )}
+              ) : null}
             </div>
           )}
 
-          {emailLookupStatus && (
+          {/* {emailLookupStatus && (
             <div
               className={`mt-2 p-2 text-sm rounded-md 
               ${
                 emailLookupStatus.success
                   ? "bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300"
-                  : "bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300"
+                  : "bg-yellow-50 dark:bg-yellow-900/20 text-yellow-700 dark:text-yellow-300"
               }`}
             >
               <div className="flex items-center">
@@ -353,10 +320,12 @@ function SendComponent({
                 ) : (
                   <AlertCircle className="w-4 h-4 mr-2" />
                 )}
-                {emailLookupStatus.message}
+                {emailLookupStatus.success
+                  ? emailLookupStatus.message
+                  : "Email not found in registry, will generate paylink"}
               </div>
             </div>
-          )}
+          )} */}
         </div>
 
         {recipient.label !== recipient.value && !isEmailRecipient && (
@@ -416,6 +385,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { selectedAction, updateSelectedAction } = useUIConfigContext()
   const { kernelAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
+  const { autoAddEmailRecipients } = useUserPreferencesContext()
   const {
     loadAssets,
     selectedAsset,
@@ -428,12 +398,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { sendTxHash, isLoading, error, setError, setSendTxHash, sendToken } = useTokenAction(
     tokenService ?? null,
   )
-
-  const { emailRegistryService } = useEmail()
   const { payToEmailService } = usePayToEmail()
-  const [lookupLoading, setLookupLoading] = useState(false)
-  const [emailLookupStatus, setEmailLookupStatus] = useState<EmailLookupStatus | null>(null)
-  const [lastCheckedEmail, setLastCheckedEmail] = useState<string>("")
   const [queueId, setQueueId] = useState<string | null>(null)
 
   // Get the showPaymentLinkModal function from context
@@ -441,6 +406,21 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
   // Email payment state variables
   const [success, setSuccess] = useState(false)
+
+  // Initialize AddressBookService for auto-adding email recipients
+  const [addressBookService] = useState(() => new AddressBookService())
+
+  // Function to auto-add email recipient to address book
+  const autoAddEmailRecipient = (email: string, address: string) => {
+    if (autoAddEmailRecipients) {
+      try {
+        console.log("Auto-adding email recipient to address book:", email, "->", address)
+        addressBookService.addAutoEntry(email, address)
+      } catch (error) {
+        console.warn("Failed to auto-add email recipient to address book:", error)
+      }
+    }
+  }
 
   // Use the service status hook to track transaction progress
   useServiceStatus(tokenService, queueId)
@@ -456,6 +436,13 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     value: "",
   })
 
+  // Track the original email for auto-add functionality
+  const [originalEmail, setOriginalEmail] = useState<string>("")
+
+  // Persist email lookup status for auto-add even after recipient gets converted
+  const [persistedEmailLookupStatus, setPersistedEmailLookupStatus] =
+    useState<EmailLookupStatus | null>(null)
+
   // Get the global singleton instance instead of creating a new one
   const transactionQueueService = TransactionQueueService.getInstance()
 
@@ -467,51 +454,46 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   // Check if recipient input is an email address
   const isEmailRecipient = EMAIL_REGEX.test(recipient.value)
 
-  // Handle email registry lookup
-  const handleLookupEmail = async (force = false) => {
-    // Skip if not an email, already checking, or we've already checked this email (unless force=true)
-    if (
-      !isEmailRecipient ||
-      lookupLoading ||
-      (lastCheckedEmail === recipient.value && !force) ||
-      !kernelAccount
-    ) {
-      return
-    }
+  // Use auto email lookup hook with 750ms debouncing
+  const { isLooking: isEmailLookupLoading, lookupResult: autoLookupResult } = useAutoEmailLookup(
+    recipient.value,
+    DEBOUNCE_TIME,
+  )
 
-    setLookupLoading(true)
-    setEmailLookupStatus(null)
-
-    try {
-      const email = recipient.value
-      // Store that we're checking this email
-      setLastCheckedEmail(email)
-
-      const result = await lookupEmailAddress(email, emailRegistryService, pxe, kernelAccount)
-
-      if (result.success && result.address) {
-        // Update the recipient with the found address
-        setRecipient({
-          label: `${email} (${shortenAddress(result.address)})`,
-          value: result.address,
-        })
+  // Convert auto lookup result to the expected format
+  const emailLookupStatus: EmailLookupStatus | null = autoLookupResult
+    ? {
+        success: autoLookupResult.success,
+        message: autoLookupResult.message,
+        address: autoLookupResult.address,
       }
+    : null
 
-      setEmailLookupStatus(result)
-    } finally {
-      setLookupLoading(false)
-    }
-  }
-
-  // Create a debounced version of the lookup function with a longer delay (1500ms)
-  const debouncedLookupEmail = debounce(handleLookupEmail, DEBOUNCE_TIME)
-
-  // Add useEffect to automatically check email when recipient changes
+  // Update recipient when auto lookup finds an address
   useEffect(() => {
-    if (recipient.value !== lastCheckedEmail && isEmailRecipient) {
-      setEmailLookupStatus(null)
+    if (
+      autoLookupResult?.success &&
+      autoLookupResult.address &&
+      isEmailRecipient &&
+      recipient.value !== autoLookupResult.address
+    ) {
+      const email = recipient.value
+      // Store the original email before replacing with address
+      setOriginalEmail(email)
+
+      // Persist the successful lookup status for auto-add later
+      setPersistedEmailLookupStatus({
+        success: true,
+        message: autoLookupResult.message,
+        address: autoLookupResult.address,
+      })
+
+      setRecipient({
+        label: `${email} (${shortenAddress(autoLookupResult.address)})`,
+        value: autoLookupResult.address,
+      })
     }
-  }, [recipient.value, lastCheckedEmail])
+  }, [autoLookupResult, isEmailRecipient, recipient.value])
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -599,6 +581,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     setDestinationType("private")
     setError(undefined)
     setSendTxHash(undefined)
+    setOriginalEmail("")
+    setPersistedEmailLookupStatus(null)
 
     // Clear from localStorage
     localStorage.removeItem("obsidion_send_token_input")
@@ -626,12 +610,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     if (value === "" || /^\d*\.?\d*$/.test(value)) {
       setAmount(value)
     }
-  }
-
-  const handleBack = () => {
-    if (isLoading) return
-    updateSelectedAction(undefined)
-    handleReset()
   }
 
   const handleConfirm = async () => {
@@ -699,126 +677,93 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           setError("PXE not initialized")
           return
         }
-        const paymentOptions = await getPaymentOptions(pxe)
+        const paymentOptions = await getPaymentOptions()
 
-        // Check if email is registered and we should send directly
-        if (emailLookupStatus?.success && emailLookupStatus.address) {
-          // Direct transfer to the registered address using the service
-          const result = await payToEmailService.sendDirectToAddress(
-            emailLookupStatus.address,
-            amount,
-            selectedAsset,
-            email,
-            paymentOptions,
-          )
+        // Use the escrow process for unregistered emails via the service
+        const result = await payToEmailService.createPayToEmail(
+          email,
+          amount,
+          selectedAsset,
+          paymentOptions,
+        )
 
-          // Create transaction record
-          TransactionService.addTokenTransaction(
-            "send",
-            {
-              symbol: selectedAsset.symbol,
-              name: selectedAsset.name,
-              address: selectedAsset.address,
-              logo: selectedAsset.logo,
-              amount: parseFloat(amount),
-              decimals: selectedAsset.decimals,
-              price: selectedAsset.price || 0,
-            },
-            "success",
-            await result.txHash,
-            emailLookupStatus.address,
-            email,
-          )
+        // Get the initial result data
+        const {
+          escrowSecret,
+          senderAddress,
+          partialAddress,
+          email: resultEmail,
+          tokenAddress: resultTokenAddress,
+        } = result
+        const txHash = (await result.txHash).toString()
 
-          // Update transaction with completion information
-          TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+        // Generate and store the payment link
+        const paylink = payToEmailService.generatePaymentLink(
+          escrowSecret,
+          senderAddress,
+          partialAddress,
+          resultTokenAddress,
+        )
 
-          setSuccess(true)
-          transactionQueueService.updateStatus(newQueueId, "success", 100)
-        } else {
-          // Use the escrow process for unregistered emails via the service
-          const result = await payToEmailService.createPayToEmail(
-            email,
-            amount,
-            selectedAsset,
-            paymentOptions,
-          )
+        // Create transaction record
+        TransactionService.createEmailPaymentTransaction(
+          newQueueId,
+          txHash,
+          "Pay To Email",
+          {
+            symbol: selectedAsset.symbol,
+            name: selectedAsset.name,
+            address: selectedAsset.address,
+            logo: selectedAsset.logo,
+            amount: parseFloat(amount),
+            decimals: selectedAsset.decimals,
+            price: selectedAsset.price || 0,
+          },
+          resultEmail,
+          escrowSecret,
+          senderAddress,
+          partialAddress,
+          resultTokenAddress,
+          paylink,
+        )
 
-          // Get the initial result data
-          const {
-            escrowSecret,
-            senderAddress,
-            partialAddress,
-            email: resultEmail,
-            tokenAddress: resultTokenAddress,
-          } = result
-          const txHash = (await result.txHash).toString()
+        // mark as being mined
+        transactionQueueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
 
-          // Generate and store the payment link
-          const paylink = payToEmailService.generatePaymentLink(
-            escrowSecret,
-            senderAddress,
-            partialAddress,
-            resultTokenAddress,
-          )
+        const paymentData = {
+          escrowSecret,
+          kernelAccountAddress: senderAddress,
+          partialAddress,
+          generatedPaylink: paylink,
+          timestamp: Date.now(),
+          recipientEmail: email,
+          amount: amount,
+          assetSymbol: selectedAsset.symbol,
+          assetPrice: selectedAsset.price || 0,
+        }
+        localStorage.setItem("obsidion_email_payment_data", JSON.stringify(paymentData))
 
-          // Create transaction record
-          TransactionService.createEmailPaymentTransaction(
-            newQueueId,
-            txHash,
-            "Pay To Email",
-            {
-              symbol: selectedAsset.symbol,
-              name: selectedAsset.name,
-              address: selectedAsset.address,
-              logo: selectedAsset.logo,
-              amount: parseFloat(amount),
-              decimals: selectedAsset.decimals,
-              price: selectedAsset.price || 0,
-            },
-            resultEmail,
-            escrowSecret,
-            senderAddress,
-            partialAddress,
-            resultTokenAddress,
-            paylink,
-          )
+        // Wait for the transaction to complete
+        await result.txPromise
 
-          // mark as being mined
-          transactionQueueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+        // Update status to completed
+        transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
 
-          const paymentData = {
-            escrowSecret,
-            kernelAccountAddress: senderAddress,
-            partialAddress,
-            generatedPaylink: paylink,
-            timestamp: Date.now(),
-            recipientEmail: email,
+        // Update transaction with completion information
+        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+
+        // Note: We don't auto-add unregistered emails to the address book
+        // since they don't have a real address until they claim the payment
+
+        // Show the payment link in a separate modal
+        if (showPaymentLinkModal) {
+          showPaymentLinkModal({
+            paymentLink: paylink,
+            email: email,
             amount: amount,
-            assetSymbol: selectedAsset.symbol,
-            assetPrice: selectedAsset.price || 0,
-          }
-          localStorage.setItem("obsidion_email_payment_data", JSON.stringify(paymentData))
-
-          // Wait for the transaction to complete
-          await result.txPromise
-
-          // Update status to completed
-          transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
-
-          // Update transaction with completion information
-          TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
-
-          // Show the payment link in a separate modal
-          if (showPaymentLinkModal) {
-            showPaymentLinkModal({
-              paymentLink: paylink,
-              email: email,
-              amount: amount,
-              symbol: selectedAsset.symbol,
-              price: selectedAsset.price || 0,
-            })
-          }
+            symbol: selectedAsset.symbol,
+            price: selectedAsset.price || 0,
+          })
         }
       } else {
         // Regular token transfer handling (existing code)
@@ -889,11 +834,21 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
       }
 
+      if (
+        originalEmail &&
+        persistedEmailLookupStatus?.success &&
+        persistedEmailLookupStatus.address
+      ) {
+        autoAddEmailRecipient(originalEmail, persistedEmailLookupStatus.address)
+      } else {
+        console.log("Auto-add condition failed")
+      }
+
       loadAssets(true)
-    } catch (error: any) {
+    } catch (error) {
       console.error("Transaction error:", error)
       const completionTime = Date.now()
-      setError("Transaction failed: " + (error.message || "Unknown error"))
+      setError("Transaction failed: " + (error instanceof Error ? error.message : "Unknown error"))
 
       // Mark completion for failed transaction with the correct timestamp
       TransactionService.updateTransactionCompletion(newQueueId, "failed", completionTime)
@@ -902,7 +857,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         newQueueId,
         "failed",
         100,
-        error.message || "Transaction failed",
+        error instanceof Error ? error.message : "Transaction failed",
       )
     }
   }
@@ -1076,9 +1031,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                 selectedAsset={selectedAsset}
                 amountError={amountError}
                 emailLookupStatus={emailLookupStatus}
-                handleLookupEmail={handleLookupEmail}
-                lookupLoading={lookupLoading}
-                lastCheckedEmail={lastCheckedEmail}
+                isEmailLookupLoading={isEmailLookupLoading}
                 isEmailRecipient={isEmailRecipient}
               />
             </div>
@@ -1108,7 +1061,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                         !amount ||
                         !!amountError ||
                         !recipient.value ||
-                        lookupLoading ||
+                        isEmailLookupLoading ||
                         (isEmailRecipient && !emailLookupStatus?.success && !payToEmailService)
                       }
                       className={`
@@ -1118,7 +1071,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                       !amount ||
                       !!amountError ||
                       !recipient.value ||
-                      lookupLoading ||
+                      isEmailLookupLoading ||
                       (isEmailRecipient && !emailLookupStatus?.success && !payToEmailService)
                         ? "bg-purple-300 dark:bg-blue-500 dark:opacity-50 cursor-not-allowed"
                         : "bg-purple-500 hover:bg-purple-600 dark:bg-blue-500 dark:hover:bg-blue-600"

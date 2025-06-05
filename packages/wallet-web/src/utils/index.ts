@@ -1,7 +1,6 @@
 export * from "./shortenAddr"
 export * from "./constants"
-export * from "./obsidionDeployer"
-export * from "./paymentOptions"
+export * from "./nukePXE"
 export * from "./compAddrToAztecAddr"
 
 export function isDefined<T>(value: T, name: string): value is NonNullable<T> {

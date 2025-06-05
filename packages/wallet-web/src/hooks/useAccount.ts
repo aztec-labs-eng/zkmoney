@@ -1,22 +1,21 @@
 import { useEffect, useState, useRef, useCallback } from "react"
 import { CompleteAddress, Fr } from "@aztec/aztec.js"
-import { PXEService } from "@aztec/pxe/client/lazy"
 import {
   AccountStorage,
-  createKernelAccountWallet,
   KernelAccountWalletWithKey,
-  getKernelAccountWallet,
-  AddressStorage,
   NetworkStorage,
-  precomputeAccountAddress,
   TESTNET_TIMEOUT,
   TransactionService,
   RpcQueueRequest,
   ExtraSimulateTxParams,
   ExtraParams,
+  KernelAccountService,
+  AUTH_TYPE,
+  KernelAuthenticatorService,
+  ConnectionStorage,
 } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { useNetworkContext } from "src/contexts"
+import { useNetworkContext, useContractServiceContext } from "src/contexts"
 import {
   useAuthenticator,
   POPUP_MESSAGE_TYPES,
@@ -26,14 +25,13 @@ import {
   PopupMessageIndex,
   useObsidionBridge,
 } from "./index"
-import { getObsidionDeployer, isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
-import { EmailParams, SIGN_KEY_TYPE } from "src/types"
+import { isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
+import { EmailParams } from "src/types"
 import { assert } from "ts-essentials"
 
 export const useAccount = () => {
   // states
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
-  const [masterSecretKey, setMasterSecretKey] = useState<Fr | undefined>(undefined)
   const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
   const [queueId, setQueueId] = useState<string | undefined>()
   const [deploymentStatus, setDeploymentStatus] = useState<string>("")
@@ -44,171 +42,63 @@ export const useAccount = () => {
 
   // hooks
   const { pxe, aztecNode } = useNetworkContext()
-  const {
-    showUnlockModal,
-    authenticatorService,
-    getAuthenticatorService,
-    authenticatorServiceRef,
-  } = useAuthenticator()
+  const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
+  const { obsidionDeployer } = useContractServiceContext()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
-  const { bridge, loadBridge, obsidionRpcService, handleSendResponseToHost } =
-    useObsidionBridge(false)
-
-  const pendingSecretKeyRef = useRef<string | null>(null)
-  const pendingSignKeyTypeRef = useRef<SIGN_KEY_TYPE | 0>(0)
+  const { getConnectionForRequest, obsidionRpcService, loadBridge, handleSendResponseToHost } =
+    useObsidionBridge(false, kernelAccount)
 
   useEffect(() => {
-    if (!obsidionRpcService || !bridge || !kernelAccount || !pxe) return
+    const accountExists = AccountStorage.getTotalAccountLen() > 0 ? true : false
+    setAccountExists(accountExists)
 
-    // Handler for queue updates
-    const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
-      console.log("Queue updated:", queue)
-
-      if (queue.length === 0) {
-        return
-      }
-
-      const latestRequest = queue[queue.length - 1]
-
-      let extraParams: ExtraParams | null = null
-
-      switch (latestRequest.rpcRequest.method) {
-        // if method is aztec_call, ignore
-        case "aztec_call":
-          extraParams = {
-            account: kernelAccount,
-            pxe: pxe,
-          } as ExtraSimulateTxParams
-          break
-        default:
-          break
-      }
-
-      if (!extraParams) {
-        throw new Error("extraParams is null")
-      }
-
-      try {
-        const methodResult = await obsidionRpcService.executeMethod(
-          latestRequest.rpcRequest.method,
-          latestRequest.rpcRequest.params,
-          extraParams,
-        )
-
-        console.log("methodResult: ", methodResult)
-
-        // Get topic from requesterId
-        const requestId = latestRequest.requestId as string
-        console.log("requestId: ", requestId)
-        await handleSendResponseToHost(bridge, requestId, methodResult)
-
-        // Also resolve the promise
-        latestRequest.promise.resolve(methodResult)
-      } catch (error) {
-        console.log("error: ", error)
-
-        const message = error instanceof Error ? error.message : String(error)
-        console.log("message: ", message)
-
-        // Create error response
-        const errorResponse = {
-          code: -32000,
-          message: message,
-        }
-
-        // Get topic and request ID
-        const requestId = latestRequest.requestId as string
-
-        // Send error response to app via the bridge
-        try {
-          await handleSendResponseToHost(bridge, requestId, {
-            error: errorResponse,
-          })
-          console.log("Error response sent to app")
-        } catch (sendError) {
-          console.error("Failed to send error response:", sendError)
-        }
-
-        latestRequest.promise.reject(error)
-      } finally {
-        obsidionRpcService.removeFromQueue(latestRequest.requestId)
+    const _getAccountContract = async () => {
+      if (
+        pxe &&
+        authenticatorService &&
+        kernelAccount === undefined &&
+        accountExists &&
+        !showUnlockModal
+      ) {
+        const recoveredKernelAccount = await getAccountContract()
+        if (!isDefined(recoveredKernelAccount, "kernelAccount")) return
+        setKernelAccount(recoveredKernelAccount)
       }
     }
 
-    // Subscribe to the 'queueUpdated' event
-    obsidionRpcService.on("queueUpdated", handleQueueUpdate)
+    _getAccountContract()
+  }, [pxe, kernelAccount, showUnlockModal, authenticatorService])
 
-    // Initialize with the current queue state
-    handleQueueUpdate(obsidionRpcService.queue)
-
-    // Cleanup the event listener on unmount or when rpcService changes
-    return () => {
-      obsidionRpcService.off("queueUpdated", handleQueueUpdate)
-    }
-  }, [obsidionRpcService, bridge, kernelAccount, pxe])
-
-  useEffect(() => {
-    if (!pxe) return
-    loadAccountOrKey()
-  }, [pxe, masterSecretKey])
-
-  // keep calling loadKernelAccountOrKey when kernelAccount is undefined and accountExists is true
-  useEffect(() => {
-    const intervalId = setInterval(() => {
-      const _updateKernelAccount = async () => {
-        if (kernelAccount === undefined && accountExists && !showUnlockModal) {
-          console.log("Attempting to initialize account....")
-          await loadAccountOrKey()
-        }
-      }
-      _updateKernelAccount()
-    }, 5000)
-
-    return () => clearInterval(intervalId)
-  }, [pxe, kernelAccount, accountExists, masterSecretKey, showUnlockModal])
-
-  const loadAccountOrKey = async () => {
-    console.log("loadAccountOrKey...")
-
-    if (masterSecretKey && pxe) {
-      const kernelAccount = await getAccountContract(masterSecretKey, pxe as unknown as PXEService)
-      if (!isDefined(kernelAccount, "kernelAccount")) return
-
-      setKernelAccount(kernelAccount)
-      setAccountExists(true)
-    } else {
-      const totalAccountLen = AccountStorage.getTotalAccountLen()
-      if (totalAccountLen === 0) {
-        setAccountExists(false)
-      } else {
-        setAccountExists(true)
-
-        // if key is not found, try to recover it from authenticator service
-        if (!isDefined(authenticatorService, "authenticatorService")) return
-        const secretKey = await authenticatorService.getSecretKey()
-        if (!isDefined(secretKey, "secretKey")) return
-        setMasterSecretKey(secretKey)
-      }
-    }
-  }
-
-  const getAccountContract = async (secretKey: Fr, pxe: PXEService) => {
-    if (!aztecNode) return
+  const getAccountContract = async (authService?: KernelAuthenticatorService) => {
     console.log("getAccountContract...")
     const currentAccount = AccountStorage.getCurrentAccount()
-    if (!isDefined(currentAccount, "currentAccount") || !isDefined(pxe, "pxe")) {
+
+    authService = authService || authenticatorService
+
+    if (
+      !isDefined(currentAccount, "currentAccount") ||
+      !isDefined(pxe, "pxe") ||
+      !isDefined(aztecNode, "aztecNode") ||
+      !isDefined(authService, "authenticatorService")
+    ) {
       return
     }
 
-    if (!isDefined(authenticatorService, "authenticatorService")) return
-    const authenticator = await authenticatorService.getAuthenticator()
-
+    const authenticator = await authService.getAuthenticator()
     if (!isDefined(authenticator, "authenticator not found")) return
 
+    if (authenticator.getAuthType() !== currentAccount.signKeyConfig.type) {
+      console.log("authenticator authType does not match currentAccount authType")
+      return
+    }
+
+    const kernelAccountService = new KernelAccountService(pxe, aztecNode)
+
     try {
-      const kernelAccount = await getKernelAccountWallet(
-        pxe,
-        aztecNode,
+      const secretKey = await authService.getSecretKey()
+      if (!isDefined(secretKey, "secretKey")) return
+
+      const kernelAccount = await kernelAccountService.getKernelAccountWallet(
         secretKey,
         authenticator,
         ACCOUNT_ADDRESS_SALT,
@@ -218,13 +108,6 @@ export const useAccount = () => {
       )
       console.log("kernelAccount in getAccountContract: ", kernelAccount?.getAddress().toString())
 
-      // Verify the addresses match
-      const compAddress = kernelAccount?.getCompleteAddress().toString()
-
-      if (compAddress !== currentAccount.completeAddress) {
-        return
-      }
-
       return kernelAccount
     } catch (error) {
       console.error("Failed to get kernel account: ", error)
@@ -232,53 +115,56 @@ export const useAccount = () => {
     }
   }
 
-  //// External functions ////
-  const createSecretKey = async (signKeyType: SIGN_KEY_TYPE, isImport: boolean) => {
-    const latestIndex = AccountStorage.getTotalAccountLen()
-    console.log("latestIndex in createSecretKey: ", latestIndex)
+  const switchAccount = async (_index: number): Promise<void> => {
+    console.log("switchAccount...")
+    console.log("_index in switchAccount: ", _index)
 
+    const currentIndex = AccountStorage.getCurrentIndex()
+    console.log("currentIndex in switchAccount: ", currentIndex)
+
+    if (currentIndex === undefined || currentIndex === _index) {
+      return
+    }
+
+    // this change should come first. otherwise, the secret key will be different in the following processes
+    AccountStorage.setCurrentIndex(_index)
+    // Add a small delay to ensure storage is updated
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    const currentAccount = AccountStorage.getCurrentAccount()
+    console.log("currentAccount in switchAccount: ", currentAccount?.name)
+
+    assert(currentAccount, "currentAccount not found")
     assert(pxe, "pxe not found")
     assert(aztecNode, "aztecNode not found")
-    // type for not-yet-created account. so u should pass the type
-    // instead of using the current account's type
-    const authenticatorService = await getAuthenticatorService(signKeyType, pxe, aztecNode)
-    assert(authenticatorService, "authenticatorService not found")
-    console.log("authenticatorService in createSecretKey: ", authenticatorService)
 
-    let secretKey
-    let kernelAuthenticator
-    if (isImport) {
-      const recoveredAuthenticator = await authenticatorService.recoverAuthenticator()
-      assert(recoveredAuthenticator?.secretkey, "recoveredAuthenticator failed")
-      secretKey = Fr.fromString(recoveredAuthenticator.secretkey)
-      kernelAuthenticator = recoveredAuthenticator.authenticator
-    } else {
-      secretKey = Fr.random()
-      console.log("secretKey in createSecretKey: ", secretKey.toString())
-
-      kernelAuthenticator = await authenticatorService.createAuthenticator(
-        latestIndex.toString(),
-        secretKey.toString(),
-      )
-    }
-    assert(kernelAuthenticator, "kernelAuthenticator not found")
-
-    // Store the authenticator in the ref
-    authenticatorServiceRef.current = authenticatorService
-    pendingSecretKeyRef.current = secretKey.toString()
-    pendingSignKeyTypeRef.current = signKeyType
-
-    const precomputedAddress = await precomputeAccountAddress(
+    const authenticatorService = await getAuthenticatorService(
+      currentAccount.signKeyConfig.type,
       pxe,
-      secretKey,
-      kernelAuthenticator,
-      ACCOUNT_ADDRESS_SALT,
+      aztecNode,
     )
 
-    return precomputedAddress.toString()
+    if (!isDefined(authenticatorService, "authenticatorService")) return
+
+    authenticatorService.clearAuthenticator()
+
+    const newKernelAccount = await getAccountContract(authenticatorService)
+    if (!isDefined(newKernelAccount, "newKernelAccount")) return
+    setKernelAccount(newKernelAccount)
   }
 
-  const createAccount = async (isImport: boolean, emailParams?: EmailParams) => {
+  const createAccount = async (
+    isImport: boolean,
+    authType: AUTH_TYPE,
+    updateStatus: (status: string) => void,
+    emailParams?: EmailParams,
+  ) => {
+    updateStatus(
+      `${isImport ? "Recovering" : "Creating"} ${
+        authType === AUTH_TYPE.DEV ? "signer" : "passkey"
+      }...`,
+    )
+
     console.log("createAccount...")
     const latestIndex = AccountStorage.getTotalAccountLen()
     console.log("latestIndex in createAccount: ", latestIndex)
@@ -292,37 +178,58 @@ export const useAccount = () => {
 
     assert(pxe, "pxe not found")
     assert(aztecNode, "aztecNode not found")
-    const secretKey = pendingSecretKeyRef.current
-    assert(secretKey, "pendingMasterSecretKey not found")
-    const authenticatorService = authenticatorServiceRef.current
+    const authenticatorService = await getAuthenticatorService(authType, pxe, aztecNode)
     assert(authenticatorService, "authenticatorService not found")
 
-    const kernelAuthenticator = await authenticatorService.getAuthenticator()
-    assert(kernelAuthenticator, "kernelAuthenticator not found")
+    const kernelAccountService = new KernelAccountService(pxe, aztecNode)
 
     let kernelAccount
     if (isImport) {
-      kernelAccount = await getKernelAccountWallet(
-        pxe,
-        aztecNode,
-        Fr.fromString(secretKey),
+      const recoveredAuthenticator = await authenticatorService.recoverAuthenticator()
+      assert(recoveredAuthenticator?.secretkey, "recoveredAuthenticator failed")
+      const secretKey = Fr.fromString(recoveredAuthenticator.secretkey)
+
+      updateStatus(`Creating imported account...`)
+
+      const kernelAuthenticator = await authenticatorService.getAuthenticator()
+      assert(kernelAuthenticator, "kernelAuthenticator not found")
+
+      kernelAccount = await kernelAccountService.getKernelAccountWallet(
+        secretKey,
         kernelAuthenticator,
         ACCOUNT_ADDRESS_SALT, // TODO: use secret key as salt?
         {
           emailParams,
-          register: true, // register only if first account
+          register: true,
         },
       )
 
-      await storeAccount(kernelAccount, accountName, latestIndex)
-      setMasterSecretKey(Fr.fromString(secretKey))
+      await storeAccount(kernelAccount, accountName, authType, latestIndex)
       setKernelAccount(kernelAccount)
       setAccountCreated(true)
       return kernelAccount.getAddress().toString()
     } else {
+      updateStatus(`Creating new account...`)
+
       try {
-        const deployer = await getObsidionDeployer(pxe, aztecNode)
-        const fpcAddress = await AddressStorage.getFpcAddress()
+        assert(obsidionDeployer, "obsidionDeployer not found")
+
+        const secretKey = Fr.random()
+        console.log("secretKey in createSecretKey: ", secretKey.toString())
+
+        const precomputedAddress = await kernelAccountService.precomputeAccountAddress(
+          pxe,
+          secretKey,
+          ACCOUNT_ADDRESS_SALT,
+        )
+
+        const kernelAuthenticator = await authenticatorService.createAuthenticator(
+          secretKey.toString(),
+          precomputedAddress.toString(),
+        )
+
+        assert(kernelAuthenticator, "kernelAuthenticator not found")
+
         const isProd = NetworkStorage.isProd()
 
         // Log email registry info to help debug
@@ -331,15 +238,13 @@ export const useAccount = () => {
           console.log("Email registry address:", emailParams.emailRegistryAddr.toString())
         }
 
-        const result = await createKernelAccountWallet(
-          pxe,
-          aztecNode,
-          Fr.fromString(secretKey),
+        const result = await kernelAccountService.createKernelAccountWallet(
+          secretKey,
           kernelAuthenticator,
-          deployer,
+          obsidionDeployer,
           {
             emailParams,
-            feeOps: fpcAddress ? { fpcAddress } : undefined,
+            feeOps: obsidionDeployer ? { fpcAddress: obsidionDeployer.getAddress() } : undefined,
             salt: ACCOUNT_ADDRESS_SALT,
             timeout: isProd ? TESTNET_TIMEOUT : undefined,
             updateStatus: (status: string) => {
@@ -378,7 +283,7 @@ export const useAccount = () => {
 
         // Now, create and set up the account
         if (kernelAccount) {
-          await storeAccount(kernelAccount, accountName, latestIndex)
+          await storeAccount(kernelAccount, accountName, authType, latestIndex)
           // Now the transaction will be added to the new account
           // Create an entry in transaction history with the new specialized method
           TransactionService.addAccountCreationTransaction(
@@ -387,7 +292,7 @@ export const useAccount = () => {
             "pending",
             txQueueId,
             kernelAccount.getAddress().toString(),
-            pendingSignKeyTypeRef.current === SIGN_KEY_TYPE.DEV,
+            authType === AUTH_TYPE.DEV,
             !!emailParams,
             "mining",
             80,
@@ -423,10 +328,8 @@ export const useAccount = () => {
               // or should we retry the deployment?
               AccountStorage.removeAccount(latestIndex)
               setKernelAccount(undefined)
-              setMasterSecretKey(undefined)
             })
 
-          setMasterSecretKey(Fr.fromString(secretKey))
           setKernelAccount(kernelAccount)
           setAccountCreated(true)
           return kernelAccount.getAddress().toString()
@@ -463,14 +366,14 @@ export const useAccount = () => {
   const storeAccount = async (
     kernelAccount: KernelAccountWalletWithKey,
     accountName: string,
+    authType: AUTH_TYPE,
     latestIndex: number,
   ) => {
     const authKey = kernelAccount.getAuthenticator().getAuthKey()
     console.log("authKey in createAccount: ", authKey)
-    const signKeyType = pendingSignKeyTypeRef.current
-    console.log("signingkeytype in createAccount: ", signKeyType)
+    console.log("authType in createAccount: ", authType)
 
-    if (signKeyType === SIGN_KEY_TYPE.WEB_AUTHN) {
+    if (authType === AUTH_TYPE.WEB_AUTHN) {
       console.log("addWebauthnAccount...")
       AccountStorage.addWebauthnAccount(
         accountName,
@@ -480,7 +383,7 @@ export const useAccount = () => {
           pubkey: authKey.publicKey.toString("hex"),
         },
       )
-    } else if (signKeyType === SIGN_KEY_TYPE.DEV) {
+    } else if (authType === AUTH_TYPE.DEV) {
       console.log("addDevAccount...")
 
       AccountStorage.addDevAccount(
@@ -501,47 +404,161 @@ export const useAccount = () => {
     // TODO: REMOVE ACCOUNT FROM ACCOUNT STORAGE
   }
 
-  const switchAccount = async (_index: number): Promise<KernelAccountWalletWithKey | undefined> => {
-    console.log("switchAccount...")
-    console.log("_index in switchAccount: ", _index)
+  useEffect(() => {
+    if (!obsidionRpcService || !kernelAccount) return
 
-    const currentIndex = AccountStorage.getCurrentIndex()
-    console.log("currentIndex in switchAccount: ", currentIndex)
+    // Handler for queue updates
+    const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
+      console.log("Queue updated:", queue)
 
-    if (currentIndex === _index) {
-      return kernelAccount ? kernelAccount : undefined
-    } else if (currentIndex === null) {
-      console.error("currentIndex not found")
-      return
+      if (queue.length === 0) {
+        return
+      }
+
+      const latestRequest = queue[queue.length - 1]
+
+      let extraParams: ExtraParams | null = null
+
+      switch (latestRequest.rpcRequest.method) {
+        // if method is aztec_call, handle it (this is the non-popup version)
+        case "aztec_call":
+          extraParams = {
+            account: kernelAccount,
+            pxe: pxe,
+          } as ExtraSimulateTxParams
+          break
+        default:
+          break
+      }
+
+      if (!extraParams) {
+        const error = new Error("extraParams is null")
+        console.error("extraParams is null for method:", latestRequest.rpcRequest.method)
+
+        // Get connection string and request ID for error response
+        const requestId = latestRequest.requestId as string
+        const connectionString = getConnectionForRequest(requestId)
+        if (connectionString) {
+          const errorResponse = {
+            code: -32601,
+            message: `Method not supported: ${latestRequest.rpcRequest.method}`,
+          }
+          try {
+            await handleSendResponseToHost(connectionString, requestId, {
+              error: errorResponse,
+            })
+            console.log("Error response sent to app for unsupported method")
+          } catch (sendError) {
+            console.error("Failed to send error response:", sendError)
+          }
+        }
+        latestRequest.promise.reject(error)
+        obsidionRpcService.removeFromQueue(latestRequest.requestId)
+        return
+      }
+
+      try {
+        // Get connection string for this request
+        const requestId = latestRequest.requestId as string
+        console.log("requestId: ", requestId)
+        const connectionString = getConnectionForRequest(requestId)
+        console.log("connectionString: ", connectionString)
+        if (!connectionString) {
+          console.error("No connection found for request:", requestId)
+          const error = new Error("No connection found for request")
+          latestRequest.promise.reject(error)
+          obsidionRpcService.removeFromQueue(latestRequest.requestId)
+          return
+        }
+
+        console.log(
+          "Executing method:",
+          latestRequest.rpcRequest.method,
+          "with current account:",
+          kernelAccount.getAddress().toString(),
+        )
+
+        const methodResult = await obsidionRpcService.executeMethod(
+          latestRequest.rpcRequest.method,
+          latestRequest.rpcRequest.params,
+          extraParams,
+        )
+
+        console.log("methodResult: ", methodResult)
+
+        const responseSent = await handleSendResponseToHost(
+          connectionString,
+          requestId,
+          methodResult,
+        )
+        if (!responseSent) {
+          throw new Error(
+            `Failed to send response - no bridge found for connection: ${connectionString}`,
+          )
+        }
+
+        // Also resolve the promise
+        latestRequest.promise.resolve(methodResult)
+      } catch (error) {
+        console.log("error: ", error)
+
+        const message = error instanceof Error ? error.message : String(error)
+        console.log("message: ", message)
+
+        // Create error response with specific error codes for different types of errors
+        let errorCode = -32000 // Default generic error
+        let errorMessage = message
+
+        // Handle specific error types
+        if (message.includes("Account address mismatch")) {
+          errorCode = -32601 // Method not found/not applicable
+          errorMessage =
+            "Account mismatch: This connection was made with a different account. Please switch to the correct account or reconnect."
+        } else if (message.includes("Caller account doesn't match")) {
+          errorCode = -32601
+          errorMessage =
+            "Account mismatch: The connected account doesn't match the current wallet account."
+        }
+
+        const errorResponse = {
+          code: errorCode,
+          message: errorMessage,
+        }
+
+        // Get connection string and request ID
+        const requestId = latestRequest.requestId as string
+        const connectionString = getConnectionForRequest(requestId)
+        if (!connectionString) {
+          console.error("No connection found for request:", requestId)
+        } else {
+          // Send error response to app via the bridge
+          try {
+            await handleSendResponseToHost(connectionString, requestId, {
+              error: errorResponse,
+            })
+            console.log("Error response sent to app:", errorResponse)
+          } catch (sendError) {
+            console.error("Failed to send error response:", sendError)
+          }
+        }
+
+        latestRequest.promise.reject(error)
+      } finally {
+        obsidionRpcService.removeFromQueue(latestRequest.requestId)
+      }
     }
 
-    // this change should come first. otherwise, the secret key will be different in the following processes
-    AccountStorage.setCurrentIndex(_index)
-    // Add a small delay to ensure storage is updated
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    // Subscribe to the 'queueUpdated' event
+    obsidionRpcService.on("queueUpdated", handleQueueUpdate)
 
-    const currentAccount = AccountStorage.getCurrentAccount()
-    console.log("currentAccount in switchAccount: ", currentAccount?.name)
-    assert(currentAccount, "currentAccount not found")
+    // Initialize with the current queue state
+    handleQueueUpdate(obsidionRpcService.queue)
 
-    assert(pxe, "pxe not found")
-    assert(aztecNode, "aztecNode not found")
-    const authenticatorService = await getAuthenticatorService(
-      currentAccount.signKeyConfig.type,
-      pxe,
-      aztecNode,
-    )
-
-    if (!isDefined(authenticatorService, "authenticatorService")) return
-
-    authenticatorService.clearAuthenticator()
-    const masterSecretKey = await authenticatorService.getSecretKey()
-    console.log("masterSecretKey in switchAccount: ", masterSecretKey?.toString())
-
-    if (!isDefined(masterSecretKey, "masterSecretKey")) return
-
-    setMasterSecretKey(masterSecretKey) // necessary?
-  }
+    // Cleanup the event listener on unmount or when rpcService changes
+    return () => {
+      obsidionRpcService.off("queueUpdated", handleQueueUpdate)
+    }
+  }, [obsidionRpcService, kernelAccount, getConnectionForRequest, handleSendResponseToHost])
 
   // When popup newly creates an account, this event listener is triggered
   // and reloads the account storage in the original page
@@ -565,7 +582,6 @@ export const useAccount = () => {
           if (secretKeyPayload && secretKeyPayload.secretKey !== "" && accountExists === false) {
             try {
               AccountStorage.refreshAccounts()
-              setMasterSecretKey(Fr.fromString(secretKeyPayload.secretKey))
             } catch (error) {
               console.error("Error handling LOAD_REQ_FROM_POPUP:", error)
             }
@@ -580,15 +596,15 @@ export const useAccount = () => {
 
         case POPUP_MESSAGE_TYPES.FETCH_KEY_REQ_POPUP:
           console.log("Received FETCH_KEY_REQ_POPUP request")
-          if (masterSecretKey) {
+          if (kernelAccount) {
             sendMessage({
               from: "original",
               type: POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
-              payload: { secretKey: masterSecretKey.toString() },
+              payload: { secretKey: kernelAccount.getSecretKey().toString() },
             } as PopupMessage)
-            console.log("Sent FETCH_KEY_RES_POPUP with masterSecretKey")
+            console.log("Sent FETCH_KEY_RES_POPUP with kernelAccount")
           } else {
-            console.warn("masterSecretKey is undefined")
+            console.warn("kernelAccount is undefined")
             sendMessage({
               from: "original",
               type: POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
@@ -620,7 +636,7 @@ export const useAccount = () => {
     return () => {
       channelRef.current?.removeEventListener("message", handleMessage)
     }
-  }, [accountExists, masterSecretKey, kernelAccount, pxe])
+  }, [accountExists, kernelAccount])
 
   // Auto-close when account is created
   useEffect(() => {
@@ -663,7 +679,6 @@ export const useAccount = () => {
 
   return {
     showUnlockModal,
-    masterSecretKey,
     accountExists,
     accountCreated,
     deploymentStatus,
@@ -671,7 +686,6 @@ export const useAccount = () => {
     createAccount,
     removeAccount,
     switchAccount,
-    createSecretKey,
     queueId,
     registerAutoCloseCallback,
     resetAccountCreated,
