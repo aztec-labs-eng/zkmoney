@@ -68,7 +68,6 @@ export const usePayToEmail = (wait?: boolean) => {
 
       try {
         // Initialize the PayToEmailService with the user's wallet
-        // const tokenTransactionService = new TokenService(pxe, aztecNode, kernelAccount)
         const tokenTransactionService = await TokenService.create(pxe, aztecNode, kernelAccount)
         const service = new PayToEmailService(
           kernelAccount,

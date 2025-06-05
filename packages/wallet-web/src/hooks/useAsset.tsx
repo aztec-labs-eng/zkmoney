@@ -63,7 +63,6 @@ export const useAsset = () => {
         return
       }
 
-      // const newTokenService = new TokenService(pxe, aztecNode, kernelAccount)
       const newTokenService = await TokenService.create(pxe, aztecNode, kernelAccount)
       setTokenService(newTokenService)
     }

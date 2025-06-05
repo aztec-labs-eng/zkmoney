@@ -608,7 +608,6 @@ describe("TokenService", () => {
   describe("Additional coverage tests", () => {
     it("should handle error when getting balances for invalid token", async () => {
       // Create a new TokenService without initializing contractService
-      // const tempService = new TokenService(pxe, node, userWallet, "INVALID_TOKEN" as ContractName)
       const tempService = await TokenService.create(pxe, node, userWallet)
 
       // Test error handling in getBalances
@@ -795,9 +794,7 @@ describe("TokenService", () => {
       // Get the payment method for kernel tests
       kernelPaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
-      const preartifact = await import(
-        "../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json"
-      )
+      const preartifact = await import("../../src/target/index.ts")
       const artifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
 
       // Deploy the authenticator contract first
