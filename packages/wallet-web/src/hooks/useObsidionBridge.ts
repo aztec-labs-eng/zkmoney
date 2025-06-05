@@ -236,6 +236,11 @@ export function useObsidionBridge(isPopup: boolean, account?: KernelAccountWalle
       })
     }
 
+    // Clean up any queued requests for this connection
+    if (obsidionRpcService) {
+      obsidionRpcService.cleanupConnectionRequests(connectionString)
+    }
+
     ConnectionStorage.removeConnectionState(connectionString)
   }
 

@@ -236,7 +236,7 @@ export class TokenService extends EventEmitter {
       ? BigInt(amount)
       : await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
 
-    options = options ?? (await getPaymentOptions(true))
+    options = options ?? (await getPaymentOptions())
 
     try {
       return createAsyncTransaction(
@@ -433,7 +433,7 @@ export class TokenService extends EventEmitter {
 
     try {
       const tokenAddress = AztecAddress.fromString(token.address)
-      const options = await getPaymentOptions(true)
+      const options = await getPaymentOptions()
 
       if (isPublic) {
         return this.mintTokensPublic(wallet, tokenAddress, amount, recipient, options)
