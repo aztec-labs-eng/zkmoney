@@ -31,6 +31,7 @@ import {
 } from "../../src/fee/sponsored_feepayment_method"
 import { sendEmptyTxs } from "../../src/utils"
 import assert from "assert"
+import { computeArtifactHash } from "@aztec/stdlib/contract"
 
 //or maybe can grab from the packaged circuit on the server
 
@@ -101,6 +102,7 @@ describe("ZkPassport Proof Verification", () => {
     //format proofs for contract
     const proofsArray = [proof.proof_a, proof.proof_b, proof.proof_c, proof.proof_d]
     const formattedProof = await ZKPassportHelper.formatProofsForContract(proofsArray)
+
     assert(formattedProof)
     formattedProofs = formattedProof
   })
