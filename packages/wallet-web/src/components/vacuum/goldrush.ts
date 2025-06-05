@@ -11,6 +11,7 @@ const CHAIN_NAME_MAP = {
 
 export const GoldrushTokenBalances = async (walletAddress: string) => {
   console.log(import.meta.env.VITE_GOLDRUSH_API_KEY)
+  //TODO: dont do this is prod, not safe
   const client = new GoldRushClient(import.meta.env.VITE_GOLDRUSH_API_KEY)
 
   try {
