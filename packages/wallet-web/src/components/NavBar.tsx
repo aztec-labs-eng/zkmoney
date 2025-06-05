@@ -11,6 +11,7 @@ import {
   Mail,
   ExternalLink,
   IdCardIcon,
+  FileText,
 } from "lucide-react"
 import { ArrowLeft } from "lucide-react"
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
@@ -86,9 +87,7 @@ export function NavBar({
 
     const isAnythingInQueue = localStorage.getItem(IS_ANYTHING_IN_QUEUE_KEY)
     if (selectedPage !== "apps" && item === "apps" && isAnythingInQueue === "true") {
-      alert(
-        "Please wait for the current transaction to complete before visiting apps. Or close the notifications at the bottom right to continue.",
-      )
+      alert("Please wait for the current transaction to complete before visiting apps.")
       return
     }
 
@@ -147,8 +146,8 @@ export function NavBar({
             )}
           </div>
 
-          {/* Scrollable area for navigation items - with bottom padding to prevent overlap with docs link */}
-          <nav className="flex-1 p-4 space-y-2 overflow-y-auto pb-16">
+          {/* Scrollable area for navigation items - with bottom padding to prevent overlap with docs and legal links */}
+          <nav className="flex-1 p-4 space-y-2 overflow-y-auto pb-32">
             <button
               onClick={() => handleSidebarItemClick("")}
               className={getButtonClass("")}
@@ -225,17 +224,27 @@ export function NavBar({
             </button>
           </nav>
 
-          {/* Fixed docs link at bottom - absolutely positioned to stay visible */}
-          <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 z-10">
-            <Link
-              to="https://docs.obsidion.xyz"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center w-full px-4 py-2 rounded-lg bg-gray-50 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300"
-            >
-              <ExternalLink className="w-5 h-5 mr-3 flex-shrink-0" />
-              <span className="truncate">Docs</span>
-            </Link>
+          {/* Legal and Docs section at bottom */}
+          <div className="absolute bottom-0 left-0 right-0 bg-white dark:bg-gray-900 z-10">
+            {/* Legal and Docs Links */}
+            <div className="p-4 border-t border-gray-200 dark:border-gray-700 space-y-2">
+              <Link
+                to="https://docs.obsidion.xyz"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center w-full px-4 py-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300"
+              >
+                <ExternalLink className="w-5 h-5 mr-3 flex-shrink-0" />
+                <span className="truncate">Docs</span>
+              </Link>
+              <Link
+                to="/legal"
+                className="flex items-center w-full px-4 py-2 rounded-lg hover:underline text-gray-700 dark:text-gray-300"
+              >
+                <FileText className="w-5 h-5 mr-3 flex-shrink-0" />
+                <span className="truncate">Legal</span>
+              </Link>
+            </div>
           </div>
         </div>
       </aside>
