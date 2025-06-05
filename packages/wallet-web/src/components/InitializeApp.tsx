@@ -268,7 +268,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           // This is just to have the contract class initialized
 
           //need new tokenServiec for this
-          // const tokenService = new TokenService(pxe, aztecNode, obsidionDeployer)
           const tokenService = await TokenService.create(pxe, aztecNode, obsidionDeployer)
 
           // Use PayToEmailService to deploy the escrow contract
@@ -324,7 +323,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             contractService.setContractAddress("tokenDripper", dripper.address)
           }
 
-          // const tokenService = new TokenService(pxe, aztecNode, obsidionDeployer)
           const tokenService = await TokenService.create(pxe, aztecNode, obsidionDeployer)
 
           if (!storedUSDCAddress) {

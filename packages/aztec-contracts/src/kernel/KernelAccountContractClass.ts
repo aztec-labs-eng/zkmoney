@@ -34,10 +34,14 @@ export class KernelAccountContractClass extends DefaultAccountContract {
   public static async create(
     authWitnessProvider: KernelAuthenticatorInterface,
     emailParams?: EmailParams,
+    address?: AztecAddress,
+    secretKey?: Fr,
   ) {
     try {
       const classInstance = new KernelAccountContractClass(authWitnessProvider, emailParams)
-      await classInstance.contractService.registerContractWithName("kernelAccount")
+      if (address && secretKey) {
+        await classInstance.contractService.registerUserAccount(address, secretKey)
+      }
       return classInstance
     } catch (error) {
       console.error("Error registering kernel account contract:", error)

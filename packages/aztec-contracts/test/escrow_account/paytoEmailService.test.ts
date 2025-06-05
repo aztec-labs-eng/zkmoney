@@ -240,7 +240,7 @@ describe("Account Escrow Contract Happy Path", () => {
     receiver = receiverwallet
 
     const tokenContract = await tokenService.deployToken(deployer, "USDC", "USDC", 9)
-    token = tokenContract
+    token = tokenContract.address
 
     asset.address = token.toString()
 
