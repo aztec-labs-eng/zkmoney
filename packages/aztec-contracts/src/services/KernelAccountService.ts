@@ -97,9 +97,8 @@ export class KernelAccountService {
       SALT,
     )
 
-    await accountManager.register()
-
     console.log("accountManager: ", accountManager.getAddress().toString())
+    await accountManager.register()
 
     // Instanciate KernelAccountWalletWithKey
     const kernelAccount = new KernelAccountWalletWithKey(
@@ -194,9 +193,13 @@ export class KernelAccountService {
     salt: Salt,
     options: GetKernelAccountWalletOptions,
   ): Promise<KernelAccountWalletWithKey> {
+    const precomputedAddress = await this.precomputeAccountAddress(this.pxe, secretKey, salt)
+
     const kernelAccountContractClass = await KernelAccountContractClass.create(
       authWitnessProvider,
       options.emailParams,
+      precomputedAddress,
+      secretKey,
     )
 
     const accountManager = await AccountManager.create(
