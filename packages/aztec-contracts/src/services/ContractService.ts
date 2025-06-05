@@ -1030,24 +1030,27 @@ export class ContractService {
   /**
    * Register a user account contract
    */
-  public async registerUserAccount(
-    address: AztecAddress,
-    secretKey: string,
-    artifact: ContractArtifact,
-  ): Promise<void> {
+  public async registerUserAccount(address: AztecAddress, secretKey: Fr): Promise<void> {
     try {
       // Get the contract instance
       const instance = await this.getContractInstanceWithAddress(address)
 
-      // Register the contract
-      await this.pxe.registerContract({
-        instance: instance,
-        artifact: artifact,
-      })
+      const contractMetadata = await this.pxe.getContractMetadata(address)
+      if (!contractMetadata || !contractMetadata.contractInstance) {
+        const artifact = await this.getArtifactForContract("kernelAccount")
+        // Register the contract
+        await this.pxe.registerContract({
+          instance: instance,
+          artifact: artifact,
+        })
+      }
 
-      // Register the account with the private key
-      const partialAddress = await computePartialAddress(instance)
-      await this.pxe.registerAccount(Fr.fromString(secretKey), partialAddress)
+      const registeredAccounts = await this.pxe.getRegisteredAccounts()
+      if (!registeredAccounts.some((acc) => acc.address.equals(address))) {
+        // Register the account with the private key
+        const partialAddress = await computePartialAddress(instance)
+        await this.pxe.registerAccount(secretKey, partialAddress)
+      }
 
       console.log(`Successfully registered user account at ${address.toString()}`)
     } catch (error) {
