@@ -20,9 +20,35 @@ export class ObsidionRpcService extends EventEmitter {
   queue: RpcQueueRequest[] = []
   // Map to track which connection each request came from
   private requestConnectionMap = new Map<string, string>()
+  // Add timestamp tracking for request timeout
+  private requestTimestamps = new Map<string, number>()
+  // Cleanup timer
+  private cleanupTimer?: NodeJS.Timeout
 
   constructor(private uiManager?: UIManager) {
     super() // Call the parent class constructor
+    // Start periodic cleanup of stale requests
+    this.startCleanupTimer()
+  }
+
+  private startCleanupTimer() {
+    this.cleanupTimer = setInterval(() => {
+      this.cleanupStaleRequests()
+    }, 30000) // Check every 30 seconds
+  }
+
+  private cleanupStaleRequests() {
+    const now = Date.now()
+    const maxAge = 10 * 60 * 1000 // 10 minutes
+
+    const staleRequestIds = Array.from(this.requestTimestamps.entries())
+      .filter(([_, timestamp]) => now - timestamp > maxAge)
+      .map(([requestId]) => requestId)
+
+    staleRequestIds.forEach((requestId) => {
+      console.log(`Cleaning up stale request: ${requestId}`)
+      this.removeFromQueue(requestId)
+    })
   }
 
   public async handleRpcRequest(request: RpcRequest, topic: string, connectionString: string) {
@@ -38,6 +64,8 @@ export class ObsidionRpcService extends EventEmitter {
 
       // Store the connection mapping for this request
       this.requestConnectionMap.set(requestId, connectionString)
+      // Store timestamp for cleanup
+      this.requestTimestamps.set(requestId, Date.now())
 
       // Check if this is a duplicate request
       if (this.isDuplicateRequest(requestId)) {
@@ -137,6 +165,7 @@ export class ObsidionRpcService extends EventEmitter {
     this.queue = this.queue.filter((x) => x.requestId !== requestId)
     // Clean up the connection mapping when removing from queue
     this.requestConnectionMap.delete(requestId)
+    this.requestTimestamps.delete(requestId)
     this.emit("queueUpdated", this.queue)
   }
 
@@ -144,6 +173,10 @@ export class ObsidionRpcService extends EventEmitter {
   public destroy() {
     this.queue = []
     this.requestConnectionMap.clear()
+    this.requestTimestamps.clear()
+    if (this.cleanupTimer) {
+      clearInterval(this.cleanupTimer)
+    }
     this.removeAllListeners() // Remove all event listeners
   }
 
@@ -169,7 +202,34 @@ export class ObsidionRpcService extends EventEmitter {
       data: RpcEventsMap[K]
     }
   }
+
+  /**
+   * Validate if a connection is still active
+   * @param connectionString The connection string to validate
+   * @returns boolean indicating if connection is active
+   */
+  public validateConnection(connectionString: string): boolean {
+    // This method should be called with a bridge checker function
+    // For now, we'll return true and let the caller handle the validation
+    return true
+  }
+
+  /**
+   * Clean up requests for a specific connection when it's disconnected
+   * @param connectionString The connection string that was disconnected
+   */
+  public cleanupConnectionRequests(connectionString: string) {
+    const requestsToRemove = Array.from(this.requestConnectionMap.entries())
+      .filter(([_, connStr]) => connStr === connectionString)
+      .map(([requestId]) => requestId)
+
+    requestsToRemove.forEach((requestId) => {
+      console.log(`Cleaning up request for disconnected connection: ${requestId}`)
+      this.removeFromQueue(requestId)
+    })
+  }
 }
+
 export interface RpcQueueRequest {
   readonly requestId: string
   readonly rpcRequest: RpcRequest
