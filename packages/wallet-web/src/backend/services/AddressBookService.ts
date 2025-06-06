@@ -134,6 +134,52 @@ export class AddressBookService {
     }
   }
 
+  public modifyEntryFromRegistry(entry: AddressEntry, originalAddress: string): void {
+    const networkEntries = this.getCurrentNetworkEntries()
+
+    // First, find the entry we want to update
+    const entryIndex = networkEntries.findIndex((e) => e.address === originalAddress)
+    if (entryIndex === -1) {
+      console.error(`Entry with original address ${originalAddress} not found`)
+      return
+    }
+
+    // If address is being changed and there's a conflict, resolve it by treating registry as source of truth
+    if (originalAddress !== entry.address) {
+      // Check if another entry (not the one we're updating) has the new address
+      const conflictingEntry = networkEntries.find(
+        (e) => e.address === entry.address && e.address !== originalAddress,
+      )
+
+      if (conflictingEntry) {
+        // Remove by filtering out the conflicting entry directly
+        const updatedEntries = networkEntries.filter((e) => e.address !== conflictingEntry.address)
+        this.networkEntriesMap[NetworkStorage.getNetworkSync().name] = updatedEntries
+
+        // Update our entry index since the array might have changed
+        const newEntryIndex = updatedEntries.findIndex((e) => e.address === originalAddress)
+        if (newEntryIndex !== -1) {
+          updatedEntries[newEntryIndex] = entry
+          this.saveToStorage()
+        } else {
+          console.error(`Original entry lost after removing conflict`)
+        }
+      } else {
+        // No conflict, just update the entry
+        networkEntries[entryIndex] = entry
+        this.saveToStorage()
+        console.log(
+          `Successfully updated entry for ${entry.email} from ${originalAddress} to ${entry.address}`,
+        )
+      }
+    } else {
+      // Address not changing, just update other fields
+      networkEntries[entryIndex] = entry
+      this.saveToStorage()
+      console.log(`Successfully updated entry for ${entry.email} (address unchanged)`)
+    }
+  }
+
   private validateDuplicateEntry(entry: AddressEntry) {
     const networkEntries = this.getCurrentNetworkEntries()
 
