@@ -1,6 +1,6 @@
 import { AztecAddress } from "@aztec/aztec.js"
 import { useState } from "react"
-import { TokenService, TokenTransactionResult } from "src/backend"
+import { getPaymentOptions, TokenService, TokenTransactionResult } from "src/backend"
 import { Token } from "src/types"
 
 export const useTokenAction = (tokenService: TokenService | null) => {
@@ -45,7 +45,16 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       setSendTxHash(undefined)
       setIsLoading(true)
 
-      const sentTx = await tokenService.sendToken(token, AztecAddress.fromString(to), amount, sourceView, destinationView)
+      const paymentOptions = await getPaymentOptions()
+
+      const sentTx = await tokenService.sendToken(
+        token,
+        AztecAddress.fromString(to),
+        amount,
+        sourceView,
+        destinationView,
+        paymentOptions,
+      )
 
       console.log("sentTx: ", sentTx)
 

@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from "react"
 import { AutocompleteInput } from "./AutocompleteInput"
-import { AccountStorage, AddressBookService } from "src/backend"
-import { AddressEntry } from "src/types"
+import { AccountStorage } from "src/backend"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { compAddrToAztecAddrStr } from "src/utils"
+import { useAddressBookSuggestions } from "src/hooks"
 
 export const AddressInput: React.FC<{
   value: { label: string; value: string }
@@ -11,27 +11,28 @@ export const AddressInput: React.FC<{
   placeholder?: string
   disabled?: boolean
 }> = ({ value, onChange, placeholder = "Enter address", disabled = false }) => {
-  const [suggestions, setSuggestions] = useState<{ label: string; value: string }[]>([])
-
   const { kernelAccount } = useAccountContext()
-  
   const [accounts, setAccounts] = useState<{ address: string; name: string }[]>([])
 
-  const fetchSuggestions = () => {
-    const addressBookService = new AddressBookService()
-    // Use the global address book entries
-    const entries: AddressEntry[] = addressBookService.getEntries()
-    setSuggestions([
-      ...accounts.map((acc) => ({
-        label: acc.name,
-        value: acc.address,
-      })),
-      ...entries.map((entry) => ({
-        label: entry.email ? `${entry.name} (${entry.email})` : entry.name,
-        value: entry.address,
-      })),
-    ])
-  }
+  // Get address book suggestions (all entries, not just emails)
+  const { suggestions: addressBookSuggestions } = useAddressBookSuggestions({
+    input: value.label,
+    emailsOnly: false, // Include all entries for AddressInput
+    excludeExactMatches: false,
+    maxResults: 20,
+  })
+
+  // Combine accounts and address book suggestions
+  const allSuggestions = [
+    ...accounts.map((acc) => ({
+      label: acc.name,
+      value: acc.address,
+    })),
+    ...addressBookSuggestions.map((entry) => ({
+      label: entry.email ? `${entry.name} (${entry.email})` : entry.name,
+      value: entry.address,
+    })),
+  ]
 
   useEffect(() => {
     const loadAccounts = async () => {
@@ -45,20 +46,15 @@ export const AddressInput: React.FC<{
         })),
       )
       setAccounts(accounts)
-      fetchSuggestions()
     }
     loadAccounts()
   }, [kernelAccount])
-
-  useEffect(() => {
-    fetchSuggestions()
-  }, [accounts])
 
   return (
     <AutocompleteInput
       value={value}
       onChange={onChange}
-      suggestions={suggestions}
+      suggestions={allSuggestions}
       placeholder={placeholder}
       disabled={disabled}
     />

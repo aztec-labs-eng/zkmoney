@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react"
+import { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import {
   SendIcon,
   Loader2,
@@ -13,7 +13,6 @@ import {
 import { useAssetContext } from "src/contexts"
 import cn from "classnames"
 import { AssetDropdown } from "../AssetDropdown"
-import { AddressBookService } from "src/backend/services/AddressBookService"
 import { AddressEntry, Asset } from "src/types"
 import {
   usePayToEmail,
@@ -22,12 +21,10 @@ import {
   EMAIL_REGEX,
   PaymentData,
   EscrowData,
+  useAddressBookSuggestions,
 } from "src/hooks"
 import { FaucetModal } from "../modals/FaucetModal"
 import { FaucetService } from "src/backend"
-
-// Move service instance outside component
-const addressBookService = new AddressBookService()
 
 export function PayToEmail() {
   const { assets, loadAssets, tokenService } = useAssetContext()
@@ -70,7 +67,6 @@ export function PayToEmail() {
   const [selectedContact, setSelectedContact] = useState<AddressEntry | null>(null)
   const [showSuggestions, setShowSuggestions] = useState(false)
   const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(-1)
-  const [emailSuggestions, setEmailSuggestions] = useState<AddressEntry[]>([])
 
   // Refs
   const emailInputRef = useRef<HTMLInputElement>(null)
@@ -83,10 +79,52 @@ export function PayToEmail() {
     750,
   )
 
+  const emailSuggestionSort = useCallback((a: AddressEntry, b: AddressEntry) => {
+    // Sort auto-added entries last
+    if (a.autoAdded && !b.autoAdded) return 1
+    if (!a.autoAdded && b.autoAdded) return -1
+    return 0
+  }, [])
+
+  // Use the shared address book suggestions hook for email entries
+  const { suggestions: emailSuggestions, hasSuggestions } = useAddressBookSuggestions({
+    input: selectedContact ? "" : paymentData.email,
+    emailsOnly: true,
+    excludeExactMatches: true,
+    maxResults: 5,
+    customSort: emailSuggestionSort,
+  })
+
   // Simple validation functions - no need for useMemo
   const isEmailRecipient = EMAIL_REGEX.test(paymentData.email)
   const amountValue = parseFloat(paymentData.amount) || 0
   const dollarValue = selectedAsset ? (amountValue * (selectedAsset.price || 0)).toFixed(2) : "0.00"
+
+  // Reset contact when email changes
+  useEffect(() => {
+    if (selectedContact && paymentData.email !== selectedContact.email) {
+      setSelectedContact(null)
+    }
+  }, [paymentData.email, selectedContact])
+
+  // Update suggestions display state based on hook results
+  useEffect(() => {
+    setShowSuggestions(hasSuggestions)
+    setSelectedSuggestionIndex(-1)
+  }, [hasSuggestions])
+
+  // Handle clicking outside to close suggestions
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (emailInputRef.current && !emailInputRef.current.contains(event.target as Node)) {
+        setShowSuggestions(false)
+        setSelectedSuggestionIndex(-1)
+      }
+    }
+
+    document.addEventListener("mousedown", handleClickOutside)
+    return () => document.removeEventListener("mousedown", handleClickOutside)
+  }, [])
 
   // Validation helper
   const validateInput = () => {
@@ -164,53 +202,6 @@ export function PayToEmail() {
     setSelectedSuggestionIndex(-1)
     localStorage.removeItem("obsidion_send_token_input")
   }
-
-  // Consolidated email-related effect
-  useEffect(() => {
-    // Reset contact when email changes
-    if (selectedContact && paymentData.email !== selectedContact.email) {
-      setSelectedContact(null)
-    }
-
-    // Filter suggestions
-    if (paymentData.email.length > 0) {
-      const allEntries = addressBookService.getEntries()
-      const emailEntries = allEntries
-        .filter(
-          (entry) =>
-            entry.email &&
-            entry.email.toLowerCase().includes(paymentData.email.toLowerCase()) &&
-            entry.email !== paymentData.email,
-        )
-        .sort((a, b) => {
-          if (a.autoAdded && !b.autoAdded) return 1
-          if (!a.autoAdded && b.autoAdded) return -1
-          return 0
-        })
-        .slice(0, 5)
-
-      setEmailSuggestions(emailEntries)
-      setShowSuggestions(emailEntries.length > 0)
-      setSelectedSuggestionIndex(-1)
-    } else {
-      setEmailSuggestions([])
-      setShowSuggestions(false)
-      setSelectedSuggestionIndex(-1)
-    }
-  }, [paymentData.email, selectedContact])
-
-  // Handle clicking outside to close suggestions
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (emailInputRef.current && !emailInputRef.current.contains(event.target as Node)) {
-        setShowSuggestions(false)
-        setSelectedSuggestionIndex(-1)
-      }
-    }
-
-    document.addEventListener("mousedown", handleClickOutside)
-    return () => document.removeEventListener("mousedown", handleClickOutside)
-  }, [])
 
   // Add a ref to track if we've attempted to load assets
   const hasAttemptedLoad = useRef(false)

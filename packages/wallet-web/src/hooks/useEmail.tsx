@@ -1,6 +1,16 @@
 import { useState, useEffect, useCallback, useRef } from "react"
-import { LastJwkIdUpdateStorage, TransactionService, EmailStorage } from "src/backend"
-import { useAccountContext, useNetworkContext, useContractServiceContext } from "src/contexts"
+import {
+  LastJwkIdUpdateStorage,
+  TransactionService,
+  EmailStorage,
+  AddressBookService,
+} from "src/backend"
+import {
+  useAccountContext,
+  useNetworkContext,
+  useContractServiceContext,
+  useUserPreferencesContext,
+} from "src/contexts"
 import {
   EmailRegistryService,
   JWK_UPDATE_INTERVAL,
@@ -48,6 +58,8 @@ export const useEmail = () => {
   const [error, setError] = useState<string | null>(null)
   const [queueId, setQueueId] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
+  const { autoAddEmailRecipients } = useUserPreferencesContext()
+  const [addressBookService] = useState(() => new AddressBookService())
 
   useEffect(() => {
     const initEmailService = async () => {
@@ -489,6 +501,17 @@ export const useEmail = () => {
     [emailRegistryService, pxe, kernelAccount],
   )
 
+  const autoAddEmailRecipient = (email: string, address: string) => {
+    if (autoAddEmailRecipients) {
+      try {
+        console.log("Auto-adding email recipient to address book:", email, "->", address)
+        addressBookService.addAutoEntry(email, address)
+      } catch (error) {
+        console.warn("Failed to auto-add email recipient to address book:", error)
+      }
+    }
+  }
+
   // Comprehensive email lookup function with PXE registration (kept for backward compatibility)
   const lookupEmailAddress = useCallback(
     async (email: string): Promise<EmailLookupResult> => {
@@ -579,6 +602,7 @@ export const useEmail = () => {
     autoLookupEmailAddress,
     resetState,
     processGoogleCredential,
+    autoAddEmailRecipient,
   }
 }
 
