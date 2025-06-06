@@ -532,9 +532,9 @@ export const useEmail = () => {
     return await emailRegistryService.decodeEmail(processedJwt)
   }
 
-  // Comprehensive email lookup function with PXE registration (kept for backward compatibility)
-  const lookupEmailAddress = useCallback(
-    async (email: string): Promise<EmailLookupResult> => {
+  // Helper function for email lookup logic
+  const performEmailLookup = useCallback(
+    async (email: string, checkHashFirst: boolean = true): Promise<EmailLookupResult> => {
       if (!emailRegistryService || !pxe || !kernelAccount) {
         return {
           success: false,
@@ -544,18 +544,19 @@ export const useEmail = () => {
       }
 
       try {
-        // First check if the email hash exists in the backend database
-        const emailExists = await emailRegistryService.checkEmailHash(email)
-
-        if (!emailExists) {
-          return {
-            success: false,
-            message: "Email not found in registry",
-            isChecking: false,
+        // Conditionally check if the email hash exists in the backend database
+        if (checkHashFirst) {
+          const emailExists = await emailRegistryService.checkEmailHash(email)
+          if (!emailExists) {
+            return {
+              success: false,
+              message: "Email not found in registry",
+              isChecking: false,
+            }
           }
         }
 
-        // Only query the blockchain if the email exists in our backend
+        // Query the blockchain for the associated address
         const associatedAddress = await emailRegistryService.getRegisteredAddress(
           email,
           kernelAccount,
@@ -600,6 +601,21 @@ export const useEmail = () => {
     [emailRegistryService, pxe, kernelAccount],
   )
 
+  //same as lookupemailaddress without checkEmailHash
+  const lookupEmailAdressRaw = useCallback(
+    async (email: string): Promise<EmailLookupResult> => {
+      return performEmailLookup(email, false)
+    },
+    [performEmailLookup],
+  )
+
+  const lookupEmailAddress = useCallback(
+    async (email: string): Promise<EmailLookupResult> => {
+      return performEmailLookup(email, true)
+    },
+    [performEmailLookup],
+  )
+
   const resetState = useCallback(() => {
     setError(null)
     setSuccess(false)
@@ -624,6 +640,7 @@ export const useEmail = () => {
     processGoogleCredential,
     autoAddEmailRecipient,
     decodeEmail,
+    lookupEmailAdressRaw,
   }
 }
 
