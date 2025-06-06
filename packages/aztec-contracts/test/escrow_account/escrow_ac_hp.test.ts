@@ -126,7 +126,7 @@ describe("Account Escrow Contract Happy Path", () => {
     pxe = createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
     contractService = ContractService.getInstance(node, pxe, "sandbox")
-    tokenService = new TokenService(pxe, node, registryDeployer)
+    tokenService = await TokenService.create(pxe, node, registryDeployer)
 
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 

@@ -153,7 +153,6 @@ export class ZKPassportHelper {
   ): Promise<ContractProofData | undefined> {
     try {
       console.log("Starting formatProofsForContract with proofs:", proofs)
-
       // Validate number of proofs
       if (proofs.length !== 4) {
         console.error(`Incorrect number of proofs: expected 4, got ${proofs.length}`)

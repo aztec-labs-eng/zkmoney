@@ -268,7 +268,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           // This is just to have the contract class initialized
 
           //need new tokenServiec for this
-          const tokenService = new TokenService(pxe, aztecNode, obsidionDeployer)
+          const tokenService = await TokenService.create(pxe, aztecNode, obsidionDeployer)
 
           // Use PayToEmailService to deploy the escrow contract
           const payToEmailService = new PayToEmailService(
@@ -323,7 +323,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             contractService.setContractAddress("tokenDripper", dripper.address)
           }
 
-          const tokenService = new TokenService(pxe, aztecNode, obsidionDeployer)
+          const tokenService = await TokenService.create(pxe, aztecNode, obsidionDeployer)
 
           if (!storedUSDCAddress) {
             // Only deploy if we're at the right phase AND contracts don't exist
@@ -332,13 +332,13 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             console.log("Deploying new USDC contract...")
 
             const token = faucetAssets[2]
-            const USDCAddress = await tokenService.deployToken(
+            const usdcContract = await tokenService.deployToken(
               obsidionDeployer,
               token.name,
               token.symbol,
               token.decimals,
             )
-            contractService.setContractAddress("USDC", USDCAddress)
+            contractService.setContractAddress("USDC", usdcContract.address)
           }
 
           if (!storedDAIAddress) {
@@ -348,13 +348,13 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             console.log("Deploying new DAI contract...")
 
             const token = faucetAssets[1]
-            const DAIAddress = await tokenService.deployToken(
+            const daiContract = await tokenService.deployToken(
               obsidionDeployer,
               token.name,
               token.symbol,
               token.decimals,
             )
-            contractService.setContractAddress("DAI", DAIAddress)
+            contractService.setContractAddress("DAI", daiContract.address)
           }
 
           if (!storedETHAddress) {
@@ -364,13 +364,13 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             console.log("Deploying new ETH contract...")
 
             const token = faucetAssets[0]
-            const ETHAddress = await tokenService.deployToken(
+            const ethContract = await tokenService.deployToken(
               obsidionDeployer,
               token.name,
               token.symbol,
               token.decimals,
             )
-            contractService.setContractAddress("ETH", ETHAddress)
+            contractService.setContractAddress("ETH", ethContract.address)
           }
 
           setIsFaucetInitialized(true)
