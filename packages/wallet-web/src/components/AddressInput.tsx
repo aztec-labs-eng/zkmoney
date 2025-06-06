@@ -10,7 +10,16 @@ export const AddressInput: React.FC<{
   onChange: (value: { label: string; value: string }) => void
   placeholder?: string
   disabled?: boolean
-}> = ({ value, onChange, placeholder = "Enter address", disabled = false }) => {
+  onSuggestionSelect?: (suggestion: { label: string; value: string }) => Promise<void>
+  isValidating?: boolean
+}> = ({
+  value,
+  onChange,
+  placeholder = "Enter address",
+  disabled = false,
+  onSuggestionSelect,
+  isValidating = false,
+}) => {
   const { kernelAccount } = useAccountContext()
   const [accounts, setAccounts] = useState<{ address: string; name: string }[]>([])
 
@@ -57,6 +66,8 @@ export const AddressInput: React.FC<{
       suggestions={allSuggestions}
       placeholder={placeholder}
       disabled={disabled}
+      onSuggestionSelect={onSuggestionSelect}
+      isValidating={isValidating}
     />
   )
 }

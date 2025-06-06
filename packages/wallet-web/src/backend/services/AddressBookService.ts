@@ -140,7 +140,28 @@ export class AddressBookService {
     // First, find the entry we want to update
     const entryIndex = networkEntries.findIndex((e) => e.address === originalAddress)
     if (entryIndex === -1) {
-      console.error(`Entry with original address ${originalAddress} not found`)
+      // Entry not found - it might have been removed as a conflict
+      // Check if there's already an entry with the target address and same email
+      const existingWithTargetAddress = networkEntries.find(
+        (e) => e.address === entry.address && e.email === entry.email,
+      )
+
+      if (existingWithTargetAddress) {
+        // Entry already exists with correct address and email, just update it
+        const targetIndex = networkEntries.findIndex(
+          (e) => e.address === entry.address && e.email === entry.email,
+        )
+        if (targetIndex !== -1) {
+          networkEntries[targetIndex] = entry
+          this.saveToStorage()
+          return
+        }
+      }
+
+      // If we can't find either the original or a target, add as new entry
+      console.log(`Original entry with address ${originalAddress} not found, adding as new entry`)
+      networkEntries.push(entry)
+      this.saveToStorage()
       return
     }
 
