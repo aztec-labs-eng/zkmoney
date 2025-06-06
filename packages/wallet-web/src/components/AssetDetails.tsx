@@ -19,12 +19,11 @@ import {
   useAssetContext,
   useUIConfigContext,
   useNetworkContext,
-  useUserPreferencesContext,
 } from "src/contexts"
 import { Asset, TokenAction, TokenInTxService } from "src/types"
-import { AddressBookService, TransactionService } from "src/backend"
+import { TransactionService } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { usePayToEmail, useAutoEmailLookup, EMAIL_REGEX } from "src/hooks"
+import { usePayToEmail, useAutoEmailLookup, EMAIL_REGEX, useEmail } from "src/hooks"
 import { AddressInput, CopyIconButton } from "."
 import { useServiceStatus } from "src/hooks"
 import { getPaymentOptions, TokenTransactionResult } from "@obsidion/kernel"
@@ -385,7 +384,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { selectedAction, updateSelectedAction } = useUIConfigContext()
   const { kernelAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
-  const { autoAddEmailRecipients } = useUserPreferencesContext()
   const {
     loadAssets,
     selectedAsset,
@@ -394,6 +392,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     tokenService,
     abortBalanceLoading,
   } = useAssetContext()
+  const { autoAddEmailRecipient } = useEmail()
 
   const { sendTxHash, isLoading, error, setError, setSendTxHash, sendToken } = useTokenAction(
     tokenService ?? null,
@@ -406,21 +405,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
   // Email payment state variables
   const [success, setSuccess] = useState(false)
-
-  // Initialize AddressBookService for auto-adding email recipients
-  const [addressBookService] = useState(() => new AddressBookService())
-
-  // Function to auto-add email recipient to address book
-  const autoAddEmailRecipient = (email: string, address: string) => {
-    if (autoAddEmailRecipients) {
-      try {
-        console.log("Auto-adding email recipient to address book:", email, "->", address)
-        addressBookService.addAutoEntry(email, address)
-      } catch (error) {
-        console.warn("Failed to auto-add email recipient to address book:", error)
-      }
-    }
-  }
 
   // Use the service status hook to track transaction progress
   useServiceStatus(tokenService, queueId)
