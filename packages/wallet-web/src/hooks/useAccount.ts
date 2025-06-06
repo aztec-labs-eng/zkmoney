@@ -632,7 +632,11 @@ export const useAccount = () => {
           break
         case POPUP_MESSAGE_TYPES.OBSIDION_LOAD_BRIDGE_REQ:
           console.log("Received OBSIDION_LOAD_BRIDGE_REQ request")
-          loadBridge()
+          if (obsidionRpcService) {
+            loadBridge(obsidionRpcService)
+          } else {
+            console.warn("obsidionRpcService is undefined")
+          }
           break
         case POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ACCOUNT_REQ:
           const indexPayload = message.payload as PopupMessageIndex
@@ -654,7 +658,7 @@ export const useAccount = () => {
     return () => {
       channelRef.current?.removeEventListener("message", handleMessage)
     }
-  }, [accountExists, kernelAccount])
+  }, [accountExists, kernelAccount, obsidionRpcService])
 
   // Auto-close when account is created
   useEffect(() => {
