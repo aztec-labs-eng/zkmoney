@@ -188,6 +188,12 @@ export const useEmail = () => {
 
         const { input, subHash, preEmailHash, email } = result
 
+        //check if the email has already been registered to improve ux, fail if already found
+        const lookupResult = await autoLookupEmailAddress(email)
+        if (lookupResult.success) {
+          throw new Error("Email already registered")
+        }
+
         // Create transaction queue item
         const queueService = TransactionQueueService.getInstance()
         const actionType = isChangingEmail ? "Change Email" : "Register Email"
@@ -244,11 +250,18 @@ export const useEmail = () => {
         }
       } catch (err) {
         console.error(isChangingEmail ? "Failed to change email:" : "Failed to add email:", err)
-        setError(
-          isChangingEmail
-            ? "Failed to change email. Please try again."
-            : "Failed to add email. Please try again.",
-        )
+
+        // Preserve specific error messages, otherwise use generic message
+        const errorMessage = err instanceof Error ? err.message : "Unknown error"
+        if (errorMessage === "Email already registered") {
+          setError("Email already registered")
+        } else {
+          setError(
+            isChangingEmail
+              ? "Failed to change email. Please try again."
+              : "Failed to add email. Please try again.",
+          )
+        }
         return false
       } finally {
         setIsProcessing(false)
