@@ -609,6 +609,99 @@ export const useEmail = () => {
     [performEmailLookup],
   )
 
+  // Validate and update email contact address if needed
+  const validateAndUpdateEmailContact = useCallback(
+    async (
+      email: string,
+    ): Promise<{ success: boolean; address?: string; wasUpdated?: boolean }> => {
+      if (!emailRegistryService || !pxe || !kernelAccount) {
+        return { success: false }
+      }
+
+      if (!EMAIL_REGEX.test(email)) {
+        return { success: false }
+      }
+
+      try {
+        // Get current address book entry for this email
+        const currentEntries = addressBookService.getEntries()
+        const existingEntry = currentEntries.find((entry) => entry.email === email)
+
+        if (!existingEntry) {
+          // No existing entry, just lookup and return
+          const lookupResult = await lookupEmailAdressRaw(email)
+          return {
+            success: lookupResult.success,
+            address: lookupResult.address,
+            wasUpdated: false,
+          }
+        }
+
+        // Check if the registry has updated information for this email
+        const lookupResult = await lookupEmailAdressRaw(email)
+
+        if (!lookupResult.success) {
+          // Email not found in registry anymore
+          if (existingEntry.address) {
+            // Clear the address but keep the email entry
+            try {
+              const updatedEntry = { ...existingEntry, address: "" }
+              addressBookService.modifyEntryFromRegistry(updatedEntry, existingEntry.address)
+              return { success: false, wasUpdated: true }
+            } catch (error) {
+              console.error("Failed to update address book entry:", error)
+              return { success: false, wasUpdated: false }
+            }
+          }
+          return { success: false, wasUpdated: false }
+        }
+
+        // Registry lookup successful
+        if (lookupResult.address && lookupResult.address !== existingEntry.address) {
+          // Address has changed in registry - update the address book
+          try {
+            // Check if another entry already has this new address
+            const conflictingEntry = currentEntries.find(
+              (e) => e.address === lookupResult.address && e !== existingEntry,
+            )
+
+            if (conflictingEntry) {
+              addressBookService.removeEntry(conflictingEntry.address)
+            }
+
+            // Update the existing entry with new address
+            const updatedEntry = { ...existingEntry, address: lookupResult.address }
+            addressBookService.modifyEntryFromRegistry(updatedEntry, existingEntry.address)
+
+            return {
+              success: true,
+              address: lookupResult.address,
+              wasUpdated: true,
+            }
+          } catch (error) {
+            console.error("Failed to update address book entry:", error)
+            return {
+              success: true,
+              address: lookupResult.address,
+              wasUpdated: false,
+            }
+          }
+        }
+
+        // Address matches, no update needed
+        return {
+          success: true,
+          address: existingEntry.address,
+          wasUpdated: false,
+        }
+      } catch (error) {
+        console.error("Failed to validate email contact:", error)
+        return { success: false }
+      }
+    },
+    [emailRegistryService, pxe, kernelAccount, addressBookService, lookupEmailAdressRaw],
+  )
+
   const lookupEmailAddress = useCallback(
     async (email: string): Promise<EmailLookupResult> => {
       return performEmailLookup(email, true)
@@ -641,6 +734,7 @@ export const useEmail = () => {
     autoAddEmailRecipient,
     decodeEmail,
     lookupEmailAdressRaw,
+    validateAndUpdateEmailContact,
   }
 }
 
