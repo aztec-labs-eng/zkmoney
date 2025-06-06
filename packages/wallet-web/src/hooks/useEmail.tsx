@@ -512,6 +512,13 @@ export const useEmail = () => {
     }
   }
 
+  const decodeEmail = async (processedJwt: JwtInput) => {
+    if (!emailRegistryService) {
+      throw new Error("Email registry service not initialized")
+    }
+    return await emailRegistryService.decodeEmail(processedJwt)
+  }
+
   // Comprehensive email lookup function with PXE registration (kept for backward compatibility)
   const lookupEmailAddress = useCallback(
     async (email: string): Promise<EmailLookupResult> => {
@@ -603,6 +610,7 @@ export const useEmail = () => {
     resetState,
     processGoogleCredential,
     autoAddEmailRecipient,
+    decodeEmail,
   }
 }
 

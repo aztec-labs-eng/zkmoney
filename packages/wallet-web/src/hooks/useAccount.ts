@@ -12,7 +12,6 @@ import {
   KernelAccountService,
   AUTH_TYPE,
   KernelAuthenticatorService,
-  ConnectionStorage,
 } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useNetworkContext, useContractServiceContext } from "src/contexts"
