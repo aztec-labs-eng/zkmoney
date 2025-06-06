@@ -225,4 +225,33 @@ export class AddressBookService {
   public getManualEntries(): AddressEntry[] {
     return this.getCurrentNetworkEntries().filter((entry) => entry.autoAdded !== true)
   }
+
+  // Method to update verification status without duplicate validation
+  public updateVerificationStatus(address: string, verified: boolean): boolean {
+    const networkEntries = this.getCurrentNetworkEntries()
+
+    // Find the entry by address
+    const entryIndex = networkEntries.findIndex((e) => e.address === address)
+    if (entryIndex === -1) {
+      console.log(`Entry with address ${address} not found for verification update`)
+      return false
+    }
+
+    // Check if the verification status is actually changing
+    const currentEntry = networkEntries[entryIndex]
+    if (currentEntry.verified === verified) {
+      // No change needed
+      return false
+    }
+
+    // Update only the verified field
+    networkEntries[entryIndex] = {
+      ...currentEntry,
+      verified: verified,
+    }
+
+    this.saveToStorage()
+    console.log(`Successfully updated verification status for ${address}: verified=${verified}`)
+    return true
+  }
 }

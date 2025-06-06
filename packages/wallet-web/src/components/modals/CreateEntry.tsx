@@ -33,7 +33,7 @@ export function CreateEntry(
   const { emailRegistryService } = useEmail()
   const [isVerifyingIdentity, setIsVerifyingIdentity] = useState(false)
   const [isVerified, setIsVerified] = useState<boolean | null>(null)
-  const { identityRegistryService } = useIdentityRegistry()
+  const { identityRegistryService, checkOtherUserZkID } = useIdentityRegistry()
   const { kernelAccount } = useAccountContext()
   const [isEmailVerified, setIsEmailVerified] = useState(false)
 
@@ -124,8 +124,7 @@ export function CreateEntry(
       try {
         // Use the checkOtherUserZkID method to check if the address is verified
         // Using type assertion to avoid TypeScript errors if the method isn't in the type definitions
-        const service = identityRegistryService as any
-        const isValid = await service.checkOtherUserZkID(kernelAccount, aztecAddress)
+        const isValid = await checkOtherUserZkID(address)
         console.log("Address verification status:", isValid)
         setIsVerified(isValid)
       } catch (error) {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, useCallback } from "react"
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -21,7 +21,10 @@ import { useAccountContext } from "src/contexts/useAccountContext"
 import { CopyIconButton } from "./CopyIconButton"
 import { assert } from "ts-essentials"
 import { useNetworkContext } from "src/contexts"
-import { useEmail } from "src/hooks"
+import { useEmail, useIdentityRegistry } from "src/hooks"
+
+const EMAIL_SYNC_INTERVAL = 5 * 60 * 1000 // 5 minutes in milliseconds
+const LAST_EMAIL_SYNC_KEY = "obsidion_last_email_sync"
 
 export function AddressBook() {
   const { kernelAccount } = useAccountContext()
@@ -41,12 +44,16 @@ export function AddressBook() {
   const [emailError, setEmailError] = useState<string | undefined>(undefined)
   const [nameError, setNameError] = useState<string | undefined>(undefined)
   const [viewFilter, setViewFilter] = useState<"all" | "manual" | "auto">("all")
+  const [isSyncing, setIsSyncing] = useState(false)
+
+  const { checkOtherUserZkID } = useIdentityRegistry()
 
   useEffect(() => {
     const getAddresses = async () => {
       if (!addressBookService) return
       const addresses = addressBookService.getEntries()
-      setAddresses(addresses)
+      // Force new array reference to ensure React detects changes
+      setAddresses([...addresses])
     }
     getAddresses()
   }, [addressBookService])
@@ -74,6 +81,118 @@ export function AddressBook() {
     document.body.removeChild(link)
   }
 
+  // Helper functions for email sync timing
+  const shouldRunEmailSync = (): boolean => {
+    const lastSyncTime = localStorage.getItem(LAST_EMAIL_SYNC_KEY)
+    if (!lastSyncTime) return true
+
+    const timeSinceLastSync = Date.now() - parseInt(lastSyncTime)
+    return timeSinceLastSync > EMAIL_SYNC_INTERVAL
+  }
+
+  const updateLastSyncTime = (): void => {
+    localStorage.setItem(LAST_EMAIL_SYNC_KEY, Date.now().toString())
+  }
+
+  const forceEmailSync = async (): Promise<void> => {
+    setIsSyncing(true)
+    try {
+      await updateZKPassportStatus()
+      updateLastSyncTime()
+    } finally {
+      setIsSyncing(false)
+    }
+  }
+
+  const updateZKPassportStatus = useCallback(async () => {
+    const addresses = addressBookService.getEntries()
+    const BATCH_SIZE = 10
+
+    let totalChanges = false
+    try {
+      for (let i = 0; i < addresses.length; i += BATCH_SIZE) {
+        const batch = addresses.slice(i, i + BATCH_SIZE)
+        let batchHasChanges = false
+
+        const lookupPromises = batch.map(async (address) => {
+          try {
+            const lookupResult = await checkOtherUserZkID(address.address)
+            return {
+              address,
+              lookupResult,
+            }
+          } catch (error) {
+            console.error("Error checking ZKPassport status:", error)
+            return {
+              address,
+              lookupResult: address.verified, // Keep current status if lookup fails
+            }
+          }
+        })
+
+        // Wait for all promises in the current batch to resolve
+        const results = await Promise.all(lookupPromises)
+
+        // Update entries where verification status has changed
+        results.forEach(({ address, lookupResult }) => {
+          // Ensure lookupResult is a boolean
+          const newVerificationStatus = Boolean(lookupResult)
+
+          if (newVerificationStatus !== address.verified) {
+            try {
+              // Update verification status using the specialized method
+              const wasUpdated = addressBookService.updateVerificationStatus(
+                address.address,
+                newVerificationStatus,
+              )
+              if (wasUpdated) {
+                batchHasChanges = true
+                totalChanges = true
+              }
+            } catch (error) {
+              console.error("Failed to update verification status:", error)
+            }
+          }
+        })
+
+        // Update state after each batch if there were changes
+        if (batchHasChanges) {
+          const updatedAddresses = addressBookService.getEntries()
+          // Force new array reference to ensure React detects the change
+          setAddresses([...updatedAddresses])
+          console.log(`Batch ${Math.floor(i / BATCH_SIZE) + 1} verification status updates applied`)
+        }
+      }
+
+      // Final log message
+      if (totalChanges) {
+        console.log("ZKPassport verification status sync completed - all changes applied")
+      } else {
+        console.log("ZKPassport verification status sync completed - no changes needed")
+      }
+    } catch (error) {
+      console.error("Failed to update ZKPassport verification status:", error)
+    }
+  }, [addressBookService, checkOtherUserZkID])
+
+  // Automatic email sync with time-based throttling
+  useEffect(() => {
+    const performAutomaticSync = async () => {
+      // Only run automatic sync if enough time has passed
+      if (shouldRunEmailSync()) {
+        await updateZKPassportStatus()
+        updateLastSyncTime()
+      } else {
+        console.log("Skipping automatic email sync - too soon since last sync")
+      }
+    }
+
+    // Run sync when dependencies change, but respect time throttling
+    if (addressBookService) {
+      performAutomaticSync()
+    }
+  }, [addressBookService, updateZKPassportStatus])
+
   const handleImportCSV = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (!file) return
@@ -98,7 +217,7 @@ export function AddressBook() {
         // Add entries to the global address book
         addressBookService.addEntries(newAddresses)
         // Refresh the addresses list
-        setAddresses(addressBookService.getEntries())
+        setAddresses([...addressBookService.getEntries()])
       } catch (error) {
         console.error("Failed to import entries:", error)
         alert("Failed to import some entries. They might be duplicates.")
@@ -139,7 +258,7 @@ export function AddressBook() {
 
     try {
       addressBookService.addEntry(newEntry)
-      setAddresses(addressBookService.getEntries())
+      setAddresses([...addressBookService.getEntries()])
       // Close modal on success
       setIsModalOpen(false)
     } catch (error) {
@@ -157,7 +276,7 @@ export function AddressBook() {
 
   const handleRemoveAddress = (address: string) => {
     addressBookService.removeEntry(address)
-    setAddresses(addressBookService.getEntries())
+    setAddresses([...addressBookService.getEntries()])
   }
 
   const handleModifyEntry = async (index: number) => {
@@ -215,7 +334,7 @@ export function AddressBook() {
         try {
           // Pass the original address to identify which entry to modify
           addressBookService.modifyEntry(updatedEntry, currentEntry.address)
-          setAddresses(addressBookService.getEntries())
+          setAddresses([...addressBookService.getEntries()])
           setEditingIndex(null)
           setEditedName("")
           setEditedAddress("")
