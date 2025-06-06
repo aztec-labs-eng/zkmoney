@@ -54,17 +54,18 @@ export function ConnectWallet({ uiManager }: ConnectWalletProps) {
 
     try {
       const account = accounts?.[selectedIndex]
-      await uiManager.confirm({ approved: true, address: account?.address })
-      setIsLoading(true)
-      setLoadingMessage("Connecting...")
-      await new Promise((resolve) => setTimeout(resolve, 500))
-      await sendMessage({
+      sendMessage({
         from: "popup",
         type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ACCOUNT_REQ,
         payload: {
           index: selectedIndex,
         },
       } as PopupMessage)
+      await new Promise((resolve) => setTimeout(resolve, 500))
+
+      await uiManager.confirm({ approved: true, address: account?.address })
+      setIsLoading(true)
+      setLoadingMessage("Connecting...")
     } catch (error) {
       console.error("Connection confirmation failed:", error)
       setIsLoading(false)
