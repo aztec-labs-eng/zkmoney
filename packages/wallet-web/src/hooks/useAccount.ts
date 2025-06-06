@@ -12,7 +12,6 @@ import {
   KernelAccountService,
   AUTH_TYPE,
   KernelAuthenticatorService,
-  ConnectionStorage,
 } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useNetworkContext, useContractServiceContext } from "src/contexts"
@@ -45,8 +44,13 @@ export const useAccount = () => {
   const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
   const { obsidionDeployer } = useContractServiceContext()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
-  const { getConnectionForRequest, obsidionRpcService, loadBridge, handleSendResponseToHost } =
-    useObsidionBridge(false, kernelAccount)
+  const {
+    getConnectionForRequest,
+    obsidionRpcService,
+    loadBridge,
+    handleSendResponseToHost,
+    getBridge,
+  } = useObsidionBridge(false, kernelAccount)
 
   useEffect(() => {
     const accountExists = AccountStorage.getTotalAccountLen() > 0 ? true : false
@@ -117,10 +121,8 @@ export const useAccount = () => {
 
   const switchAccount = async (_index: number): Promise<void> => {
     console.log("switchAccount...")
-    console.log("_index in switchAccount: ", _index)
 
     const currentIndex = AccountStorage.getCurrentIndex()
-    console.log("currentIndex in switchAccount: ", currentIndex)
 
     if (currentIndex === undefined || currentIndex === _index) {
       return
@@ -471,6 +473,16 @@ export const useAccount = () => {
           return
         }
 
+        // Validate that the bridge still exists before processing
+        const bridge = getBridge(connectionString)
+        if (!bridge) {
+          console.error("Bridge no longer exists for connection:", connectionString)
+          const error = new Error(`Bridge disconnected for connection: ${connectionString}`)
+          latestRequest.promise.reject(error)
+          obsidionRpcService.removeFromQueue(latestRequest.requestId)
+          return
+        }
+
         console.log(
           "Executing method:",
           latestRequest.rpcRequest.method,
@@ -558,7 +570,13 @@ export const useAccount = () => {
     return () => {
       obsidionRpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [obsidionRpcService, kernelAccount, getConnectionForRequest, handleSendResponseToHost])
+  }, [
+    obsidionRpcService,
+    kernelAccount,
+    getConnectionForRequest,
+    handleSendResponseToHost,
+    getBridge,
+  ])
 
   // When popup newly creates an account, this event listener is triggered
   // and reloads the account storage in the original page
@@ -614,7 +632,11 @@ export const useAccount = () => {
           break
         case POPUP_MESSAGE_TYPES.OBSIDION_LOAD_BRIDGE_REQ:
           console.log("Received OBSIDION_LOAD_BRIDGE_REQ request")
-          loadBridge()
+          if (obsidionRpcService) {
+            loadBridge(obsidionRpcService)
+          } else {
+            console.warn("obsidionRpcService is undefined")
+          }
           break
         case POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ACCOUNT_REQ:
           const indexPayload = message.payload as PopupMessageIndex
@@ -636,7 +658,7 @@ export const useAccount = () => {
     return () => {
       channelRef.current?.removeEventListener("message", handleMessage)
     }
-  }, [accountExists, kernelAccount])
+  }, [accountExists, kernelAccount, obsidionRpcService])
 
   // Auto-close when account is created
   useEffect(() => {

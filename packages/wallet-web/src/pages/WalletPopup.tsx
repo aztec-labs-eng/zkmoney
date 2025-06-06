@@ -155,6 +155,7 @@ export function WalletPopup() {
 
         if (connectCall) {
           console.log("Connection call completed for", connectionString)
+
           sendMessage({
             from: "popup",
             type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_BRIDGE_REQ,

@@ -72,19 +72,12 @@ export function useObsidionBridge(isPopup: boolean, account?: KernelAccountWalle
     loadBridges()
   }, [searchParams, obsidionRpcService, uiState, isPopup])
 
-  const loadBridge = async (obsidionRpcService?: ObsidionRpcService) => {
-    if (!obsidionRpcService) {
-      obsidionRpcService = new ObsidionRpcService()
-      setObsidionRpcService(obsidionRpcService)
-    }
-
+  const loadBridge = async (obsidionRpcService: ObsidionRpcService) => {
     const resumableConnectionIds = await ConnectionStorage.getResumableConnections()
     console.log("resumableConnectionIds", resumableConnectionIds)
 
     for (const connectionId of resumableConnectionIds) {
-      if (!bridges.has(connectionId)) {
-        await handleJoinBridge(obsidionRpcService, connectionId, false)
-      }
+      await handleJoinBridge(obsidionRpcService, connectionId, false)
     }
   }
 
@@ -101,7 +94,10 @@ export function useObsidionBridge(isPopup: boolean, account?: KernelAccountWalle
     }
 
     try {
-      if (hasAttemptedJoin) return
+      if (hasAttemptedJoin) {
+        console.log("hasAttemptedJoin", hasAttemptedJoin, "connectionString: ", connectionString)
+        return
+      }
       hasAttemptedJoin = true
 
       const connectionState = ConnectionStorage.getConnectionState(connectionString)
@@ -234,6 +230,11 @@ export function useObsidionBridge(isPopup: boolean, account?: KernelAccountWalle
         newMap.delete(connectionString)
         return newMap
       })
+    }
+
+    // Clean up any queued requests for this connection
+    if (obsidionRpcService) {
+      obsidionRpcService.cleanupConnectionRequests(connectionString)
     }
 
     ConnectionStorage.removeConnectionState(connectionString)
