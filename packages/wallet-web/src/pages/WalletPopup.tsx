@@ -10,7 +10,7 @@ import {
   RpcQueueRequest,
   ConnectionStorage,
 } from "src/backend"
-import { ConnectWallet, ConfirmTx, AddToken, ConfirmAuthWit } from "src/components"
+import { ConnectWallet, ConfirmTx, AddToken, ConfirmAuthWit, WarningModal } from "src/components"
 import {
   useObsidionBridge,
   POPUP_MESSAGE_TYPES,
@@ -18,13 +18,11 @@ import {
   PopupMessage,
 } from "src/hooks"
 import { getWalletURL, isDefined } from "src/utils"
-import { type BridgeInterface } from "@obsidion/bridge"
 
 export function WalletPopup() {
   const { handleGetAccount, fetchSecretKeyTimeout, pxeInitPromise } = popupAccountManager()
   const { sendMessage } = useBroadCastChannel()
   const {
-    bridge,
     bridges,
     getBridge,
     getConnectionForRequest,
@@ -40,6 +38,10 @@ export function WalletPopup() {
     connectionString: string
     connectionReqId: string
   } | null>(null)
+  const [showWarningModal, setShowWarningModal] = useState(false)
+  const [warningModalResolver, setWarningModalResolver] = useState<
+    ((openObsidionApp: boolean) => void) | null
+  >(null)
 
   console.log("uiState in WalletPopup: ", uiState)
 
@@ -138,7 +140,49 @@ export function WalletPopup() {
 
         console.log("methodResult: ", methodResult)
 
-        // Send response to the correct connection
+        if (connectCall) {
+          // Create promise that will be resolved when warning modal is confirmed
+          const warningModalPromise = new Promise<boolean>((resolve) => {
+            setWarningModalResolver(() => resolve)
+          })
+
+          // Show warning modal
+          setShowWarningModal(true)
+
+          // Wait for warning modal confirmation
+          const openObsidionApp = await warningModalPromise
+
+          console.log("Warning modal confirmed, openObsidionApp:", openObsidionApp)
+
+          // Send response to the correct connection AFTER modal confirmation
+          const responseSent = await handleSendResponseToHost(
+            connectionString,
+            latestRequest.requestId as string,
+            methodResult,
+          )
+          if (!responseSent) {
+            throw new Error(
+              `Failed to send response - no bridge found for connection: ${connectionString}`,
+            )
+          }
+
+          // Also resolve the promise
+          latestRequest.promise.resolve(methodResult)
+
+          console.log("Connection call completed for", connectionString)
+
+          // Remove from queue after successful processing
+          obsidionRpcService.removeFromQueue(latestRequest.requestId)
+
+          // Close window after delay
+          setTimeout(() => {
+            window.close()
+          }, 1500)
+
+          return // Exit early for connect calls
+        }
+
+        // Send response to the correct connection (for non-connect calls)
         const responseSent = await handleSendResponseToHost(
           connectionString,
           latestRequest.requestId as string,
@@ -153,20 +197,22 @@ export function WalletPopup() {
         // Also resolve the promise
         latestRequest.promise.resolve(methodResult)
 
-        if (connectCall) {
-          console.log("Connection call completed for", connectionString)
-
-          sendMessage({
-            from: "popup",
-            type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_BRIDGE_REQ,
-            payload: null,
-          } as PopupMessage)
-        } else if (watchAssetsCall) {
+        if (watchAssetsCall) {
           sendMessage({
             from: "popup",
             type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ASSET_REQ,
             payload: null,
           } as PopupMessage)
+        }
+
+        // Remove from queue after successful processing
+        obsidionRpcService.removeFromQueue(latestRequest.requestId)
+
+        // Close window after a short delay (unless it's a connect call which is handled by the modal)
+        if (!connectCall) {
+          setTimeout(() => {
+            window.close()
+          }, 1500)
         }
       } catch (error) {
         console.log("error: ", error)
@@ -206,10 +252,9 @@ export function WalletPopup() {
         if (connectCall) {
           ConnectionStorage.removeConnectionState(connectionString)
         }
-      } finally {
-        obsidionRpcService.removeFromQueue(latestRequest.requestId)
 
-        // wait 1.5 seconds before closing
+        // Remove from queue and close window on error
+        obsidionRpcService.removeFromQueue(latestRequest.requestId)
         setTimeout(() => {
           window.close()
         }, 1500)
@@ -261,6 +306,57 @@ export function WalletPopup() {
     setTimeout(() => {
       window.close()
     }, 1500)
+  }
+
+  const handleWarningConfirm = async (openObsidionApp: boolean = false) => {
+    try {
+      // Only open the Obsidion app if user chose to open it
+      if (openObsidionApp) {
+        const url = getWalletURL()
+        // Open wallet as new tab in a new window
+        const walletWindow = window.open(url, "_blank", "")
+
+        // Ensure the current window keeps focus
+        if (walletWindow) {
+          walletWindow.blur()
+        }
+        window.focus()
+
+        // Wait a moment for the app to start loading
+        await new Promise((resolve) => setTimeout(resolve, 3000))
+      } else {
+        // Send the bridge request
+        sendMessage({
+          from: "popup",
+          type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_BRIDGE_REQ,
+          payload: null,
+        } as PopupMessage)
+      }
+
+      // Resolve the promise first
+      if (warningModalResolver) {
+        warningModalResolver(openObsidionApp)
+        setWarningModalResolver(null)
+      }
+
+      // Close the modal
+      setShowWarningModal(false)
+    } catch (error) {
+      console.error("Failed to handle warning confirmation:", error)
+
+      // Resolve the promise even on error
+      if (warningModalResolver) {
+        warningModalResolver(false)
+        setWarningModalResolver(null)
+      }
+
+      setShowWarningModal(false)
+
+      // Close the window even on error
+      setTimeout(() => {
+        window.close()
+      }, 1500)
+    }
   }
 
   return (
@@ -364,6 +460,9 @@ export function WalletPopup() {
           )}
         </div>
       </main>
+
+      {/* Warning Modal */}
+      <WarningModal isOpen={showWarningModal} onConfirm={handleWarningConfirm} />
     </div>
   )
 }
