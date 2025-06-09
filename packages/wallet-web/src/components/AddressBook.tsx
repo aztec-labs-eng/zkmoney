@@ -1,7 +1,5 @@
 import { useEffect, useState, useCallback } from "react"
 import {
-  ArrowDownToLine,
-  ArrowUpFromLine,
   Pencil,
   Plus,
   Search,
@@ -12,6 +10,8 @@ import {
   Mail,
   User,
   RefreshCw,
+  ArrowUpFromLine,
+  ArrowDownToLine,
 } from "lucide-react"
 import { AddressBookService } from "src/backend"
 import { AddressEntry } from "src/types"
@@ -60,28 +60,61 @@ export function AddressBook() {
     getAddresses()
   }, [addressBookService])
 
-  const handleExportCSV = () => {
-    const csvContent = [
-      ["Name", "Address", "Email", "Verified"],
-      ...addresses.map((entry) => [
-        entry.name,
-        entry.address,
-        entry.email || "",
-        entry.verified ? "Yes" : "No",
-      ]),
-    ]
-      .map((row) => row.join(","))
-      .join("\n")
+  // const handleExportCSV = () => {
+  //   const csvContent = [
+  //     ["Name", "Address", "Email", "Verified"],
+  //     ...addresses.map((entry) => [
+  //       entry.name,
+  //       entry.address,
+  //       entry.email || "",
+  //       entry.verified ? "Yes" : "No",
+  //     ]),
+  //   ]
+  //     .map((row) => row.join(","))
+  //     .join("\n")
 
-    const blob = new Blob([csvContent], { type: "text/csv" })
-    const url = window.URL.createObjectURL(blob)
-    const link = document.createElement("a")
-    link.href = url
-    link.setAttribute("download", "address-book.csv")
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-  }
+  //   const blob = new Blob([csvContent], { type: "text/csv" })
+  //   const url = window.URL.createObjectURL(blob)
+  //   const link = document.createElement("a")
+  //   link.href = url
+  //   link.setAttribute("download", "address-book.csv")
+  //   document.body.appendChild(link)
+  //   link.click()
+  //   document.body.removeChild(link)
+  // }
+
+  // const handleImportCSV = (event: React.ChangeEvent<HTMLInputElement>) => {
+  //   const file = event.target.files?.[0]
+  //   if (!file) return
+
+  //   const reader = new FileReader()
+  //   reader.onload = (e) => {
+  //     const text = e.target?.result as string
+  //     const rows = text.split("\n").slice(1) // Skip header row
+  //     const newAddresses = rows
+  //       .filter((row) => row.trim())
+  //       .map((row) => {
+  //         const [name, address, email, verified] = row.split(",")
+  //         return {
+  //           name: name.trim(),
+  //           address: address.trim(),
+  //           email: email?.trim(), // Optional email field
+  //           verified: verified?.trim().toLowerCase() === "yes", // Optional verified field
+  //         }
+  //       })
+
+  //     try {
+  //       // Add entries to the global address book
+  //       addressBookService.addEntries(newAddresses)
+  //       // Refresh the addresses list
+  //       setAddresses([...addressBookService.getEntries()])
+  //     } catch (error) {
+  //       console.error("Failed to import entries:", error)
+  //       alert("Failed to import some entries. They might be duplicates.")
+  //     }
+  //   }
+  //   reader.readAsText(file)
+  // }
 
   // Helper functions for email sync timing
   const shouldRunSync = (): boolean => {
@@ -268,39 +301,6 @@ export function AddressBook() {
     }
   }, [addressBookService, processBatch, processZKPassportLookup])
 
-  const handleImportCSV = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      const text = e.target?.result as string
-      const rows = text.split("\n").slice(1) // Skip header row
-      const newAddresses = rows
-        .filter((row) => row.trim())
-        .map((row) => {
-          const [name, address, email, verified] = row.split(",")
-          return {
-            name: name.trim(),
-            address: address.trim(),
-            email: email?.trim(), // Optional email field
-            verified: verified?.trim().toLowerCase() === "yes", // Optional verified field
-          }
-        })
-
-      try {
-        // Add entries to the global address book
-        addressBookService.addEntries(newAddresses)
-        // Refresh the addresses list
-        setAddresses([...addressBookService.getEntries()])
-      } catch (error) {
-        console.error("Failed to import entries:", error)
-        alert("Failed to import some entries. They might be duplicates.")
-      }
-    }
-    reader.readAsText(file)
-  }
-
   // Memoize the updateEmailEntries function to prevent unnecessary recreations
   const updateEmailEntries = useCallback(async () => {
     const addresses = addressBookService.getEntries()
@@ -403,7 +403,7 @@ export function AddressBook() {
   ) => {
     console.log("handleCreateEntry...")
 
-    assert(name && address, "Name and Address cannot be empty.")
+    assert(name && address, "Nickname and Address cannot be empty.")
 
     // Clear previous errors
     setAddressError(undefined)
@@ -435,8 +435,8 @@ export function AddressBook() {
         setEmailError("A contact with this email already exists")
       } else if (error instanceof Error && error.message.includes("Duplicate entry - address")) {
         setAddressError("A contact with this address already exists")
-      } else if (error instanceof Error && error.message.includes("Duplicate entry - name")) {
-        setNameError("A contact with this name already exists")
+      } else if (error instanceof Error && error.message.includes("Duplicate entry - nickname")) {
+        setNameError("A contact with this nickname already exists")
       } else {
         console.error("Failed to add entry:", error)
       }
@@ -459,7 +459,7 @@ export function AddressBook() {
     }
 
     if (!updatedEntry.name || !updatedEntry.address) {
-      alert("Name and Address cannot be empty.")
+      alert("Nickname and Address cannot be empty.")
       return
     }
 
@@ -510,8 +510,8 @@ export function AddressBook() {
           setEditedEmail("")
           setEditedVerified(undefined)
         } catch (error) {
-          if (error instanceof Error && error.message.includes("name already exists")) {
-            throw new Error("A contact with this name already exists")
+          if (error instanceof Error && error.message.includes("nickname already exists")) {
+            throw new Error("A contact with this nickname already exists")
           }
           throw error
         }
@@ -589,7 +589,7 @@ export function AddressBook() {
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 dark:text-gray-500 w-4 h-4" />
           <input
             type="text"
-            placeholder="Search"
+            placeholder="Search by nickname, address, or email ..."
             className="w-full pl-10 pr-4 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 text-gray-800 dark:text-gray-200"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -597,7 +597,7 @@ export function AddressBook() {
         </div>
 
         <div className="flex gap-2">
-          <div className="relative">
+          {/* <div className="relative">
             <input
               type="file"
               accept=".csv"
@@ -620,7 +620,7 @@ export function AddressBook() {
           >
             <ArrowUpFromLine className="w-4 h-4" />
             Export
-          </button>
+          </button> */}
           <button
             onClick={openModal}
             className="flex items-center font-medium gap-2 px-4 py-2 bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
@@ -672,7 +672,7 @@ export function AddressBook() {
           <thead>
             <tr className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
               <th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400 w-32">
-                Name
+                Nickname
               </th>
               <th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400 flex-1">
                 Address

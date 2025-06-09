@@ -1,4 +1,4 @@
-import { X, Search, Shield, RefreshCw, Info, AlertCircle } from "lucide-react"
+import { X, Search, Shield, Info } from "lucide-react"
 import { useState, useEffect } from "react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { AztecAddress } from "@aztec/aztec.js"
@@ -227,14 +227,14 @@ export function CreateEntry(
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <label
-              htmlFor="name"
+              htmlFor="nickname"
               className="block text-sm font-medium text-gray-700 dark:text-gray-300"
             >
-              Name <span className="text-purple-600 dark:text-blue-400">*</span>
+              Nickname <span className="text-purple-600 dark:text-blue-400">*</span>
             </label>
             <div className="relative">
               <input
-                id="name"
+                id="nickname"
                 type="text"
                 required
                 value={name}
@@ -340,48 +340,8 @@ export function CreateEntry(
                   </div>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={handleVerifyIdentity}
-                disabled={!address || isVerifyingIdentity}
-                className={`flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors ${
-                  isVerified === true
-                    ? "bg-green-100 text-green-700 hover:bg-green-200 dark:bg-green-900/30 dark:text-green-400 dark:hover:bg-green-900/50"
-                    : isVerified === false
-                    ? "bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50"
-                    : "bg-purple-50 text-purple-600 hover:bg-purple-100 dark:bg-blue-900 dark:text-white dark:hover:bg-blue-800"
-                } disabled:opacity-50 disabled:cursor-not-allowed`}
-              >
-                {isVerifyingIdentity ? (
-                  <>
-                    <RefreshCw className="h-4 w-4 animate-spin" />
-                    Verifying...
-                  </>
-                ) : isVerified === true ? (
-                  <>
-                    <Shield className="h-4 w-4 fill-green-500 dark:fill-green-400" />
-                    Verified
-                  </>
-                ) : isVerified === false ? (
-                  <>
-                    <Shield className="h-4 w-4 fill-red-200 stroke-red-500 dark:fill-red-900 dark:stroke-red-400" />
-                    Not Verified
-                  </>
-                ) : (
-                  <>
-                    <Shield className="h-4 w-4" />
-                    Verify Identity
-                  </>
-                )}
-              </button>
             </div>
           </div>
-
-          {error && (
-            <div className="my-4 p-2 text-center rounded-sm bg-red-100 dark:bg-red-900/50 text-red-700 dark:text-red-200">
-              {error}
-            </div>
-          )}
 
           <div className="mt-6 flex justify-end space-x-4">
             <button
