@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
-import { Loader2, CheckCircle, XCircle, AlertCircle, ExternalLink, Shield, Globe } from "lucide-react";
-import { TransactionQueueItem } from "../../backend/services/TransactionQueueService";
-import { EXPLORER_URL, shortenTxHash } from "src/utils";
+import { useEffect, useState } from "react"
+import { Loader2, CheckCircle, XCircle, AlertCircle, ExternalLink, Shield } from "lucide-react"
+import { TransactionQueueItem } from "../../backend/services/TransactionQueueService"
+import { EXPLORER_URL, shortenTxHash } from "src/utils"
 
 interface TransactionToastProps {
   transaction: TransactionQueueItem
@@ -27,7 +27,7 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
     if (seconds < 60) return `${seconds}s`
     const minutes = Math.floor(seconds / 60)
     const remainingSeconds = seconds % 60
-    return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`
+    return `${minutes}:${remainingSeconds.toString().padStart(2, "0")}`
   }
 
   const getStatusIcon = () => {
@@ -43,19 +43,35 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
 
   const getStatusText = () => {
     switch (transaction.status) {
-      case "pending": return "Pending"
-      case "initializing": return "Initializing"
-      case "signing": return "Signing"
-      case "proving": return "Proving"
-      case "simulating": return "Simulating"
-      case "proving and sending": return "Proving & Sending"
-      case "constructing": return "Constructing"
-      case "checking": return "Checking"
-      case "mining": return "Mining"
-      case "sending": return "Sending"
-      case "success": return "Success"
-      case "failed": return "Failed"
-      default: return transaction.status ? (transaction.status as string).charAt(0).toUpperCase() + (transaction.status as string).slice(1) : "Processing"
+      case "pending":
+        return "Pending"
+      case "initializing":
+        return "Initializing"
+      case "signing":
+        return "Signing"
+      case "proving":
+        return "Proving"
+      case "simulating":
+        return "Simulating"
+      case "proving and sending":
+        return "Proving & Sending"
+      case "constructing":
+        return "Constructing"
+      case "checking":
+        return "Checking"
+      case "mining":
+        return "Mining"
+      case "sending":
+        return "Sending"
+      case "success":
+        return "Success"
+      case "failed":
+        return "Failed"
+      default:
+        return transaction.status
+          ? (transaction.status as string).charAt(0).toUpperCase() +
+              (transaction.status as string).slice(1)
+          : "Processing"
     }
   }
 
@@ -79,7 +95,9 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
               <p className="font-medium">Waiting for signature confirmation</p>
             </div>
             <p className="pl-6">This step authorizes the transaction with your wallet.</p>
-            <p className="pl-6 text-xs text-gray-500 dark:text-gray-400">Keep your wallet app open to complete this step.</p>
+            <p className="pl-6 text-xs text-gray-500 dark:text-gray-400">
+              Keep your wallet app open to complete this step.
+            </p>
           </div>
         )
       case "proving":
@@ -89,8 +107,12 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
               <Shield className="w-4 h-4 text-purple-500 dark:text-blue-400" />
               <p className="font-medium">Generating zero-knowledge proof</p>
             </div>
-            <p className="pl-6">This process verifies your transaction while keeping your data private.</p>
-            <p className="pl-6 text-xs text-gray-500 dark:text-gray-400">This typically takes 20-40 seconds to complete.</p>
+            <p className="pl-6">
+              This process verifies your transaction while keeping your data private.
+            </p>
+            <p className="pl-6 text-xs text-gray-500 dark:text-gray-400">
+              This typically takes 20-40 seconds to complete.
+            </p>
           </div>
         )
       case "proving and sending":
@@ -110,8 +132,12 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
               <Loader2 className="w-4 h-4 text-purple-500 dark:text-blue-400 animate-spin" />
               <p className="font-medium">Simulating transaction outcome</p>
             </div>
-            <p className="pl-6">Testing the transaction before submitting to ensure it will succeed.</p>
-            <p className="pl-6 text-xs text-gray-500 dark:text-gray-400">This helps avoid unnecessary gas fees from failed transactions.</p>
+            <p className="pl-6">
+              Testing the transaction before submitting to ensure it will succeed.
+            </p>
+            <p className="pl-6 text-xs text-gray-500 dark:text-gray-400">
+              This helps avoid unnecessary gas fees from failed transactions.
+            </p>
           </div>
         )
       case "constructing":
@@ -142,7 +168,9 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
               <p className="font-medium">Submitting transaction to the network</p>
             </div>
             <p className="pl-6">Your transaction is being sent and will be confirmed shortly.</p>
-            <p className="pl-6 text-xs text-gray-500 dark:text-gray-400">The transaction will be viewable on-chain once confirmed.</p>
+            <p className="pl-6 text-xs text-gray-500 dark:text-gray-400">
+              The transaction will be viewable on-chain once confirmed.
+            </p>
           </div>
         )
       case "mining":
@@ -153,18 +181,24 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
               <p className="font-medium">Mining transaction</p>
             </div>
             <p className="pl-6">Your transaction is being processed by the network.</p>
-            <p className="pl-6 text-xs text-gray-500 dark:text-gray-400">Please wait for the transaction to be confirmed!</p>
+            <p className="pl-6 text-xs text-gray-500 dark:text-gray-400">
+              Please wait for the transaction to be confirmed!
+            </p>
           </div>
         )
       case "success":
         return (
           <div className="text-sm text-gray-600 dark:text-gray-300 space-y-3 p-1">
             <div className="flex items-center space-x-2">
-              <p className="font-medium text-green-600 dark:text-green-400">Transaction successfully completed!</p>
+              <p className="font-medium text-green-600 dark:text-green-400">
+                Transaction successfully completed!
+              </p>
             </div>
             <p className="pl-6">Your assets have been transferred securely.</p>
             {!transaction.txHash && (
-              <p className="pl-6 text-xs text-gray-500 dark:text-gray-400">The transaction has been confirmed on the network.</p>
+              <p className="pl-6 text-xs text-gray-500 dark:text-gray-400">
+                The transaction has been confirmed on the network.
+              </p>
             )}
           </div>
         )
@@ -173,11 +207,15 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
           <div className="text-sm text-gray-600 dark:text-gray-300 space-y-3 p-1">
             <div className="flex items-center space-x-2">
               <XCircle className="w-4 h-4 text-red-500" />
-              <p className="font-medium text-red-600 dark:text-red-400">Transaction failed to complete</p>
+              <p className="font-medium text-red-600 dark:text-red-400">
+                Transaction failed to complete
+              </p>
             </div>
             <p className="pl-6">Please check the error details and try again.</p>
             {!transaction.error && (
-              <p className="pl-6 text-xs text-gray-500 dark:text-gray-400">The transaction could not be processed at this time.</p>
+              <p className="pl-6 text-xs text-gray-500 dark:text-gray-400">
+                The transaction could not be processed at this time.
+              </p>
             )}
           </div>
         )
@@ -200,8 +238,7 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
 
   const handleToastClick = (e: React.MouseEvent) => {
     // Ignore clicks on close button or external link
-    if ((e.target as HTMLElement).closest('button') || 
-        (e.target as HTMLElement).closest('a')) {
+    if ((e.target as HTMLElement).closest("button") || (e.target as HTMLElement).closest("a")) {
       return
     }
     setExpanded(!expanded)
@@ -209,56 +246,59 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
 
   // Function to get a user-friendly error message
   const getReadableErrorMessage = (errorMessage: string | undefined) => {
-    if (!errorMessage) return undefined;
-    
+    if (!errorMessage) return undefined
+
     // Check for "No notes to claim" error
     if (errorMessage.includes("No notes to claim for this email hash")) {
-      return "This payment has already been claimed by the recipient.";
+      return "This payment has already been claimed by the recipient."
     }
-    
+
     // Check for other common errors and simplify them
     if (errorMessage.includes("Refund is not allowed yet")) {
-      return "Refund is not allowed yet. Please try again later.";
+      return "Refund is not allowed yet. Please try again later."
     }
-    
+
     if (errorMessage.includes("Timeout")) {
-      return "The operation timed out. Please try again.";
+      return "The operation timed out. Please try again."
     }
-    
+
     if (errorMessage.includes("Insufficient funds")) {
-      return "Insufficient funds to complete this transaction.";
+      return "Insufficient funds to complete this transaction."
     }
-    
+
     // Return original error if no specific handling
-    return errorMessage;
+    return errorMessage
   }
 
   return (
-    <div 
+    <div
       className={`bg-white dark:bg-gray-800 rounded-lg shadow-lg mb-2 max-w-md w-full border border-gray-200 dark:border-gray-700 transition-all duration-300 ease-in-out cursor-pointer ${
-        expanded 
-          ? 'scale-105 rounded-xl shadow-xl p-5 bg-gray-50 dark:bg-gray-800 border-purple-200 dark:border-blue-900' 
-          : 'p-4 hover:shadow-md hover:bg-gray-50 dark:hover:bg-gray-750'
+        expanded
+          ? "scale-105 rounded-xl shadow-xl p-5 bg-gray-50 dark:bg-gray-800 border-purple-200 dark:border-blue-900"
+          : "p-4 hover:shadow-md hover:bg-gray-50 dark:hover:bg-gray-750"
       }`}
       onClick={handleToastClick}
     >
       <div className="flex justify-between items-start">
         <div className="flex items-center gap-3">
-          <div className={`transition-transform duration-300 ${expanded ? 'scale-125' : ''}`}>
+          <div className={`transition-transform duration-300 ${expanded ? "scale-125" : ""}`}>
             {getStatusIcon()}
           </div>
           <div>
             <h3 className="font-medium text-gray-900 dark:text-white">{transaction.description}</h3>
             <p className="text-sm text-gray-500 dark:text-gray-400">
               {getStatusText()}
-              {transaction.status !== "success" && transaction.status !== "failed" && 
+              {transaction.status !== "success" &&
+                transaction.status !== "failed" &&
                 ` - ${formatTime(timeElapsed)} elapsed`}
-              {estimatedTimeRemaining !== undefined && transaction.status !== "success" && transaction.status !== "failed" && 
+              {estimatedTimeRemaining !== undefined &&
+                transaction.status !== "success" &&
+                transaction.status !== "failed" &&
                 ` (~ ${formatTime(estimatedTimeRemaining)} remaining)`}
             </p>
           </div>
         </div>
-        <button 
+        <button
           onClick={(e) => {
             e.stopPropagation()
             onClose()
@@ -272,7 +312,13 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
       {/* Expanded content */}
       {expanded && (
         <div className="mt-5 pt-5 border-t border-gray-200 dark:border-gray-700 transition-all duration-300 ease-in-out">
-          <div className={`${expanded ? 'transform transition-all duration-300 ease-in-out scale-100' : 'scale-95 opacity-0'}`}>
+          <div
+            className={`${
+              expanded
+                ? "transform transition-all duration-300 ease-in-out scale-100"
+                : "scale-95 opacity-0"
+            }`}
+          >
             {getExpandedStatusContent()}
           </div>
         </div>
@@ -280,36 +326,52 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
 
       {transaction.status !== "success" && transaction.status !== "failed" && (
         <div className="mt-3">
-          <div className={`w-full bg-gray-200 dark:bg-gray-700 rounded-full transition-all duration-300 ${expanded ? 'h-3' : 'h-2'}`}>
-            <div 
-              className={`bg-purple-600 dark:bg-blue-600 rounded-full transition-all duration-300 ${expanded ? 'h-3' : 'h-2'}`}
-              style={{ 
+          <div
+            className={`w-full bg-gray-200 dark:bg-gray-700 rounded-full transition-all duration-300 ${
+              expanded ? "h-3" : "h-2"
+            }`}
+          >
+            <div
+              className={`bg-purple-600 dark:bg-blue-600 rounded-full transition-all duration-300 ${
+                expanded ? "h-3" : "h-2"
+              }`}
+              style={{
                 width: `${transaction.progress}%`,
-                boxShadow: expanded ? '0 0 8px rgba(147, 51, 234, 0.3)' : 'none'
+                boxShadow: expanded ? "0 0 8px rgba(147, 51, 234, 0.3)" : "none",
               }}
             ></div>
           </div>
         </div>
       )}
-      
+
       {transaction.error && (
-        <div className={`mt-2 text-sm text-red-600 dark:text-red-400 flex items-center gap-1 transition-all duration-300 ${expanded ? 'mt-4 text-base' : 'mt-2 text-sm'}`}>
-          <AlertCircle className={`transition-transform duration-300 ${expanded ? 'w-5 h-5' : 'w-4 h-4'}`} />
+        <div
+          className={`mt-2 text-sm text-red-600 dark:text-red-400 flex items-center gap-1 transition-all duration-300 ${
+            expanded ? "mt-4 text-base" : "mt-2 text-sm"
+          }`}
+        >
+          <AlertCircle
+            className={`transition-transform duration-300 ${expanded ? "w-5 h-5" : "w-4 h-4"}`}
+          />
           <span>{getReadableErrorMessage(transaction.error)}</span>
         </div>
       )}
-      
+
       {transaction.txHash && (
-        <div className={`mt-2 ${expanded ? 'mt-4' : 'mt-2'}`}>
-          <a 
+        <div className={`mt-2 ${expanded ? "mt-4" : "mt-2"}`}>
+          <a
             href={`${EXPLORER_URL}${transaction.txHash}`}
             target="_blank"
             rel="noopener noreferrer"
-            className={`text-purple-600 dark:text-blue-400 hover:underline flex items-center gap-1 transition-all duration-300 ${expanded ? 'text-base' : 'text-sm'}`}
+            className={`text-purple-600 dark:text-blue-400 hover:underline flex items-center gap-1 transition-all duration-300 ${
+              expanded ? "text-base" : "text-sm"
+            }`}
             onClick={(e) => e.stopPropagation()}
           >
             <span>View: {shortenTxHash(transaction.txHash)}</span>
-            <ExternalLink className={`transition-transform duration-300 ${expanded ? 'w-4 h-4' : 'w-3 h-3'}`} />
+            <ExternalLink
+              className={`transition-transform duration-300 ${expanded ? "w-4 h-4" : "w-3 h-3"}`}
+            />
           </a>
         </div>
       )}

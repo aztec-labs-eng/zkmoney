@@ -13,7 +13,6 @@ import {
   ArrowUpFromLine,
   ArrowDownToLine,
 } from "lucide-react"
-import { AddressBookService } from "src/backend"
 import { AddressEntry } from "src/types"
 import { shortenAddress } from "src/utils"
 import { AztecAddress } from "@aztec/aztec.js"
@@ -31,9 +30,9 @@ const LAST_EMAIL_SYNC_KEY = "obsidion_last_email_sync"
 export function AddressBook() {
   const { kernelAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
+  const { addContact, getContacts, removeContact, addressBookService } = useAddressBook()
   const [searchTerm, setSearchTerm] = useState("")
   const [addresses, setAddresses] = useState<AddressEntry[]>([])
-  const [addressBookService] = useState(() => new AddressBookService())
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
   const [editedName, setEditedName] = useState("")
@@ -57,8 +56,8 @@ export function AddressBook() {
       // Force new array reference to ensure React detects changes
       setAddresses([...addresses])
     }
-    getAddresses()
-  }, [addressBookService])
+    loadAddresses()
+  }, [getContacts])
 
   // const handleExportCSV = () => {
   //   const csvContent = [
@@ -410,20 +409,11 @@ export function AddressBook() {
     setEmailError(undefined)
     setNameError(undefined)
 
-    const aztecAddress = AztecAddress.fromString(address)
-    assert(aztecAddress, "Invalid Aztec Address")
-
-    // Use the provided email or fetch from registry if not provided
     const contactEmail = email || getEmailForAddress(address)
     console.log("Using email for address:", contactEmail)
 
-    // Create the new entry with the email and verification status
-    const newEntry: AddressEntry = {
-      name,
-      address,
-      email: contactEmail || undefined,
-      verified: verified,
-    }
+    try {
+      const result = await addContact(name, address, email, verified)
 
     try {
       addressBookService.addEntry(newEntry)
@@ -631,7 +621,7 @@ export function AddressBook() {
         </div>
       </div>
 
-      {/* Filter buttons */}
+      {/* View Toggle */}
       <div className="flex gap-2 mb-4">
         <button
           onClick={() => setViewFilter("all")}
@@ -762,18 +752,6 @@ export function AddressBook() {
                       )}
                     </td>
                     <td className="py-3 px-4 text-gray-800 dark:text-gray-200 text-center">
-                      {/* {editingIndex === index ? (
-                        <div className="flex justify-center">
-                          <select
-                            value={editedVerified ? "yes" : "no"}
-                            onChange={(e) => setEditedVerified(e.target.value === "yes")}
-                            className="py-0 bg-transparent border-0 border-b border-dotted border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-gray-500"
-                          >
-                            <option value="yes">Yes</option>
-                            <option value="no">No</option>
-                          </select>
-                        </div>
-                      ) : ( */}
                       <div className="flex justify-center">
                         {entry.verified ? (
                           <div className="tooltip-container">

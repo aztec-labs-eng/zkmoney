@@ -21,7 +21,7 @@ import {
   useContractServiceContext,
 } from "src/contexts"
 import { shortenAddress } from "src/utils"
-import { useCopyText } from "src/hooks"
+import { useCopyText, useTokenAction } from "src/hooks"
 import { FaucetService, TokenStorage } from "src/backend"
 import { AddTokenModal, RemoveTokenModal } from "./modals"
 import { FaucetModal } from "./modals/FaucetModal"
@@ -34,6 +34,7 @@ export function Balance() {
   const { updateSelectedAction } = useUIConfigContext()
   const { kernelAccount, accountExists } = useAccountContext()
   const { obsidionDeployer } = useContractServiceContext()
+  const { addToken } = useTokenAction(tokenService)
 
   const [faucetService, setFaucetService] = useState<FaucetService | null>(null)
 
@@ -79,26 +80,9 @@ export function Balance() {
 
   const handleAddToken = async (address: string) => {
     console.log("Adding token...", address)
-    if (!tokenService) {
-      console.error("PXE or Aztec Node or Token Service not found")
-      return
-    }
 
     try {
-      const tokenInfo = await tokenService.fetchTokenInformation(address)
-      if (!tokenInfo) {
-        console.error("Token information not found")
-        return
-      }
-
-      // Just add the token globally now
-      TokenStorage.addToken({
-        address,
-        name: tokenInfo.name,
-        symbol: tokenInfo.symbol,
-        decimals: tokenInfo.decimals,
-      })
-
+      await addToken(address)
       loadAssets(true)
     } catch (error) {
       console.error("Error adding token:", error)
