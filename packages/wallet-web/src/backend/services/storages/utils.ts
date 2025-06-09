@@ -7,6 +7,7 @@ import { DripperContractArtifact } from "@defi-wonderland/aztec-standards/curren
 import {
   AccountStorage,
   BalanceStorage,
+  ConnectionStorage,
   EmailStorage,
   LAST_JWK_ID_UPDATE_CHECK_KEY,
   NetworkConfig,
@@ -83,6 +84,9 @@ export const resetStorageForNetwork = async (networkName: string) => {
 
     localStorage.setItem(LAST_JWK_ID_UPDATE_CHECK_KEY, JSON.stringify(parsedData))
   }
+
+  // Clear ConnectionStorage data for current network
+  ConnectionStorage.cleanupAllConnections()
 }
 
 // sync only contract addresses except

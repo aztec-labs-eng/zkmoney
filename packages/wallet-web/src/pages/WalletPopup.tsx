@@ -331,6 +331,8 @@ export function WalletPopup() {
           type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_BRIDGE_REQ,
           payload: null,
         } as PopupMessage)
+
+        await new Promise((resolve) => setTimeout(resolve, 1000))
       }
 
       // Resolve the promise first
