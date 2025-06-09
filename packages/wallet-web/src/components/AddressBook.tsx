@@ -21,7 +21,7 @@ import { useAccountContext } from "src/contexts/useAccountContext"
 import { CopyIconButton } from "./CopyIconButton"
 import { assert } from "ts-essentials"
 import { useNetworkContext } from "src/contexts"
-import { useEmail, useIdentityRegistry } from "src/hooks"
+import { useEmail, useIdentityRegistry, useAddressBook } from "src/hooks"
 import { processBatch } from "@obsidion/kernel"
 
 const EMAIL_SYNC_INTERVAL = 5 * 60 * 1000 // 5 minutes in milliseconds
@@ -52,11 +52,11 @@ export function AddressBook() {
   useEffect(() => {
     const getAddresses = async () => {
       if (!addressBookService) return
-      const addresses = addressBookService.getEntries()
+      const addresses = getContacts()
       // Force new array reference to ensure React detects changes
       setAddresses([...addresses])
     }
-    loadAddresses()
+    getAddresses()
   }, [getContacts])
 
   // const handleExportCSV = () => {
@@ -413,11 +413,8 @@ export function AddressBook() {
     console.log("Using email for address:", contactEmail)
 
     try {
-      const result = await addContact(name, address, email, verified)
-
-    try {
-      addressBookService.addEntry(newEntry)
-      setAddresses([...addressBookService.getEntries()])
+      addContact(name, address, email, verified)
+      setAddresses([...getContacts()])
       // Close modal on success
       setIsModalOpen(false)
     } catch (error) {
@@ -434,8 +431,8 @@ export function AddressBook() {
   }
 
   const handleRemoveAddress = (address: string) => {
-    addressBookService.removeEntry(address)
-    setAddresses([...addressBookService.getEntries()])
+    removeContact(address)
+    setAddresses([...getContacts()])
   }
 
   const handleModifyEntry = async (index: number) => {
