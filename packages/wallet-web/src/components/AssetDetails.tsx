@@ -19,12 +19,11 @@ import {
   useAssetContext,
   useUIConfigContext,
   useNetworkContext,
-  useUserPreferencesContext,
 } from "src/contexts"
 import { Asset, TokenAction, TokenInTxService } from "src/types"
-import { AddressBookService, TransactionService } from "src/backend"
+import { TransactionService } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { usePayToEmail, useAutoEmailLookup, EMAIL_REGEX } from "src/hooks"
+import { usePayToEmail, useAutoEmailLookup, EMAIL_REGEX, useEmail } from "src/hooks"
 import { AddressInput, CopyIconButton } from "."
 import { useServiceStatus } from "src/hooks"
 import { getPaymentOptions, TokenTransactionResult } from "@obsidion/kernel"
@@ -57,6 +56,9 @@ function SendComponent({
   emailLookupStatus,
   isEmailLookupLoading,
   isEmailRecipient,
+  onSuggestionSelect,
+  isValidatingContact,
+  addressUpdatedInfo,
 }: {
   sourceType: "public" | "private"
   setSourceType: (sourceType: "public" | "private") => void
@@ -73,6 +75,12 @@ function SendComponent({
   emailLookupStatus: EmailLookupStatus | null
   isEmailLookupLoading: boolean
   isEmailRecipient: boolean
+  onSuggestionSelect?: (suggestion: { label: string; value: string }) => Promise<void>
+  isValidatingContact?: boolean
+  addressUpdatedInfo?: {
+    oldAddress: string
+    newAddress: string
+  } | null
 }) {
   const amountValue = parseFloat(amount) || 0
   const dollarValue = (amountValue * selectedAsset.price).toFixed(2)
@@ -291,6 +299,8 @@ function SendComponent({
             onChange={setRecipient}
             disabled={isLoading || isEmailLookupLoading}
             placeholder="e.g. Account 1 or email@example.com"
+            onSuggestionSelect={onSuggestionSelect}
+            isValidating={isValidatingContact}
           />
 
           {/* Display email lookup with automatic checking */}
@@ -302,30 +312,24 @@ function SendComponent({
                   Checking email...
                 </div>
               ) : null}
+              {isValidatingContact ? (
+                <div className="flex items-center text-sm text-gray-500 dark:text-gray-400">
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  Validating contact address...
+                </div>
+              ) : null}
             </div>
           )}
 
-          {/* {emailLookupStatus && (
-            <div
-              className={`mt-2 p-2 text-sm rounded-md 
-              ${
-                emailLookupStatus.success
-                  ? "bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300"
-                  : "bg-yellow-50 dark:bg-yellow-900/20 text-yellow-700 dark:text-yellow-300"
-              }`}
-            >
-              <div className="flex items-center">
-                {emailLookupStatus.success ? (
-                  <CheckCircle className="w-4 h-4 mr-2" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 mr-2" />
-                )}
-                {emailLookupStatus.success
-                  ? emailLookupStatus.message
-                  : "Email not found in registry, will generate paylink"}
-              </div>
+          {/* Address update notification */}
+          {addressUpdatedInfo && (
+            <div className="mt-1 text-xs text-gray-600 dark:text-gray-400 pl-2">
+              Address updated: {addressUpdatedInfo.oldAddress.slice(0, 6)}...
+              {addressUpdatedInfo.oldAddress.slice(-4)} →{" "}
+              {addressUpdatedInfo.newAddress.slice(0, 6)}...
+              {addressUpdatedInfo.newAddress.slice(-4)}
             </div>
-          )} */}
+          )}
         </div>
 
         {recipient.label !== recipient.value && !isEmailRecipient && (
@@ -385,7 +389,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { selectedAction, updateSelectedAction } = useUIConfigContext()
   const { kernelAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
-  const { autoAddEmailRecipients } = useUserPreferencesContext()
   const {
     loadAssets,
     selectedAsset,
@@ -394,6 +397,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     tokenService,
     abortBalanceLoading,
   } = useAssetContext()
+  const { autoAddEmailRecipient, validateAndUpdateEmailContact } = useEmail()
 
   const { sendTxHash, isLoading, error, setError, setSendTxHash, sendToken } = useTokenAction(
     tokenService ?? null,
@@ -406,21 +410,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
   // Email payment state variables
   const [success, setSuccess] = useState(false)
-
-  // Initialize AddressBookService for auto-adding email recipients
-  const [addressBookService] = useState(() => new AddressBookService())
-
-  // Function to auto-add email recipient to address book
-  const autoAddEmailRecipient = (email: string, address: string) => {
-    if (autoAddEmailRecipients) {
-      try {
-        console.log("Auto-adding email recipient to address book:", email, "->", address)
-        addressBookService.addAutoEntry(email, address)
-      } catch (error) {
-        console.warn("Failed to auto-add email recipient to address book:", error)
-      }
-    }
-  }
 
   // Use the service status hook to track transaction progress
   useServiceStatus(tokenService, queueId)
@@ -442,6 +431,13 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   // Persist email lookup status for auto-add even after recipient gets converted
   const [persistedEmailLookupStatus, setPersistedEmailLookupStatus] =
     useState<EmailLookupStatus | null>(null)
+
+  // Add validation tracking state
+  const [isValidatingContact, setIsValidatingContact] = useState(false)
+  const [addressUpdatedInfo, setAddressUpdatedInfo] = useState<{
+    oldAddress: string
+    newAddress: string
+  } | null>(null)
 
   // Get the global singleton instance instead of creating a new one
   const transactionQueueService = TransactionQueueService.getInstance()
@@ -475,7 +471,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       autoLookupResult?.success &&
       autoLookupResult.address &&
       isEmailRecipient &&
-      recipient.value !== autoLookupResult.address
+      recipient.value !== autoLookupResult.address &&
+      !addressUpdatedInfo // Don't override if we just updated from address book validation
     ) {
       const email = recipient.value
       // Store the original email before replacing with address
@@ -493,7 +490,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         value: autoLookupResult.address,
       })
     }
-  }, [autoLookupResult, isEmailRecipient, recipient.value])
+  }, [autoLookupResult, isEmailRecipient, recipient.value, addressUpdatedInfo])
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -574,6 +571,58 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     }
   }, [isEmailRecipient, emailLookupStatus])
 
+  // Clear address update info when recipient changes
+  useEffect(() => {
+    setAddressUpdatedInfo(null)
+  }, [recipient.value])
+
+  // Handle suggestion selection with validation for emails
+  const handleSuggestionSelect = async (suggestion: { label: string; value: string }) => {
+    // Check if the suggestion contains an email
+    const emailMatch = suggestion.label.match(/\(([^)]+@[^)]+)\)/)
+    const email = emailMatch ? emailMatch[1] : null
+
+    if (email) {
+      try {
+        setIsValidatingContact(true)
+        setAddressUpdatedInfo(null) // Clear any previous update info
+
+        const validationResult = await validateAndUpdateEmailContact(email)
+
+        if (validationResult.wasUpdated && validationResult.address) {
+          // Address was updated from registry
+          setAddressUpdatedInfo({
+            oldAddress: suggestion.value,
+            newAddress: validationResult.address,
+          })
+
+          // Extract the name from the suggestion (before the email part)
+          const nameMatch = suggestion.label.match(/^([^(]+)/)
+          const name = nameMatch ? nameMatch[1].trim() : email.split("@")[0]
+
+          // Update the recipient with the new address and properly formatted label
+          setRecipient({
+            label: `${name} (${email})`,
+            value: validationResult.address,
+          })
+          // Return early to prevent AutocompleteInput from overwriting our updated state
+          return
+        } else if (validationResult.success && validationResult.address) {
+          // Address is current and matches registry
+          console.log(`Email contact address is up to date for ${email}`)
+        }
+      } catch (error) {
+        console.warn("Failed to validate email contact:", error)
+        // Don't show error to user for this background validation
+      } finally {
+        setIsValidatingContact(false)
+      }
+    }
+
+    // If no address update occurred, allow AutocompleteInput to handle the selection normally
+    setRecipient(suggestion)
+  }
+
   const handleReset = () => {
     setRecipient({ label: "", value: "" })
     setAmount("")
@@ -583,6 +632,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     setSendTxHash(undefined)
     setOriginalEmail("")
     setPersistedEmailLookupStatus(null)
+    setAddressUpdatedInfo(null)
+    setIsValidatingContact(false)
 
     // Clear from localStorage
     localStorage.removeItem("obsidion_send_token_input")
@@ -788,6 +839,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         }
 
         transactionQueueService.updateStatus(newQueueId, "proving and sending", 40)
+        console.log("recipientAddress: ", recipientAddress)
 
         // Now use the single sendToken method with source and destination types
         txResult = await sendToken(
@@ -1033,6 +1085,9 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                 emailLookupStatus={emailLookupStatus}
                 isEmailLookupLoading={isEmailLookupLoading}
                 isEmailRecipient={isEmailRecipient}
+                onSuggestionSelect={handleSuggestionSelect}
+                isValidatingContact={isValidatingContact}
+                addressUpdatedInfo={addressUpdatedInfo}
               />
             </div>
           )}

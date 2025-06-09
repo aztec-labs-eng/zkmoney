@@ -12,6 +12,7 @@ import { Asset, EmailPaymentTransaction } from "src/types"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { TransactionService, AccountStorage } from "src/backend"
 import { AztecAddress } from "@aztec/aztec.js"
+import { useEmail } from "./useEmail"
 
 export interface EmailPaymentResult {
   success: boolean
@@ -61,6 +62,7 @@ export const usePayToEmail = (wait?: boolean) => {
   const [payToEmailService, setPayToEmailService] = useState<PayToEmailService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
+  const { autoAddEmailRecipient } = useEmail()
 
   useEffect(() => {
     const initPayToEmailService = async () => {
@@ -236,6 +238,8 @@ export const usePayToEmail = (wait?: boolean) => {
           registeredAddress,
           email,
         )
+        //auto add the email to the address book
+        autoAddEmailRecipient(email, registeredAddress)
 
         // Update transaction with completion information
         TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())

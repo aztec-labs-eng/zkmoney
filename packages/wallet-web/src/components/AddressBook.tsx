@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, useCallback } from "react"
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -23,6 +23,10 @@ import { assert } from "ts-essentials"
 import { useNetworkContext } from "src/contexts"
 import { useEmail } from "src/hooks"
 
+// Add these constants after the imports
+const EMAIL_SYNC_INTERVAL = 5 * 60 * 1000 // 5 minutes in milliseconds
+const LAST_EMAIL_SYNC_KEY = "obsidion_last_email_sync"
+
 export function AddressBook() {
   const { kernelAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
@@ -36,11 +40,12 @@ export function AddressBook() {
   const [showEmailModal, setShowEmailModal] = useState(false)
   const [editedEmail, setEditedEmail] = useState("")
   const [editedVerified, setEditedVerified] = useState<boolean | undefined>(undefined)
-  const { emailRegistryService, getEmailForAddress, lookupEmailAddress } = useEmail()
+  const { getEmailForAddress, lookupEmailAddress, lookupEmailAdressRaw } = useEmail()
   const [addressError, setAddressError] = useState<string | undefined>(undefined)
   const [emailError, setEmailError] = useState<string | undefined>(undefined)
   const [nameError, setNameError] = useState<string | undefined>(undefined)
   const [viewFilter, setViewFilter] = useState<"all" | "manual" | "auto">("all")
+  const [isEmailSyncing, setIsEmailSyncing] = useState(false)
 
   useEffect(() => {
     const getAddresses = async () => {
@@ -106,6 +111,173 @@ export function AddressBook() {
     }
     reader.readAsText(file)
   }
+
+  // Helper functions for email sync timing
+  const shouldRunEmailSync = (): boolean => {
+    const lastSyncTime = localStorage.getItem(LAST_EMAIL_SYNC_KEY)
+    if (!lastSyncTime) return true
+
+    const timeSinceLastSync = Date.now() - parseInt(lastSyncTime)
+    return timeSinceLastSync > EMAIL_SYNC_INTERVAL
+  }
+
+  const updateLastSyncTime = (): void => {
+    localStorage.setItem(LAST_EMAIL_SYNC_KEY, Date.now().toString())
+  }
+
+  const forceEmailSync = async (): Promise<void> => {
+    setIsEmailSyncing(true)
+    try {
+      await updateEmailEntries()
+      updateLastSyncTime()
+    } finally {
+      setIsEmailSyncing(false)
+    }
+  }
+
+  // Memoize the updateEmailEntries function to prevent unnecessary recreations
+  const updateEmailEntries = useCallback(async () => {
+    const addresses = addressBookService.getEntries()
+    const BATCH_SIZE = 10 // Reasonable batch size to avoid overwhelming the service
+
+    let hasChanges = false
+
+    try {
+      // Process addresses in batches
+      for (let i = 0; i < addresses.length; i += BATCH_SIZE) {
+        const batch = addresses.slice(i, i + BATCH_SIZE)
+
+        // Create promises for the current batch
+        const lookupPromises = batch.map(async (address) => {
+          if (!address.email) {
+            return {
+              address,
+              lookupResult: { success: false, message: "No email to check", isChecking: false },
+            }
+          }
+          try {
+            const lookupResult = await lookupEmailAdressRaw(address.email)
+            return {
+              address,
+              lookupResult,
+            }
+          } catch (error) {
+            console.error(`Failed to lookup email for address ${address.address}:`, error)
+            return {
+              address,
+              lookupResult: { success: false, message: "Lookup failed", isChecking: false },
+            }
+          }
+        })
+
+        // Wait for all promises in the current batch to resolve
+        const results = await Promise.all(lookupPromises)
+
+        // First pass: identify conflicts and remove outdated entries
+        const entriesToUpdate: Array<{ address: any; lookupResult: any; originalAddress: string }> =
+          []
+
+        results.forEach(({ address, lookupResult }) => {
+          const originalAddress = address.address
+
+          if (lookupResult.success && lookupResult.address) {
+            // Email lookup returned an address
+            if (lookupResult.address !== address.address) {
+              // Registry is source of truth - check if another entry has this address
+              const allEntries = addressBookService.getEntries()
+              const conflictingEntry = allEntries.find(
+                (e) => e.address === lookupResult.address && e !== address,
+              )
+
+              if (conflictingEntry) {
+                try {
+                  addressBookService.removeEntry(conflictingEntry.address)
+                } catch (error) {
+                  console.error("Failed to remove conflicting entry:", error)
+                  return // Skip this update if we can't resolve the conflict
+                }
+              }
+
+              // Queue this entry for update
+              entriesToUpdate.push({ address, lookupResult, originalAddress })
+            }
+          } else if (
+            !lookupResult.success &&
+            (lookupResult.message === "Email not found in registry" ||
+              lookupResult.message === "No registered address found for this email")
+          ) {
+            // Email not in registry, clear the address but keep the email
+            if (address.address) {
+              entriesToUpdate.push({ address, lookupResult, originalAddress })
+            }
+          }
+        })
+
+        // Second pass: perform the updates after conflicts are resolved
+        entriesToUpdate.forEach(({ address, lookupResult, originalAddress }) => {
+          let needsUpdate = false
+          let updatedEntry = { ...address } // Create a copy of the entry
+
+          if (lookupResult.success && lookupResult.address) {
+            // Update to the registry address (source of truth)
+            updatedEntry.address = lookupResult.address
+            needsUpdate = true
+            hasChanges = true
+          } else if (
+            !lookupResult.success &&
+            (lookupResult.message === "Email not found in registry" ||
+              lookupResult.message === "No registered address found for this email")
+          ) {
+            // Clear the address but keep the email for future re-registration
+            updatedEntry.address = ""
+            needsUpdate = true
+            hasChanges = true
+          }
+
+          // Persist changes to AddressBookService
+          if (needsUpdate) {
+            try {
+              addressBookService.modifyEntryFromRegistry(updatedEntry, originalAddress)
+              // Immediately refresh the addresses to ensure UI is updated
+              const updatedAddresses = addressBookService.getEntries()
+              setAddresses(updatedAddresses)
+            } catch (error) {
+              console.error("Failed to update entry in AddressBookService:", error)
+            }
+          }
+        })
+      }
+
+      // Only update state if there were actual changes
+      if (hasChanges) {
+        // Get fresh data from AddressBookService to ensure we display persisted changes
+        const finalAddresses = addressBookService.getEntries()
+        setAddresses(finalAddresses)
+      } else {
+        console.log("Email sync completed - no changes needed")
+      }
+    } catch (error) {
+      console.error("Failed to update email entries:", error)
+    }
+  }, [addressBookService, lookupEmailAdressRaw])
+
+  // Automatic email sync with time-based throttling
+  useEffect(() => {
+    const performAutomaticSync = async () => {
+      // Only run automatic sync if enough time has passed
+      if (shouldRunEmailSync()) {
+        await updateEmailEntries()
+        updateLastSyncTime()
+      } else {
+        console.log("Skipping automatic email sync - too soon since last sync")
+      }
+    }
+
+    // Run sync when dependencies change, but respect time throttling
+    if (addressBookService) {
+      performAutomaticSync()
+    }
+  }, [addressBookService, updateEmailEntries])
 
   const handleCreateEntry = async (
     name: string,

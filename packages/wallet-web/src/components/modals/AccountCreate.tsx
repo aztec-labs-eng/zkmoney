@@ -35,7 +35,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   const { loadAssets } = useAssetContext()
   const { pxe } = useNetworkContext()
   const { obsidionDeployer } = useContractServiceContext()
-  const { emailRegistryService, nonce } = useEmail()
+  const { emailRegistryService, nonce, decodeEmail, autoLookupEmailAddress } = useEmail()
 
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
@@ -85,6 +85,15 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       // Enable transaction monitoring to ensure we capture account creation transactions
       TransactionService.enableMonitoring()
 
+      //check if the email has already been registered to improve ux, fail if already found
+      if (currentEmailParams) {
+        const email = await decodeEmail(currentEmailParams.processedJwt)
+        const result = await autoLookupEmailAddress(email)
+        if (result.success) {
+          throw new Error("Email already registered")
+        }
+      }
+
       // 2. Create account
       const address = await createAccount(
         isImportAccount,
@@ -100,13 +109,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       // 3. Register email if provided
       if (currentEmailParams && emailRegistryService) {
         setStatus("Registering email...")
-        const decoder = new TextDecoder()
-        const nullIndex = currentEmailParams.processedJwt.email_bytes.indexOf(0)
-        const cleanBytes =
-          nullIndex === -1
-            ? currentEmailParams.processedJwt.email_bytes
-            : currentEmailParams.processedJwt.email_bytes.slice(0, nullIndex)
-        const email = decoder.decode(cleanBytes)
+        const email = await decodeEmail(currentEmailParams.processedJwt)
         console.log("Saving email to cache for address:", address.toString(), "email:", email)
         EmailStorage.saveEmailToCache(address.toString(), email)
 

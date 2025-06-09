@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react"
+import { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import {
   SendIcon,
   Loader2,
@@ -13,7 +13,6 @@ import {
 import { useAssetContext } from "src/contexts"
 import cn from "classnames"
 import { AssetDropdown } from "../AssetDropdown"
-import { AddressBookService } from "src/backend/services/AddressBookService"
 import { AddressEntry, Asset } from "src/types"
 import {
   usePayToEmail,
@@ -22,12 +21,11 @@ import {
   EMAIL_REGEX,
   PaymentData,
   EscrowData,
+  useAddressBookSuggestions,
+  useEmail,
 } from "src/hooks"
 import { FaucetModal } from "../modals/FaucetModal"
 import { FaucetService } from "src/backend"
-
-// Move service instance outside component
-const addressBookService = new AddressBookService()
 
 export function PayToEmail() {
   const { assets, loadAssets, tokenService } = useAssetContext()
@@ -70,12 +68,18 @@ export function PayToEmail() {
   const [selectedContact, setSelectedContact] = useState<AddressEntry | null>(null)
   const [showSuggestions, setShowSuggestions] = useState(false)
   const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(-1)
-  const [emailSuggestions, setEmailSuggestions] = useState<AddressEntry[]>([])
+  const [isValidatingContact, setIsValidatingContact] = useState(false)
+  const [addressUpdatedInfo, setAddressUpdatedInfo] = useState<{
+    oldAddress: string
+    newAddress: string
+  } | null>(null)
 
   // Refs
   const emailInputRef = useRef<HTMLInputElement>(null)
 
   const { payToEmailService, isProcessing, currentQueueId, sendPaymentToEmail } = usePayToEmail()
+
+  const { validateAndUpdateEmailContact } = useEmail()
 
   // Use auto email lookup hook with 750ms debouncing, only if not selected from contacts
   const { isLooking: isCheckingEmail, lookupResult: autoLookupResult } = useAutoEmailLookup(
@@ -83,10 +87,53 @@ export function PayToEmail() {
     750,
   )
 
+  const emailSuggestionSort = useCallback((a: AddressEntry, b: AddressEntry) => {
+    // Sort auto-added entries last
+    if (a.autoAdded && !b.autoAdded) return 1
+    if (!a.autoAdded && b.autoAdded) return -1
+    return 0
+  }, [])
+
+  // Use the shared address book suggestions hook for email entries
+  const { suggestions: emailSuggestions, hasSuggestions } = useAddressBookSuggestions({
+    input: selectedContact ? "" : paymentData.email,
+    emailsOnly: true,
+    excludeExactMatches: true,
+    maxResults: 5,
+    customSort: emailSuggestionSort,
+  })
+
   // Simple validation functions - no need for useMemo
   const isEmailRecipient = EMAIL_REGEX.test(paymentData.email)
   const amountValue = parseFloat(paymentData.amount) || 0
   const dollarValue = selectedAsset ? (amountValue * (selectedAsset.price || 0)).toFixed(2) : "0.00"
+
+  // Reset contact when email changes
+  useEffect(() => {
+    if (selectedContact && paymentData.email !== selectedContact.email) {
+      setSelectedContact(null)
+      setAddressUpdatedInfo(null)
+    }
+  }, [paymentData.email, selectedContact])
+
+  // Update suggestions display state based on hook results
+  useEffect(() => {
+    setShowSuggestions(hasSuggestions)
+    setSelectedSuggestionIndex(-1)
+  }, [hasSuggestions])
+
+  // Handle clicking outside to close suggestions
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (emailInputRef.current && !emailInputRef.current.contains(event.target as Node)) {
+        setShowSuggestions(false)
+        setSelectedSuggestionIndex(-1)
+      }
+    }
+
+    document.addEventListener("mousedown", handleClickOutside)
+    return () => document.removeEventListener("mousedown", handleClickOutside)
+  }, [])
 
   // Validation helper
   const validateInput = () => {
@@ -118,7 +165,7 @@ export function PayToEmail() {
   }
 
   // Handle suggestion selection with improved focus
-  const selectSuggestion = (suggestion: AddressEntry) => {
+  const selectSuggestion = async (suggestion: AddressEntry) => {
     if (suggestion.email) {
       // Ensure type safety in state update
       const email = suggestion.email // Guaranteed to be string at this point
@@ -130,9 +177,47 @@ export function PayToEmail() {
           value: email,
         },
       }))
+
+      // Set initial contact
       setSelectedContact(suggestion)
       setShowSuggestions(false)
       setSelectedSuggestionIndex(-1)
+
+      // Validate email contact address immediately when selected from address book
+      if (suggestion.address) {
+        try {
+          setError(null) // Clear any previous errors
+          setIsValidatingContact(true)
+          const validationResult = await validateAndUpdateEmailContact(suggestion.email)
+
+          if (validationResult.wasUpdated && validationResult.address) {
+            // Address was updated from registry
+            const updatedContact = {
+              ...suggestion,
+              address: validationResult.address,
+            }
+            setSelectedContact(updatedContact)
+
+            // Show user-friendly notification about the address update
+            setAddressUpdatedInfo({
+              oldAddress: suggestion.address,
+              newAddress: validationResult.address,
+            })
+
+            console.log(
+              `Email contact address was updated for ${suggestion.email}: ${suggestion.address} → ${validationResult.address}`,
+            )
+          } else if (validationResult.success && validationResult.address) {
+            // Address is current and matches registry
+            console.log(`Email contact address is up to date for ${suggestion.email}`)
+          }
+        } catch (error) {
+          console.warn("Failed to validate email contact:", error)
+          // Don't show error to user for this background validation
+        } finally {
+          setIsValidatingContact(false)
+        }
+      }
 
       // Improved focus handling
       if (emailInputRef.current) {
@@ -162,55 +247,9 @@ export function PayToEmail() {
     setSuccess(false)
     setSelectedContact(null)
     setSelectedSuggestionIndex(-1)
+    setAddressUpdatedInfo(null)
     localStorage.removeItem("obsidion_send_token_input")
   }
-
-  // Consolidated email-related effect
-  useEffect(() => {
-    // Reset contact when email changes
-    if (selectedContact && paymentData.email !== selectedContact.email) {
-      setSelectedContact(null)
-    }
-
-    // Filter suggestions
-    if (paymentData.email.length > 0) {
-      const allEntries = addressBookService.getEntries()
-      const emailEntries = allEntries
-        .filter(
-          (entry) =>
-            entry.email &&
-            entry.email.toLowerCase().includes(paymentData.email.toLowerCase()) &&
-            entry.email !== paymentData.email,
-        )
-        .sort((a, b) => {
-          if (a.autoAdded && !b.autoAdded) return 1
-          if (!a.autoAdded && b.autoAdded) return -1
-          return 0
-        })
-        .slice(0, 5)
-
-      setEmailSuggestions(emailEntries)
-      setShowSuggestions(emailEntries.length > 0)
-      setSelectedSuggestionIndex(-1)
-    } else {
-      setEmailSuggestions([])
-      setShowSuggestions(false)
-      setSelectedSuggestionIndex(-1)
-    }
-  }, [paymentData.email, selectedContact])
-
-  // Handle clicking outside to close suggestions
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (emailInputRef.current && !emailInputRef.current.contains(event.target as Node)) {
-        setShowSuggestions(false)
-        setSelectedSuggestionIndex(-1)
-      }
-    }
-
-    document.addEventListener("mousedown", handleClickOutside)
-    return () => document.removeEventListener("mousedown", handleClickOutside)
-  }, [])
 
   // Add a ref to track if we've attempted to load assets
   const hasAttemptedLoad = useRef(false)
@@ -244,13 +283,27 @@ export function PayToEmail() {
     setError(null)
 
     try {
+      // Create the effective email lookup status for this transaction
+      const effectiveEmailLookupStatus = selectedContact
+        ? {
+            success: true,
+            message: `Using address from contacts: ${selectedContact.address?.slice(
+              0,
+              6,
+            )}...${selectedContact.address?.slice(-4)}`,
+            address: selectedContact.address,
+          }
+        : emailLookupStatus
+
+      console.log(`Sending payment with recipient address: ${effectiveEmailLookupStatus?.address}`)
+
       // Use our enhanced hook function to send payment
       const result = await sendPaymentToEmail(
         paymentData.email,
         paymentData.amount,
         selectedAsset!,
-        emailLookupStatus?.success || false,
-        emailLookupStatus?.address,
+        effectiveEmailLookupStatus?.success || false,
+        effectiveEmailLookupStatus?.address || undefined,
       )
 
       if (!result.success) {
@@ -263,7 +316,7 @@ export function PayToEmail() {
       }
 
       // Handle direct transfer to registered email
-      if (emailLookupStatus?.success && emailLookupStatus.address) {
+      if (effectiveEmailLookupStatus?.success && effectiveEmailLookupStatus.address) {
         setSuccess(true)
       }
       // Handle escrow process for unregistered email
@@ -568,6 +621,12 @@ export function PayToEmail() {
                     Checking email registry...
                   </div>
                 ) : null}
+                {isValidatingContact ? (
+                  <div className="text-xs text-gray-500 dark:text-gray-400 flex items-center">
+                    <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                    Validating contact address...
+                  </div>
+                ) : null}
               </div>
             )}
 
@@ -587,6 +646,16 @@ export function PayToEmail() {
                 {emailLookupStatus.success
                   ? emailLookupStatus.message
                   : "Email not found in registry, will generate paylink"}
+              </div>
+            )}
+
+            {/* Address update notification */}
+            {addressUpdatedInfo && emailLookupStatus?.success && (
+              <div className="mt-1 text-xs text-gray-600 dark:text-gray-400 pl-2">
+                Address updated: {addressUpdatedInfo.oldAddress.slice(0, 6)}...
+                {addressUpdatedInfo.oldAddress.slice(-4)} →{" "}
+                {addressUpdatedInfo.newAddress.slice(0, 6)}...
+                {addressUpdatedInfo.newAddress.slice(-4)}
               </div>
             )}
           </div>

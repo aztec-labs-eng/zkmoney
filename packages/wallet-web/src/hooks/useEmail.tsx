@@ -1,6 +1,16 @@
 import { useState, useEffect, useCallback, useRef } from "react"
-import { LastJwkIdUpdateStorage, TransactionService, EmailStorage } from "src/backend"
-import { useAccountContext, useNetworkContext, useContractServiceContext } from "src/contexts"
+import {
+  LastJwkIdUpdateStorage,
+  TransactionService,
+  EmailStorage,
+  AddressBookService,
+} from "src/backend"
+import {
+  useAccountContext,
+  useNetworkContext,
+  useContractServiceContext,
+  useUserPreferencesContext,
+} from "src/contexts"
 import {
   EmailRegistryService,
   JWK_UPDATE_INTERVAL,
@@ -48,6 +58,8 @@ export const useEmail = () => {
   const [error, setError] = useState<string | null>(null)
   const [queueId, setQueueId] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
+  const { autoAddEmailRecipients } = useUserPreferencesContext()
+  const [addressBookService] = useState(() => new AddressBookService())
 
   useEffect(() => {
     const initEmailService = async () => {
@@ -176,6 +188,12 @@ export const useEmail = () => {
 
         const { input, subHash, preEmailHash, email } = result
 
+        //check if the email has already been registered to improve ux, fail if already found
+        const lookupResult = await autoLookupEmailAddress(email)
+        if (lookupResult.success) {
+          throw new Error("Email already registered")
+        }
+
         // Create transaction queue item
         const queueService = TransactionQueueService.getInstance()
         const actionType = isChangingEmail ? "Change Email" : "Register Email"
@@ -232,11 +250,18 @@ export const useEmail = () => {
         }
       } catch (err) {
         console.error(isChangingEmail ? "Failed to change email:" : "Failed to add email:", err)
-        setError(
-          isChangingEmail
-            ? "Failed to change email. Please try again."
-            : "Failed to add email. Please try again.",
-        )
+
+        // Preserve specific error messages, otherwise use generic message
+        const errorMessage = err instanceof Error ? err.message : "Unknown error"
+        if (errorMessage === "Email already registered") {
+          setError("Email already registered")
+        } else {
+          setError(
+            isChangingEmail
+              ? "Failed to change email. Please try again."
+              : "Failed to add email. Please try again.",
+          )
+        }
         return false
       } finally {
         setIsProcessing(false)
@@ -489,9 +514,27 @@ export const useEmail = () => {
     [emailRegistryService, pxe, kernelAccount],
   )
 
-  // Comprehensive email lookup function with PXE registration (kept for backward compatibility)
-  const lookupEmailAddress = useCallback(
-    async (email: string): Promise<EmailLookupResult> => {
+  const autoAddEmailRecipient = (email: string, address: string) => {
+    if (autoAddEmailRecipients) {
+      try {
+        console.log("Auto-adding email recipient to address book:", email, "->", address)
+        addressBookService.addAutoEntry(email, address)
+      } catch (error) {
+        console.warn("Failed to auto-add email recipient to address book:", error)
+      }
+    }
+  }
+
+  const decodeEmail = async (processedJwt: JwtInput) => {
+    if (!emailRegistryService) {
+      throw new Error("Email registry service not initialized")
+    }
+    return await emailRegistryService.decodeEmail(processedJwt)
+  }
+
+  // Helper function for email lookup logic
+  const performEmailLookup = useCallback(
+    async (email: string, checkHashFirst: boolean = true): Promise<EmailLookupResult> => {
       if (!emailRegistryService || !pxe || !kernelAccount) {
         return {
           success: false,
@@ -501,18 +544,19 @@ export const useEmail = () => {
       }
 
       try {
-        // First check if the email hash exists in the backend database
-        const emailExists = await emailRegistryService.checkEmailHash(email)
-
-        if (!emailExists) {
-          return {
-            success: false,
-            message: "Email not found in registry",
-            isChecking: false,
+        // Conditionally check if the email hash exists in the backend database
+        if (checkHashFirst) {
+          const emailExists = await emailRegistryService.checkEmailHash(email)
+          if (!emailExists) {
+            return {
+              success: false,
+              message: "Email not found in registry",
+              isChecking: false,
+            }
           }
         }
 
-        // Only query the blockchain if the email exists in our backend
+        // Query the blockchain for the associated address
         const associatedAddress = await emailRegistryService.getRegisteredAddress(
           email,
           kernelAccount,
@@ -557,6 +601,114 @@ export const useEmail = () => {
     [emailRegistryService, pxe, kernelAccount],
   )
 
+  //same as lookupemailaddress without checkEmailHash
+  const lookupEmailAdressRaw = useCallback(
+    async (email: string): Promise<EmailLookupResult> => {
+      return performEmailLookup(email, false)
+    },
+    [performEmailLookup],
+  )
+
+  // Validate and update email contact address if needed
+  const validateAndUpdateEmailContact = useCallback(
+    async (
+      email: string,
+    ): Promise<{ success: boolean; address?: string; wasUpdated?: boolean }> => {
+      if (!emailRegistryService || !pxe || !kernelAccount) {
+        return { success: false }
+      }
+
+      if (!EMAIL_REGEX.test(email)) {
+        return { success: false }
+      }
+
+      try {
+        // Get current address book entry for this email
+        const currentEntries = addressBookService.getEntries()
+        const existingEntry = currentEntries.find((entry) => entry.email === email)
+
+        if (!existingEntry) {
+          // No existing entry, just lookup and return
+          const lookupResult = await lookupEmailAdressRaw(email)
+          return {
+            success: lookupResult.success,
+            address: lookupResult.address,
+            wasUpdated: false,
+          }
+        }
+
+        // Check if the registry has updated information for this email
+        const lookupResult = await lookupEmailAdressRaw(email)
+
+        if (!lookupResult.success) {
+          // Email not found in registry anymore
+          if (existingEntry.address) {
+            // Clear the address but keep the email entry
+            try {
+              const updatedEntry = { ...existingEntry, address: "" }
+              addressBookService.modifyEntryFromRegistry(updatedEntry, existingEntry.address)
+              return { success: false, wasUpdated: true }
+            } catch (error) {
+              console.error("Failed to update address book entry:", error)
+              return { success: false, wasUpdated: false }
+            }
+          }
+          return { success: false, wasUpdated: false }
+        }
+
+        // Registry lookup successful
+        if (lookupResult.address && lookupResult.address !== existingEntry.address) {
+          // Address has changed in registry - update the address book
+          try {
+            // Check if another entry already has this new address
+            const conflictingEntry = currentEntries.find(
+              (e) => e.address === lookupResult.address && e !== existingEntry,
+            )
+
+            if (conflictingEntry) {
+              addressBookService.removeEntry(conflictingEntry.address)
+            }
+
+            // Update the existing entry with new address
+            const updatedEntry = { ...existingEntry, address: lookupResult.address }
+            addressBookService.modifyEntryFromRegistry(updatedEntry, existingEntry.address)
+
+            return {
+              success: true,
+              address: lookupResult.address,
+              wasUpdated: true,
+            }
+          } catch (error) {
+            console.error("Failed to update address book entry:", error)
+            return {
+              success: true,
+              address: lookupResult.address,
+              wasUpdated: false,
+            }
+          }
+        }
+
+        // Address matches, no update needed
+        return {
+          success: true,
+          address: existingEntry.address,
+          wasUpdated: false,
+        }
+      } catch (error) {
+        console.error("Failed to validate email contact:", error)
+        return { success: false }
+      }
+    },
+    [emailRegistryService, pxe, kernelAccount, addressBookService, lookupEmailAdressRaw],
+  )
+
+  const lookupEmailAddress = useCallback(
+    async (email: string): Promise<EmailLookupResult> => {
+      return performEmailLookup(email, true)
+    },
+    [performEmailLookup],
+  )
+
   const resetState = useCallback(() => {
     setError(null)
     setSuccess(false)
@@ -579,6 +731,10 @@ export const useEmail = () => {
     autoLookupEmailAddress,
     resetState,
     processGoogleCredential,
+    autoAddEmailRecipient,
+    decodeEmail,
+    lookupEmailAdressRaw,
+    validateAndUpdateEmailContact,
   }
 }
 
