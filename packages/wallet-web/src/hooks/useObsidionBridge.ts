@@ -73,6 +73,24 @@ export function useObsidionBridge(isPopup: boolean, account?: KernelAccountWalle
   }, [searchParams, obsidionRpcService, uiState, isPopup])
 
   const loadBridge = async (obsidionRpcService: ObsidionRpcService) => {
+    // Clean up expired connections (older than 24 hours) before loading
+    const cleanedUpConnections = ConnectionStorage.cleanupExpiredConnections()
+
+    // Clean up any bridge state for the expired connections
+    cleanedUpConnections.forEach((connectionString) => {
+      if (bridges.has(connectionString)) {
+        console.log(`Removing bridge state for expired connection: ${connectionString}`)
+        setBridges((prev) => {
+          const newMap = new Map(prev)
+          newMap.delete(connectionString)
+          return newMap
+        })
+      }
+
+      // Clean up any queued requests for expired connections
+      obsidionRpcService.cleanupConnectionRequests(connectionString)
+    })
+
     const resumableConnectionIds = await ConnectionStorage.getResumableConnections()
     console.log("resumableConnectionIds", resumableConnectionIds)
 
