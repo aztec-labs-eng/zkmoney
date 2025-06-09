@@ -129,7 +129,7 @@ export function ReceiveFunds(
           onClick={(e) => e.stopPropagation()}
         >
           <div className="mb-6 flex items-center justify-between">
-            <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Receive Funds</h2>
+            <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Receive Assets</h2>
             <button
               onClick={onClose}
               className="rounded-full p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-200 transition-colors"
@@ -141,7 +141,7 @@ export function ReceiveFunds(
 
           <div className="mb-4">
             <p className="text-gray-600 dark:text-gray-300">
-              Share your wallet address to receive funds from other users.
+              Share your wallet address to receive assets from other users.
             </p>
             <div className="mt-2 flex items-center text-xs text-purple-600 dark:text-blue-400">
               <Globe className="h-3 w-3 mr-1" />
@@ -224,9 +224,6 @@ export function ReceiveFunds(
                   <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
                     Your Wallet Address
                   </label>
-                  <span className="text-xs text-purple-600 dark:text-blue-400">
-                    {formatAddressForDisplay(address)}
-                  </span>
                 </div>
                 <div className="group flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700 rounded-lg border border-gray-200 dark:border-gray-600 hover:border-purple-300 dark:hover:border-blue-500 transition-all hover:shadow-md">
                   <p className="text-sm text-gray-600 dark:text-gray-300 font-mono whitespace-pre-wrap break-all pr-2">
@@ -255,7 +252,7 @@ export function ReceiveFunds(
                   className="flex-1 rounded-lg bg-gray-100 dark:bg-gray-700 px-4 py-3 text-center font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors flex items-center justify-center gap-2"
                 >
                   <PlusCircleIcon className="h-4 w-4" />
-                  Add Token
+                  Add Asset
                 </button>
               </div>
               <button

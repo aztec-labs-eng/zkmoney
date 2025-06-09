@@ -18,7 +18,7 @@ export function AddToken(params: AddTokenProps) {
   const [error, setError] = useState<string | null>(null)
   const [existingTokens, setExistingTokens] = useState<string[]>([])
 
-  console.log("add token popup")
+  console.log("Add Asset popup")
 
   // Check for already existing tokens
   useEffect(() => {
@@ -43,12 +43,12 @@ export function AddToken(params: AddTokenProps) {
 
       await uiManager.confirm()
       setIsLoading(true)
-      setLoadingMessage("Adding token...")
+      setLoadingMessage("Adding asset...")
       // Simulated delay to show loading state
       await new Promise((resolve) => setTimeout(resolve, 500))
     } catch (error) {
-      console.error("Failed to add token:", error)
-      setError("Failed to add token. Please try again later.")
+      console.error("Failed to add asset:", error)
+      setError("Failed to add asset. Please try again later.")
       setIsLoading(false)
     }
   }
@@ -62,7 +62,7 @@ export function AddToken(params: AddTokenProps) {
       setLoadingMessage(allTokensExist ? "Closing..." : "Cancelling...")
       await new Promise((resolve) => setTimeout(resolve, 500))
     } catch (error) {
-      console.error("Failed to reject token addition:", error)
+      console.error("Failed to reject asset addition:", error)
     } finally {
       setIsLoading(false)
     }
@@ -72,14 +72,14 @@ export function AddToken(params: AddTokenProps) {
     <div className="flex flex-col h-full">
       <div className="flex-1 p-6">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-medium text-gray-800 dark:text-white">Add Token</h2>
+          <h2 className="text-xl font-medium text-gray-800 dark:text-white">Add Asset</h2>
         </div>
 
         {!hasExistingTokens && (
           <div className="bg-blue-50 dark:bg-blue-900/30 rounded-lg p-4 mb-6 flex items-center gap-3">
             <AlertCircle className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0" />
             <p className="text-sm text-blue-700 dark:text-blue-300">
-              An application is requesting to add a token to your wallet
+              An application is requesting to add an asset to your wallet
             </p>
           </div>
         )}
@@ -89,8 +89,8 @@ export function AddToken(params: AddTokenProps) {
             <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0" />
             <div className="text-sm text-amber-700 dark:text-amber-300">
               {allTokensExist
-                ? "All requested tokens are already in your wallet. You can safely close this dialog."
-                : "Some requested tokens are already in your wallet and will not be added again."}
+                ? "All requested assets are already in your wallet. You can safely close this dialog."
+                : "Some requested assets are already in your wallet and will not be added again."}
             </div>
           </div>
         )}
@@ -100,7 +100,7 @@ export function AddToken(params: AddTokenProps) {
             <div className="bg-purple-100 dark:bg-blue-900/50 p-2 rounded-full">
               <Coins className="w-5 h-5 text-purple-600 dark:text-blue-400" />
             </div>
-            <h3 className="text-lg font-medium text-gray-800 dark:text-white">Token Details</h3>
+            <h3 className="text-lg font-medium text-gray-800 dark:text-white">Asset Details</h3>
           </div>
 
           <div className="space-y-4">
@@ -189,7 +189,7 @@ export function AddToken(params: AddTokenProps) {
                   : "bg-purple-300 dark:bg-blue-800/50 text-white/80 cursor-not-allowed"
               }`}
             >
-              {allTokensExist ? "Already Added" : "Add Token"}
+              {allTokensExist ? "Already Added" : "Add Asset"}
             </button>
           </div>
         ) : (

@@ -1,6 +1,5 @@
 import { X } from "lucide-react"
 import { useEffect, useState } from "react"
-import { useAccountContext, useNetworkContext } from "src/contexts"
 interface AddTokenModalProps {
   opened: boolean
   onClose: () => void
@@ -50,7 +49,7 @@ export function AddTokenModal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
       <div className="w-full max-w-[600px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800">
         <div className="mb-6 flex items-center justify-between">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white">Add Token</h2>
+          <h2 className="text-xl font-bold text-gray-900 dark:text-white">Add Asset</h2>
           <button
             onClick={onClose}
             className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
@@ -91,13 +90,13 @@ export function AddTokenModal(
             {loading ? (
               <div className="w-4 h-4 p-2 border-t-2 border-b-2 border-purple-500 dark:border-blue-500 rounded-full animate-spin" />
             ) : success === true ? (
-              <p className="text-green-400">Token Successfully Added!</p>
+              <p className="text-green-400">Asset Successfully Added!</p>
             ) : (
               <button
                 type="submit"
                 className="rounded-lg bg-purple-50 px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-100 dark:bg-blue-900 dark:text-white dark:hover:bg-blue-800"
               >
-                Add Token
+                Add Asset
               </button>
             )}
           </div>
