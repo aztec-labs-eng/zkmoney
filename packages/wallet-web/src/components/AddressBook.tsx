@@ -11,6 +11,7 @@ import {
   Shield,
   Mail,
   User,
+  RefreshCw,
 } from "lucide-react"
 import { AddressBookService } from "src/backend"
 import { AddressEntry } from "src/types"
@@ -22,6 +23,7 @@ import { CopyIconButton } from "./CopyIconButton"
 import { assert } from "ts-essentials"
 import { useNetworkContext } from "src/contexts"
 import { useEmail, useIdentityRegistry } from "src/hooks"
+import { processBatch } from "@obsidion/kernel"
 
 const EMAIL_SYNC_INTERVAL = 5 * 60 * 1000 // 5 minutes in milliseconds
 const LAST_EMAIL_SYNC_KEY = "obsidion_last_email_sync"
@@ -82,7 +84,7 @@ export function AddressBook() {
   }
 
   // Helper functions for email sync timing
-  const shouldRunEmailSync = (): boolean => {
+  const shouldRunSync = (): boolean => {
     const lastSyncTime = localStorage.getItem(LAST_EMAIL_SYNC_KEY)
     if (!lastSyncTime) return true
 
@@ -94,14 +96,132 @@ export function AddressBook() {
     localStorage.setItem(LAST_EMAIL_SYNC_KEY, Date.now().toString())
   }
 
-  const forceEmailSync = async (): Promise<void> => {
+  const forceSync = async (): Promise<void> => {
     setIsSyncing(true)
     try {
       await updateZKPassportStatus()
+      await updateEmailEntries()
       updateLastSyncTime()
     } finally {
       setIsSyncing(false)
     }
+  }
+
+  // Helper function to process a single email lookup
+  const processEmailLookup = useCallback(
+    async (address: AddressEntry) => {
+      if (!address.email) {
+        return {
+          address,
+          lookupResult: { success: false, message: "No email to check", isChecking: false },
+        }
+      }
+      try {
+        const lookupResult = await lookupEmailAdressRaw(address.email)
+        return {
+          address,
+          lookupResult,
+        }
+      } catch (error) {
+        console.error(`Failed to lookup email for address ${address.address}:`, error)
+        return {
+          address,
+          lookupResult: { success: false, message: "Lookup failed", isChecking: false },
+        }
+      }
+    },
+    [lookupEmailAdressRaw],
+  )
+
+  // Helper function to resolve address conflicts
+  const resolveAddressConflicts = (lookupAddress: string, currentAddress: AddressEntry) => {
+    const allEntries = addressBookService.getEntries()
+    const conflictingEntry = allEntries.find(
+      (e) => e.address === lookupAddress && e !== currentAddress,
+    )
+
+    if (conflictingEntry) {
+      try {
+        addressBookService.removeEntry(conflictingEntry.address)
+        return true
+      } catch (error) {
+        console.error("Failed to remove conflicting entry:", error)
+        return false
+      }
+    }
+    return true
+  }
+
+  // Helper function to update a single entry from email lookup
+  const updateEntryFromEmailLookup = (
+    address: AddressEntry,
+    lookupResult: any,
+    originalAddress: string,
+  ) => {
+    let needsUpdate = false
+    let updatedEntry = { ...address }
+
+    if (lookupResult.success && lookupResult.address) {
+      // Update to the registry address (source of truth)
+      updatedEntry.address = lookupResult.address
+      needsUpdate = true
+    } else if (
+      !lookupResult.success &&
+      (lookupResult.message === "Email not found in registry" ||
+        lookupResult.message === "No registered address found for this email")
+    ) {
+      // Clear the address but keep the email for future re-registration
+      updatedEntry.address = ""
+      needsUpdate = true
+    }
+
+    if (needsUpdate) {
+      try {
+        addressBookService.modifyEntryFromRegistry(updatedEntry, originalAddress)
+        return true
+      } catch (error) {
+        console.error("Failed to update entry in AddressBookService:", error)
+        return false
+      }
+    }
+    return false
+  }
+
+  // Helper function to process a single ZKPassport lookup
+  const processZKPassportLookup = useCallback(
+    async (address: AddressEntry) => {
+      try {
+        const lookupResult = await checkOtherUserZkID(address.address)
+        return {
+          address,
+          lookupResult,
+        }
+      } catch (error) {
+        console.error("Error checking ZKPassport status:", error)
+        return {
+          address,
+          lookupResult: address.verified, // Keep current status if lookup fails
+        }
+      }
+    },
+    [checkOtherUserZkID],
+  )
+
+  // Helper function to update verification status for a single entry
+  const updateVerificationStatus = (address: AddressEntry, newVerificationStatus: boolean) => {
+    if (newVerificationStatus !== address.verified) {
+      try {
+        const wasUpdated = addressBookService.updateVerificationStatus(
+          address.address,
+          newVerificationStatus,
+        )
+        return wasUpdated
+      } catch (error) {
+        console.error("Failed to update verification status:", error)
+        return false
+      }
+    }
+    return false
   }
 
   const updateZKPassportStatus = useCallback(async () => {
@@ -113,54 +233,27 @@ export function AddressBook() {
       for (let i = 0; i < addresses.length; i += BATCH_SIZE) {
         const batch = addresses.slice(i, i + BATCH_SIZE)
         let batchHasChanges = false
+        const batchNumber = Math.floor(i / BATCH_SIZE) + 1
 
-        const lookupPromises = batch.map(async (address) => {
-          try {
-            const lookupResult = await checkOtherUserZkID(address.address)
-            return {
-              address,
-              lookupResult,
-            }
-          } catch (error) {
-            console.error("Error checking ZKPassport status:", error)
-            return {
-              address,
-              lookupResult: address.verified, // Keep current status if lookup fails
-            }
-          }
-        })
-
-        // Wait for all promises in the current batch to resolve
-        const results = await Promise.all(lookupPromises)
+        // Process the batch of ZKPassport lookups
+        const results = await processBatch(batch, processZKPassportLookup, batchNumber)
 
         // Update entries where verification status has changed
         results.forEach(({ address, lookupResult }) => {
-          // Ensure lookupResult is a boolean
           const newVerificationStatus = Boolean(lookupResult)
+          const wasUpdated = updateVerificationStatus(address, newVerificationStatus)
 
-          if (newVerificationStatus !== address.verified) {
-            try {
-              // Update verification status using the specialized method
-              const wasUpdated = addressBookService.updateVerificationStatus(
-                address.address,
-                newVerificationStatus,
-              )
-              if (wasUpdated) {
-                batchHasChanges = true
-                totalChanges = true
-              }
-            } catch (error) {
-              console.error("Failed to update verification status:", error)
-            }
+          if (wasUpdated) {
+            batchHasChanges = true
+            totalChanges = true
           }
         })
 
         // Update state after each batch if there were changes
         if (batchHasChanges) {
           const updatedAddresses = addressBookService.getEntries()
-          // Force new array reference to ensure React detects the change
           setAddresses([...updatedAddresses])
-          console.log(`Batch ${Math.floor(i / BATCH_SIZE) + 1} verification status updates applied`)
+          console.log(`Batch ${batchNumber} verification status updates applied`)
         }
       }
 
@@ -173,25 +266,7 @@ export function AddressBook() {
     } catch (error) {
       console.error("Failed to update ZKPassport verification status:", error)
     }
-  }, [addressBookService, checkOtherUserZkID])
-
-  // Automatic email sync with time-based throttling
-  useEffect(() => {
-    const performAutomaticSync = async () => {
-      // Only run automatic sync if enough time has passed
-      if (shouldRunEmailSync()) {
-        await updateZKPassportStatus()
-        updateLastSyncTime()
-      } else {
-        console.log("Skipping automatic email sync - too soon since last sync")
-      }
-    }
-
-    // Run sync when dependencies change, but respect time throttling
-    if (addressBookService) {
-      performAutomaticSync()
-    }
-  }, [addressBookService, updateZKPassportStatus])
+  }, [addressBookService, processBatch, processZKPassportLookup])
 
   const handleImportCSV = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -237,32 +312,10 @@ export function AddressBook() {
       // Process addresses in batches
       for (let i = 0; i < addresses.length; i += BATCH_SIZE) {
         const batch = addresses.slice(i, i + BATCH_SIZE)
+        const batchNumber = Math.floor(i / BATCH_SIZE) + 1
 
-        // Create promises for the current batch
-        const lookupPromises = batch.map(async (address) => {
-          if (!address.email) {
-            return {
-              address,
-              lookupResult: { success: false, message: "No email to check", isChecking: false },
-            }
-          }
-          try {
-            const lookupResult = await lookupEmailAdressRaw(address.email)
-            return {
-              address,
-              lookupResult,
-            }
-          } catch (error) {
-            console.error(`Failed to lookup email for address ${address.address}:`, error)
-            return {
-              address,
-              lookupResult: { success: false, message: "Lookup failed", isChecking: false },
-            }
-          }
-        })
-
-        // Wait for all promises in the current batch to resolve
-        const results = await Promise.all(lookupPromises)
+        // Process the batch of email lookups
+        const results = await processBatch(batch, processEmailLookup, batchNumber)
 
         // First pass: identify conflicts and remove outdated entries
         const entriesToUpdate: Array<{ address: any; lookupResult: any; originalAddress: string }> =
@@ -274,23 +327,11 @@ export function AddressBook() {
           if (lookupResult.success && lookupResult.address) {
             // Email lookup returned an address
             if (lookupResult.address !== address.address) {
-              // Registry is source of truth - check if another entry has this address
-              const allEntries = addressBookService.getEntries()
-              const conflictingEntry = allEntries.find(
-                (e) => e.address === lookupResult.address && e !== address,
-              )
-
-              if (conflictingEntry) {
-                try {
-                  addressBookService.removeEntry(conflictingEntry.address)
-                } catch (error) {
-                  console.error("Failed to remove conflicting entry:", error)
-                  return // Skip this update if we can't resolve the conflict
-                }
+              // Registry is source of truth - resolve conflicts first
+              const conflictResolved = resolveAddressConflicts(lookupResult.address, address)
+              if (conflictResolved) {
+                entriesToUpdate.push({ address, lookupResult, originalAddress })
               }
-
-              // Queue this entry for update
-              entriesToUpdate.push({ address, lookupResult, originalAddress })
             }
           } else if (
             !lookupResult.success &&
@@ -305,58 +346,42 @@ export function AddressBook() {
         })
 
         // Second pass: perform the updates after conflicts are resolved
+        let batchHasChanges = false
         entriesToUpdate.forEach(({ address, lookupResult, originalAddress }) => {
-          let needsUpdate = false
-          let updatedEntry = { ...address } // Create a copy of the entry
-
-          if (lookupResult.success && lookupResult.address) {
-            // Update to the registry address (source of truth)
-            updatedEntry.address = lookupResult.address
-            needsUpdate = true
+          const wasUpdated = updateEntryFromEmailLookup(address, lookupResult, originalAddress)
+          if (wasUpdated) {
+            batchHasChanges = true
             hasChanges = true
-          } else if (
-            !lookupResult.success &&
-            (lookupResult.message === "Email not found in registry" ||
-              lookupResult.message === "No registered address found for this email")
-          ) {
-            // Clear the address but keep the email for future re-registration
-            updatedEntry.address = ""
-            needsUpdate = true
-            hasChanges = true
-          }
-
-          // Persist changes to AddressBookService
-          if (needsUpdate) {
-            try {
-              addressBookService.modifyEntryFromRegistry(updatedEntry, originalAddress)
-              // Immediately refresh the addresses to ensure UI is updated
-              const updatedAddresses = addressBookService.getEntries()
-              setAddresses(updatedAddresses)
-            } catch (error) {
-              console.error("Failed to update entry in AddressBookService:", error)
-            }
           }
         })
+
+        // Update state after each batch if there were changes
+        if (batchHasChanges) {
+          const updatedAddresses = addressBookService.getEntries()
+          setAddresses([...updatedAddresses])
+          console.log(`Batch ${batchNumber} email sync updates applied`)
+        }
       }
 
-      // Only update state if there were actual changes
+      // Final log message
       if (hasChanges) {
-        // Get fresh data from AddressBookService to ensure we display persisted changes
         const finalAddresses = addressBookService.getEntries()
         setAddresses(finalAddresses)
+        console.log("Email sync completed - all changes applied")
       } else {
         console.log("Email sync completed - no changes needed")
       }
     } catch (error) {
       console.error("Failed to update email entries:", error)
     }
-  }, [addressBookService, lookupEmailAdressRaw])
+  }, [addressBookService, processBatch, processEmailLookup])
 
   // Automatic email sync with time-based throttling
   useEffect(() => {
     const performAutomaticSync = async () => {
       // Only run automatic sync if enough time has passed
-      if (shouldRunEmailSync()) {
+      if (shouldRunSync()) {
+        await updateZKPassportStatus()
         await updateEmailEntries()
         updateLastSyncTime()
       } else {
@@ -368,7 +393,7 @@ export function AddressBook() {
     if (addressBookService) {
       performAutomaticSync()
     }
-  }, [addressBookService, updateEmailEntries])
+  }, [addressBookService, updateZKPassportStatus, updateEmailEntries])
 
   const handleCreateEntry = async (
     name: string,
@@ -549,6 +574,14 @@ export function AddressBook() {
     <div className="p-6">
       <div className="flex justify-between items-center mb-6">
         <h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">Contacts</h1>
+        <button
+          onClick={forceSync}
+          disabled={isSyncing}
+          className="flex items-center gap-2 px-3 py-2 bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          title="Refresh contacts from registry"
+        >
+          <RefreshCw className={`w-4 h-4 ${isSyncing ? "animate-spin" : ""}`} />
+        </button>
       </div>
 
       <div className="flex flex-col sm:flex-row gap-4 mb-6">
