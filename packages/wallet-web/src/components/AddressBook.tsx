@@ -12,7 +12,6 @@ import {
   Mail,
   User,
 } from "lucide-react"
-import { AddressBookService } from "src/backend"
 import { AddressEntry } from "src/types"
 import { shortenAddress } from "src/utils"
 import { AztecAddress } from "@aztec/aztec.js"
@@ -21,7 +20,7 @@ import { useAccountContext } from "src/contexts/useAccountContext"
 import { CopyIconButton } from "./CopyIconButton"
 import { assert } from "ts-essentials"
 import { useNetworkContext } from "src/contexts"
-import { useEmail } from "src/hooks"
+import { useEmail, useAddressBook } from "src/hooks"
 
 // Add these constants after the imports
 const EMAIL_SYNC_INTERVAL = 5 * 60 * 1000 // 5 minutes in milliseconds
@@ -30,9 +29,9 @@ const LAST_EMAIL_SYNC_KEY = "obsidion_last_email_sync"
 export function AddressBook() {
   const { kernelAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
+  const { addContact, getContacts, removeContact, addressBookService } = useAddressBook()
   const [searchTerm, setSearchTerm] = useState("")
   const [addresses, setAddresses] = useState<AddressEntry[]>([])
-  const [addressBookService] = useState(() => new AddressBookService())
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
   const [editedName, setEditedName] = useState("")
@@ -48,13 +47,12 @@ export function AddressBook() {
   const [isEmailSyncing, setIsEmailSyncing] = useState(false)
 
   useEffect(() => {
-    const getAddresses = async () => {
-      if (!addressBookService) return
-      const addresses = addressBookService.getEntries()
-      setAddresses(addresses)
+    const loadAddresses = () => {
+      const loadedAddresses = getContacts()
+      setAddresses(loadedAddresses)
     }
-    getAddresses()
-  }, [addressBookService])
+    loadAddresses()
+  }, [getContacts])
 
   const handleExportCSV = () => {
     const csvContent = [
@@ -103,7 +101,7 @@ export function AddressBook() {
         // Add entries to the global address book
         addressBookService.addEntries(newAddresses)
         // Refresh the addresses list
-        setAddresses(addressBookService.getEntries())
+        setAddresses(getContacts())
       } catch (error) {
         console.error("Failed to import entries:", error)
         alert("Failed to import some entries. They might be duplicates.")
@@ -137,7 +135,7 @@ export function AddressBook() {
 
   // Memoize the updateEmailEntries function to prevent unnecessary recreations
   const updateEmailEntries = useCallback(async () => {
-    const addresses = addressBookService.getEntries()
+    const addresses = getContacts()
     const BATCH_SIZE = 10 // Reasonable batch size to avoid overwhelming the service
 
     let hasChanges = false
@@ -184,7 +182,7 @@ export function AddressBook() {
             // Email lookup returned an address
             if (lookupResult.address !== address.address) {
               // Registry is source of truth - check if another entry has this address
-              const allEntries = addressBookService.getEntries()
+              const allEntries = getContacts()
               const conflictingEntry = allEntries.find(
                 (e) => e.address === lookupResult.address && e !== address,
               )
@@ -239,7 +237,7 @@ export function AddressBook() {
             try {
               addressBookService.modifyEntryFromRegistry(updatedEntry, originalAddress)
               // Immediately refresh the addresses to ensure UI is updated
-              const updatedAddresses = addressBookService.getEntries()
+              const updatedAddresses = getContacts()
               setAddresses(updatedAddresses)
             } catch (error) {
               console.error("Failed to update entry in AddressBookService:", error)
@@ -251,7 +249,7 @@ export function AddressBook() {
       // Only update state if there were actual changes
       if (hasChanges) {
         // Get fresh data from AddressBookService to ensure we display persisted changes
-        const finalAddresses = addressBookService.getEntries()
+        const finalAddresses = getContacts()
         setAddresses(finalAddresses)
       } else {
         console.log("Email sync completed - no changes needed")
@@ -259,7 +257,7 @@ export function AddressBook() {
     } catch (error) {
       console.error("Failed to update email entries:", error)
     }
-  }, [addressBookService, lookupEmailAdressRaw])
+  }, [getContacts, lookupEmailAdressRaw, addressBookService])
 
   // Automatic email sync with time-based throttling
   useEffect(() => {
@@ -294,42 +292,29 @@ export function AddressBook() {
     setEmailError(undefined)
     setNameError(undefined)
 
-    const aztecAddress = AztecAddress.fromString(address)
-    assert(aztecAddress, "Invalid Aztec Address")
-
-    // Use the provided email or fetch from registry if not provided
     const contactEmail = email || getEmailForAddress(address)
     console.log("Using email for address:", contactEmail)
 
-    // Create the new entry with the email and verification status
-    const newEntry: AddressEntry = {
-      name,
-      address,
-      email: contactEmail || undefined,
-      verified: verified,
-    }
-
     try {
-      addressBookService.addEntry(newEntry)
-      setAddresses(addressBookService.getEntries())
-      // Close modal on success
-      setIsModalOpen(false)
-    } catch (error) {
-      if (error instanceof Error && error.message.includes("Duplicate entry - email")) {
-        setEmailError("A contact with this email already exists")
-      } else if (error instanceof Error && error.message.includes("Duplicate entry - address")) {
-        setAddressError("A contact with this address already exists")
-      } else if (error instanceof Error && error.message.includes("Duplicate entry - name")) {
-        setNameError("A contact with this name already exists")
-      } else {
-        console.error("Failed to add entry:", error)
+      const result = await addContact(name, address, email, verified)
+
+      if (result.success) {
+        setAddresses(getContacts())
+        setIsModalOpen(false)
+      } else if (result.errors) {
+        setAddressError(result.errors.addressError)
+        setEmailError(result.errors.emailError)
+        setNameError(result.errors.nameError)
       }
+    } catch (error) {
+      console.error("Unexpected error:", error)
+      setAddressError("An unexpected error occurred")
     }
   }
 
   const handleRemoveAddress = (address: string) => {
-    addressBookService.removeEntry(address)
-    setAddresses(addressBookService.getEntries())
+    removeContact(address)
+    setAddresses(getContacts())
   }
 
   const handleModifyEntry = async (index: number) => {
@@ -387,7 +372,7 @@ export function AddressBook() {
         try {
           // Pass the original address to identify which entry to modify
           addressBookService.modifyEntry(updatedEntry, currentEntry.address)
-          setAddresses(addressBookService.getEntries())
+          setAddresses(getContacts())
           setEditingIndex(null)
           setEditedName("")
           setEditedAddress("")
@@ -507,7 +492,7 @@ export function AddressBook() {
         </div>
       </div>
 
-      {/* Filter buttons */}
+      {/* View Toggle */}
       <div className="flex gap-2 mb-4">
         <button
           onClick={() => setViewFilter("all")}
@@ -638,18 +623,6 @@ export function AddressBook() {
                       )}
                     </td>
                     <td className="py-3 px-4 text-gray-800 dark:text-gray-200 text-center">
-                      {/* {editingIndex === index ? (
-                        <div className="flex justify-center">
-                          <select
-                            value={editedVerified ? "yes" : "no"}
-                            onChange={(e) => setEditedVerified(e.target.value === "yes")}
-                            className="py-0 bg-transparent border-0 border-b border-dotted border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-gray-500"
-                          >
-                            <option value="yes">Yes</option>
-                            <option value="no">No</option>
-                          </select>
-                        </div>
-                      ) : ( */}
                       <div className="flex justify-center">
                         {entry.verified ? (
                           <div className="tooltip-container">

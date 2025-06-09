@@ -257,7 +257,7 @@ export function CreateEntry(
               htmlFor="email"
               className="block text-sm font-medium text-gray-700 dark:text-gray-300"
             >
-              Email
+              Email <span className="text-gray-500 dark:text-gray-400">(optional)</span>
             </label>
             <div className="flex gap-2">
               <div className="relative flex-1">
