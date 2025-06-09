@@ -35,7 +35,7 @@ export const addToken = z
     const currentAccount = AccountStorage.getCurrentAccount()
     console.log("currentAccount in requestAccounts: ", currentAccount)
 
-    console.log("add token backend service")
+    console.log("add asset backend service")
 
     assert(currentAccount && currentAccount.completeAddress, "No accounts found")
 
@@ -44,12 +44,12 @@ export const addToken = z
     })
 
     if (!confirmed) {
-      throw new Error("User rejected add token")
+      throw new Error("User rejected add asset")
     }
 
-    // Get current token addresses to check for existing tokens
-    const allTokens = TokenStorage.getTokens()
-    const existingAddresses = allTokens.map((token) => token.address.toLowerCase())
+    // Get current asset addresses to check for existing assets
+    const allAssets = TokenStorage.getTokens()
+    const existingAddresses = allAssets.map((asset) => asset.address.toLowerCase())
 
     const assets = requestParam.assets
     for (const asset of assets) {
@@ -57,12 +57,12 @@ export const addToken = z
         // Skip if token already exists in wallet
         if (existingAddresses.includes(asset.options.address.toLowerCase())) {
           console.log(
-            `Token ${asset.options.symbol} (${asset.options.address}) already exists in wallet, skipping...`,
+            `Asset ${asset.options.symbol} (${asset.options.address}) already exists in wallet, skipping...`,
           )
           continue
         }
 
-        // Add token globally without specifying an account
+        // Add asset globally without specifying an account
         TokenStorage.addToken({
           address: asset.options.address,
           name: asset.options.name,

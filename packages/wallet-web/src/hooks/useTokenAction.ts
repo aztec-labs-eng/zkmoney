@@ -1,6 +1,6 @@
 import { AztecAddress } from "@aztec/aztec.js"
 import { useState } from "react"
-import { getPaymentOptions, TokenService, TokenTransactionResult } from "src/backend"
+import { getPaymentOptions, TokenService, TokenStorage, TokenTransactionResult } from "src/backend"
 import { Token } from "src/types"
 
 export const useTokenAction = (tokenService: TokenService | null) => {
@@ -19,6 +19,33 @@ export const useTokenAction = (tokenService: TokenService | null) => {
 
   const validateAmount = (amount: string): boolean => {
     return !Number.isNaN(Number(amount)) && Number(amount) > 0
+  }
+
+  const addToken = async (address: string) => {
+    console.log("Adding token...", address)
+    if (!tokenService) {
+      console.error("Token Service not found")
+      throw new Error("Token Service not available")
+    }
+
+    try {
+      const tokenInfo = await tokenService.fetchTokenInformation(address)
+      if (!tokenInfo) {
+        console.error("Token information not found")
+        throw new Error("Token information not found")
+      }
+
+      // Add the token globally
+      TokenStorage.addToken({
+        address,
+        name: tokenInfo.name,
+        symbol: tokenInfo.symbol,
+        decimals: tokenInfo.decimals,
+      })
+    } catch (error) {
+      console.error("Error adding token:", error)
+      throw error
+    }
   }
 
   const sendToken = async (
@@ -75,5 +102,6 @@ export const useTokenAction = (tokenService: TokenService | null) => {
     setError,
     setSendTxHash,
     sendToken,
+    addToken,
   }
 }
