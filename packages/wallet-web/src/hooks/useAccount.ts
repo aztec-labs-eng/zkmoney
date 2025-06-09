@@ -56,12 +56,6 @@ export const useAccount = () => {
     const accountExists = AccountStorage.getTotalAccountLen() > 0 ? true : false
     setAccountExists(accountExists)
 
-    console.log("accountExists: ", accountExists)
-    console.log("pxe: ", pxe)
-    console.log("authenticatorService: ", authenticatorService)
-    console.log("kernelAccount: ", kernelAccount)
-    console.log("showUnlockModal: ", showUnlockModal)
-
     const _getAccountContract = async () => {
       if (
         pxe &&
@@ -77,12 +71,6 @@ export const useAccount = () => {
     }
 
     _getAccountContract()
-
-    // make sure these are "used"
-    pxe
-    authenticatorService
-    kernelAccount
-    showUnlockModal
   }, [pxe, kernelAccount, showUnlockModal, authenticatorService])
 
   const getAccountContract = async (authService?: KernelAuthenticatorService) => {
