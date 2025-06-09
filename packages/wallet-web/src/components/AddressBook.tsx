@@ -426,9 +426,8 @@ export function AddressBook() {
       } else {
         console.error("Failed to add entry:", error)
       }
-    } catch (error) {
-      console.error("Unexpected error:", error)
       setAddressError("An unexpected error occurred")
+      console.error("Unexpected error:", error)
     }
   }
 
