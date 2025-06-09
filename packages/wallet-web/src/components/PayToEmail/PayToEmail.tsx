@@ -191,26 +191,42 @@ export function PayToEmail() {
           setIsValidatingContact(true)
           const validationResult = await validateAndUpdateEmailContact(suggestion.email)
 
-          if (validationResult.wasUpdated && validationResult.address) {
-            // Address was updated from registry
-            const updatedContact = {
-              ...suggestion,
-              address: validationResult.address,
+          if (validationResult.wasUpdated) {
+            if (validationResult.address) {
+              // Address was updated from registry
+              const updatedContact = {
+                ...suggestion,
+                address: validationResult.address,
+              }
+              setSelectedContact(updatedContact)
+
+              // Show user-friendly notification about the address update
+              setAddressUpdatedInfo({
+                oldAddress: suggestion.address,
+                newAddress: validationResult.address,
+              })
+
+              console.log(
+                `Email contact address was updated for ${suggestion.email}: ${suggestion.address} → ${validationResult.address}`,
+              )
+            } else {
+              // Email is no longer linked to an address - keep selection but update contact
+              const updatedContact = {
+                ...suggestion,
+                address: "", // Clear the address but keep the contact
+              }
+              setSelectedContact(updatedContact)
+
+              console.log(
+                `Email contact ${suggestion.email} is no longer linked to an address, but can still receive paylinks`,
+              )
             }
-            setSelectedContact(updatedContact)
-
-            // Show user-friendly notification about the address update
-            setAddressUpdatedInfo({
-              oldAddress: suggestion.address,
-              newAddress: validationResult.address,
-            })
-
-            console.log(
-              `Email contact address was updated for ${suggestion.email}: ${suggestion.address} → ${validationResult.address}`,
-            )
           } else if (validationResult.success && validationResult.address) {
             // Address is current and matches registry
             console.log(`Email contact address is up to date for ${suggestion.email}`)
+          } else if (!validationResult.success) {
+            // Email not found in registry at all
+            console.log(`Email ${suggestion.email} not found in registry`)
           }
         } catch (error) {
           console.warn("Failed to validate email contact:", error)
@@ -285,16 +301,17 @@ export function PayToEmail() {
 
     try {
       // Create the effective email lookup status for this transaction
-      const effectiveEmailLookupStatus = selectedContact
-        ? {
-            success: true,
-            message: `Using address from contacts: ${selectedContact.address?.slice(
-              0,
-              6,
-            )}...${selectedContact.address?.slice(-4)}`,
-            address: selectedContact.address,
-          }
-        : emailLookupStatus
+      const effectiveEmailLookupStatus =
+        selectedContact && selectedContact.address && selectedContact.address.trim() !== ""
+          ? {
+              success: true,
+              message: `Using address from contacts: ${selectedContact.address.slice(
+                0,
+                6,
+              )}...${selectedContact.address.slice(-4)}`,
+              address: selectedContact.address,
+            }
+          : emailLookupStatus
 
       console.log(`Sending payment with recipient address: ${effectiveEmailLookupStatus?.address}`)
 
@@ -423,7 +440,7 @@ export function PayToEmail() {
 
   // Memoize email lookup status conversion
   const emailLookupStatus = useMemo(() => {
-    if (selectedContact) {
+    if (selectedContact && selectedContact.address && selectedContact.address.trim() !== "") {
       return {
         success: true,
         message: `Using address from contacts: ${selectedContact.address.slice(
@@ -659,6 +676,18 @@ export function PayToEmail() {
                 {addressUpdatedInfo.newAddress.slice(-4)}
               </div>
             )}
+
+            {/* Show message when selected contact has no address */}
+            {selectedContact &&
+              selectedContact.email &&
+              (!selectedContact.address ||
+                selectedContact.address === "" ||
+                selectedContact.address === "...") && (
+                <div className="text-xs rounded p-2 flex items-center gap-2 transition-all duration-200 bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400">
+                  <AlertCircle className="w-3 h-3" />
+                  <span>Email not found in registry, will generate paylink</span>
+                </div>
+              )}
           </div>
 
           <div className="flex flex-col gap-2">

@@ -2,35 +2,49 @@ import { AccountWallet, Fr, PXE, SentTx, TxReceipt } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { getSponsoredFeePaymentMethod } from "../fee/index.js"
 
-
- /**
-   * Helper method to create an async transaction with immediate hash and delayed completion
-   * @param initFn Function that initializes and sends the transaction
-   * @param waitFn Function that processes the transaction result after waiting
-   * @returns Object with txPromise and txHash promises
-   */
+/**
+ * Helper method to create an async transaction with immediate hash and delayed completion
+ * @param initFn Function that initializes and sends the transaction
+ * @param waitFn Function that processes the transaction result after waiting
+ * @returns Object with txPromise and txHash promises
+ */
 export const createAsyncTransaction = <T, R>(
   initFn: () => Promise<T & { txHash: string }>,
-  waitFn: (result: T & { txHash: string }) => Promise<R>
-): { 
-  txPromise: Promise<R>,
-  txHash: Promise<string> 
+  waitFn: (result: T & { txHash: string }) => Promise<R>,
+): {
+  txPromise: Promise<R>
+  txHash: Promise<string>
 } => {
   // Execute initialization once and store result
-  const initPromise = initFn();
+  const initPromise = initFn()
 
   // Chain the promises for the full result
-  const promiseChain = initPromise.then(waitFn);
+  const promiseChain = initPromise.then(waitFn)
 
   // Return both promises
-  return { 
+  return {
     txPromise: promiseChain,
-    txHash: initPromise.then(result => result.txHash)
+    txHash: initPromise.then((result) => result.txHash),
   }
 }
 
+// Helper function to process a batch of addresses with a given processor function
+export const processBatch = async <T, R>(
+  batch: T[],
+  processor: (item: T) => Promise<R>,
+  batchNumber?: number,
+): Promise<R[]> => {
+  const results = await Promise.all(batch.map(processor))
+  if (batchNumber !== undefined) {
+    console.log(`Batch ${batchNumber} processing completed`)
+  }
+  return results
+}
+
 export const isValidBool = (response: Fr[][]): boolean => {
-  if (response.toString() === "0x0000000000000000000000000000000000000000000000000000000000000001") {
+  if (
+    response.toString() === "0x0000000000000000000000000000000000000000000000000000000000000001"
+  ) {
     return true
   } else {
     return false
@@ -93,34 +107,33 @@ export const sendEmptyTxs = async (wallet: AccountWallet, pxe: PXE, count: numbe
 export const retryTransactionWait = async <T>(
   fn: () => Promise<T>,
   options: {
-    maxRetries?: number;
-    delayMs?: number;
-    onError?: (error: any, attempt: number) => void;
-    onRetry?: (attempt: number) => void;
-  } = {}
+    maxRetries?: number
+    delayMs?: number
+    onError?: (error: any, attempt: number) => void
+    onRetry?: (attempt: number) => void
+  } = {},
 ): Promise<T | undefined> => {
   const {
     maxRetries = 10,
     delayMs = 1000,
     onError = (error, attempt) => console.log(`Attempt ${attempt} failed:`, error),
-    onRetry = (attempt) => console.log(`Retrying... Attempt ${attempt + 1}/${maxRetries}`)
-  } = options;
+    onRetry = (attempt) => console.log(`Retrying... Attempt ${attempt + 1}/${maxRetries}`),
+  } = options
 
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     try {
-      return await fn();
+      return await fn()
     } catch (error) {
-      onError(error, attempt + 1);
-      
+      onError(error, attempt + 1)
+
       if (attempt < maxRetries - 1) {
-        onRetry(attempt);
+        onRetry(attempt)
         if (delayMs > 0) {
-          await new Promise(resolve => setTimeout(resolve, delayMs));
+          await new Promise((resolve) => setTimeout(resolve, delayMs))
         }
       }
     }
   }
-  
-  return undefined;
-}
 
+  return undefined
+}
