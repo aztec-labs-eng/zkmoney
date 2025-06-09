@@ -46,7 +46,6 @@ export function AddressBook() {
   const [nameError, setNameError] = useState<string | undefined>(undefined)
   const [viewFilter, setViewFilter] = useState<"all" | "manual" | "auto">("all")
   const [isSyncing, setIsSyncing] = useState(false)
-
   const { checkOtherUserZkID } = useIdentityRegistry()
 
   useEffect(() => {
@@ -427,6 +426,9 @@ export function AddressBook() {
       } else {
         console.error("Failed to add entry:", error)
       }
+    } catch (error) {
+      console.error("Unexpected error:", error)
+      setAddressError("An unexpected error occurred")
     }
   }
 
@@ -490,7 +492,7 @@ export function AddressBook() {
         try {
           // Pass the original address to identify which entry to modify
           addressBookService.modifyEntry(updatedEntry, currentEntry.address)
-          setAddresses([...addressBookService.getEntries()])
+          setAddresses(getContacts())
           setEditingIndex(null)
           setEditedName("")
           setEditedAddress("")
