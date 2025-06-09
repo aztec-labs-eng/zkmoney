@@ -244,4 +244,42 @@ export class ConnectionStorage {
   static getAllConnectionIds(): string[] {
     return Object.keys(this.getAllConnectionStates())
   }
+
+  /**
+   * Clean up expired connections based on their lastConnected timestamp
+   * @param maxAgeMs Maximum age in milliseconds before a connection is considered expired (default 24 hours)
+   * @returns Array of connection strings that were cleaned up
+   */
+  static cleanupExpiredConnections(maxAgeMs: number = 24 * 60 * 60 * 1000): string[] {
+    const allStates = this.getAllConnectionStates()
+    const now = Date.now()
+    const expiredConnections: string[] = []
+
+    for (const [connectionString, state] of Object.entries(allStates)) {
+      const age = now - state.lastConnected
+
+      if (age > maxAgeMs) {
+        console.log(
+          `Cleaning up expired connection: ${connectionString} (age: ${Math.round(
+            age / (60 * 60 * 1000),
+          )} hours)`,
+        )
+        this.removeConnectionState(connectionString)
+        expiredConnections.push(connectionString)
+      }
+    }
+
+    if (expiredConnections.length > 0) {
+      console.log(`Cleaned up ${expiredConnections.length} expired connections`)
+    }
+
+    return expiredConnections
+  }
+
+  /**
+   * Clean up all connections
+   */
+  static cleanupAllConnections(): void {
+    localStorage.removeItem(this.STORAGE_KEY)
+  }
 }
