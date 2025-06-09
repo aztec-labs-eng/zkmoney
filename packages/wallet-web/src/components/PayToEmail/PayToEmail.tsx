@@ -683,8 +683,9 @@ export function PayToEmail() {
               (!selectedContact.address ||
                 selectedContact.address === "" ||
                 selectedContact.address === "...") && (
-                <div className=" text-xs text-blue-500 dark:text-blue-400 pl-2 flex items-center gap-1">
-                  <span>This email can receive a paylink, please continue</span>
+                <div className="text-xs rounded p-2 flex items-center gap-2 transition-all duration-200 bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400">
+                  <AlertCircle className="w-3 h-3" />
+                  <span>Email not found in registry, will generate paylink</span>
                 </div>
               )}
           </div>

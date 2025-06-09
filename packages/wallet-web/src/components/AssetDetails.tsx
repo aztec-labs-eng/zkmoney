@@ -282,9 +282,12 @@ function SendComponent({
           </div>
         </div>
 
-        {/* Payment link information message */}
-        {showPaymentLinkInfo && (
-          <div className="mt-2 p-2 text-xs rounded-md bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 flex items-center">
+        {/* Show message when email has no address - moved above AddressInput */}
+        {(showPaymentLinkInfo ||
+          (recipient.label &&
+            recipient.label.includes("@") &&
+            (!recipient.value || recipient.value === "" || recipient.value === "..."))) && (
+          <div className="p-2 text-xs rounded-md bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 flex items-center">
             <Mail className="h-3 w-3 mr-2 flex-shrink-0" />
             <span>Payment to unregistered emails can only be sent from private to private.</span>
           </div>
@@ -331,15 +334,12 @@ function SendComponent({
             </div>
           )}
 
-          {/* Show message when email has no address */}
-          {recipient.label &&
-          recipient.label.includes("@") &&
-          (!recipient.value || recipient.value === "" || recipient.value === "...") ? (
-            <div className="mt-1 text-xs text-blue-500 dark:text-blue-400 pl-2 flex items-center gap-1">
-              <span>ℹ️</span>
-              <span>This email can receive a paylink, please continue</span>
-            </div>
-          ) : (
+          {/* Other content when not an unregistered email */}
+          {!(
+            recipient.label &&
+            recipient.label.includes("@") &&
+            (!recipient.value || recipient.value === "" || recipient.value === "...")
+          ) &&
             recipient.label !== recipient.value &&
             !isEmailRecipient && (
               <div className="flex justify-end mr-2 -mb-4">
@@ -348,8 +348,7 @@ function SendComponent({
                 </div>
                 <CopyIconButton size={3} text={recipient.value} />
               </div>
-            )
-          )}
+            )}
         </div>
       </div>
 
