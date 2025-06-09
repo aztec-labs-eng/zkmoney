@@ -12,10 +12,11 @@ import { FeeOptions } from "@aztec/entrypoints/interfaces"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { decodeCapsules, decodeFunctionCall } from "@nemi-fi/wallet-sdk/internal"
 import { getPaymentOptions } from "@obsidion/kernel"
-import { KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
+import { AccountStorage, KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
 import { UIManager } from "../popupUIManager"
 import { registerContracts } from "./registerContract"
 import { assert } from "ts-essentials"
+import { TransactionStatus, ContractCallTransaction } from "src/types"
 
 export const sendTransaction = z
   .function()
@@ -214,9 +215,63 @@ export const sendTransaction = z
       const txHashStr = txHash.toString()
 
       console.log("txHashStr: ", txHashStr)
+
+      // Add transaction to account storage
+      await Promise.all(
+        calls.map(async (call) =>
+          addTransactionToAccount(
+            txHashStr,
+            requestParam.from,
+            call.to.toString(),
+            call.name,
+            "pending",
+          ),
+        ),
+      )
+
       return txHashStr
     } catch (e) {
       console.error("Error in sendTransaction: ", e)
       throw e
     }
   })
+
+const addTransactionToAccount = async (
+  txHash: string,
+  from: string,
+  to: string,
+  functionName: string,
+  status: TransactionStatus,
+) => {
+  const account = AccountStorage.getCurrentAccount()
+  assert(account, "No account selected")
+
+  const transaction: ContractCallTransaction = {
+    action: "contract_call",
+    txHash,
+    from,
+    to,
+    functionName,
+    status,
+    timestamp: Date.now(),
+    // Optional fields that can be added later through monitoring
+    queueId: undefined,
+    detailedStatus: status === "pending" ? "mining" : undefined,
+    progress: 0,
+    startTime: Date.now(),
+    description: "Contract Call",
+  }
+
+  // Add transaction to the account's transactions array
+  account.transactions.push(transaction)
+
+  // Update the account in storage
+  AccountStorage.updateAccount(account.completeAddress, account)
+
+  console.log("Added contract call transaction to account:", {
+    txHash,
+    from,
+    to,
+    status,
+  })
+}

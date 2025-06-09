@@ -5,7 +5,6 @@ import {
   Clock,
   CheckCircle,
   XCircle,
-  Share2,
   Copy,
   ArrowDown,
 } from "lucide-react"
@@ -18,6 +17,7 @@ import {
   IdentityRegistryTransaction,
   TokenTransaction,
   AccountCreationTransaction,
+  ContractCallTransaction,
 } from "src/types"
 import { CopyIconButton } from "../CopyIconButton"
 import { usePayToEmail } from "src/hooks"
@@ -40,6 +40,9 @@ const isAccountCreationTx = (tx: Transaction): tx is AccountCreationTransaction 
 
 const isTokenTx = (tx: Transaction): tx is TokenTransaction =>
   "token" in tx && "action" in tx && !isEmailPaymentTx(tx)
+
+const isContractCallTx = (tx: Transaction): tx is ContractCallTransaction =>
+  "action" in tx && tx.action === "contract_call"
 
 type TransactionItemProps = {
   tx: Transaction
@@ -141,7 +144,7 @@ export function TransactionItem({
     const baseClass = "text-sm flex items-center"
 
     // For in-progress transactions, use blue background to make them stand out
-    if (tx.queueId && tx.status === "pending" && tx.detailedStatus) {
+    if (tx.status === "pending" && tx.detailedStatus) {
       // Different colors for different stages
       const stageColors = {
         pending: "text-yellow-800 dark:text-yellow-200 bg-yellow-100 dark:bg-yellow-900/30",
@@ -149,6 +152,7 @@ export function TransactionItem({
         proving: "text-indigo-800 dark:text-indigo-200 bg-indigo-100 dark:bg-indigo-900/30",
         simulating: "text-purple-800 dark:text-purple-200 bg-purple-100 dark:bg-purple-900/30",
         sending: "text-cyan-800 dark:text-cyan-200 bg-cyan-100 dark:bg-cyan-900/30",
+        mining: "text-blue-800 dark:text-blue-200 bg-blue-100 dark:bg-blue-900/30",
       }
 
       return cn(
@@ -165,7 +169,7 @@ export function TransactionItem({
       {
         success: "text-green-600 dark:text-green-400",
         failed: "text-red-600 dark:text-red-400",
-        pending: "text-yellow-600 dark:text-yellow-400",
+        pending: "text-cyan-800 dark:text-cyan-200 bg-cyan-100 dark:bg-cyan-900/30",
       }[tx.status] || "text-yellow-600 dark:text-yellow-400",
     )
   }
@@ -265,7 +269,7 @@ export function TransactionItem({
         escrowSecret,
         kernelAccountAddress,
         partialAddress,
-        tokenAddress
+        tokenAddress,
       )
     } catch (error) {
       console.error("Failed to generate payment link:", error)
@@ -284,7 +288,12 @@ export function TransactionItem({
               // Don't close the dropdown immediately
 
               // Generate and copy the payment link directly
-              if (tx.escrowSecret && tx.kernelAccountAddress && tx.partialAddress && tx.tokenAddress) {
+              if (
+                tx.escrowSecret &&
+                tx.kernelAccountAddress &&
+                tx.partialAddress &&
+                tx.tokenAddress
+              ) {
                 // Generate the payment link using the service
                 let paylink: string | null
 
@@ -293,7 +302,7 @@ export function TransactionItem({
                     tx.escrowSecret,
                     tx.kernelAccountAddress,
                     tx.partialAddress,
-                    tx.tokenAddress
+                    tx.tokenAddress,
                   )
                 } else {
                   // Fallback to direct URL construction if service not available
@@ -318,7 +327,7 @@ export function TransactionItem({
                       if (!tx.paylink) {
                         handleRegeneratePaylinkClick(tx)
                       }
-                      
+
                       // Close the dropdown after successful copy
                       setIsDropdownOpen(false)
                       setSelectedTransaction(null)
@@ -376,15 +385,22 @@ export function TransactionItem({
                 ? tx.emailRegistryAction // Display email registry action
                 : isIdentityRegistryTx(tx)
                 ? tx.identityRegistryAction // Display identity registry action
+                : isContractCallTx(tx)
+                ? "Contract Call"
                 : isAccountCreationTx(tx)
                 ? (tx as AccountCreationTransaction).action === "create_account"
                   ? "Create Account"
                   : "Import Account"
                 : isTokenTx(tx)
-                ? `Token ${capitalize(tx.action || "transfer")}`
-                : tx.description ||
-                  (tx.queueId ? "Transaction Processing" : "Contract Interaction")}
+                ? "Token"
+                : "Contract Interaction"}
             </span>
+            {/* Add badge for contract calls */}
+            {isContractCallTx(tx) && (
+              <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-orange-100 dark:bg-orange-900/30 text-orange-800 dark:text-orange-300">
+                Contract Call
+              </span>
+            )}
             {/* Add badge for email payments */}
             {isEmailPaymentTx(tx) && (
               <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 dark:bg-blue-900/30 text-purple-800 dark:text-blue-300">
@@ -527,6 +543,17 @@ export function TransactionItem({
                   ? "Create Account"
                   : "Import Account"}
                 {tx.accountAddress && ` (${shortenAddressSm(tx.accountAddress)})`}
+              </div>
+            </div>
+          ) : isContractCallTx(tx) ? (
+            <div className="flex items-center justify-center h-full">
+              <div className="text-sm font-medium text-center text-gray-500 dark:text-gray-400">
+                Call to {shortenAddressSm(tx.to)}
+                {tx.functionName && (
+                  <div className="text-xs text-gray-400 dark:text-gray-500 mt-1">
+                    Method: {tx.functionName}
+                  </div>
+                )}
               </div>
             </div>
           ) : (

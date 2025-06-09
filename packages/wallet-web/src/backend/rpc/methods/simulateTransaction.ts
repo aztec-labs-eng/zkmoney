@@ -81,6 +81,7 @@ export const simulateTransaction = z
 
     const { pxe, account } = extraParams
     console.log("account: ", account.getAddress().toString())
+    console.log("requestParam.from: ", requestParam.from)
 
     assert(
       account.getAddress().toString() === requestParam.from,

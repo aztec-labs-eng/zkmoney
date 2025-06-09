@@ -50,11 +50,17 @@ export const useAccount = () => {
     loadBridge,
     handleSendResponseToHost,
     getBridge,
-  } = useObsidionBridge(false, kernelAccount)
+  } = useObsidionBridge(false)
 
   useEffect(() => {
     const accountExists = AccountStorage.getTotalAccountLen() > 0 ? true : false
     setAccountExists(accountExists)
+
+    console.log("accountExists: ", accountExists)
+    console.log("pxe: ", pxe)
+    console.log("authenticatorService: ", authenticatorService)
+    console.log("kernelAccount: ", kernelAccount)
+    console.log("showUnlockModal: ", showUnlockModal)
 
     const _getAccountContract = async () => {
       if (
@@ -71,6 +77,12 @@ export const useAccount = () => {
     }
 
     _getAccountContract()
+
+    // make sure these are "used"
+    pxe
+    authenticatorService
+    kernelAccount
+    showUnlockModal
   }, [pxe, kernelAccount, showUnlockModal, authenticatorService])
 
   const getAccountContract = async (authService?: KernelAuthenticatorService) => {
@@ -250,12 +262,12 @@ export const useAccount = () => {
             salt: ACCOUNT_ADDRESS_SALT,
             timeout: isProd ? TESTNET_TIMEOUT : undefined,
             updateStatus: (status: string) => {
-              console.log(`Deployment status: ${status}`)
-              if (
-                isProd &&
-                (status === "Simulating transaction..." || status === "Proving transaction...")
-              ) {
-                setDeploymentStatus(status + " ( This may take more than a minute )")
+              if (isProd) {
+                if (status === "Simulating transaction...") {
+                  setDeploymentStatus(status + " ( This may take more than 30 seconds )")
+                } else if (status === "Proving transaction...") {
+                  setDeploymentStatus(status + " ( This may take more than a minute )")
+                }
                 return
               }
               setDeploymentStatus(status)

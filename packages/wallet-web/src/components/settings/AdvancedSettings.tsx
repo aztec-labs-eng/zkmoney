@@ -9,6 +9,7 @@ export function AdvancedSettings() {
   const { showNotes, setShowNotes, showGetInfo, setShowGetInfo } = useUIConfigContext()
   const [loading, setLoading] = useState(false)
   const [countdown, setCountdown] = useState(3)
+  const [error, setError] = useState<string | null>(null)
 
   const handleNukePXE = async () => {
     if (
@@ -16,14 +17,23 @@ export function AdvancedSettings() {
     ) {
       return
     }
+
+    setError(null)
     setLoading(true)
     setCountdown(3)
-    // await 3 seconds
+
+    // await 3 seconds to match the countdown
     await new Promise((resolve) => setTimeout(resolve, 3000))
 
-    await nukePXE()
-    setLoading(false)
-    window.location.reload()
+    try {
+      await nukePXE()
+      setLoading(false)
+      window.location.reload()
+    } catch (error) {
+      console.error("Error caught in handleNukePXEE:", error)
+      setError(error instanceof Error ? error.message : "An unknown error occurred")
+      setLoading(false)
+    }
   }
 
   useEffect(() => {
@@ -106,6 +116,7 @@ export function AdvancedSettings() {
                 <br /> PXE database doesn't seem to work well, e.g. accounts/contracts/notes not
                 found.
               </p>
+              {error && <div className="text-red-500 text-sm mt-2">!!! {error}</div>}
             </div>
             <div className="flex items-center justify-between mt-2">
               <button
