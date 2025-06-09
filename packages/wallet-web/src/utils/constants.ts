@@ -16,6 +16,11 @@ export const USDC_ADDRESS = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
 export const impersonatedL1Addr = "0x748dE14197922c4Ae258c7939C7739f3ff1db573"
 export const EXPLORER_URL = "https://testnet.aztecscan.xyz/tx-effects/"
 
+// Transaction Toast Constants
+export const AUTO_COLLAPSE_TIME = 5000 // 5 seconds
+export const AUTO_CLOSE_TIME = 15000 // 15 seconds
+export const ANIMATION_TIMEOUT = 1000 // 1 second safety timeout
+
 // TODO: figure out a way to make this index so that users can create multiple accs with the same secret key and auth module
 export const ACCOUNT_ADDRESS_SALT = 1 // shouldn't be zero
 
