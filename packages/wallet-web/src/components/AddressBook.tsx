@@ -226,29 +226,6 @@ export function AddressBook() {
     reader.readAsText(file)
   }
 
-  // Helper functions for email sync timing
-  const shouldRunEmailSync = (): boolean => {
-    const lastSyncTime = localStorage.getItem(LAST_EMAIL_SYNC_KEY)
-    if (!lastSyncTime) return true
-
-    const timeSinceLastSync = Date.now() - parseInt(lastSyncTime)
-    return timeSinceLastSync > EMAIL_SYNC_INTERVAL
-  }
-
-  const updateLastSyncTime = (): void => {
-    localStorage.setItem(LAST_EMAIL_SYNC_KEY, Date.now().toString())
-  }
-
-  const forceEmailSync = async (): Promise<void> => {
-    setIsEmailSyncing(true)
-    try {
-      await updateEmailEntries()
-      updateLastSyncTime()
-    } finally {
-      setIsEmailSyncing(false)
-    }
-  }
-
   // Memoize the updateEmailEntries function to prevent unnecessary recreations
   const updateEmailEntries = useCallback(async () => {
     const addresses = addressBookService.getEntries()
