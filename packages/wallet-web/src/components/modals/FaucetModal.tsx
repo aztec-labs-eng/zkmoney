@@ -60,7 +60,7 @@ export function FaucetModal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
       <div className="w-full max-w-[600px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800">
         <div className="mb-6 flex items-center justify-between">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white">Claim Faucet Tokens</h2>
+          <h2 className="text-xl font-bold text-gray-900 dark:text-white">Claim Faucet Assets</h2>
           <button
             onClick={onClose}
             className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
@@ -73,7 +73,7 @@ export function FaucetModal(
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-              Select Token <span className="text-purple-600 dark:text-blue-400">*</span>
+              Select Asset <span className="text-purple-600 dark:text-blue-400">*</span>
             </label>
             <div className="space-y-2 max-h-64 overflow-y-auto">
               {AVAILABLE_TOKENS.map((token) => (
@@ -128,14 +128,14 @@ export function FaucetModal(
             {loading ? (
               <div className="w-4 h-4 p-2 border-t-2 border-b-2 border-purple-500 dark:border-blue-500 rounded-full animate-spin" />
             ) : success === true ? (
-              <p className="text-green-400">Token Successfully Claimed!</p>
+              <p className="text-green-400">Asset Successfully Claimed!</p>
             ) : (
               <button
                 type="submit"
                 disabled={!selectedToken}
                 className="rounded-lg bg-purple-50 px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-100 dark:bg-blue-900 dark:text-white dark:hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Claim Token
+                Claim Asset
               </button>
             )}
           </div>

@@ -9,6 +9,7 @@ import {
   Mail,
   Coins,
   GlassWater,
+  Shield,
 } from "lucide-react"
 import { useAssetContext } from "src/contexts"
 import cn from "classnames"
@@ -478,7 +479,7 @@ export function PayToEmail() {
   }
 
   return (
-    <div className="w-full">
+    <div className="w-full h-[50vh]">
       {error && (
         <div className="mb-4 rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200 flex items-center gap-2 animate-fadeIn">
           <AlertCircle className="h-5 w-5 flex-shrink-0" />
@@ -689,16 +690,23 @@ export function PayToEmail() {
           </div>
 
           <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-gray-700 dark:text-gray-300 flex items-center gap-2">
-              <Coins className="h-4 w-4 text-purple-500 dark:text-blue-400" />
-              Asset
-            </label>
+            <div className="flex items-center justify-between">
+              <label className="text-sm font-medium text-gray-700 dark:text-gray-300 flex items-center gap-2">
+                <Coins className="h-4 w-4 text-purple-500 dark:text-blue-400" />
+                Asset
+              </label>
+              <span className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                <Shield className="w-3 h-3 text-purple-500 dark:text-blue-400" />
+                Private Payments Only
+              </span>
+            </div>
             {selectedAsset && assets && assets.length > 0 ? (
               <AssetDropdown
                 selectedAsset={selectedAsset}
                 assets={assets}
                 onAssetSelect={setSelectedAsset}
                 onGetAssets={() => setIsFaucetModalOpen(true)}
+                showPrivateBalanceOnly={true}
               />
             ) : (
               <div className="flex items-center justify-between p-2 text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded-md">
