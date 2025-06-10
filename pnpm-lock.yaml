@@ -222,8 +222,8 @@ importers:
         specifier: ^7.17.2
         version: 7.17.7(@mantine/core@7.17.7(@mantine/hooks@7.17.7(react@18.3.1))(@types/react@18.3.23)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mantine/hooks@7.17.7(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@nemi-fi/wallet-sdk':
-        specifier: 0.87.2-next.2
-        version: 0.87.2-next.2(@types/react@18.3.23)(react@18.3.1)(typescript@5.7.3)(zod@3.25.30)
+        specifier: file:../../../aztec-wallet-sdk
+        version: file:../aztec-wallet-sdk(@types/react@18.3.23)(react@18.3.1)(typescript@5.7.3)(zod@3.25.30)
       '@tabler/icons-react':
         specifier: ^3.31.0
         version: 3.33.0(react@18.3.1)
@@ -1650,6 +1650,14 @@ packages:
 
   '@nemi-fi/wallet-sdk@0.87.2-next.2':
     resolution: {integrity: sha512-bhw3KWojUh9l9x7wLz/Anzn0PXLm1e5j/mFNwFNz2jjPDQN2VAMX1Fir/biK/jpgxVjpCOYl7Hmcl+uSHp705g==}
+    peerDependencies:
+      react: '>=18.0.0'
+    peerDependenciesMeta:
+      react:
+        optional: true
+
+  '@nemi-fi/wallet-sdk@file:../aztec-wallet-sdk':
+    resolution: {directory: ../aztec-wallet-sdk, type: directory}
     peerDependencies:
       react: '>=18.0.0'
     peerDependenciesMeta:
@@ -10578,6 +10586,55 @@ snapshots:
     optional: true
 
   '@nemi-fi/wallet-sdk@0.87.2-next.2(@types/react@18.3.23)(react@18.3.1)(typescript@5.7.3)(zod@3.25.30)':
+    dependencies:
+      '@aztec/aztec.js': 0.87.2(patch_hash=7q4dksphcjgnvnaodkagqflfla)(typescript@5.7.3)(zod@3.25.30)
+      '@aztec/constants': 0.87.2
+      '@aztec/entrypoints': 0.87.2(typescript@5.7.3)
+      '@aztec/foundation': 0.87.2
+      '@aztec/noir-protocol-circuits-types': 0.87.2(typescript@5.7.3)
+      '@aztec/protocol-contracts': 0.87.2(typescript@5.7.3)
+      '@aztec/stdlib': 0.87.2(typescript@5.7.3)
+      '@obsidion/bridge': 0.10.2(typescript@5.7.3)
+      '@walletconnect/modal-sign-html': 2.7.0(@types/react@18.3.23)(react@18.3.1)
+      '@walletconnect/utils': 2.20.3(typescript@5.7.3)(zod@3.25.30)
+      lodash-es: 4.17.21
+      ox: 0.6.12(typescript@5.7.3)(zod@3.25.30)
+      svelte: 5.33.4
+      svelte-persisted-store: 0.11.0(svelte@5.33.4)
+      svelte-reactive: 0.0.10(svelte@5.33.4)
+      ts-essentials: 9.4.2(typescript@5.7.3)
+      ufo: 1.6.1
+    optionalDependencies:
+      react: 18.3.1
+    transitivePeerDependencies:
+      - '@azure/app-configuration'
+      - '@azure/cosmos'
+      - '@azure/data-tables'
+      - '@azure/identity'
+      - '@azure/keyvault-secrets'
+      - '@azure/storage-blob'
+      - '@capacitor/preferences'
+      - '@deno/kv'
+      - '@netlify/blobs'
+      - '@planetscale/database'
+      - '@react-native-async-storage/async-storage'
+      - '@types/react'
+      - '@upstash/redis'
+      - '@vercel/blob'
+      - '@vercel/kv'
+      - aws4fetch
+      - bufferutil
+      - db0
+      - debug
+      - encoding
+      - ioredis
+      - supports-color
+      - typescript
+      - uploadthing
+      - utf-8-validate
+      - zod
+
+  '@nemi-fi/wallet-sdk@file:../aztec-wallet-sdk(@types/react@18.3.23)(react@18.3.1)(typescript@5.7.3)(zod@3.25.30)':
     dependencies:
       '@aztec/aztec.js': 0.87.2(patch_hash=7q4dksphcjgnvnaodkagqflfla)(typescript@5.7.3)(zod@3.25.30)
       '@aztec/constants': 0.87.2

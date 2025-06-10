@@ -1,4 +1,4 @@
-import { BridgeInterface, Bridge, KeyPair } from "@obsidion/bridge"
+import { BridgeInterface, Bridge } from "@obsidion/bridge"
 import { useEffect, useState } from "react"
 import { useSearchParams } from "react-router-dom"
 import {
@@ -62,14 +62,25 @@ export function useObsidionBridge(isPopup: boolean) {
 
   useEffect(() => {
     const loadBridges = async () => {
-      if (!obsidionRpcService || uiState.component === "AccountNotFound") return
+      if (!obsidionRpcService) return
 
-      const uriParam = searchParams.get("uri")
+      const uri = searchParams.get("uri")
+      const isConnect = searchParams.get("is_connect")
+        ? searchParams.get("is_connect") === "true"
+        : false
 
-      if (isPopup && uriParam) {
-        if (!bridges.has(uriParam)) {
-          await handleJoinBridge(obsidionRpcService, uriParam, true)
+      if (isPopup && uri) {
+        if (!isConnect) {
+          // check if uri exists in ConnectionStorage
+          // TODO: not sure if throwing is enough.
+          // better to show a message to the user?
+          const connectionState = ConnectionStorage.getConnectionState(uri)
+          if (!connectionState) {
+            throw new Error("Connection not found")
+          }
         }
+
+        await handleJoinBridge(obsidionRpcService, uri, isConnect)
       } else {
         console.log("Loading bridges...")
         await loadBridge(obsidionRpcService)
@@ -77,7 +88,7 @@ export function useObsidionBridge(isPopup: boolean) {
     }
 
     loadBridges()
-  }, [searchParams, obsidionRpcService, uiState, isPopup])
+  }, [searchParams, obsidionRpcService, isPopup])
 
   const loadBridge = async (obsidionRpcService: ObsidionRpcService) => {
     // Clean up expired connections (older than 24 hours) before loading
@@ -111,7 +122,7 @@ export function useObsidionBridge(isPopup: boolean) {
     connectionString: string,
     newConnection: boolean,
   ) => {
-    console.log("handleJoinBridge", connectionString, "newConnection", newConnection)
+    console.log("handleJoinBridge for ", connectionString, "newConnection", newConnection)
 
     if (bridges.has(connectionString)) {
       console.log("Connection already exists for", connectionString)

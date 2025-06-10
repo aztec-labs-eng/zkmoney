@@ -43,18 +43,17 @@ export function WalletPopup() {
     ((openObsidionApp: boolean) => void) | null
   >(null)
 
-  console.log("uiState in WalletPopup: ", uiState)
-
   useEffect(() => {
-    console.log("useEffect in WalletPopup: ", bridges, obsidionRpcService)
-
+    if (!isDefined(uiManager, "uiManager")) return
     if (!isDefined(obsidionRpcService, "obsidionRpcService")) return
+    if (bridges.size === 0) {
+      console.log("No bridges found")
+      return
+    }
 
     // Handler for queue updates
     const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
       console.log("Queue updated:", queue)
-
-      if (!isDefined(uiManager, "uiManager")) return
 
       if (queue.length === 0) {
         console.log("queue is empty")
@@ -137,8 +136,6 @@ export function WalletPopup() {
           latestRequest.rpcRequest.params,
           extraParams,
         )
-
-        console.log("methodResult: ", methodResult)
 
         if (connectCall) {
           // Create promise that will be resolved when warning modal is confirmed
@@ -252,9 +249,10 @@ export function WalletPopup() {
         if (connectCall) {
           ConnectionStorage.removeConnectionState(connectionString)
         }
-
-        // Remove from queue and close window on error
+      } finally {
         obsidionRpcService.removeFromQueue(latestRequest.requestId)
+
+        // wait 1.5 seconds before closing
         setTimeout(() => {
           window.close()
         }, 1500)
@@ -263,9 +261,6 @@ export function WalletPopup() {
 
     // Subscribe to the 'queueUpdated' event
     obsidionRpcService.on("queueUpdated", handleQueueUpdate)
-
-    // Initialize with the current queue state
-    handleQueueUpdate(obsidionRpcService.queue)
 
     // Cleanup the event listener on unmount or when rpcService changes
     return () => {
