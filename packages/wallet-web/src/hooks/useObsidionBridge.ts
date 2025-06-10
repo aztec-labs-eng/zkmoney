@@ -10,12 +10,13 @@ import {
   RpcResponse,
   ConnectionStorage,
   AccountStorage,
-  KernelAccountWalletWithKey,
 } from "src/backend"
+import { useNetworkContext } from "src/contexts"
 
 let hasAttemptedJoin = false
 
-export function useObsidionBridge(isPopup: boolean, account?: KernelAccountWalletWithKey) {
+export function useObsidionBridge(isPopup: boolean) {
+  const { pxe } = useNetworkContext()
   const [obsidionRpcService, setObsidionRpcService] = useState<ObsidionRpcService | null>(null)
   const [searchParams] = useSearchParams()
   const [bridges, setBridges] = useState<Map<string, BridgeInterface>>(new Map())
@@ -24,6 +25,7 @@ export function useObsidionBridge(isPopup: boolean, account?: KernelAccountWalle
   const [uiManager, setUiManager] = useState<UIManager | undefined>(undefined)
 
   useEffect(() => {
+    // only set up ui manager if we are in a popup
     if (!isPopup) return
 
     setUiManager(new UIManager())
@@ -37,13 +39,18 @@ export function useObsidionBridge(isPopup: boolean, account?: KernelAccountWalle
   useEffect(() => {
     if (obsidionRpcService) return
 
-    if (!isPopup) {
+    if (isPopup) {
+      if (!uiManager) return
+
+      setObsidionRpcService(new ObsidionRpcService(uiManager))
+    } else {
+      if (!pxe) return
+
       const accLen = AccountStorage.getTotalAccountLen()
       if (accLen === 0) return
+      setObsidionRpcService(new ObsidionRpcService())
     }
-
-    setObsidionRpcService(new ObsidionRpcService(uiManager))
-  }, [obsidionRpcService, uiManager])
+  }, [obsidionRpcService, uiManager, pxe, isPopup])
 
   useEffect(() => {
     if (!uiManager) return

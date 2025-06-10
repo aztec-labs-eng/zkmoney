@@ -14,11 +14,13 @@ import {
   IdentityRegistryTransaction,
   AccountCreationTransaction,
   AccountCreationAction,
+  ContractCallTransaction,
 } from "src/types"
-import { AccountStorage } from "../storages"
+import { AccountStorage, NetworkStorage } from "../storages"
 import { assert } from "ts-essentials"
 import { TransactionQueueService, TransactionQueueItem } from "./TransactionQueueService"
 import { FaucetAction } from "src/types"
+import { createAztecNodeClient, TxHash, TxStatus } from "@aztec/aztec.js"
 
 export class TransactionService {
   private static txQueueListenerAdded = false
@@ -759,7 +761,93 @@ export class TransactionService {
         }
       }
     })
+
+    // Check contract call transactions
+    await this.checkContractCallStatuses()
   }
+
+  // Check status of pending contract call transactions using node.getTxReceipt
+  private static async checkContractCallStatuses() {
+    const currentAccount = AccountStorage.getCurrentAccount()
+    if (!currentAccount) return
+
+    // Find pending ContractCall transactions without queueId
+    const pendingContractCalls = currentAccount.transactions.filter(
+      (tx) =>
+        tx.status === "pending" && !tx.queueId && "action" in tx && tx.action === "contract_call",
+    ) as ContractCallTransaction[]
+
+    if (pendingContractCalls.length === 0) return
+
+    console.log(
+      `[TransactionService] Checking status of ${pendingContractCalls.length} pending contract call transactions`,
+    )
+
+    try {
+      // Get node instance to query transaction receipts
+      const network = NetworkStorage.getNetworkSync()
+      const node = createAztecNodeClient(network.nodeUrl)
+
+      for (const tx of pendingContractCalls) {
+        if (tx.txHash) {
+          try {
+            const txHash = TxHash.fromString(tx.txHash)
+            const receipt = await node.getTxReceipt(txHash)
+
+            console.log(`[TransactionService] Transaction ${tx.txHash} status: ${receipt.status}`)
+
+            // Update status based on receipt
+            if (receipt.status === TxStatus.SUCCESS) {
+              this.updateContractCallTransaction(tx.txHash, "success")
+            } else if (
+              receipt.status === TxStatus.APP_LOGIC_REVERTED ||
+              receipt.status === TxStatus.TEARDOWN_REVERTED ||
+              receipt.status === TxStatus.BOTH_REVERTED ||
+              receipt.status === TxStatus.DROPPED
+            ) {
+              this.updateContractCallTransaction(tx.txHash, "failed")
+            }
+            // If still PENDING, leave it as is
+          } catch (error) {
+            // Transaction might not be found yet, which is normal for very recent transactions
+            console.log(
+              `[TransactionService] Could not get receipt for ${tx.txHash}:`,
+              error instanceof Error ? error.message : error,
+            )
+          }
+        }
+      }
+    } catch (error) {
+      console.error("[TransactionService] Error checking contract call statuses:", error)
+    }
+  }
+
+  // Update a specific contract call transaction status
+  private static updateContractCallTransaction(txHash: string, status: "success" | "failed") {
+    const currentAccount = AccountStorage.getCurrentAccount()
+    if (!currentAccount) return
+
+    const txIndex = currentAccount.transactions.findIndex((tx) => tx.txHash === txHash)
+    if (txIndex >= 0) {
+      const tx = currentAccount.transactions[txIndex]
+
+      // Update transaction status and completion time
+      currentAccount.transactions[txIndex] = {
+        ...tx,
+        status,
+        detailedStatus: status,
+        endTime: Date.now(),
+        progress: 100,
+      }
+
+      AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+      console.log(`[TransactionService] ContractCall transaction ${txHash} updated to ${status}`)
+
+      // Dispatch account update event to trigger UI refresh
+      window.dispatchEvent(new Event("accountUpdated"))
+    }
+  }
+
   public static createEmailRegistryTransaction(
     queueId: string,
     txHash: string,

@@ -50,7 +50,7 @@ export const useAccount = () => {
     loadBridge,
     handleSendResponseToHost,
     getBridge,
-  } = useObsidionBridge(false, kernelAccount)
+  } = useObsidionBridge(false)
 
   useEffect(() => {
     const accountExists = AccountStorage.getTotalAccountLen() > 0 ? true : false
@@ -250,12 +250,12 @@ export const useAccount = () => {
             salt: ACCOUNT_ADDRESS_SALT,
             timeout: isProd ? TESTNET_TIMEOUT : undefined,
             updateStatus: (status: string) => {
-              console.log(`Deployment status: ${status}`)
-              if (
-                isProd &&
-                (status === "Simulating transaction..." || status === "Proving transaction...")
-              ) {
-                setDeploymentStatus(status + " ( This may take more than a minute )")
+              if (isProd) {
+                if (status === "Simulating transaction...") {
+                  setDeploymentStatus(status + " ( This may take more than 30 seconds )")
+                } else if (status === "Proving transaction...") {
+                  setDeploymentStatus(status + " ( This may take more than a minute )")
+                }
                 return
               }
               setDeploymentStatus(status)

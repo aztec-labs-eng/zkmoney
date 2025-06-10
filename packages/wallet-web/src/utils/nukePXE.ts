@@ -1,17 +1,33 @@
 import { NetworkStorage } from "src/backend"
 
+function deleteIndexedDB(dbName: string): Promise<void> {
+  try {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(dbName)
+
+      request.onsuccess = () => resolve()
+      request.onerror = (event) => reject(event)
+      request.onblocked = () => {
+        console.warn("Deletion blocked; close other tabs.")
+        reject(new Error("Deletion blocked; close other tabs."))
+      }
+    })
+  } catch (error) {
+    console.error(`Error deleting IndexedDB database: ${dbName}`, error)
+    throw error
+  }
+}
+
 export const nukePXE = async () => {
   const network = NetworkStorage.getNetworkSync()
 
   try {
     // 1. Clear PXE data from IndexedDB
-    indexedDB.deleteDatabase(`${network.name}/pxe_data`)
+    await deleteIndexedDB(`${network.name}/pxe_data`)
 
     // 2. Clear PXE data from local storage
     network.isInitialized = false
-    console.log("network.isInitialized", network.isInitialized)
     await NetworkStorage.updateNetwork(network.name, network)
-    console.log("network.isInitialized", network.isInitialized)
 
     console.log(`Successfully nuked PXE data for ${network.name}`)
     return true
