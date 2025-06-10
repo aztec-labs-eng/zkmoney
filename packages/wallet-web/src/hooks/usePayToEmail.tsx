@@ -514,6 +514,27 @@ export const usePayToEmail = (wait?: boolean) => {
     }
   }
 
+  const sendPaylinkEmail = async (email: string, paylink: string): Promise<boolean> => {
+    try {
+      console.log("backend url", import.meta.env.VITE_BACKEND_URL)
+      const response = await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/mailgun/send-paylink`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ email, paylink }),
+      })
+
+      if (!response.ok) {
+        throw new Error("Failed to send email")
+      }
+      return true
+    } catch (error) {
+      console.error("Failed to send paylink email:", error)
+      return false
+    }
+  }
+
   // Function to generate a payment link
   const generatePaymentLink = (
     escrowSecret: string,
@@ -544,5 +565,6 @@ export const usePayToEmail = (wait?: boolean) => {
     generatePaymentLink,
     markTransactionAsClaimed,
     markTransactionAsRefunded,
+    sendPaylinkEmail,
   }
 }

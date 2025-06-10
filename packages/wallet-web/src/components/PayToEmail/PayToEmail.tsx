@@ -74,11 +74,15 @@ export function PayToEmail() {
     oldAddress: string
     newAddress: string
   } | null>(null)
+  const [emailSending, setEmailSending] = useState(false)
+  const [emailSent, setEmailSent] = useState(false)
+  const [emailError, setEmailError] = useState<string | null>(null)
 
   // Refs
   const emailInputRef = useRef<HTMLInputElement>(null)
 
-  const { payToEmailService, isProcessing, currentQueueId, sendPaymentToEmail } = usePayToEmail()
+  const { payToEmailService, isProcessing, currentQueueId, sendPaymentToEmail, sendPaylinkEmail } =
+    usePayToEmail()
 
   const { validateAndUpdateEmailContact } = useEmail()
 
@@ -265,6 +269,9 @@ export function PayToEmail() {
     setSelectedContact(null)
     setSelectedSuggestionIndex(-1)
     setAddressUpdatedInfo(null)
+    setEmailSending(false)
+    setEmailSent(false)
+    setEmailError(null)
     localStorage.removeItem("obsidion_send_token_input")
   }
 
@@ -352,6 +359,11 @@ export function PayToEmail() {
           tokenAddress: result.tokenAddress,
           generatedPaylink: result.paymentLink || null,
         })
+
+        // Send paylink via email if we have a valid paylink
+        if (result.paymentLink) {
+          await sendEmail(paymentData.email, result.paymentLink)
+        }
 
         setSuccess(true)
       }
@@ -478,6 +490,27 @@ export function PayToEmail() {
     }
   }
 
+  // Function to send paylink via email
+  const sendEmail = async (email: string, paylink: string) => {
+    try {
+      setEmailSending(true)
+      setEmailError(null)
+
+      const result = await sendPaylinkEmail(email, paylink)
+
+      if (!result) {
+        throw new Error("Failed to send email")
+      }
+
+      setEmailSent(true)
+    } catch (error) {
+      console.error("Failed to send paylink email:", error)
+      setEmailError("Failed to send email notification")
+    } finally {
+      setEmailSending(false)
+    }
+  }
+
   return (
     <div className="w-full h-[50vh]">
       {error && (
@@ -518,6 +551,33 @@ export function PayToEmail() {
                     <Copy className="h-5 w-5" />
                   )}
                 </button>
+              </div>
+
+              {/* Email sending status */}
+              <div className="mb-4">
+                {emailSending && (
+                  <div className="flex items-center gap-2 text-sm text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 p-3 rounded-md">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Mail className="h-4 w-4" />
+                    Sending email to {paymentData.email}...
+                  </div>
+                )}
+
+                {emailSent && !emailSending && (
+                  <div className="flex items-center gap-2 text-sm text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-900/20 p-3 rounded-md">
+                    <CheckCircle className="h-4 w-4" />
+                    <Mail className="h-4 w-4" />
+                    Email sent successfully to {paymentData.email}!
+                  </div>
+                )}
+
+                {emailError && !emailSending && (
+                  <div className="flex items-center gap-2 text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 p-3 rounded-md">
+                    <AlertCircle className="h-4 w-4" />
+                    <Mail className="h-4 w-4" />
+                    {emailError}
+                  </div>
+                )}
               </div>
 
               {escrowData.generatedPaylink ? (
