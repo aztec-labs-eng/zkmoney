@@ -119,49 +119,53 @@ export function Balance() {
       ) : (
         <>
           <div className="px-6 py-4">
-            <div className="flex gap-4 items-center mb-1">
-              <p className="text-xl font-semibold text-gray-800 dark:text-white">Assets</p>
-              <div className="flex items-center gap-2">
-                <div className="group relative">
-                  {/* TODO: Add an error displayed if faucetService is not ready */}
-                  <button
-                    disabled={!faucetService}
-                    onClick={() => setIsFaucetModalOpen(true)}
-                    className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
-                  >
-                    {isFaucetLoading ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <GlassWater className="w-4 h-4" />
-                    )}
-                  </button>
-                  <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                    {isFaucetLoading ? "Getting Faucet Assets" : "Claim Faucet Assets"}
-                  </span>
-                </div>
-                <div className="group relative">
-                  <button
-                    onClick={() => setIsAddTokenModalOpen(true)}
-                    className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
-                  >
-                    <PlusCircleIcon className="w-4 h-4" />
-                  </button>
-                  <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                    Add Asset
-                  </span>
-                </div>
-                <div className="group relative">
-                  <button
-                    onClick={() => setIsRemoveTokenModalOpen(true)}
-                    className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
-                  >
-                    <MinusCircleIcon className="w-4 h-4" />
-                  </button>
-                  <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                    Remove Asset
-                  </span>
+            <div className="flex justify-between items-center mb-1">
+              <div className="flex gap-4 items-center">
+                <p className="text-xl font-semibold text-gray-800 dark:text-white">Assets</p>
+                <div className="flex items-center gap-2">
+                  <div className="group relative">
+                    <button
+                      onClick={() => setIsAddTokenModalOpen(true)}
+                      className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+                    >
+                      <PlusCircleIcon className="w-4 h-4" />
+                    </button>
+                    <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                      Add Asset
+                    </span>
+                  </div>
+                  <div className="group relative">
+                    <button
+                      onClick={() => setIsRemoveTokenModalOpen(true)}
+                      className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+                    >
+                      <MinusCircleIcon className="w-4 h-4" />
+                    </button>
+                    <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                      Remove Asset
+                    </span>
+                  </div>
                 </div>
               </div>
+
+              {/* Claim Assets Button */}
+              <button
+                disabled={!faucetService}
+                onClick={() => setIsFaucetModalOpen(true)}
+                className="px-4 py-2 text-sm font-medium text-white bg-blue-800 hover:bg-blue-900 disabled:bg-gray-400 disabled:cursor-not-allowed rounded-lg transition-colors flex items-center gap-2"
+              >
+                {isFaucetLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Getting Assets
+                  </>
+                ) : (
+                  <>
+                    <GlassWater className="w-4 h-4" />
+                    Claim Assets
+                  </>
+                )}
+              </button>
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 mt-8">
               {currentAssets.map((asset, index) => (
