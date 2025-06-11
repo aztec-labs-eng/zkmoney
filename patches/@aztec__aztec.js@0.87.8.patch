@@ -1,0 +1,29 @@
+diff --git a/dest/contract/deploy_method.d.ts b/dest/contract/deploy_method.d.ts
+index bea38231ccbc885eefed47c6740edd697d5e5d2b..5459039fef09827df0d831c84f853df9ddb7d437 100644
+--- a/dest/contract/deploy_method.d.ts
++++ b/dest/contract/deploy_method.d.ts
+@@ -29,6 +29,8 @@ export type DeployOptions = {
+     skipPublicDeployment?: boolean;
+     /** Skip contract initialization. */
+     skipInitialization?: boolean;
++    /** Extra payloads to include in the deployment. */
++    extraPayloads?: ExecutionPayload[];
+ } & SendMethodOptions;
+ /**
+  * Contract interaction for deployment. Handles class registration, public instance deployment,
+diff --git a/dest/contract/deploy_method.js b/dest/contract/deploy_method.js
+index 0007942e127d798a1f1b393322b63b543c9976fe..95de8179a3547759e8c06b2f70b27801e4590607 100644
+--- a/dest/contract/deploy_method.js
++++ b/dest/contract/deploy_method.js
+@@ -66,10 +66,7 @@ import { DeploySentTx } from './deploy_sent_tx.js';
+             instance: await this.getInstance(options)
+         });
+         const bootstrap = await this.getInitializeExecutionPayload(options);
+-        const exec = [
+-            deployment,
+-            bootstrap
+-        ];
++        const exec = [deployment, bootstrap, ...(options.extraPayloads || [])]
+         const fnCalls = exec.map((exec)=>exec.calls).flat();
+         if (!fnCalls.length) {
+             throw new Error(`No function calls needed to deploy contract ${this.artifact.name}`);
