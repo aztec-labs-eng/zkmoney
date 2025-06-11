@@ -27,7 +27,7 @@ export class FaucetService {
     const queueId = queueService.addToQueue(`Receiving ${tokenType} Faucet Tokens`, 150000)
     queueService.updateStatus(queueId, "signing", 10)
 
-    queueService.updateStatus(queueId, "proving and sending", 30)
+    queueService.updateStatus(queueId, "proving and sending", 40)
 
     try {
       // Store the last transaction hash for the faucet operations
@@ -53,7 +53,7 @@ export class FaucetService {
       }
 
       const result = await this.tokenService.dripToken(token, asset.amount, false)
-      const txHash = (await result.txPromise).txHash
+      const txHash = (await result.txHash).toString()
 
       // Just add the token globally, no longer to the account specifically
       TokenStorage.addToken(token)
@@ -70,7 +70,9 @@ export class FaucetService {
         price: getPriceForSymbol(token.symbol),
       })
 
-      queueService.updateStatus(queueId, "proving", 50)
+      queueService.updateStatus(queueId, "mining", 70)
+
+      await result.txPromise
 
       // Update queue status to success
       queueService.updateStatus(queueId, "success", 100, undefined, txHash)
