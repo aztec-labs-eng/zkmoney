@@ -2,6 +2,7 @@ import path from "path"
 import { defineConfig, loadEnv, Plugin } from "vite"
 import { nodePolyfills, PolyfillOptions } from "vite-plugin-node-polyfills"
 import { visualizer } from "rollup-plugin-visualizer"
+import commonjs from "@rollup/plugin-commonjs"
 
 const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
   return {
@@ -34,6 +35,22 @@ function addCorsHeaders(): Plugin {
   }
 }
 
+function fixPinoImports(): Plugin {
+  return {
+    name: "fix-pino-imports",
+    transform(code, id) {
+      // Transform pino named imports to work with browser build
+      if (code.includes("import { pino } from 'pino'")) {
+        return code.replace(
+          /import\s*{\s*pino\s*}\s*from\s*['"]pino['"]/g,
+          "import pino from 'pino'",
+        )
+      }
+      return null
+    },
+  }
+}
+
 export default defineConfig(() => {
   console.log("process.env.NODE_ENV", process.env.NODE_ENV)
   const isDev = process.env.NODE_ENV === "development"
@@ -41,6 +58,11 @@ export default defineConfig(() => {
   return {
     plugins: [
       nodePolyfillsFix({ protocolImports: true }),
+      commonjs({
+        include: [/pino/, /node_modules/],
+        defaultIsModuleExports: true,
+      }),
+      fixPinoImports(),
       visualizer({
         filename: "dist/stats.html",
         open: true,
@@ -53,9 +75,17 @@ export default defineConfig(() => {
     resolve: {
       alias: {
         src: path.resolve(__dirname, "src"),
+        // Force pino to use browser build
+        pino: path.resolve(
+          __dirname,
+          "../../node_modules/.pnpm/pino@9.7.0/node_modules/pino/browser.js",
+        ),
       },
+      conditions: ["browser", "module", "import", "default"],
     },
     define: {
+      // Fix pino import by defining it globally
+      "import.meta.env.PINO_BROWSER": "true",
       // ...(isDev
       //   ? {
       //       "process.env": JSON.stringify({
@@ -72,6 +102,11 @@ export default defineConfig(() => {
       // https://github.com/vitejs/vite/issues/15618
       // These dependencies have to also be included in devDependencies for this to work!
       exclude: ["@aztec/bb.js", "@aztec/noir-noirc_abi", "@aztec/noir-acvm_js"],
+      include: ["pino", "pino/browser"],
+      esbuildOptions: {
+        // Force pino to be treated as CommonJS and transform to ES6
+        mainFields: ["main", "module"],
+      },
     },
     server: {
       port: 5173,
@@ -79,6 +114,12 @@ export default defineConfig(() => {
     build: {
       commonjsOptions: {
         transformMixedEsModules: true,
+        include: [/pino/, /node_modules/],
+        namedExports: {
+          "pino": ["pino", "default"],
+          "pino/browser": ["pino", "default"],
+        },
+        defaultIsModuleExports: true,
       },
     },
   }

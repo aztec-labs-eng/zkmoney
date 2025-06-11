@@ -20,7 +20,7 @@
     "@aztec/noir-contracts.js": "0.87.8",
     "@aztec/stdlib": "0.87.8",
     "@obsidion/kernel": "workspace:*",
-    "@types/node": "^18.7.23",
+    "@types/node": "^20.17.21",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
@@ -33,11 +33,14 @@
     "update": "^0.7.4",
     "viem": "2.23.7",
     "vite": "^6.3.0",
-    "vite-node": "^3.1.1",
+    "vite-node": "^3.2.3",
     "vitest": "^2.1.5"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
   }
 }
