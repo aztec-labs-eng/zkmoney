@@ -246,6 +246,8 @@ export const useEmail = () => {
             100,
             err instanceof Error ? err.message : "Unknown error",
           )
+          TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
+
           throw err
         }
       } catch (err) {
@@ -342,6 +344,8 @@ export const useEmail = () => {
             100,
             err instanceof Error ? err.message : "Unknown error",
           )
+          TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
+
           throw err
         }
       } catch (err) {
@@ -414,6 +418,7 @@ export const useEmail = () => {
             100,
             err instanceof Error ? err.message : "Unknown error",
           )
+          TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
           throw err
         }
       } catch (err) {

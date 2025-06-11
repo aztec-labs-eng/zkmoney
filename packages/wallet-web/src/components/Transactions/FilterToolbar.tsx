@@ -115,29 +115,6 @@ export function FilterToolbar({
             <ChevronRight className="w-3.5 h-3.5 absolute right-1 top-1/2 -translate-y-1/2 transform rotate-90 text-gray-500 dark:text-gray-400 pointer-events-none" />
           </div>
         </div>
-
-        {/* Status indicator badges */}
-        <div className="flex items-center space-x-2">
-          {statusFilter === "success" && (
-            <div className="flex items-center space-x-1 px-2 py-1 bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300 rounded-md text-xs font-medium">
-              <CheckCircle className="w-3 h-3" />
-              <span>Successful</span>
-            </div>
-          )}
-          {statusFilter === "pending" && (
-            <div className="flex items-center space-x-1 px-2 py-1 bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-300 rounded-md text-xs font-medium">
-              <Clock className="w-3 h-3" />
-              <span>Pending</span>
-            </div>
-          )}
-
-          {statusFilter === "failed" && (
-            <div className="flex items-center space-x-1 px-2 py-1 bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300 rounded-md text-xs font-medium">
-              <XCircle className="w-3 h-3" />
-              <span>Failed</span>
-            </div>
-          )}
-        </div>
       </div>
 
       <div className="flex items-center space-x-2">

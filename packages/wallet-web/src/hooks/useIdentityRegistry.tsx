@@ -318,6 +318,7 @@ export const useIdentityRegistry = () => {
             100,
             error instanceof Error ? error.message : "Unknown error",
           )
+          TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
         }
 
         // Provide more specific error messages
@@ -422,6 +423,7 @@ export const useIdentityRegistry = () => {
             100,
             error instanceof Error ? error.message : "Unknown error",
           )
+          TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
         }
 
         if (error instanceof Error) {
@@ -520,6 +522,7 @@ export const useIdentityRegistry = () => {
             100,
             error instanceof Error ? error.message : "Unknown error",
           )
+          TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
         }
 
         if (error instanceof Error) {
