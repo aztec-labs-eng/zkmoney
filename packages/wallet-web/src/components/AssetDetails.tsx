@@ -282,9 +282,12 @@ function SendComponent({
           </div>
         </div>
 
-        {/* Payment link information message */}
-        {showPaymentLinkInfo && (
-          <div className="mt-2 p-2 text-xs rounded-md bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 flex items-center">
+        {/* Show message when email has no address - moved above AddressInput */}
+        {(showPaymentLinkInfo ||
+          (recipient.label &&
+            recipient.label.includes("@") &&
+            (!recipient.value || recipient.value === "" || recipient.value === "..."))) && (
+          <div className="p-2 text-xs rounded-md bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 flex items-center">
             <Mail className="h-3 w-3 mr-2 flex-shrink-0" />
             <span>Payment to unregistered emails can only be sent from private to private.</span>
           </div>
@@ -330,16 +333,23 @@ function SendComponent({
               {addressUpdatedInfo.newAddress.slice(-4)}
             </div>
           )}
-        </div>
 
-        {recipient.label !== recipient.value && !isEmailRecipient && (
-          <div className="flex justify-end mr-2 -mb-4">
-            <div className="text-xs text-gray-500 text-end dark:text-gray-400">
-              {shortenAddress(recipient.value)}
-            </div>
-            <CopyIconButton size={3} text={recipient.value} />
-          </div>
-        )}
+          {/* Other content when not an unregistered email */}
+          {!(
+            recipient.label &&
+            recipient.label.includes("@") &&
+            (!recipient.value || recipient.value === "" || recipient.value === "...")
+          ) &&
+            recipient.label !== recipient.value &&
+            !isEmailRecipient && (
+              <div className="flex justify-end mr-2 -mb-4">
+                <div className="text-xs text-gray-500 text-end dark:text-gray-400">
+                  {shortenAddress(recipient.value)}
+                </div>
+                <CopyIconButton size={3} text={recipient.value} />
+              </div>
+            )}
+        </div>
       </div>
 
       <div className="flex flex-col gap-2">
@@ -402,7 +412,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { sendTxHash, isLoading, error, setError, setSendTxHash, sendToken } = useTokenAction(
     tokenService ?? null,
   )
-  const { payToEmailService } = usePayToEmail()
+  const { payToEmailService, sendPaylinkEmail } = usePayToEmail()
   const [queueId, setQueueId] = useState<string | null>(null)
 
   // Get the showPaymentLinkModal function from context
@@ -438,6 +448,9 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     oldAddress: string
     newAddress: string
   } | null>(null)
+  const [emailSending, setEmailSending] = useState(false)
+  const [emailSent, setEmailSent] = useState(false)
+  const [emailError, setEmailError] = useState<string | null>(null)
 
   // Get the global singleton instance instead of creating a new one
   const transactionQueueService = TransactionQueueService.getInstance()
@@ -589,27 +602,43 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
         const validationResult = await validateAndUpdateEmailContact(email)
 
-        if (validationResult.wasUpdated && validationResult.address) {
-          // Address was updated from registry
-          setAddressUpdatedInfo({
-            oldAddress: suggestion.value,
-            newAddress: validationResult.address,
-          })
+        if (validationResult.wasUpdated) {
+          if (validationResult.address) {
+            // Address was updated from registry
+            setAddressUpdatedInfo({
+              oldAddress: suggestion.value,
+              newAddress: validationResult.address,
+            })
 
-          // Extract the name from the suggestion (before the email part)
-          const nameMatch = suggestion.label.match(/^([^(]+)/)
-          const name = nameMatch ? nameMatch[1].trim() : email.split("@")[0]
+            // Extract the name from the suggestion (before the email part)
+            const nameMatch = suggestion.label.match(/^([^(]+)/)
+            const name = nameMatch ? nameMatch[1].trim() : email.split("@")[0]
 
-          // Update the recipient with the new address and properly formatted label
-          setRecipient({
-            label: `${name} (${email})`,
-            value: validationResult.address,
-          })
-          // Return early to prevent AutocompleteInput from overwriting our updated state
-          return
+            // Update the recipient with the new address and properly formatted label
+            setRecipient({
+              label: `${name} (${email})`,
+              value: validationResult.address,
+            })
+            // Return early to prevent AutocompleteInput from overwriting our updated state
+            return
+          } else {
+            // Email is no longer linked to an address - keep email but clear address
+            // Extract the name from the suggestion (before the email part)
+            const nameMatch = suggestion.label.match(/^([^(]+)/)
+            const name = nameMatch ? nameMatch[1].trim() : email.split("@")[0]
+
+            setRecipient({
+              label: `${name} (${email})`,
+              value: "", // Clear the address but keep the email visible
+            })
+            return
+          }
         } else if (validationResult.success && validationResult.address) {
           // Address is current and matches registry
           console.log(`Email contact address is up to date for ${email}`)
+        } else if (!validationResult.success) {
+          // Email not found in registry at all
+          console.log(`Email ${email} not found in registry`)
         }
       } catch (error) {
         console.warn("Failed to validate email contact:", error)
@@ -634,6 +663,9 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     setPersistedEmailLookupStatus(null)
     setAddressUpdatedInfo(null)
     setIsValidatingContact(false)
+    setEmailSending(false)
+    setEmailSent(false)
+    setEmailError(null)
 
     // Clear from localStorage
     localStorage.removeItem("obsidion_send_token_input")
@@ -1115,7 +1147,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                       disabled={
                         !amount ||
                         !!amountError ||
-                        !recipient.value ||
+                        (!recipient.value && !isEmailRecipient) ||
+                        (recipient.value === "..." && !isEmailRecipient) ||
                         isEmailLookupLoading ||
                         (isEmailRecipient && !emailLookupStatus?.success && !payToEmailService)
                       }
@@ -1125,7 +1158,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                       isLoading ||
                       !amount ||
                       !!amountError ||
-                      !recipient.value ||
+                      (!recipient.value && !isEmailRecipient) ||
+                      (recipient.value === "..." && !isEmailRecipient) ||
                       isEmailLookupLoading ||
                       (isEmailRecipient && !emailLookupStatus?.success && !payToEmailService)
                         ? "bg-purple-300 dark:bg-blue-500 dark:opacity-50 cursor-not-allowed"

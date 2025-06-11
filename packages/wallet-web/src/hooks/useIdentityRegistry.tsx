@@ -1,6 +1,6 @@
 import { useEffect, useCallback, useRef, useState } from "react"
 import { IdentityStorage, TransactionService } from "src/backend"
-import { useNetworkContext, useContractServiceContext } from "src/contexts"
+import { useNetworkContext, useContractServiceContext, useAccountContext } from "src/contexts"
 import {
   IdentityRegistryService,
   ZKPassportHelper,
@@ -13,6 +13,7 @@ import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpass
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { KernelAccountWalletWithKey } from "src/backend"
 import assert from "assert"
+import { AztecAddress } from "@aztec/aztec.js"
 
 export interface VerificationStatus {
   verified: boolean
@@ -41,6 +42,7 @@ export const useIdentityRegistry = () => {
   const [isRemovingZkID, setIsRemovingZkID] = useState(false)
   const [removalSuccess, setRemovalSuccess] = useState(false)
   const [queueId, setQueueId] = useState<string | null>(null)
+  const { kernelAccount } = useAccountContext()
 
   // Use refs to store proofs to avoid state update issues
   const proofsRef = useRef<ProofResult[]>([])
@@ -181,6 +183,21 @@ export const useIdentityRegistry = () => {
       setIsLoading(false)
     }
   }, [])
+
+  const checkOtherUserZkID = useCallback(
+    async (address: string) => {
+      if (!identityRegistryService || !address || !kernelAccount) return false
+      try {
+        const aztecAddress = AztecAddress.fromString(address)
+        const result = await identityRegistryService.checkOtherUserZkID(kernelAccount, aztecAddress)
+        return result
+      } catch (error) {
+        console.error("Error checking other user ZKID:", error)
+        return false
+      }
+    },
+    [identityRegistryService],
+  )
 
   const checkExistingZkID = useCallback(
     async (kernelAccount?: KernelAccountWalletWithKey) => {
@@ -543,5 +560,6 @@ export const useIdentityRegistry = () => {
     removeZkIDWithAddress,
     removeZkIDWithProof,
     resetError,
+    checkOtherUserZkID,
   }
 }

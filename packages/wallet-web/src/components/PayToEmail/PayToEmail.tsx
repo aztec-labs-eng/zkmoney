@@ -9,6 +9,7 @@ import {
   Mail,
   Coins,
   GlassWater,
+  Shield,
 } from "lucide-react"
 import { useAssetContext } from "src/contexts"
 import cn from "classnames"
@@ -73,11 +74,15 @@ export function PayToEmail() {
     oldAddress: string
     newAddress: string
   } | null>(null)
+  const [emailSending, setEmailSending] = useState(false)
+  const [emailSent, setEmailSent] = useState(false)
+  const [emailError, setEmailError] = useState<string | null>(null)
 
   // Refs
   const emailInputRef = useRef<HTMLInputElement>(null)
 
-  const { payToEmailService, isProcessing, currentQueueId, sendPaymentToEmail } = usePayToEmail()
+  const { payToEmailService, isProcessing, currentQueueId, sendPaymentToEmail, sendPaylinkEmail } =
+    usePayToEmail()
 
   const { validateAndUpdateEmailContact } = useEmail()
 
@@ -190,26 +195,42 @@ export function PayToEmail() {
           setIsValidatingContact(true)
           const validationResult = await validateAndUpdateEmailContact(suggestion.email)
 
-          if (validationResult.wasUpdated && validationResult.address) {
-            // Address was updated from registry
-            const updatedContact = {
-              ...suggestion,
-              address: validationResult.address,
+          if (validationResult.wasUpdated) {
+            if (validationResult.address) {
+              // Address was updated from registry
+              const updatedContact = {
+                ...suggestion,
+                address: validationResult.address,
+              }
+              setSelectedContact(updatedContact)
+
+              // Show user-friendly notification about the address update
+              setAddressUpdatedInfo({
+                oldAddress: suggestion.address,
+                newAddress: validationResult.address,
+              })
+
+              console.log(
+                `Email contact address was updated for ${suggestion.email}: ${suggestion.address} → ${validationResult.address}`,
+              )
+            } else {
+              // Email is no longer linked to an address - keep selection but update contact
+              const updatedContact = {
+                ...suggestion,
+                address: "", // Clear the address but keep the contact
+              }
+              setSelectedContact(updatedContact)
+
+              console.log(
+                `Email contact ${suggestion.email} is no longer linked to an address, but can still receive paylinks`,
+              )
             }
-            setSelectedContact(updatedContact)
-
-            // Show user-friendly notification about the address update
-            setAddressUpdatedInfo({
-              oldAddress: suggestion.address,
-              newAddress: validationResult.address,
-            })
-
-            console.log(
-              `Email contact address was updated for ${suggestion.email}: ${suggestion.address} → ${validationResult.address}`,
-            )
           } else if (validationResult.success && validationResult.address) {
             // Address is current and matches registry
             console.log(`Email contact address is up to date for ${suggestion.email}`)
+          } else if (!validationResult.success) {
+            // Email not found in registry at all
+            console.log(`Email ${suggestion.email} not found in registry`)
           }
         } catch (error) {
           console.warn("Failed to validate email contact:", error)
@@ -248,6 +269,9 @@ export function PayToEmail() {
     setSelectedContact(null)
     setSelectedSuggestionIndex(-1)
     setAddressUpdatedInfo(null)
+    setEmailSending(false)
+    setEmailSent(false)
+    setEmailError(null)
     localStorage.removeItem("obsidion_send_token_input")
   }
 
@@ -284,16 +308,17 @@ export function PayToEmail() {
 
     try {
       // Create the effective email lookup status for this transaction
-      const effectiveEmailLookupStatus = selectedContact
-        ? {
-            success: true,
-            message: `Using address from contacts: ${selectedContact.address?.slice(
-              0,
-              6,
-            )}...${selectedContact.address?.slice(-4)}`,
-            address: selectedContact.address,
-          }
-        : emailLookupStatus
+      const effectiveEmailLookupStatus =
+        selectedContact && selectedContact.address && selectedContact.address.trim() !== ""
+          ? {
+              success: true,
+              message: `Using address from contacts: ${selectedContact.address.slice(
+                0,
+                6,
+              )}...${selectedContact.address.slice(-4)}`,
+              address: selectedContact.address,
+            }
+          : emailLookupStatus
 
       console.log(`Sending payment with recipient address: ${effectiveEmailLookupStatus?.address}`)
 
@@ -334,6 +359,11 @@ export function PayToEmail() {
           tokenAddress: result.tokenAddress,
           generatedPaylink: result.paymentLink || null,
         })
+
+        // Send paylink via email if we have a valid paylink
+        if (result.paymentLink) {
+          await sendEmail(paymentData.email, result.paymentLink)
+        }
 
         setSuccess(true)
       }
@@ -422,7 +452,7 @@ export function PayToEmail() {
 
   // Memoize email lookup status conversion
   const emailLookupStatus = useMemo(() => {
-    if (selectedContact) {
+    if (selectedContact && selectedContact.address && selectedContact.address.trim() !== "") {
       return {
         success: true,
         message: `Using address from contacts: ${selectedContact.address.slice(
@@ -460,8 +490,29 @@ export function PayToEmail() {
     }
   }
 
+  // Function to send paylink via email
+  const sendEmail = async (email: string, paylink: string) => {
+    try {
+      setEmailSending(true)
+      setEmailError(null)
+
+      const result = await sendPaylinkEmail(email, paylink)
+
+      if (!result) {
+        throw new Error("Failed to send email")
+      }
+
+      setEmailSent(true)
+    } catch (error) {
+      console.error("Failed to send paylink email:", error)
+      setEmailError("Failed to send email notification")
+    } finally {
+      setEmailSending(false)
+    }
+  }
+
   return (
-    <div className="w-full">
+    <div className="w-full h-[50vh]">
       {error && (
         <div className="mb-4 rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200 flex items-center gap-2 animate-fadeIn">
           <AlertCircle className="h-5 w-5 flex-shrink-0" />
@@ -500,6 +551,33 @@ export function PayToEmail() {
                     <Copy className="h-5 w-5" />
                   )}
                 </button>
+              </div>
+
+              {/* Email sending status */}
+              <div className="mb-4">
+                {emailSending && (
+                  <div className="flex items-center gap-2 text-sm text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 p-3 rounded-md">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Mail className="h-4 w-4" />
+                    Sending email to {paymentData.email}...
+                  </div>
+                )}
+
+                {emailSent && !emailSending && (
+                  <div className="flex items-center gap-2 text-sm text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-900/20 p-3 rounded-md">
+                    <CheckCircle className="h-4 w-4" />
+                    <Mail className="h-4 w-4" />
+                    Email sent successfully to {paymentData.email}!
+                  </div>
+                )}
+
+                {emailError && !emailSending && (
+                  <div className="flex items-center gap-2 text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 p-3 rounded-md">
+                    <AlertCircle className="h-4 w-4" />
+                    <Mail className="h-4 w-4" />
+                    {emailError}
+                  </div>
+                )}
               </div>
 
               {escrowData.generatedPaylink ? (
@@ -658,19 +736,38 @@ export function PayToEmail() {
                 {addressUpdatedInfo.newAddress.slice(-4)}
               </div>
             )}
+
+            {/* Show message when selected contact has no address */}
+            {selectedContact &&
+              selectedContact.email &&
+              (!selectedContact.address ||
+                selectedContact.address === "" ||
+                selectedContact.address === "...") && (
+                <div className="text-xs rounded p-2 flex items-center gap-2 transition-all duration-200 bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400">
+                  <AlertCircle className="w-3 h-3" />
+                  <span>Email not found in registry, will generate paylink</span>
+                </div>
+              )}
           </div>
 
           <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-gray-700 dark:text-gray-300 flex items-center gap-2">
-              <Coins className="h-4 w-4 text-purple-500 dark:text-blue-400" />
-              Asset
-            </label>
+            <div className="flex items-center justify-between">
+              <label className="text-sm font-medium text-gray-700 dark:text-gray-300 flex items-center gap-2">
+                <Coins className="h-4 w-4 text-purple-500 dark:text-blue-400" />
+                Asset
+              </label>
+              <span className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                <Shield className="w-3 h-3 text-purple-500 dark:text-blue-400" />
+                Private Payments Only
+              </span>
+            </div>
             {selectedAsset && assets && assets.length > 0 ? (
               <AssetDropdown
                 selectedAsset={selectedAsset}
                 assets={assets}
                 onAssetSelect={setSelectedAsset}
                 onGetAssets={() => setIsFaucetModalOpen(true)}
+                showPrivateBalanceOnly={true}
               />
             ) : (
               <div className="flex items-center justify-between p-2 text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded-md">
