@@ -78,11 +78,36 @@ export function Balance() {
     }
   }
 
-  const handleAddToken = async (address: string) => {
-    console.log("Adding asset...", address)
+  const handleAddToken = async (tokenData: { address: string; tokenInfo?: any }) => {
+    console.log("Adding token...", tokenData.address)
+    if (!tokenService) {
+      console.error("PXE or Aztec Node or Token Service not found")
+      return
+    }
 
     try {
-      await addToken(address)
+      let tokenInfo = tokenData.tokenInfo
+
+      // Only fetch token information if not already provided
+      if (!tokenInfo) {
+        console.log("Fetching token information for", tokenData.address)
+        tokenInfo = await tokenService.fetchTokenInformation(tokenData.address)
+        if (!tokenInfo) {
+          console.error("Token information not found")
+          return
+        }
+      } else {
+        console.log("Using provided token information for", tokenData.address)
+      }
+
+      // Just add the token globally now
+      TokenStorage.addToken({
+        address: tokenData.address,
+        name: tokenInfo.name,
+        symbol: tokenInfo.symbol,
+        decimals: tokenInfo.decimals,
+      })
+      
       loadAssets(true)
     } catch (error) {
       console.error("Error adding asset:", error)
