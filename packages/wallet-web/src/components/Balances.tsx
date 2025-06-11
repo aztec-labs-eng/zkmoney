@@ -152,7 +152,7 @@ export function Balance() {
               <button
                 disabled={!faucetService}
                 onClick={() => setIsFaucetModalOpen(true)}
-                className="px-4 py-2 text-sm font-medium text-white bg-blue-800 hover:bg-blue-900 disabled:bg-gray-400 disabled:cursor-not-allowed rounded-lg transition-colors flex items-center gap-2"
+                className="px-4 py-2 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-800 hover:bg-purple-100 dark:hover:bg-blue-900 disabled:bg-gray-400 disabled:cursor-not-allowed rounded-lg transition-colors flex items-center gap-2"
               >
                 {isFaucetLoading ? (
                   <>
@@ -162,7 +162,7 @@ export function Balance() {
                 ) : (
                   <>
                     <GlassWater className="w-4 h-4" />
-                    Claim Assets
+                    Add Assets
                   </>
                 )}
               </button>
