@@ -20,21 +20,21 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
 
   const mailgun = new Mailgun(FormData)
   const mg = mailgun.client({
-    username: "Obsidion",
+    username: "api",
     key: process.env.MAILGUN_API_KEY || "API_KEY",
     // When you have an EU-domain, you must specify the endpoint:
     // url: "https://api.eu.mailgun.net"
   })
 
   try {
-    const data = await mg.messages.create("sandboxf9997f0487a9414eb6bba3b0b93ba599.mailgun.org", {
-      from: "Mailgun Sandbox <postmaster@sandboxf9997f0487a9414eb6bba3b0b93ba599.mailgun.org>",
+    const data = await mg.messages.create("mg.obsidion.xyz", {
+      from: "Obsidion Wallet <postmaster@mg.obsidion.xyz>",
       to: [email],
       subject: "Obsidion Paylink",
       text: `Hello! 
             You have a new paylink! 
             ${paylink} 
-            Please claim this in the obsidion wallet app!`,
+            Someone has sent you an asset to your email address. Please claim this in the obsidion wallet app!`,
       html: `<!DOCTYPE html>
              <html>
              <head>

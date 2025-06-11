@@ -1,6 +1,17 @@
 import { useState, useEffect } from "react"
-import { XIcon, Copy, Share2, CheckCircle, Mail, Coins, SendIcon } from "lucide-react"
+import {
+  XIcon,
+  Copy,
+  Share2,
+  CheckCircle,
+  Mail,
+  Coins,
+  SendIcon,
+  Loader2,
+  AlertCircle,
+} from "lucide-react"
 import { PaymentLinkData } from "../contexts/PaymentLinkContext"
+import { usePayToEmail } from "../hooks"
 
 interface PaymentLinkModalProps {
   paymentLinkData: PaymentLinkData
@@ -9,7 +20,11 @@ interface PaymentLinkModalProps {
 
 export function PaymentLinkModal({ paymentLinkData, onClose }: PaymentLinkModalProps) {
   const [copiedPaylink, setCopiedPaylink] = useState(false)
+  const [emailSending, setEmailSending] = useState(false)
+  const [emailSent, setEmailSent] = useState(false)
+  const [emailError, setEmailError] = useState<string | null>(null)
   const { paymentLink, email, amount, symbol, price } = paymentLinkData
+  const { sendPaylinkEmail } = usePayToEmail()
 
   // Close modal on escape key
   useEffect(() => {
@@ -22,6 +37,32 @@ export function PaymentLinkModal({ paymentLinkData, onClose }: PaymentLinkModalP
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
   }, [onClose])
+
+  // Send email automatically when modal opens (only once)
+  useEffect(() => {
+    const sendEmail = async () => {
+      try {
+        setEmailSending(true)
+        setEmailError(null)
+
+        const result = await sendPaylinkEmail(email, paymentLink)
+
+        if (!result) {
+          throw new Error("Failed to send email")
+        }
+
+        setEmailSent(true)
+      } catch (error) {
+        console.error("Failed to send paylink email:", error)
+        setEmailError("Failed to send email notification")
+      } finally {
+        setEmailSending(false)
+      }
+    }
+
+    sendEmail()
+    // Only run once when component mounts - no dependencies to avoid loops
+  }, [])
 
   const copyToClipboard = async (text: string) => {
     try {
@@ -92,6 +133,33 @@ export function PaymentLinkModal({ paymentLinkData, onClose }: PaymentLinkModalP
           <p className="text-center text-gray-600 dark:text-gray-400 mb-6">
             Send this link to {email} so they can claim their payment.
           </p>
+
+          {/* Email sending status */}
+          <div className="mb-4">
+            {emailSending && (
+              <div className="flex items-center gap-2 text-sm text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 p-3 rounded-md">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <Mail className="h-4 w-4" />
+                Sending email to {email}...
+              </div>
+            )}
+
+            {emailSent && !emailSending && (
+              <div className="flex items-center gap-2 text-sm text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-900/20 p-3 rounded-md">
+                <CheckCircle className="h-4 w-4" />
+                <Mail className="h-4 w-4" />
+                Email sent successfully to {email}!
+              </div>
+            )}
+
+            {emailError && !emailSending && (
+              <div className="flex items-center gap-2 text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 p-3 rounded-md">
+                <AlertCircle className="h-4 w-4" />
+                <Mail className="h-4 w-4" />
+                {emailError}
+              </div>
+            )}
+          </div>
 
           {/* Payment link card */}
           <div className="bg-purple-50 dark:bg-blue-900/30 rounded-lg p-5 border border-purple-200 dark:border-blue-800 transition-all duration-200 hover:shadow-md mb-4">
