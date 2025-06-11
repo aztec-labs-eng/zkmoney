@@ -77,23 +77,31 @@ export function Balance() {
     }
   }
 
-  const handleAddToken = async (address: string) => {
-    console.log("Adding token...", address)
+  const handleAddToken = async (tokenData: { address: string; tokenInfo?: any }) => {
+    console.log("Adding token...", tokenData.address)
     if (!tokenService) {
       console.error("PXE or Aztec Node or Token Service not found")
       return
     }
 
     try {
-      const tokenInfo = await tokenService.fetchTokenInformation(address)
+      let tokenInfo = tokenData.tokenInfo
+
+      // Only fetch token information if not already provided
       if (!tokenInfo) {
-        console.error("Token information not found")
-        return
+        console.log("Fetching token information for", tokenData.address)
+        tokenInfo = await tokenService.fetchTokenInformation(tokenData.address)
+        if (!tokenInfo) {
+          console.error("Token information not found")
+          return
+        }
+      } else {
+        console.log("Using provided token information for", tokenData.address)
       }
 
       // Just add the token globally now
       TokenStorage.addToken({
-        address,
+        address: tokenData.address,
         name: tokenInfo.name,
         symbol: tokenInfo.symbol,
         decimals: tokenInfo.decimals,
@@ -163,7 +171,7 @@ export function Balance() {
                     <PlusCircleIcon className="w-4 h-4" />
                   </button>
                   <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                    Add Token
+                    Add Asset
                   </span>
                 </div>
                 <div className="group relative">
@@ -174,7 +182,7 @@ export function Balance() {
                     <MinusCircleIcon className="w-4 h-4" />
                   </button>
                   <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                    Remove Token
+                    Remove Asset
                   </span>
                 </div>
               </div>
