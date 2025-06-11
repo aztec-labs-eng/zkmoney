@@ -412,7 +412,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { sendTxHash, isLoading, error, setError, setSendTxHash, sendToken } = useTokenAction(
     tokenService ?? null,
   )
-  const { payToEmailService } = usePayToEmail()
+  const { payToEmailService, sendPaylinkEmail } = usePayToEmail()
   const [queueId, setQueueId] = useState<string | null>(null)
 
   // Get the showPaymentLinkModal function from context
@@ -448,6 +448,9 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     oldAddress: string
     newAddress: string
   } | null>(null)
+  const [emailSending, setEmailSending] = useState(false)
+  const [emailSent, setEmailSent] = useState(false)
+  const [emailError, setEmailError] = useState<string | null>(null)
 
   // Get the global singleton instance instead of creating a new one
   const transactionQueueService = TransactionQueueService.getInstance()
@@ -660,6 +663,9 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     setPersistedEmailLookupStatus(null)
     setAddressUpdatedInfo(null)
     setIsValidatingContact(false)
+    setEmailSending(false)
+    setEmailSent(false)
+    setEmailError(null)
 
     // Clear from localStorage
     localStorage.removeItem("obsidion_send_token_input")
