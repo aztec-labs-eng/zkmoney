@@ -1,8 +1,20 @@
-import { Filter, ChevronLeft, ChevronRight, RefreshCcw, Loader2 } from "lucide-react"
+import {
+  ChevronLeft,
+  ChevronRight,
+  RefreshCcw,
+  Loader2,
+  Clock,
+  CheckCircle,
+  XCircle,
+} from "lucide-react"
 
 type FilterToolbarProps = {
-  filter: string
-  setFilter: (filter: string) => void
+  mainFilter: string
+  subFilter: string
+  statusFilter: string
+  setMainFilter: (filter: string) => void
+  setSubFilter: (filter: string) => void
+  setStatusFilter: (filter: string) => void
   currentPage: number
   totalPages: number
   goToNextPage: () => void
@@ -12,41 +24,122 @@ type FilterToolbarProps = {
 }
 
 export function FilterToolbar({
-  filter,
-  setFilter,
+  mainFilter,
+  subFilter,
+  statusFilter,
+  setMainFilter,
+  setSubFilter,
+  setStatusFilter,
   currentPage,
   totalPages,
   goToNextPage,
   goToPrevPage,
   refreshTransactions,
-  transactionsLoading
+  transactionsLoading,
 }: FilterToolbarProps) {
+  // Get sub-filter options based on main filter
+  const getSubFilterOptions = () => {
+    if (mainFilter === "transactions") {
+      return [
+        { value: "all", label: "All Transactions" },
+        { value: "token", label: "Token Transfers" },
+        { value: "email-payment", label: "Email Payments" },
+        { value: "contract", label: "Contract Interactions" },
+      ]
+    } else if (mainFilter === "actions") {
+      return [
+        { value: "all", label: "All Actions" },
+        { value: "account", label: "Account Operations" },
+        { value: "email-registry", label: "Email Registry" },
+        { value: "zkid-registry", label: "ZKID Registry" },
+      ]
+    }
+    return [{ value: "all", label: "All" }]
+  }
+
   return (
     <div className="flex items-end justify-between mb-4">
-      <div className="flex items-center space-x-2">
+      <div className="flex items-center space-x-3">
+        {/* Main Category Filter */}
         <div className="relative group">
-          <div className="flex items-center h-7 px-2 bg-gray-100 dark:bg-gray-800 rounded-md cursor-pointer">
-            <Filter className="w-3.5 h-3.5 text-gray-600 dark:text-gray-400 mr-1" />
+          <div className="flex items-center h-7 px-2 bg-gray-100 dark:bg-gray-700  rounded-md cursor-pointer">
             <select
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
+              value={mainFilter}
+              onChange={(e) => {
+                setMainFilter(e.target.value)
+                setSubFilter("all") // Reset sub-filter when main filter changes
+              }}
               className="text-xs appearance-none bg-transparent text-gray-700 dark:text-gray-300 pr-6 cursor-pointer focus:outline-none"
             >
-              <option value="all">All Transactions</option>
-              <option value="token">Token Transfers</option>
-              <option value="email-payment">Email Payments</option>
-              <option value="email-registry">Email Registry</option>
-              <option value="zkid-registry">ZKID Registry</option>
-              <option value="account">Account Operations</option>
-              <option value="contract">Contract Interactions</option>
+              <option value="all">All</option>
+              <option value="transactions">Transactions</option>
+              <option value="actions">Actions</option>
             </select>
             <ChevronRight className="w-3.5 h-3.5 absolute right-1 top-1/2 -translate-y-1/2 transform rotate-90 text-gray-500 dark:text-gray-400 pointer-events-none" />
           </div>
-          <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-            Filter transactions
-          </span>
+        </div>
+
+        {/* Sub Filter - only show if main filter is not "all" */}
+        {mainFilter !== "all" && (
+          <div className="relative group">
+            <div className="flex items-center h-7 px-2 bg-gray-50 dark:bg-gray-700 rounded-md cursor-pointer">
+              <select
+                value={subFilter}
+                onChange={(e) => setSubFilter(e.target.value)}
+                className="text-xs appearance-none bg-transparent text-gray-700 dark:text-gray-300 pr-6 cursor-pointer focus:outline-none"
+              >
+                {getSubFilterOptions().map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <ChevronRight className="w-3.5 h-3.5 absolute right-1 top-1/2 -translate-y-1/2 transform rotate-90 text-gray-500 dark:text-gray-400 pointer-events-none" />
+            </div>
+          </div>
+        )}
+
+        {/* Status Filter */}
+        <div className="relative group">
+          <div className="flex items-center h-7 px-2 bg-gray-50 dark:bg-gray-600 rounded-md cursor-pointer">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="text-xs appearance-none bg-transparent text-gray-700 dark:text-gray-300 pr-6 cursor-pointer focus:outline-none"
+            >
+              <option value="all">All Status</option>
+              <option value="success">Successful</option>
+              <option value="pending">Pending</option>
+              <option value="failed">Failed</option>
+            </select>
+            <ChevronRight className="w-3.5 h-3.5 absolute right-1 top-1/2 -translate-y-1/2 transform rotate-90 text-gray-500 dark:text-gray-400 pointer-events-none" />
+          </div>
+        </div>
+
+        {/* Status indicator badges */}
+        <div className="flex items-center space-x-2">
+          {statusFilter === "success" && (
+            <div className="flex items-center space-x-1 px-2 py-1 bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300 rounded-md text-xs font-medium">
+              <CheckCircle className="w-3 h-3" />
+              <span>Successful</span>
+            </div>
+          )}
+          {statusFilter === "pending" && (
+            <div className="flex items-center space-x-1 px-2 py-1 bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-300 rounded-md text-xs font-medium">
+              <Clock className="w-3 h-3" />
+              <span>Pending</span>
+            </div>
+          )}
+
+          {statusFilter === "failed" && (
+            <div className="flex items-center space-x-1 px-2 py-1 bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-300 rounded-md text-xs font-medium">
+              <XCircle className="w-3 h-3" />
+              <span>Failed</span>
+            </div>
+          )}
         </div>
       </div>
+
       <div className="flex items-center space-x-2">
         <div className="flex items-center space-x-2 bg-gray-100 dark:bg-gray-800 rounded-md h-7">
           <button
@@ -85,4 +178,4 @@ export function FilterToolbar({
       </div>
     </div>
   )
-} 
+}
