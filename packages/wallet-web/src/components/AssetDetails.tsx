@@ -840,13 +840,23 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
         // Show the payment link in a separate modal
         if (showPaymentLinkModal) {
-          showPaymentLinkModal({
-            paymentLink: paylink,
-            email: email,
-            amount: amount,
-            symbol: selectedAsset.symbol,
-            price: selectedAsset.price || 0,
-          })
+          //send the email
+          let emailSent = false
+          const result = await sendPaylinkEmail(email, paylink, txHash)
+          if (result) {
+            emailSent = true
+          }
+
+          showPaymentLinkModal(
+            {
+              paymentLink: paylink,
+              email: email,
+              amount: amount,
+              symbol: selectedAsset.symbol,
+              price: selectedAsset.price || 0,
+            },
+            emailSent,
+          )
         }
       } else {
         // Regular token transfer handling (existing code)

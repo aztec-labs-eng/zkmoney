@@ -733,6 +733,7 @@ export class PayToEmailService extends EventEmitter {
     if (!metadata.contractInstance) {
       metadata.contractInstance = await this.node.getContract(contractAddress)
       console.log("Fetched contract instance:", metadata.contractInstance)
+      console.log("Contract instance class ID:", metadata.contractInstance?.currentContractClassId)
     }
 
     if (!metadata.contractInstance) {

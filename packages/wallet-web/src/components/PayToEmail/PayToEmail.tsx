@@ -395,8 +395,8 @@ export function PayToEmail() {
         })
 
         // Send paylink via email if we have a valid paylink
-        if (result.paymentLink) {
-          await sendEmail(paymentData.email, result.paymentLink)
+        if (result.paymentLink && result.txHash) {
+          await sendEmail(paymentData.email, result.paymentLink, result.txHash)
         }
 
         setSuccess(true)
@@ -525,12 +525,12 @@ export function PayToEmail() {
   }
 
   // Function to send paylink via email
-  const sendEmail = async (email: string, paylink: string) => {
+  const sendEmail = async (email: string, paylink: string, txHash: string) => {
     try {
       setEmailSending(true)
       setEmailError(null)
 
-      const result = await sendPaylinkEmail(email, paylink)
+      const result = await sendPaylinkEmail(email, paylink, txHash)
 
       if (!result) {
         throw new Error("Failed to send email")

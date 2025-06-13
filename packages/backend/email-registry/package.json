@@ -5,18 +5,25 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "dev": "tsc --watch",
-    "start": "tsx app.ts"
+    "start": "tsx app.ts",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "devDependencies": {
     "@types/bun": "latest",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
-    "@types/node-cron": "^3.0.11"
+    "@types/node-cron": "^3.0.11",
+    "@types/supertest": "^6.0.3",
+    "supertest": "^7.1.1",
+    "vitest": "^1.6.1"
   },
   "peerDependencies": {
     "typescript": "5.7.3"
   },
   "dependencies": {
+    "@aztec/aztec.js": "0.87.2",
+    "@aztec/stdlib": "0.87.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",

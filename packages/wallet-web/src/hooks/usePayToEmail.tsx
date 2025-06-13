@@ -13,6 +13,7 @@ import { TransactionQueueService } from "src/backend/services/TransactionQueueSe
 import { TransactionService, AccountStorage } from "src/backend"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "./useEmail"
+import { getEmailRegistryURL } from "src/utils/constants"
 
 export interface EmailPaymentResult {
   success: boolean
@@ -569,19 +570,31 @@ export const usePayToEmail = (wait?: boolean) => {
     }
   }
 
-  const sendPaylinkEmail = async (email: string, paylink: string): Promise<boolean> => {
+  const sendPaylinkEmail = async (
+    email: string,
+    paylink: string,
+    txHash: string,
+  ): Promise<boolean> => {
+    console.log("Sending paylink email to:", getEmailRegistryURL())
+    console.log("Paylink:", paylink)
+    console.log("TxHash:", txHash)
+    console.log("Email:", email)
     try {
-      console.log("backend url", import.meta.env.VITE_BACKEND_URL)
-      const response = await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/mailgun/send-paylink`, {
+      const response = await fetch(`${getEmailRegistryURL()}/api/mailgun/send-paylink`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ email, paylink }),
+        body: JSON.stringify({ email, paylink, txHash }),
       })
 
+      console.log("Response status:", response.status)
+      console.log("Response headers:", response.headers)
+
       if (!response.ok) {
-        throw new Error("Failed to send email")
+        const errorText = await response.text()
+        console.error("Error response:", errorText)
+        throw new Error(`Failed to send email: ${response.status} - ${errorText}`)
       }
       return true
     } catch (error) {
