@@ -9,205 +9,19 @@ import {
   TxHash,
   TxStatus,
   type AztecNode,
-  AztecAddress,
 } from "@aztec/aztec.js"
 import { computeAddress } from "@aztec/stdlib/keys"
 import EscrowStore from "../escrowStore"
-
-const AZTEC_NODE_URL = "http://localhost:8080"
-//TODO: include the real node address
-
-//TODO: Make these env variables
-const EXPECTED_ESCROW_CLASS_ID =
-  "0x0ddf1c242bff5569ca9b18f6614a72695f4dae166cda4ad9b61b64af8b80ff28"
-const EXPECTED_TOKEN_CLASS_ID = "0x1d7e0214484f375fd04f15478f20c9274d7ac7d9c3e6ce4efa690743e31cf258"
-//TODO: make this dynamic so we do not have to update everytime
-
-const NETWORK_ID = "sandbox" // TODO: make this configurable
-
-// Security Configuration
-const RATE_LIMIT_WINDOW = 15 * 60 * 1000 // 15 minutes
-const RATE_LIMIT_MAX_REQUESTS = 10 // Max requests per window per IP
-const MAX_EMAIL_LENGTH = 254 // RFC 5321 limit
-const MAX_PAYLINK_LENGTH = 2048 // Reasonable URL length limit
-const MAX_TX_HASH_LENGTH = 66 // 0x + 64 hex characters
-const AZTEC_ADDRESS_LENGTH = 66 // 0x + 64 hex characters for Aztec addresses
-const ALLOWED_PAYLINK_DOMAINS = [
-  "localhost",
-  "127.0.0.1",
-  "obsidion.xyz",
-  "app.obsidion.xyz",
-  "staging.obsidion.xyz",
-]
-
-// Rate limiting store (in production, use Redis or similar)
-const rateLimitStore = new Map<string, { count: number; resetTime: number }>()
-
-// Export for testing purposes
-export const clearRateLimitStore = () => {
-  rateLimitStore.clear()
-}
-
-// Input validation helpers
-const isValidEmail = (email: string): boolean => {
-  if (!email || typeof email !== "string" || email.length > MAX_EMAIL_LENGTH) {
-    return false
-  }
-
-  // Basic email regex - more comprehensive than simple checks
-  const emailRegex =
-    /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/
-
-  // Check for email injection attempts
-  if (email.includes("\n") || email.includes("\r") || email.includes("\0")) {
-    return false
-  }
-
-  return emailRegex.test(email)
-}
-
-const isValidTxHash = (txHash: string): boolean => {
-  if (!txHash || typeof txHash !== "string") {
-    return false
-  }
-
-  // Check length and format
-  if (txHash.length !== MAX_TX_HASH_LENGTH || !txHash.startsWith("0x")) {
-    return false
-  }
-
-  // Check if remaining characters are valid hex
-  const hexPart = txHash.slice(2)
-  return /^[a-fA-F0-9]+$/.test(hexPart)
-}
-
-const isValidAztecAddress = (address: string): boolean => {
-  if (!address || typeof address !== "string") {
-    return false
-  }
-
-  // Check length and format for Aztec addresses
-  if (address.length !== AZTEC_ADDRESS_LENGTH || !address.startsWith("0x")) {
-    return false
-  }
-
-  // Check if remaining characters are valid hex
-  const hexPart = address.slice(2)
-  return /^[a-fA-F0-9]+$/.test(hexPart)
-}
-
-const isValidPaylink = (paylink: string): boolean => {
-  if (!paylink || typeof paylink !== "string" || paylink.length > MAX_PAYLINK_LENGTH) {
-    return false
-  }
-
-  try {
-    const url = new URL(paylink)
-
-    // Check protocol
-    if (!["http:", "https:"].includes(url.protocol)) {
-      return false
-    }
-
-    // Check domain whitelist
-    const hostname = url.hostname.toLowerCase()
-    const isAllowedDomain = ALLOWED_PAYLINK_DOMAINS.some((domain) => {
-      // For localhost and 127.0.0.1, allow any port in development
-      if (
-        (domain === "localhost" || domain === "127.0.0.1") &&
-        (hostname === "localhost" || hostname === "127.0.0.1")
-      ) {
-        return true
-      }
-      // For other domains, exact match or subdomain match
-      return hostname === domain || hostname.endsWith("." + domain)
-    })
-
-    if (!isAllowedDomain) {
-      return false
-    }
-
-    return true
-  } catch {
-    return false
-  }
-}
-
-const sanitizeEmail = (email: string): string => {
-  // Remove any potential injection characters
-  return email.replace(/[\r\n\0]/g, "").trim()
-}
-
-const checkRateLimit = (ip: string): boolean => {
-  const now = Date.now()
-  const clientData = rateLimitStore.get(ip)
-
-  if (!clientData || now > clientData.resetTime) {
-    // Reset or initialize
-    rateLimitStore.set(ip, {
-      count: 1,
-      resetTime: now + RATE_LIMIT_WINDOW,
-    })
-    return true
-  }
-
-  if (clientData.count >= RATE_LIMIT_MAX_REQUESTS) {
-    return false
-  }
-
-  clientData.count++
-  return true
-}
-
-// Validate that an address corresponds to a deployed contract
-const validateContractExists = async (
-  aztecNode: AztecNode,
-  address: string,
-  contractType: string,
-): Promise<{ isValid: boolean; error?: string }> => {
-  try {
-    if (!isValidAztecAddress(address)) {
-      return { isValid: false, error: `Invalid ${contractType} address format` }
-    }
-
-    const aztecAddress = AztecAddress.fromString(address)
-    const contractInstance = await aztecNode.getContract(aztecAddress)
-
-    if (!contractInstance) {
-      return { isValid: false, error: `${contractType} contract not found` }
-    }
-
-    if (contractType === "Escrow") {
-      if (contractInstance.currentContractClassId?.toString() !== EXPECTED_ESCROW_CLASS_ID) {
-        return { isValid: false, error: "Escrow contract has invalid class ID" }
-      }
-    } else if (contractType === "Token") {
-      if (contractInstance.currentContractClassId?.toString() !== EXPECTED_TOKEN_CLASS_ID) {
-        return { isValid: false, error: "Token contract has invalid class ID" }
-      }
-    }
-
-    // Additional validation: check if contract has a valid class ID
-    if (!contractInstance.currentContractClassId) {
-      return { isValid: false, error: `${contractType} contract has no class ID` }
-    }
-
-    return { isValid: true }
-  } catch (error) {
-    console.error(`Error validating ${contractType} contract:`, error)
-    return { isValid: false, error: `Failed to validate ${contractType} contract` }
-  }
-}
-
-// Clean up expired rate limit entries periodically
-setInterval(() => {
-  const now = Date.now()
-  for (const [ip, data] of rateLimitStore.entries()) {
-    if (now > data.resetTime) {
-      rateLimitStore.delete(ip)
-    }
-  }
-}, RATE_LIMIT_WINDOW)
+import { AZTEC_NODE_URL, EXPECTED_ESCROW_CLASS_ID, NETWORK_ID } from "../utils/constants"
+import {
+  checkRateLimit,
+  isValidAztecAddress,
+  isValidEmail,
+  isValidPaylink,
+  isValidTxHash,
+  sanitizeEmail,
+  validateContractExists,
+} from "../utils/mailHelper"
 
 const router: Router = express.Router()
 
@@ -302,7 +116,7 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
     // Initialize the Aztec node with error handling
     let aztecNode: AztecNode
     try {
-      aztecNode = await createAztecNodeClient(AZTEC_NODE_URL)
+      aztecNode = createAztecNodeClient(AZTEC_NODE_URL)
     } catch (error) {
       console.error("Failed to connect to Aztec node:", error)
       res.status(503).json({ error: "Service temporarily unavailable" })
