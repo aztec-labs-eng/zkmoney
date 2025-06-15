@@ -75,19 +75,32 @@ export class KernelAccountContractClass extends DefaultAccountContract {
     const kernelAccounctContract = await KernelAccountContract.at(address, artifact, wallet)
 
     let sudoContractorCall
+    // if (this.emailParams) {
+    //   sudoContractorCall = await kernelAccounctContract.methods
+    //     .constructor_email(
+    //       args.constructorArgs[0],
+    //       args.constructorArgs[1],
+    //       this.emailParams.emailRegistryAddr,
+    //       this.emailParams.processedJwt as any,
+    //     )
+    //     .request()
+    // } else {
+    //   sudoContractorCall = await kernelAccounctContract.methods
+    //     .constructor_no_email(args.constructorArgs[0], args.constructorArgs[1])
+    //     .request()
+    // }
     if (this.emailParams) {
-      sudoContractorCall = await kernelAccounctContract.methods
-        .constructor_email(
-          args.constructorArgs[0],
-          args.constructorArgs[1],
-          this.emailParams.emailRegistryAddr,
-          this.emailParams.processedJwt as any,
-        )
-        .request()
+      sudoContractorCall = await kernelAccounctContract.methods.constructor_email(
+        args.constructorArgs[0],
+        args.constructorArgs[1],
+        this.emailParams.emailRegistryAddr,
+        this.emailParams.processedJwt as any,
+      )
     } else {
-      sudoContractorCall = await kernelAccounctContract.methods
-        .constructor_no_email(args.constructorArgs[0], args.constructorArgs[1])
-        .request()
+      sudoContractorCall = await kernelAccounctContract.methods.constructor_no_email(
+        args.constructorArgs[0],
+        args.constructorArgs[1],
+      )
     }
 
     return sudoContractorCall

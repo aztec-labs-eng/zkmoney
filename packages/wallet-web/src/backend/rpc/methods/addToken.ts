@@ -34,8 +34,7 @@ export const addToken = z
     console.log("extraParams: ", extraParams)
 
     const currentAccount = AccountStorage.getCurrentAccount()
-    console.log("currentAccount in requestAccounts: ", currentAccount)
-
+    console.log("currentAccount in addToken: ", currentAccount)
     console.log("add token backend service")
 
     assert(currentAccount && currentAccount.completeAddress, "No accounts found")
