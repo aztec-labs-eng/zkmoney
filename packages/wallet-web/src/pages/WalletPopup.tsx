@@ -31,6 +31,8 @@ export function WalletPopup() {
     setUiState,
     currentNetworkName,
     obsidionRpcService,
+    error,
+    sendErrorWhenNoConnection,
     handleSendResponseToHost,
     destroyAll,
   } = useObsidionBridge(true)
@@ -44,6 +46,7 @@ export function WalletPopup() {
   >(null)
 
   useEffect(() => {
+    if (error) return
     if (!isDefined(uiManager, "uiManager")) return
     if (!isDefined(obsidionRpcService, "obsidionRpcService")) return
     if (bridges.size === 0) {
@@ -266,7 +269,7 @@ export function WalletPopup() {
     return () => {
       obsidionRpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [obsidionRpcService, bridges, uiManager, pxeInitPromise])
+  }, [obsidionRpcService, bridges, uiManager, pxeInitPromise, error])
 
   const handleVisitObsidionApp = async (destroyConnection: boolean = false) => {
     if (
@@ -356,6 +359,15 @@ export function WalletPopup() {
     }
   }
 
+  const handleNoConnection = async () => {
+    console.log("handleNoConnection")
+    await sendErrorWhenNoConnection("Connection failed. Please try again.")
+    // wait 1.5 seconds before closing
+    setTimeout(() => {
+      window.close()
+    }, 1500)
+  }
+
   return (
     <div className="w-full min-h-[100svh] h-full flex flex-col overflow-hidden bg-gradient-to-br from-white to-gray-50 dark:from-gray-900 dark:to-gray-800 shadow-2xl">
       {/* Header - always visible */}
@@ -380,14 +392,33 @@ export function WalletPopup() {
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm">
             {!fetchSecretKeyTimeout ? (
               <>
-                <div className="w-16 h-16 mb-4 relative">
-                  <div className="absolute inset-0 rounded-full border-4 border-purple-200 dark:border-blue-900"></div>
-                  <div className="absolute inset-0 rounded-full border-4 border-t-purple-600 dark:border-t-blue-500 animate-spin"></div>
-                </div>
+                {error ? (
+                  <div className="flex flex-col items-center justify-center gap-4">
+                    <p className="text-gray-600 dark:text-gray-400 text-center text-lg">
+                      <strong className="text-xl">{error}</strong>
+                    </p>
 
-                <p className="text-gray-600 dark:text-gray-400 text-lg">
-                  Loading wallet on popup...
-                </p>
+                    <p className="text-gray-600 dark:text-gray-400 text-center text-sm">
+                      Please try reconnecting
+                    </p>
+                    <button
+                      onClick={() => handleNoConnection()}
+                      className="text-gray-600 dark:text-gray-200 text-center text-sm bg-purple-600 dark:bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-purple-700 dark:hover:bg-blue-600 transition-colors"
+                    >
+                      Close and Retry
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="w-16 h-16 mb-4 relative">
+                      <div className="absolute inset-0 rounded-full border-4 border-purple-200 dark:border-blue-900"></div>
+                      <div className="absolute inset-0 rounded-full border-4 border-t-purple-600 dark:border-t-blue-500 animate-spin"></div>
+                    </div>
+                    <p className="text-gray-600 dark:text-gray-400 text-lg">
+                      Loading wallet on popup...
+                    </p>
+                  </>
+                )}
               </>
             ) : (
               <p className="text-center text-gray-600 dark:text-gray-400 text-lg">
