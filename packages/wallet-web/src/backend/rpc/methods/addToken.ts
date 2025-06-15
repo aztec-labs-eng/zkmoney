@@ -12,6 +12,7 @@ export const addToken = z
           z.object({
             type: z.literal("ARC20"),
             options: z.object({
+              chainId: z.string(),
               address: z.string(),
               name: z.string(),
               symbol: z.string(),

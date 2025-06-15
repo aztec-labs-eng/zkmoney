@@ -17,6 +17,8 @@ import { UIManager } from "../popupUIManager"
 import { registerContracts } from "./registerContract"
 import { assert } from "ts-essentials"
 import { TransactionStatus, ContractCallTransaction } from "src/types"
+import { chains } from "@nemi-fi/wallet-sdk"
+import { validateChain } from "./validateChain"
 
 export const sendTransaction = z
   .function()
@@ -31,6 +33,7 @@ export const sendTransaction = z
             args: z.array(z.string()),
           }),
         ),
+        chainId: z.string(),
         authWitnesses: z.array(
           z.object({
             caller: z.string(),
@@ -93,6 +96,8 @@ export const sendTransaction = z
   .implement(async ([requestParam], extraParams) => {
     console.log("sendTransaction...")
     console.log("requestParam: ", requestParam)
+
+    validateChain(requestParam.chainId)
 
     const { pxeInitPromise, accountPromise, uiManager } = extraParams
     assert(accountPromise, "Account promise not provided")

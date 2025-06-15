@@ -25,6 +25,7 @@ import {
 import { registerContracts } from "./registerContract"
 import { assert } from "ts-essentials"
 import { registerSenders } from "./registerSenders"
+import { validateChain } from "./validateChain"
 
 export const simulateTransaction = z
   .function()
@@ -39,6 +40,7 @@ export const simulateTransaction = z
             args: z.array(z.string()),
           }),
         ),
+        chainId: z.string(),
         registerSenders: z.array(z.string()),
         registerContracts: z
           .array(
@@ -80,6 +82,8 @@ export const simulateTransaction = z
   )
   .implement(async ([requestParam], extraParams) => {
     console.log("aztec_call...")
+
+    validateChain(requestParam.chainId)
 
     let { pxe, account } = extraParams
 
