@@ -1,7 +1,8 @@
-import { JwtInput, prepareJwtFromGoogle, PublicKeyRegistry } from "@obsidion/kernel"
+import { type JwtInput, prepareJwtFromGoogle, PublicKeyRegistry } from "@obsidion/kernel"
 import { isEqual } from "lodash-es"
 import { Base64, Bytes, Hex } from "ox"
 import { utils } from "@shield-labs/utils"
+import circuit from "../noir/target/email_jwt.json"
 
 const JWT_EXPIRATION_TIME = 60 * 60 // seconds
 
@@ -19,9 +20,14 @@ export class proveJwt {
       return undefined
     }
 
+    const circuitInput = {
+      ...input,
+      email_bytes: Array.from(input.email_bytes),
+    }
+
     const { noir, backend } = await getNoir()
     console.time("generate witness")
-    const { witness } = await noir.execute(input)
+    const { witness } = await noir.execute(circuitInput)
     console.timeEnd("generate witness")
     console.time("generate proof")
     const { proof } = await backend.generateProof(witness)
@@ -44,6 +50,7 @@ export class proveJwt {
 
 const getNoir = utils.lazyValue(async () => {
   const { Noir } = await import("@noir-lang/noir_js")
+  //@ts-ignore
   const { UltraPlonkBackend } = await import("@aztec/bb.js")
   const noir = new Noir(circuit as any)
   const threads = typeof navigator !== "undefined" ? navigator.hardwareConcurrency : 1
