@@ -13,6 +13,7 @@ import { TransactionQueueService } from "src/backend/services/TransactionQueueSe
 import { TransactionService, AccountStorage } from "src/backend"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "./useEmail"
+import { getEmailRegistryURL } from "src/utils/constants"
 
 export interface EmailPaymentResult {
   success: boolean
@@ -195,10 +196,10 @@ export const usePayToEmail = (wait?: boolean) => {
 
     setIsProcessing(true)
 
-    try {
-      // Get transaction queue service
-      const queueService = TransactionQueueService.getInstance()
+    // Get transaction queue service outside try block so it's available in catch
+    const queueService = TransactionQueueService.getInstance()
 
+    try {
       // Create transaction queue item - estimated 30s for full process
       const newQueueId = queueService.addToQueue(
         `Send ${amount} ${selectedAsset.symbol} to ${email}`,
@@ -208,6 +209,49 @@ export const usePayToEmail = (wait?: boolean) => {
 
       // Get payment options
       const paymentOptions = await getPaymentOptions(false)
+
+      // Create transaction record early so it shows up even if it fails
+      if (isRegistered && registeredAddress) {
+        // For direct transfers, create a regular token transaction
+        TransactionService.addTokenTransaction(
+          "send",
+          {
+            symbol: selectedAsset.symbol,
+            name: selectedAsset.name,
+            address: selectedAsset.address,
+            logo: selectedAsset.logo,
+            amount: parseFloat(amount),
+            decimals: selectedAsset.decimals,
+            price: selectedAsset.price || 0,
+          },
+          "pending",
+          "", // Will be updated with actual txHash
+          registeredAddress, // recipient
+          newQueueId, // queueId - so we can find and update this transaction later
+        )
+      } else {
+        // For escrow transactions, create an email payment transaction
+        TransactionService.createEmailPaymentTransaction(
+          newQueueId,
+          "", // Will be updated with actual txHash
+          "Pay To Email",
+          {
+            symbol: selectedAsset.symbol,
+            name: selectedAsset.name,
+            address: selectedAsset.address,
+            logo: selectedAsset.logo,
+            amount: parseFloat(amount),
+            decimals: selectedAsset.decimals,
+            price: selectedAsset.price || 0,
+          },
+          email,
+          "", // Will be updated with actual escrow secret
+          "", // Will be updated with actual sender address
+          "", // Will be updated with actual partial address
+          "", // Will be updated with actual token address
+          "", // Will be updated with actual paylink
+        )
+      }
 
       // Check if email is registered and we should send directly
       if (isRegistered && registeredAddress) {
@@ -220,24 +264,17 @@ export const usePayToEmail = (wait?: boolean) => {
           paymentOptions,
         )
 
-        // Create transaction record
+        // Get transaction hash and update the existing transaction record
         const txHash = await result.txHash
-        TransactionService.addTokenTransaction(
-          "send",
-          {
-            symbol: selectedAsset.symbol,
-            name: selectedAsset.name,
-            address: selectedAsset.address,
-            logo: selectedAsset.logo,
-            amount: parseFloat(amount),
-            decimals: selectedAsset.decimals,
-            price: selectedAsset.price || 0,
-          },
-          "success",
-          txHash,
-          registeredAddress,
-          email,
-        )
+        const currentAccount = AccountStorage.getCurrentAccount()
+        if (currentAccount) {
+          const txIndex = currentAccount.transactions.findIndex((tx) => tx.queueId === newQueueId)
+          if (txIndex >= 0) {
+            currentAccount.transactions[txIndex].txHash = txHash.toString()
+            currentAccount.transactions[txIndex].status = "success"
+            AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+          }
+        }
         //auto add the email to the address book
         autoAddEmailRecipient(email, registeredAddress)
 
@@ -276,27 +313,21 @@ export const usePayToEmail = (wait?: boolean) => {
           resultTokenAddress,
         )
 
-        // Create transaction record
-        TransactionService.createEmailPaymentTransaction(
-          newQueueId,
-          txHash,
-          "Pay To Email",
-          {
-            symbol: selectedAsset.symbol,
-            name: selectedAsset.name,
-            address: selectedAsset.address,
-            logo: selectedAsset.logo,
-            amount: parseFloat(amount),
-            decimals: selectedAsset.decimals,
-            price: selectedAsset.price || 0,
-          },
-          resultEmail,
-          escrowSecret,
-          senderAddress,
-          partialAddress,
-          resultTokenAddress,
-          paylink,
-        )
+        // Update the existing transaction record with the actual values
+        const currentAccount = AccountStorage.getCurrentAccount()
+        if (currentAccount) {
+          const txIndex = currentAccount.transactions.findIndex((tx) => tx.queueId === newQueueId)
+          if (txIndex >= 0) {
+            const emailTx = currentAccount.transactions[txIndex] as EmailPaymentTransaction
+            emailTx.txHash = txHash
+            emailTx.escrowSecret = escrowSecret
+            emailTx.kernelAccountAddress = senderAddress
+            emailTx.partialAddress = partialAddress
+            emailTx.tokenAddress = resultTokenAddress
+            emailTx.paylink = paylink
+            AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+          }
+        }
 
         // mark as being mined
         queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
@@ -323,6 +354,29 @@ export const usePayToEmail = (wait?: boolean) => {
       }
     } catch (error) {
       console.error("Failed to send payment:", error)
+      if (currentQueueId) {
+        // Update the existing transaction record to failed status
+        const currentAccount = AccountStorage.getCurrentAccount()
+        if (currentAccount) {
+          const txIndex = currentAccount.transactions.findIndex(
+            (tx) => tx.queueId === currentQueueId,
+          )
+          if (txIndex >= 0) {
+            currentAccount.transactions[txIndex].status = "failed"
+            currentAccount.transactions[txIndex].error =
+              error instanceof Error ? error.message : "Unknown error"
+            AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+          }
+        }
+
+        queueService.updateStatus(
+          currentQueueId,
+          "failed",
+          100,
+          error instanceof Error ? error.message : "Unknown error",
+        )
+        TransactionService.updateTransactionCompletion(currentQueueId, "failed", Date.now())
+      }
       return {
         success: false,
         error: error instanceof Error ? error.message : "Unknown error occurred",
@@ -413,6 +467,7 @@ export const usePayToEmail = (wait?: boolean) => {
           100,
           error instanceof Error ? error.message : "Unknown error",
         )
+        TransactionService.updateTransactionCompletion(currentQueueId, "failed", Date.now())
       }
 
       return {
@@ -503,6 +558,7 @@ export const usePayToEmail = (wait?: boolean) => {
           100,
           error instanceof Error ? error.message : "Unknown error",
         )
+        TransactionService.updateTransactionCompletion(currentQueueId, "failed", Date.now())
       }
 
       return {
@@ -514,19 +570,32 @@ export const usePayToEmail = (wait?: boolean) => {
     }
   }
 
-  const sendPaylinkEmail = async (email: string, paylink: string): Promise<boolean> => {
+  const sendPaylinkEmail = async (
+    email: string,
+    paylink: string,
+    txHash: string,
+    networkId: string,
+  ): Promise<boolean> => {
+    console.log("Sending paylink email to:", getEmailRegistryURL())
+    console.log("Paylink:", paylink)
+    console.log("TxHash:", txHash)
+    console.log("Email:", email)
     try {
-      console.log("backend url", import.meta.env.VITE_BACKEND_URL)
-      const response = await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/mailgun/send-paylink`, {
+      const response = await fetch(`${getEmailRegistryURL()}/api/mailgun/send-paylink`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ email, paylink }),
+        body: JSON.stringify({ email, paylink, txHash, networkId }),
       })
 
+      console.log("Response status:", response.status)
+      console.log("Response headers:", response.headers)
+
       if (!response.ok) {
-        throw new Error("Failed to send email")
+        const errorText = await response.text()
+        console.error("Error response:", errorText)
+        throw new Error(`Failed to send email: ${response.status} - ${errorText}`)
       }
       return true
     } catch (error) {

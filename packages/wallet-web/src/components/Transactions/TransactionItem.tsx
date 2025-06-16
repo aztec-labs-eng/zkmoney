@@ -5,7 +5,6 @@ import {
   Clock,
   CheckCircle,
   XCircle,
-  Share2,
   Copy,
   ArrowDown,
 } from "lucide-react"
@@ -265,7 +264,7 @@ export function TransactionItem({
         escrowSecret,
         kernelAccountAddress,
         partialAddress,
-        tokenAddress
+        tokenAddress,
       )
     } catch (error) {
       console.error("Failed to generate payment link:", error)
@@ -284,7 +283,12 @@ export function TransactionItem({
               // Don't close the dropdown immediately
 
               // Generate and copy the payment link directly
-              if (tx.escrowSecret && tx.kernelAccountAddress && tx.partialAddress && tx.tokenAddress) {
+              if (
+                tx.escrowSecret &&
+                tx.kernelAccountAddress &&
+                tx.partialAddress &&
+                tx.tokenAddress
+              ) {
                 // Generate the payment link using the service
                 let paylink: string | null
 
@@ -293,7 +297,7 @@ export function TransactionItem({
                     tx.escrowSecret,
                     tx.kernelAccountAddress,
                     tx.partialAddress,
-                    tx.tokenAddress
+                    tx.tokenAddress,
                   )
                 } else {
                   // Fallback to direct URL construction if service not available
@@ -318,7 +322,7 @@ export function TransactionItem({
                       if (!tx.paylink) {
                         handleRegeneratePaylinkClick(tx)
                       }
-                      
+
                       // Close the dropdown after successful copy
                       setIsDropdownOpen(false)
                       setSelectedTransaction(null)
@@ -416,10 +420,8 @@ export function TransactionItem({
               </span>
             )}
             {isAccountCreationTx(tx) && (
-              <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300">
-                {(tx as AccountCreationTransaction).action === "create_account"
-                  ? "Create Account"
-                  : "Import Account"}
+              <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-300">
+                Account Setup
               </span>
             )}
           </div>
