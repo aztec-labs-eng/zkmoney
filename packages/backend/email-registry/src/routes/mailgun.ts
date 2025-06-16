@@ -12,7 +12,7 @@ import {
 } from "@aztec/aztec.js"
 import { computeAddress } from "@aztec/stdlib/keys"
 import EscrowStore from "../escrowStore"
-import { AZTEC_NODE_URL, EXPECTED_ESCROW_CLASS_ID, NETWORK_ID } from "../utils/constants"
+import { AZTEC_NODE_URL, EXPECTED_ESCROW_CLASS_ID } from "../utils/constants"
 import {
   checkRateLimit,
   isValidAztecAddress,
@@ -37,7 +37,7 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
       return
     }
 
-    const { email, paylink, txHash } = req.body
+    const { email, paylink, txHash, networkId } = req.body
 
     // Input validation
     if (!email || !paylink || !txHash) {
@@ -203,8 +203,8 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
 
     // Check if this contract address has already been used (with proper error handling)
     try {
-      if (EscrowStore.hasContractAddress(escrowAddress.toString(), NETWORK_ID)) {
-        const existingRecord = EscrowStore.getEscrowRecord(escrowAddress.toString(), NETWORK_ID)
+      if (EscrowStore.hasContractAddress(escrowAddress.toString(), networkId)) {
+        const existingRecord = EscrowStore.getEscrowRecord(escrowAddress.toString(), networkId)
         res.status(400).json({
           error: "Contract address already used",
           details: `This contract address was already used in transaction ${existingRecord?.txHash}`,
@@ -219,7 +219,7 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
 
     // Add the contract address to our store
     try {
-      EscrowStore.addEscrowRecord(escrowAddress.toString(), txHash, NETWORK_ID)
+      EscrowStore.addEscrowRecord(escrowAddress.toString(), txHash, networkId)
     } catch (error) {
       console.error("Error adding to escrow store:", error)
       res.status(500).json({ error: "Failed to record transaction" })

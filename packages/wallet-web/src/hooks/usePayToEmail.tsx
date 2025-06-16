@@ -574,6 +574,7 @@ export const usePayToEmail = (wait?: boolean) => {
     email: string,
     paylink: string,
     txHash: string,
+    networkId: string,
   ): Promise<boolean> => {
     console.log("Sending paylink email to:", getEmailRegistryURL())
     console.log("Paylink:", paylink)
@@ -585,7 +586,7 @@ export const usePayToEmail = (wait?: boolean) => {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ email, paylink, txHash }),
+        body: JSON.stringify({ email, paylink, txHash, networkId }),
       })
 
       console.log("Response status:", response.status)

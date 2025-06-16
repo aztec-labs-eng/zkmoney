@@ -11,7 +11,7 @@ import {
   GlassWater,
   Shield,
 } from "lucide-react"
-import { useAssetContext } from "src/contexts"
+import { useAssetContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
 import { AssetDropdown } from "../AssetDropdown"
 import { AddressEntry, Asset } from "src/types"
@@ -34,6 +34,7 @@ export function PayToEmail() {
   const [isFaucetModalOpen, setIsFaucetModalOpen] = useState(false)
   const [faucetService, setFaucetService] = useState<FaucetService | null>(null)
   const [isFaucetLoading, setIsFaucetLoading] = useState(false)
+  const { pxe } = useNetworkContext()
 
   // Initialize faucet service when tokenService is available
   useEffect(() => {
@@ -529,8 +530,10 @@ export function PayToEmail() {
     try {
       setEmailSending(true)
       setEmailError(null)
+      if (!pxe) return
+      const networkId = (await (await pxe.getBlock(1))?.hash())?.toString() || ""
 
-      const result = await sendPaylinkEmail(email, paylink, txHash)
+      const result = await sendPaylinkEmail(email, paylink, txHash, networkId)
 
       if (!result) {
         throw new Error("Failed to send email")

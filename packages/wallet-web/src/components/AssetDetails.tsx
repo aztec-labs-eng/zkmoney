@@ -837,12 +837,13 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
         // Note: We don't auto-add unregistered emails to the address book
         // since they don't have a real address until they claim the payment
+        const networkId = (await (await pxe.getBlock(1))?.hash())?.toString() || ""
 
         // Show the payment link in a separate modal
         if (showPaymentLinkModal) {
           //send the email
           let emailSent = false
-          const result = await sendPaylinkEmail(email, paylink, txHash)
+          const result = await sendPaylinkEmail(email, paylink, txHash, networkId)
           if (result) {
             emailSent = true
           }
