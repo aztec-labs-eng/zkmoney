@@ -84,63 +84,6 @@ export function CreateEntry(
     }
   }, [addressError, emailError, nameError])
 
-  const handleVerifyIdentity = async () => {
-    if (!address || !identityRegistryService || !pxe) {
-      setError("Missing required data to verify identity")
-      return
-    }
-
-    setIsVerifyingIdentity(true)
-    setError(null)
-    setAddressInputError(null)
-
-    try {
-      // Convert string address to AztecAddress
-      let aztecAddress
-      try {
-        aztecAddress = AztecAddress.fromString(address)
-      } catch (error) {
-        console.error("Invalid address format:", error)
-        setAddressInputError("Invalid address format")
-        setIsVerified(false)
-        setIsVerifyingIdentity(false)
-        return
-      }
-
-      if (!aztecAddress) {
-        setAddressInputError("Invalid address")
-        setIsVerified(false)
-        setIsVerifyingIdentity(false)
-        return
-      }
-
-      if (!pxe) {
-        setError("PXE not found")
-        setIsVerified(false)
-        setIsVerifyingIdentity(false)
-        return
-      }
-
-      try {
-        // Use the checkOtherUserZkID method to check if the address is verified
-        // Using type assertion to avoid TypeScript errors if the method isn't in the type definitions
-        const isValid = await checkOtherUserZkID(address)
-        console.log("Address verification status:", isValid)
-        setIsVerified(isValid)
-      } catch (error) {
-        console.error("Failed to check verification status:", error)
-        setError("Failed to verify identity. The identity registry may not be available.")
-        setIsVerified(null)
-      }
-    } catch (error) {
-      console.error("Error in verification check:", error)
-      setError("An unexpected error occurred during verification")
-      setIsVerified(null)
-    } finally {
-      setIsVerifyingIdentity(false)
-    }
-  }
-
   if (!opened) return null
 
   const handleFindAddress = async () => {
@@ -192,6 +135,10 @@ export function CreateEntry(
     setNameInputError(null)
 
     try {
+      if (!(await AztecAddress.fromString(address).isValid())) {
+        setAddressInputError("Invalid address format")
+        return
+      }
       await pxe.registerSender(AztecAddress.fromString(address))
       onSave(name, address, email || undefined, isVerified || undefined)
       setName("")
