@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { TxStatus, Fr, TxHash } from "@aztec/aztec.js"
 import EscrowStore from "../../escrowStore"
-import router, { clearRateLimitStore } from "../mailgun"
+import router from "../mailgun"
+import { clearRateLimitStore } from "../../utils/mailHelper"
 import express from "express"
 import request from "supertest"
 
