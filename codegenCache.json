@@ -1,0 +1,10 @@
+{
+  "ecdsa_k256_authenticator-EcdsaK256Module.json": {
+    "contractName": "EcdsaK256Module",
+    "hash": "869117dc46dde5d7fa145099d44cdb6872acaa0034edef753c3bc0ebc37a41b9"
+  },
+  "tee_ID-TeeID.json": {
+    "contractName": "TeeID",
+    "hash": "31d823e60b3e28673925dae1509a85dd4993a0d8218ac49540d9d879f0d84ee5"
+  }
+}
