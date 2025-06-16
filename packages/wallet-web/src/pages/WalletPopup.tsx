@@ -36,6 +36,7 @@ export function WalletPopup() {
     handleSendResponseToHost,
     destroyAll,
   } = useObsidionBridge(true)
+
   const [accountNotFoundInfo, setAccountNotFoundInfo] = useState<{
     connectionString: string
     connectionReqId: string
@@ -152,8 +153,6 @@ export function WalletPopup() {
           // Wait for warning modal confirmation
           const openObsidionApp = await warningModalPromise
 
-          console.log("Warning modal confirmed, openObsidionApp:", openObsidionApp)
-
           // Send response to the correct connection AFTER modal confirmation
           const responseSent = await handleSendResponseToHost(
             connectionString,
@@ -168,8 +167,6 @@ export function WalletPopup() {
 
           // Also resolve the promise
           latestRequest.promise.resolve(methodResult)
-
-          console.log("Connection call completed for", connectionString)
 
           // Remove from queue after successful processing
           obsidionRpcService.removeFromQueue(latestRequest.requestId)
@@ -228,21 +225,9 @@ export function WalletPopup() {
 
         // Send error response to app via the bridge
         try {
-          const errorResponseSent = await handleSendResponseToHost(
-            connectionString,
-            latestRequest.requestId as string,
-            {
-              error: errorResponse,
-            },
-          )
-          if (errorResponseSent) {
-            console.log("Error response sent to app")
-          } else {
-            console.error(
-              "Failed to send error response - no bridge found for connection:",
-              connectionString,
-            )
-          }
+          await handleSendResponseToHost(connectionString, latestRequest.requestId as string, {
+            error: errorResponse,
+          })
         } catch (sendError) {
           console.error("Failed to send error response:", sendError)
         }
@@ -405,7 +390,7 @@ export function WalletPopup() {
                       onClick={() => handleNoConnection()}
                       className="text-gray-600 dark:text-gray-200 text-center text-sm bg-purple-600 dark:bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-purple-700 dark:hover:bg-blue-600 transition-colors"
                     >
-                      Close and Retry
+                      Close
                     </button>
                   </div>
                 ) : (

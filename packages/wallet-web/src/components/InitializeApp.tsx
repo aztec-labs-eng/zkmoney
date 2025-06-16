@@ -67,26 +67,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   }, [pxe, aztecNode, contractService])
 
   useEffect(() => {
-    // if (isObsidionDeployerInitialized && initPhase < 2) {
-    //   setInitPhase(2)
-    // }
-
-    // if (isIdentityRegistryInitialized && isEmailRegistryInitialized && initPhase < 3) {
-    //   setInitPhase(3)
-    // }
-
-    // if (isBurnerContractInitialized && isFaucetInitialized && initPhase < 4) {
-    //   setInitPhase(4)
-    // }
-
-    // if (isAuthenticatorModulesInitialized && initPhase < 5) {
-    //   setInitPhase(5)
-
-    //   if (currentNetwork) {
-    //     currentNetwork.isInitialized = true
-    //     NetworkStorage.updateNetwork(currentNetwork.name, currentNetwork)
-    //   }
-    // }
     if (isObsidionDeployerInitialized && initPhase === 1) {
       setInitPhase(2)
     }
@@ -510,12 +490,12 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
                 <>
                   <div className="flex flex-col items-center justify-center space-y-2">
                     <div className="flex items-center justify-center space-x-4">
-                      <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-black dark:border-purple-500" />
+                      <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-purple-600 dark:border-purple-500" />
                       <h2 className="text-2xl font-bold text-black dark:text-white">
                         Initializing Obsidion on Sandbox...
                       </h2>
                     </div>
-                    <p className="text-xs text-white dark:text-gray-400 text-center">
+                    <p className="text-xs text-black dark:text-gray-400 text-center">
                       *This may take more than a minute
                     </p>
                   </div>
@@ -531,7 +511,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
                     <p className="text-sm text-gray-600 dark:text-gray-400">{initPhase} / 5</p>
                   </div>
                   <div className="mt-4 flex flex-col items-center justify-center space-y-6">
-                    <h2 className="text-white">
+                    <h2 className="text-black dark:text-white">
                       {initPhase === 1
                         ? "1. Setting up fee payment infra and bridging Fee Juice..."
                         : initPhase === 2
@@ -545,7 +525,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
                   </div>
                 </>
               ) : (
-                <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-black dark:border-purple-500" />
+                <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-purple-600 dark:border-purple-500" />
               )}
             </>
           )}

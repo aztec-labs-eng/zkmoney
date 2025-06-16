@@ -231,8 +231,10 @@ export function useObsidionBridge(isPopup: boolean) {
     connectionString: string,
     requestId: string,
     result: any,
-    bridge?: BridgeInterface,
+    _bridge?: BridgeInterface,
   ) => {
+    const bridge = _bridge ?? bridges.get(connectionString)
+
     if (!bridge) {
       console.error("No bridge found for connection", connectionString)
       return false
@@ -264,7 +266,6 @@ export function useObsidionBridge(isPopup: boolean) {
   }
 
   const sendErrorWhenNoConnection = async (error: string) => {
-    console.log("sendErrorWhenNoConnection", error)
     if (!obsidionRpcService) {
       console.error("obsidionRpcService not found")
       return
@@ -275,8 +276,6 @@ export function useObsidionBridge(isPopup: boolean) {
       console.error("No connection string found")
       return
     }
-
-    console.log("connectionString", connectionString)
 
     // First connect and instantiate bridge
     const bridge = await handleJoinBridge(obsidionRpcService, connectionString, false)
@@ -290,15 +289,11 @@ export function useObsidionBridge(isPopup: boolean) {
 
     // Handler function (define before registering)
     const queueHandler = async (queue: RpcQueueRequest[]) => {
-      console.log("queueHandler", queue)
       if (queue.length === 0) return
 
       const latestRequest = queue[queue.length - 1]
-      console.log("latestRequest", latestRequest)
       const requestConnection = obsidionRpcService.getConnectionForRequest(latestRequest.requestId)
-      console.log("requestConnection", requestConnection)
       if (requestConnection === connectionString) {
-        console.log("requestConnection === connectionString")
         // Remove the listener since we found our request
         obsidionRpcService.off("queueUpdated", queueHandler)
 
@@ -306,8 +301,6 @@ export function useObsidionBridge(isPopup: boolean) {
           code: -32000,
           message: error,
         }
-
-        console.log("sending error response via handleSendResponseToHost", latestRequest.requestId)
 
         try {
           await handleSendResponseToHost(
@@ -322,8 +315,6 @@ export function useObsidionBridge(isPopup: boolean) {
           console.error("Error sending response:", error)
         }
 
-        console.log("removing queue.requestId", latestRequest.requestId)
-
         // Clean up
         obsidionRpcService.removeFromQueue(latestRequest.requestId)
         latestRequest.promise.reject(error)
@@ -337,7 +328,6 @@ export function useObsidionBridge(isPopup: boolean) {
 
     // Immediately check the current queue in case the event already happened
     if (obsidionRpcService.queue && obsidionRpcService.queue.length > 0) {
-      console.log("queueHandler", obsidionRpcService.queue)
       queueHandler(obsidionRpcService.queue)
     }
 
