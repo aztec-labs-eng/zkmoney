@@ -21,7 +21,7 @@ import {
   useContractServiceContext,
 } from "src/contexts"
 import { shortenAddress } from "src/utils"
-import { useCopyText } from "src/hooks"
+import { useCopyText, useTokenAction } from "src/hooks"
 import { FaucetService, TokenStorage } from "src/backend"
 import { AddTokenModal, RemoveTokenModal } from "./modals"
 import { FaucetModal } from "./modals/FaucetModal"
@@ -34,6 +34,7 @@ export function Balance() {
   const { updateSelectedAction } = useUIConfigContext()
   const { kernelAccount, accountExists } = useAccountContext()
   const { obsidionDeployer } = useContractServiceContext()
+  const { addToken } = useTokenAction(tokenService)
 
   const [faucetService, setFaucetService] = useState<FaucetService | null>(null)
 
@@ -66,7 +67,7 @@ export function Balance() {
     console.log("faucetService in Balances.tsx", faucetService)
     setIsFaucetLoading(true)
     try {
-      // Request tokens from the faucet - pass the token type if the service supports it
+      // Request assets from the faucet - pass the asset type if the service supports it
       await faucetService.getFaucet(tokenType)
       loadAssets(true)
     } catch (error) {
@@ -77,31 +78,39 @@ export function Balance() {
     }
   }
 
-  const handleAddToken = async (address: string) => {
-    console.log("Adding token...", address)
+  const handleAddToken = async (tokenData: { address: string; tokenInfo?: any }) => {
+    console.log("Adding token...", tokenData.address)
     if (!tokenService) {
       console.error("PXE or Aztec Node or Token Service not found")
       return
     }
 
     try {
-      const tokenInfo = await tokenService.fetchTokenInformation(address)
+      let tokenInfo = tokenData.tokenInfo
+
+      // Only fetch token information if not already provided
       if (!tokenInfo) {
-        console.error("Token information not found")
-        return
+        console.log("Fetching token information for", tokenData.address)
+        tokenInfo = await tokenService.fetchTokenInformation(tokenData.address)
+        if (!tokenInfo) {
+          console.error("Token information not found")
+          return
+        }
+      } else {
+        console.log("Using provided token information for", tokenData.address)
       }
 
       // Just add the token globally now
       TokenStorage.addToken({
-        address,
+        address: tokenData.address,
         name: tokenInfo.name,
         symbol: tokenInfo.symbol,
         decimals: tokenInfo.decimals,
       })
-
+      
       loadAssets(true)
     } catch (error) {
-      console.error("Error adding token:", error)
+      console.error("Error adding asset:", error)
       throw error
     }
   }
@@ -115,7 +124,7 @@ export function Balance() {
 
   const handleRemoveToken = async (address: string) => {
     console.log("handleRemoveToken...", address)
-    // Just remove the token globally
+    // Just remove the asset globally
     TokenStorage.removeToken(address)
     //TODO: This might be an issue, need to review this
     await loadAssets(true)
@@ -135,49 +144,53 @@ export function Balance() {
       ) : (
         <>
           <div className="px-6 py-4">
-            <div className="flex gap-4 items-center mb-1">
-              <p className="text-xl font-semibold text-gray-800 dark:text-white">Assets</p>
-              <div className="flex items-center gap-2">
-                <div className="group relative">
-                  {/* TODO: Add an error displayed if faucetService is not ready */}
-                  <button
-                    disabled={!faucetService}
-                    onClick={() => setIsFaucetModalOpen(true)}
-                    className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
-                  >
-                    {isFaucetLoading ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <GlassWater className="w-4 h-4" />
-                    )}
-                  </button>
-                  <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                    {isFaucetLoading ? "Getting Faucet Tokens" : "Claim Faucet Tokens"}
-                  </span>
-                </div>
-                <div className="group relative">
-                  <button
-                    onClick={() => setIsAddTokenModalOpen(true)}
-                    className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
-                  >
-                    <PlusCircleIcon className="w-4 h-4" />
-                  </button>
-                  <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                    Add Token
-                  </span>
-                </div>
-                <div className="group relative">
-                  <button
-                    onClick={() => setIsRemoveTokenModalOpen(true)}
-                    className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
-                  >
-                    <MinusCircleIcon className="w-4 h-4" />
-                  </button>
-                  <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                    Remove Token
-                  </span>
+            <div className="flex justify-between items-center mb-1">
+              <div className="flex gap-4 items-center">
+                <p className="text-xl font-semibold text-gray-800 dark:text-white">Assets</p>
+                <div className="flex items-center gap-2">
+                  <div className="group relative">
+                    <button
+                      onClick={() => setIsAddTokenModalOpen(true)}
+                      className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+                    >
+                      <PlusCircleIcon className="w-4 h-4" />
+                    </button>
+                    <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                      Add Asset
+                    </span>
+                  </div>
+                  <div className="group relative">
+                    <button
+                      onClick={() => setIsRemoveTokenModalOpen(true)}
+                      className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
+                    >
+                      <MinusCircleIcon className="w-4 h-4" />
+                    </button>
+                    <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                      Remove Asset
+                    </span>
+                  </div>
                 </div>
               </div>
+
+              {/* Claim Assets Button */}
+              <button
+                disabled={!faucetService}
+                onClick={() => setIsFaucetModalOpen(true)}
+                className="px-4 py-2 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-800 hover:bg-purple-100 dark:hover:bg-blue-900 disabled:bg-gray-400 disabled:cursor-not-allowed rounded-lg transition-colors flex items-center gap-2"
+              >
+                {isFaucetLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Getting Assets
+                  </>
+                ) : (
+                  <>
+                    <GlassWater className="w-4 h-4" />
+                    Add Assets
+                  </>
+                )}
+              </button>
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 mt-8">
               {currentAssets.map((asset, index) => (
@@ -205,7 +218,7 @@ export function Balance() {
                         <Info className="w-5 h-5 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" />
                         <div className="absolute text-left right-0 bottom-full mb-2 w-72 p-4 bg-white dark:bg-gray-800 shadow-lg rounded-md border border-gray-200 dark:border-gray-700 z-10 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200">
                           <h4 className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-3 border-b border-gray-200 dark:border-gray-700 pb-2">
-                            Token Details
+                            Asset Details
                           </h4>
                           <div className="space-y-3">
                             <div className="pt-2">

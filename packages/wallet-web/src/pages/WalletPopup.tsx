@@ -237,10 +237,9 @@ export function WalletPopup() {
         if (connectCall) {
           ConnectionStorage.removeConnectionState(connectionString)
         }
-      } finally {
-        obsidionRpcService.removeFromQueue(latestRequest.requestId)
 
-        // wait 1.5 seconds before closing
+        // Remove from queue and close window on error
+        obsidionRpcService.removeFromQueue(latestRequest.requestId)
         setTimeout(() => {
           window.close()
         }, 1500)

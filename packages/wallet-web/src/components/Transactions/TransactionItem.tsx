@@ -432,10 +432,8 @@ export function TransactionItem({
               </span>
             )}
             {isAccountCreationTx(tx) && (
-              <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-300">
-                {(tx as AccountCreationTransaction).action === "create_account"
-                  ? "Create Account"
-                  : "Import Account"}
+              <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-gray-100 dark:bg-gray-800 text-gray-800 dark:text-gray-300">
+                Account Setup
               </span>
             )}
           </div>

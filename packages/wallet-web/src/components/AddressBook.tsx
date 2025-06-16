@@ -1,7 +1,5 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, useCallback } from "react"
 import {
-  ArrowDownToLine,
-  ArrowUpFromLine,
   Pencil,
   Plus,
   Search,
@@ -11,8 +9,10 @@ import {
   Shield,
   Mail,
   User,
+  RefreshCw,
+  ArrowUpFromLine,
+  ArrowDownToLine,
 } from "lucide-react"
-import { AddressBookService } from "src/backend"
 import { AddressEntry } from "src/types"
 import { shortenAddress } from "src/utils"
 import { AztecAddress } from "@aztec/aztec.js"
@@ -21,14 +21,18 @@ import { useAccountContext } from "src/contexts/useAccountContext"
 import { CopyIconButton } from "./CopyIconButton"
 import { assert } from "ts-essentials"
 import { useNetworkContext } from "src/contexts"
-import { useEmail } from "src/hooks"
+import { useEmail, useIdentityRegistry, useAddressBook } from "src/hooks"
+import { processBatch } from "@obsidion/kernel"
+
+const EMAIL_SYNC_INTERVAL = 5 * 60 * 1000 // 5 minutes in milliseconds
+const LAST_EMAIL_SYNC_KEY = "obsidion_last_email_sync"
 
 export function AddressBook() {
   const { kernelAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
+  const { addContact, getContacts, removeContact, addressBookService } = useAddressBook()
   const [searchTerm, setSearchTerm] = useState("")
   const [addresses, setAddresses] = useState<AddressEntry[]>([])
-  const [addressBookService] = useState(() => new AddressBookService())
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
   const [editedName, setEditedName] = useState("")
@@ -36,76 +40,358 @@ export function AddressBook() {
   const [showEmailModal, setShowEmailModal] = useState(false)
   const [editedEmail, setEditedEmail] = useState("")
   const [editedVerified, setEditedVerified] = useState<boolean | undefined>(undefined)
-  const { emailRegistryService, getEmailForAddress, lookupEmailAddress } = useEmail()
+  const { getEmailForAddress, lookupEmailAddress, lookupEmailAdressRaw } = useEmail()
   const [addressError, setAddressError] = useState<string | undefined>(undefined)
   const [emailError, setEmailError] = useState<string | undefined>(undefined)
   const [nameError, setNameError] = useState<string | undefined>(undefined)
   const [viewFilter, setViewFilter] = useState<"all" | "manual" | "auto">("all")
+  const [isSyncing, setIsSyncing] = useState(false)
+  const { checkOtherUserZkID } = useIdentityRegistry()
 
   useEffect(() => {
     const getAddresses = async () => {
       if (!addressBookService) return
-      const addresses = addressBookService.getEntries()
-      setAddresses(addresses)
+      const addresses = getContacts()
+      // Force new array reference to ensure React detects changes
+      setAddresses([...addresses])
     }
     getAddresses()
-  }, [addressBookService])
+  }, [getContacts])
 
-  const handleExportCSV = () => {
-    const csvContent = [
-      ["Name", "Address", "Email", "Verified"],
-      ...addresses.map((entry) => [
-        entry.name,
-        entry.address,
-        entry.email || "",
-        entry.verified ? "Yes" : "No",
-      ]),
-    ]
-      .map((row) => row.join(","))
-      .join("\n")
+  // const handleExportCSV = () => {
+  //   const csvContent = [
+  //     ["Name", "Address", "Email", "Verified"],
+  //     ...addresses.map((entry) => [
+  //       entry.name,
+  //       entry.address,
+  //       entry.email || "",
+  //       entry.verified ? "Yes" : "No",
+  //     ]),
+  //   ]
+  //     .map((row) => row.join(","))
+  //     .join("\n")
 
-    const blob = new Blob([csvContent], { type: "text/csv" })
-    const url = window.URL.createObjectURL(blob)
-    const link = document.createElement("a")
-    link.href = url
-    link.setAttribute("download", "address-book.csv")
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
+  //   const blob = new Blob([csvContent], { type: "text/csv" })
+  //   const url = window.URL.createObjectURL(blob)
+  //   const link = document.createElement("a")
+  //   link.href = url
+  //   link.setAttribute("download", "address-book.csv")
+  //   document.body.appendChild(link)
+  //   link.click()
+  //   document.body.removeChild(link)
+  // }
+
+  // const handleImportCSV = (event: React.ChangeEvent<HTMLInputElement>) => {
+  //   const file = event.target.files?.[0]
+  //   if (!file) return
+
+  //   const reader = new FileReader()
+  //   reader.onload = (e) => {
+  //     const text = e.target?.result as string
+  //     const rows = text.split("\n").slice(1) // Skip header row
+  //     const newAddresses = rows
+  //       .filter((row) => row.trim())
+  //       .map((row) => {
+  //         const [name, address, email, verified] = row.split(",")
+  //         return {
+  //           name: name.trim(),
+  //           address: address.trim(),
+  //           email: email?.trim(), // Optional email field
+  //           verified: verified?.trim().toLowerCase() === "yes", // Optional verified field
+  //         }
+  //       })
+
+  //     try {
+  //       // Add entries to the global address book
+  //       addressBookService.addEntries(newAddresses)
+  //       // Refresh the addresses list
+  //       setAddresses([...addressBookService.getEntries()])
+  //     } catch (error) {
+  //       console.error("Failed to import entries:", error)
+  //       alert("Failed to import some entries. They might be duplicates.")
+  //     }
+  //   }
+  //   reader.readAsText(file)
+  // }
+
+  // Helper functions for email sync timing
+  const shouldRunSync = (): boolean => {
+    const lastSyncTime = localStorage.getItem(LAST_EMAIL_SYNC_KEY)
+    if (!lastSyncTime) return true
+
+    const timeSinceLastSync = Date.now() - parseInt(lastSyncTime)
+    return timeSinceLastSync > EMAIL_SYNC_INTERVAL
   }
 
-  const handleImportCSV = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) return
+  const updateLastSyncTime = (): void => {
+    localStorage.setItem(LAST_EMAIL_SYNC_KEY, Date.now().toString())
+  }
 
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      const text = e.target?.result as string
-      const rows = text.split("\n").slice(1) // Skip header row
-      const newAddresses = rows
-        .filter((row) => row.trim())
-        .map((row) => {
-          const [name, address, email, verified] = row.split(",")
-          return {
-            name: name.trim(),
-            address: address.trim(),
-            email: email?.trim(), // Optional email field
-            verified: verified?.trim().toLowerCase() === "yes", // Optional verified field
+  const forceSync = async (): Promise<void> => {
+    setIsSyncing(true)
+    try {
+      await updateZKPassportStatus()
+      await updateEmailEntries()
+      updateLastSyncTime()
+    } finally {
+      setIsSyncing(false)
+    }
+  }
+
+  // Helper function to process a single email lookup
+  const processEmailLookup = useCallback(
+    async (address: AddressEntry) => {
+      if (!address.email) {
+        return {
+          address,
+          lookupResult: { success: false, message: "No email to check", isChecking: false },
+        }
+      }
+      try {
+        const lookupResult = await lookupEmailAdressRaw(address.email)
+        return {
+          address,
+          lookupResult,
+        }
+      } catch (error) {
+        console.error(`Failed to lookup email for address ${address.address}:`, error)
+        return {
+          address,
+          lookupResult: { success: false, message: "Lookup failed", isChecking: false },
+        }
+      }
+    },
+    [lookupEmailAdressRaw],
+  )
+
+  // Helper function to resolve address conflicts
+  const resolveAddressConflicts = (lookupAddress: string, currentAddress: AddressEntry) => {
+    const allEntries = addressBookService.getEntries()
+    const conflictingEntry = allEntries.find(
+      (e) => e.address === lookupAddress && e !== currentAddress,
+    )
+
+    if (conflictingEntry) {
+      try {
+        addressBookService.removeEntry(conflictingEntry.address)
+        return true
+      } catch (error) {
+        console.error("Failed to remove conflicting entry:", error)
+        return false
+      }
+    }
+    return true
+  }
+
+  // Helper function to update a single entry from email lookup
+  const updateEntryFromEmailLookup = (
+    address: AddressEntry,
+    lookupResult: any,
+    originalAddress: string,
+  ) => {
+    let needsUpdate = false
+    let updatedEntry = { ...address }
+
+    if (lookupResult.success && lookupResult.address) {
+      // Update to the registry address (source of truth)
+      updatedEntry.address = lookupResult.address
+      needsUpdate = true
+    } else if (
+      !lookupResult.success &&
+      (lookupResult.message === "Email not found in registry" ||
+        lookupResult.message === "No registered address found for this email")
+    ) {
+      // Clear the address but keep the email for future re-registration
+      updatedEntry.address = ""
+      needsUpdate = true
+    }
+
+    if (needsUpdate) {
+      try {
+        addressBookService.modifyEntryFromRegistry(updatedEntry, originalAddress)
+        return true
+      } catch (error) {
+        console.error("Failed to update entry in AddressBookService:", error)
+        return false
+      }
+    }
+    return false
+  }
+
+  // Helper function to process a single ZKPassport lookup
+  const processZKPassportLookup = useCallback(
+    async (address: AddressEntry) => {
+      try {
+        const lookupResult = await checkOtherUserZkID(address.address)
+        return {
+          address,
+          lookupResult,
+        }
+      } catch (error) {
+        console.error("Error checking ZKPassport status:", error)
+        return {
+          address,
+          lookupResult: address.verified, // Keep current status if lookup fails
+        }
+      }
+    },
+    [checkOtherUserZkID],
+  )
+
+  // Helper function to update verification status for a single entry
+  const updateVerificationStatus = (address: AddressEntry, newVerificationStatus: boolean) => {
+    if (newVerificationStatus !== address.verified) {
+      try {
+        const wasUpdated = addressBookService.updateVerificationStatus(
+          address.address,
+          newVerificationStatus,
+        )
+        return wasUpdated
+      } catch (error) {
+        console.error("Failed to update verification status:", error)
+        return false
+      }
+    }
+    return false
+  }
+
+  const updateZKPassportStatus = useCallback(async () => {
+    const addresses = addressBookService.getEntries()
+    const BATCH_SIZE = 10
+
+    let totalChanges = false
+    try {
+      for (let i = 0; i < addresses.length; i += BATCH_SIZE) {
+        const batch = addresses.slice(i, i + BATCH_SIZE)
+        let batchHasChanges = false
+        const batchNumber = Math.floor(i / BATCH_SIZE) + 1
+
+        // Process the batch of ZKPassport lookups
+        const results = await processBatch(batch, processZKPassportLookup, batchNumber)
+
+        // Update entries where verification status has changed
+        results.forEach(({ address, lookupResult }) => {
+          const newVerificationStatus = Boolean(lookupResult)
+          const wasUpdated = updateVerificationStatus(address, newVerificationStatus)
+
+          if (wasUpdated) {
+            batchHasChanges = true
+            totalChanges = true
           }
         })
 
-      try {
-        // Add entries to the global address book
-        addressBookService.addEntries(newAddresses)
-        // Refresh the addresses list
-        setAddresses(addressBookService.getEntries())
-      } catch (error) {
-        console.error("Failed to import entries:", error)
-        alert("Failed to import some entries. They might be duplicates.")
+        // Update state after each batch if there were changes
+        if (batchHasChanges) {
+          const updatedAddresses = addressBookService.getEntries()
+          setAddresses([...updatedAddresses])
+          console.log(`Batch ${batchNumber} verification status updates applied`)
+        }
+      }
+
+      // Final log message
+      if (totalChanges) {
+        console.log("ZKPassport verification status sync completed - all changes applied")
+      } else {
+        console.log("ZKPassport verification status sync completed - no changes needed")
+      }
+    } catch (error) {
+      console.error("Failed to update ZKPassport verification status:", error)
+    }
+  }, [addressBookService, processBatch, processZKPassportLookup])
+
+  // Memoize the updateEmailEntries function to prevent unnecessary recreations
+  const updateEmailEntries = useCallback(async () => {
+    const addresses = addressBookService.getEntries()
+    const BATCH_SIZE = 10 // Reasonable batch size to avoid overwhelming the service
+
+    let hasChanges = false
+
+    try {
+      // Process addresses in batches
+      for (let i = 0; i < addresses.length; i += BATCH_SIZE) {
+        const batch = addresses.slice(i, i + BATCH_SIZE)
+        const batchNumber = Math.floor(i / BATCH_SIZE) + 1
+
+        // Process the batch of email lookups
+        const results = await processBatch(batch, processEmailLookup, batchNumber)
+
+        // First pass: identify conflicts and remove outdated entries
+        const entriesToUpdate: Array<{ address: any; lookupResult: any; originalAddress: string }> =
+          []
+
+        results.forEach(({ address, lookupResult }) => {
+          const originalAddress = address.address
+
+          if (lookupResult.success && lookupResult.address) {
+            // Email lookup returned an address
+            if (lookupResult.address !== address.address) {
+              // Registry is source of truth - resolve conflicts first
+              const conflictResolved = resolveAddressConflicts(lookupResult.address, address)
+              if (conflictResolved) {
+                entriesToUpdate.push({ address, lookupResult, originalAddress })
+              }
+            }
+          } else if (
+            !lookupResult.success &&
+            (lookupResult.message === "Email not found in registry" ||
+              lookupResult.message === "No registered address found for this email")
+          ) {
+            // Email not in registry, clear the address but keep the email
+            if (address.address) {
+              entriesToUpdate.push({ address, lookupResult, originalAddress })
+            }
+          }
+        })
+
+        // Second pass: perform the updates after conflicts are resolved
+        let batchHasChanges = false
+        entriesToUpdate.forEach(({ address, lookupResult, originalAddress }) => {
+          const wasUpdated = updateEntryFromEmailLookup(address, lookupResult, originalAddress)
+          if (wasUpdated) {
+            batchHasChanges = true
+            hasChanges = true
+          }
+        })
+
+        // Update state after each batch if there were changes
+        if (batchHasChanges) {
+          const updatedAddresses = addressBookService.getEntries()
+          setAddresses([...updatedAddresses])
+          console.log(`Batch ${batchNumber} email sync updates applied`)
+        }
+      }
+
+      // Final log message
+      if (hasChanges) {
+        const finalAddresses = addressBookService.getEntries()
+        setAddresses(finalAddresses)
+        console.log("Email sync completed - all changes applied")
+      } else {
+        console.log("Email sync completed - no changes needed")
+      }
+    } catch (error) {
+      console.error("Failed to update email entries:", error)
+    }
+  }, [addressBookService, processBatch, processEmailLookup])
+
+  // Automatic email sync with time-based throttling
+  useEffect(() => {
+    const performAutomaticSync = async () => {
+      // Only run automatic sync if enough time has passed
+      if (shouldRunSync()) {
+        await updateZKPassportStatus()
+        await updateEmailEntries()
+        updateLastSyncTime()
+      } else {
+        console.log("Skipping automatic email sync - too soon since last sync")
       }
     }
-    reader.readAsText(file)
-  }
+
+    // Run sync when dependencies change, but respect time throttling
+    if (addressBookService) {
+      performAutomaticSync()
+    }
+  }, [addressBookService, updateZKPassportStatus, updateEmailEntries])
 
   const handleCreateEntry = async (
     name: string,
@@ -115,31 +401,19 @@ export function AddressBook() {
   ) => {
     console.log("handleCreateEntry...")
 
-    assert(name && address, "Name and Address cannot be empty.")
+    assert(name && address, "Nickname and Address cannot be empty.")
 
     // Clear previous errors
     setAddressError(undefined)
     setEmailError(undefined)
     setNameError(undefined)
 
-    const aztecAddress = AztecAddress.fromString(address)
-    assert(aztecAddress, "Invalid Aztec Address")
-
-    // Use the provided email or fetch from registry if not provided
     const contactEmail = email || getEmailForAddress(address)
     console.log("Using email for address:", contactEmail)
 
-    // Create the new entry with the email and verification status
-    const newEntry: AddressEntry = {
-      name,
-      address,
-      email: contactEmail || undefined,
-      verified: verified,
-    }
-
     try {
-      addressBookService.addEntry(newEntry)
-      setAddresses(addressBookService.getEntries())
+      addContact(name, address, email, verified)
+      setAddresses([...getContacts()])
       // Close modal on success
       setIsModalOpen(false)
     } catch (error) {
@@ -147,17 +421,19 @@ export function AddressBook() {
         setEmailError("A contact with this email already exists")
       } else if (error instanceof Error && error.message.includes("Duplicate entry - address")) {
         setAddressError("A contact with this address already exists")
-      } else if (error instanceof Error && error.message.includes("Duplicate entry - name")) {
-        setNameError("A contact with this name already exists")
+      } else if (error instanceof Error && error.message.includes("Duplicate entry - nickname")) {
+        setNameError("A contact with this nickname already exists")
       } else {
         console.error("Failed to add entry:", error)
       }
+      setAddressError("An unexpected error occurred")
+      console.error("Unexpected error:", error)
     }
   }
 
   const handleRemoveAddress = (address: string) => {
-    addressBookService.removeEntry(address)
-    setAddresses(addressBookService.getEntries())
+    removeContact(address)
+    setAddresses([...getContacts()])
   }
 
   const handleModifyEntry = async (index: number) => {
@@ -171,7 +447,7 @@ export function AddressBook() {
     }
 
     if (!updatedEntry.name || !updatedEntry.address) {
-      alert("Name and Address cannot be empty.")
+      alert("Nickname and Address cannot be empty.")
       return
     }
 
@@ -215,15 +491,15 @@ export function AddressBook() {
         try {
           // Pass the original address to identify which entry to modify
           addressBookService.modifyEntry(updatedEntry, currentEntry.address)
-          setAddresses(addressBookService.getEntries())
+          setAddresses(getContacts())
           setEditingIndex(null)
           setEditedName("")
           setEditedAddress("")
           setEditedEmail("")
           setEditedVerified(undefined)
         } catch (error) {
-          if (error instanceof Error && error.message.includes("name already exists")) {
-            throw new Error("A contact with this name already exists")
+          if (error instanceof Error && error.message.includes("nickname already exists")) {
+            throw new Error("A contact with this nickname already exists")
           }
           throw error
         }
@@ -286,6 +562,14 @@ export function AddressBook() {
     <div className="p-6">
       <div className="flex justify-between items-center mb-6">
         <h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-200">Contacts</h1>
+        <button
+          onClick={forceSync}
+          disabled={isSyncing}
+          className="flex items-center gap-2 px-3 py-2 bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          title="Refresh contacts from registry"
+        >
+          <RefreshCw className={`w-4 h-4 ${isSyncing ? "animate-spin" : ""}`} />
+        </button>
       </div>
 
       <div className="flex flex-col sm:flex-row gap-4 mb-6">
@@ -293,7 +577,7 @@ export function AddressBook() {
           <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 dark:text-gray-500 w-4 h-4" />
           <input
             type="text"
-            placeholder="Search"
+            placeholder="Search by nickname, address, or email ..."
             className="w-full pl-10 pr-4 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 dark:focus:ring-blue-400 text-gray-800 dark:text-gray-200"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -301,7 +585,7 @@ export function AddressBook() {
         </div>
 
         <div className="flex gap-2">
-          <div className="relative">
+          {/* <div className="relative">
             <input
               type="file"
               accept=".csv"
@@ -324,7 +608,7 @@ export function AddressBook() {
           >
             <ArrowUpFromLine className="w-4 h-4" />
             Export
-          </button>
+          </button> */}
           <button
             onClick={openModal}
             className="flex items-center font-medium gap-2 px-4 py-2 bg-purple-50 dark:bg-blue-900 text-purple-600 dark:text-white rounded-lg hover:bg-purple-100 dark:hover:bg-blue-800 cursor-pointer transition-colors whitespace-nowrap"
@@ -335,7 +619,7 @@ export function AddressBook() {
         </div>
       </div>
 
-      {/* Filter buttons */}
+      {/* View Toggle */}
       <div className="flex gap-2 mb-4">
         <button
           onClick={() => setViewFilter("all")}
@@ -376,7 +660,7 @@ export function AddressBook() {
           <thead>
             <tr className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700">
               <th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400 w-32">
-                Name
+                Nickname
               </th>
               <th className="text-left py-3 px-4 text-sm font-medium text-gray-600 dark:text-gray-400 flex-1">
                 Address
@@ -466,18 +750,6 @@ export function AddressBook() {
                       )}
                     </td>
                     <td className="py-3 px-4 text-gray-800 dark:text-gray-200 text-center">
-                      {/* {editingIndex === index ? (
-                        <div className="flex justify-center">
-                          <select
-                            value={editedVerified ? "yes" : "no"}
-                            onChange={(e) => setEditedVerified(e.target.value === "yes")}
-                            className="py-0 bg-transparent border-0 border-b border-dotted border-gray-300 dark:border-gray-600 focus:outline-none focus:ring-0 focus:border-gray-500"
-                          >
-                            <option value="yes">Yes</option>
-                            <option value="no">No</option>
-                          </select>
-                        </div>
-                      ) : ( */}
                       <div className="flex justify-center">
                         {entry.verified ? (
                           <div className="tooltip-container">

@@ -1,4 +1,4 @@
-import { X, Check } from "lucide-react"
+import { X, Check, ChevronDown, Shield, Info } from "lucide-react"
 import { useEffect, useState } from "react"
 import { faucetAssets, getLogoForSymbol } from "src/backend"
 
@@ -20,7 +20,9 @@ export function FaucetModal(
     onFaucet: async () => {},
   },
 ) {
-  const [selectedToken, setSelectedToken] = useState("")
+  const [selectedToken, setSelectedToken] = useState(AVAILABLE_TOKENS[0]?.symbol || "")
+  const [selectedAmount, setSelectedAmount] = useState(0)
+  const [showTokenDropdown, setShowTokenDropdown] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<boolean>(false)
@@ -29,7 +31,7 @@ export function FaucetModal(
     if (success === true) {
       setTimeout(() => {
         setSuccess(false)
-        setSelectedToken("")
+        setSelectedToken(AVAILABLE_TOKENS[0]?.symbol || "")
         onClose()
       }, 2000)
     }
@@ -52,94 +54,140 @@ export function FaucetModal(
     }
   }
 
-  const handleTokenSelect = (tokenSymbol: string) => {
-    setSelectedToken(tokenSymbol)
-  }
+  const selectedTokenData = AVAILABLE_TOKENS.find((token) => token.symbol === selectedToken)
+  const mockReceiveAmount = selectedTokenData ? selectedTokenData.amount : "0"
+  const mockFees = 0 // Always $0 for sponsored
+  const total = selectedAmount + mockFees
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="w-full max-w-[600px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800">
+      <div className="w-full max-w-[420px] rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-800">
+        {/* Header */}
         <div className="mb-6 flex items-center justify-between">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white">Claim Faucet Tokens</h2>
+          <div>
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+              Claim Testnet Assets
+            </h2>
+          </div>
           <button
             onClick={onClose}
             className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
           >
-            <X className="h-6 w-6" />
-            <span className="sr-only">Close</span>
+            <X className="h-5 w-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-              Select Token <span className="text-purple-600 dark:text-blue-400">*</span>
-            </label>
-            <div className="space-y-2 max-h-64 overflow-y-auto">
-              {AVAILABLE_TOKENS.map((token) => (
-                <div
-                  key={token.symbol}
-                  onClick={() => handleTokenSelect(token.symbol)}
-                  className={`flex items-center justify-between p-3 rounded-lg border-2 cursor-pointer transition-all duration-200 ${
-                    selectedToken === token.symbol
-                      ? "border-purple-300 bg-purple-50 dark:border-blue-300 dark:bg-blue-900/30"
-                      : "border-gray-200 hover:border-gray-300 dark:border-gray-600 dark:hover:border-gray-500"
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    {token.logo && (
-                      <img
-                        src={token.logo}
-                        alt={`${token.symbol} logo`}
-                        className="w-8 h-8 rounded-full"
-                      />
-                    )}
-                    <div>
-                      <p className="font-medium text-gray-800 dark:text-gray-200">{token.name}</p>
-                      <p className="text-sm text-gray-600 dark:text-gray-300 font-medium">
-                        Amount: {token.amount} {token.symbol}
-                      </p>
+        <form onSubmit={handleSubmit} className="space-y-6">
+          {/* Receive Section */}
+          <div className="space-y-3">
+            <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Receive</label>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowTokenDropdown(!showTokenDropdown)}
+                className="w-full flex items-center justify-between p-4 rounded-lg border border-gray-200 hover:border-gray-300 dark:border-gray-600 dark:hover:border-gray-500 transition-colors"
+              >
+                <div className="flex items-center gap-3">
+                  {selectedTokenData?.logo && (
+                    <img
+                      src={selectedTokenData.logo}
+                      alt={`${selectedTokenData.symbol} logo`}
+                      className="w-8 h-8 rounded-full"
+                    />
+                  )}
+                  <div className="text-left">
+                    <div className="text-2xl font-bold text-gray-900 dark:text-white">
+                      {mockReceiveAmount} {selectedTokenData?.symbol}
                     </div>
                   </div>
-                  <div
-                    className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
-                      selectedToken === token.symbol
-                        ? "border-purple-500 bg-purple-500 dark:border-blue-500 dark:bg-blue-500"
-                        : "border-gray-300 dark:border-gray-600"
-                    }`}
-                  >
-                    {selectedToken === token.symbol && <Check className="w-3 h-3 text-white" />}
-                  </div>
                 </div>
-              ))}
+                <ChevronDown className="h-5 w-5 text-gray-400" />
+              </button>
+
+              {/* Token Dropdown */}
+              {showTokenDropdown && (
+                <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-lg shadow-lg z-10 max-h-48 overflow-y-auto">
+                  {AVAILABLE_TOKENS.map((token) => (
+                    <button
+                      key={token.symbol}
+                      type="button"
+                      onClick={() => {
+                        setSelectedToken(token.symbol)
+                        setShowTokenDropdown(false)
+                      }}
+                      className="w-full flex items-center gap-3 p-3 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                    >
+                      {token.logo && (
+                        <img
+                          src={token.logo}
+                          alt={`${token.symbol} logo`}
+                          className="w-6 h-6 rounded-full"
+                        />
+                      )}
+                      <div className="text-left">
+                        <div className="font-medium text-gray-900 dark:text-white">
+                          {token.name}
+                        </div>
+                        <div className="text-sm text-gray-500 dark:text-gray-400">
+                          {token.symbol}
+                        </div>
+                      </div>
+                      {selectedToken === token.symbol && (
+                        <Check className="h-4 w-4 text-purple-600 dark:text-blue-400 ml-auto" />
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
-          <div className={`mt-6 flex justify-end items-center space-x-4 ${loading ? "mr-6" : ""}`}>
-            {success !== true && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-50 dark:text-blue-400 dark:hover:bg-blue-900"
-              >
-                Cancel
-              </button>
-            )}
+          {/* Fee Breakdown */}
+          <div className="space-y-3 py-4 border-t border-gray-200 dark:border-gray-600">
+            <div className="flex justify-between text-sm">
+              <span className="text-gray-600 dark:text-gray-400">Fees</span>
+              <div className="flex items-center gap-2">
+                <Shield className="h-4 w-4 text-green-500" />
+                <span className="text-green-600 dark:text-green-400 font-medium">Sponsored</span>
+              </div>
+            </div>
+            <div className="flex justify-between text-base font-medium">
+              <span className="text-gray-900 dark:text-white">Total</span>
+              <span className="text-gray-900 dark:text-white">${total.toFixed(2)}</span>
+            </div>
+          </div>
+
+          {/* Info Notice */}
+          <div className="flex items-start gap-2 p-3 bg-blue-50 dark:bg-blue-900/30 rounded-lg">
+            <Info className="w-4 h-4 text-blue-600 dark:text-blue-400 mt-0.5 flex-shrink-0" />
+            <p className="text-sm text-blue-700 dark:text-blue-300">
+              This is a testnet transaction. All transaction fees are sponsored and you'll receive
+              testnet assets.
+            </p>
+          </div>
+
+          {/* Action Button */}
+          <div className="pt-2">
             {loading ? (
-              <div className="w-4 h-4 p-2 border-t-2 border-b-2 border-purple-500 dark:border-blue-500 rounded-full animate-spin" />
+              <div className="w-full h-12 rounded-lg bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center">
+                <div className="w-5 h-5 border-t-2 border-b-2 border-blue-500 dark:border-blue-500 rounded-full animate-spin" />
+              </div>
             ) : success === true ? (
-              <p className="text-green-400">Token Successfully Claimed!</p>
+              <div className="w-full h-12 rounded-lg bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
+                <p className="text-green-700 dark:text-green-300 font-medium">Claim Successful!</p>
+              </div>
             ) : (
               <button
                 type="submit"
                 disabled={!selectedToken}
-                className="rounded-lg bg-purple-50 px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-100 dark:bg-blue-900 dark:text-white dark:hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full h-12 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-medium transition-colors dark:bg-blue-600 dark:hover:bg-blue-700 dark:disabled:bg-gray-600"
               >
-                Claim Token
+                Claim Asset
               </button>
             )}
           </div>
-          {error && <p className="text-red-500 text-right">{error}</p>}
+
+          {error && <p className="text-red-500 text-center text-sm">{error}</p>}
         </form>
       </div>
     </div>

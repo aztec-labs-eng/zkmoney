@@ -12,7 +12,7 @@ export interface PaymentLinkData {
 
 // Define the context type
 interface PaymentLinkContextType {
-  showPaymentLinkModal: (data: PaymentLinkData) => void
+  showPaymentLinkModal: (data: PaymentLinkData, emailSent: boolean) => void
   hidePaymentLinkModal: () => void
 }
 
@@ -29,9 +29,11 @@ export const usePaymentLinkContext = () => useContext(PaymentLinkContext)
 export const PaymentLinkProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [paymentLinkData, setPaymentLinkData] = useState<PaymentLinkData | null>(null)
+  const [emailSent, setEmailSent] = useState(false)
 
-  const showPaymentLinkModal = (data: PaymentLinkData) => {
+  const showPaymentLinkModal = (data: PaymentLinkData, emailSent: boolean) => {
     setPaymentLinkData(data)
+    setEmailSent(emailSent)
     setIsModalOpen(true)
   }
 
@@ -48,7 +50,11 @@ export const PaymentLinkProvider: React.FC<{ children: ReactNode }> = ({ childre
     >
       {children}
       {isModalOpen && paymentLinkData && (
-        <PaymentLinkModal paymentLinkData={paymentLinkData} onClose={hidePaymentLinkModal} />
+        <PaymentLinkModal
+          paymentLinkData={paymentLinkData}
+          emailSent={emailSent}
+          onClose={hidePaymentLinkModal}
+        />
       )}
     </PaymentLinkContext.Provider>
   )

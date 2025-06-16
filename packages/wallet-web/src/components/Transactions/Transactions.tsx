@@ -14,7 +14,9 @@ export function Transactions() {
   const [transactionsLoading, setTransactionsLoading] = useState(false)
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [currentPage, setCurrentPage] = useState(1)
-  const [filter, setFilter] = useState<string>("all")
+  const [mainFilter, setMainFilter] = useState<string>("transactions")
+  const [subFilter, setSubFilter] = useState<string>("all")
+  const [statusFilter, setStatusFilter] = useState<string>("success")
 
   // Flag to track if this component is handling transaction updates
   const isActive = useRef(false)
@@ -27,17 +29,42 @@ export function Transactions() {
   // State for copy notification
   const [showCopyNotification, setShowCopyNotification] = useState(false)
 
+  // Combine main and sub filters into a single filter string
+  const getCombinedFilter = () => {
+    if (mainFilter === "all") return "all"
+    if (mainFilter === "transactions") {
+      return subFilter === "all" ? "transactions-all" : subFilter
+    }
+    if (mainFilter === "actions") {
+      return subFilter === "all" ? "actions-all" : subFilter
+    }
+    return "all"
+  }
+
+  const combinedFilter = getCombinedFilter()
+
+  // Apply both type and status filters
+  const getFilteredTransactions = () => {
+    let filtered = filterTransactions(transactions, combinedFilter)
+
+    // Apply status filter
+    if (statusFilter !== "all") {
+      filtered = filtered.filter((tx) => tx.status === statusFilter)
+    }
+
+    return filtered
+  }
+
   // Calculate pagination values
-  const filteredTransactions = filterTransactions(transactions, filter)
+  const filteredTransactions = getFilteredTransactions()
   const totalPages = Math.ceil(filteredTransactions.length / ITEMS_PER_PAGE)
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
   const endIndex = startIndex + ITEMS_PER_PAGE
   const currentTransactions = [...filteredTransactions].reverse().slice(startIndex, endIndex)
-
-  // When filter changes, reset to first page
+  // When filters change, reset to first page
   useEffect(() => {
     setCurrentPage(1)
-  }, [filter])
+  }, [mainFilter, subFilter, statusFilter])
 
   // We use useCallback to define loadTxs to prevent it from changing on each render
   const loadTxs = useCallback(async () => {
@@ -304,8 +331,12 @@ export function Transactions() {
       <h1 className="text-2xl font-semibold text-gray-800 dark:text-gray-200 mb-6">Transactions</h1>
       <div className="w-full bg-white dark:bg-gray-900 rounded-lg p-4">
         <FilterToolbar
-          filter={filter}
-          setFilter={setFilter}
+          mainFilter={mainFilter}
+          subFilter={subFilter}
+          statusFilter={statusFilter}
+          setMainFilter={setMainFilter}
+          setSubFilter={setSubFilter}
+          setStatusFilter={setStatusFilter}
           currentPage={currentPage}
           totalPages={totalPages}
           goToNextPage={goToNextPage}
@@ -330,7 +361,7 @@ export function Transactions() {
       </div>
 
       {/* Regenerate Payment Link Modal */}
-      {showPaylinkPopup && selectedTransaction && (
+      {showPaylinkPopup && selectedTransaction && "emailPaymentAction" in selectedTransaction && (
         <RegeneratePaylink
           transaction={selectedTransaction as EmailPaymentTransaction}
           onClose={() => setShowPaylinkPopup(false)}

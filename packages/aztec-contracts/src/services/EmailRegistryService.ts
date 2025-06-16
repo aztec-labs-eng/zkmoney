@@ -200,11 +200,7 @@ export class EmailRegistryService extends EventEmitter {
       console.log("Starting email registration...")
 
       // Decode the email being registered
-      const decoder = new TextDecoder()
-      const nullIndex = input.email_bytes.indexOf(0)
-      const cleanBytes =
-        nullIndex === -1 ? input.email_bytes : input.email_bytes.slice(0, nullIndex)
-      const email = decoder.decode(cleanBytes)
+      const email = await this.decodeEmail(input)
 
       // Send transaction to register email in contract
       const sendOptions = await this._getDefaultSendOptions(account, options)
@@ -292,11 +288,7 @@ export class EmailRegistryService extends EventEmitter {
       const sendOptions = await this._getDefaultSendOptions(account, options)
 
       // Decode the new email being registered
-      const decoder = new TextDecoder()
-      const nullIndex = input.email_bytes.indexOf(0)
-      const cleanBytes =
-        nullIndex === -1 ? input.email_bytes : input.email_bytes.slice(0, nullIndex)
-      const email = decoder.decode(cleanBytes)
+      const email = await this.decodeEmail(input)
 
       return createAsyncTransaction(
         // Initialize and send transaction
@@ -817,6 +809,14 @@ export class EmailRegistryService extends EventEmitter {
     }
     const valid = isValidBool(response)
     return valid
+  }
+
+  public async decodeEmail(processedJwt: JwtInput) {
+    const decoder = new TextDecoder()
+    const nullIndex = processedJwt.email_bytes.indexOf(0)
+    const cleanBytes =
+      nullIndex === -1 ? processedJwt.email_bytes : processedJwt.email_bytes.slice(0, nullIndex)
+    return decoder.decode(cleanBytes)
   }
 
   private async _getDefaultSendOptions(
