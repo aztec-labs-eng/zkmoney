@@ -100,6 +100,10 @@ export function CreateEntry(
       )
       if (associatedAddress) {
         const aztecAddress = AztecAddress.fromString(associatedAddress)
+        if (!(await aztecAddress.isValid())) {
+          setAddressInputError("Invalid address format")
+          return
+        }
         await pxe.registerSender(aztecAddress)
         setAddress(associatedAddress)
         setIsEmailVerified(true)
@@ -135,11 +139,12 @@ export function CreateEntry(
     setNameInputError(null)
 
     try {
-      if (!(await AztecAddress.fromString(address).isValid())) {
+      const aztecAddress = AztecAddress.fromString(address)
+      if (!(await aztecAddress.isValid())) {
         setAddressInputError("Invalid address format")
         return
       }
-      await pxe.registerSender(AztecAddress.fromString(address))
+      await pxe.registerSender(aztecAddress)
       onSave(name, address, email || undefined, isVerified || undefined)
       setName("")
       setAddress("")
