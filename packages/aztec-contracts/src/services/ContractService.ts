@@ -11,7 +11,11 @@ import {
   NoirCompiledContract,
 } from "@aztec/aztec.js"
 import { ContractArtifact, ContractArtifactSchema, loadContractArtifact } from "@aztec/stdlib/abi"
-import { computePartialAddress, ContractInstanceWithAddress } from "@aztec/stdlib/contract"
+import {
+  CompleteAddress,
+  computePartialAddress,
+  ContractInstanceWithAddress,
+} from "@aztec/stdlib/contract"
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/feeJuiceDeployer.js"
 import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../utils/constants.js"
 import { assert } from "ts-essentials"
@@ -350,60 +354,65 @@ const DEFAULT_CONTRACTS_NAME = [
 
 export type ContractName = (typeof DEFAULT_CONTRACTS_NAME)[number]
 
+export const isContractArtifact = (obj: any): obj is ContractArtifact => {
+  return obj && typeof obj === "object" && "functions" in obj && "name" in obj
+}
+
 const getHardcodedArtifact = async (contract: ContractName, path?: string) => {
+  console.log("getHardcodedArtifact", contract, path)
   if (path) {
     return loadContractArtifact(await dynamicImport(path))
   }
 
-  const dirPath = "../../contracts"
+  const dirPath = "../../src/artifacts/target"
   let artifactJson = null
   if (contract === "kernelAccount") {
-    artifactJson = await dynamicImport(
-      `${dirPath}/account/target/kernel_account-KernelAccount.json`,
-    )
+    artifactJson = await dynamicImport(`${dirPath}/account/kernel_account-KernelAccount.json`)
   }
   if (contract === "obsidionDeployerFPC") {
     artifactJson = await dynamicImport(
-      `${dirPath}/obsidion_deployer_fpc/target/obsidion_deployer_fpc-ObsidionDeployerFPC.json`,
+      `${dirPath}/obsidion_deployer_fpc/obsidion_deployer_fpc-ObsidionDeployerFPC.json`,
     )
   }
   if (contract === "webauthnModule") {
     artifactJson = await dynamicImport(
-      `${dirPath}/authenticators/webauthn/target/webauthn_authenticator-WebauthnModule.json`,
+      `${dirPath}/webauthn/webauthn_authenticator-WebauthnModule.json`,
     )
   }
   if (contract === "devModule") {
-    artifactJson = await dynamicImport(
-      `${dirPath}/authenticators/dev/target/dev_authenticator-DevModule.json`,
-    )
+    artifactJson = await dynamicImport(`${dirPath}/dev/dev_authenticator-DevModule.json`)
   }
   if (contract === "emailRegistry") {
     artifactJson = await dynamicImport(
-      `${dirPath}/email_registry/target/email_registry-EmailRegistry.json`,
+      `${dirPath}/email_registry/email_registry-EmailRegistry.json`,
     )
   }
   if (contract === "identityRegistry") {
     artifactJson = await dynamicImport(
-      `${dirPath}/identity_registry/target/identity_registry-IdentityRegistry.json`,
+      `${dirPath}/identity_registry/identity_registry-IdentityRegistry.json`,
     )
   }
-  if (contract === "USDC") {
-    artifactJson = await dynamicImport(`${dirPath}/aztec_token/target/token-Token.json`)
-  }
-  if (contract === "ETH" || contract === "DAI") {
-    const artifact = (await dynamicImport("@aztec/noir-contracts.js/Token")).TokenContractArtifact
-    return artifact
+  if (contract === "USDC" || contract === "DAI" || contract === "ETH") {
+    artifactJson = (
+      await dynamicImport(`@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js`)
+    ).TokenContractArtifact as ContractArtifact
   }
   if (contract === "tokenDripper") {
-    artifactJson = await dynamicImport(`${dirPath}/dripper/target/dripper-Dripper.json`)
+    artifactJson = (
+      await dynamicImport(`@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js`)
+    ).DripperContractArtifact as ContractArtifact
   }
   if (contract === "accountEscrow") {
     artifactJson = await dynamicImport(
-      `${dirPath}/account_escrow/target/account_escrow-AccountEscrow.json`,
+      `${dirPath}/account_escrow/account_escrow-AccountEscrow.json`,
     )
   }
 
-  return artifactJson ? loadContractArtifact(artifactJson as NoirCompiledContract) : null
+  return artifactJson
+    ? isContractArtifact(artifactJson)
+      ? artifactJson
+      : loadContractArtifact(artifactJson as NoirCompiledContract)
+    : null
 }
 
 const dynamicImport = async (path: string) => {
@@ -753,8 +762,11 @@ export class ContractService {
 
     // if its node env, e.g. testing, we load the artifact from the local path
     if (this.storage instanceof NodeContractServiceStorage && type === "hardcoded") {
-      const artifact = getHardcodedArtifact(contract, hardcodeArtifactPath)
-      this.storage.setArtifactCache(contract, artifact)
+      const artifact = await getHardcodedArtifact(contract, hardcodeArtifactPath)
+      if (!artifact) {
+        throw new Error(`No hardcoded artifact found for contract ${contract}`)
+      }
+      this.storage.setArtifactCache(contract, Promise.resolve(artifact))
       return artifact
     }
 
@@ -915,8 +927,7 @@ export class ContractService {
       // Get contract address
       const contractAddress = await this.getContractAddress(contract)
       if (!contractAddress) {
-        console.log(`No address found for contract ${contract}, skipping registration`)
-        return
+        throw new Error(`No address found for contract ${contract}`)
       }
 
       await this.registerContractWithAddress(contractAddress, contract)
@@ -1049,6 +1060,17 @@ export class ContractService {
       if (!registeredAccounts.some((acc) => acc.address.equals(address))) {
         // Register the account with the private key
         const partialAddress = await computePartialAddress(instance)
+        const compAddress = await CompleteAddress.fromSecretKeyAndPartialAddress(
+          secretKey,
+          partialAddress,
+        )
+
+        if (!compAddress.address.equals(address)) {
+          throw new Error(
+            `Registered account address ${compAddress.toString()} does not match expected address ${address.toString()}`,
+          )
+        }
+
         await this.pxe.registerAccount(secretKey, partialAddress)
       }
 
