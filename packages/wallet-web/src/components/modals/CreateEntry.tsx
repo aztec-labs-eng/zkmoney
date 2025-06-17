@@ -3,7 +3,6 @@ import { useState, useEffect } from "react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "src/hooks"
-import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
 
 interface CreateEntryModalProps {
   opened: boolean
@@ -31,9 +30,7 @@ export function CreateEntry(
   const [addressInputError, setAddressInputError] = useState<string | null>(null)
   const [nameInputError, setNameInputError] = useState<string | null>(null)
   const { emailRegistryService } = useEmail()
-  const [isVerifyingIdentity, setIsVerifyingIdentity] = useState(false)
   const [isVerified, setIsVerified] = useState<boolean | null>(null)
-  const { identityRegistryService, checkOtherUserZkID } = useIdentityRegistry()
   const { kernelAccount } = useAccountContext()
   const [isEmailVerified, setIsEmailVerified] = useState(false)
 
@@ -46,7 +43,6 @@ export function CreateEntry(
     setIsVerified(null)
     setIsEmailVerified(false)
     setIsSearching(false)
-    setIsVerifyingIdentity(false)
   }
 
   // Handle modal close with reset
@@ -154,7 +150,6 @@ export function CreateEntry(
       console.error("Failed to submit:", error)
       if (error instanceof Error) {
         if (error.message.includes("address")) {
-          setAddressInputError("Invalid address format")
         } else {
           setError(error.message)
         }

@@ -151,7 +151,7 @@ export function WalletPopup() {
           setShowWarningModal(true)
 
           // Wait for warning modal confirmation
-          const openObsidionApp = await warningModalPromise
+          await warningModalPromise
 
           // Send response to the correct connection AFTER modal confirmation
           const responseSent = await handleSendResponseToHost(
