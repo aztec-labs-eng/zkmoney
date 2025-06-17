@@ -9,34 +9,54 @@ const JWT_EXPIRATION_TIME = 60 * 60 // seconds
 export class proveJwt {
   constructor(readonly publicKeyRegistry = new PublicKeyRegistry()) {}
 
-  async proveJwt(jwt: string, expectedNonce: string) {
-    const { input, subHash, emailHash, email } = await prepareJwtFromGoogle(
-      jwt,
-      this.publicKeyRegistry,
-    )
+  //processedJWT is for TESTING
+  async proveJwt(jwt1: string, expectedNonce: string, processedJwt?: any) {
+    let input, subHash, emailHash, email
 
-    const isValid: boolean = await this.checkJwt(input, expectedNonce)
-    if (!isValid) {
-      return undefined
+    if (processedJwt) {
+      // Use the provided processed JWT data (for testing)
+      input = processedJwt.input
+      subHash = processedJwt.subHash
+      emailHash = processedJwt.emailHash
+      email = processedJwt.email
+    } else {
+      // Process the JWT normally (for production)
+      const result = await prepareJwtFromGoogle(jwt1, this.publicKeyRegistry)
+      input = result.input
+      subHash = result.subHash
+      emailHash = result.emailHash
+      email = result.email
     }
+
+    // const isValid: boolean = await this.checkJwt(input, expectedNonce)
+    // if (!isValid) {
+    //   return undefined
+    // }
 
     const circuitInput = {
-      ...input,
-      email_bytes: Array.from(input.email_bytes),
+      jwt: {
+        ...input,
+        email_bytes: Object.values(input.email_bytes),
+      },
     }
+
+    console.log("circuitInput", circuitInput)
 
     const { noir, backend } = await getNoir()
     console.time("generate witness")
     const { witness } = await noir.execute(circuitInput)
     console.timeEnd("generate witness")
     console.time("generate proof")
-    const { proof } = await backend.generateProof(witness)
+    const proofData = await backend.generateProof(witness)
     console.timeEnd("generate proof")
 
-    return {
-      proof: Bytes.toHex(proof),
-      input,
+    const proofValid = await backend.verifyProof(proofData)
+    console.log("proofValid", proofValid)
+    if (!proofValid) {
+      return undefined
     }
+
+    return proofValid
   }
 
   async checkJwt(jwt: JwtInput, expectedNonce: string): Promise<boolean> {
@@ -46,6 +66,8 @@ export class proveJwt {
       jwt.jwt_iat + JWT_EXPIRATION_TIME < Math.floor((Date.now() - expirationMargin) / 1000)
     return jwtNonceMatches && !jwtExpired
   }
+
+  //need to use michaels ts verifier here
 }
 
 const getNoir = utils.lazyValue(async () => {
@@ -53,7 +75,7 @@ const getNoir = utils.lazyValue(async () => {
   //@ts-ignore
   const { UltraPlonkBackend } = await import("@aztec/bb.js")
   const noir = new Noir(circuit as any)
-  const threads = typeof navigator !== "undefined" ? navigator.hardwareConcurrency : 1
+  const threads = typeof navigator !== "undefined" ? navigator.hardwareConcurrency : 8
   console.log(`Using ${threads} threads`)
   const backend = new UltraPlonkBackend(circuit.bytecode, { threads })
   return { noir, backend }

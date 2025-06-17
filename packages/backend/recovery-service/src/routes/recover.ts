@@ -1,19 +1,47 @@
 import express from "express"
 import type { RequestHandler, Router } from "express"
 import MasterKeyStore from "../keyStore.js"
+import { getEmailHashFromJwt } from "@obsidion/kernel"
+import { proveJwt } from "../services/proveJwt.js"
 
 const router: Router = express.Router()
 
 // Add a recovery method for an account handler
 const addRecoveryHandler: RequestHandler = async (req, res, next) => {
-  const { accountId, masterKey, recoveryMethod, recoveryIdentifier } = req.body
+  const { accountId, masterKey, recoveryMethod, recoveryIdentifier, jwt, teeId } = req.body
 
-  if (!accountId || !masterKey || !recoveryMethod || !recoveryIdentifier) {
+  //for the adding we will use the same identifier in the jwt which is the email hash for now.
+
+  if (!accountId || !masterKey || !recoveryMethod || !recoveryIdentifier || !teeId) {
     res.status(400).json({
       error: "Missing required fields: accountId, masterKey, recoveryMethod, recoveryIdentifier",
     })
     return
   }
+  console.log("passed checks")
+
+  //check that the teeId matches the one in the body
+  if (BigInt(teeId) !== BigInt(MasterKeyStore.getTeeId())) {
+    res.status(400).json({
+      error: "Tee ID does not match the one in the body",
+    })
+    return
+  }
+  console.log("passed teeId check")
+
+  //from the jwt, see if the email hash matches the recoveryIdentifier
+  //is this good enough?
+  //or do we have to verify the jwt here too? will not do that for now.
+  const emailHash = await getEmailHashFromJwt(jwt)
+  console.log("emailHash", emailHash)
+  console.log("recoveryIdentifier", BigInt(recoveryIdentifier))
+  if (emailHash !== BigInt(recoveryIdentifier)) {
+    res.status(400).json({
+      error: "Email hash does not match the recovery identifier",
+    })
+    return
+  }
+  console.log("passed email hash check")
 
   if (!["zkEmail", "zkPassport", "zkJWT"].includes(recoveryMethod)) {
     res.status(400).json({
@@ -21,9 +49,11 @@ const addRecoveryHandler: RequestHandler = async (req, res, next) => {
     })
     return
   }
+  console.log("passed recovery method check", recoveryMethod)
 
   try {
-    MasterKeyStore.addMasterKey(accountId, masterKey, recoveryMethod, recoveryIdentifier)
+    // Use the calculated emailHash instead of recoveryIdentifier for consistency
+    MasterKeyStore.addMasterKey(accountId, masterKey, recoveryMethod, emailHash.toString())
     res.status(201).json({
       success: true,
       message: `Added ${recoveryMethod} recovery for account ${accountId}`,
@@ -43,8 +73,6 @@ const recoverEmailHandler: RequestHandler = async (req, res, next) => {
     res.status(400).json({ error: "Email is required" })
     return
   }
-
-  //need to verify the proof here.
 
   try {
     const record = MasterKeyStore.recoverMasterKeyByEmail(email)
@@ -121,15 +149,25 @@ const recoverPassportHandler: RequestHandler = async (req, res, next) => {
 
 // Recover master key using JWT handler
 const recoverJwtHandler: RequestHandler = async (req, res, next) => {
-  const { jwtSubject } = req.body
+  const { jwt, expectedNonce, processedJwt } = req.body
 
-  if (!jwtSubject) {
-    res.status(400).json({ error: "jwtSubject is required" })
+  if (!jwt) {
+    res.status(400).json({ error: "jwt is required" })
     return
   }
 
+  const prover = new proveJwt()
+  const proofValid = await prover.proveJwt(jwt, expectedNonce, processedJwt)
+
+  if (!proofValid) {
+    res.status(400).json({ error: "Invalid JWT" })
+    return
+  }
+
+  const emailHash = await getEmailHashFromJwt(jwt)
+
   try {
-    const record = MasterKeyStore.recoverMasterKeyByJWT(jwtSubject)
+    const record = MasterKeyStore.recoverMasterKeyByJWT(emailHash.toString())
 
     if (!record) {
       res.status(404).json({

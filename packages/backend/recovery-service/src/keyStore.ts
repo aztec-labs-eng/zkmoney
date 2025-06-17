@@ -123,8 +123,8 @@ class MasterKeyStore {
     return this.getMasterKey(accountId, "zkPassport")
   }
 
-  static recoverMasterKeyByJWT(jwtSubject: string): MasterKeyRecord | undefined {
-    const lookupKey = `zkJWT:${jwtSubject}`
+  static recoverMasterKeyByJWT(emailHash: string): MasterKeyRecord | undefined {
+    const lookupKey = `zkJWT:${emailHash}`
     const accountId = this.recoveryToAccount.get(lookupKey)
     if (!accountId) return undefined
 

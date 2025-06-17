@@ -11,7 +11,7 @@ global JWT_AUD_MAX_LEN: u32 = 128;
 
 pub struct JWTInputNoir {
     header_and_payload: BoundedVec<u8, JWT_HEADER_MAX_LEN + 1 + JWT_PAYLOAD_MAX_LEN>,
-    payload_json: [u8; JWT_PAYLOAD_JSON_MAX_LEN], // TODO: get payload_json from header_and_payload
+    payload_json: [u8; JWT_PAYLOAD_JSON_MAX_LEN],
     signature_limbs: [u128; 18],
     jwt_iat: u64,
     public_key_e: u128,

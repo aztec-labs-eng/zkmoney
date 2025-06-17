@@ -145,6 +145,23 @@ export function noirPackBytes(arr: number[]) {
   }
 }
 
+export async function getEmailHashFromJwt(jwt: string) {
+  // Decode JWT and extract email and subject
+  const { payload } = decodeJwt(jwt)
+  const { email, sub } = payload
+
+  // Hash email
+  const preEmailBytes = stringToFixedByteArray(email, EMAIL_LEN)
+  const preEmailHash = poseidon2Hash(bytesToFields(preEmailBytes))
+
+  // Hash subject
+  const subBytes = stringToFixedByteArray(sub, JWT_SUB_MAX_LEN)
+  const subHash = poseidon2Hash(bytesToFields(subBytes))
+
+  // Combine hashes
+  return poseidon2Hash([BigInt(subHash), BigInt(preEmailHash)])
+}
+
 export function blockNumberToNoirNonce(blockNumber: string | number | bigint): number[] {
   console.log("blockNumberToNoirNonce", blockNumber)
   const blockStr =
