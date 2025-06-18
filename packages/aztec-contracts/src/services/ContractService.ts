@@ -15,6 +15,7 @@ import { computePartialAddress, ContractInstanceWithAddress } from "@aztec/stdli
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/feeJuiceDeployer.js"
 import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../utils/constants.js"
 import { assert } from "ts-essentials"
+import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
 
 export const CONTRACT_SERVICE_VERSION = "0.0.1"
 const networks = ["testnet", "sandbox"]
@@ -341,6 +342,7 @@ const DEFAULT_CONTRACTS_NAME = [
   "devModule",
   "emailRegistry",
   "identityRegistry",
+  "teeContract",
   "ETH",
   "DAI",
   "USDC",
@@ -566,6 +568,14 @@ export class ContractService {
       // Set the contract addresses into map
       for (const contract of this.contracts) {
         const contractData = contractsData[contract]
+
+        // Skip if contract data doesn't exist in registry (e.g., locally deployed contracts)
+        //purely for testing purposes, do not include in prod!!
+        if (!contractData) {
+          console.log(`Contract ${contract} not found in registry, skipping...`)
+          continue
+        }
+
         // address is a nested object in the registry
         const rawAddress = contractData.address?.[this.network]
         if (rawAddress && typeof rawAddress === "string") {
@@ -634,7 +644,10 @@ export class ContractService {
   /**
    * Get a contract instance for a specific contract by name
    */
-  public async getContract(contract: ContractName, account: AccountWallet): Promise<ContractBase> {
+  public async getContract(
+    contract: ContractName,
+    account: AccountWallet | KernelAccountWalletWithKey,
+  ): Promise<ContractBase> {
     try {
       // Get the contract address
       const contractAddress = await this.getContractAddress(contract)

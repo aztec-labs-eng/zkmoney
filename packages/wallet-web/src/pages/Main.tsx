@@ -16,6 +16,7 @@ import {
   EmailPayments,
   GetInfo,
   Identity,
+  Recovery,
   TestnetResetConfirmation,
 } from "src/components"
 import { TransactionToastContainer } from "src/components/Transactions/TransactionToastContainer"
@@ -107,6 +108,7 @@ export function Main() {
               {selectedPage === "settings" && <Settings />}
               {selectedPage === "email_payments" && <EmailPayments />}
               {selectedPage === "identity" && <Identity />}
+              {selectedPage === "recovery" && <Recovery />}
               {selectedPage === "note_discovery" && <NoteDiscovery />}
               {selectedPage === "getinfo" && <GetInfo />}
 

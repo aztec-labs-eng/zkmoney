@@ -29,6 +29,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const [isEmailRegistryInitialized, setIsEmailRegistryInitialized] = useState(false)
   const [isBurnerContractInitialized, setIsBurnerContractInitialized] = useState(false)
   const [isIdentityRegistryInitialized, setIsIdentityRegistryInitialized] = useState(false)
+  const [isTeeContractInitialized, setIsTeeContractInitialized] = useState(false)
   const [isAuthenticatorModulesInitialized, setIsAuthenticatorModulesInitialized] = useState(false)
   const [isFaucetInitialized, setIsFaucetInitialized] = useState(false)
   const [error, setError] = useState<string>()
@@ -55,6 +56,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           setIsObsidionDeployerInitialized(true)
           setIsEmailRegistryInitialized(true)
           setIsIdentityRegistryInitialized(true)
+          setIsTeeContractInitialized(true)
           setIsBurnerContractInitialized(true)
           setIsFaucetInitialized(true)
         }
@@ -91,7 +93,12 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       setInitPhase(2)
     }
 
-    if (isIdentityRegistryInitialized && isEmailRegistryInitialized && initPhase === 2) {
+    if (
+      isIdentityRegistryInitialized &&
+      isEmailRegistryInitialized &&
+      isTeeContractInitialized &&
+      initPhase === 2
+    ) {
       setInitPhase(3)
     }
 
@@ -113,6 +120,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     isObsidionDeployerInitialized,
     isIdentityRegistryInitialized,
     isEmailRegistryInitialized,
+    isTeeContractInitialized,
     isBurnerContractInitialized,
     isFaucetInitialized,
     isAuthenticatorModulesInitialized,
@@ -253,6 +261,71 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       initializeEmail()
     }
   }, [initPhase, isEmailRegistryInitialized, emailRegistryService, contractService])
+
+  useEffect(() => {
+    const initializeTeeContract = async () => {
+      if (!contractService || !obsidionDeployer) return
+
+      try {
+        const storedTeeContractAddress = await contractService.getContractAddress("teeContract")
+
+        if (!storedTeeContractAddress) {
+          // Only deploy if we're at the right phase AND contract doesn't exist
+          if (initPhase < 2) return
+
+          console.log("Deploying new TEE contract...")
+
+          // Import the TEE contract artifacts
+          const { TeeIDContract } = await import("@obsidion/kernel")
+          const { loadContractArtifact, Fr } = await import("@aztec/aztec.js")
+
+          let teeArtifact
+          try {
+            // Try to load the artifact from the local file first
+            const teeArtifactJSON = await import("../utils/teeID/tee_ID-TeeID.json")
+            teeArtifact = loadContractArtifact(teeArtifactJSON as any)
+            console.log("TEE artifact loaded locally")
+          } catch (error) {
+            console.error("Error loading TEE artifact locally:", error)
+            // Fallback to fetching from contract service if needed
+            throw new Error("TEE artifact not found")
+          }
+
+          // Deploy with the hardcoded TEE ID from the recovery service
+          const TEE_ID = Fr.fromString(
+            "0x02d85e78ce1f687e3a304cd13122f6a9585a835ee8f4bd524d1e2d9e9ecc068f",
+          )
+          const paymentOptions = await getPaymentOptions(true)
+
+          const teeContract = await TeeIDContract.deploy(
+            obsidionDeployer,
+            obsidionDeployer.getAddress(),
+            TEE_ID,
+            teeArtifact,
+          )
+            .send(paymentOptions)
+            .deployed()
+
+          const teeContractAddress = teeContract.address.toString()
+          console.log("TEE contract deployment complete. Address:", teeContractAddress)
+          contractService.setContractAddress("teeContract", teeContract.address)
+          console.log("TEE contract address saved to storage successfully")
+
+          setIsTeeContractInitialized(true)
+        } else {
+          // Contract already exists, mark as initialized
+          setIsTeeContractInitialized(true)
+        }
+      } catch (err) {
+        console.error("TEE contract initialization failed:", err)
+        setError(err instanceof Error ? err.message : "Failed to initialize TEE contract")
+      }
+    }
+
+    if (!isTeeContractInitialized) {
+      initializeTeeContract()
+    }
+  }, [initPhase, isTeeContractInitialized, contractService, obsidionDeployer])
 
   useEffect(() => {
     const initializeBurnerAccount = async () => {

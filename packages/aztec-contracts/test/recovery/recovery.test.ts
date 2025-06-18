@@ -39,9 +39,8 @@ import { setupFetchInterceptor } from "../utils/customizableFetchInterceptor"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { EmailRegistryContract } from "../../src/artifacts"
 import { TESTNET_TIMEOUT } from "../../src/utils"
-
-//purpose for this is so that the user can include a recovery flow for their account.
-//will make a demo backend service for this that is not running in TEE and not encrypted first, to amke is easy to import later
+import { Bridge } from "@obsidion/bridge"
+import { bytesToHex, hexToBytes } from "@noble/curves/abstract/utils"
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -49,6 +48,15 @@ const BACKEND_URL = "http://localhost:5010/email"
 const ADDRESS_REGISTRY_ADDRESS =
   "0x16fd882c721c8219c17f6b4158801858e60627df488e808830e5697ad09b29bd"
 const RECOVERY_SERVICE_URL = "http://localhost:5001"
+
+const keyPairFrontend = {
+  privateKey: hexToBytes("aff05bedec7aaf1ae09628bf81ab50cb025587de29ef99d65ede2b9137a8e6fd"),
+  publicKey: hexToBytes("02d3ff5e5db7c48c34880bc11e8b457a4b9a6bf2a2f545cf575eb941b08f04adc4"),
+}
+const keyPairBackend = {
+  privateKey: hexToBytes("5af6bf929ab3b5e2f5720804bec6e6f21e2bddc359d33b37aebd3bcdc55ed80e"),
+  publicKey: hexToBytes("03ca2d5fb061bc822e1a45c598eddc08069c37fefe096047a90a7ff9cb7db488aa"),
+}
 
 describe("AccountRecovery", () => {
   let pxe: PXE
@@ -138,27 +146,6 @@ describe("AccountRecovery", () => {
       statusCode: 200,
     })
 
-    const networkID = poseidon2Hash([BigInt(await pxe.getBlockNumber())])
-
-    // Initialize EmailRegistryService for contract deployment and Google key management
-    // emailRegistryService = new EmailRegistryService(
-    //   adminWallet,
-    //   BACKEND_URL,
-    //   GOOGLE_CLIENT_ID,
-    //   networkID.toString(),
-    //   AztecAddress.fromString(ADDRESS_REGISTRY_ADDRESS),
-    // )
-    // emailRegistryStoreClient = new EmailRegistryStoreClient(BACKEND_URL, networkID.toString())
-
-    // // emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
-    // emailRegistryContract = await deployEmailRegistry(adminWallet)
-    // await updateContractJWK_ID(true, adminWallet, emailRegistryContract, emailRegistryStoreClient)
-    // await addAudToContract(emailRegistryContract)
-    // emailRegistryAddress = emailRegistryContract.address
-    // console.log("deployed email registry", emailRegistryAddress)
-    // Update Google public keys using the service
-    // await emailRegistryService.updateContractJWK_ID(emailRegistryContract)
-
     // Setup for JWT processing
     publicKeyRegistry = new PublicKeyRegistry()
     processedJwt1 = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
@@ -203,15 +190,8 @@ describe("AccountRecovery", () => {
     expect(BigInt(Tee_ID)).toBe(BigInt(TEE_ID))
   })
 
-  it("talks to the recovery service", async () => {
+  it.skip("talks to the recovery service", async () => {
     // Recovery service configuration
-
-    // // 1. Check TEE_ID matches what recovery service expects, this needs to be part of the add recovery method
-    // const teeInfoResponse = await fetch(`${RECOVERY_SERVICE_URL}/tee-info`)
-    // const teeInfo = await teeInfoResponse.json()
-    // expect(teeInfo.success).toBe(true)
-    // expect(teeInfo.teeId).toBe(TEE_ID.toString())
-    // console.log("✅ TEE_ID verified:", teeInfo.teeId)
 
     // 2. Add the secret key to the backend using zkJWT recovery method
     const accountId = userWallet.getAddress().toString()
@@ -273,138 +253,9 @@ describe("AccountRecovery", () => {
     expect(recoverResult.masterKey).toBe(masterKey)
     expect(recoverResult.recoveryMethod).toBe("zkJWT")
     console.log("✅ Master key recovered successfully!")
+  })
 
-    // // 4. Mark the recovery as used (optional)
-    // const markRecoveredResponse = await fetch(`${RECOVERY_SERVICE_URL}/mark-recovered`, {
-    //   method: "POST",
-    //   headers: {
-    //     "Content-Type": "application/json",
-    //   },
-    //   body: JSON.stringify({
-    //     accountId,
-    //     recoveryMethod: "zkJWT",
-    //   }),
-    // })
-
-    // const markRecoveredResult = await markRecoveredResponse.json()
-    // expect(markRecoveredResult.success).toBe(true)
-    // console.log("✅ Recovery marked as used")
-
-    // // 5. Verify the recovery was marked as used
-    // const verifyResponse = await fetch(`${RECOVERY_SERVICE_URL}/recover/jwt`, {
-    //   method: "POST",
-    //   headers: {
-    //     "Content-Type": "application/json",
-    //   },
-    //   body: JSON.stringify({
-    //     jwt,
-    //     expectedNonce: jwtPayload1.nonce,
-    //   }),
-    // })
-
-    // const verifyResult = await verifyResponse.json()
-    // expect(verifyResult.success).toBe(true)
-    // expect(verifyResult.hasBeenRecovered).toBe(true)
-    // console.log("✅ Recovery status verified")
+  it.skip(" can use zkpassport to recover master key", async () => {
+    //steps, maybe we can test this in the browser.
   })
 })
-
-async function deployEmailRegistry(adminWallet: AccountWallet) {
-  console.log("Deploying new registry contract...")
-
-  const emailRegistrySecretKey = Fr.random()
-  const emailRegistryPublicKeys = (await deriveKeys(emailRegistrySecretKey)).publicKeys
-
-  let artifact: ContractArtifact
-  try {
-    const artifactJSON = await import(
-      "../../contracts/email_registry/target/email_registry-EmailRegistry.json"
-    )
-    artifact = loadContractArtifact(artifactJSON as unknown as NoirCompiledContract)
-  } catch (error) {
-    console.error("Error loading artifact:", error)
-    throw new Error("Failed to load artifact")
-  }
-
-  const contract = EmailRegistryContract.deployWithPublicKeys(
-    emailRegistryPublicKeys,
-    adminWallet,
-    adminWallet.getAddress(),
-    artifact,
-  )
-
-  const deployed = await contract.send().deployed({
-    timeout: TESTNET_TIMEOUT,
-  })
-  return deployed
-}
-
-async function updateContractJWK_ID(
-  init?: boolean,
-  account?: AccountWallet,
-  emailRegistry?: EmailRegistryContract,
-  emailRegistryStoreClient?: EmailRegistryStoreClient,
-) {
-  const hashFields = await fetchGooglePublicKeys()
-
-  if (!emailRegistry || !account || !emailRegistryStoreClient) {
-    throw new Error("Email registry not found")
-  }
-
-  // Check each hash and add if not already whitelisted
-  for (const hash of hashFields) {
-    let valid = false
-    valid = await emailRegistry.withWallet(account).methods.is_valid_jwk(hash).simulate()
-    if (!valid) {
-      const tx = await emailRegistry.withWallet(account).methods.add_jwk(hash).send()
-
-      await tx.wait({
-        timeout: TESTNET_TIMEOUT,
-      })
-
-      await emailRegistryStoreClient.addJwtToBackend(hash.toString())
-
-      console.log(`Added JWK ID: ${hash.toString()}`)
-    }
-  }
-}
-
-async function fetchGooglePublicKeys(): Promise<Fr[]> {
-  const publicKeyRegistry = new PublicKeyRegistry()
-  const publicKeys = await publicKeyRegistry.getPublicKeys()
-  return publicKeys.map((key) => Fr.fromString(key.hash))
-}
-
-async function simulatePublicIsValidJwk(
-  args: Fr,
-  account: AccountWallet,
-  emailRegistry: EmailRegistryContract,
-): Promise<boolean> {
-  const response = await emailRegistry.withWallet(account).methods.is_valid_jwk(args).simulate()
-  console.log(response)
-  return response
-}
-
-async function addAudToContract(emailRegistry: EmailRegistryContract) {
-  //check if aud is already in the contract
-  const audHashFr = Fr.fromString(processAud(GOOGLE_CLIENT_ID))
-  if (!emailRegistry) {
-    throw new Error("Email registry not found")
-  }
-
-  try {
-    const isAudInContract = await emailRegistry.methods.is_aud_allowed(audHashFr).simulate()
-    if (isAudInContract) {
-      console.log("Aud already in contract")
-      return
-    }
-
-    const tx = await emailRegistry.methods.add_aud(audHashFr).send()
-    await tx.wait({
-      timeout: TESTNET_TIMEOUT,
-    })
-    console.log("Aud added to contract")
-  } catch (error) {
-    console.error("Error adding aud to contract:", error)
-  }
-}

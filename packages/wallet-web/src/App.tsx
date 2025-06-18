@@ -61,6 +61,7 @@ const App = () => {
                                     <Route path="addressbook" element={null} />
                                     <Route path="email_payments" element={null} />
                                     <Route path="identity" element={null} />
+                                    <Route path="recovery" element={null} />
                                     <Route path="note_discovery" element={null} />
                                     <Route path="getinfo" element={null} />
                                     <Route path="settings" element={null} />

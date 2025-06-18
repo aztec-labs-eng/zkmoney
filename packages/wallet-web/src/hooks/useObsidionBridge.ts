@@ -92,9 +92,18 @@ export function useObsidionBridge(isPopup: boolean, account?: KernelAccountWalle
     })
 
     const resumableConnectionIds = await ConnectionStorage.getResumableConnections()
-    console.log("resumableConnectionIds", resumableConnectionIds)
+    // Filter out recovery-service connections as they're handled by useRecoveryBridge
+    const walletConnectionIds = resumableConnectionIds.filter(
+      (conn) => !conn.includes("recovery-service"),
+    )
+    console.log(
+      "resumableConnectionIds",
+      resumableConnectionIds.length,
+      "wallet connections",
+      walletConnectionIds.length,
+    )
 
-    for (const connectionId of resumableConnectionIds) {
+    for (const connectionId of walletConnectionIds) {
       await handleJoinBridge(obsidionRpcService, connectionId, false)
     }
   }

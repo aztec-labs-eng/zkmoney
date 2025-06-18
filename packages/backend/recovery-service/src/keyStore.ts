@@ -8,6 +8,7 @@ type RecoveryMethod = "zkEmail" | "zkPassport" | "zkJWT"
 type MasterKeyRecord = {
   masterKey: string // The actual master key for the account
   recoveryMethod: RecoveryMethod // Which recovery method this is for
+  salt: number | string // The salt used to derive the account address
   addedAt: number // When this recovery method was added
   hasBeenRecovered: boolean // Has this account been recovered using this method
   isRevoked: boolean // Has the user revoked this recovery method
@@ -30,6 +31,7 @@ class MasterKeyStore {
     masterKey: string,
     recoveryMethod: RecoveryMethod,
     recoveryIdentifier: string, // e.g., "user@example.com" or "John|Doe|1990-01-01"
+    salt: number | string = 1, // Default to current constant salt
   ) {
     if (!this.accountRecords.has(accountId)) {
       this.accountRecords.set(accountId, new Map())
@@ -40,6 +42,7 @@ class MasterKeyStore {
     accountMethods.set(recoveryMethod, {
       masterKey,
       recoveryMethod,
+      salt,
       addedAt: Date.now(),
       hasBeenRecovered: false,
       isRevoked: false,

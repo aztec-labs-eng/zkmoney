@@ -365,6 +365,79 @@ export const useAccount = () => {
     }
   }
 
+  const recoverAccountWithWebAuthn = async (
+    recoveredMasterKey: string,
+    salt: number | string,
+    updateStatus: (status: string) => void,
+    emailParams?: EmailParams,
+  ) => {
+    updateStatus("Recovering account with WebAuthn...")
+
+    console.log("recoverAccountWithWebAuthn...")
+    const latestIndex = AccountStorage.getTotalAccountLen()
+
+    let accountName
+    if (latestIndex === 0) {
+      accountName = "Account 1"
+    } else {
+      accountName = "Account " + (latestIndex + 1)
+    }
+
+    assert(pxe, "pxe not found")
+    assert(aztecNode, "aztecNode not found")
+
+    const authenticatorService = await getAuthenticatorService(AUTH_TYPE.WEB_AUTHN, pxe, aztecNode)
+    assert(authenticatorService, "authenticatorService not found")
+
+    const kernelAccountService = new KernelAccountService(pxe, aztecNode)
+
+    try {
+      updateStatus("Recovering WebAuthn credential...")
+
+      // Use the existing WebAuthn recovery flow to get the credential
+      const recoveredAuthenticator = await authenticatorService.recoverAuthenticator()
+      assert(recoveredAuthenticator?.secretkey, "recoveredAuthenticator failed")
+
+      // Verify the recovered secret key matches our master key
+      if (recoveredAuthenticator.secretkey !== recoveredMasterKey) {
+        throw new Error("Recovered WebAuthn credential doesn't match the expected master key")
+      }
+
+      const secretKey = Fr.fromString(recoveredMasterKey)
+      const saltValue = typeof salt === "string" ? parseInt(salt) : salt
+
+      updateStatus("Creating account with recovered WebAuthn credential...")
+
+      const kernelAuthenticator = await authenticatorService.getAuthenticator()
+      assert(kernelAuthenticator, "kernelAuthenticator not found")
+
+      const recoveredKernelAccount = await kernelAccountService.getKernelAccountWallet(
+        secretKey, // RECOVERED secret key
+        kernelAuthenticator, // RECOVERED WebAuthn authenticator
+        saltValue || ACCOUNT_ADDRESS_SALT,
+        {
+          emailParams,
+          register: true, // Register the recovered authenticator
+        },
+      )
+
+      console.log(
+        "Account recovered with WebAuthn at:",
+        recoveredKernelAccount.getAddress().toString(),
+      )
+
+      await storeAccount(recoveredKernelAccount, accountName, AUTH_TYPE.WEB_AUTHN, latestIndex)
+      setKernelAccount(recoveredKernelAccount)
+      setAccountCreated(true)
+
+      updateStatus("WebAuthn recovery complete!")
+      return recoveredKernelAccount.getAddress().toString()
+    } catch (error) {
+      console.error("Failed to recover account with WebAuthn:", error)
+      throw error
+    }
+  }
+
   const storeAccount = async (
     kernelAccount: KernelAccountWalletWithKey,
     accountName: string,
@@ -706,6 +779,7 @@ export const useAccount = () => {
     deploymentStatus,
     kernelAccount,
     createAccount,
+    recoverAccountWithWebAuthn,
     removeAccount,
     switchAccount,
     queueId,
@@ -713,3 +787,5 @@ export const useAccount = () => {
     resetAccountCreated,
   }
 }
+
+//0x1a35141ae38a4ffd9d1f8338c7f8fc1dae7b2e7163261b6af07d450513cce2a1

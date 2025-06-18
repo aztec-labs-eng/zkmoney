@@ -3,12 +3,15 @@ import type { RequestHandler, Router } from "express"
 import MasterKeyStore from "../keyStore.js"
 import { getEmailHashFromJwt } from "@obsidion/kernel"
 import { proveJwt } from "../services/proveJwt.js"
+import { Bridge } from "@obsidion/bridge"
 
 const router: Router = express.Router()
 
+//THIS WILL BE DECRECATED
+
 // Add a recovery method for an account handler
 const addRecoveryHandler: RequestHandler = async (req, res, next) => {
-  const { accountId, masterKey, recoveryMethod, recoveryIdentifier, jwt, teeId } = req.body
+  const { accountId, masterKey, recoveryMethod, recoveryIdentifier, jwt, teeId, salt } = req.body
 
   //for the adding we will use the same identifier in the jwt which is the email hash for now.
 
@@ -53,7 +56,8 @@ const addRecoveryHandler: RequestHandler = async (req, res, next) => {
 
   try {
     // Use the calculated emailHash instead of recoveryIdentifier for consistency
-    MasterKeyStore.addMasterKey(accountId, masterKey, recoveryMethod, emailHash.toString())
+    // Salt defaults to 1 if not provided (backward compatibility)
+    MasterKeyStore.addMasterKey(accountId, masterKey, recoveryMethod, emailHash.toString(), salt)
     res.status(201).json({
       success: true,
       message: `Added ${recoveryMethod} recovery for account ${accountId}`,
@@ -186,6 +190,7 @@ const recoverJwtHandler: RequestHandler = async (req, res, next) => {
     res.json({
       success: true,
       masterKey: record.masterKey,
+      salt: record.salt,
       recoveryMethod: record.recoveryMethod,
       addedAt: record.addedAt,
       hasBeenRecovered: record.hasBeenRecovered,
@@ -193,37 +198,6 @@ const recoverJwtHandler: RequestHandler = async (req, res, next) => {
     })
   } catch (error) {
     console.error("Error recovering by JWT:", error)
-    res.status(500).json({ error: "Internal server error" })
-  }
-}
-
-// Mark recovery as used handler
-const markRecoveredHandler: RequestHandler = async (req, res, next) => {
-  const { accountId, recoveryMethod } = req.body
-
-  if (!accountId || !recoveryMethod) {
-    res.status(400).json({
-      error: "accountId and recoveryMethod are required",
-    })
-    return
-  }
-
-  try {
-    const success = MasterKeyStore.markAsRecovered(accountId, recoveryMethod)
-
-    if (!success) {
-      res.status(404).json({
-        error: "Recovery method not found or already revoked",
-      })
-      return
-    }
-
-    res.json({
-      success: true,
-      message: `Marked ${recoveryMethod} as recovered for account ${accountId}`,
-    })
-  } catch (error) {
-    console.error("Error marking as recovered:", error)
     res.status(500).json({ error: "Internal server error" })
   }
 }
@@ -260,6 +234,7 @@ const revokeRecoveryHandler: RequestHandler = async (req, res, next) => {
 }
 
 // Get TEE info handler
+//FOR TESTING ONLY
 const getTeeInfoHandler: RequestHandler = async (req, res, next) => {
   try {
     res.json({
@@ -308,7 +283,6 @@ router.post("/add-recovery", addRecoveryHandler)
 router.post("/recover/email", recoverEmailHandler)
 router.post("/recover/passport", recoverPassportHandler)
 router.post("/recover/jwt", recoverJwtHandler)
-router.post("/mark-recovered", markRecoveredHandler)
 router.post("/revoke", revokeRecoveryHandler)
 router.get("/tee-info", getTeeInfoHandler)
 router.get("/test/accounts", getAllAccountsHandler)

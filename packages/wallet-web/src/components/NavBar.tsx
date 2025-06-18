@@ -12,6 +12,7 @@ import {
   ExternalLink,
   IdCardIcon,
   FileText,
+  KeyRound,
 } from "lucide-react"
 import { ArrowLeft } from "lucide-react"
 import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
@@ -194,6 +195,13 @@ export function NavBar({
             >
               <IdCardIcon className="w-5 h-5 mr-3 flex-shrink-0" />
               <span className="truncate">Identity</span>
+            </button>
+            <button
+              onClick={() => handleSidebarItemClick("recovery")}
+              className={getButtonClass("recovery")}
+            >
+              <KeyRound className="w-5 h-5 mr-3 flex-shrink-0" />
+              <span className="truncate">Recovery</span>
             </button>
             {showNotes && (
               <button
