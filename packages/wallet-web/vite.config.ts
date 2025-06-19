@@ -71,7 +71,14 @@ export default defineConfig(() => {
       // https://github.com/vitejs/vite/issues/15618
       // https://github.com/vitejs/vite/issues/15618
       // These dependencies have to also be included in devDependencies for this to work!
-      exclude: ["@aztec/bb.js", "@aztec/noir-noirc_abi", "@aztec/noir-acvm_js"],
+      esbuildOptions: { target: "esnext" },
+      exclude: [
+        "@aztec/bb.js",
+        "@aztec/noir-noirc_abi",
+        "@aztec/noir-acvm_js",
+        "@noir-lang/noirc_abi",
+        "@noir-lang/acvm_js",
+      ],
     },
     server: {
       port: 5173,

@@ -419,7 +419,17 @@ export function Recovery() {
                   )}
                 </div>
               ) : (
-                <p className="text-red-600 dark:text-red-400">Failed to load service information</p>
+                <div className="text-center py-4">
+                  <p className="text-red-600 dark:text-red-400">
+                    Failed to load service information
+                  </p>
+                  <button
+                    onClick={clearAllRecoveryConnections}
+                    className="px-4 py-2 bg-orange-600 text-white rounded-md hover:bg-orange-700 transition-colors text-sm"
+                  >
+                    Clear Connections (Dev Only)
+                  </button>
+                </div>
               )}
             </div>
           </div>

@@ -88,7 +88,7 @@ export async function prepareJwtFromGoogle(
       public_key_redc_limbs: publicKey.limbs.public_key_redc_limbs,
       jwk_id,
       jwt_nonce,
-      emailHash: `0x${emailHash2.toString(16)}`,
+      emailHash: `0x${emailHash2.toString(16).padStart(64, "0")}`,
       email_bytes: emailBytes,
     }
   } else {

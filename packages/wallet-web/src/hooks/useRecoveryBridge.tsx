@@ -9,8 +9,9 @@ import { ConnectionStorage } from "src/backend"
 
 // Default bridge connection string - update this when you start the bridge server
 // Copy the connection string from the server console output
+//TODO: make this not have the to be hardcoded
 const DEFAULT_RECOVERY_BRIDGE_CONNECTION_STRING =
-  "obsidion:0325cb2590d94346310f70cb60870004403ae58faefe42c26ac3b37336a9c4e472?d=https://recovery-service"
+  "obsidion:026973cecfaae8737116d6f815773afde842c86c8dca230021139f2b17143a06a6?d=https://recovery-service"
 
 interface RecoveryResult {
   success: boolean
@@ -37,12 +38,10 @@ let globalSecureChannels: Map<string, boolean> = new Map()
 
 // Utility function to clear all recovery-related connection storage
 const clearRecoveryConnectionStorage = () => {
-  console.log("🧹 Clearing all recovery connection storage...")
   const allStates = ConnectionStorage.getAllConnectionStates()
   const recoveryConnections = Object.keys(allStates).filter(
     (conn) => conn.includes("recovery-service") || conn.includes("localhost"),
   )
-  console.log("Found recovery connections to clear:", recoveryConnections)
 
   recoveryConnections.forEach((connectionString) => {
     ConnectionStorage.removeConnectionState(connectionString)
@@ -50,7 +49,6 @@ const clearRecoveryConnectionStorage = () => {
 
   // Also clear global keypair to force fresh start
   ConnectionStorage.removeGlobalKeyPair()
-  console.log("✅ Cleared all recovery connections and global keypair")
 }
 
 export const useRecoveryBridge = () => {
@@ -135,11 +133,8 @@ export const useRecoveryBridge = () => {
       }, 60000) // 15 second timeout
 
       const cleanup = bridge.onSecureMessage((response: any) => {
-        console.log(`🔍 sendBridgeMessage waiting for ${messageId}, received:`, response)
-
         // Handle RECOVERY_RESPONSE messages with nested response structure
         if (response.method === "RECOVERY_RESPONSE" && response.params?.id === messageId) {
-          console.log(`✅ Found matching response for ${messageId}:`, response.params)
           clearTimeout(timeout)
           if (typeof cleanup === "function") {
             cleanup() // Remove the listener
@@ -169,20 +164,8 @@ export const useRecoveryBridge = () => {
   // Enhanced bridge connection using ConnectionStorage patterns (Map-based like useObsidionBridge)
   const handleJoinRecoveryBridge = useCallback(
     async (connectionString: string, newConnection: boolean = false): Promise<boolean> => {
-      console.log("🚀 handleJoinRecoveryBridge START", {
-        connectionString: connectionString.substring(0, 20) + "...",
-        newConnection,
-        hasAttemptedRecoveryJoin,
-        existingBridges: bridges.size,
-        isConnecting,
-      })
-
       // Check if already connected to this specific connection string
       if (bridges.has(connectionString) && secureChannels.get(connectionString)) {
-        console.log(
-          "✅ Recovery bridge already connected for",
-          connectionString.substring(0, 20) + "...",
-        )
         return true
       }
 
@@ -190,7 +173,6 @@ export const useRecoveryBridge = () => {
       const globalBridge = globalRecoveryBridges.get(connectionString)
       const globalSecure = globalSecureChannels.get(connectionString)
       if (globalBridge && globalSecure) {
-        console.log("🔄 Found existing global bridge, syncing to local state")
         setBridges((prev) => new Map(prev).set(connectionString, globalBridge))
         setSecureChannels((prev) => new Map(prev).set(connectionString, globalSecure))
         return true
@@ -198,13 +180,11 @@ export const useRecoveryBridge = () => {
 
       // Check if a connection attempt is already in progress (global flag like useObsidionBridge)
       if (hasAttemptedRecoveryJoin) {
-        console.log("⏳ Recovery bridge join already in progress, skipping")
         return false
       }
 
       // Additional check: if we're already connecting, don't start another attempt
       if (isConnecting) {
-        console.log("⏳ Already in connecting state, skipping")
         return false
       }
 
@@ -222,16 +202,6 @@ export const useRecoveryBridge = () => {
         // Resume logic: always try to resume if we have connection state
         // This handles the case where browser refreshed but server still has the connection
         const resume = connectionState?.remotePublicKey !== null && !newConnection
-
-        console.log("🔗 Joining recovery bridge...", {
-          connectionString: connectionString.substring(0, 30) + "...",
-          hasKeyPair: !!keyPair,
-          hasConnectionState: !!connectionState,
-          connectionState: connectionState,
-          hasRemotePublicKey: !!connectionState?.remotePublicKey,
-          resume,
-          newConnection,
-        })
 
         const bridge = await Bridge.join(connectionString, {
           keyPair: keyPair ?? undefined,
@@ -425,17 +395,6 @@ export const useRecoveryBridge = () => {
     }
 
     const loadRecoveryBridges = async () => {
-      console.log("🔍 Loading existing recovery bridge connections on mount...", {
-        existingBridges: bridges.size,
-        existingSecureChannels: secureChannels.size,
-        globalBridges: globalRecoveryBridges.size,
-        globalSecureChannels: globalSecureChannels.size,
-      })
-
-      // Debug: Check what's in storage before cleanup
-      const allStates = ConnectionStorage.getAllConnectionStates()
-      console.log("🔍 All connection states in storage:", allStates)
-
       // Clean up expired connections first
       const cleanedUpConnections = ConnectionStorage.cleanupExpiredConnections()
       console.log("🧹 Cleaned up expired connections:", cleanedUpConnections)
@@ -457,13 +416,6 @@ export const useRecoveryBridge = () => {
       const recoveryConnections = resumableConnections.filter((conn) =>
         conn.includes("recovery-service"),
       )
-
-      console.log("📋 Found resumable recovery connections:", {
-        total: resumableConnections.length,
-        allConnections: resumableConnections,
-        recoveryConnections: recoveryConnections.length,
-        recoveryConnectionStrings: recoveryConnections,
-      })
 
       // If we have multiple recovery connections, clean up older ones and keep only the most recent
       if (recoveryConnections.length > 1) {
@@ -513,11 +465,6 @@ export const useRecoveryBridge = () => {
   // Cleanup on unmount - bridges persist in global storage
   useEffect(() => {
     return () => {
-      console.log("🧹 useRecoveryBridge unmounting - bridges persist globally", {
-        bridgeCount: bridges.size,
-        secureChannelCount: secureChannels.size,
-        globalBridgeCount: globalRecoveryBridges.size,
-      })
       // Bridges persist in global storage for resumption
       // Just reset component-specific state
       setIsConnecting(false)
@@ -530,13 +477,6 @@ export const useRecoveryBridge = () => {
   const connectToBridge = useCallback(
     async (connectionString?: string): Promise<boolean> => {
       const bridgeConnectionString = connectionString || DEFAULT_RECOVERY_BRIDGE_CONNECTION_STRING
-
-      console.log("🔗 connectToBridge CALLED", {
-        providedString: connectionString ? connectionString.substring(0, 20) + "..." : "default",
-        isConnecting,
-        bridgeCount: bridges.size,
-        hasAttemptedRecoveryJoin,
-      })
 
       // Check if already connected to this specific connection string
       if (bridges.has(bridgeConnectionString) && secureChannels.get(bridgeConnectionString)) {
@@ -606,27 +546,18 @@ export const useRecoveryBridge = () => {
       console.log("🚀 Starting addRecoveryMethod...")
 
       if (!kernelAccount) {
-        console.log("❌ No kernel account")
         return { success: false, message: "No account logged in", error: "No account" }
       }
 
       if (!credentialResponse.credential) {
-        console.log("❌ No credential received")
         return { success: false, message: "No credential received", error: "No credential" }
       }
 
-      console.log("🔍 addRecoveryMethod - Checking bridge connection", {
-        isConnected,
-        bridgeCount: bridges.size,
-        secureChannelCount: secureChannels.size,
-        hasActiveSecureChannel: Array.from(secureChannels.values()).some((ready) => ready),
-      })
-
       // Ensure bridge is connected and secure channel is ready
       if (!isConnected || !Array.from(secureChannels.values()).some((ready) => ready)) {
-        console.log("📞 addRecoveryMethod - Calling connectToBridge")
+        console.log("addRecoveryMethod - Calling connectToBridge")
         if (!(await connectToBridge())) {
-          console.log("❌ Failed to connect to bridge")
+          console.log(" Failed to connect to bridge")
           return {
             success: false,
             message: "Failed to connect to recovery service - ensure bridge server is running",
@@ -651,6 +582,7 @@ export const useRecoveryBridge = () => {
         }
 
         const recoveryIdentifier = await getEmailHashFromJwt(credentialResponse.credential)
+        const recoveryIdentifierHex = `0x${recoveryIdentifier.toString(16).padStart(64, "0")}`
 
         const teeInfoResult = await sendBridgeMessage(null, "GET_TEE_INFO", {})
         if (!teeInfoResult.success) {
@@ -667,7 +599,7 @@ export const useRecoveryBridge = () => {
           accountId,
           masterKey,
           recoveryMethod,
-          recoveryIdentifier: recoveryIdentifier.toString(),
+          recoveryIdentifier: recoveryIdentifierHex,
           jwt: credentialResponse.credential,
           teeId: teeInfoResult.result.teeId,
           salt: ACCOUNT_ADDRESS_SALT,
@@ -758,14 +690,8 @@ export const useRecoveryBridge = () => {
     [processGoogleCredential, isConnected, connectToBridge],
   )
 
-  // Get recovery service info (requires manual connection first)
+  // Get recovery service info (TESTING ONLY)
   const getRecoveryServiceInfo = useCallback(async () => {
-    console.log("🔍 getRecoveryServiceInfo - Checking connection status", {
-      isConnected,
-      bridgeCount: bridges.size,
-      hasActiveSecureChannel: Array.from(secureChannels.values()).some((ready) => ready),
-    })
-
     // Only work if already connected - don't auto-connect to prevent race conditions
     if (!isConnected || !Array.from(secureChannels.values()).some((ready) => ready)) {
       console.log(
@@ -788,7 +714,7 @@ export const useRecoveryBridge = () => {
     }
   }, [isConnected, bridges.size, secureChannels])
 
-  // Clear recovery service data (for testing)
+  // Clear recovery service data (TESTING ONLY)
   const clearRecoveryData = useCallback(async () => {
     // Ensure bridge is connected and secure channel is ready
     if (!isConnected || !Array.from(secureChannels.values()).some((ready) => ready)) {

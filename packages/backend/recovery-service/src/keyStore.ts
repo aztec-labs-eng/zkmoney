@@ -145,6 +145,11 @@ class MasterKeyStore {
   static getAllAccounts(): string[] {
     return Array.from(this.accountRecords.keys())
   }
+
+  // For debugging - get all recovery mappings
+  static getAllRecoveryMappings(): Record<string, string> {
+    return Object.fromEntries(this.recoveryToAccount)
+  }
 }
 
 export default MasterKeyStore

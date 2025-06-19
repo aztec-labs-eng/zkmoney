@@ -19,7 +19,6 @@ export class RecoveryBridgeServer {
 
       console.log("✅ Bridge created successfully")
       console.log(`📋 Connection String: ${this.bridge.connectionString}`)
-      console.log("📝 Copy this connection string to your tests/clients")
 
       // Handle incoming connections
       this.setupConnectionHandlers()
@@ -143,8 +142,6 @@ export class RecoveryBridgeServer {
   private async handleRecoveryMessage(message: any) {
     const { id, method, params } = message
 
-    console.log(`🎯 Handling recovery method: ${method} with id: ${id}`)
-
     try {
       let result: any
 
@@ -183,7 +180,6 @@ export class RecoveryBridgeServer {
 
       console.log(`📤 Sending success response for ${method}:`, response)
       await this.bridge!.sendMessage("RECOVERY_RESPONSE", response)
-      console.log(`✅ Successfully handled ${method}`)
     } catch (error) {
       console.error(`❌ Error handling ${method}:`, error)
 
@@ -207,9 +203,7 @@ export class RecoveryBridgeServer {
         "Missing required fields: accountId, masterKey, recoveryMethod, recoveryIdentifier, teeId",
       )
     }
-
-    //what is the best way to do all of this privately, ideally we dont have any client sensitive data
-    //we can just verify the emailhash if what they commit to in the contract or something?
+    //ideally we should verify the proofs here too.
 
     // Validate TEE ID
     if (BigInt(teeId) !== BigInt(MasterKeyStore.getTeeId())) {
@@ -218,7 +212,8 @@ export class RecoveryBridgeServer {
 
     // Validate JWT and email hash
     const emailHash = await getEmailHashFromJwt(jwt)
-    if (emailHash !== BigInt(recoveryIdentifier)) {
+    const emailHashHex = `0x${emailHash.toString(16).padStart(64, "0")}`
+    if (emailHashHex !== recoveryIdentifier) {
       throw new Error("Email hash does not match the recovery identifier")
     }
 
@@ -227,7 +222,7 @@ export class RecoveryBridgeServer {
       throw new Error("Invalid recovery method. Must be: zkEmail, zkPassport, or zkJWT")
     }
 
-    MasterKeyStore.addMasterKey(accountId, masterKey, recoveryMethod, emailHash.toString(), salt)
+    MasterKeyStore.addMasterKey(accountId, masterKey, recoveryMethod, emailHashHex, salt)
 
     return {
       message: `Added ${recoveryMethod} recovery for account ${accountId}`,
@@ -243,15 +238,17 @@ export class RecoveryBridgeServer {
     }
 
     // Verify JWT proof
-    const prover = new proveJwt()
-    const proofValid = await prover.verifyProof(proof)
+    const verifier = new proveJwt()
+    const proofValid = await verifier.verifyProof(proof)
 
     if (!proofValid) {
-      throw new Error("JWT proof validation failed")
+      return {
+        success: false,
+        message: "JWT proof validation failed",
+      }
     }
-
-    // Get email hash and find record
     const emailHash = proof.publicInputs[2].toString()
+
     const record = MasterKeyStore.recoverMasterKeyByJWT(emailHash)
 
     if (!record) {

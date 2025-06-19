@@ -43,7 +43,7 @@ export class EmailRegistryStoreClient {
       // Convert emailHash to 0x-prefixed hex string
       const emailHashHex =
         typeof emailHash === "bigint"
-          ? "0x" + emailHash.toString(16)
+          ? "0x" + emailHash.toString(16).padStart(64, "0")
           : emailHash.toString().toLowerCase().startsWith("0x")
           ? emailHash.toString().toLowerCase()
           : "0x" + emailHash.toString().toLowerCase()
