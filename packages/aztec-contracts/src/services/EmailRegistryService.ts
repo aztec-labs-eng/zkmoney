@@ -5,18 +5,14 @@ import {
   ContractBase,
   deriveKeys,
   Fr,
+  loadContractArtifact,
+  NoirCompiledContract,
   SendMethodOptions,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { EventEmitter } from "eventemitter3"
 import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
-import {
-  stringToFixedByteArray,
-  bytesToFields,
-  EMAIL_LEN,
-  processAud,
-  JwtInput,
-} from "../email/utils.js"
+import { stringToFixedByteArray, bytesToFields, processAud, JwtInput } from "../email/utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { EmailRegistryStoreClient, PublicKeyRegistry } from "../email/index.js"
 import {
@@ -27,6 +23,7 @@ import {
   EmailTransactionResult,
   EmailRemoveTransactionResult,
   simulatePublicCall,
+  EMAIL_LEN,
 } from "../utils/index.js"
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
 import { ContractService } from "./ContractService.js"
@@ -730,7 +727,23 @@ export class EmailRegistryService extends EventEmitter {
       throw new Error("Contract service not found")
     }
 
-    const artifact = await this.contractService.getArtifactForContract("emailRegistry")
+    let artifact: ContractArtifact
+    if (this.contractService.getActiveNetwork() === "sandbox") {
+      try {
+        const emailRegistryArtifactJSON = await import(
+          "../../src/artifacts/target/email_registry/email_registry-EmailRegistry.json"
+        )
+        artifact = loadContractArtifact(
+          emailRegistryArtifactJSON as unknown as NoirCompiledContract,
+        )
+        console.log("artifact fetched locally")
+      } catch (error) {
+        console.error("Error loading artifact: ", error)
+        throw new Error("Failed to load artifact for sandbox network")
+      }
+    } else {
+      artifact = await this.contractService.getArtifactForContract("emailRegistry")
+    }
 
     const contract = EmailRegistryContract.deployWithPublicKeys(
       emailRegistryPublicKeys,

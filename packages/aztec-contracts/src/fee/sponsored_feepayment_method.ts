@@ -40,6 +40,13 @@ export class SponsoredFeePaymentMethod implements FeePaymentMethod {
 }
 
 export async function getSponsoredFeePaymentMethod(pxe: PXE) {
-  const paymentContract = await getDeployedSponsoredFPCAddress(pxe)
-  return new SponsoredFeePaymentMethod(paymentContract)
+  try {
+    const paymentContract = await getDeployedSponsoredFPCAddress(pxe)
+    return new SponsoredFeePaymentMethod(paymentContract)
+  } catch (error) {
+    console.warn("SponsoredFPC not available, this is normal in sandbox mode:", error)
+    throw new Error(
+      "SponsoredFPC not deployed. This is expected in sandbox mode before proper deployment.",
+    )
+  }
 }

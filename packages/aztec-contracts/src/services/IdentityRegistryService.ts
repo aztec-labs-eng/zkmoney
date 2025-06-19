@@ -1,4 +1,13 @@
-import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
+import {
+  AccountWallet,
+  AztecAddress,
+  ContractArtifact,
+  deriveKeys,
+  Fr,
+  loadContractArtifact,
+  NoirCompiledContract,
+  SendMethodOptions,
+} from "@aztec/aztec.js"
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
@@ -139,7 +148,23 @@ export class IdentityRegistryService extends EventEmitter {
       const identityRegistrySecretKey = Fr.random()
       const identityRegistryPublicKeys = (await deriveKeys(identityRegistrySecretKey)).publicKeys
 
-      const artifact = await this.contractService.getArtifactForContract("identityRegistry")
+      let artifact: ContractArtifact
+      if (this.contractService.getActiveNetwork() === "sandbox") {
+        try {
+          const identityRegistryArtifactJSON = await import(
+            "../../src/artifacts/target/identity_registry/identity_registry-IdentityRegistry.json"
+          )
+          artifact = loadContractArtifact(
+            identityRegistryArtifactJSON as unknown as NoirCompiledContract,
+          )
+          console.log("artifact fetched locally")
+        } catch (error) {
+          console.error("Error loading artifact: ", error)
+          throw new Error("Failed to load artifact for sandbox network")
+        }
+      } else {
+        artifact = await this.contractService.getArtifactForContract("identityRegistry")
+      }
 
       const contract = IdentityRegistryContract.deployWithPublicKeys(
         identityRegistryPublicKeys,

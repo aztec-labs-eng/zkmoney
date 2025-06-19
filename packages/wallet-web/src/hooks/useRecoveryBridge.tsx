@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect } from "react"
 import { useAccountContext } from "src/contexts"
 import { useEmail } from "./useEmail"
 import { CredentialResponse } from "@react-oauth/google"
-import { getEmailHashFromJwt } from "@obsidion/kernel"
+import { getEmailHashFromJwt, proveJwt } from "@obsidion/kernel"
 import { ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { Bridge, BridgeInterface } from "@obsidion/bridge"
 import { ConnectionStorage } from "src/backend"
@@ -649,15 +649,9 @@ export const useRecoveryBridge = () => {
         if (!processedJwt) {
           throw new Error("Failed to process Google credential")
         }
-        console.log("✅ Google credential processed")
 
-        // Get the email hash from the JWT
-        console.log("🔄 Getting email hash...")
         const recoveryIdentifier = await getEmailHashFromJwt(credentialResponse.credential)
-        console.log("✅ Email hash obtained:", recoveryIdentifier.toString())
 
-        // Get TEE info first
-        console.log("🔄 Getting TEE info...")
         const teeInfoResult = await sendBridgeMessage(null, "GET_TEE_INFO", {})
         if (!teeInfoResult.success) {
           throw new Error("Failed to get TEE info")
@@ -725,19 +719,20 @@ export const useRecoveryBridge = () => {
       try {
         // Process the Google JWT
         const processedJwt = await processGoogleCredential(credentialResponse.credential)
-        if (!processedJwt) {
+        if (!processedJwt || !expectedNonce) {
           throw new Error("Failed to process Google credential")
+        }
+        //prove the jwt
+        const prover = new proveJwt()
+        const proof = await prover.proveJwt(credentialResponse.credential, expectedNonce)
+        console.log("proof", proof)
+        if (!proof) {
+          throw new Error("Failed to prove JWT")
         }
 
         const result = await sendBridgeMessage(null, "RECOVER_JWT", {
-          jwt: credentialResponse.credential,
+          proof: proof.proofData,
           expectedNonce,
-          processedJwt: {
-            input: processedJwt.input,
-            subHash: processedJwt.subHash.toString(),
-            emailHash: processedJwt.preEmailHash.toString(),
-            email: processedJwt.email,
-          },
         })
 
         if (!result.success) {

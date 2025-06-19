@@ -1,8 +1,6 @@
 use std::hash::poseidon2;
+use crate::jwt::constants::{GOOGLE_PUBLIC_KEY_LIMBS_LEN, E_LEN, EMAIL_LEN};
 
-global GOOGLE_PUBLIC_KEY_LIMBS_LEN: u32 = 36;
-global EMAIL_LEN: u32 = 64;
-global E_LEN: u32 = 1;
 
 pub fn bytes_to_fields<let N: u32>(bytes: [u8; N]) -> [Field; N] {
     let mut fields = [0 as Field; N];

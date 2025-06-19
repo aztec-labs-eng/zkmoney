@@ -5,16 +5,15 @@ import { z } from "zod"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { bnToLimbStrArray } from "@mach-34/noir-bignum-paramgen"
-
-const JWT_NONCE_LEN = 64
-
-const JWT_HEADER_MAX_LEN = 256
-const JWT_PAYLOAD_JSON_MAX_LEN = 768
-const JWT_PAYLOAD_MAX_LEN = Math.ceil(JWT_PAYLOAD_JSON_MAX_LEN / 3) * 4
-const JWT_SUB_MAX_LEN = 64
-const JWT_AUD_MAX_LEN = 128
-const JWT_ISS_MAX_LEN = 32
-export const EMAIL_LEN = 64
+import {
+  JWT_NONCE_LEN,
+  JWT_HEADER_MAX_LEN,
+  JWT_PAYLOAD_JSON_MAX_LEN,
+  JWT_PAYLOAD_MAX_LEN,
+  JWT_SUB_MAX_LEN,
+  JWT_AUD_MAX_LEN,
+  EMAIL_LEN,
+} from "../utils/constants.js"
 
 export interface JwtInput {
   header_and_payload: { storage: number[]; len: number }
@@ -27,12 +26,14 @@ export interface JwtInput {
   jwk_id: `0x${string}`
   jwt_nonce: number[]
   email_bytes: Uint8Array
+  emailHash?: `0x${string}`
 }
 
 export async function prepareJwtFromGoogle(
   jwt: string,
   publicKeyRegistry: PublicKeyRegistry,
-): Promise<{ input: JwtInput; subHash: bigint; emailHash: bigint; email: string }> {
+  noir?: boolean,
+): Promise<{ input: JwtInput; subHash?: bigint; emailHash?: bigint; email?: string }> {
   console.log("jwt", jwt)
   const [headerBase64Url, payloadBase64Url, signatureBase64Url] = splitJwt(jwt)
 
@@ -73,17 +74,36 @@ export async function prepareJwtFromGoogle(
   // Get jwk_id from the public key
   const jwk_id = publicKey.jwk_id!
 
-  const input = {
-    header_and_payload,
-    payload_json,
-    signature_limbs,
-    jwt_iat,
-    public_key_e: eBigInt.toString(),
-    public_key_limbs: publicKey.limbs.public_key_limbs,
-    public_key_redc_limbs: publicKey.limbs.public_key_redc_limbs,
-    jwk_id,
-    jwt_nonce,
-    email_bytes: emailBytes,
+  let input: JwtInput
+  if (noir) {
+    const emailHash2 = poseidon2Hash([BigInt(subHash), BigInt(emailHash)])
+
+    input = {
+      header_and_payload,
+      payload_json,
+      signature_limbs,
+      jwt_iat,
+      public_key_e: eBigInt.toString(),
+      public_key_limbs: publicKey.limbs.public_key_limbs,
+      public_key_redc_limbs: publicKey.limbs.public_key_redc_limbs,
+      jwk_id,
+      jwt_nonce,
+      emailHash: `0x${emailHash2.toString(16)}`,
+      email_bytes: emailBytes,
+    }
+  } else {
+    input = {
+      header_and_payload,
+      payload_json,
+      signature_limbs,
+      jwt_iat,
+      public_key_e: eBigInt.toString(),
+      public_key_limbs: publicKey.limbs.public_key_limbs,
+      public_key_redc_limbs: publicKey.limbs.public_key_redc_limbs,
+      jwk_id,
+      jwt_nonce,
+      email_bytes: emailBytes,
+    }
   }
 
   console.log("input", input)
@@ -159,6 +179,14 @@ export async function getEmailHashFromJwt(jwt: string) {
   const subHash = poseidon2Hash(bytesToFields(subBytes))
 
   // Combine hashes
+  return poseidon2Hash([BigInt(subHash), BigInt(preEmailHash)])
+}
+
+export async function getEmailHashFromDecodedJwt(email: string, sub: string) {
+  const preEmailBytes = stringToFixedByteArray(email, EMAIL_LEN)
+  const preEmailHash = poseidon2Hash(bytesToFields(preEmailBytes))
+  const subBytes = stringToFixedByteArray(sub, JWT_SUB_MAX_LEN)
+  const subHash = poseidon2Hash(bytesToFields(subBytes))
   return poseidon2Hash([BigInt(subHash), BigInt(preEmailHash)])
 }
 

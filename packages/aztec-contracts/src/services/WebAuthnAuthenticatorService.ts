@@ -1,7 +1,16 @@
 import { hexToBytes } from "viem"
 import { type SignReturnType, SignParameters } from "webauthn-p256"
 import { assert } from "ts-essentials"
-import { AccountWallet, AztecAddress, Fr, SendMethodOptions, TxStatus } from "@aztec/aztec.js"
+import {
+  AccountWallet,
+  AztecAddress,
+  ContractArtifact,
+  Fr,
+  loadContractArtifact,
+  NoirCompiledContract,
+  SendMethodOptions,
+  TxStatus,
+} from "@aztec/aztec.js"
 import { KernelAuthenticatorService, IWebAuthnAuthenticatorServiceStorage } from "./interfaces.js"
 import {
   WebAuthnAuthenticator,
@@ -97,7 +106,23 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
     }
 
     try {
-      const artifact = await this.contractService.getArtifactForContract("webauthnModule")
+      let artifact: ContractArtifact
+      if (this.contractService.getActiveNetwork() === "sandbox") {
+        try {
+          const webauthnModuleArtifactJSON = await import(
+            "../../src/artifacts/target/webauthn/webauthn_authenticator-WebauthnModule.json"
+          )
+          artifact = loadContractArtifact(
+            webauthnModuleArtifactJSON as unknown as NoirCompiledContract,
+          )
+          console.log("artifact fetched locally")
+        } catch (error) {
+          console.error("Error loading artifact: ", error)
+          throw new Error("Failed to load artifact for sandbox network")
+        }
+      } else {
+        artifact = await this.contractService.getArtifactForContract("webauthnModule")
+      }
       const options = await getPaymentOptions(true)
 
       const webauthnModuleAddress = (

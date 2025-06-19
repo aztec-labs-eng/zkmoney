@@ -7,6 +7,9 @@ import {
   AztecNode,
   SendMethodOptions,
   readFieldCompressedString,
+  NoirCompiledContract,
+  loadContractArtifact,
+  ContractArtifact,
 } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
 import { EventEmitter } from "eventemitter3"
@@ -111,7 +114,21 @@ export class TokenService extends EventEmitter {
       name,
     )
     minter = minter ?? (await this.contractService.getContractAddress("tokenDripper"))
-    const tokenArtifact = await this.contractService.getArtifactForContract(symbol as ContractName)
+    let tokenArtifact: ContractArtifact
+    if (this.contractService.getActiveNetwork() === "sandbox") {
+      try {
+        const tokenArtifactJSON = await import(
+          "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
+        )
+        tokenArtifact = loadContractArtifact(tokenArtifactJSON as unknown as NoirCompiledContract)
+        console.log("artifact fetched locally")
+      } catch (error) {
+        console.error("Error loading artifact: ", error)
+        throw new Error("Failed to load artifact for sandbox network")
+      }
+    } else {
+      tokenArtifact = await this.contractService.getArtifactForContract(symbol as ContractName)
+    }
 
     try {
       options = options ?? (await getPaymentOptions(true))

@@ -10,14 +10,16 @@ import {
   DeployOptions,
   ContractArtifact,
   TxStatus,
+  NoirCompiledContract,
+  loadContractArtifact,
 } from "@aztec/aztec.js"
 import { PartialAddress } from "@aztec/stdlib/contract"
 import { computeAddress } from "@aztec/stdlib/keys"
 import { EventEmitter } from "eventemitter3"
 import { AccountEscrowContract } from "../artifacts/AccountEscrow.js"
-import { bytesToFields, EMAIL_LEN, stringToFixedByteArray, JwtInput } from "../email/utils.js"
+import { bytesToFields, stringToFixedByteArray, JwtInput } from "../email/utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { TESTNET_TIMEOUT } from "../utils/constants.js"
+import { TESTNET_TIMEOUT, EMAIL_LEN } from "../utils/constants.js"
 import { createAsyncTransaction } from "../utils/helper.js"
 import {
   PayToEmailSendTransactionResult,
@@ -589,9 +591,23 @@ export class PayToEmailService extends EventEmitter {
       const emailHash = Fr.random()
       let amount = 0
 
-      const artifact = await this.contractService.getArtifactForContract(
-        "accountEscrow" as ContractName,
-      )
+      let artifact: ContractArtifact
+      if (this.contractService.getActiveNetwork() === "sandbox") {
+        try {
+          const accountEscrowArtifactJSON = await import(
+            "../../src/artifacts/target/account_escrow/account_escrow-AccountEscrow.json"
+          )
+          artifact = loadContractArtifact(
+            accountEscrowArtifactJSON as unknown as NoirCompiledContract,
+          )
+          console.log("artifact fetched locally")
+        } catch (error) {
+          console.error("Error loading artifact: ", error)
+          throw new Error("Failed to load artifact for sandbox network")
+        }
+      } else {
+        artifact = await this.contractService.getArtifactForContract("accountEscrow")
+      }
 
       // Set the artifact on the AccountEscrowContract class
       AccountEscrowContract.artifact = artifact

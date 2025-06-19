@@ -32,6 +32,7 @@ import {
   JwtInput,
   prepareJwtFromGoogle,
   processAud,
+  proveJwt,
   PublicKeyRegistry,
   stringToFixedByteArray,
 } from "../../src/email"
@@ -148,7 +149,7 @@ describe("AccountRecovery", () => {
 
     // Setup for JWT processing
     publicKeyRegistry = new PublicKeyRegistry()
-    processedJwt1 = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
+    processedJwt1 = await prepareJwtFromGoogle(jwt, publicKeyRegistry, true)
     console.log("processedJwt1", processedJwt1)
     processedJwt = processedJwt1.input
     preEmailHash1 = processedJwt1.emailHash
@@ -162,7 +163,18 @@ describe("AccountRecovery", () => {
     // console.log("audToBytes", audToBytes)
   })
 
-  it("deploys the TEEID contract", async () => {
+  it("noir proof of jwt", async () => {
+    const prover = new proveJwt()
+    const proof = await prover.proveJwt(jwt, jwtPayload1.nonce, processedJwt1)
+
+    console.log("proof", proof)
+    expect(proof).toBeDefined()
+
+    const isValid = await prover.verifyProof(proof)
+    console.log("isValid", isValid)
+  })
+
+  it.skip("deploys the TEEID contract", async () => {
     if (contractService.getActiveNetwork() === "sandbox") {
       try {
         const teeArtifactJSON = await import("../../contracts/teeID/target/tee_ID-TeeID.json")

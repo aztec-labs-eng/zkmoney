@@ -1,4 +1,11 @@
-import { AztecAddress, Fr, AccountWallet } from "@aztec/aztec.js"
+import {
+  AztecAddress,
+  Fr,
+  AccountWallet,
+  ContractArtifact,
+  NoirCompiledContract,
+  loadContractArtifact,
+} from "@aztec/aztec.js"
 import { assert } from "ts-essentials"
 import { IDevModeAuthenticatorServiceStorage, KernelAuthenticatorService } from "./interfaces.js"
 import { DevAuthenticator, KernelAuthenticatorInterface } from "../kernel/authenticators/index.js"
@@ -77,7 +84,21 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
     }
 
     try {
-      const artifact = await this.contractService.getArtifactForContract("devModule")
+      let artifact: ContractArtifact
+      if (this.contractService.getActiveNetwork() === "sandbox") {
+        try {
+          const devModuleArtifactJSON = await import(
+            "../../src/artifacts/target/dev/dev_authenticator-DevModule.json"
+          )
+          artifact = loadContractArtifact(devModuleArtifactJSON as unknown as NoirCompiledContract)
+          console.log("artifact fetched locally")
+        } catch (error) {
+          console.error("Error loading artifact: ", error)
+          throw new Error("Failed to load artifact for sandbox network")
+        }
+      } else {
+        artifact = await this.contractService.getArtifactForContract("devModule")
+      }
       const options = await getPaymentOptions(true)
       const devModuleAddress = (
         await DevModuleContract.deploy(this.deployer, artifact).send(options).wait()

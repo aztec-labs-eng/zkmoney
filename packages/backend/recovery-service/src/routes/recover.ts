@@ -2,7 +2,7 @@ import express from "express"
 import type { RequestHandler, Router } from "express"
 import MasterKeyStore from "../keyStore.js"
 import { getEmailHashFromJwt } from "@obsidion/kernel"
-import { proveJwt } from "../services/proveJwt.js"
+import { proveJwt } from "@obsidion/kernel"
 import { Bridge } from "@obsidion/bridge"
 
 const router: Router = express.Router()

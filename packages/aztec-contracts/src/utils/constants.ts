@@ -36,4 +36,15 @@ export const ADDRESS_REGISTRY_URL = "https://registry.obsidion.xyz/addresses"
 // export const ARTIFACT_REGISTRY_URL = "https://artifacts.obsidion.xyz/contracts"
 export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-artifacts"
 
-export const TESTNET_NODE_URL = "https://aztec-alpha-testnet-fullnode.zkv.xyz"
+export const TESTNET_NODE_URL = "https://full-node.alpha-testnet.aztec.network"
+
+//EMAIL Constants
+export const JWT_NONCE_LEN = 64
+export const JWT_HEADER_MAX_LEN = 256
+export const JWT_PAYLOAD_JSON_MAX_LEN = 768
+export const JWT_PAYLOAD_MAX_LEN = Math.ceil(JWT_PAYLOAD_JSON_MAX_LEN / 3) * 4
+export const JWT_SUB_MAX_LEN = 64
+export const JWT_AUD_MAX_LEN = 128
+export const JWT_ISS_MAX_LEN = 32
+export const EMAIL_LEN = 64
+export const JWT_EXPIRATION_TIME = 60 * 60 // seconds

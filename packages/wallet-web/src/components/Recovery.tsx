@@ -98,7 +98,7 @@ export function Recovery() {
   }
 
   const handleRecoverSuccess = async (credentialResponse: CredentialResponse) => {
-    const result = await recoverWithJWT(credentialResponse)
+    const result = await recoverWithJWT(credentialResponse, nonce)
     if (result.success && result.masterKey) {
       setRecoveredMasterKey(result.masterKey)
       setRecoveredSalt(result.salt || 1) // Default to 1 if no salt provided

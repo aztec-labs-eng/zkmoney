@@ -5,34 +5,10 @@ use rsa::{rsa::verify_sha256_pkcs1v15, types::RBN2048};
 // TODO: use official noir base64 library when it supports base64url
 mod noir_base64;
 
-use crate::jwt::helpers::bytes_to_fields;
+use crate::jwt::{helpers::bytes_to_fields, constants::{JWT_NONCE_LEN, JWT_ISS_MAX_LEN, GOOGLE_ISS_BYTES, JWT_AUD_MAX_LEN, JWT_SUB_MAX_LEN, EMAIL_LEN}};
 use std::hash::poseidon2;
 
-// Note: keep in sync with JS
-// TODO(security): if sub is too long, account is lost
-global JWT_SUB_MAX_LEN: u32 = 64; // UUID is 36 chars but we add some buffer to be safe
-// Note: keep in sync with JS
-global JWT_NONCE_LEN: u32 = 64; // 32 bytes
-// Add this with the other constants
-global EMAIL_LEN: u32 = 64;
-global JWT_AUD_MAX_LEN: u32 = 128;
-global JWT_ISS_MAX_LEN: u32 = 32;
-comptime global JWT_PAYLOAD_JSON_MAX_LEN: u32 = 768;
-global JWT_PAYLOAD_MAX_LEN: u32 = comptime { nodash::div_ceil(JWT_PAYLOAD_JSON_MAX_LEN, 3) * 4 };
 
-global AUD_BYTES: [u8; JWT_AUD_MAX_LEN] = [
-    // "obsidion-wallet.apps.googleusercontent.com"
-    111, 98, 115, 105, 100, 105, 111, 110, 45, 119, 97, 108, 108, 101, 116, 46, 97, 112, 112, 115,
-    46, 103, 111, 111, 103, 108, 101, 117, 115, 101, 114, 99, 111, 110, 116, 101, 110, 116, 46, 99,
-    111, 109, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-];
-
-global GOOGLE_ISS_BYTES: [u8; JWT_ISS_MAX_LEN] = [
-    104, 116, 116, 112, 115, 58, 47, 47, 97, 99, 99, 111, 117, 110, 116, 115, 46, 103, 111, 111,
-    103, 108, 101, 46, 99, 111, 109, 0, 0, 0, 0, 0,
-];
 
 //TODO: global APPLE_ISS_BYTES
 

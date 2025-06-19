@@ -3,3 +3,4 @@ no-commit
 trash
 .env
 coverage
+**/target

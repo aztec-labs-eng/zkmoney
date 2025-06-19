@@ -1,7 +1,7 @@
 import { Bridge, type BridgeInterface } from "@obsidion/bridge"
 import MasterKeyStore from "./keyStore.js"
 import { getEmailHashFromJwt } from "@obsidion/kernel"
-import { proveJwt } from "./services/proveJwt.js"
+import { proveJwt } from "@obsidion/kernel"
 
 export class RecoveryBridgeServer {
   private bridge: BridgeInterface | null = null
@@ -236,23 +236,23 @@ export class RecoveryBridgeServer {
   }
 
   private async recoverWithJWT(params: any) {
-    const { jwt, expectedNonce, processedJwt } = params
+    const { proof, expectedNonce } = params
 
-    if (!jwt) {
+    if (!proof) {
       throw new Error("JWT is required")
     }
 
     // Verify JWT proof
     const prover = new proveJwt()
-    const proofValid = await prover.proveJwt(jwt, expectedNonce, processedJwt)
+    const proofValid = await prover.verifyProof(proof)
 
     if (!proofValid) {
       throw new Error("JWT proof validation failed")
     }
 
     // Get email hash and find record
-    const emailHash = await getEmailHashFromJwt(jwt)
-    const record = MasterKeyStore.recoverMasterKeyByJWT(emailHash.toString())
+    const emailHash = proof.publicInputs[2].toString()
+    const record = MasterKeyStore.recoverMasterKeyByJWT(emailHash)
 
     if (!record) {
       throw new Error("No recovery method found for this JWT subject")
