@@ -1,8 +1,12 @@
 use dep::aztec::macros::aztec;
+use dep::aztec::prelude::AztecAddress;
+use dep::aztec::protocol_types::traits::{ToField, FromField};
 use dep::sha256;
 
-// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../../src/artifacts
+// VERSION=0.87.8 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.87.8 aztec codegen ./ -o ../../../src/artifacts
+
+global ACCOUNT_ROUTER_ADDRESS: AztecAddress = AztecAddress::from_field(0x0000000000000000000000000000000000000000000000000000000000000000);
 
 #[aztec]
 contract EcdsaK256Module {
@@ -14,7 +18,7 @@ contract EcdsaK256Module {
         oracle::debug_log::{debug_log, debug_log_format},
         prelude::{
             AztecAddress, FunctionSelector, Map, NoteGetterOptions, PublicContext, PrivateContext,
-            PrivateMutable, SharedMutable, PrivateImmutable,
+            SharedMutable, PrivateImmutable,
         },
         protocol_types::traits::{ToField, FromField},
     };
@@ -23,22 +27,27 @@ contract EcdsaK256Module {
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
     use dep::std;
     use dep::sha256::sha256_var;
+    use std::hash::poseidon2;
 
     use dep::parser::{field_32_to_u8_32, concat_u8_32, extract_pubkeys_32, u8_32_to_field_array, u8_64_to_field_array, parse_witness_to_key};
     use dep::constants::{CHANGE_AUTHORIZED_DELAY_BLOCKS, INITIAL_DELAY_BLOCKS, MAX_WITNESS_LEN, PUBKEY_MAX_INDEX};
     use dep::authenticator_interface::INSTALL_KEYS_LEN;
+    use crate::ACCOUNT_ROUTER_ADDRESS;
 
     #[storage]
     struct Storage<Context> {
-        public_keys: Map<AztecAddress, Map<Field, PrivateImmutable<EcdsaPublicKeyNote, Context>, Context>, Context>,
-        pubkey_index: Map<AztecAddress, SharedMutable<Field, INITIAL_DELAY_BLOCKS, Context>, Context>,
+        public_keys: Map<Field, Map<Field, PrivateImmutable<EcdsaPublicKeyNote, Context>, Context>, Context>,
+        pubkey_index: Map<Field, SharedMutable<Field, INITIAL_DELAY_BLOCKS, Context>, Context>,
     }
 
     #[private]
-    fn install(keys: [Field; INSTALL_KEYS_LEN]) {
+    fn install(sender: AztecAddress, keys: [Field; INSTALL_KEYS_LEN]) {
         debug_log("[EcdsaK256Module] install...");
-        let sender = context.msg_sender();
         debug_log_format("keys {}", keys);
+
+        is_caller_router(context.msg_sender());
+
+        let acc_autho_mod_id = get_acc_autho_mod_id(context.this_address(), sender);
 
         let pubkey_index = 1;
 
@@ -48,23 +57,26 @@ contract EcdsaK256Module {
         let pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
 
         // initialize the public key in the storage
-        storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
+        storage.public_keys.at(acc_autho_mod_id).at(pubkey_index).initialize(pubkey_note).emit(
             encode_and_encrypt_note_unconstrained(&mut context, sender, sender),
         );
 
         // update the pubkey_index in the storage
-        EcdsaK256Module::at(context.this_address())._update_pubkey_index(sender, pubkey_index, true).enqueue(&mut context);
+        EcdsaK256Module::at(context.this_address())._update_pubkey_index(acc_autho_mod_id, pubkey_index, true).enqueue(&mut context);
 
         debug_log("[EcdsaK256Module] install done");
     }
 
     #[private]
-    fn reinstall(keys: [Field; INSTALL_KEYS_LEN]) {
+    fn reinstall(sender: AztecAddress, keys: [Field; INSTALL_KEYS_LEN]) {
         debug_log("[EcdsaK256Module] reinstall...");
-        let sender = context.msg_sender();
         debug_log_format("keys {}", keys);
 
-        let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
+        is_caller_router(context.msg_sender());
+
+        let acc_autho_mod_id = get_acc_autho_mod_id(context.this_address(), sender);
+
+        let mut pubkey_index = storage.pubkey_index.at(acc_autho_mod_id).get_current_value();
         assert(pubkey_index as u32 > PUBKEY_MAX_INDEX as u32, "invalid pubkey_index reinstall");
 
         // if this module is uninstalled already, the index was set to 1000 + the last pubkey index,
@@ -80,29 +92,32 @@ contract EcdsaK256Module {
         let mut pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
 
         // initialize the public key in the storage
-        storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
+        storage.public_keys.at(acc_autho_mod_id).at(pubkey_index).initialize(pubkey_note).emit(
             encode_and_encrypt_note_unconstrained(&mut context, sender, sender),
         );
 
         // update the pubkey_index in the storage
-        EcdsaK256Module::at(context.this_address())._update_pubkey_index(sender, pubkey_index, false).enqueue(&mut context);
+        EcdsaK256Module::at(context.this_address())._update_pubkey_index(acc_autho_mod_id, pubkey_index, false).enqueue(&mut context);
 
         debug_log("[EcdsaK256Module] reinstall done");
     }
     #[private]
-    fn uninstall() {
+    fn uninstall(sender: AztecAddress) {
         debug_log("[EcdsaK256Module] uninstall...");
         // Load public key from storage
-        let sender = context.msg_sender();
+        is_caller_router(context.msg_sender());
+
+        let acc_autho_mod_id = get_acc_autho_mod_id(context.this_address(), sender);
+
         debug_log_format("sender: {}", [sender.to_field()]);
 
-        let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
+        let mut pubkey_index = storage.pubkey_index.at(acc_autho_mod_id).get_current_value();
         debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
         assert(pubkey_index as u32 > 0, "module is not installed");
         assert(pubkey_index as u32 < PUBKEY_MAX_INDEX as u32, "this module has been uninstalled");
         pubkey_index = pubkey_index + PUBKEY_MAX_INDEX;
 
-        EcdsaK256Module::at(context.this_address())._update_pubkey_index(sender, pubkey_index, false).enqueue(&mut context);
+        EcdsaK256Module::at(context.this_address())._update_pubkey_index(acc_autho_mod_id, pubkey_index, false).enqueue(&mut context);
 
         debug_log("[EcdsaK256Module] uninstall done");
     }
@@ -114,7 +129,9 @@ contract EcdsaK256Module {
         let sender = context.msg_sender();
         debug_log_format("sender: {}", [sender.to_field()]);
 
-        let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
+        let acc_autho_mod_id = get_acc_autho_mod_id(context.this_address(), sender);
+
+        let mut pubkey_index = storage.pubkey_index.at(acc_autho_mod_id).get_current_value();
         assert(pubkey_index as u32 > 0, "module is not installed");
         assert(pubkey_index as u32 < PUBKEY_MAX_INDEX as u32, "this module has been uninstalled");
         pubkey_index = pubkey_index + 1;
@@ -123,26 +140,27 @@ contract EcdsaK256Module {
         let mut pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
 
         // initialize the public key in the storage
-        storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
+        storage.public_keys.at(acc_autho_mod_id).at(pubkey_index).initialize(pubkey_note).emit(
             encode_and_encrypt_note_unconstrained(&mut context, sender, sender),
         );
 
         // update the pubkey_index in the storage
-        EcdsaK256Module::at(context.this_address())._update_pubkey_index(sender, pubkey_index, false).enqueue(&mut context);
+        EcdsaK256Module::at(context.this_address())._update_pubkey_index(acc_autho_mod_id, pubkey_index, false).enqueue(&mut context);
 
         debug_log("[EcdsaK256Module] rotate done");
     }
 
 
     #[private]
-    fn validate(outer_hash: Field) -> bool {
+    fn validate(sender: AztecAddress, outer_hash: Field) -> bool {
         debug_log("[EcdsaK256Module] validate...");
 
         // Load public key from storage
-        let sender = context.msg_sender();
         debug_log_format("sender: {}", [sender.to_field()]);
 
-        let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
+        let acc_autho_mod_id = get_acc_autho_mod_id(context.this_address(), sender);
+
+        let mut pubkey_index = storage.pubkey_index.at(acc_autho_mod_id).get_current_value();
         assert(pubkey_index as u32 > 0, "module is not installed");
         assert(pubkey_index as u32 < PUBKEY_MAX_INDEX as u32, "this module has been uninstalled");
 
@@ -150,7 +168,7 @@ contract EcdsaK256Module {
         let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
         assert(witness[0] == context.this_address().to_field(), "invalid module address");
 
-        let public_key = storage.public_keys.at(sender).at(pubkey_index).get_note();
+        let public_key = storage.public_keys.at(acc_autho_mod_id).at(pubkey_index).get_note();
         validate_signature(public_key, outer_hash, witness)
     }
 
@@ -178,42 +196,54 @@ contract EcdsaK256Module {
 
     #[public]
     #[internal]
-    fn _update_pubkey_index(account: AztecAddress, pubkey_index: Field, deployment: bool) {
+    fn _update_pubkey_index(acc_autho_mod_id: Field, pubkey_index: Field, deployment: bool) {
         debug_log("[EcdsaK256Module] _update_pubkey_index...");
         debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
-        storage.pubkey_index.at(account).schedule_value_change(pubkey_index);
+        storage.pubkey_index.at(acc_autho_mod_id).schedule_value_change(pubkey_index);
 
-        let current_delay = storage.pubkey_index.at(account).get_current_delay();
+        let current_delay = storage.pubkey_index.at(acc_autho_mod_id).get_current_delay();
         if ((deployment) & (current_delay == INITIAL_DELAY_BLOCKS)) {
-            storage.pubkey_index.at(account).schedule_delay_change(CHANGE_AUTHORIZED_DELAY_BLOCKS);
+            storage.pubkey_index.at(acc_autho_mod_id).schedule_delay_change(CHANGE_AUTHORIZED_DELAY_BLOCKS);
         }
     }
 
-
     #[public]
     #[view]
-    fn get_current_pubkey_index_delay(account: AztecAddress) -> pub u32 {
-        storage.pubkey_index.at(account).get_current_delay()
+    fn get_current_pubkey_index_delay(acc_autho_mod_id: Field) -> pub u32 {
+        storage.pubkey_index.at(acc_autho_mod_id).get_current_delay()
+    }
+
+    #[contract_library_method]
+    fn is_caller_router(caller: AztecAddress) {
+        assert(caller.eq(ACCOUNT_ROUTER_ADDRESS), "caller is not the account router");
+    }
+
+    #[contract_library_method]
+    fn get_acc_autho_mod_id(this: AztecAddress, sender: AztecAddress) -> Field {
+        poseidon2::Poseidon2::hash([sender.to_field(), this.to_field()], 2)
     }
 
     #[utility]
     unconstrained fn get_current_pubkey_index(account: AztecAddress) -> pub Field {
-        storage.pubkey_index.at(account).get_current_value()
+        let acc_autho_mod_id = get_acc_autho_mod_id(context.this_address(), account);
+        storage.pubkey_index.at(acc_autho_mod_id).get_current_value()
     }
 
     #[utility]
     unconstrained fn is_installed(account: AztecAddress) -> pub bool {
-        let index = storage.pubkey_index.at(account).get_current_value();
+        let acc_autho_mod_id = get_acc_autho_mod_id(context.this_address(), account);
+        let index = storage.pubkey_index.at(acc_autho_mod_id).get_current_value();
         (index as u32 > 0) & (index as u32 < PUBKEY_MAX_INDEX as u32)
     }
 
     #[utility]
     unconstrained fn view_public_keys(account: AztecAddress) -> pub EcdsaPublicKeyNote {
         debug_log("[EcdsaK256Module] view_public_keys...");
-        let pubkey_index = storage.pubkey_index.at(account).get_current_value();
+        let acc_autho_mod_id = get_acc_autho_mod_id(context.this_address(), account);
+        let pubkey_index = storage.pubkey_index.at(acc_autho_mod_id).get_current_value();
         if ((pubkey_index as u32 > 0) & (pubkey_index as u32 < PUBKEY_MAX_INDEX as u32)) {
-            let index = storage.pubkey_index.at(account).get_current_value();
-            storage.public_keys.at(account).at(index).view_note()
+            let index = storage.pubkey_index.at(acc_autho_mod_id).get_current_value();
+            storage.public_keys.at(acc_autho_mod_id).at(index).view_note()
         } else {
             EcdsaPublicKeyNote::new([0; 32], [0; 32], account)
         }
