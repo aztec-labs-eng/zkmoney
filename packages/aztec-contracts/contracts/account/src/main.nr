@@ -1,9 +1,11 @@
 use dep::aztec::macros::aztec;
+use dep::aztec::prelude::AztecAddress;
+use dep::aztec::protocol_types::traits::{ToField, FromField};
 mod account_actions;
 mod bool_note;
 
-// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../src/artifacts
+// VERSION=0.87.8 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.87.8 aztec codegen ./ -o ../../src/artifacts
 
 // witness format:
 // witness[0] = authenticator_address
@@ -13,17 +15,19 @@ mod bool_note;
 // given increasing the chance of leakage whether the authenticator is enabled or not is consiedered fine,
 // we set this to 1 block, the minimum possible value.
 
+global ACCOUNT_ROUTER_ADDRESS: AztecAddress = AztecAddress::from_field(0x0000000000000000000000000000000000000000000000000000000000000000);
+
 #[aztec]
-contract KernelAccount {   
+contract ObsidionAccount {   
     use dep::aztec::{
         macros::{
-            functions::{initializer, internal, noinitcheck, private, public, utility, view},
+            functions::{initializer, internal, noinitcheck, private, utility, view},
             storage::storage,
         },
         messages::logs::note::encode_and_encrypt_note_unconstrained,
         note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
         oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{AztecAddress, Map, PrivateContext, SharedMutable, PrivateImmutable},
+        prelude::{AztecAddress, PrivateContext, PrivateImmutable},
         protocol_types::traits::{ToField, FromField},
     };
 
@@ -34,13 +38,15 @@ contract KernelAccount {
 
     use crate::bool_note::BoolNote;
     use crate::account_actions::AccountActions;
+    use crate::ACCOUNT_ROUTER_ADDRESS;
+    
     use dep::constants::{CHANGE_AUTHORIZED_DELAY_BLOCKS, INITIAL_DELAY_BLOCKS, MAX_WITNESS_LEN};
     use dep::authenticator_interface::{Authenticator, INSTALL_KEYS_LEN};
     use dep::email_registry::{EmailRegistry, jwt::verifyJwt::JWTInput};
+    use dep::account_router::ObsidionAccountRouter;
 
     #[storage]
     struct Storage<Context> {
-        authenticator_enabled: Map<AztecAddress, SharedMutable<bool, INITIAL_DELAY_BLOCKS, Context>, Context>,
         initialized: PrivateImmutable<BoolNote, Context>,
     }
 
@@ -55,9 +61,7 @@ contract KernelAccount {
         let this = context.this_address();
         initialize(&mut context, this);
 
-        Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
-        KernelAccount::at(this)._enable_authenticator(authenticator_address, true).enqueue(&mut context);
-        debug_log("[KernelAccount] enable authenticator done");
+        ObsidionAccountRouter::at(ACCOUNT_ROUTER_ADDRESS).initialize_account(authenticator_address, signing_pubkeys).call(&mut context);
     }
 
     #[private]
@@ -73,8 +77,7 @@ contract KernelAccount {
         let this = context.this_address();
         initialize(&mut context, this);
 
-        Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
-        KernelAccount::at(this)._enable_authenticator(authenticator_address, true).enqueue(&mut context);
+        ObsidionAccountRouter::at(ACCOUNT_ROUTER_ADDRESS).initialize_account(authenticator_address, signing_pubkeys).call(&mut context);
         EmailRegistry::at(emailRegistryAddress).add_email(jwt).call(&mut context);
         
         debug_log("[KernelAccount] enable authenticator done");
@@ -101,7 +104,6 @@ contract KernelAccount {
         // let initialized_check = storage.initialized.get_note().boolean;
         // assert(initialized_check, "KernelAccount not initialized");
     }
-
 
     #[private]
     #[noinitcheck]
@@ -141,12 +143,8 @@ contract KernelAccount {
         let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
 
         let authenticator_address = AztecAddress::from_field(witness[0]);
-        let is_enabled =
-            storage.authenticator_enabled.at(authenticator_address).get_current_value();
-        assert(is_enabled, "authenticator not installed");
 
-        let verification =
-            Authenticator::at(authenticator_address).validate(outer_hash).call(context);
+        let verification = ObsidionAccountRouter::at(ACCOUNT_ROUTER_ADDRESS).validate_authenticator(authenticator_address, outer_hash).call(context);
         debug_log_format("verification: {}", [verification as Field]);
 
         verification
@@ -163,14 +161,7 @@ contract KernelAccount {
             "only kernel account can install authenticator",
         );
 
-        let is_enabled =
-            storage.authenticator_enabled.at(authenticator_address).get_current_value();
-        assert(!is_enabled, "authenticator already installed");
-
-        Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
-        KernelAccount::at(context.this_address())
-            ._enable_authenticator(authenticator_address, false)
-            .enqueue(&mut context);
+        ObsidionAccountRouter::at(ACCOUNT_ROUTER_ADDRESS).install_authenticator(authenticator_address, signing_pubkeys).call(&mut context);
     }
 
 
@@ -186,14 +177,7 @@ contract KernelAccount {
             "only kernel account can reinstall authenticator",
         );
 
-        let is_enabled =
-            storage.authenticator_enabled.at(authenticator_address).get_current_value();
-        assert(!is_enabled, "authenticator already installed");
-
-        Authenticator::at(authenticator_address).reinstall(signing_pubkeys).call(&mut context);
-        KernelAccount::at(context.this_address())
-            ._enable_authenticator(authenticator_address, false)
-            .enqueue(&mut context);
+        ObsidionAccountRouter::at(ACCOUNT_ROUTER_ADDRESS).reinstall_authenticator(authenticator_address, signing_pubkeys).call(&mut context);
     }
 
     #[private]
@@ -204,47 +188,11 @@ contract KernelAccount {
             "only kernel account can uninstall authenticator",
         );
 
-        let is_enabled =
-            storage.authenticator_enabled.at(authenticator_address).get_current_value();
-        assert(is_enabled, "authenticator not installed");
-
-        Authenticator::at(authenticator_address).uninstall().call(&mut context);
-        KernelAccount::at(context.this_address())
-            ._disable_authenticator(authenticator_address)
-            .enqueue(&mut context);
+        ObsidionAccountRouter::at(ACCOUNT_ROUTER_ADDRESS).uninstall_authenticator(authenticator_address).call(&mut context);
     }
 
-    #[public]
-    #[internal]
-    fn _enable_authenticator(authenticator: AztecAddress, deployment: bool) {
-        debug_log("[KernelAccount] _enable_authenticator...");
-        storage.authenticator_enabled.at(authenticator).schedule_value_change(true);
-
-        if (deployment) {
-            storage.authenticator_enabled.at(authenticator).schedule_delay_change(CHANGE_AUTHORIZED_DELAY_BLOCKS);
-        }
-    }
-
-    #[public]
-    #[internal]
-    fn _disable_authenticator(authenticator: AztecAddress) {
-        debug_log("[KernelAccount] _disable_authenticator...");
-        storage.authenticator_enabled.at(authenticator).schedule_value_change(false);
-    }
 
     /// ---- View functions ---- ///
-
-    #[public]
-    #[view]
-    fn get_current_authenticator_enabled_delay(authenticator: AztecAddress) -> pub u32 {
-        storage.authenticator_enabled.at(authenticator).get_current_delay()
-    }
-
-    #[utility]
-    unconstrained fn is_authenticator_enabled(authenticator: AztecAddress) -> pub bool {
-        storage.authenticator_enabled.at(authenticator).get_current_value()
-    }
-
     #[utility]
     unconstrained fn is_initialized() -> pub bool {
         storage.initialized.is_initialized()
