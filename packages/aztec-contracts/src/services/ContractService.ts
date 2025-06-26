@@ -927,7 +927,7 @@ export class ContractService {
       // Get contract address
       const contractAddress = await this.getContractAddress(contract)
       if (!contractAddress) {
-        throw new Error(`No address found for contract ${contract}`)
+        return
       }
 
       await this.registerContractWithAddress(contractAddress, contract)

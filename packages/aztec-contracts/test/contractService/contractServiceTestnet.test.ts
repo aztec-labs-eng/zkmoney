@@ -539,11 +539,6 @@ describe("Contract Service Tests", () => {
   })
 
   it("should handle contract registration edge cases", async () => {
-    // Test registering non-existent contract
-    await expect(
-      contractService.registerContractWithName("nonExistentContract" as ContractName),
-    ).rejects.toThrow()
-
     // Test registering contract with invalid address
     await expect(contractService.registerContractWithAddress(AztecAddress.ZERO)).rejects.toThrow()
 

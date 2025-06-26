@@ -12,6 +12,7 @@ import {
   SentTx,
   AztecNode,
   AuthWitness,
+  BatchCall,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
@@ -142,43 +143,23 @@ export class KernelAccountService {
 
       const asyncTx = createAsyncTransaction(
         async () => {
-          // const txRequest = await deployMethod.create({
-          //   fee: feeOptions,
-          //   contractAddressSalt: SALT,
-          //   universalDeploy: true,
-          //   skipPublicDeployment: false,
-          //   skipClassRegistration: false,
-          //   extraPayloads: [deployArgsResult],
-          // })
-
-          // options.updateStatus?.(`Simulating transaction...`)
-          // const simulatedTx = await deployer.simulateTx(txRequest, true)
-
-          // options.updateStatus?.(`Proving transaction...`)
-          // const provenTx = await deployer.proveTx(txRequest, simulatedTx.privateExecutionResult)
-
-          // options.updateStatus?.(`Sending transaction...`)
-          // const sentTx = new SentTx(this.pxe, deployer.sendTx(provenTx.toTx()))
-
-          // const txHash = await sentTx.getTxHash()
-          console.log("proving tx...")
-          const provenTx = await deployMethod.prove({
+          await deployMethod.register({
             fee: feeOptions,
             contractAddressSalt: SALT,
             universalDeploy: true,
             skipPublicDeployment: false,
             skipClassRegistration: false,
-            extraPayloads: [deployArgsResult],
           })
 
-          console.log("sending tx...")
-          const sentTx = new SentTx(this.pxe, deployer.sendTx(provenTx))
+          const batchTx = new BatchCall(deployer, [deployMethod, deployArgsResult])
 
-          console.log("getting tx hash...")
+          options.updateStatus?.(`Proving transaction...`)
+          const provenTx = await batchTx.prove()
+
+          options.updateStatus?.(`Sending transaction...`)
+          const sentTx = provenTx.send()
+
           const txHash = await sentTx.getTxHash()
-
-          console.log("tx hash: ", txHash.toString())
-
           return { sentTx, txHash: txHash.toString() }
         },
         async ({ sentTx }) => {
