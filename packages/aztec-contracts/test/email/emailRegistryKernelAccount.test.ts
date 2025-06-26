@@ -1,26 +1,23 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { 
-  EmailRegistryContract, 
-  EcdsaK256ModuleContract 
-} from "../../src/artifacts/index.js"
-import { 
-  AccountWalletWithSecretKey, 
-  AztecAddress, 
-  AztecNode, 
-  ContractArtifact, 
-  createPXEClient, 
-  Fr, 
-  loadContractArtifact, 
-  NoirCompiledContract, 
+import { EmailRegistryContract, EcdsaK256ModuleContract } from "../../src/artifacts/index.js"
+import {
+  AccountWalletWithSecretKey,
+  AztecAddress,
+  AztecNode,
+  ContractArtifact,
+  createPXEClient,
+  Fr,
+  loadContractArtifact,
+  NoirCompiledContract,
   PXE,
-  SendMethodOptions 
+  SendMethodOptions,
 } from "@aztec/aztec.js"
 import { SANDBOX_URL } from "../constants.js"
 import {
   bytesToFields,
   emailToFixedByteArray,
   prepareJwtFromGoogle,
-  JwtInput
+  JwtInput,
 } from "../../src/email/utils.js"
 import { PublicKeyRegistry } from "../../src/email"
 import { EmailRegistryService, ContractService, KernelAccountService } from "../../src/services"
@@ -33,20 +30,25 @@ import { sendEmptyTxs } from "../../src/utils/helper.js"
 import { KernelAccountWalletWithKey, EcdsaKAuthenticator } from "../../src/kernel/index.js"
 import { createAztecNode } from "../helper.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
+import {
+  getSponsoredFeePaymentMethod,
+  SponsoredFeePaymentMethod,
+} from "../../src/fee/sponsored_feepayment_method.js"
 import { EmailTransactionResult } from "../../src/utils/types.js"
 import { getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc.js"
 import { simulatePublicCall } from "../../src/utils/simulatePublic.js"
 
 // Set up handlers for unhandled rejections
-process.on('unhandledRejection', (reason, promise) => {
+process.on("unhandledRejection", (reason, promise) => {
   // This will catch unhandled rejections but allow the tests to continue
-  console.log('Unhandled Rejection detected in test. This is probably expected in failing tests.');
-  console.log('Reason:', reason);
-});
+  console.log("Unhandled Rejection detected in test. This is probably expected in failing tests.")
+  console.log("Reason:", reason)
+})
 
 // Define the return type for our safe registration helper
-type SafeRegistrationResult = { success: false, error: any } | { success: true, result: EmailTransactionResult };
+type SafeRegistrationResult =
+  | { success: false; error: any }
+  | { success: true; result: EmailTransactionResult }
 
 /**
  * Special test helper for safely making email registration calls that are expected to fail
@@ -57,7 +59,7 @@ const expectEmailRegistrationToFail = async (
   input: JwtInput,
   preEmailHash: bigint,
   subHash: bigint,
-  options?: SendMethodOptions
+  options?: SendMethodOptions,
 ): Promise<SafeRegistrationResult> => {
   try {
     // Directly call the method but ensure we catch any errors immediately
@@ -67,19 +69,20 @@ const expectEmailRegistrationToFail = async (
       preEmailHash,
       subHash,
       options,
-    );
-    return { success: true, result };
+    )
+    return { success: true, result }
   } catch (error) {
     // Log the error but don't re-throw - this is expected to fail in test
-    console.log("Email registration failed as expected:", error.message);
-    return { success: false, error };
+    console.log("Email registration failed as expected:", error.message)
+    return { success: false, error }
   }
 }
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
 const BACKEND_URL = "http://localhost:5010/email"
-const ADDRESS_REGISTRY_ADDRESS = "0x16fd882c721c8219c17f6b4158801858e60627df488e808830e5697ad09b29bd"
+const ADDRESS_REGISTRY_ADDRESS =
+  "0x16fd882c721c8219c17f6b4158801858e60627df488e808830e5697ad09b29bd"
 
 // pnpm test test/email/emailRegistryKernelAccount.test.ts
 
@@ -121,7 +124,7 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
   let email2: string
   let kernelAccountService: KernelAccountService
   let ecdsaArtifact: ContractArtifact
-  
+
   beforeAll(async () => {
     // JWT to sign
     const now = Math.floor(Date.now() / 1000)
@@ -184,14 +187,14 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     // Setup PXE client and Aztec node
     pxe = createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
-    
+
     // Get wallets for our tests
     wallets = await getDeployedTestAccountsWallets(pxe)
     registryDeployer = wallets[0]
     deployerWallet = wallets[1]
 
-    kernelAccountService = new KernelAccountService(pxe, node, deployerWallet)
-    
+    kernelAccountService = new KernelAccountService(pxe, node)
+
     // Setup contract service
     contractService = ContractService.getInstance(node, pxe, "sandbox")
 
@@ -205,12 +208,12 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
       networkID.toString(),
       AztecAddress.fromString(ADDRESS_REGISTRY_ADDRESS),
     )
-    
+
     // Deploy and initialize email registry
     emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
     emailRegistryAddress = emailRegistryContract.address
     console.log("Deployed email registry at:", emailRegistryAddress.toString())
-    
+
     // Add audience to contract
     await emailRegistryService.addAudToContract()
 
@@ -219,7 +222,7 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     const processedJwt1 = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
     const processedJwt2Result = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
     const processedJwt3Result = await prepareJwtFromGoogle(jwt3, publicKeyRegistry)
-    
+
     // Store processed JWT data
     processedJwt = processedJwt1.input
     processedJwt2 = processedJwt2Result.input
@@ -230,7 +233,7 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     subHash = processedJwt1.subHash
     subHash2 = processedJwt2Result.subHash
     subHash3 = processedJwt3Result.subHash
-    
+
     // Log current block
     const block1 = await pxe.getBlockNumber()
     console.log("Current block:", block1)
@@ -238,10 +241,11 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     // Send empty transactions to advance chain state
     await sendEmptyTxs(registryDeployer, pxe, 4)
 
-     ///lazy load artifact
-     let preartifact = await import("../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json")
-     ecdsaArtifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
-  
+    ///lazy load artifact
+    let preartifact = await import(
+      "../../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
+    )
+    ecdsaArtifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
 
     // Store calculated hashes for later use
     calculatedSubHash = subHash.toString()
@@ -253,15 +257,15 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
 
     // Setup for kernel account tests
     console.log("Setting up kernel account...")
-    
+
     // Get the payment method for kernel tests
     kernelPaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
     // Setup gas settings for transactions
     const gasSettings = GasSettings.default({
-      maxFeesPerGas: (await pxe.getCurrentBaseFees()),
+      maxFeesPerGas: await pxe.getCurrentBaseFees(),
     })
-    
+
     // Configure transaction options
     options = {
       fee: {
@@ -269,43 +273,48 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
         paymentMethod: kernelPaymentMethod,
       },
     }
-    
+
     // Deploy the authenticator contract
     ecdsaAuthenticatorContract = (
       await EcdsaK256ModuleContract.deploy(deployerWallet, ecdsaArtifact).send(options).wait()
     ).contract
-    
+
     console.log("ECDSA Authenticator deployed at:", ecdsaAuthenticatorContract.address.toString())
-    
+
     // Create a random signing key
     const ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-    
+
     // Create the authenticator provider
     const ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
       ecdsaAuthenticatorContract.address,
       ecdsaSigningKey,
     )
-    
+
     // Create a random secret key and salt
     const secretKey = Fr.random()
     const salt = Fr.random()
-    
+
     // Create the kernel account wallet
     const fpcAddress = await getSponsoredFPCAddress()
     console.log("Creating kernel account...")
-    const { kernelAccount: newKernelAccount, txHash, txPromise } = await kernelAccountService.createKernelAccountWallet(
+    const {
+      kernelAccount: newKernelAccount,
+      txHash,
+      txPromise,
+    } = await kernelAccountService.createKernelAccountWallet(
       secretKey,
       ecdsaAuthWitnessProvider,
+      deployerWallet,
       {
         salt,
         feeOps: { fpcAddress },
       },
     )
-    
+
     // Wait for account creation to complete
     await txHash
     await txPromise
-    
+
     // Store the kernel account wallet
     kernelAccount = newKernelAccount
     console.log("Kernel account created at:", kernelAccount.getAddress().toString())
@@ -320,12 +329,12 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     // First verify the JWT ID exists in the contract
     const jwkId = Fr.fromString(processedJwt.jwk_id)
     const isValid = await emailRegistryService.is_valid_jwk(jwkId, kernelAccount)
-    
+
     // If not valid, update the contract to add the JWT ID
     if (!isValid) {
       console.log("JWT ID not valid, updating contract...")
       await emailRegistryService.updateContractJWK_ID(false, kernelAccount)
-      
+
       // Check again after update
       const isNowValid = await emailRegistryService.is_valid_jwk(jwkId, kernelAccount)
       console.log(`Rechecked JWK ID ${processedJwt.jwk_id} - Valid: ${isNowValid}`)
@@ -338,7 +347,7 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
 
   it("should register email with kernel account", async () => {
     console.log("Registering email with kernel account...")
-    
+
     // Register the email
     const result = await emailRegistryService.registerEmail(
       kernelAccount,
@@ -346,23 +355,20 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
       preEmailHash1,
       subHash,
       options,
-      emailRegistryAddress
+      emailRegistryAddress,
     )
     await result.txPromise
 
     email1 = (await result.txPromise).email
-    
+
     console.log("Registration result:", result)
     expect(result).toBeDefined()
     expect(result.txHash).toBeDefined()
     // Use simulatePublicCall through the service because we're using a kernel account
-    const associatedAddress = await emailRegistryService.getRegisteredAddress(
-      email1,
-      kernelAccount
-    )
-    
+    const associatedAddress = await emailRegistryService.getRegisteredAddress(email1, kernelAccount)
+
     console.log("Associated address:", associatedAddress)
-    
+
     expect(associatedAddress).toBeDefined()
     expect(associatedAddress).not.toBeNull()
     expect(associatedAddress).toBe(kernelAccount.getAddress().toString())
@@ -371,37 +377,42 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
   it.fails("should fail when registering same email twice", async () => {
     // Create a new kernel account
     console.log("Creating second kernel account...")
-    
+
     // Create a random signing key for the second account
     const ecdsaSigningKey2 = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-    
+
     // Create the authenticator provider for the second account
     const ecdsaAuthWitnessProvider2 = new EcdsaKAuthenticator(
       ecdsaAuthenticatorContract.address,
       ecdsaSigningKey2,
     )
-    
+
     // Create a random secret key and salt for the second account
     const secretKey2 = Fr.random()
     const salt2 = Fr.random()
-    
+
     // Create the second kernel account wallet
     const fpcAddress = await getSponsoredFPCAddress()
-    const { kernelAccount: kernelAccount2, txHash, txPromise } = await kernelAccountService.createKernelAccountWallet(
+    const {
+      kernelAccount: kernelAccount2,
+      txHash,
+      txPromise,
+    } = await kernelAccountService.createKernelAccountWallet(
       secretKey2,
       ecdsaAuthWitnessProvider2,
+      deployerWallet,
       {
         salt: salt2,
-        feeOps: { fpcAddress },
+        feeOps: { fpcAddress: await getSponsoredFPCAddress() },
       },
     )
-    
+
     // Wait for second account creation to complete
     await txHash
     await txPromise
-    
+
     console.log("Second kernel account created at:", kernelAccount2.getAddress().toString())
-    
+
     // Try to register the same email with the second account
     const result = await expectEmailRegistrationToFail(
       emailRegistryService,
@@ -409,33 +420,30 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
       processedJwt,
       preEmailHash1,
       subHash,
-      options
+      options,
     )
-    
+
     // Verify the registration failed
     expect(result.success).toBe(false)
     if (!result.success) {
-      expect(result.error.message).toContain('Email already exists')
+      expect(result.error.message).toContain("Email already exists")
     }
   })
 
   it("should change email with kernel account", async () => {
     console.log("Changing email with kernel account...")
-    
+
     // First calculate the current email hash
     const emailFields = bytesToFields(processedJwt.email_bytes)
     const preEmailHash = poseidon2Hash(emailFields)
     const emailHash = poseidon2Hash([subHashBigInt, preEmailHash])
 
     // First verify the current email is registered correctly
-    const currentAddress = await emailRegistryService.getRegisteredAddress(
-      email1, 
-      kernelAccount
-    )
-    
+    const currentAddress = await emailRegistryService.getRegisteredAddress(email1, kernelAccount)
+
     console.log("Current registered address:", currentAddress)
     expect(currentAddress).toBe(kernelAccount.getAddress().toString())
-    
+
     // Change the email using the contract directly
     const change = await emailRegistryService.changeEmail(
       kernelAccount,
@@ -443,22 +451,22 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
       processedJwt3,
       preEmailHash3,
       subHash3,
-      options
+      options,
     )
     await change.txPromise
-    
+
     console.log("Email changed successfully")
-    
+
     // Send empty transactions to advance the chain
     await sendEmptyTxs(deployerWallet, pxe, 1)
     email2 = (await change.txPromise).email
-    
+
     // Use simulatePublicCall to check the new email hash with kernel account
     const associatedAddressResponse = await emailRegistryService.getRegisteredAddress(
       email2,
-      kernelAccount
+      kernelAccount,
     )
-    
+
     if (associatedAddressResponse) {
       const newAddress = associatedAddressResponse.toString()
       console.log("New address from simulatePublicCall:", newAddress)
@@ -468,25 +476,22 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
 
   it("should remove email with kernel account", async () => {
     console.log("Removing email with kernel account...")
-    
+
     // Calculate the email hash for the email we want to remove
     // Using the email from processedJwt3 since we changed to that in the previous test
     const emailFields = bytesToFields(processedJwt3.email_bytes)
     const preEmailHash = poseidon2Hash(emailFields)
     const emailHash = poseidon2Hash([subHashBigInt, preEmailHash])
-    
+
     // Verify the email is registered to the kernel account before removing
-    const address = await emailRegistryService.getRegisteredAddress(
-      email2,
-      kernelAccount
-    )
-    
+    const address = await emailRegistryService.getRegisteredAddress(email2, kernelAccount)
+
     // Remove the email
     const remove = await emailRegistryService.removeEmail(kernelAccount, email2, options)
     await remove.txPromise
-    
+
     console.log("Email removed successfully")
-    
+
     // Check the email is removed
     await expect(
       emailRegistryContract
@@ -495,4 +500,4 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
         .simulate(),
     ).rejects.toThrow()
   })
-}) 
+})
