@@ -1,6 +1,7 @@
 import { AccountWallet, Fr, PXE, SentTx, TxReceipt } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { getSponsoredFeePaymentMethod } from "../fee/index.js"
+import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 
 /**
  * Helper method to create an async transaction with immediate hash and delayed completion
@@ -51,35 +52,26 @@ export const isValidBool = (response: Fr[][]): boolean => {
   }
 }
 
+let feeJuiceContract: FeeJuiceContract | undefined
+
 export const sendEmptyTx = async (wallet: AccountWallet, pxe: PXE): Promise<TxReceipt> => {
   console.log("sendEmptyTx...")
 
   const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
-  const txRequest = await wallet.createTxExecutionRequest(
-    {
-      calls: [],
-      authWitnesses: [],
-      capsules: [],
-      extraHashedArgs: [],
-    },
-    {
-      paymentMethod,
-      gasSettings: GasSettings.default({
-        maxFeesPerGas: await wallet.getCurrentBaseFees(),
-      }),
-    },
-    {
-      nonce: Fr.random(),
-    },
-  )
 
-  const simulatedTx = await wallet.simulateTx(
-    txRequest,
-    true, // simulatePublic
-  )
+  if (!feeJuiceContract) {
+    const feeJuiceAddr = (await pxe.getNodeInfo()).protocolContractAddresses.feeJuice
+    feeJuiceContract = await FeeJuiceContract.at(feeJuiceAddr, wallet)
+  }
 
-  const provenTx = await wallet.proveTx(txRequest, simulatedTx.privateExecutionResult)
-  return await new SentTx(wallet, wallet.sendTx(provenTx.toTx())).getReceipt()
+  return await feeJuiceContract.methods
+    .check_balance(0n)
+    .send({
+      fee: {
+        paymentMethod,
+      },
+    })
+    .wait()
 }
 
 export const sendEmptyTxs = async (wallet: AccountWallet, pxe: PXE, count: number) => {

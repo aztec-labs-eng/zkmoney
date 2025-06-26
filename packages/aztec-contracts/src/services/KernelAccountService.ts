@@ -142,7 +142,27 @@ export class KernelAccountService {
 
       const asyncTx = createAsyncTransaction(
         async () => {
-          const txRequest = await deployMethod.create({
+          // const txRequest = await deployMethod.create({
+          //   fee: feeOptions,
+          //   contractAddressSalt: SALT,
+          //   universalDeploy: true,
+          //   skipPublicDeployment: false,
+          //   skipClassRegistration: false,
+          //   extraPayloads: [deployArgsResult],
+          // })
+
+          // options.updateStatus?.(`Simulating transaction...`)
+          // const simulatedTx = await deployer.simulateTx(txRequest, true)
+
+          // options.updateStatus?.(`Proving transaction...`)
+          // const provenTx = await deployer.proveTx(txRequest, simulatedTx.privateExecutionResult)
+
+          // options.updateStatus?.(`Sending transaction...`)
+          // const sentTx = new SentTx(this.pxe, deployer.sendTx(provenTx.toTx()))
+
+          // const txHash = await sentTx.getTxHash()
+          console.log("proving tx...")
+          const provenTx = await deployMethod.prove({
             fee: feeOptions,
             contractAddressSalt: SALT,
             universalDeploy: true,
@@ -151,16 +171,14 @@ export class KernelAccountService {
             extraPayloads: [deployArgsResult],
           })
 
-          options.updateStatus?.(`Simulating transaction...`)
-          const simulatedTx = await deployer.simulateTx(txRequest, false)
+          console.log("sending tx...")
+          const sentTx = new SentTx(this.pxe, deployer.sendTx(provenTx))
 
-          options.updateStatus?.(`Proving transaction...`)
-          const provenTx = await deployer.proveTx(txRequest, simulatedTx.privateExecutionResult)
-
-          options.updateStatus?.(`Sending transaction...`)
-          const sentTx = new SentTx(this.pxe, deployer.sendTx(provenTx.toTx()))
-
+          console.log("getting tx hash...")
           const txHash = await sentTx.getTxHash()
+
+          console.log("tx hash: ", txHash.toString())
+
           return { sentTx, txHash: txHash.toString() }
         },
         async ({ sentTx }) => {

@@ -91,17 +91,6 @@ describe("TokenService", () => {
     }
   })
 
-  // it("should deploy dripper", async () => {
-  //   const decimals = 9
-  //   const dripperDeployer = await DripperContract.deploy(deployerWallet).send().wait()
-  //   dripperContract = dripperDeployer.contract
-  //   const dripperAddress = dripperContract.address
-  //   console.log("dripperAddress: ", dripperAddress)
-  //   expect(dripperAddress).toBeDefined()
-
-  //   contractService.setContractAddress("tokenDripper", dripperAddress)
-  // })
-
   it("should deploy a token", async () => {
     const decimals = 9
     const deployed = await tokenService.deployToken(
@@ -794,7 +783,9 @@ describe("TokenService", () => {
       // Get the payment method for kernel tests
       kernelPaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
-      const preartifact = await import("../../src/target/index.ts")
+      const preartifact = await import(
+        "../../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
+      )
       const artifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
 
       // Deploy the authenticator contract first

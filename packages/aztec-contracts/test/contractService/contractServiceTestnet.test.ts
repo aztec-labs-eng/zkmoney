@@ -27,11 +27,17 @@ import {
 import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry.js"
 import { createAccount } from "../helper.js"
 
-//command to start a pxe that is connected to testnet node
+// command to start a pxe that is connected to testnet node
 // aztec start --port 8081 --pxe --pxe.nodeUrl=https://aztec-alpha-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io
 
-//also need to have a local pxe running
+// also need to have a local pxe running
 // aztec --start sandbox
+
+// generate hardcoded artifacts
+// pnpm build-contracts ( at the root of the monorepo )
+
+// run the test
+// pnpm test test/contractService/contractServiceTestnet.test.ts
 
 describe("Contract Service Tests", () => {
   console.time("ContractServiceTests")
