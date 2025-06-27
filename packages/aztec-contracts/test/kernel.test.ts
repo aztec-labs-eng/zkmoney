@@ -330,6 +330,9 @@ describe("E2E Batcher setup", () => {
     const args = [kernelAccount.getAddress().toField()]
     const functionSignature = "balance_of_public((Field))"
 
+    // wait 3 seconds
+    await new Promise((resolve) => setTimeout(resolve, 3000))
+
     const result = await simulatePublicCall(
       kernelAccount,
       TokenContractArtifact,
