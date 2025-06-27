@@ -77,7 +77,7 @@ beforeAll(async () => {
   const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
   // deploy Validators
   ecdsaAuthenticatorContract = (
-    await (await EcdsaK256ModuleContract.deploy(deployer, artifact))
+    await EcdsaK256ModuleContract.deploy(deployer, artifact)
       .send({ fee: { paymentMethod: feePaymentMethod } })
       .wait()
   ).contract

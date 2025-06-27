@@ -154,7 +154,8 @@ contract EscrowForSTS {
 
       //and this should be before the note is emitted. 
       //am authwit for this is needed
-      Token::at(token).transfer_private_to_private(context.this_address(), sender, amount, 0).call(&mut context);
+      // Token::at(token).transfer_private_to_private(context.this_address(), sender, amount, 0).call(&mut context);
+      Token::at(token).transfer_private_to_private(sender, context.this_address(), amount, 0).call(&mut context);
     }
 
     #[private]
