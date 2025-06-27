@@ -117,7 +117,7 @@ jobs:
       - name: Run contract service tests
         run: |
           cd packages/aztec-contracts
-          pnpm test -- contractService.test.ts
+          pnpm test -- contractServiceTestnet.test.ts
 
       - name: Start email registry backend
         run: |
