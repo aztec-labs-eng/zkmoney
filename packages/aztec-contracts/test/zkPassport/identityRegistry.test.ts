@@ -110,21 +110,21 @@ describe("ZkPassport Proof Verification", () => {
 
   it("instanciates the contract to use", async () => {
     //this allows up to test the contract when it changes locally
-    if (contractService.getActiveNetwork() === "sandbox") {
-      try {
-        const IdentityRegistryContractArtifactJson = await import(
-          "../../src/artifacts/target/identity_registry/identity_registry-IdentityRegistry.json"
-        )
-        artifact = loadContractArtifact(
-          IdentityRegistryContractArtifactJson as NoirCompiledContract,
-        )
-        console.log("artifact fetched locally")
-      } catch (error) {
-        console.error("Error loading artifact: ", error)
-      }
-    } else {
-      artifact = await contractService.getArtifactForContract("identityRegistry")
-    }
+    // if (contractService.getActiveNetwork() === "sandbox") {
+    //   try {
+    //     // const IdentityRegistryContractArtifactJson = await import(
+    //     //   "../../src/artifacts/target/identity_registry/identity_registry-IdentityRegistry.json"
+    //     // )
+    //     // artifact = loadContractArtifact(
+    //     //   IdentityRegistryContractArtifactJson as NoirCompiledContract,
+    //     // )
+    //     // console.log("artifact fetched locally")
+    //   } catch (error) {
+    //     console.error("Error loading artifact: ", error)
+    //   }
+    // } else {
+    artifact = await contractService.getArtifactForContract("identityRegistry")
+    // }
 
     userContract = await contractService.getContractWithArtifactAndAddress(
       identityRegistryAddress,
@@ -186,7 +186,7 @@ describe("ZkPassport Proof Verification", () => {
     expect(zkID).toEqual(BigInt(0)) //this is due to zkrepublic nullifier
   })
 
-  it("adds the same zkid for different addresse", async () => {
+  it("should fail to add the same zkid for different addresse", async () => {
     const account2 = (await getDeployedTestAccountsWallets(pxe))[2]
     const user2Contract = await contractService.getContractWithArtifactAndAddress(
       identityRegistryAddress,
@@ -203,19 +203,21 @@ describe("ZkPassport Proof Verification", () => {
   })
 
   it.skip("should remove the zkPassport ID from the registry", async () => {
-    // const receipt = await userContract.methods.remove_zkID_with_address().send({ fee: { paymentMethod } }).wait()
-    const tx = await identityRegistryService.remove_zkID_with_address(user, options)
-    await tx.txPromise
+    //this will fail as we are using the fixture demo proofs where zkid is 0
+    //so we are skipping
 
-    expect(tx.txPromise).toBeDefined()
+    // const receipt = await userContract.methods.remove_zkID_with_address().send({ fee: { paymentMethod } }).wait()
+    // const tx = await identityRegistryService.remove_zkID_with_address(user, options)
+    // await tx.txPromise
+
+    // expect(tx.txPromise).toBeDefined()
     const receipt = await userContract.methods
       .remove_zkID_with_address()
       .send({ fee: { paymentMethod } })
       .wait()
-    //this will fail as the passport id is going to be 0
     expect(receipt.status).toBe("success")
 
-    await sendEmptyTxs(user, pxe, 1)
+    // await sendEmptyTxs(user, pxe, 1)
 
     const addy = await identityRegistryService.get_address_from_zkID(user, passportId)
     console.log("addy: ", addy)
@@ -231,7 +233,7 @@ describe("ZkPassport Proof Verification", () => {
     expect(zkPassportID).toEqual(false)
   })
 
-  it.skip("should fail to check random address", async () => {
+  it("should fail to check random address", async () => {
     const randomAddress = AztecAddress.fromString(
       "0x2e534437f0ed096274dbb46ce906d424e103bc5f78672f3dfbcf8cccd44d6668",
     )
@@ -240,7 +242,7 @@ describe("ZkPassport Proof Verification", () => {
     expect(zkPassportID).toEqual(false)
   })
 
-  it.skip("should fail to check random zkPassport ID", async () => {
+  it("should fail to check random zkPassport ID", async () => {
     const randomZkPassportID = Fr.fromString(
       "11114995167492546879752369067573088086089180667191915329873468140916154542171",
     )

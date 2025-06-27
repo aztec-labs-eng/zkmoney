@@ -59,11 +59,11 @@ importers:
         specifier: ^0.6.1
         version: 0.6.1
       '@zkpassport/registry':
-        specifier: ^0.5.1
-        version: 0.5.1(typescript@5.7.3)
+        specifier: ^0.5.2
+        version: 0.5.2(typescript@5.7.3)
       '@zkpassport/utils':
-        specifier: 0.14.2
-        version: 0.14.2(typescript@5.7.3)
+        specifier: 0.16.0
+        version: 0.16.0(typescript@5.7.3)
       dotenv:
         specifier: ^16.4.7
         version: 16.5.0
@@ -383,11 +383,11 @@ importers:
         specifier: ^0.6.1
         version: 0.6.1
       '@zkpassport/sdk':
-        specifier: ^0.5.0
-        version: 0.5.0(typescript@5.7.3)(zod@3.25.30)
+        specifier: ^0.5.6
+        version: 0.5.6(typescript@5.7.3)(zod@3.25.30)
       '@zkpassport/utils':
-        specifier: 0.14.2
-        version: 0.14.2(typescript@5.7.3)
+        specifier: 0.16.0
+        version: 0.16.0(typescript@5.7.3)
       autoprefixer:
         specifier: ^10.4.20
         version: 10.4.21(postcss@8.5.3)
@@ -2954,26 +2954,26 @@ packages:
   '@zkpassport/poseidon2@0.6.1':
     resolution: {integrity: sha512-9jDOgCvZvrfZAoobPjDVKnBmcjE9HP2HwlCc/dpwAr87ERzGyV0WqY6y0AkomtlYEJIaAtAEjLeRgmKKNIqFCg==}
 
-  '@zkpassport/registry@0.5.1':
-    resolution: {integrity: sha512-dVXHf6oOxDEt0B8XOT8ICyfA2b2nJgvc2ew+idfTRyJNDS5oNci9rjGJ1PgSWCow0TwRT8DJ6GgC6HJJloCYxQ==}
+  '@zkpassport/registry@0.5.2':
+    resolution: {integrity: sha512-CsYCh5qVAn9SblPev8jzCLiRXO6PhWPWiGDrleS55tGQe/j9ssCYI6iQQ+x6DoUY8l4HUTKVVGI5W8JLifqsBQ==}
     peerDependencies:
       typescript: ^5.0.0
 
-  '@zkpassport/sdk@0.5.0':
-    resolution: {integrity: sha512-wUUYcHVUhWyW+rBjNyq8iacMzSYBXy0tV7D0kV9fb597MJ5sz8r8SvHAzJ4UbGCxa4bzqjeaMuoebDCIf8hQZg==}
+  '@zkpassport/sdk@0.5.6':
+    resolution: {integrity: sha512-wrdiqb1X3hhQmaVUx63J8wpIbX4yr+azkqO8VacO6cCDOlJy+psRvX4SR6l4kl8aay3DT+sKNlvtwOhb7fgaEA==}
 
   '@zkpassport/utils@0.12.0':
     resolution: {integrity: sha512-o4ez4NgeUcIUm10SWK4QScRQMlkPOp2UHH+0gPLOorDYchOdWHHRThq1bxZG/0czHcJWuYhTKdq1knlwiq/Lrg==}
     peerDependencies:
       typescript: ^5.0.0
 
-  '@zkpassport/utils@0.13.2':
-    resolution: {integrity: sha512-X4JJtmSNOgUCaqgNm+90W9T1P/6AoNW6RNNvs32zMSiy9D9jHXUF8feVaV5aRvQ8/fuim9dUWzVDPy6TOcrehQ==}
+  '@zkpassport/utils@0.15.5':
+    resolution: {integrity: sha512-WG8jtBqqxEezfR1XChp5a5IyaNtnJGPbX74W35AzYl35AuPkSi9ZxvakxJeLZ26BEWngITOvusokKl90p4EGJw==}
     peerDependencies:
       typescript: ^5.0.0
 
-  '@zkpassport/utils@0.14.2':
-    resolution: {integrity: sha512-yHtwtgobgckLTvYZYntuQFaNLgVH3iOkFV+M1Vb/sYBR6Tw8cwwpwOiZKTTyf+YIepN1dVXZIcn1imDUkNl/sw==}
+  '@zkpassport/utils@0.16.0':
+    resolution: {integrity: sha512-50gckCmBa7fVaeodr6TNcVzukZjvr6cVfHP+GNFCzbWrFpASE4hh8Xh1Cxa24lPf5KPuU09/JfEFcp1VD2Z7XQ==}
     peerDependencies:
       typescript: ^5.0.0
 
@@ -12233,7 +12233,7 @@ snapshots:
 
   '@zkpassport/poseidon2@0.6.1': {}
 
-  '@zkpassport/registry@0.5.1(typescript@5.7.3)':
+  '@zkpassport/registry@0.5.2(typescript@5.7.3)':
     dependencies:
       '@zkpassport/utils': 0.12.0(typescript@5.7.3)
       debug: 4.4.1
@@ -12243,15 +12243,15 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@zkpassport/sdk@0.5.0(typescript@5.7.3)(zod@3.25.30)':
+  '@zkpassport/sdk@0.5.6(typescript@5.7.3)(zod@3.25.30)':
     dependencies:
       '@aztec/bb.js': 0.82.3
       '@noble/ciphers': 1.3.0
       '@noble/hashes': 1.8.0
       '@noble/secp256k1': 2.2.3
       '@obsidion/bridge': 0.10.2(typescript@5.7.3)
-      '@zkpassport/registry': 0.5.1(typescript@5.7.3)
-      '@zkpassport/utils': 0.13.2(typescript@5.7.3)
+      '@zkpassport/registry': 0.5.2(typescript@5.7.3)
+      '@zkpassport/utils': 0.15.5(typescript@5.7.3)
       buffer: 6.0.3
       i18n-iso-countries: 7.14.0
       pako: 2.1.0
@@ -12286,7 +12286,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@zkpassport/utils@0.13.2(typescript@5.7.3)':
+  '@zkpassport/utils@0.15.5(typescript@5.7.3)':
     dependencies:
       '@lapo/asn1js': 2.0.5
       '@noble/ciphers': 1.3.0
@@ -12308,7 +12308,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@zkpassport/utils@0.14.2(typescript@5.7.3)':
+  '@zkpassport/utils@0.16.0(typescript@5.7.3)':
     dependencies:
       '@lapo/asn1js': 2.0.5
       '@noble/ciphers': 1.3.0
