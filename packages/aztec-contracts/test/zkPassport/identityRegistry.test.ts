@@ -10,7 +10,6 @@ import {
   AztecNode,
   ContractArtifact,
   createPXEClient,
-  deriveKeys,
   Fr,
   loadContractArtifact,
   NoirCompiledContract,
@@ -30,8 +29,7 @@ import {
   SponsoredFeePaymentMethod,
 } from "../../src/fee/sponsored_feepayment_method"
 import { sendEmptyTxs } from "../../src/utils"
-import assert from "assert"
-import { computeArtifactHash } from "@aztec/stdlib/contract"
+import { assert } from "ts-essentials"
 
 //or maybe can grab from the packaged circuit on the server
 
@@ -98,12 +96,15 @@ describe("ZkPassport Proof Verification", () => {
 
   it("should extract the vkeys from the fixture data", async () => {
     const { proof } = await bundleProofsFromFixture()
+    console.log("proof: ", proof)
 
     //format proofs for contract
     const proofsArray = [proof.proof_a, proof.proof_b, proof.proof_c, proof.proof_d]
+    console.log("proofsArray: ", proofsArray)
     const formattedProof = await ZKPassportHelper.formatProofsForContract(proofsArray)
 
-    assert(formattedProof)
+    console.log("formattedProof: ", formattedProof)
+    assert(formattedProof !== undefined, "Formatted proofs are undefined")
     formattedProofs = formattedProof
   })
 
