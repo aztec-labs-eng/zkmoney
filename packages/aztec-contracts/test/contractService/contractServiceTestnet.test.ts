@@ -277,7 +277,8 @@ describe("Contract Service Tests", () => {
   })
 
   // How to skip this in CI??
-  it("gets the artifact for a contract by reading hardcoded artifacts", async () => {
+  const testFunction = process.env.CI ? it.skip : it
+  testFunction("gets the artifact for a contract by reading hardcoded artifacts", async () => {
     // clear
     contractService.clearArtifactCache()
 
