@@ -2,6 +2,8 @@ import { Bridge, type BridgeInterface } from "@obsidion/bridge"
 import MasterKeyStore from "./keyStore.js"
 import { getEmailHashFromJwt } from "@obsidion/kernel"
 import { proveJwt } from "@obsidion/kernel"
+import { Circuit } from "../../../aztec-contracts/src/identity/provezkPassport.js"
+// import { ZKPassport } from "@zkpassport/sdk"
 
 export class RecoveryBridgeServer {
   private bridge: BridgeInterface | null = null
@@ -142,6 +144,14 @@ export class RecoveryBridgeServer {
   private async handleRecoveryMessage(message: any) {
     const { id, method, params } = message
 
+    // Only log non-TEE_INFO requests to reduce spam
+    if (method !== "GET_TEE_INFO") {
+      console.log("🔄 handleRecoveryMessage called with:", {
+        id: message.id,
+        method: message.method,
+      })
+    }
+
     try {
       let result: any
 
@@ -178,7 +188,10 @@ export class RecoveryBridgeServer {
         result,
       }
 
-      console.log(`📤 Sending success response for ${method}:`, response)
+      // Only log non-TEE_INFO responses to reduce spam
+      if (method !== "GET_TEE_INFO") {
+        console.log(`📤 Sending success response for ${method}:`, response)
+      }
       await this.bridge!.sendMessage("RECOVERY_RESPONSE", response)
     } catch (error) {
       console.error(`❌ Error handling ${method}:`, error)
@@ -195,26 +208,187 @@ export class RecoveryBridgeServer {
     }
   }
 
+  private async addZkJwtRecovery(params: any) {
+    const { accountId, masterKey, recoveryIdentifier, jwt, teeId, salt } = params
+
+    if (!jwt) {
+      throw new Error("JWT is required for zkJWT recovery method")
+    }
+
+    // Validate and prepare recovery identifier
+    const emailHash = await getEmailHashFromJwt(jwt)
+    const emailHashHex = `0x${emailHash.toString(16).padStart(64, "0")}`
+    if (emailHashHex !== recoveryIdentifier) {
+      throw new Error("Email hash does not match the recovery identifier")
+    }
+
+    // TODO: Verify JWT proof here
+    // const verifier = new proveJwt()
+    // const proofValid = await verifier.verifyProof(jwtProof)
+    // if (!proofValid) {
+    //   throw new Error("JWT proof validation failed")
+    // }
+
+    MasterKeyStore.addMasterKey(accountId, masterKey, "zkJWT", emailHashHex, salt)
+
+    return {
+      message: `Added zkJWT recovery for account ${accountId}`,
+      teeId: MasterKeyStore.getTeeId(),
+    }
+  }
+
+  private async addZkPassportRecovery(params: any) {
+    const { accountId, masterKey, recoveryIdentifier, teeId, salt, verification } = params
+    console.log("🔄 addZkPassportRecovery called with:")
+    console.log("  - recoveryIdentifier:", recoveryIdentifier)
+    console.log("  - verification.proofs:", verification?.proofs ? "present" : "missing")
+
+    // Placeholder validation
+    if (!recoveryIdentifier) {
+      throw new Error("Recovery identifier is required for zkPassport recovery method")
+    }
+
+    if (!verification || !verification.proofs) {
+      throw new Error("Verification proofs are required for zkPassport recovery method")
+    }
+
+    console.log("🔐 Verifying zkPassport proofs...")
+    console.log("📊 Number of proofs to verify:", verification.proofs?.length)
+
+    let allVerified = true
+    let verificationResults = []
+
+    // Verify each proof with its own Circuit instance
+    for (let i = 0; i < verification.proofs.length; i++) {
+      const proof = verification.proofs[i]
+      console.log(`🔍 Verifying proof ${i + 1}/${verification.proofs.length}:`)
+      console.log("  - Proof name:", proof.name)
+      console.log("  - Proof type:", typeof proof.proof)
+      console.log("  - Proof length:", proof.proof?.length)
+      console.log("  - VKey hash:", proof.vkeyHash)
+
+      // Create a new Circuit instance for each proof
+      const circuit = new Circuit()
+
+      try {
+        // Initialize the circuit with the proof
+        await circuit.init(proof)
+        console.log("  - Circuit initialized successfully")
+
+        // Extract proof data
+        const proofData = await circuit.getProofData(proof)
+        console.log("  - ProofData extracted successfully")
+        console.log("  - PublicInputs count:", proofData.publicInputs?.length)
+
+        // Verify the proof - try BarretenbergVerifier first, fallback to UltraHonkBackend
+        let verified = false
+        let verificationMethod = "unknown"
+
+        try {
+          console.log(`  - 🔄 Attempting BarretenbergVerifier verification...`)
+          verified = await circuit.verifyWithBarretenberg(proofData)
+          verificationMethod = "BarretenbergVerifier"
+          console.log(`  - ✅ BarretenbergVerifier succeeded: ${verified}`)
+        } catch (barretenbergError) {
+          console.log(`  - ⚠️ BarretenbergVerifier failed, trying UltraHonkBackend fallback...`)
+          console.log(
+            `  - BarretenbergVerifier error: ${
+              barretenbergError instanceof Error
+                ? barretenbergError.message
+                : String(barretenbergError)
+            }`,
+          )
+
+          try {
+            verified = await circuit.verify(proofData)
+            verificationMethod = "UltraHonkBackend"
+            console.log(`  - ✅ UltraHonkBackend fallback succeeded: ${verified}`)
+          } catch (ultrahonkError) {
+            console.log(`  - ❌ Both verification methods failed`)
+            console.log(
+              `  - UltraHonkBackend error: ${
+                ultrahonkError instanceof Error ? ultrahonkError.message : String(ultrahonkError)
+              }`,
+            )
+            throw new Error(
+              `All verification methods failed. BarretenbergVerifier: ${
+                barretenbergError instanceof Error
+                  ? barretenbergError.message
+                  : String(barretenbergError)
+              }. UltraHonkBackend: ${
+                ultrahonkError instanceof Error ? ultrahonkError.message : String(ultrahonkError)
+              }`,
+            )
+          }
+        }
+
+        console.log(
+          `  - ✅ Proof ${i + 1} verification result: ${verified} (method: ${verificationMethod})`,
+        )
+
+        verificationResults.push({
+          index: i,
+          name: proof.name,
+          verified,
+          proofData: proofData,
+        })
+
+        if (!verified) {
+          allVerified = false
+          console.log(`  - ❌ Proof ${i + 1} failed verification`)
+        }
+      } catch (error) {
+        console.error(`  - 💥 Error verifying proof ${i + 1}:`, error)
+        allVerified = false
+        verificationResults.push({
+          index: i,
+          name: proof.name,
+          verified: false,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      } finally {
+        // Always clean up the circuit backend to prevent memory leaks
+        try {
+          await circuit.destroy()
+          console.log(`  - 🧹 Circuit ${i + 1} cleaned up successfully`)
+        } catch (cleanupError) {
+          console.error(`  - ⚠️ Error cleaning up circuit ${i + 1}:`, cleanupError)
+        }
+      }
+    }
+
+    const verified = allVerified
+    console.log("📋 Verification Summary:")
+    console.log("  - Total proofs:", verification.proofs.length)
+    console.log("  - All verified:", verified)
+    console.log("  - Results:", verificationResults)
+    console.log("✅ Overall verification result:", verified)
+
+    if (!verified) {
+      throw new Error("zkPassport verification failed")
+    }
+
+    MasterKeyStore.addMasterKey(accountId, masterKey, "zkPassport", recoveryIdentifier, salt)
+
+    return {
+      message: `Added zkPassport recovery for account ${accountId}`,
+      teeId: MasterKeyStore.getTeeId(),
+    }
+  }
+
   private async addRecoveryMethod(params: any) {
-    const { accountId, masterKey, recoveryMethod, recoveryIdentifier, jwt, teeId, salt } = params
+    console.log("🔄 addRecoveryMethod called with params:", params)
+    const { accountId, masterKey, recoveryMethod, recoveryIdentifier, teeId } = params
 
     if (!accountId || !masterKey || !recoveryMethod || !recoveryIdentifier || !teeId) {
       throw new Error(
         "Missing required fields: accountId, masterKey, recoveryMethod, recoveryIdentifier, teeId",
       )
     }
-    //ideally we should verify the proofs here too.
 
     // Validate TEE ID
     if (BigInt(teeId) !== BigInt(MasterKeyStore.getTeeId())) {
       throw new Error("TEE ID does not match the expected value")
-    }
-
-    // Validate JWT and email hash
-    const emailHash = await getEmailHashFromJwt(jwt)
-    const emailHashHex = `0x${emailHash.toString(16).padStart(64, "0")}`
-    if (emailHashHex !== recoveryIdentifier) {
-      throw new Error("Email hash does not match the recovery identifier")
     }
 
     // Validate recovery method
@@ -222,11 +396,17 @@ export class RecoveryBridgeServer {
       throw new Error("Invalid recovery method. Must be: zkEmail, zkPassport, or zkJWT")
     }
 
-    MasterKeyStore.addMasterKey(accountId, masterKey, recoveryMethod, emailHashHex, salt)
-
-    return {
-      message: `Added ${recoveryMethod} recovery for account ${accountId}`,
-      teeId: MasterKeyStore.getTeeId(),
+    // Route to specific recovery method handler
+    switch (recoveryMethod) {
+      case "zkJWT":
+        return await this.addZkJwtRecovery(params)
+      case "zkPassport":
+        return await this.addZkPassportRecovery(params)
+      case "zkEmail":
+        // TODO: Implement zkEmail recovery helper
+        throw new Error("zkEmail recovery method not yet implemented")
+      default:
+        throw new Error(`Unsupported recovery method: ${recoveryMethod}`)
     }
   }
 

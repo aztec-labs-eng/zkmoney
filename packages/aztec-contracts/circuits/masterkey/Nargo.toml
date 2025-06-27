@@ -1,0 +1,6 @@
+[package]
+name = "masterkey"
+type = "bin"
+authors = ["Cheetah0x"]
+
+[dependencies]

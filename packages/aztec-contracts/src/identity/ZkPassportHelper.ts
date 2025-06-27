@@ -17,7 +17,7 @@ import { ContractProofData } from "../services/IdentityRegistryService.js"
 import { RegistryClient } from "@zkpassport/registry"
 import assert from "assert"
 
-const ZKPASSPORT_CONFIG = {
+export const ZKPASSPORT_CONFIG = {
   PROOF_SIZE: 456,
   VKEY_SIZE: 128,
   CHAIN_ID: 11155111,

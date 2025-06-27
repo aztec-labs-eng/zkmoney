@@ -10,12 +10,17 @@ import {
   Download,
   Wifi,
   WifiOff,
+  QrCode,
+  X,
 } from "lucide-react"
 import { useAccountContext } from "src/contexts"
 import { useRecoveryBridge } from "src/hooks/useRecoveryBridge"
-import { GoogleLogin, CredentialResponse } from "@react-oauth/google"
+import { CredentialResponse } from "@react-oauth/google"
 import { useEmail } from "src/hooks/useEmail"
 import { useAccount } from "src/hooks/useAccount"
+import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
+import { QRCodeSVG } from "qrcode.react"
+import { GoogleSignInButton } from "./GoogleSignInButton"
 
 //this page uses the Obsidion bridge to communicate with the recovery service
 //proving is done on the server, not the client
@@ -32,6 +37,7 @@ export function Recovery() {
     disconnectFromBridge,
     addRecoveryMethod,
     recoverWithJWT,
+    recoverWithZKPassport,
     getRecoveryServiceInfo,
     clearRecoveryData,
     resetState,
@@ -39,6 +45,14 @@ export function Recovery() {
   } = useRecoveryBridge()
   const { nonce } = useEmail()
   const { recoverAccountWithWebAuthn } = useAccount()
+  const {
+    verificationStatus,
+    verificationUrl,
+    contractProofData,
+    initZKPassport,
+    resetError: resetZKPassportError,
+    getRawProofs,
+  } = useIdentityRegistry()
 
   const [activeTab, setActiveTab] = useState<"setup" | "recover">("setup")
   const [recoveryServiceInfo, setRecoveryServiceInfo] = useState<any>(null)
@@ -50,10 +64,29 @@ export function Recovery() {
   const [accountImported, setAccountImported] = useState(false)
   const [customConnectionString, setCustomConnectionString] = useState<string>("")
 
+  // Recovery method selection
+  const [setupMethod, setSetupMethod] = useState<"google" | "zkpassport">("google")
+  const [recoverMethod, setRecoverMethod] = useState<"google" | "zkpassport">("google")
+
+  // ZKPassport QR code display
+  const [showZKPassportQR, setShowZKPassportQR] = useState(false)
+
+  // ZKPassport recovery form data
+  const [recoveryForm, setRecoveryForm] = useState({
+    firstName: "",
+    lastName: "",
+    dob: "",
+  })
+
   // Load recovery service info on component mount
   useEffect(() => {
     loadRecoveryServiceInfo()
   }, [])
+
+  // Initialize ZKPassport on component mount
+  useEffect(() => {
+    initZKPassport()
+  }, [initZKPassport])
 
   // Load recovery service info when bridge becomes connected
   useEffect(() => {
@@ -62,8 +95,6 @@ export function Recovery() {
       loadRecoveryServiceInfo()
     }
   }, [isConnected, recoveryServiceInfo])
-
-  // Note: Removed auto-connect to prevent conflicts. Connection happens on-demand when needed.
 
   // Reset state when switching tabs
   useEffect(() => {
@@ -91,7 +122,7 @@ export function Recovery() {
 
   const handleAddRecoverySuccess = async (credentialResponse: CredentialResponse) => {
     console.log("nonce", nonce)
-    const result = await addRecoveryMethod(credentialResponse)
+    const result = await addRecoveryMethod("zkJWT", { credentialResponse })
     if (result.success) {
       await loadRecoveryServiceInfo() // Refresh info
     }
@@ -110,6 +141,47 @@ export function Recovery() {
       await clearRecoveryData()
       await loadRecoveryServiceInfo()
     }
+  }
+
+  const handleAddZKPassportRecovery = async () => {
+    const rawProofs = getRawProofs()
+    if (!rawProofs || rawProofs.length === 0 || !verificationStatus.verified) {
+      console.error("ZKPassport not verified or no proof data available")
+      return
+    }
+
+    try {
+      const result = await addRecoveryMethod("zkPassport", {
+        contractProofData: { proofs: rawProofs }, // Use raw proofs for backend verification
+        zkID: verificationStatus.zkID,
+      })
+      if (result.success) {
+        await loadRecoveryServiceInfo() // Refresh info
+        setShowZKPassportQR(false) // Hide QR after successful setup
+      }
+    } catch (error) {
+      console.error("Failed to add ZKPassport recovery:", error)
+    }
+  }
+
+  const handleZKPassportRecovery = async () => {
+    const { firstName, lastName, dob } = recoveryForm
+
+    if (!firstName || !lastName || !dob) {
+      console.error("All passport fields are required")
+      return
+    }
+
+    const result = await recoverWithZKPassport(firstName, lastName, dob)
+    if (result.success && result.masterKey) {
+      setRecoveredMasterKey(result.masterKey)
+      setRecoveredSalt(result.salt || 1) // Default to 1 if no salt provided
+    }
+  }
+
+  const initializeZKPassport = async () => {
+    resetZKPassportError()
+    await initZKPassport()
   }
 
   const handleWebAuthnRecovery = async () => {
@@ -251,37 +323,132 @@ export function Recovery() {
                     />
                   </div>
 
-                  {/* Recovery Method Setup */}
+                  {/* Recovery Method Selection */}
                   <div>
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-4">
-                      Add Email Recovery
+                      Choose Recovery Method
                     </label>
-                    <div className="flex flex-col items-center gap-4">
-                      <p className="text-sm text-gray-600 dark:text-gray-400 text-center">
-                        Sign in with Google to associate your email address with this account for
-                        recovery purposes.
-                      </p>
-                      {nonce ? (
-                        <GoogleLogin
-                          onSuccess={handleAddRecoverySuccess}
-                          onError={() => {
-                            console.error("Google login failed")
-                          }}
-                          useOneTap={true}
-                          nonce={nonce}
-                          text="signin_with"
-                          shape="rectangular"
-                          theme="outline"
-                          size="large"
-                        />
-                      ) : (
-                        <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>Preparing authentication...</span>
+                    <div className="flex gap-4 mb-6">
+                      <button
+                        onClick={() => setSetupMethod("google")}
+                        className={`flex-1 p-3 rounded-lg border-2 transition-all ${
+                          setupMethod === "google"
+                            ? "border-purple-500 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/20"
+                            : "border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <Mail className="w-5 h-5" />
+                          <span className="font-medium">Google Email</span>
                         </div>
-                      )}
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                          Use your Google account
+                        </p>
+                      </button>
+                      <button
+                        onClick={() => setSetupMethod("zkpassport")}
+                        className={`flex-1 p-3 rounded-lg border-2 transition-all ${
+                          setupMethod === "zkpassport"
+                            ? "border-purple-500 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/20"
+                            : "border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <Shield className="w-5 h-5" />
+                          <span className="font-medium">ZKPassport</span>
+                        </div>
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                          Use your passport identity
+                        </p>
+                      </button>
                     </div>
                   </div>
+
+                  {/* Google Recovery Setup */}
+                  {setupMethod === "google" && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-4">
+                        Add Email Recovery
+                      </label>
+                      <div className="flex flex-col items-center gap-4">
+                        <p className="text-sm text-gray-600 dark:text-gray-400 text-center">
+                          Sign in with Google to associate your email address with this account for
+                          recovery purposes.
+                        </p>
+                        {nonce ? (
+                          <GoogleSignInButton
+                            nonce={nonce}
+                            onSuccess={handleAddRecoverySuccess}
+                            buttonId="google-signin-button-setup"
+                          />
+                        ) : (
+                          <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Preparing authentication...</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ZKPassport Recovery Setup */}
+                  {setupMethod === "zkpassport" && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-4">
+                        Add ZKPassport Recovery
+                      </label>
+                      <div className="space-y-4">
+                        <p className="text-sm text-gray-600 dark:text-gray-400 text-center">
+                          Verify your identity with ZKPassport to set up recovery using your
+                          passport data.
+                        </p>
+
+                        {/* ZKPassport QR Code Section */}
+                        <div className="flex flex-col items-center gap-4">
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() => setShowZKPassportQR(!showZKPassportQR)}
+                              className="px-4 py-2 bg-purple-600 dark:bg-blue-600 text-white rounded-md hover:bg-purple-700 dark:hover:bg-blue-700 transition-colors"
+                            >
+                              {showZKPassportQR ? "Hide QR Code" : "Show QR Code"}
+                            </button>
+                            <button
+                              onClick={initializeZKPassport}
+                              className="px-4 py-2 bg-gray-600 text-white rounded-md hover:bg-gray-700 transition-colors"
+                            >
+                              Reset Verification
+                            </button>
+                          </div>
+
+                          {showZKPassportQR && verificationUrl && (
+                            <div className="flex flex-col items-center p-4 bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">
+                              <p className="text-sm text-gray-600 dark:text-gray-400 mb-4 text-center">
+                                Scan this QR code with your ZKPassport app
+                              </p>
+                              <div className="bg-white p-4 rounded-lg">
+                                <QRCodeSVG value={verificationUrl} size={200} />
+                              </div>
+                              {verificationStatus.completed && verificationStatus.verified && (
+                                <p className="mt-4 text-sm text-green-500 dark:text-green-400">
+                                  ✓ Verification successful!
+                                </p>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Add to Recovery Button */}
+                          {verificationStatus.verified && contractProofData && (
+                            <button
+                              onClick={handleAddZKPassportRecovery}
+                              className="px-6 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors"
+                            >
+                              Add ZKPassport Recovery
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Status Messages */}
                   {isProcessing && (
@@ -471,32 +638,142 @@ export function Recovery() {
                   </div>
                 </div>
 
+                {/* Recovery Method Selection */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-4">
-                    Recover with Google Account
+                    Choose Recovery Method
                   </label>
-                  <div className="flex flex-col items-center gap-4">
-                    <p className="text-sm text-gray-600 dark:text-gray-400 text-center">
-                      Sign in with the Google account you used to set up recovery for your Aztec
-                      account.
-                    </p>
-                    {nonce ? (
-                      <GoogleLogin
-                        onSuccess={handleRecoverSuccess}
-                        onError={() => {
-                          console.error("Google login failed")
-                        }}
-                        useOneTap={true}
-                        nonce={nonce}
-                      />
-                    ) : (
-                      <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Preparing recovery...</span>
+                  <div className="flex gap-4 mb-6">
+                    <button
+                      onClick={() => setRecoverMethod("google")}
+                      className={`flex-1 p-3 rounded-lg border-2 transition-all ${
+                        recoverMethod === "google"
+                          ? "border-orange-500 bg-orange-50 dark:border-orange-500 dark:bg-orange-900/20"
+                          : "border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <Mail className="w-5 h-5" />
+                        <span className="font-medium">Google Email</span>
                       </div>
-                    )}
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                        Recover with Google account
+                      </p>
+                    </button>
+                    <button
+                      onClick={() => setRecoverMethod("zkpassport")}
+                      className={`flex-1 p-3 rounded-lg border-2 transition-all ${
+                        recoverMethod === "zkpassport"
+                          ? "border-orange-500 bg-orange-50 dark:border-orange-500 dark:bg-orange-900/20"
+                          : "border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <Shield className="w-5 h-5" />
+                        <span className="font-medium">ZKPassport</span>
+                      </div>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                        Recover with passport data
+                      </p>
+                    </button>
                   </div>
                 </div>
+
+                {/* Google Recovery */}
+                {recoverMethod === "google" && (
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-4">
+                      Recover with Google Account
+                    </label>
+                    <div className="flex flex-col items-center gap-4">
+                      <p className="text-sm text-gray-600 dark:text-gray-400 text-center">
+                        Sign in with the Google account you used to set up recovery for your Aztec
+                        account.
+                      </p>
+                      {nonce ? (
+                        <GoogleSignInButton
+                          nonce={nonce}
+                          onSuccess={handleRecoverSuccess}
+                          buttonId="google-signin-button-recovery"
+                        />
+                      ) : (
+                        <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Preparing recovery...</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* ZKPassport Recovery */}
+                {recoverMethod === "zkpassport" && (
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-4">
+                      Recover with ZKPassport
+                    </label>
+                    <div className="space-y-4">
+                      <p className="text-sm text-gray-600 dark:text-gray-400 text-center">
+                        Enter the passport information you used when setting up ZKPassport recovery.
+                      </p>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                            First Name
+                          </label>
+                          <input
+                            type="text"
+                            value={recoveryForm.firstName}
+                            onChange={(e) =>
+                              setRecoveryForm({ ...recoveryForm, firstName: e.target.value })
+                            }
+                            className="w-full p-3 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200"
+                            placeholder="Enter first name from passport"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                            Last Name
+                          </label>
+                          <input
+                            type="text"
+                            value={recoveryForm.lastName}
+                            onChange={(e) =>
+                              setRecoveryForm({ ...recoveryForm, lastName: e.target.value })
+                            }
+                            className="w-full p-3 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200"
+                            placeholder="Enter last name from passport"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                          Date of Birth
+                        </label>
+                        <input
+                          type="date"
+                          value={recoveryForm.dob}
+                          onChange={(e) =>
+                            setRecoveryForm({ ...recoveryForm, dob: e.target.value })
+                          }
+                          className="w-full p-3 border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200"
+                        />
+                      </div>
+
+                      <button
+                        onClick={handleZKPassportRecovery}
+                        disabled={
+                          !recoveryForm.firstName || !recoveryForm.lastName || !recoveryForm.dob
+                        }
+                        className="w-full px-4 py-3 bg-orange-600 text-white rounded-lg hover:bg-orange-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors font-medium"
+                      >
+                        Recover with ZKPassport
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Status Messages */}
                 {isProcessing && (

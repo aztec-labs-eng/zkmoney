@@ -542,6 +542,11 @@ export const useIdentityRegistry = () => {
     setError(null)
   }, [])
 
+  // Get raw proofs for backend verification (without contract formatting)
+  const getRawProofs = useCallback(() => {
+    return proofsRef.current
+  }, [])
+
   return {
     identityRegistryService,
     setIdentityRegistryService,
@@ -564,5 +569,6 @@ export const useIdentityRegistry = () => {
     removeZkIDWithProof,
     resetError,
     checkOtherUserZkID,
+    getRawProofs,
   }
 }

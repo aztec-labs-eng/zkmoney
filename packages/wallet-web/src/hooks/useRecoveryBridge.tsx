@@ -11,7 +11,7 @@ import { ConnectionStorage } from "src/backend"
 // Copy the connection string from the server console output
 //TODO: make this not have the to be hardcoded
 const DEFAULT_RECOVERY_BRIDGE_CONNECTION_STRING =
-  "obsidion:026973cecfaae8737116d6f815773afde842c86c8dca230021139f2b17143a06a6?d=https://recovery-service"
+  "obsidion:0215e467835a4601e0ef30ab634e9608b442f587a20f050e4e83ec46fb7b69e2bc?d=https://recovery-service"
 
 interface RecoveryResult {
   success: boolean
@@ -540,89 +540,6 @@ export const useRecoveryBridge = () => {
     [bridges],
   )
 
-  // Add recovery method for the current account
-  const addRecoveryMethod = useCallback(
-    async (credentialResponse: CredentialResponse): Promise<AddRecoveryResult> => {
-      console.log("🚀 Starting addRecoveryMethod...")
-
-      if (!kernelAccount) {
-        return { success: false, message: "No account logged in", error: "No account" }
-      }
-
-      if (!credentialResponse.credential) {
-        return { success: false, message: "No credential received", error: "No credential" }
-      }
-
-      // Ensure bridge is connected and secure channel is ready
-      if (!isConnected || !Array.from(secureChannels.values()).some((ready) => ready)) {
-        console.log("addRecoveryMethod - Calling connectToBridge")
-        if (!(await connectToBridge())) {
-          console.log(" Failed to connect to bridge")
-          return {
-            success: false,
-            message: "Failed to connect to recovery service - ensure bridge server is running",
-            error: "Connection failed",
-          }
-        }
-      } else {
-        console.log("✅ addRecoveryMethod - Bridge already ready, skipping connection")
-      }
-
-      console.log("✅ Bridge ready, processing credential...")
-      setIsProcessing(true)
-      setError(null)
-      setSuccess(null)
-
-      try {
-        // Process the Google JWT
-        console.log("🔄 Processing Google credential...")
-        const processedJwt = await processGoogleCredential(credentialResponse.credential)
-        if (!processedJwt) {
-          throw new Error("Failed to process Google credential")
-        }
-
-        const recoveryIdentifier = await getEmailHashFromJwt(credentialResponse.credential)
-        const recoveryIdentifierHex = `0x${recoveryIdentifier.toString(16).padStart(64, "0")}`
-
-        const teeInfoResult = await sendBridgeMessage(null, "GET_TEE_INFO", {})
-        if (!teeInfoResult.success) {
-          throw new Error("Failed to get TEE info")
-        }
-        console.log("✅ TEE info obtained:", teeInfoResult.result.teeId)
-
-        const accountId = kernelAccount.getAddress().toString()
-        const masterKey = kernelAccount.getSecretKey().toString()
-        const recoveryMethod = "zkJWT"
-
-        console.log("🔄 Sending ADD_RECOVERY request...")
-        const result = await sendBridgeMessage(null, "ADD_RECOVERY", {
-          accountId,
-          masterKey,
-          recoveryMethod,
-          recoveryIdentifier: recoveryIdentifierHex,
-          jwt: credentialResponse.credential,
-          teeId: teeInfoResult.result.teeId,
-          salt: ACCOUNT_ADDRESS_SALT,
-        })
-        console.log("📥 ADD_RECOVERY response:", result)
-
-        if (!result.success) {
-          throw new Error(result.error || "Failed to add recovery method")
-        }
-
-        setSuccess(result.result.message)
-        return { success: true, message: result.result.message, teeId: result.result.teeId }
-      } catch (err) {
-        const errorMessage = err instanceof Error ? err.message : "Unknown error"
-        setError(errorMessage)
-        return { success: false, message: errorMessage, error: errorMessage }
-      } finally {
-        setIsProcessing(false)
-      }
-    },
-    [kernelAccount, processGoogleCredential, isConnected, connectToBridge],
-  )
-
   // Recover account using JWT
   const recoverWithJWT = useCallback(
     async (
@@ -752,6 +669,241 @@ export const useRecoveryBridge = () => {
     }
   }, [])
 
+  // Recover account using ZKPassport
+  const recoverWithZKPassport = useCallback(
+    async (firstName: string, lastName: string, dob: string): Promise<RecoveryResult> => {
+      if (!firstName || !lastName || !dob) {
+        return {
+          success: false,
+          message: "First name, last name, and date of birth are required",
+          error: "Missing data",
+        }
+      }
+
+      // Ensure bridge is connected and secure channel is ready
+      if (!isConnected || !Array.from(secureChannels.values()).some((ready) => ready)) {
+        if (!(await connectToBridge())) {
+          return {
+            success: false,
+            message: "Failed to connect to recovery service - ensure bridge server is running",
+            error: "Connection failed",
+          }
+        }
+      }
+
+      setIsProcessing(true)
+      setError(null)
+      setSuccess(null)
+
+      try {
+        const result = await sendBridgeMessage(null, "RECOVER_PASSPORT", {
+          firstName,
+          lastName,
+          dob,
+        })
+
+        if (!result.success) {
+          throw new Error(result.error || "Failed to recover account with ZKPassport")
+        }
+
+        setSuccess("Account recovered successfully with ZKPassport!")
+        return {
+          success: true,
+          message: "Account recovered successfully with ZKPassport!",
+          masterKey: result.result.masterKey,
+          salt: result.result.salt,
+          recoveryMethod: result.result.recoveryMethod,
+        }
+      } catch (err) {
+        const errorMessage = err instanceof Error ? err.message : "Unknown error"
+        setError(errorMessage)
+        return { success: false, message: errorMessage, error: errorMessage }
+      } finally {
+        setIsProcessing(false)
+      }
+    },
+    [isConnected, connectToBridge],
+  )
+
+  // Internal function for adding zkJWT recovery - no useCallback needed since it's internal
+  const addRecoveryZKJWT = async (
+    credentialResponse: CredentialResponse,
+  ): Promise<AddRecoveryResult> => {
+    if (!kernelAccount) {
+      return { success: false, message: "No account logged in", error: "No account" }
+    }
+
+    if (!credentialResponse.credential) {
+      return { success: false, message: "No credential received", error: "No credential" }
+    }
+
+    try {
+      // Process the Google JWT
+      console.log("🔄 Processing Google credential...")
+      const processedJwt = await processGoogleCredential(credentialResponse.credential)
+      if (!processedJwt) {
+        throw new Error("Failed to process Google credential")
+      }
+
+      const recoveryIdentifier = await getEmailHashFromJwt(credentialResponse.credential)
+      const recoveryIdentifierHex = `0x${recoveryIdentifier.toString(16).padStart(64, "0")}`
+
+      const teeInfoResult = await sendBridgeMessage(null, "GET_TEE_INFO", {})
+      if (!teeInfoResult.success) {
+        throw new Error("Failed to get TEE info")
+      }
+      console.log("✅ TEE info obtained:", teeInfoResult.result.teeId)
+
+      const accountId = kernelAccount.getAddress().toString()
+      const masterKey = kernelAccount.getSecretKey().toString()
+      const recoveryMethod = "zkJWT"
+
+      console.log("🔄 Sending ADD_RECOVERY request for zkJWT...")
+      const result = await sendBridgeMessage(null, "ADD_RECOVERY", {
+        accountId,
+        masterKey,
+        recoveryMethod,
+        recoveryIdentifier: recoveryIdentifierHex,
+        jwt: credentialResponse.credential,
+        teeId: teeInfoResult.result.teeId,
+        salt: ACCOUNT_ADDRESS_SALT,
+      })
+      console.log("📥 ADD_RECOVERY response:", result)
+
+      if (!result.success) {
+        throw new Error(result.error || "Failed to add zkJWT recovery method")
+      }
+
+      return { success: true, message: result.result.message, teeId: result.result.teeId }
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : "Unknown error"
+      throw new Error(errorMessage)
+    }
+  }
+
+  // Internal function for adding ZKPassport recovery
+  const addRecoveryZKPassport = async (
+    contractProofData: any,
+    zkID: bigint,
+  ): Promise<AddRecoveryResult> => {
+    if (!kernelAccount) {
+      return { success: false, message: "No account logged in", error: "No account" }
+    }
+
+    if (!contractProofData) {
+      return {
+        success: false,
+        message: "No contract proof data provided",
+        error: "No proof data",
+      }
+    }
+
+    try {
+      const teeInfoResult = await sendBridgeMessage(null, "GET_TEE_INFO", {})
+      if (!teeInfoResult.success) {
+        throw new Error("Failed to get TEE info")
+      }
+      console.log("✅ TEE info obtained:", teeInfoResult.result.teeId)
+
+      const accountId = kernelAccount.getAddress().toString()
+      const masterKey = kernelAccount.getSecretKey().toString()
+      const recoveryMethod = "zkPassport"
+
+      console.log("🔄 Sending ADD_RECOVERY request for ZKPassport...")
+      const result = await sendBridgeMessage(null, "ADD_RECOVERY", {
+        accountId,
+        masterKey,
+        recoveryMethod,
+        recoveryIdentifier: zkID.toString(), // Using zkID as identifier for now
+        jwt: null, // No JWT for ZKPassport
+        teeId: teeInfoResult.result.teeId,
+        salt: ACCOUNT_ADDRESS_SALT,
+        verification: {
+          proofs: contractProofData.proofs,
+        },
+      })
+      console.log("📥 ADD_RECOVERY response:", result)
+
+      if (!result.success) {
+        throw new Error(result.error || "Failed to add ZKPassport recovery method")
+      }
+
+      return { success: true, message: result.result.message, teeId: result.result.teeId }
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : "Unknown error"
+      throw new Error(errorMessage)
+    }
+  }
+
+  // Main dispatcher function for adding recovery methods
+  const addRecoveryMethod = useCallback(
+    async (
+      recoveryType: "zkJWT" | "zkPassport",
+      params: { credentialResponse?: CredentialResponse; contractProofData?: any; zkID?: bigint },
+    ): Promise<AddRecoveryResult> => {
+      console.log(`🚀 Starting addRecoveryMethod for ${recoveryType}...`)
+
+      if (!kernelAccount) {
+        return { success: false, message: "No account logged in", error: "No account" }
+      }
+
+      // Ensure bridge is connected and secure channel is ready
+      if (!isConnected || !Array.from(secureChannels.values()).some((ready) => ready)) {
+        console.log("addRecoveryMethod - Calling connectToBridge")
+        if (!(await connectToBridge())) {
+          console.log(" Failed to connect to bridge")
+          return {
+            success: false,
+            message: "Failed to connect to recovery service - ensure bridge server is running",
+            error: "Connection failed",
+          }
+        }
+      } else {
+        console.log("✅ addRecoveryMethod - Bridge already ready, skipping connection")
+      }
+
+      console.log("✅ Bridge ready, processing recovery method...")
+      setIsProcessing(true)
+      setError(null)
+      setSuccess(null)
+
+      try {
+        let result: AddRecoveryResult
+
+        switch (recoveryType) {
+          case "zkJWT":
+            if (!params.credentialResponse) {
+              throw new Error("Credential response is required for zkJWT recovery")
+            }
+            result = await addRecoveryZKJWT(params.credentialResponse)
+            break
+
+          case "zkPassport":
+            if (!params.contractProofData || !params.zkID) {
+              throw new Error("Contract proof data and zkID are required for zkPassport recovery")
+            }
+            result = await addRecoveryZKPassport(params.contractProofData, params.zkID)
+            break
+
+          default:
+            throw new Error(`Unsupported recovery type: ${recoveryType}`)
+        }
+
+        if (result.success) {
+          setSuccess(result.message)
+        }
+        return result
+      } catch (err) {
+        const errorMessage = err instanceof Error ? err.message : "Unknown error"
+        setError(errorMessage)
+        return { success: false, message: errorMessage, error: errorMessage }
+      } finally {
+        setIsProcessing(false)
+      }
+    },
+    [kernelAccount, isConnected, connectToBridge, addRecoveryZKJWT, addRecoveryZKPassport],
+  )
+
   return {
     isProcessing,
     error,
@@ -762,6 +914,7 @@ export const useRecoveryBridge = () => {
     disconnectFromBridge,
     addRecoveryMethod,
     recoverWithJWT,
+    recoverWithZKPassport,
     getRecoveryServiceInfo,
     clearRecoveryData,
     resetState,
