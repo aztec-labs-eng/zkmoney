@@ -773,11 +773,11 @@ describe("TokenService", () => {
   describe("KernelAccountWalletWithKey tests", () => {
     let kernelAccount: KernelAccountWalletWithKey
     let kernelAccountTokenTransactionService: TokenService
-    let kernelTokenContract: TokenContract
+    let usdcContract: TokenContract
     let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
     let kernelPaymentMethod: SponsoredFeePaymentMethod
     let kernelAccountService: KernelAccountService
-    const tokenDecimalsnew = 9
+    const tokenDecimalsnew = 6
 
     beforeAll(async () => {
       // Get the payment method for kernel tests
@@ -850,20 +850,31 @@ describe("TokenService", () => {
       kernelAccountTokenTransactionService = await TokenService.create(pxe, node, kernelAccount)
 
       // Deploy a token contract using the kernel account for testing
-      kernelTokenContract = (await tokenService.deployToken(
+      usdcContract = (await tokenService.deployToken(
         deployerWallet,
-        "Kernel Token",
-        "KTN",
+        "USDC Coin",
+        "USDC",
         tokenDecimalsnew,
         kernelAccount.getAddress(),
         options,
       )) as TokenContract
 
-      console.log("Kernel Token Contract: ", kernelTokenContract.address.toString())
+      token = {
+        address: usdcContract.address.toString(),
+        name: "USDC Coin",
+        symbol: "USDC",
+        decimals: tokenDecimalsnew,
+      }
+
+      console.log("Token Contract: ", usdcContract.address.toString())
 
       // Mint some tokens to the kernel account
-      await kernelTokenContract.methods
-        .mint_to_public(kernelAccount.getAddress(), parseUnits(mintAmount, tokenDecimalsnew))
+      await usdcContract
+        .withWallet(kernelAccount)
+        .methods.mint_to_public(
+          kernelAccount.getAddress(),
+          parseUnits(mintAmount, tokenDecimalsnew),
+        )
         .send({ fee: { paymentMethod: kernelPaymentMethod } })
         .wait()
     })
@@ -871,26 +882,26 @@ describe("TokenService", () => {
     it("should fetch token information with KernelAccountWalletWithKey", async () => {
       // Test getting token information with the kernel account
       const tokenInfo = await kernelAccountTokenTransactionService.fetchTokenInformation(
-        kernelTokenContract.address.toString(),
+        usdcContract.address.toString(),
       )
       console.log("tokenInfo: ", tokenInfo)
 
       expect(tokenInfo).toBeDefined()
-      expect(tokenInfo.name).toBe("Kernel Token")
-      expect(tokenInfo.symbol).toBe("KTN")
+      expect(tokenInfo.name).toBe("USDC Coin")
+      expect(tokenInfo.symbol).toBe("USDC")
       expect(tokenInfo.decimals).toBe(tokenDecimalsnew)
     })
 
     it("should get balance with KernelAccountWalletWithKey", async () => {
       // Test getting public balance with the kernel account
       const publicBalance = await kernelAccountTokenTransactionService.getPublicBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         kernelAccount.getAddress(),
       )
 
       const formattedBalance = await kernelAccountTokenTransactionService.formatAmount(
         publicBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       console.log("Kernel Account Balance: ", formattedBalance)
@@ -904,12 +915,12 @@ describe("TokenService", () => {
 
       // Get initial balances
       const initialSenderBalance = await kernelAccountTokenTransactionService.getPublicBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         kernelAccount.getAddress(),
       )
 
       const initialRecipientBalance = await kernelAccountTokenTransactionService.getPublicBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         recipientAddress,
       )
 
@@ -927,34 +938,34 @@ describe("TokenService", () => {
 
       // Get final balances
       const finalSenderBalance = await kernelAccountTokenTransactionService.getPublicBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         kernelAccount.getAddress(),
       )
 
       const finalRecipientBalance = await kernelAccountTokenTransactionService.getPublicBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         recipientAddress,
       )
 
       // Format balances for comparison
       const formattedInitialSender = await kernelAccountTokenTransactionService.formatAmount(
         initialSenderBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       const formattedInitialRecipient = await kernelAccountTokenTransactionService.formatAmount(
         initialRecipientBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       const formattedFinalSender = await kernelAccountTokenTransactionService.formatAmount(
         finalSenderBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       const formattedFinalRecipient = await kernelAccountTokenTransactionService.formatAmount(
         finalRecipientBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       console.log("Send transaction with Kernel Account:", {
@@ -986,14 +997,14 @@ describe("TokenService", () => {
 
       // Get initial balance
       const initialBalance = await kernelAccountTokenTransactionService.getPublicBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         kernelAccount.getAddress(),
       )
 
       // Mint tokens
       const mintResult = await kernelAccountTokenTransactionService.mintTokensPublic(
         kernelAccount,
-        kernelTokenContract.address,
+        usdcContract.address,
         mintAmount,
         kernelAccount.getAddress(),
         options,
@@ -1003,19 +1014,19 @@ describe("TokenService", () => {
 
       // Get final balance
       const finalBalance = await kernelAccountTokenTransactionService.getPublicBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         kernelAccount.getAddress(),
       )
 
       // Format balances for comparison
       const formattedInitial = await kernelAccountTokenTransactionService.formatAmount(
         initialBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       const formattedFinal = await kernelAccountTokenTransactionService.formatAmount(
         finalBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       console.log("Mint transaction with Kernel Account:", {
@@ -1038,14 +1049,14 @@ describe("TokenService", () => {
 
       // Get initial private balance
       const initialPrivateBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         kernelAccount.getAddress(),
       )
 
       // Mint tokens to private balance
       const mintResult = await kernelAccountTokenTransactionService.mintTokensPrivate(
         kernelAccount,
-        kernelTokenContract.address,
+        usdcContract.address,
         mintAmount,
         kernelAccount.getAddress(),
         options,
@@ -1055,19 +1066,19 @@ describe("TokenService", () => {
 
       // Get final private balance
       const finalPrivateBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         kernelAccount.getAddress(),
       )
 
       // Format balances for comparison
       const formattedInitial = await kernelAccountTokenTransactionService.formatAmount(
         initialPrivateBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       const formattedFinal = await kernelAccountTokenTransactionService.formatAmount(
         finalPrivateBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       console.log("Private mint transaction with Kernel Account:", {
@@ -1091,12 +1102,12 @@ describe("TokenService", () => {
 
       // Get initial balances
       const initialSenderBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         kernelAccount.getAddress(),
       )
 
       const initialRecipientBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         recipientAddress,
       )
 
@@ -1114,34 +1125,34 @@ describe("TokenService", () => {
 
       // Get final balances
       const finalSenderBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         kernelAccount.getAddress(),
       )
 
       const finalRecipientBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         recipientAddress,
       )
 
       // Format balances for comparison
       const formattedInitialSender = await kernelAccountTokenTransactionService.formatAmount(
         initialSenderBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       const formattedInitialRecipient = await kernelAccountTokenTransactionService.formatAmount(
         initialRecipientBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       const formattedFinalSender = await kernelAccountTokenTransactionService.formatAmount(
         finalSenderBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       const formattedFinalRecipient = await kernelAccountTokenTransactionService.formatAmount(
         finalRecipientBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       console.log("Private send transaction with Kernel Account:", {
@@ -1173,24 +1184,24 @@ describe("TokenService", () => {
 
       // Get initial balances
       const initialPublicBalance = await kernelAccountTokenTransactionService.getPublicBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         kernelAccount.getAddress(),
       )
 
       const initialPrivateBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         kernelAccount.getAddress(),
       )
 
       // Format initial balances
       const formattedInitialPublic = await kernelAccountTokenTransactionService.formatAmount(
         initialPublicBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       const formattedInitialPrivate = await kernelAccountTokenTransactionService.formatAmount(
         initialPrivateBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       // Transfer from private to public
@@ -1207,24 +1218,24 @@ describe("TokenService", () => {
 
       // Get balances after first transfer
       const midPublicBalance = await kernelAccountTokenTransactionService.getPublicBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         kernelAccount.getAddress(),
       )
 
       const midPrivateBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         kernelAccount.getAddress(),
       )
 
       // Format mid balances
       const formattedMidPublic = await kernelAccountTokenTransactionService.formatAmount(
         midPublicBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       const formattedMidPrivate = await kernelAccountTokenTransactionService.formatAmount(
         midPrivateBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       // Verify first transfer (private -> public)
@@ -1252,24 +1263,24 @@ describe("TokenService", () => {
 
       // Get final balances
       const finalPublicBalance = await kernelAccountTokenTransactionService.getPublicBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         kernelAccount.getAddress(),
       )
 
       const finalPrivateBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         kernelAccount.getAddress(),
       )
 
       // Format final balances
       const formattedFinalPublic = await kernelAccountTokenTransactionService.formatAmount(
         finalPublicBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       const formattedFinalPrivate = await kernelAccountTokenTransactionService.formatAmount(
         finalPrivateBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       console.log("Cross-view transfers with Kernel Account:", {
@@ -1290,18 +1301,18 @@ describe("TokenService", () => {
     it("should get both public and private balances with KernelAccountWalletWithKey", async () => {
       // Test getting both balances at once
       const bothBalances = await kernelAccountTokenTransactionService.getBalancesForAddress(
-        kernelTokenContract.address,
+        usdcContract.address,
         kernelAccount.getAddress(),
       )
 
       const formattedPublic = await kernelAccountTokenTransactionService.formatAmount(
         bothBalances.publicBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       const formattedPrivate = await kernelAccountTokenTransactionService.formatAmount(
         bothBalances.privateBalance,
-        kernelTokenContract.address,
+        usdcContract.address,
       )
 
       console.log("Kernel account both balances:", {
@@ -1315,12 +1326,12 @@ describe("TokenService", () => {
 
       // Verify that the balances match individual queries
       const publicBalance = await kernelAccountTokenTransactionService.getPublicBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         kernelAccount.getAddress(),
       )
 
       const privateBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
-        kernelTokenContract.address,
+        usdcContract.address,
         kernelAccount.getAddress(),
       )
 
