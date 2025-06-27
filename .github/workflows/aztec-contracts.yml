@@ -115,6 +115,8 @@ jobs:
         run: pnpm install
 
       - name: Run contract service tests
+        env:
+          CI: true
         run: |
           cd packages/aztec-contracts
           pnpm test -- contractServiceTestnet.test.ts
