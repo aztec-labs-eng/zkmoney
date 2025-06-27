@@ -1,25 +1,37 @@
-
 //same as the happy path, but use two pxes
 
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { AccountEscrowContract, AccountEscrowContractArtifact, EmailRegistryContract } from "../../src/artifacts/index.js"
-import { AccountWalletWithSecretKey, AztecAddress, BatchCall, ContractArtifact, createLogger, createPXEClient, DeployMethod, deriveKeys, Fr, PXE } from "@aztec/aztec.js"
-import { SANDBOX_URL } from "../constants.js"
+import { AccountEscrowContract, EmailRegistryContract } from "../../src/artifacts/index.js"
 import {
-  bytesToFields,
-  emailToFixedByteArray,
-  prepareJwtFromGoogle,
-} from "../../src/email/utils.js"
-import { PublicKeyRegistry, EmailRegistryService } from "../../src/email"
+  AccountWalletWithSecretKey,
+  AztecAddress,
+  AztecNode,
+  BatchCall,
+  ContractArtifact,
+  createLogger,
+  createPXEClient,
+  deriveKeys,
+  Fr,
+  PXE,
+} from "@aztec/aztec.js"
+import { prepareJwtFromGoogle } from "../../src/email/utils.js"
+import { PublicKeyRegistry } from "../../src/email"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchInterceptor"
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { createAccount, deployToken } from "../helper.js"
-import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
-import { computePartialAddress, ContractInstanceWithAddress, PartialAddress } from "@aztec/stdlib/contract"
+import { createAccount, createAztecNode, deployToken } from "../helper.js"
+import {
+  getSponsoredFeePaymentMethod,
+  SponsoredFeePaymentMethod,
+} from "../../src/fee/sponsored_feepayment_method.js"
+import { ContractInstanceWithAddress, PartialAddress } from "@aztec/stdlib/contract"
 import { TokenContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
+import { EmailRegistryService } from "../../src/services/EmailRegistryService.js"
+import { ContractService } from "../../src/services/ContractService.js"
+import { getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc.js"
+import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -44,8 +56,6 @@ describe("Account Escrow Contract Happy Path", () => {
   let receiver: AccountWalletWithSecretKey
   let tokenOwner: AccountWalletWithSecretKey
   let token: TokenContract
-  let calculatedSubHash: string
-  let subHashBigInt: bigint
   let logger = createLogger("escrow_ac_hp")
   let mint_amount: bigint
   let paymentMethod1: SponsoredFeePaymentMethod
@@ -58,15 +68,14 @@ describe("Account Escrow Contract Happy Path", () => {
   let tokenArtifact: ContractArtifact
   let emailRegistryInstance: ContractInstanceWithAddress
   let wallets: AccountWalletWithSecretKey[]
-
-
+  let contractService: ContractService
+  let node: AztecNode
 
   // let wallets: AccountWalletWithSecretKey[]
   const MONEY = 1000000000000000000000000000
 
   const { PXE_URL = "http://localhost:8080" } = process.env
   const { PXE_URL2 = "http://localhost:8081" } = process.env
-
 
   beforeAll(async () => {
     // JWT to sign
@@ -87,7 +96,6 @@ describe("Account Escrow Contract Happy Path", () => {
       given_name: "Johnny",
       nonce: "42",
     }
-    
 
     // Load keypairs and JWKS
     const keyFilePath = path.join(__dirname, "../fixtures/jwks.json")
@@ -107,20 +115,26 @@ describe("Account Escrow Contract Happy Path", () => {
 
     pxe1 = createPXEClient(PXE_URL)
     pxe2 = createPXEClient(PXE_URL2)
-    // registryDeployer = await createAccount(pxe)
-    // user = await createAccount(pxe)
-    // wallets = await getDeployedTestAccountsWallets(pxe)
+    node = await createAztecNode(PXE_URL)
+    contractService = ContractService.getInstance(node, pxe1, "sandbox")
     paymentMethod1 = await getSponsoredFeePaymentMethod(pxe1)
-    paymentMethod2 = await getSponsoredFeePaymentMethod(pxe2)
 
+    // register sponsorred fpc into pxe2
+    const sponsoredFPCContractInstnace = await node.getContract(await getSponsoredFPCAddress())
+
+    if (!sponsoredFPCContractInstnace) {
+      throw new Error("Failed to get contract instance")
+    }
+
+    await pxe2.registerContract({
+      instance: sponsoredFPCContractInstnace,
+      artifact: SponsoredFPCContractArtifact,
+    })
+
+    paymentMethod2 = await getSponsoredFeePaymentMethod(pxe2)
 
     wallets = await getDeployedTestAccountsWallets(pxe1)
     registryDeployer = wallets[0]
-
-    // jwt = process.env.JWT!
-    // jwt2 = process.env.JWT2!
-    // console.log("jwt", jwt)
-    // console.log("jwt2", jwt2)
 
     const networkID = poseidon2Hash([BigInt(await pxe1.getBlockNumber())])
 
@@ -132,14 +146,10 @@ describe("Account Escrow Contract Happy Path", () => {
       networkID.toString(),
     )
 
-    // await emailRegistryService.initialize()
-    // emailRegistryContract = await emailRegistryService.getOrDeployContract()
-    // emailRegistryAddress = emailRegistryContract.address
     const emailRegistry = await emailRegistryService.deployEmailRegistryAndInitialize()
     emailRegistryContract = emailRegistry
     emailRegistryAddress = emailRegistry.address
     // Update Google public keys using the service
-    // await emailRegistryService.updateContractJWK_ID(emailRegistryContract)
     await emailRegistryService.addAudToContract()
 
     emailRegistryInstance = await emailRegistryContract.instance
@@ -153,30 +163,39 @@ describe("Account Escrow Contract Happy Path", () => {
     const block1 = await pxe1.getBlockNumber()
     console.log("block1", block1)
 
-    calculatedSubHash = subHash.toString()
-    subHashBigInt = BigInt(subHash)
-
-    const {wallet: deployedAccountwallet, secretKey: deployedAccountSecretKey} = await createAccount(pxe1)
+    const { wallet: deployedAccountwallet, secretKey: deployedAccountSecretKey } =
+      await createAccount(pxe1)
     sender = deployedAccountwallet
 
-    const {wallet: receiverwallet, secretKey: receiverSecretKey} = await createAccount(pxe2)
+    const { wallet: receiverwallet, secretKey: receiverSecretKey } = await createAccount(pxe2)
     console.log("receiverwallet created on pxe2")
     receiver = receiverwallet
 
-    const {wallet: tokenOwnerwallet, secretKey: tokenOwnerSecretKey} = await createAccount(pxe1)
+    const { wallet: tokenOwnerwallet, secretKey: tokenOwnerSecretKey } = await createAccount(pxe1)
     tokenOwner = tokenOwnerwallet
 
-    const { contract: TokenContract, instance: tokenInstanceInstance, artifact: tokenArtifactInstance } = await deployToken(tokenOwner, BigInt(MONEY), logger, "Banana", "BAN", 18, pxe1)
+    const {
+      contract: TokenContract,
+      instance: tokenInstanceInstance,
+      artifact: tokenArtifactInstance,
+    } = await deployToken(tokenOwner, BigInt(MONEY), logger, "Banana", "BAN", 18, pxe1)
     token = TokenContract as unknown as TokenContract
     tokenInstance = tokenInstanceInstance
     tokenArtifact = tokenArtifactInstance
 
     //mint tokens to the sender
     mint_amount = 1000000n
-    const mintToSenderTx = await token.withWallet(tokenOwner).methods.mint_to_private(tokenOwner.getAddress(), sender.getAddress(), mint_amount).send({ fee: { paymentMethod: paymentMethod1 } }).wait();
-    
+    const mintToSenderTx = await token
+      .withWallet(tokenOwner)
+      .methods.mint_to_private(tokenOwner.getAddress(), sender.getAddress(), mint_amount)
+      .send({ fee: { paymentMethod: paymentMethod1 } })
+      .wait()
+
     //check the balance of the sender
-    const senderBalance = await token.withWallet(tokenOwner).methods.balance_of_private(sender.getAddress()).simulate()
+    const senderBalance = await token
+      .withWallet(tokenOwner)
+      .methods.balance_of_private(sender.getAddress())
+      .simulate()
     console.log("senderBalance", senderBalance)
     expect(senderBalance).toBe(mint_amount)
   })
@@ -191,44 +210,47 @@ describe("Account Escrow Contract Happy Path", () => {
     const escrowPublicKeys = (await deriveKeys(escrowSecret)).publicKeys
     send_amount = 1000n
 
+    const artifact = await contractService.getArtifactForContract("accountEscrow")
     // Initialize the deployment method
     const deployMethod = AccountEscrowContract.deployWithPublicKeys(
       escrowPublicKeys,
       sender,
       send_amount,
       preEmailHash1,
-      token.address
+      token.address,
+      artifact,
     )
 
     // Register the not-yet-deployed contract
     escrowContract = await deployMethod.register()
-    
+
     // Get the address that the contract will have once deployed
     const escrowAddress = escrowContract.address
 
     escrowPartialAddress = await escrowContract.partialAddress
-    
+
     // Register the contract account with PXE
     await pxe1.registerAccount(escrowSecret, escrowPartialAddress)
-    
+
     // Create the transfer call
     const transferMethod = token.methods.transfer_private_to_private(
-      sender.getAddress(), 
-      escrowAddress, 
-      send_amount, 
-      0
+      sender.getAddress(),
+      escrowAddress,
+      send_amount,
+      0,
     )
-    
+
     // Batch the deployment and transfer together
     await new BatchCall(sender, [deployMethod, transferMethod])
       .send({ fee: { paymentMethod: paymentMethod1 } })
       .wait()
-    
+
     // Check the balance of the sender
-    const senderBalance = await token.withWallet(tokenOwner).methods
-      .balance_of_private(sender.getAddress())
+    const senderBalance = await token
+      .withWallet(tokenOwner)
+      .methods.balance_of_private(sender.getAddress())
       .simulate()
-      
+
     console.log("senderBalance", senderBalance)
     expect(senderBalance).toBe(mint_amount - send_amount)
   })
@@ -236,16 +258,27 @@ describe("Account Escrow Contract Happy Path", () => {
   it("sender can claim the money from the escrow contract", async () => {
     //this is all in the same pxe so we do not need to register the contract again
 
+    const accountEscrowArtifact = await contractService.getArtifactForContract("accountEscrow")
+
     //register everything in the second pxe
     await pxe2.registerAccount(escrowSecret, escrowPartialAddress)
-    await pxe2.registerContract({ instance: escrowContract.instance, artifact: AccountEscrowContract.artifact })
+    await pxe2.registerContract({
+      instance: escrowContract.instance,
+      artifact: accountEscrowArtifact,
+    })
+
+    const emailRegistryArtifact = await contractService.getArtifactForContract("emailRegistry")
     await pxe2.registerContract({ instance: tokenInstance, artifact: tokenArtifact })
-    await pxe2.registerContract({ instance: emailRegistryInstance, artifact: EmailRegistryContract.artifact })
+    await pxe2.registerContract({
+      instance: emailRegistryInstance,
+      artifact: emailRegistryArtifact,
+    })
 
     //check the balance of the contract
-    const contractBalance = await token.methods.balance_of_private(escrowContract.address).simulate()
+    const contractBalance = await token.methods
+      .balance_of_private(escrowContract.address)
+      .simulate()
     expect(contractBalance).toBe(send_amount)
-
 
     //receiver calls the claim method
     console.log("getting claim")
@@ -253,18 +286,25 @@ describe("Account Escrow Contract Happy Path", () => {
     //!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! we need to know who the sender is, this is probably the same for the other escrow
     //for some intuition, these makes the paylink more desirable with all of it in there.
 
-    const escrowInstanceReceiver = await AccountEscrowContract.at(escrowContract.address, receiver)
+    const escrowInstanceReceiver = await AccountEscrowContract.at(
+      escrowContract.address,
+      receiver,
+      accountEscrowArtifact,
+    )
 
-    const claimMethod = await escrowInstanceReceiver.methods.claim(processedJwt, emailRegistryAddress).send({ fee: { paymentMethod: paymentMethod2 } }).wait();
+    const claimMethod = await escrowInstanceReceiver.methods
+      .claim(processedJwt, emailRegistryAddress)
+      .send({ fee: { paymentMethod: paymentMethod2 } })
+      .wait()
     expect(claimMethod).toBeDefined()
-
 
     //check the balance of the receiver
     console.log("getting receiver balance")
-    const receiverBalance = await token.withWallet(receiver).methods.balance_of_private(receiver.getAddress()).simulate()
+    const receiverBalance = await token
+      .withWallet(receiver)
+      .methods.balance_of_private(receiver.getAddress())
+      .simulate()
     console.log("receiverBalance", receiverBalance)
     expect(receiverBalance).toBe(send_amount)
-
-    });
-
+  })
 })
