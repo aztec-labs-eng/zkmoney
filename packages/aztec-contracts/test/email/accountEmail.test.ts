@@ -242,7 +242,7 @@ describe("deploy email in account constructor", () => {
     restoreFetch()
   })
 
-  it.only("should deploy the account without email", async () => {
+  it("should deploy the account without email", async () => {
     const devAuthWitnessProvider = new DevAuthenticator(devModuleContract.address, devSigningKey)
 
     secretKey = Fr.random()
