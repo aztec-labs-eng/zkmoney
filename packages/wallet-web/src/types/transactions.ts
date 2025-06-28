@@ -1,4 +1,10 @@
-import { TokenAction, TokenInTxService, EmailPaymentAction, EmailRegistryAction, IdentityRegistryAction } from "./tokens"
+import {
+  TokenAction,
+  TokenInTxService,
+  EmailPaymentAction,
+  EmailRegistryAction,
+  IdentityRegistryAction,
+} from "./tokens"
 
 // Add a new action type for faucet transactions
 export type FaucetAction = "faucet"
@@ -7,18 +13,18 @@ export type TransactionStatus = "pending" | "success" | "failed"
 
 export type AccountCreationAction = "create_account" | "import_account"
 // More detailed status that mirrors the queue status
-export type DetailedTransactionStatus = 
-  | "pending" 
+export type DetailedTransactionStatus =
+  | "pending"
   | "initializing"
-  | "signing" 
+  | "signing"
   | "proving"
-  | "simulating" 
+  | "simulating"
   | "proving and sending"
   | "constructing"
-  | "checking" 
+  | "checking"
   | "mining"
-  | "sending" 
-  | "success" 
+  | "sending"
+  | "success"
   | "failed"
 
 // Base transaction type with common fields
@@ -45,6 +51,12 @@ export type TokenTransaction = BaseTransaction & {
   to?: string
 }
 
+export type ContractCallTransaction = BaseTransaction & {
+  action: "contract_call"
+  from: string
+  to: string
+  functionName: string
+}
 // Add new Faucet transaction type
 export type FaucetTransaction = BaseTransaction & {
   action: FaucetAction
@@ -85,10 +97,11 @@ export type AccountCreationTransaction = BaseTransaction & {
 }
 
 // Union type for all transaction types
-export type Transaction = 
-  | TokenTransaction 
+export type Transaction =
+  | TokenTransaction
   | FaucetTransaction
-  | EmailPaymentTransaction 
+  | EmailPaymentTransaction
   | EmailRegistryTransaction
   | IdentityRegistryTransaction
   | AccountCreationTransaction
+  | ContractCallTransaction
