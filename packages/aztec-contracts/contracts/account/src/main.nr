@@ -22,21 +22,26 @@ contract KernelAccount {
         },
         messages::logs::note::encode_and_encrypt_note_unconstrained,
         note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
-        oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{AztecAddress, Map, PrivateContext, SharedMutable, PrivateImmutable},
-        protocol_types::traits::{ToField, FromField},
-    };
-
-    use dep::authwit::{
-        auth_witness::get_auth_witness,
-        entrypoint::{app::AppPayload, fee::FeePayload},
+        oracle::{
+            debug_log::{debug_log, debug_log_format},
+            auth_witness::get_auth_witness,
+        },
+        state_vars::{Map, SharedMutable, PrivateImmutable},
+        context::PrivateContext,
+        protocol_types::{
+            address::AztecAddress,
+            traits::{ToField, FromField},
+        },
+        authwit::{
+           entrypoint::{app::AppPayload, fee::FeePayload},
+        },
     };
 
     use crate::bool_note::BoolNote;
     use crate::account_actions::AccountActions;
     use dep::constants::{CHANGE_AUTHORIZED_DELAY_BLOCKS, INITIAL_DELAY_BLOCKS, MAX_WITNESS_LEN};
     use dep::authenticator_interface::{Authenticator, INSTALL_KEYS_LEN};
-    use dep::email_registry::{EmailRegistry, jwt::verifyJwt::JWTInput};
+    // use dep::email_registry::{EmailRegistry, jwt::verifyJwt::JWTInput};
 
     #[storage]
     struct Storage<Context> {
@@ -60,25 +65,25 @@ contract KernelAccount {
         debug_log("[KernelAccount] enable authenticator done");
     }
 
-    #[private]
-    #[noinitcheck]
-    fn constructor_email(
-        authenticator_address: AztecAddress,
-        signing_pubkeys: [Field; INSTALL_KEYS_LEN],
-        emailRegistryAddress: AztecAddress,
-        jwt: JWTInput,
-    ) {
-        debug_log("[KernelAccount] constructor...");
+    // #[private]
+    // #[noinitcheck]
+    // fn constructor_email(
+    //     authenticator_address: AztecAddress,
+    //     signing_pubkeys: [Field; INSTALL_KEYS_LEN],
+    //     emailRegistryAddress: AztecAddress,
+    //     jwt: JWTInput,
+    // ) {
+    //     debug_log("[KernelAccount] constructor...");
 
-        let this = context.this_address();
-        initialize(&mut context, this);
+    //     let this = context.this_address();
+    //     initialize(&mut context, this);
 
-        Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
-        KernelAccount::at(this)._enable_authenticator(authenticator_address, true).enqueue(&mut context);
-        EmailRegistry::at(emailRegistryAddress).add_email(jwt).call(&mut context);
+    //     Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
+    //     KernelAccount::at(this)._enable_authenticator(authenticator_address, true).enqueue(&mut context);
+    //     EmailRegistry::at(emailRegistryAddress).add_email(jwt).call(&mut context);
         
-        debug_log("[KernelAccount] enable authenticator done");
-    }
+    //     debug_log("[KernelAccount] enable authenticator done");
+    // }
 
     #[contract_library_method]
     fn initialize(context: &mut PrivateContext, this: AztecAddress) {
@@ -236,7 +241,7 @@ contract KernelAccount {
 
     #[public]
     #[view]
-    fn get_current_authenticator_enabled_delay(authenticator: AztecAddress) -> pub u32 {
+    fn get_current_authenticator_enabled_delay(authenticator: AztecAddress) -> pub u64 {
         storage.authenticator_enabled.at(authenticator).get_current_delay()
     }
 

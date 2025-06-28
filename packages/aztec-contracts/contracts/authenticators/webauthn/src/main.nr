@@ -21,16 +21,18 @@ contract WebauthnModule {
         messages::logs::note::encode_and_encrypt_note_unconstrained,
         keys::getters::get_public_keys,
         macros::{functions::{initializer, noinitcheck, private, public, view, internal, utility}, storage::storage},
-        oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{
-            AztecAddress, FunctionSelector, Map, NoteGetterOptions, PrivateContext,
-            PrivateMutable, SharedMutable, PrivateImmutable,
+        oracle::{
+            debug_log::{debug_log, debug_log_format},
+            auth_witness::get_auth_witness,
         },
-        state_vars::storage::Storage::get_storage_slot,
-        protocol_types::traits::{ToField, FromField},
+        state_vars::{Map, SharedMutable, PrivateImmutable},
+        protocol_types::{
+            address::AztecAddress,
+            traits::{ToField, FromField},
+        },
+        context::{PrivateContext, PublicContext},
     };
 
-    use dep::authwit::auth_witness::get_auth_witness;
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
     use dep::sha256::{sha256, sha256_var};
 
@@ -258,7 +260,7 @@ contract WebauthnModule {
 
     #[public]
     #[view]
-    fn get_current_pubkey_index_delay(account: AztecAddress) -> pub u32 {
+    fn get_current_pubkey_index_delay(account: AztecAddress) -> pub u64 {
         storage.pubkey_index.at(account).get_current_delay()
     }
 

@@ -13,12 +13,12 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@aztec/accounts": "0.87.2",
-    "@aztec/aztec.js": "0.87.2",
-    "@aztec/ethereum": "0.87.2",
-    "@aztec/foundation": "0.87.2",
-    "@aztec/noir-contracts.js": "0.87.2",
-    "@aztec/stdlib": "0.87.2",
+    "@aztec/accounts": "1.0.0-nightly.20250628",
+    "@aztec/aztec.js": "1.0.0-nightly.20250628",
+    "@aztec/ethereum": "1.0.0-nightly.20250628",
+    "@aztec/foundation": "1.0.0-nightly.20250628",
+    "@aztec/noir-contracts.js": "1.0.0-nightly.20250628",
+    "@aztec/stdlib": "1.0.0-nightly.20250628",
     "@obsidion/kernel": "workspace:*",
     "@types/node": "^18.7.23",
     "cors": "^2.8.5",

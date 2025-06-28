@@ -6,11 +6,10 @@ use dep::aztec::{
         traits::Hash,
     },
     oracle::debug_log::{debug_log, debug_log_format},
-};
-
-use dep::authwit::{
-    auth::{compute_authwit_message_hash, IS_VALID_SELECTOR},
-    entrypoint::{app::AppPayload, fee::FeePayload},
+    authwit::{
+        auth::{compute_authwit_message_hash, IS_VALID_SELECTOR},
+        entrypoint::{app::AppPayload, fee::FeePayload},
+    },
 };
 
 use dep::aztec::oracle::capsules;
@@ -71,7 +70,7 @@ impl AccountActions<&mut PrivateContext> {
         app_payload.execute_calls(self.context);
         if cancellable {
             let tx_nullifier =
-                poseidon2_hash_with_separator([app_payload.nonce], GENERATOR_INDEX__TX_NULLIFIER);
+                poseidon2_hash_with_separator([app_payload.tx_nonce], GENERATOR_INDEX__TX_NULLIFIER);
             self.context.push_nullifier(tx_nullifier);
         }
     }

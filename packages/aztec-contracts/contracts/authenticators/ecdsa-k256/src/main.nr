@@ -11,15 +11,18 @@ contract EcdsaK256Module {
         keys::getters::get_public_keys,
         macros::{functions::{initializer, noinitcheck, private, public, view, internal, utility}, storage::storage},
         note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
-        oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{
-            AztecAddress, FunctionSelector, Map, NoteGetterOptions, PublicContext, PrivateContext,
-            PrivateMutable, SharedMutable, PrivateImmutable,
+        oracle::{
+            debug_log::{debug_log, debug_log_format},
+            auth_witness::get_auth_witness,
         },
-        protocol_types::traits::{ToField, FromField},
+        state_vars::{Map, SharedMutable, PrivateImmutable},
+        protocol_types::{
+            address::AztecAddress,
+            traits::{ToField, FromField},
+        },
+        context::{PrivateContext, PublicContext},
     };
 
-    use dep::authwit::auth_witness::get_auth_witness;
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
     use dep::std;
     use dep::sha256::sha256_var;
@@ -192,7 +195,7 @@ contract EcdsaK256Module {
 
     #[public]
     #[view]
-    fn get_current_pubkey_index_delay(account: AztecAddress) -> pub u32 {
+    fn get_current_pubkey_index_delay(account: AztecAddress) -> pub u64 {
         storage.pubkey_index.at(account).get_current_delay()
     }
 

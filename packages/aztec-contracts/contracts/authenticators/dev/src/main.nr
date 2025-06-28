@@ -10,7 +10,8 @@ contract DevModule {
     use dep::aztec::{
         macros::{functions::{initializer, private, public, view, internal, utility}},
         oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{AztecAddress,  NoteGetterOptions, PrivateContext},
+        protocol_types::address::AztecAddress,
+        context::PrivateContext,
     };
 
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
