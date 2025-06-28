@@ -5,7 +5,7 @@ on:
   pull_request:
 
 env:
-  AZTEC_VERSION: 0.85.0-alpha-testnet.2
+  AZTEC_VERSION: 0.87.2
 
 jobs:
   test:
@@ -14,21 +14,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v3
-      - uses: actions/checkout@v3
 
       - name: Set up Docker
         uses: docker/setup-buildx-action@v2
-      - name: Set up Docker
-        uses: docker/setup-buildx-action@v2
 
-      - name: Cache Docker images
-        id: cache-docker-images
-        uses: actions/cache@v3
-        with:
-          path: /tmp/docker-images
-          key: docker-images-${{ env.AZTEC_VERSION }}
-          restore-keys: |
-            docker-images-
       - name: Cache Docker images
         id: cache-docker-images
         uses: actions/cache@v3
@@ -45,13 +34,6 @@ jobs:
           docker load < /tmp/docker-images/aztec.tar
           docker load < /tmp/docker-images/foundry.tar
           echo "Docker images loaded successfully"
-      - name: Load cached Docker images
-        if: steps.cache-docker-images.outputs.cache-hit == 'true'
-        run: |
-          echo "Loading Docker images from cache..."
-          docker load < /tmp/docker-images/aztec.tar
-          docker load < /tmp/docker-images/foundry.tar
-          echo "Docker images loaded successfully"
 
       - name: Pull and save Docker images
         if: steps.cache-docker-images.outputs.cache-hit != 'true'
@@ -59,18 +41,7 @@ jobs:
           echo "Pulling Docker images..."
           docker pull aztecprotocol/aztec:${{ env.AZTEC_VERSION }}
           docker pull aztecprotocol/foundry:25f24e677a6a32a62512ad4f561995589ac2c7dc
-      - name: Pull and save Docker images
-        if: steps.cache-docker-images.outputs.cache-hit != 'true'
-        run: |
-          echo "Pulling Docker images..."
-          docker pull aztecprotocol/aztec:${{ env.AZTEC_VERSION }}
-          docker pull aztecprotocol/foundry:25f24e677a6a32a62512ad4f561995589ac2c7dc
 
-          echo "Saving Docker images to cache..."
-          mkdir -p /tmp/docker-images
-          docker save aztecprotocol/aztec:${{ env.AZTEC_VERSION }} > /tmp/docker-images/aztec.tar
-          docker save aztecprotocol/foundry:25f24e677a6a32a62512ad4f561995589ac2c7dc > /tmp/docker-images/foundry.tar
-          echo "Docker images saved successfully"
           echo "Saving Docker images to cache..."
           mkdir -p /tmp/docker-images
           docker save aztecprotocol/aztec:${{ env.AZTEC_VERSION }} > /tmp/docker-images/aztec.tar
@@ -85,29 +56,14 @@ jobs:
           key: aztec-installation-${{ env.AZTEC_VERSION }}
           restore-keys: |
             aztec-installation-
-      - name: Cache Aztec installation
-        id: cache-aztec
-        uses: actions/cache@v3
-        with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}
-          restore-keys: |
-            aztec-installation-
 
-      - name: Install Aztec Sandbox
-        if: steps.cache-aztec.outputs.cache-hit != 'true'
-        run: bash -i <(curl -s https://install.aztec.network)
       - name: Install Aztec Sandbox
         if: steps.cache-aztec.outputs.cache-hit != 'true'
         run: bash -i <(curl -s https://install.aztec.network)
 
       - name: Add Aztec binaries to PATH
         run: echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-      - name: Add Aztec binaries to PATH
-        run: echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
 
-      - name: Run Aztec Up
-        run: aztec-up ${{ env.AZTEC_VERSION }}
       - name: Run Aztec Up
         run: aztec-up ${{ env.AZTEC_VERSION }}
 
@@ -116,16 +72,13 @@ jobs:
           VERSION=${{ env.AZTEC_VERSION }} aztec start --sandbox &
           # Wait for sandbox to be ready (adjust sleep time if needed)
           sleep 30
-      - name: Start Aztec Sandbox
-        run: |
-          VERSION=${{ env.AZTEC_VERSION }} aztec start --sandbox &
-          # Wait for sandbox to be ready (adjust sleep time if needed)
-          sleep 30
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v3
-        with:
-          node-version: "20"
+      - name: Start PXE on Testnet
+        run: |
+          VERSION=${{ env.AZTEC_VERSION }} aztec start --port 8081 --pxe --pxe.nodeUrl=https://aztec-alpha-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io &
+          # Wait for pxe to be ready (adjust sleep time if needed)
+          sleep 10
+
       - name: Setup Node.js
         uses: actions/setup-node@v3
         with:
@@ -135,27 +88,12 @@ jobs:
         uses: pnpm/action-setup@v2
         with:
           version: 8
-      - name: Install pnpm
-        uses: pnpm/action-setup@v2
-        with:
-          version: 8
 
       - name: Get pnpm store directory
         shell: bash
         run: |
           echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-      - name: Get pnpm store directory
-        shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
 
-      - name: Cache pnpm dependencies
-        uses: actions/cache@v3
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            pnpm-store-
       - name: Cache pnpm dependencies
         uses: actions/cache@v3
         with:
@@ -172,25 +110,17 @@ jobs:
           key: node-modules-${{ hashFiles('**/pnpm-lock.yaml') }}
           restore-keys: |
             node-modules-
-      - name: Cache node_modules
-        uses: actions/cache@v3
-        with:
-          path: |
-            **/node_modules
-          key: node-modules-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            node-modules-
 
       - name: Install Dependencies
         run: pnpm install
-      - name: Install Dependencies
-        run: pnpm install
 
-      - name: Start email registry backend
+      - name: Run contract service tests
+        env:
+          CI: true
         run: |
-          cd packages/backend/email-registry
-          npm install
-          npm start &
+          cd packages/aztec-contracts
+          pnpm test -- contractServiceTestnet.test.ts
+
       - name: Start email registry backend
         run: |
           cd packages/backend/email-registry
@@ -212,6 +142,11 @@ jobs:
           cd packages/aztec-contracts
           pnpm test -- kernel.test.ts
 
+      - name: Run Token Service Tests
+        run: |
+          cd packages/aztec-contracts
+          pnpm test -- tokenService.test.ts
+
       - name: Run Burner Escrow Tests
         run: |
           cd packages/aztec-contracts
@@ -225,10 +160,6 @@ jobs:
 
           # Kill the email registry backend process
           pkill -f "npm start" || true
-          # Kill the email registry backend process
-          pkill -f "npm start" || true
 
-          # Kill any other remaining background processes started by the workflow
-          jobs -p | xargs -r kill || true
           # Kill any other remaining background processes started by the workflow
           jobs -p | xargs -r kill || true

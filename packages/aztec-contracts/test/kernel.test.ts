@@ -8,12 +8,7 @@ import {
   computeAuthWitMessageHash,
   AuthWitness,
   SentTx,
-  AztecAddress,
-  FunctionCall,
-  FunctionSelector,
-  FunctionType,
   AztecNode,
-  FieldLike,
   NoirCompiledContract,
 } from "@aztec/aztec.js"
 import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
@@ -26,12 +21,7 @@ import {
 } from "../src/kernel/index.js"
 import { KernelAccountContract, EcdsaK256ModuleContract } from "../src/artifacts/index.js"
 import { DepositContract } from "../src/artifacts/Deposit.js"
-import {
-  AUTH_TYPE,
-  padDeploymentArgs,
-  sendEmptyTxs,
-  SHARED_MUTABLE_DELAY,
-} from "../src/utils/index.js"
+import { padDeploymentArgs, sendEmptyTxs, SHARED_MUTABLE_DELAY } from "../src/utils/index.js"
 import { Ecdsa } from "@aztec/foundation/crypto"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
@@ -40,9 +30,9 @@ import {
 } from "../src/fee/sponsored_feepayment_method.js"
 import { getSponsoredFPCAddress } from "../src/fee/sponsored_fpc.js"
 import { createAztecNode, deployToken } from "./helper.js"
-import { createLogger, logger } from "@aztec/foundation/log"
-import { decodeFunctionSignature, loadContractArtifact } from "@aztec/stdlib/abi"
-import { simulatePublicCall, extractMethodName } from "../src/utils/simulatePublic.js"
+import { createLogger } from "@aztec/foundation/log"
+import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { simulatePublicCall } from "../src/utils/simulatePublic.js"
 import { ContractService, KernelAccountService } from "../src/services/index.js"
 import {
   TokenContract,
@@ -50,8 +40,6 @@ import {
 } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
 
 // pnpm test test/kernel.test.ts
-
-//start the sandbox normally with "aztec start --sandbox"
 
 //start the sandbox normally with "aztec start --sandbox"
 
@@ -84,12 +72,12 @@ beforeAll(async () => {
   kernelAccountService = new KernelAccountService(pxe, aztecNode)
 
   const pre_artifact = await import(
-    "../src/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
+    "../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
   )
   const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
   // deploy Validators
   ecdsaAuthenticatorContract = (
-    await (await EcdsaK256ModuleContract.deploy(deployer, artifact))
+    await EcdsaK256ModuleContract.deploy(deployer, artifact)
       .send({ fee: { paymentMethod: feePaymentMethod } })
       .wait()
   ).contract
@@ -204,13 +192,10 @@ describe("E2E Batcher setup", () => {
         .constructor_no_email(ecdsaAuthenticatorContract.address, padDeploymentArgs([Fr.ZERO]))
         .send({ fee: { paymentMethod: feePaymentMethod } })
         .wait(),
-    ).rejects.toThrow(
-      "Error 500 from server http://localhost:8080 on pxe_simulateTx: Nullifier collision encountered when inserting revertible nullifiers from private",
-    )
+    ).rejects.toThrow("Invalid tx: Existing nullifier")
   })
 
   it("transact with ecdsa authenticator", async () => {
-    // 1. deployment tx
     // 1. deployment tx
     const voting = (
       await EasyPrivateVotingContract.deploy(kernelAccount, kernelAccount.getAddress())
@@ -223,7 +208,6 @@ describe("E2E Batcher setup", () => {
     const voteBefore = await voting.methods.get_vote(kernelAccount.getAddress()).simulate()
     console.log("voteBefore: ", voteBefore)
 
-    // 2. normal tx
     // 2. normal tx
     const tx = await voting
       .withWallet(kernelAccount)
@@ -240,7 +224,9 @@ describe("E2E Batcher setup", () => {
   })
 
   it("transact with private authwit", async () => {
-    const depositArtifactJson = await import("../src/target/deposit/deposit_contract-Deposit.json")
+    const depositArtifactJson = await import(
+      "../src/artifacts/target/deposit/deposit_contract-Deposit.json"
+    )
     const depositContract = (
       await DepositContract.deploy(
         deployer,
@@ -274,14 +260,13 @@ describe("E2E Batcher setup", () => {
     console.log("kernel_balance: ", kernel_balance)
 
     const nonce = Fr.random()
-    const depositCall = await depositContract
+    const depositCall = depositContract
       .withWallet(kernelAccount)
       .methods.deposit_private(kernelAccount.getAddress(), 1e18, nonce, tokenContract.address)
-      .request()
 
     const intentAction = {
       caller: depositContract.address,
-      action: tokenContract.methods.transfer_in_private(
+      action: tokenContract.methods.transfer_private_to_private(
         kernelAccount.getAddress(),
         depositContract.address,
         1e18,
@@ -296,31 +281,19 @@ describe("E2E Batcher setup", () => {
 
     console.log("requestHash: ", requestHash.toString())
 
-    console.log("requestHash: ", requestHash.toString())
-
-    // creating authwit for the tx hash, optionally along with non-tx msg hashes
-    const txRequest = await kernelAccount.createTxExecutionRequest(
-      {
-        calls: depositCall.calls,
-        authWitnesses: [new AuthWitness(requestHash, [])],
-        capsules: [],
-        extraHashedArgs: [],
-      },
-      {
-        paymentMethod: await getSponsoredFeePaymentMethod(pxe),
+    const provenTx = await depositCall.prove({
+      authWitnesses: [new AuthWitness(requestHash, [])],
+      capsules: [],
+      fee: {
+        paymentMethod: feePaymentMethod,
         gasSettings: GasSettings.default({
           maxFeesPerGas: await pxe.getCurrentBaseFees(),
         }),
       },
-      {},
-    )
+      nonce: Fr.random(),
+    })
 
-    const simulatedTx = await kernelAccount.simulateTx(
-      txRequest,
-      true, // simulatePublic
-    )
-    const provenTx = await kernelAccount.proveTx(txRequest, simulatedTx.privateExecutionResult)
-    const tx = await new SentTx(kernelAccount, kernelAccount.sendTx(provenTx.toTx())).wait()
+    const tx = await new SentTx(kernelAccount, kernelAccount.sendTx(provenTx)).wait()
     console.log("tx: ", tx!.txHash.toString())
 
     expect(tx.status).toBe(TxStatus.SUCCESS)
@@ -354,10 +327,11 @@ describe("E2E Batcher setup", () => {
       .send({ fee: { paymentMethod } })
       .wait()
 
-    // await sendEmptyTxs(deployer, pxe, 3)
-
     const args = [kernelAccount.getAddress().toField()]
     const functionSignature = "balance_of_public((Field))"
+
+    // wait 3 seconds
+    await new Promise((resolve) => setTimeout(resolve, 3000))
 
     const result = await simulatePublicCall(
       kernelAccount,

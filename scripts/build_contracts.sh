@@ -119,7 +119,7 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   else
     # Run codegen with error handling - if it fails, log the error but continue
     echo "Running codegen for: $CONTRACT_DIR"
-    if ! noirnia codegen ./ -o $ARTIFACTS_DIR; then
+    if ! npx noirnia-cli codegen ./ -o $ARTIFACTS_DIR; then
       echo "WARNING: Codegen failed for $CONTRACT_DIR but continuing with other contracts"
     fi
   fi
@@ -132,6 +132,10 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
     
     echo "Copying compiled outputs from $CONTRACT_DIR/target to $CONTRACT_OUTPUT_DIR"
     cp -r ./target/* "$CONTRACT_OUTPUT_DIR/"
+    
+    # Clean up the target folder in the contract directory
+    echo "Cleaning up target folder in $CONTRACT_DIR"
+    rm -rf ./target
   else
     echo "WARNING: No target directory found for $CONTRACT_DIR"
   fi

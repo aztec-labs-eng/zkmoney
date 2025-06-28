@@ -12,6 +12,7 @@ import {
   SentTx,
   AztecNode,
   AuthWitness,
+  BatchCall,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
@@ -142,23 +143,21 @@ export class KernelAccountService {
 
       const asyncTx = createAsyncTransaction(
         async () => {
-          const txRequest = await deployMethod.create({
+          await deployMethod.register({
             fee: feeOptions,
             contractAddressSalt: SALT,
             universalDeploy: true,
             skipPublicDeployment: false,
             skipClassRegistration: false,
-            extraPayloads: [deployArgsResult],
           })
 
-          options.updateStatus?.(`Simulating transaction...`)
-          const simulatedTx = await deployer.simulateTx(txRequest, false)
+          const batchTx = new BatchCall(deployer, [deployMethod, deployArgsResult])
 
           options.updateStatus?.(`Proving transaction...`)
-          const provenTx = await deployer.proveTx(txRequest, simulatedTx.privateExecutionResult)
+          const provenTx = await batchTx.prove()
 
           options.updateStatus?.(`Sending transaction...`)
-          const sentTx = new SentTx(this.pxe, deployer.sendTx(provenTx.toTx()))
+          const sentTx = provenTx.send()
 
           const txHash = await sentTx.getTxHash()
           return { sentTx, txHash: txHash.toString() }

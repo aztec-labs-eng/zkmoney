@@ -102,19 +102,6 @@ export class KernelAccountWalletWithKey extends AccountWallet {
     }
   }
 
-  // public async rotateAuthKey(
-  //   newAuthKey: any,
-  //   options?: SendMethodOptions,
-  // ): Promise<TxReceipt | undefined> {
-  //   try {
-  //     const authenticator = this.getAuthWitnessProvider().getAuthenticator()
-  //     await authenticator.rotate(this, newAuthKey, options)
-  //   } catch (error) {
-  //     console.error("Error rotating key in kernel account: ", error)
-  //     return undefined
-  //   }
-  // }
-
   public async uninstallAuthenticator(options?: SendMethodOptions): Promise<TxReceipt | undefined> {
     try {
       const authenticator = this.getAuthWitnessProvider().getAuthenticator()

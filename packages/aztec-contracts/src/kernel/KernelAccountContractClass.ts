@@ -76,18 +76,17 @@ export class KernelAccountContractClass extends DefaultAccountContract {
 
     let sudoContractorCall
     if (this.emailParams) {
-      sudoContractorCall = await kernelAccounctContract.methods
-        .constructor_email(
-          args.constructorArgs[0],
-          args.constructorArgs[1],
-          this.emailParams.emailRegistryAddr,
-          this.emailParams.processedJwt as any,
-        )
-        .request()
+      sudoContractorCall = kernelAccounctContract.methods.constructor_email(
+        args.constructorArgs[0],
+        args.constructorArgs[1],
+        this.emailParams.emailRegistryAddr,
+        this.emailParams.processedJwt as any,
+      )
     } else {
-      sudoContractorCall = await kernelAccounctContract.methods
-        .constructor_no_email(args.constructorArgs[0], args.constructorArgs[1])
-        .request()
+      sudoContractorCall = kernelAccounctContract.methods.constructor_no_email(
+        args.constructorArgs[0],
+        args.constructorArgs[1],
+      )
     }
 
     return sudoContractorCall

@@ -83,7 +83,7 @@ export class TokenService extends EventEmitter {
     return instance
   }
 
-  public async getTokenInstanceFromAddress(address: AztecAddress) {
+  private async getTokenInstanceFromAddress(address: AztecAddress) {
     const artifact = await this.contractService.getArtifactForAddress(address)
     if (!artifact) {
       throw new Error("Artifact not found")
