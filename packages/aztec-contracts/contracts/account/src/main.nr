@@ -41,7 +41,7 @@ contract KernelAccount {
     use crate::account_actions::AccountActions;
     use dep::constants::{CHANGE_AUTHORIZED_DELAY_BLOCKS, INITIAL_DELAY_BLOCKS, MAX_WITNESS_LEN};
     use dep::authenticator_interface::{Authenticator, INSTALL_KEYS_LEN};
-    // use dep::email_registry::{EmailRegistry, jwt::verifyJwt::JWTInput};
+    use dep::email_registry::{EmailRegistry, jwt::verifyJwt::JWTInput};
 
     #[storage]
     struct Storage<Context> {
