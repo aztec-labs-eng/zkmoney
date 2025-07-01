@@ -14,7 +14,7 @@ mod bool_note;
 // we set this to 1 block, the minimum possible value.
 
 #[aztec]
-contract KernelAccount {   
+contract ObsidionAccount {   
     use dep::aztec::{
         macros::{
             functions::{initializer, internal, noinitcheck, private, public, utility, view},
@@ -50,14 +50,14 @@ contract KernelAccount {
         authenticator_address: AztecAddress,
         signing_pubkeys: [Field; INSTALL_KEYS_LEN],
     ) {
-        debug_log("[KernelAccount] constructor...");
+        debug_log("[ObsidionAccount] constructor...");
 
         let this = context.this_address();
         initialize(&mut context, this);
 
         Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
-        KernelAccount::at(this)._enable_authenticator(authenticator_address, true).enqueue(&mut context);
-        debug_log("[KernelAccount] enable authenticator done");
+        ObsidionAccount::at(this)._enable_authenticator(authenticator_address, true).enqueue(&mut context);
+        debug_log("[ObsidionAccount] enable authenticator done");
     }
 
     #[private]
@@ -68,23 +68,23 @@ contract KernelAccount {
         emailRegistryAddress: AztecAddress,
         jwt: JWTInput,
     ) {
-        debug_log("[KernelAccount] constructor...");
+        debug_log("[ObsidionAccount] constructor...");
 
         let this = context.this_address();
         initialize(&mut context, this);
 
         Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
-        KernelAccount::at(this)._enable_authenticator(authenticator_address, true).enqueue(&mut context);
+        ObsidionAccount::at(this)._enable_authenticator(authenticator_address, true).enqueue(&mut context);
         EmailRegistry::at(emailRegistryAddress).add_email(jwt).call(&mut context);
         
-        debug_log("[KernelAccount] enable authenticator done");
+        debug_log("[ObsidionAccount] enable authenticator done");
     }
 
     #[contract_library_method]
     fn initialize(context: &mut PrivateContext, this: AztecAddress) {
-        debug_log("[KernelAccount] initialize...");
+        debug_log("[ObsidionAccount] initialize...");
         // let initialized = unsafe { is_initialized() };
-        // assert(initialized == false, "KernelAccount already initialized");
+        // assert(initialized == false, "ObsidionAccount already initialized");
 
         let storage = Storage::init(context);
 
@@ -99,7 +99,7 @@ contract KernelAccount {
         // storage.initialize() would prolly fail anyway if anybody tries to call it again
         // UPDATE: commented out to save gates. 
         // let initialized_check = storage.initialized.get_note().boolean;
-        // assert(initialized_check, "KernelAccount not initialized");
+        // assert(initialized_check, "ObsidionAccount not initialized");
     }
 
 
@@ -120,19 +120,19 @@ contract KernelAccount {
         intent_hashes: [Field; 4],
         cancellable: bool,
     ) {
-        debug_log("[KernelAccount] entrypoint...");
+        debug_log("[ObsidionAccount] entrypoint...");
         let actions = AccountActions::init(&mut context, is_valid_impl);
-        debug_log("[KernelAccount] actions initialized");
+        debug_log("[ObsidionAccount] actions initialized");
 
         actions.entrypoint(app_payload, fee_payload, intent_hashes, cancellable);
-        debug_log("[KernelAccount] actions entrypoint done");
+        debug_log("[ObsidionAccount] actions entrypoint done");
 
         // TODO: add cancel/nonce logic
     }
 
     #[contract_library_method]
     fn is_valid_impl(context: &mut PrivateContext, outer_hash: Field) -> bool {
-        debug_log("[KernelAccount] is_valid_impl...");
+        debug_log("[ObsidionAccount] is_valid_impl...");
         debug_log_format("outer_hash: {}", [outer_hash]);
 
         let storage = Storage::init(context);
@@ -157,10 +157,10 @@ contract KernelAccount {
         authenticator_address: AztecAddress,
         signing_pubkeys: [Field; INSTALL_KEYS_LEN],
     ) {
-        debug_log("[KernelAccount] install_authenticator...");
+        debug_log("[ObsidionAccount] install_authenticator...");
         assert(
             context.msg_sender() == context.this_address(),
-            "only kernel account can install authenticator",
+            "only obsidion account can install authenticator",
         );
 
         let is_enabled =
@@ -168,7 +168,7 @@ contract KernelAccount {
         assert(!is_enabled, "authenticator already installed");
 
         Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
-        KernelAccount::at(context.this_address())
+        ObsidionAccount::at(context.this_address())
             ._enable_authenticator(authenticator_address, false)
             .enqueue(&mut context);
     }
@@ -180,10 +180,10 @@ contract KernelAccount {
         authenticator_address: AztecAddress,
         signing_pubkeys: [Field; INSTALL_KEYS_LEN],
     ) {
-        debug_log("[KernelAccount] reinstall_authenticator...");
+        debug_log("[ObsidionAccount] reinstall_authenticator...");
         assert(
             context.msg_sender() == context.this_address(),
-            "only kernel account can reinstall authenticator",
+            "only obsidion account can reinstall authenticator",
         );
 
         let is_enabled =
@@ -191,17 +191,17 @@ contract KernelAccount {
         assert(!is_enabled, "authenticator already installed");
 
         Authenticator::at(authenticator_address).reinstall(signing_pubkeys).call(&mut context);
-        KernelAccount::at(context.this_address())
+        ObsidionAccount::at(context.this_address())
             ._enable_authenticator(authenticator_address, false)
             .enqueue(&mut context);
     }
 
     #[private]
     fn uninstall_authenticator(authenticator_address: AztecAddress) {
-        debug_log("[KernelAccount] uninstall_authenticator...");
+        debug_log("[ObsidionAccount] uninstall_authenticator...");
         assert(
             context.msg_sender() == context.this_address(),
-            "only kernel account can uninstall authenticator",
+            "only obsidion account can uninstall authenticator",
         );
 
         let is_enabled =
@@ -209,7 +209,7 @@ contract KernelAccount {
         assert(is_enabled, "authenticator not installed");
 
         Authenticator::at(authenticator_address).uninstall().call(&mut context);
-        KernelAccount::at(context.this_address())
+        ObsidionAccount::at(context.this_address())
             ._disable_authenticator(authenticator_address)
             .enqueue(&mut context);
     }
@@ -217,7 +217,7 @@ contract KernelAccount {
     #[public]
     #[internal]
     fn _enable_authenticator(authenticator: AztecAddress, deployment: bool) {
-        debug_log("[KernelAccount] _enable_authenticator...");
+        debug_log("[ObsidionAccount] _enable_authenticator...");
         storage.authenticator_enabled.at(authenticator).schedule_value_change(true);
 
         if (deployment) {
@@ -228,7 +228,7 @@ contract KernelAccount {
     #[public]
     #[internal]
     fn _disable_authenticator(authenticator: AztecAddress) {
-        debug_log("[KernelAccount] _disable_authenticator...");
+        debug_log("[ObsidionAccount] _disable_authenticator...");
         storage.authenticator_enabled.at(authenticator).schedule_value_change(false);
     }
 

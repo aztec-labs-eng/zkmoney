@@ -1,5 +1,5 @@
 [package]
-name = "kernel_account"
+name = "obsidion_account"
 type = "contract"
 authors = ["porco & Cheetah0x"]
 compiler_version = ">=0.25.0"
