@@ -28,7 +28,7 @@
     "@aztec/stdlib": "0.87.2",
     "@defi-wonderland/aztec-standards": "0.0.0-73e84dcc",
     "@mach-34/noir-bignum-paramgen": "^1.1.2",
-    "@nemi-fi/wallet-sdk": "file:../../../aztec-wallet-sdk",
+    "@nemi-fi/wallet-sdk": "0.87.2-next.5",
     "@noble/curves": "^1.7.0",
     "@obsidion/bridge": "0.10.2",
     "@obsidion/kernel": "workspace:*",
